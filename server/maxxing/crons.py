@@ -719,6 +719,8 @@ def _clean(job: dict) -> dict:
             j[s].encode("utf-8")
         except UnicodeEncodeError:
             raise CronError(f"{s} is not valid text", f"invalid_{s.split('_')[0]}") from None
+        if "\x00" in j[s]:                             # argv of bash / claude: Popen refuses it on every run
+            raise CronError(f"{s} cannot contain a NUL character", f"invalid_{s.split('_')[0]}")
     if j["permission_mode"] not in PERMISSION_MODES:
         raise CronError("permission_mode must be bypass, sandbox, acceptEdits, default, ask or empty", "invalid_permission_mode")
     from . import fallback
