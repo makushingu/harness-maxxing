@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Crons: `_clean` refuses `\x00` in `name`, `command`, `topic_path`, `prompt`, `model` and `check` (`CronError`
+  `invalid_<field>`, 400 on `POST/PUT /api/crons`). `subprocess.Popen` raised `ValueError: embedded null byte` at
+  each run (`_run_shell` only catches `OSError`), so such a job was stored and failed forever.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
