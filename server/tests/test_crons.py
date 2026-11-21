@@ -111,6 +111,28 @@ def test_a_lone_surrogate_is_refused_before_the_crontab(monkeypatch, field):
     assert not written and crons.jobs_path().read_text() == before
 
 
+@pytest.mark.parametrize("field,kind", [("command", "shell"), ("prompt", "claude"), ("model", "claude")])
+def test_a_nul_character_is_refused_before_the_crontab(monkeypatch, field, kind):
+    # bash / claude get it in their argv: Popen raises "embedded null byte", the job was saved but failed on every run
+    keep = crons.create_job({"name": "Keep", "schedule": "@hourly", "command": "true"})
+    before = crons.jobs_path().read_text()
+    written = []
+    monkeypatch.setattr(crons, "write_crontab", written.append)
+    job = {"name": "New", "schedule": "@hourly", "kind": kind, "command": "true", "prompt": "hi", field: "a\x00b"}
+    with pytest.raises(crons.CronError) as e:
+        crons.create_job(job)
+    assert e.value.code == f"invalid_{field}"
+    with pytest.raises(crons.CronError):
+        crons.update_job(keep["id"], {field: "a\x00b"})
+    assert not written and crons.jobs_path().read_text() == before
+
+
+def test_a_nul_in_the_command_is_a_clean_400(org, client):
+    r = client.post("/api/crons", json={"name": "n", "schedule": "@hourly", "command": "echo a\u0000b"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_command"
+    assert crons.list_jobs() == []
+
+
 def test_next_runs_timezone():
     after = ts(2026, 7, 1, 4, 30)                                   # 06:30 in Paris (UTC+2)
     assert crons.next_runs("0 5 * * *", 2, after, PARIS) == [ts(2026, 7, 2, 3), ts(2026, 7, 3, 3)]
