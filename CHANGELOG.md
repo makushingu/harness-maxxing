@@ -24,6 +24,9 @@ Improved:
 
 Fixed:
 - **Renaming in a closed second sidebar.** With the second sidebar not pinned (shown over the page on hover), renaming a project, a topic or a mail folder in place no longer loses the name being typed when the pointer leaves the list: the list stays until the rename ends.
+- **A scheduled job that could never run is now refused when you save it.** A command or prompt holding an invisible
+  NUL character (pasted from a binary file or a terminal) was saved, then failed on every run with "embedded null
+  byte"; you now get a clear error right away.
 - **Security: sandbox, Git, files, memory, backups and packages hardened.** Sandboxed sessions on every engine stay inside their walls, repositories and files under the files root are more tightly contained, memory reviews and backup restores follow stricter rules, and community packages, imports and voice uploads are checked more strictly.
 - **A turn stopped by the 5-hour limit starts again after the reset.** Claude Code's message "You've hit your 5-hour limit · resets …" was not recognised as the usage limit (the hyphen in "5-hour"), so the sessions and agent runs it stopped were not started again by themselves.
 - **Token counts no longer miss part of a turn.** A turn in which you sent a new message while Claude was working ends more than once, and only its last part was counted: Settings -> Usage showed about 20 % fewer tokens than were used (the cost was right). Every part counts now, and the counters of older sessions are taken again from their history once.
