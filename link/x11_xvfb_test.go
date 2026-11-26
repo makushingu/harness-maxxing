@@ -159,7 +159,7 @@ func TestX11Binary(t *testing.T) {
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	c := fs.next(t)
 	h := c.recv(t)
-	if h["t"] != "hello" || fmt.Sprint(h["caps"]) != "[screen input apps]" || fmt.Sprint(h["screen"]) != "map[h:800 scale:1 w:1280]" {
+	if h["t"] != "hello" || fmt.Sprint(h["caps"]) != "[screen input apps relay]" || fmt.Sprint(h["screen"]) != "map[h:800 scale:1 w:1280]" {
 		t.Fatalf("hello %v", h)
 	}
 	m := c.call(t, map[string]any{"t": "shot", "max_w": 640})

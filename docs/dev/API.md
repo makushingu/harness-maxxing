@@ -446,7 +446,7 @@ Device = {id:"dev_<8 hex>", name, os:"linux"|"darwin"|"windows"|"android", os_na
   version, created, last_seen, confirmed:bool, mode:"view"|"control", scope:["*"] | ["project:<name>", "agent:<path>"],
   caps:[…], screen:{w,h,scale}|null, note, ip,
   online, paused, human (the person has it), claude (Claude acted in the last 15 s), used_by:{session,owner,at}|null,
-  watched, hello:{v,os,arch,caps,screen,note}|null}
+  watched, relay:{open, at}|null (connections of a browser exit now, the last one), hello:{v,os,arch,caps,screen,note}|null}
 DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), devices:[Device],
   invites:[{os, expires_at}] (codes not used yet), asks:[DeviceAsk], actions:[{at,device,tool,args,ok,ms,session,owner,error?}]}
 DeviceInvite = {code (8 characters, once, 15 min), os, expires_at, expires_in, server, commands:{sh, ps1}, link
@@ -760,10 +760,11 @@ BrowserSettings { ask: bool (true), wait_min: int (30, 1..1440), downloads: bool
 BrowserProfile  { id (^[a-z0-9][a-z0-9-]{0,23}$, not "direct"), name (<= 40), exit: "direct"|exit id,
                   on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server) }
                                                                                      (<= 40 profiles, main first)
-BrowserExit     { id, name, type: "proxy"|"tailscale"|"wireguard",
+BrowserExit     { id, name, type: "proxy"|"tailscale"|"wireguard"|"device",
                   proxy: url ("socks5://host:port"|"http://host:port"; no scheme = socks5), user
                   tailscale: node (the device used as exit node, its Tailscale IP), login_server ("https://..." Headscale, "" = Tailscale)
-                  wireguard: - }                                                     (<= 10 exits)
+                  wireguard: -
+                  device: device (id of a device of /api/devices, "" = not chosen yet) } (<= 10 exits)
                   secret (proxy password | WireGuard config | Tailscale auth key) = vault key BROWSER_EXIT_<ID>
                   (`-` -> `_`, upper case, not exposed to turns), never in config.json
 ExitView        = BrowserExit + { state: "up"|"down"|"unknown", since, error, latency_ms, test: ExitTest|null, checking: bool,
@@ -822,7 +823,7 @@ BrowserAction   { at, session, nav, tool, args (values typed -> "<n chars>", url
 | POST | `/api/browser/profiles/{pid}/tabs/{key}/show` | – | `BrowserState`; shows it, wakes an asleep one (`404 no_tab`) |
 | DELETE | `/api/browser/profiles/{pid}/tabs/{key}` | – | `BrowserState` (show / close: of the tab's navigator) |
 | PUT | `/api/browser/navigators/{nav}` | `{profile}` (`nav` = `me`) | `{id, name, profile, at}`; the person's browser on another profile: its tabs move there, asleep (`404 no_navigator`, `404 no_profile`) |
-| POST | `/api/browser/exits` | `{type, name?, url?, user?, secret?, node?, login_server?}` | `ExitView`; the id is made from the name (`400 bad_exit` no type / bad url / bad login_server, `400 bad_secret`, `409 too_many`) |
+| POST | `/api/browser/exits` | `{type, name?, url?, user?, secret?, node?, login_server?, device?}` | `ExitView`; the id is made from the name (`400 bad_exit` no type / bad url / bad login_server, `400 bad_secret`, `409 too_many`) |
 | PUT | `/api/browser/exits/{eid}` | same, every key optional (`type` ignored) | `ExitView`; `secret` replaces the vault value; its runtime state is forgotten (`404 no_exit`) |
 | DELETE | `/api/browser/exits/{eid}` | – | `{ok}`; vault key, unit and `<state>/browser/exits/<eid>/` removed (`404`, `409 in_use` while a profile uses it) |
 | POST | `/api/browser/exits/{eid}/test` | – | `ExitTest` (`eid` = `direct`: the server's own address); an exit that cannot start = `{ok: false, error, at}`; updates its state (`404 no_exit`) |

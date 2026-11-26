@@ -56,6 +56,11 @@ type request struct {
 	// open
 	App string `json:"app"`
 
+	// tcp: a connection of the Harness Browser through this device (relay.go)
+	C    uint32 `json:"c"`
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+
 	// state
 	Busy *bool  `json:"busy"`
 	By   string `json:"by"`

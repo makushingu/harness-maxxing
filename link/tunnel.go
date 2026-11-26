@@ -160,7 +160,8 @@ type agent struct {
 	conn      *websocket.Conn
 	lastHello string
 
-	reqs chan queued
+	reqs  chan queued
+	relay *relay
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -183,7 +184,9 @@ func stale(q queued, cur *websocket.Conn, now time.Time) string {
 }
 
 func newAgent(cfg *Config, be backend, logf func(string, ...any)) *agent {
-	return &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan queued, maxQueue)}
+	a := &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan queued, maxQueue)}
+	a.relay = newRelay(a)
+	return a
 }
 
 // viewOnly: the server said View only or not accepted yet (no "access" frame yet: allowed, as before).
@@ -335,6 +338,10 @@ func (a *agent) session(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
+		if typ == websocket.MessageBinary {
+			a.relay.onFrame(data)
+			continue
+		}
 		if typ != websocket.MessageText {
 			continue
 		}
@@ -353,10 +360,14 @@ func (a *agent) session(ctx context.Context) (err error) {
 func (a *agent) disconnected(conn *websocket.Conn) {
 	conn.CloseNow()
 	a.connMu.Lock()
-	defer a.connMu.Unlock()
-	if a.conn == conn {
+	mine := a.conn == conn
+	if mine {
 		a.conn = nil
 		a.lastHello = ""
+	}
+	a.connMu.Unlock()
+	if mine {
+		a.relay.closeAll(false)
 	}
 }
 
@@ -435,6 +446,9 @@ func (a *agent) handle(r request) bool {
 		if now != a.access {
 			a.say(accessLine(a.access, now))
 			a.access = now
+			if now == "wait" {
+				a.relay.closeAll(true) // no longer accepted: its browser exit stops too
+			}
 		}
 	case "state":
 		a.logf("state: busy=%v by=%s", r.Busy != nil && *r.Busy, r.By)
@@ -453,6 +467,16 @@ func (a *agent) handle(r request) bool {
 			}
 			a.busyBy = by
 		}
+	case "tcp":
+		if len(r.ID) == 0 {
+			return false
+		}
+		if a.access != "view" && a.access != "control" { // the boundary holds here: only once accepted
+			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
+			return false
+		}
+		ws := a.current()
+		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
 	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text":
 		if len(r.ID) == 0 {
 			a.logf("%s without id ignored", r.T)

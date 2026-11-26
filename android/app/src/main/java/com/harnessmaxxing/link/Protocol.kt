@@ -9,7 +9,9 @@ import org.json.JSONObject
  * `{"t":"ok","id":...}` or `{"t":"err","id":...,"code":...,"message":...}`.
  */
 object Protocol {
-    val CAPS = listOf("screen", "input", "tree", "apps")
+    val CAPS = listOf("screen", "input", "tree", "apps", "relay")
+    /** Without the accessibility service: the app list, and the browser exit (no screen needed). */
+    val CAPS_NO_A11Y = listOf("apps", "relay")
 
     /** Error codes of `{"t":"err"}` replies (table of link/PROTOCOL.md). */
     object Err {
@@ -22,6 +24,7 @@ object Protocol {
         const val BUSY = "busy"                 // more than 16 requests waiting
         const val PAUSED = "paused"             // the person pressed Pause on the phone
         const val DENIED = "view_only"          // the server said "view only" (access frame): no acting request
+        const val REFUSED = "refused"           // tcp: not an address of the public internet, or port 25
         const val FAILED = "failed"             // anything else (the message says what)
     }
 

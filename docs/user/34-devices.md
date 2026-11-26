@@ -94,6 +94,13 @@ The topic's permission mode applies too. In **Bypass** (the default) Claude uses
 and **Default** Claude may only look. A turn started by an outside event (an e-mail, a webhook) never uses your device
 without asking, whatever its agent's settings.
 
+**Browser exit.** A device can also carry the pages of the Harness Browser, so that sites see your home connection (or
+the phone's 4G) instead of the server's address: Settings -> Browser -> **+ Add a connection** -> **One of my devices**
+([Harness Browser](33-browser.md)). That uses no screen, mouse or keyboard: it runs in the background, works in View
+only, and Harness Link refuses your home network (your router, the device itself, the other machines of the house)
+and any private address by itself. **Pause** on a phone stops it at once, as does taking the device's access back.
+The live log of a computer says *Browser exit* when it starts.
+
 On the device itself you can stop Claude at any time: Ctrl+C in the Harness Link window of a computer, **Pause** on a
 phone. Removing a device (**Remove**) disconnects it, and Harness Link there forgets your server and stops.
 

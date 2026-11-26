@@ -829,6 +829,8 @@ export type Device = {
   claude: boolean
   used_by: { session: string; owner: string; at: number } | null
   watched: boolean
+  /** connections of the Harness Browser going out through it now, and the last one (a browser exit) */
+  relay?: { open: number; at: number | null } | null
   hello: { v: string; os: string; arch: string; caps: string[]; screen: { w: number; h: number; scale?: number } | null; note: string; screens?: DeviceScreen[]; display?: number | null } | null
   /** the screen chosen (index in hello.screens), -1 / absent = the main one */
   display?: number
@@ -1600,7 +1602,7 @@ type BrowserProfileRow = BrowserProfile & {
   /** agents whose browser is on and runs on it */
   agents: number
 }
-export type BrowserExitKind = 'proxy' | 'tailscale' | 'wireguard'
+export type BrowserExitKind = 'proxy' | 'tailscale' | 'wireguard' | 'device'
 /** What the sites see through an exit (ip-api.com through it), its delay and speed. */
 export type BrowserExitTest = {
   ok: boolean
@@ -1625,6 +1627,8 @@ export type BrowserExit = {
   user?: string
   node?: string
   login_server?: string
+  /** device exit: the id of the device (Settings -> Devices) */
+  device?: string
   state: 'up' | 'down' | 'unknown'
   since: number | null
   error: string

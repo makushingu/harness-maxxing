@@ -10,6 +10,8 @@ while Chromium, the pages and everything else stay on this server. Never the who
       tailscale  {node, login_server}   a `tailscaled` of its own, in userspace, that only the browser uses; `node` =
                  the device chosen as exit node (a phone with "Run as exit node", a box, an Apple TV)
       wireguard  {}                     the box's WireGuard config: vault key BROWSER_EXIT_<ID>; `wireproxy`
+      device     {device}               one of the person's devices running Harness Link (Settings -> Devices): its
+                 connections go through the device's own websocket (devices/relay.py), nothing to install
 
 Every exit looks the same to the proxy: an upstream SOCKS5 / HTTP proxy (`upstream()`). The proxy resolves and checks
 each host on this server first (never the house's network, never a private address), then asks the exit for the
@@ -109,6 +111,12 @@ def clean_exit(raw: object, strict: bool = False) -> dict | None:
             bad("login_server: an https:// address (Headscale)")
             ls = ""
         out.update(node=node, login_server=ls)
+    elif kind == "device":
+        did = str(src.get("device") or "").strip()[:40]
+        if did and not re.match(r"^[A-Za-z0-9_-]{1,40}\Z", did):
+            bad("device: the id of a device of Settings -> Devices")
+            did = ""
+        out.update(device=did)
     return out
 
 
@@ -145,7 +153,7 @@ def set_exit(values: dict, eid: str | None = None, secret: str | None = None) ->
     from .. import vault
     with browser._slock:
         s = browser.settings()
-        values = {k: v for k, v in (values or {}).items() if k in ("name", "type", "url", "user", "node", "login_server")}
+        values = {k: v for k, v in (values or {}).items() if k in ("name", "type", "url", "user", "node", "login_server", "device")}
         if eid is None:
             if len(s["exits"]) >= browser.MAX_EXITS:
                 raise browser.BrowserError(409, "too_many", f"At most {browser.MAX_EXITS} exits")
@@ -632,6 +640,8 @@ class Runtime:
         each connection). ExitDown when it cannot carry traffic. A page opens dozens of connections at once: they share
         one computation (Tailscale runs commands), and an exit found down is not asked again for DOWN_KEEP s."""
         eid = e["id"]
+        if e["type"] == "device":                     # cheap, and its state changes at once (online, paused)
+            return self._upstream(e)
         up = self._known(eid)
         if up is not None:
             return up
@@ -676,6 +686,8 @@ class Runtime:
             with contextlib.suppress(OSError):
                 return Upstream("socks5", "127.0.0.1", port, SOCKS_USER, (_dir(e["id"]) / "socks").read_text().strip())
             return Upstream("socks5", "127.0.0.1", port)     # started before its SOCKS server asked for a password
+        if kind == "device":
+            return _device_upstream(e)
         raise ExitDown("unknown exit")
 
     async def check(self, eid: str) -> bool:
@@ -749,6 +761,45 @@ class Runtime:
                     await self.check(eid)
             except Exception:  # noqa: BLE001
                 log.exception("browser exits watcher")
+
+
+def device_down(e: dict) -> str:
+    """Why a device exit cannot carry traffic now ("" = it can)."""
+    from .. import devices
+    from ..devices import store
+    from ..devices.hub import hub
+    did = e.get("device") or ""
+    if not did:
+        return "choose the device of this exit"
+    if not devices.feature_on():
+        return "Devices are off (Settings -> Features -> Devices)"
+    dev = store.get(did)
+    if dev is None:
+        return "this device was removed from Settings -> Devices"
+    if not dev.get("confirmed"):
+        return f"{dev.get('name') or did} is not accepted yet (Settings -> Devices)"
+    c = hub().conn(did)
+    name = dev.get("name") or did
+    if c is None:
+        what = "open the Harness Link app" if dev.get("kind") == "android" else "type harness-link in a Terminal"
+        return f"{name} is offline: {what} on it"
+    if "relay" not in (c.hello.get("caps") or []):
+        return f"Harness Link on {name} is too old to be a browser exit: update it"
+    if c.paused:
+        return f"Harness Link is paused on {name}"
+    return ""
+
+
+def _device_upstream(e: dict) -> Upstream:
+    from ..devices import relay
+    why = device_down(e)
+    if why:
+        raise ExitDown(why)
+    try:
+        port = relay.ensure_sync()
+    except Exception as ex:  # noqa: BLE001
+        raise ExitDown(f"the relay could not start ({ex})") from None
+    return Upstream("socks5", "127.0.0.1", port, e["device"], relay.socks().token)
 
 
 _TS_WHY = {"needs_setup": "Tailscale is not installed on this server",

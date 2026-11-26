@@ -58,7 +58,7 @@ class LinkService : Service() {
     private lateinit var loop: Handler   // connection state machine: all changes happen here
     private val backoff = Backoff()
 
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     @Volatile private var generation = 0
     /** `(generation, may act)` from the last `access` frame of that connection; null = not told yet. */
     @Volatile private var access: Pair<Int, Boolean>? = null
@@ -66,6 +66,9 @@ class LinkService : Service() {
     private var connectedAt = 0L
     private var lastHello: String? = null
     private val waiting = AtomicInteger(0)
+    /** The phone as an exit of the Harness Browser (Relay.kt): its own threads, outside the queue of commands. */
+    private val relay = Relay({ ws }, { Log.i(TAG, "browser exit: a connection goes out through this phone") },
+        { ::config.isInitialized && config.paused })
     private val reconnect = Runnable { connect() }
     /** The hello is sent again whenever it changes (rotation, accessibility, name, pause). */
     private val helloCheck = object : Runnable {
@@ -159,6 +162,11 @@ class LinkService : Service() {
                     return
                 }
                 val f = Protocol.parse(text) ?: return
+                if (f.t == "tcp" && f.id != null) {
+                    if (config.paused) webSocket.send(Protocol.err(f.id, Protocol.Err.PAUSED, "The person paused Harness Link on the phone"))
+                    else relay.open(webSocket, f)
+                    return
+                }
                 // Frames without a reply are handled here, so a full queue never drops them.
                 when (f.t) {
                     "access" -> {
@@ -187,8 +195,10 @@ class LinkService : Service() {
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                // The protocol has no binary frames: ignored, but a huge one closes the socket too.
-                if (gen == generation && bytes.size > Protocol.MAX_FRAME_CHARS) webSocket.close(1009, "message too big")
+                // Binary frames carry the browser exit's data (Relay.kt); a huge one closes the socket.
+                if (gen != generation) return
+                if (bytes.size > Protocol.MAX_FRAME_CHARS) webSocket.close(1009, "message too big")
+                else relay.onFrame(bytes)
             }
 
             fun closed(webSocket: WebSocket, code: Int) {
@@ -216,6 +226,7 @@ class LinkService : Service() {
     private fun onDown(revoked: Boolean, why: String) {
         generation++ // requests still queued from this connection are skipped (see handle)
         ws = null
+        relay.closeAll()
         loop.removeCallbacks(helloCheck)
         // The backoff starts over only after a connection that lasted 30 s.
         if (connectedAt > 0 && SystemClock.elapsedRealtime() - connectedAt >= 30_000) backoff.reset()
@@ -240,6 +251,7 @@ class LinkService : Service() {
         generation++
         ws?.close(1000, null)
         ws = null
+        relay.closeAll()
     }
 
     private fun sendHelloIfChanged() {
@@ -260,7 +272,7 @@ class LinkService : Service() {
             config.paused -> "Paused on the phone"
             else -> ""
         }
-        val caps = if (a11y) Protocol.CAPS else listOf("apps")
+        val caps = if (a11y) Protocol.CAPS else Protocol.CAPS_NO_A11Y
         return Protocol.hello(
             name = config.name,
             arch = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
@@ -334,6 +346,7 @@ class LinkService : Service() {
 
     private fun setPaused(on: Boolean) {
         config.paused = on
+        if (on) relay.closeAll(tell = true)      // paused: the browser exit stops too, not only new connections
         ws?.send(Protocol.paused(on))
         sendHelloIfChanged()
         LinkState.notifyChanged()
@@ -357,6 +370,7 @@ class LinkService : Service() {
         loop.post { closeSocket() }
         loopThread.quitSafely()
         worker.shutdownNow()
+        relay.shutdown()
         if (LinkState.conn != LinkState.Conn.NOT_PAIRED) LinkState.set(LinkState.Conn.OFFLINE)
         super.onDestroy()
     }

@@ -1,16 +1,17 @@
 // Exits of the Harness Browser (Browser page -> an exit): where a profile's pages go out. Adding one = 4 choices
-// explained (a phone: iPhone or Android, a rented proxy, a box / router with WireGuard, my computer later); each has its own
-// page: a wizard for the phone (each step ticks itself when Harness sees it done), a form for the proxy and the box.
+// explained (a phone: iPhone or Android, a rented proxy, a box / router with WireGuard, one of my devices running Harness
+// Link); each has its own page: a wizard for the phone (each step ticks itself when Harness sees it done), a form for the
+// proxy and the box, a list of the devices.
 // "Test" says what the sites see: the address, its country and operator, its kind (internet provider, mobile network or
 // datacenter - a rented proxy that is in fact a datacenter is said plainly), the delay and the speed.
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, ExternalLink, Globe, Laptop, Loader2, Router, Server, Smartphone, Trash2 } from 'lucide-react'
 import { useT } from '@/i18n'
-import { useBrowserSetup, useBrowserStatus, useSaveExit, useTailscale, useTailscaleSet, useTestExit, type ExitInput } from '@/lib/queries'
+import { useBrowserSetup, useBrowserStatus, useDevices, useSaveExit, useTailscale, useTailscaleSet, useTestExit, type ExitInput } from '@/lib/queries'
 import type { BrowserExit, BrowserExitKind, BrowserExitTest } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { Badge, Button, confirm, Input, Label, SecretInput, Segmented, Textarea } from '@/components/ui'
+import { Badge, Button, confirm, Input, Label, SecretInput, Segmented, Select, Textarea } from '@/components/ui'
 import { QRCode } from '@/components/ui/qr-code'
 import { Callout } from '@/features/common'
 import { exitLine, exitTone } from './profiles'
@@ -32,19 +33,18 @@ export function AddExit() {
   const save = useSaveExit()
   const add = (type: BrowserExitKind) =>
     save.mutate({ type, name: t(`browser.exit.kind.${type}`) }, { onSuccess: (e) => 'id' in e && nav(`/settings/browser?exit=${encodeURIComponent(e.id)}`) })
-  const card = (key: BrowserExitKind | 'pc', Icon: typeof Globe, recommended = false) => (
+  const card = (key: BrowserExitKind, Icon: typeof Globe, recommended = false) => (
     <button
       key={key}
       type="button"
-      disabled={key === 'pc' || save.isPending}
-      onClick={() => key !== 'pc' && add(key)}
+      disabled={save.isPending}
+      onClick={() => add(key)}
       className={cn('grid gap-2 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-55', recommended && 'border-primary/50')}
       data-testid={`browser-add-exit-${key}`}
     >
       <span className="flex items-center gap-2 font-medium">
         <Icon className="size-4 text-primary" /> {t(`browser.add.${key}.title`)}
         {recommended && <Badge variant="success">{t('browser.add.recommended')}</Badge>}
-        {key === 'pc' && <Badge variant="muted">{t('browser.add.soon')}</Badge>}
       </span>
       <span className="text-[13px] text-muted-foreground">{t(`browser.add.${key}.desc`)}</span>
       <span className="text-[12px] text-muted-foreground">{t(`browser.add.${key}.needs`)}</span>
@@ -57,7 +57,7 @@ export function AddExit() {
         {card('tailscale', Smartphone, true)}
         {card('proxy', Server)}
         {card('wireguard', Router)}
-        {card('pc', Laptop)}
+        {card('device', Laptop)}
       </div>
       <p className="text-[12px] text-muted-foreground">{t('browser.add.never')}</p>
     </div>
@@ -149,6 +149,7 @@ export function ExitPanel({ exit }: { exit: BrowserExit }) {
       {exit.type === 'tailscale' && <TailscaleWizard exit={exit} />}
       {exit.type === 'proxy' && <ProxyForm exit={exit} />}
       {exit.type === 'wireguard' && <WireGuardForm exit={exit} />}
+      {exit.type === 'device' && <DevicePick exit={exit} />}
       {exit.type !== 'tailscale' && <TestBlock id={exit.id} last={exit.test} />}
       <div className="grid gap-2 border-t pt-4">
         <p className="text-[12px] text-muted-foreground">
@@ -187,6 +188,45 @@ function ToolsMissing() {
       {t('browser.exit.toolsDesc')}
       {st?.setup.error && <span className="mt-1 block text-destructive">{st.setup.error}</span>}
     </Callout>
+  )
+}
+
+/** A device exit: which of the person's devices (Settings -> Devices) carries the pages. */
+function DevicePick({ exit }: { exit: BrowserExit }) {
+  const t = useT()
+  const save = useSaveExit()
+  const { data } = useDevices()
+  const devices = (data?.devices || []).filter((d) => d.confirmed)
+  const cur = devices.find((d) => d.id === exit.device)
+  const old = cur?.online && !(cur.hello?.caps || []).includes('relay')
+  return (
+    <div className="grid max-w-xl gap-3" data-testid="browser-device-exit">
+      <p className="text-[13px] text-muted-foreground">{t('browser.device.desc')}</p>
+      {data && !data.feature ? (
+        <Callout tone="info" action={<Button size="sm" variant="outline" asChild><Link to="/settings/features">{t('browser.device.turnOn')}</Link></Button>}>
+          {t('browser.device.off')}
+        </Callout>
+      ) : data && !devices.length ? (
+        <Callout tone="info" action={<Button size="sm" variant="outline" asChild><Link to="/settings/devices">{t('browser.device.add')}</Link></Button>}>
+          {t('browser.device.none')}
+        </Callout>
+      ) : (
+        <div className="grid gap-1.5">
+          <Label htmlFor="exit-device">{t('browser.device.which')}</Label>
+          <Select
+            id="exit-device"
+            className="w-72"
+            value={exit.device || ''}
+            placeholder={t('browser.device.choose')}
+            onValueChange={(v) => v !== exit.device && save.mutate({ id: exit.id, device: v })}
+            options={devices.map((d) => ({ value: d.id, label: `${d.name} · ${d.online ? t('browser.device.online') : t('browser.device.offline')}` }))}
+          />
+        </div>
+      )}
+      {cur && !cur.online && <p className="text-[12px] text-muted-foreground">{t(cur.kind === 'android' ? 'browser.device.startPhone' : 'browser.device.startPc')}</p>}
+      {old && <Callout tone="warning">{t('browser.device.old')}</Callout>}
+      <p className="text-[12px] text-muted-foreground">{t('browser.device.safe')}</p>
+    </div>
   )
 }
 

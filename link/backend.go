@@ -9,6 +9,7 @@ const (
 	capScreen = "screen"
 	capInput  = "input"
 	capApps   = "apps"
+	capRelay  = "relay"
 )
 
 type screenInfo struct {
@@ -66,7 +67,7 @@ func (i backendInfo) capsList() []string {
 			l = append(l, c)
 		}
 	}
-	return l
+	return append(l, capRelay) // a browser exit needs no screen nor permission
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);

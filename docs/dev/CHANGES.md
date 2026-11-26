@@ -41,6 +41,26 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   - `usage_alerts.py` (called from `api/stats._turn_end`, in a thread, after the budget check): config `alert_spend_factor` (3.0; 0 = off, else 1.5-100), `alert_turn_usd` (0 = off), `alert_tool_errors` (true), all three in `GET/PUT /api/settings`. Usual day = median cost of the last `BASE_DAYS` 14 days that had usage, at least `BASE_MIN` 3 of them; floors `FLOOR_USD` 5 (server) and `AGENT_FLOOR_USD` 2 (an agent); the per-day costs are kept `BASE_CACHE_S` 30 min (0.95 s cold on a server with 2 weeks at ~250 $ a day). Failed tools are read from `service.ended_turn_steps` (the last 40 tools of the turn). Feed source `system`, dedupe `usage:spike:<day>[:<agent path>]`, `usage:turn:<sid>:<turn>`, `usage:errors:<sid>:<turn>`; a silent agent gets no spike event. On by default on existing installs too (two notifications at most a day per cause, nothing stopped).
   - UI check: three journeys more (`usage-agents`, `logs-search`, `turn-details`), 24 in all.
   - Web: Usage (tab Agent, cost column, export links), `features/agents/AgentUsage.tsx`, System (`LogsCard` filters, `MetricsCard`), `pages/sessions/TurnDetails.tsx` (lazy, i18n group `trace` on demand, loaded when the ⚙ menu is reached: nothing added to the first load). Mock: the new routes, plus `GET /api/agents/:project/:topic/:name` (the agent page of the mock answered "Agent not found").
+- Browser exit of type `device` (`browser.EXIT_TYPES`, `ExitIn.device`, `clean_exit` keeps `device`): the profile's
+  connections go through a device's websocket. `devices/relay.py` (loopback SOCKS5 with a per-process password ->
+  `hub.open_tcp` -> `{"t":"tcp", id, c, ip, port}` + binary frames `>BI` op/c), `exits.device_down()` /
+  `_device_upstream()`, not cached in `Runtime.upstream`. `hub.serve` now reads `ws.receive()` (text and bytes; a
+  disconnect raises `WebSocketDisconnect` as before); `public()` adds `relay {open, at}`.
+- Harness Link protocol v2 + cap `relay` (`link/PROTOCOL.md`): `link/relay.go` (desktop, always advertised) and
+  `android/.../Relay.kt` (also without accessibility; OkHttp `queueSize()` > 1 MB = wait, no 16 MB failure);
+  both refuse non-public addresses (`refusedNets`, also NAT64 / 6to4 / Teredo, IPv6 only `2000::/3`), their own
+  interfaces' addresses and on-link prefixes (`ownNets` / `interfaceNets`) and port 25 themselves; the server also
+  refuses the device's own public addresses (`Hub.seen`: websocket addresses + egress learned through the device by
+  `relay.learn_egress`, `http://1.1.1.1/cdn-cgi/trace` and its IPv6 twin, once per websocket; IPv4 exact, IPv6 /56)
+  and an unaccepted or paused device. Flow control both ways: op `2` ack (uint32 bytes) per delivered data frame,
+  window 1 MB / 128 frames, 5 min without ack = end.
+  Desktop relays only while `access` is ok and ends all on `access` wait; Android pause ends all (`closeAll(tell)`).
+  A failed / timed-out open sends `end`; each connection is tied to its websocket; SOCKS handshake under one 10 s
+  timeout; device dial 10 s, `OPEN_TIMEOUT` 12 s. Link
+  0.1.2 (Android versionCode 3): a `link-v0.1.2` release + `link.json` are needed at the version, older apps answer
+  `unsupported` (no cap) and the exit says "too old".
+- UI: `Exits.tsx` card `device` (was `pc`, "soon") + `DevicePick`; `DevicesSettings` row shows `devices.relay` while
+  `relay.open`. i18n: `browser.add.pc.*`, `browser.add.soon` removed.
 
 ## 2.0.0-alpha.177 - 2026-11-29
 

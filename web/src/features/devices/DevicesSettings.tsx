@@ -125,6 +125,12 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
             <span className="inline-flex items-center gap-1.5">
               <StatusDot tone={d.online ? (d.claude ? 'running' : 'ok') : 'idle'} pulse={d.claude} /> {state}
             </span>
+            {!!d.relay?.open && (
+              <>
+                <span aria-hidden>·</span>
+                <span data-testid="device-relay">{t('devices.relay')}</span>
+              </>
+            )}
           </span>
         </div>
         <Button size="sm" variant="outline" className="shrink-0" disabled={!d.online} onClick={onWatch} data-testid="device-watch">

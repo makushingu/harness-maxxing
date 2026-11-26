@@ -1,8 +1,8 @@
 """The devices' websockets (WS /api/devices/ws, out of each Harness Link): many devices at once, requests with ids.
 
-Server -> device: `shot`, `input`, `tree`, `tap_node`, `set_text`, `apps`, `open` (answered `ok` / `err` with the same
-`id`), `state` (no answer: who is using it), `unpair`. Device -> server: `hello`, `paused`, answers. Protocol:
-link/PROTOCOL.md (v2).
+Server -> device: `shot`, `input`, `tree`, `tap_node`, `set_text`, `apps`, `open`, `tcp` (answered `ok` / `err` with
+the same `id`), `state` (no answer: who is using it), `unpair`. Device -> server: `hello`, `paused`, answers. Binary
+frames, both ways: the bytes of the TCP connections of a browser exit (relay.py). Protocol: link/PROTOCOL.md (v2).
 
 Who has the device: Claude (its tools, `busy` while it acts), or the person (the live view: they take over, then hand
 back with a word). While the person has it, Claude's input is refused.
@@ -17,9 +17,12 @@ import logging
 import time
 from typing import Any, Callable
 
+from starlette.websockets import WebSocketDisconnect
+
 from . import store
 
 log = logging.getLogger("maxxing.devices")
+_ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (kept from the garbage collector)
 
 MAX_FRAME = 16 * 1024 * 1024
 CLAUDE_BUSY_S = 15.0                 # Claude's last action this long ago: the device stops showing "Claude is using it"
@@ -30,7 +33,7 @@ LIVE_YIELD_S = 1.0                   # a request of Claude this recent (or still
 HELLO_WRITE_S = 1.0                  # a device's hello is written to devices.json at most once a second, when it changed
 MAX_SCREENS = 16                     # screen numbers 0..15 (store.update refuses others)
 NOTE_MAX = 200
-TIMEOUTS = {"shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0, "apps": 20.0, "open": 20.0}
+TIMEOUTS = {"tcp": 20.0, "shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0, "apps": 20.0, "open": 20.0}
 
 
 def finite(v) -> bool:
@@ -73,11 +76,19 @@ class Conn:
         self.unstored: dict | None = None             # newer fields waiting for HELLO_WRITE_S
         self.flush: asyncio.Task | None = None
         self.resized = False                          # a picture showed a new screen size: Claude is told with it
+        self.streams: dict[int, Any] = {}             # c -> relay.Stream: TCP connections of a browser exit
+        self._cids = 0
+        self.relay_at = 0.0                           # the last connection opened as a browser exit
+        client = getattr(ws, "client", None)
+        self.peer = str(getattr(client, "host", "") or "")   # the device's address as seen here (its house's)
+        self.egress: asyncio.Task | None = None       # learning the addresses the device goes out with (relay.learn_egress)
+        self.egress_retry = 0.0                       # nothing learned: asked again on a connection after this (monotonic)
 
 
 class Hub:
     def __init__(self) -> None:
         self.conns: dict[str, Conn] = {}
+        self.seen: dict[str, list[str]] = {}          # device id -> its own public addresses (websockets, egress)
         self.human: dict[str, tuple[int, float]] = {}          # device -> (viewer id, since): the person has it
         self.claude_at: dict[str, float] = {}                 # device -> Claude's last action
         self.used_by: dict[str, dict] = {}                    # device -> {session, owner, at}: who used it last
@@ -109,6 +120,7 @@ class Hub:
         claude = time.time() - self.claude_at.get(device_id, 0) < CLAUDE_BUSY_S
         return {"online": c is not None, "paused": bool(c and c.paused), "human": device_id in self.human,
                 "claude": claude, "used_by": u if u and claude else None, "watched": bool(self.viewers.get(device_id)),
+                "relay": {"open": len(c.streams), "at": c.relay_at or None} if c else None,
                 "hello": ({k: c.hello.get(k) for k in ("v", "os", "arch", "caps", "screen", "note", "screens", "display")}
                           if c else None)}
 
@@ -120,6 +132,7 @@ class Hub:
             await self._close(old, 4000)
         c = Conn(ws, dev["id"])
         self.conns[dev["id"]] = c
+        self.saw(dev["id"], c.peer)
         self._ensure_ticker()
         _invalidate()
         try:
@@ -131,11 +144,14 @@ class Hub:
                 if pending:
                     raw = pending.pop(0)
                 else:
-                    try:
-                        raw = await ws.receive_text()
-                    except KeyError:                   # a binary frame: not part of the protocol
+                    m = await ws.receive()
+                    if m.get("type") == "websocket.disconnect":
+                        raise WebSocketDisconnect(m.get("code") or 1000)
+                    if m.get("bytes") is not None:     # a browser exit's bytes
+                        self._on_bytes(c, m["bytes"])
                         continue
-                if len(raw) > MAX_FRAME:
+                    raw = m.get("text")
+                if not isinstance(raw, str) or len(raw) > MAX_FRAME:
                     continue
                 try:
                     msg = json.loads(raw)
@@ -211,9 +227,33 @@ class Hub:
             log.exception("device %s: hello not recorded", c.id)
         _invalidate()
 
+    def _on_bytes(self, c: Conn, raw: bytes) -> None:
+        from . import relay
+        f = relay.parse(raw)
+        if f is None:
+            return
+        op, cid, data = f
+        s = c.streams.get(cid)
+        if s is None:
+            return
+        if op == relay.OP_DATA and data:
+            s.feed(data)
+        elif op == relay.OP_ACK and len(data) >= 4:
+            s.acked(int.from_bytes(data[:4], "big"))
+        elif op == relay.OP_END:
+            c.streams.pop(cid, None)
+            s.closed = True                            # the device knows: no end to send back
+            s.feed(None)
+            if not c.streams:
+                _invalidate()
+
     def _gone(self, c: Conn) -> None:
         self.conns.pop(c.id, None)
         self.human.pop(c.id, None)
+        for s in list(c.streams.values()):
+            s.closed = True
+            s.feed(None)
+        c.streams.clear()
         for f in c.wait.values():
             if not f.done():
                 f.set_exception(Offline())
@@ -242,6 +282,80 @@ class Hub:
     async def send(self, c: Conn, msg: dict) -> None:
         async with c.lock:
             await c.ws.send_text(json.dumps(msg))
+
+    async def send_bytes(self, c: Conn, data: bytes) -> None:
+        async with c.lock:
+            await c.ws.send_bytes(data)
+
+    async def open_tcp(self, device_id: str, ip: str, port: int):
+        """A TCP connection from the device to ip:port (a browser exit): a relay.Stream once the device connected.
+        Offline / DeviceError (refused: not a public address; unsupported: too old a Harness Link) / TimeoutError."""
+        from . import relay
+        c = self.conns.get(device_id)
+        if c is None:
+            raise Offline()
+        if "relay" not in (c.hello.get("caps") or []):
+            raise DeviceError("unsupported", "this Harness Link is too old to be a browser exit: update it")
+        if not (c.access and c.access[0]):
+            raise DeviceError("refused", "this device is not accepted yet")
+        if not relay.public_ip(ip) or port in relay.BLOCKED_PORTS:
+            raise DeviceError("refused", "not a public internet address")
+        if c.paused:
+            raise DeviceError("paused", "paused on the device")
+        if c.egress is None and time.monotonic() >= c.egress_retry:   # first connection here: its own addresses first
+            c.egress = asyncio.get_running_loop().create_task(relay.learn_egress(self, c))
+        if c.egress is not None:
+            task = c.egress
+            learned = await asyncio.shield(task)
+            if not learned and c.egress is task:       # paused meanwhile, 1.1.1.1 slow or blocked: asked again later
+                c.egress, c.egress_retry = None, time.monotonic() + relay.EGRESS_RETRY
+        if any(relay.same_network(ip, a) for a in self.seen.get(device_id, ())):
+            raise DeviceError("refused", "the device's own network")    # its router (hairpin) or a machine of the house
+        return await self.open_raw(c, ip, port)
+
+    def saw(self, device_id: str, addr: str) -> None:
+        """An address of the device's own network (a websocket came from it, or the device goes out with it)."""
+        from . import relay
+        if not relay.public_ip(addr):
+            return
+        l = self.seen.setdefault(device_id, [])
+        if addr in l:
+            l.remove(addr)
+        l.append(addr)
+        del l[:-16]
+
+    async def open_raw(self, c: Conn, ip: str, port: int):
+        """open_tcp without the checks of the device's own addresses (relay.learn_egress)."""
+        from . import relay
+        device_id = c.id
+        if self.conns.get(device_id) is not c:
+            raise Offline()
+        if len(c.streams) >= relay.MAX_STREAMS:
+            raise DeviceError("busy", "too many connections through this device")
+        c._cids = c._cids % 0xFFFFFFFF + 1
+        cid = c._cids
+        s = relay.Stream(self, c, cid)
+        c.streams[cid] = s                             # before the request: the device may send bytes right after ok
+        try:
+            await self.request(device_id, {"t": "tcp", "c": cid, "ip": ip, "port": port}, relay.OPEN_TIMEOUT)
+        except BaseException:
+            c.streams.pop(cid, None)
+            s.closed = True
+            if self.conns.get(device_id) is c:          # a late ok would leave it open on the device: end it
+                t = asyncio.get_running_loop().create_task(self._end_quietly(c, cid))
+                _ENDS.add(t)
+                t.add_done_callback(_ENDS.discard)
+            raise
+        fresh = time.time() - c.relay_at > 30 or len(c.streams) == 1   # the device line says "browser exit"
+        c.relay_at = time.time()
+        if fresh:
+            _invalidate()
+        return s
+
+    async def _end_quietly(self, c: Conn, cid: int) -> None:
+        from . import relay
+        with contextlib.suppress(Exception):
+            await self.send_bytes(c, relay.frame(relay.OP_END, cid))
 
     async def request(self, device_id: str, msg: dict, timeout: float | None = None, claude: bool = False) -> dict:
         """Send a request, wait for its answer. Offline / DeviceError / asyncio.TimeoutError. `claude`: one of Claude's
