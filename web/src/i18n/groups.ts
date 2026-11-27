@@ -70,6 +70,12 @@ export const GROUPS = {
   vmode: ['vmode'],
   // the plain-language titles of tool calls in a thread (pages/sessions/toolLabel.ts): on the first title shown
   tlabel: ['tl'],
+  // rarely shown, on their first text asked: the install dialog of the app (pwa/), the donation links, a diagram's
+  // and a presentation's controls, the side question panel of a session
+  pwa: ['pwa'],
+  donation: ['donation'],
+  diagram: ['diagram', 'presentation'],
+  aside: ['aside'],
 } as const satisfies Record<string, readonly string[]>
 
 export type Group = keyof typeof GROUPS
