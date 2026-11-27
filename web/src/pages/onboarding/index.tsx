@@ -4,7 +4,7 @@ import * as React from 'react'
 import { store as lsStore } from '@/lib/utils'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
-import { useClaudeStatus, useCompleteOnboarding, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings } from '@/lib/queries'
+import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings } from '@/lib/queries'
 import { browserTimezone } from '@/lib/timezones'
 import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
@@ -18,6 +18,7 @@ import { useDocumentTitle } from '@/components/shell/Page'
 import { RegionFields } from '@/features/general/RegionFields'
 import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
+import { ActiveEngineSetup } from '@/features/engines/EnginesSettings'
 import { CreateProjectTopic } from '@/features/workspace/CreateProjectTopic'
 import { TelegramSetup } from '@/features/telegram/TelegramSetup'
 import { BackupSetup, BackupWhy } from '@/features/backup/BackupSetup'
@@ -299,6 +300,17 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
 function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   const t = useT()
   const { data: s } = useClaudeStatus()
+  const { id, caps } = useActiveEngine()
+  if (id !== 'claude-code') {                      // installed on Codex / OpenCode: that engine is the one to connect
+    const ready = !!caps?.ready
+    return (
+      <>
+        <StepHeader step="claude" title={t('onb.engine.title', { engine: caps?.label || id })} description={t('onb.engine.desc')} />
+        <ActiveEngineSetup />
+        <StepFooter onBack={onBack} onNext={onNext} onSkip={ready ? undefined : onNext} skipLabel={t('onb.claude.later')} nextDisabled={!ready} />
+      </>
+    )
+  }
   const ok = !!s?.auth.ok
   return (
     <>

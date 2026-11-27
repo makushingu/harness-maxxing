@@ -355,3 +355,18 @@ def test_the_public_clone_is_partial_and_still_updates(tmp_path):
     git("cherry-pick", "main", cwd=opt)
     assert (opt / "big.txt").read_text() == "version 3\n" and (opt / "README.md").read_text() == "my change\n"
     assert git("show", "HEAD~4:big.txt", cwd=opt).startswith("version 0")   # an old version, fetched on demand
+
+
+def test_installer_engine_choice(tmp_path):
+    """ENGINE is checked like every input; without a terminal (or ASSUME_YES) it is Claude Code, a re-run keeps the
+    configured one."""
+    base = {"INSTALL_DIR": str(tmp_path / "opt"), "WORKSPACE": str(tmp_path / "ws"), "STATE_DIR": str(tmp_path / "st"),
+            "CACHE_DIR": str(tmp_path / "cache"), "ASSUME_YES": "1"}
+    r = sh("check_inputs", **base, ENGINE="gemini")
+    assert r.returncode != 0 and "ENGINE must be" in r.stdout + r.stderr
+    r = sh('choose_engine >/dev/null; echo "e=$ENGINE"', **base)
+    assert "e=claude-code" in r.stdout
+    (tmp_path / "st").mkdir()
+    (tmp_path / "st" / "config.json").write_text('{"engine": "opencode"}')
+    r = sh('choose_engine >/dev/null; echo "e=$ENGINE"', **base)
+    assert "e=opencode" in r.stdout

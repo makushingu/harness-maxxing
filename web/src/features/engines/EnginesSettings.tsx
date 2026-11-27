@@ -7,7 +7,8 @@ import { Link, useSearchParams } from 'react-router'
 import { Check, Download, Minus, Plus, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
 import { api } from '@/lib/api'
-import { useEngineCatalog, useEngines, useInstallEngine, useSaveEngines } from '@/lib/queries'
+import { useCodexLogin, useEngineCatalog, useEngines, useInstallEngine, useSaveEngines, useStartCodexLogin } from '@/lib/queries'
+import { useQueryClient } from '@tanstack/react-query'
 import type { Engine, EngineImpact } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Badge, Button, confirm, Segmented, Skeleton, Spinner } from '@/components/ui'
@@ -16,6 +17,7 @@ import { Callout, SettingRow } from '@/features/common'
 import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
+import { ProvidersSettingsSection } from './ProvidersSettings'
 
 export function EngineSettingsSection() {
   const t = useT()
@@ -110,6 +112,20 @@ function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
   )
 }
 
+/** The onboarding of an installation on another engine than Claude Code: that engine's panel (program, sign-in,
+ * providers, models), then the keys of Settings -> Providers. */
+export function ActiveEngineSetup() {
+  const { data: st } = useEngines()
+  if (!st) return <Skeleton className="h-40" />
+  const active = st.engines.find((e) => e.id === st.active) || st.engines[0]
+  return (
+    <div className="grid gap-6">
+      <Panel e={active} active={active} />
+      {active.providers.some((p) => p.kind === 'key') && <ProvidersSettingsSection />}
+    </div>
+  )
+}
+
 /** One engine: the same blocks for all - state (program, sign-in, providers, the switch), models, its own settings. */
 function Panel({ e, active }: { e: Engine; active: Engine }) {
   const t = useT()
@@ -159,6 +175,7 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
               <Callout tone="info">{t('engines.planned')}</Callout>
             </div>
           )}
+          {e.id === 'codex' && !!e.installed && <CodexSignIn e={e} />}
           {e.id === 'opencode' && (
             <div className="py-3">
               <Callout tone="info">{t('engines.opencode.limits')}</Callout>
@@ -331,5 +348,45 @@ function Matrix() {
       </div>
       {st.engines.some((e) => e.status === 'planned') && <p className="mt-2 text-xs text-muted-foreground">{t('engines.matrix.planned')}</p>}
     </SettingsCard>
+  )
+}
+
+/** Codex on a ChatGPT plan: a device code (no browser on a server) - open the link, type the code, done. */
+function CodexSignIn({ e }: { e: Engine }) {
+  const t = useT()
+  const start = useStartCodexLogin()
+  const [asked, setAsked] = React.useState(false)
+  const { data } = useCodexLogin(asked)
+  const st = asked ? data || start.data : undefined
+  const qc = useQueryClient()
+  React.useEffect(() => {
+    if (st?.state === 'done') qc.invalidateQueries({ queryKey: ['engines'] })
+  }, [st?.state, qc])
+  const waiting = st?.state === 'waiting'
+  return (
+    <SettingRow
+      label={t('engines.codex.signin')}
+      description={
+        <span className="grid gap-1">
+          <span>{e.signed_in ? t('engines.codex.signedIn') : t('engines.codex.signinDesc')}</span>
+          {waiting && st.url && (
+            <span data-testid="codex-login-code">
+              {t('engines.codex.step')}{' '}
+              <a href={st.url} target="_blank" rel="noreferrer" className="underline">{st.url}</a>{' '}
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">{st.code}</code>
+            </span>
+          )}
+          {st?.state === 'failed' && <span className="text-destructive">{st.error || t('engines.codex.failed')}</span>}
+        </span>
+      }
+    >
+      {!waiting && (
+        <Button size="sm" variant="outline" loading={start.isPending} data-testid="codex-login"
+          onClick={() => start.mutate(undefined, { onSuccess: () => setAsked(true) })}>
+          {t(e.signed_in ? 'engines.codex.again' : 'engines.codex.btn')}
+        </Button>
+      )}
+      {waiting && <Spinner />}
+    </SettingRow>
   )
 }

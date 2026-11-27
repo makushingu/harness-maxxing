@@ -1874,6 +1874,8 @@ export type Engine = {
   /** Nothing missing: Harness can be switched to it. */
   ready: boolean
   installing: boolean
+  /** Codex: signed in (ChatGPT plan or `codex login`) */
+  signed_in?: boolean
 }
 /** ONE active engine for the whole of Harness. */
 export type EnginesState = { active: string; engines: Engine[] }
@@ -1900,3 +1902,10 @@ export type Provider = {
   usage?: { used: number; limit: number | null; remaining: number | null; free_tier: boolean } | null
 }
 export type ProvidersState = { providers: Provider[]; keys: string[] }
+
+export interface CodexLogin {
+  state: 'idle' | 'waiting' | 'done' | 'failed'
+  url: string
+  code: string
+  error: string
+}

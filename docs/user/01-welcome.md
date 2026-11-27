@@ -70,9 +70,9 @@ missing and never re-create a project or topic you deleted.
 - **Devices** (Settings -> Features): Claude uses your own computers and phones with the Harness Link app - it sees
   the screen, clicks, types and opens apps; you choose View only or Control per device, watch it live and take over.
   See [Devices](devices).
-- **Engines** (Settings -> Features): run a session with another coding agent than Claude Code - OpenCode, with any
-  model of any provider and its API key (free OpenRouter models included). Claude Code stays the default. See
-  [Engines](engines).
+- **Engines** (Settings -> Engine): Claude Code by default, or Codex (ChatGPT plan or OpenAI key) and OpenCode (any
+  model with a provider's key, free OpenRouter models included) for the whole of Harness, switched in one click;
+  keys chosen in Settings -> Providers. See [Engines](engines).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night
   pass that tidies its memory. See [Jarvis](jarvis).

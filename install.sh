@@ -85,6 +85,7 @@ RESTORE_FROM="${RESTORE_FROM:-}"
 RESTORE_TOKEN="${RESTORE_TOKEN:-}"
 CLAUDE_TOKEN="${CLAUDE_TOKEN:-}"
 ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
+ENGINE="${ENGINE:-}"       # claude-code (default) | codex | opencode: the engine every session runs on
 VOICE_GIVEN="${VOICE:+1}"   # set by the caller (not the default): a small server asks before taking it
 VOICE="${VOICE:-local}"
 SOURCE_DIR="${SOURCE_DIR:-}"
@@ -112,7 +113,7 @@ SSHD_CONFIG=/etc/ssh/sshd_config
 SSH_DROPIN=/etc/ssh/sshd_config.d/01-harness-maxxing.conf
 BIN=/usr/local/bin/maxxing
 DEFAULT_STATE=/var/lib/claude-maxxing
-TOTAL=11
+TOTAL=12
 LOCAL=0             # 1 = code copied from SOURCE_DIR (no license, no git remote)
 STEP=0
 IN_STEP=0
@@ -483,6 +484,7 @@ check_inputs() {
   case "$SSH_HARDEN" in auto|0|1) ;; *) die "SSH_HARDEN must be auto, 1 or 0" ;; esac
   case "$TOOLS" in background|foreground|0) ;; *) die "TOOLS must be background, foreground or 0" ;; esac
   case "$SWAP" in auto|0|1) ;; *) die "SWAP must be auto, 1 or 0" ;; esac
+  case "$ENGINE" in ''|claude-code|codex|opencode) ;; *) die "ENGINE must be claude-code, codex or opencode (got '$ENGINE')" ;; esac
   [ -z "$SOURCE_DIR" ] || safe_path SOURCE_DIR "$SOURCE_DIR"
   safe_path CACHE_DIR "$CACHE_DIR"; not_system_dir CACHE_DIR "$CACHE_DIR"
   [ -z "$TIMEZONE" ] || valid_tz_name "$TIMEZONE" || die "TIMEZONE is not a time zone name (got '$TIMEZONE')"
@@ -510,7 +512,7 @@ Harness Maxxing installer
   curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash -s -- --check   look at this server first, change nothing
 Variables: LICENSE LICENSE_API REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS(domain|tailscale|local)
            FIREWALL(auto|1|0) SSH_HARDEN(auto|1|0) SYSTEM_CLOCK(auto|follow|keep) DOMAIN TIMEZONE ASSUME_YES=1 RESTORE_FROM RESTORE_TOKEN
-           CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
+           ENGINE(claude-code|codex|opencode) CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
 USAGE
 }
 
@@ -750,6 +752,33 @@ choose_claude_dir() {
 # choose_source - where the code comes from: an existing install keeps its source; a new one uses a local copy
 # (SOURCE_DIR / the folder of this script), otherwise the public git repository (no token: updates come from git).
 # An install still on signed archives (before 2.0.0a87) keeps them until it moves to git by itself.
+# The engine every session, agent and job runs on (one for the whole of Harness, Settings -> Engine changes it later).
+# A re-run keeps the one set; Claude Code is installed in every case (the reference engine, the voice mode uses it).
+choose_engine() {
+  local cur
+  cur=$(cfg_get engine)
+  if [ -z "$ENGINE" ] && [ -n "$cur" ]; then ENGINE=$cur
+  elif [ -z "$ENGINE" ] && [ ! -x "$BIN" ] && has_tty; then
+    echo "      Which engine will run your sessions?"
+    printf '        %s1%s  %sClaude Code%s  Claude plan or Anthropic key %s(recommended)%s\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0" "$C_G" "$C_0"
+    printf '        %s2%s  %sCodex%s        ChatGPT plan or OpenAI key (preview)\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0"
+    printf '        %s3%s  %sOpenCode%s     OpenRouter, Anthropic or OpenAI key (preview)\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0"
+    ask ENG "Choice (1/2/3)" 1
+    case "${ENG:-1}" in 2|codex) ENGINE=codex ;; 3|opencode) ENGINE=opencode ;; *) ENGINE=claude-code ;; esac
+  fi
+  ENGINE=${ENGINE:-claude-code}
+  ok "engine: $ENGINE (Settings -> Engine changes it)"
+}
+
+# Another engine than Claude Code: its pinned version, then it becomes the active engine - before its sign-in or key,
+# which the web onboarding (Settings -> Engine) asks for; until then a session says what is missing.
+install_engine() {
+  local log="$WORK/engine-install.log"
+  mx engines install "$ENGINE" >"$log" 2>&1 || { cat "$log"; die "$ENGINE could not be installed (maxxing engines install $ENGINE)"; }
+  mx engines use "$ENGINE" --before-sign-in >>"$log" 2>&1 || { cat "$log"; die "could not switch to $ENGINE"; }
+  ok "$(tail -n1 "$log")"
+}
+
 choose_source() {
   if [ -d "$INSTALL_DIR/.git" ]; then
     if [ -f "$STATE_DIR/secrets.json" ] && grep -q '"license_token"' "$STATE_DIR/secrets.json" 2>/dev/null; then LICENSED=1
@@ -1901,7 +1930,7 @@ banner() {
     box_row "$C_D""background - maxxing deps list shows them.$C_0"
     box_row ""
   fi
-  box_row "The web onboarding then connects Claude, your first project,"
+  box_row "The web onboarding then connects your engine, your first project,"
   box_row "Telegram, voice and the memory backup."
   box_row ""
   box_rule ╰ ╯
@@ -1983,6 +2012,8 @@ main() {
     echo "      Stopped - nothing was changed."; exit 0
   fi
   choose_access
+  choose_engine
+  [ "$ENGINE" != claude-code ] || TOTAL=$((TOTAL - 1))
   [ -n "$RESTORE_FROM" ] || TOTAL=$((TOTAL - 1))
   [ "$TOOLS" = foreground ] || TOTAL=$((TOTAL - 1))
   section "Installing"
@@ -1997,6 +2028,7 @@ main() {
   run_step "Claude Code" install_claude
   run_step "Python environment" setup_python
   run_step "Workspace, skills and jobs" init_state
+  [ "$ENGINE" = claude-code ] || run_step "Engine ($ENGINE)" install_engine
   [ -z "$RESTORE_FROM" ] || { run_step "Memory restore" restore_backup; restore_review; }
   case "$ACCESS" in
     domain) run_step "HTTPS with Caddy" setup_access ;;

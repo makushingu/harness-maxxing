@@ -70,12 +70,13 @@ NEEDS = {"planned": "not available yet in this version", "install": "not install
          "signin": "not signed in"}
 
 
-def switch(eid: str) -> dict:
-    """Switch the whole of Harness to `eid` (API and CLI). ValueError(code, message) when it is not ready."""
+def switch(eid: str, force: bool = False) -> dict:
+    """Switch the whole of Harness to `eid` (API and CLI). ValueError(code, message) when it is not ready, unless
+    `force` (the installer, before the sign-in: an unready engine's turns are refused with what is missing)."""
     if eid not in engines.CAPS:
         raise ValueError("bad_engine", f"Unknown engine: {eid}")
     st = _engine(eid, config.load_config(), _keys())
-    if not st["ready"]:
+    if not st["ready"] and not (force and "install" not in st["needs"] and st["status"] != "planned"):
         raise ValueError("not_ready", f"{st['label']} is not ready: " + ", ".join(NEEDS.get(n, n) for n in st["needs"]))
     config.update_config(engine=eid)
     bus.invalidate("engines")

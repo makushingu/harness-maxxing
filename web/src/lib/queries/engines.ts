@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import type { ChatModels, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
+import type { ChatModels, CodexLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
 // Engines (api/engines.py): ONE active engine for the whole of Harness. The bus topic `engines` refreshes every key
@@ -68,4 +68,13 @@ export function useProviders(usage = false) {
 
 export function useSaveProvider() {
   return useMut((b: { id: string; key: string }) => api.put<ProvidersState>(`/api/providers/${encodeURIComponent(b.id)}`, { key: b.key }), { invalidate: [engineKeys.all] })
+}
+
+/** Codex's ChatGPT sign-in by device code: POST starts it (url + code to enter), GET polls it while it waits. */
+export function useCodexLogin(poll: boolean) {
+  return useQuery({ queryKey: ['engines', 'codex-login'], queryFn: () => api.get<CodexLogin>('/api/engines/codex/login'), enabled: poll, refetchInterval: poll ? 3000 : false })
+}
+
+export function useStartCodexLogin() {
+  return useMut(() => api.post<CodexLogin>('/api/engines/codex/login', {}), { invalidate: [['engines', 'codex-login']] })
 }

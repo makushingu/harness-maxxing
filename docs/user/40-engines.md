@@ -3,84 +3,110 @@ section: Using Harness Maxxing
 ---
 # Engines
 
-An engine is the coding agent that runs your sessions. **Claude Code** is the default and does everything Harness
-offers. With **Engines** on, a session can run on another one instead - today **OpenCode** (preview), an open
-source coding agent that works with any model of any provider: OpenRouter (free models included), OpenAI, Mistral,
-Google, DeepSeek, a local model... with that provider's API key.
+An engine is the coding agent that does the work: it reads your files, runs commands and answers. **One engine runs
+the whole of Harness**: every session (archived ones too), agent, Jarvis, scheduled job and Telegram message, plus the
+small calls Harness makes for you (session titles, summaries, commit messages). **Claude Code** is the default and does
+everything Harness offers. Two others are in preview:
 
-Off (the default), nothing changes: every session runs Claude Code.
+- **Codex** (OpenAI), with a ChatGPT plan or an OpenAI API key;
+- **OpenCode** (open source), with any model of a provider you have a key for: OpenRouter (free models included),
+  Anthropic, OpenAI.
 
 ## Settings -> Engine
 
-Every engine is set up in the same place, **Settings -> Engine**:
+- The **Active engine** card says which engine runs Harness and its default model.
+- The **tabs** (Claude Code, OpenCode, Codex) show each engine's panel. Looking at a tab changes nothing.
+- Each panel has the same blocks:
+  - **Switch to this engine**: the button that moves the whole of Harness (below). It is available once the engine
+    is ready; otherwise the row says what is missing (not installed, not signed in, no key selected for its model's
+    provider).
+  - **Program**: **Install** downloads the version Harness was tested with (OpenCode, Codex; Claude Code updates
+    itself). Each engine keeps its data apart from yours, under Harness's own folder.
+  - **Providers**: who it can be paid through, and whether each one is connected (see Providers below).
+  - **Sign-in**: Claude Code's subscription token or API key; Codex's **Sign in with ChatGPT** (open the link shown,
+    sign in, type the code: nothing to install on your computer).
+  - **Models**: the **default model**, a **small model** for titles and summaries, and your **favourite models**,
+    picked in the list of every model the engine can run. The chat's model menu shows the engine's own models then
+    your favourites, so you never scroll through hundreds of models.
+- The **matrix** at the bottom: what each engine does with Harness today.
 
-- **Other engines**: the switch (also in Settings -> Features, or `maxxing engines enable`). Off, the page only
-  shows Claude Code, as before.
-- A **selector** (Claude Code, OpenCode, Codex): the panel of the engine chosen, with **Use for new sessions** (or
-  *Default*) and its own settings:
-  - **Claude Code**: the sign-in (subscription token or API key), its default model, short titles, its automatic
-    updates. Keep it signed in even if another engine is your default: it also writes the titles and summaries,
-    runs the agents and Jarvis, and the turns another engine cannot do.
-  - **OpenCode**: **Install** (Harness downloads the version it was tested with, about 260 MB, and keeps its data
-    apart from yours), its **model** written `provider/model` (for example `openrouter/openrouter/free`,
-    `openai/gpt-5`, `mistral/mistral-large-latest`), and the provider's key to add in **Settings -> Keys**, exposed to
-    sessions, under the name the page shows (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`,
-    `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`...).
-  - **Codex**: planned, nothing to set yet.
-- **For every engine**: the permission mode, protect the secrets, the compaction thresholds - they apply to every
-  session whatever its engine.
-- The **capability matrix**: what each engine does with Harness today.
+The settings that are the same for every engine live elsewhere: the permission mode and protect the secrets in
+**Settings -> Security**, the context of conversations (compaction) in **Settings -> Memory**.
 
-**Settings -> Usage** shows the tokens and cost of each engine; the plan limits are Claude Code's (OpenCode has none:
-its cost is the provider's, paid with your key).
+## Settings -> Providers
 
-## Choosing the engine of a session
+A provider is who the AI is paid to:
 
-A new session shows an **Engine** field: Claude Code or OpenCode (the default engine is preselected). A session
-keeps its engine for its whole life; changing the default never moves an existing session. Its composer shows the
-engine's **model picker** instead of Claude's: search a model, free ones (`:free`) first, or keep the engine's default;
-only the models of providers whose key is in Settings -> Keys are listed.
+- **Subscriptions**: Claude (Claude Code) and ChatGPT (Codex). Their engine signs in to them: **Sign in** opens that
+  engine's panel.
+- **API keys**: OpenRouter (Claude Code, Codex, OpenCode), Anthropic API (OpenCode), OpenAI API (Codex, OpenCode). Put
+  the key in **Settings -> Keys**, then **choose it** here in the provider's list. A key already named the usual way
+  (`OPENROUTER_API_KEY`...) is suggested with a **Use** button, never taken by itself. The row shows whether it is
+  connected and, for OpenRouter, the credits left.
+
+Claude Code and Codex can also run **OpenRouter models**: add one to the engine's favourites (or make it its default)
+and select your OpenRouter key.
+
+## Switching engine
+
+**Switch to this engine** first shows what will change: the sessions in plan mode, the agents and the permission
+modes in use that the new engine cannot do, and whether side questions stay. Once you confirm:
+
+- every session, agent, job and Telegram message continues on the new engine **at its next message**; nothing running
+  is cut;
+- the new engine **catches up**: it is given what was said and done in the conversation since it last took part
+  (Harness keeps the history; a very long one is shortened in the middle). The session shows a line saying so;
+- the history stays displayed, and switching back goes on with the previous engine's own thread, which also catches
+  up on what it missed.
+
+There is no hidden fallback: **what the active engine cannot do is greyed, and refused with the reason**, never run on
+another engine behind your back. Change the setting (permission mode, plan mode, the agent's settings) or switch to
+an engine that can.
 
 ## What each engine does
 
-**Settings -> Engine** shows the full matrix. In short, with OpenCode today:
+| | Claude Code | Codex (preview) | OpenCode (preview) |
+|---|---|---|---|
+| Sign-in | Claude plan or Anthropic key | ChatGPT plan or OpenAI key | key of a provider |
+| OpenRouter models | yes | yes | yes |
+| Conversation, tools, files, Changes view | yes | yes | yes |
+| Memory (CLAUDE.md, memory.md) | yes | yes (given by Harness) | yes (given by Harness) |
+| Workspace skills | yes | no | yes |
+| Harness Browser, Devices | yes | yes | yes |
+| Steer (interrupt and redirect) | yes | yes | yes |
+| Add to plan during a turn, side question | yes | no | no |
+| Plan mode, Ask and Sandbox modes, approvals | yes | no | no |
+| Agents | yes | yes, without a sandbox or forbidden tools | yes, without a sandbox |
+| Cost | in dollars | tokens only | in dollars |
+| Plan limits in the sidebar | Claude plan | - | - (OpenRouter credits shown) |
+| Effort levels | yes | yes | no |
+| Pictures attached to a message | seen | file path only | file path only |
 
-| | Claude Code | OpenCode (preview) |
-|---|---|---|
-| Sign-in | Claude plan or API key | API key of any provider |
-| Conversation, tools, files, Changes view | yes | yes |
-| Memory (CLAUDE.md, memory.md) and skills | yes | yes |
-| MCP servers (Harness Browser, Devices, Settings -> MCP) | yes | yes |
-| Steer (interrupt and redirect) | yes | yes |
-| Add to plan during a turn, side question | yes | no (the buttons are hidden) |
-| Plan mode, Ask and Sandbox permission modes, approvals | yes | no |
-| Cost | in dollars | in dollars |
-| Plan usage limits, effort levels | yes | no |
-| Pictures attached to a message | seen | given as a file path only |
-| Agents, titles and summaries | yes | stay on Claude Code |
+Good to know:
 
-What an engine cannot do is never done without its protections: an agent's conversation, plan mode, or a topic in
-**Ask** or **Sandbox** mode runs on **Claude Code** instead, and the session says so ("This turn runs on Claude Code:
-OpenCode cannot do ..."). OpenCode works in full access, like Claude Code's default mode: it can run any command on
-the server.
+- Codex and OpenCode work in **full access** (no sandbox, no approvals): they can run any command on the server. An
+  agent with a **sandbox** (many are, by default) is refused on them; turn its sandbox off or stay on Claude Code.
+- Codex cannot enforce an agent's **forbidden tools**: such an agent is refused on Codex.
+- Codex reports tokens, not dollars: an agent's daily budget cannot be measured on it.
+- The MCP servers you add in **Settings -> MCP** are Claude Code's: the other engines get Harness's own (Harness
+  Browser, Devices), not those.
+- The **voice mode** keeps its own setting (Settings -> Voice).
+- Each provider has its own terms, prices and limits; free models are slower and less reliable. A model that is
+  not good at using tools makes a poor coding agent: prefer the models made for agents.
 
-Each engine keeps **its own thread** of the session: when a turn runs on Claude Code instead (or Engines is switched
-off), Claude Code does not know what OpenCode said before, and the session says so; the history stays displayed, and
-the next OpenCode turn goes on with OpenCode's own thread where it was.
+## At installation
 
-## Good to know
-
-- Each provider has its own terms, prices and limits; free models are slower and less reliable.
-- A model that is not good at using tools makes a poor coding agent: prefer the models made for agents.
-- Codex (OpenAI) is planned: its column of the matrix (greyed) is what it will aim for. Gemini models are available through OpenCode with a Google key.
+The installer asks which engine runs your sessions (Claude Code recommended, Codex or OpenCode; `ENGINE=` without a
+terminal). Claude Code is installed in every case. The web onboarding then asks you to connect that engine: its
+sign-in, or the key of its provider.
 
 ## From a terminal
 
 ```
-maxxing engines list                        the matrix, what is installed, what is missing
-maxxing engines install opencode
-maxxing engines model opencode openrouter/openrouter/free
-maxxing engines model claude-code sonnet    every engine's default model the same way
-maxxing engines default opencode            (or claude-code)
-maxxing engines enable | disable
+maxxing engines list                                 the matrix, the active engine, what is missing
+maxxing engines install codex                        (or opencode)
+maxxing engines use codex                            switch the whole of Harness (refused if not ready)
+maxxing engines model codex <model>                  an engine's default model (--small: its small model)
+maxxing engines favorite opencode openrouter/z-ai/glm-4.6 [--remove]
+maxxing engines provider openrouter OPENROUTER_API_KEY   the vault key a provider uses
 ```

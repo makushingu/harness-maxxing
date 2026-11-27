@@ -23,6 +23,8 @@ def _configure(p) -> None:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("use", help="switch the whole of Harness to an engine")
     s.add_argument("engine")
+    s.add_argument("--before-sign-in", action="store_true",
+                   help="switch even if it is not signed in yet (the installer): its sessions say what is missing")
     s = sub.add_parser("install", help="install the pinned version of an engine")
     s.add_argument("engine")
     s = sub.add_parser("model", help="an engine's default model")
@@ -73,7 +75,7 @@ def _handler(a) -> int:
     if c == "use":
         from .api.engines import switch
         try:
-            switch(a.engine)
+            switch(a.engine, force=a.before_sign_in)
         except ValueError as e:
             print(e.args[-1], file=sys.stderr)
             return 2

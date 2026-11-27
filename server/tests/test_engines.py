@@ -218,7 +218,11 @@ def test_engines_api_and_cli(client, oc, capsys):
     assert {p["id"] for p in o["providers"]} == {"openrouter", "anthropic", "openai"}
     r = client.put("/api/engines", json={"engine": "opencode"})
     assert r.status_code == 409 and r.json()["error"] == "not_ready"           # never to an engine that cannot answer
-    assert client.put("/api/engines", json={"engine": "codex"}).status_code == 409   # planned only
+    assert client.put("/api/engines", json={"engine": "codex"}).status_code == 409   # not installed
+    from maxxing import cli
+    assert cli.main(["engines", "use", "codex", "--before-sign-in"]) == 2       # the installer: never without its program
+    assert cli.main(["engines", "use", "opencode", "--before-sign-in"]) == 0    # ...but before its key, yes
+    assert engines.active(config.load_config()) == "opencode"
     _key()
     r = client.put("/api/engines", json={"engine": "opencode",
                                          "settings": {"opencode": {"model": "openrouter/acme/coder",
@@ -240,7 +244,6 @@ def test_engines_api_and_cli(client, oc, capsys):
     imp = client.get("/api/engines/opencode/impact").json()
     assert imp["aside"] is False and imp["plan_sessions"] == 0
     assert client.post("/api/engines/claude-code/install").status_code == 400
-    from maxxing import cli
     assert cli.main(["engines", "list"]) == 0
     assert "Active engine: opencode" in capsys.readouterr().out
     assert cli.main(["engines", "model", "opencode", "openrouter/acme/other"]) == 0
