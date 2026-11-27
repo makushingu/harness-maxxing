@@ -176,9 +176,9 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
             </div>
           )}
           {e.id === 'codex' && !!e.installed && <CodexSignIn e={e} />}
-          {e.id === 'opencode' && (
+          {(e.id === 'opencode' || e.id === 'codex') && (
             <div className="py-3">
-              <Callout tone="info">{t('engines.opencode.limits')}</Callout>
+              <Callout tone="info">{t(`engines.${e.id}.limits` as TKey)}</Callout>
             </div>
           )}
         </div>

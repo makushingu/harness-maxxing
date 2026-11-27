@@ -45,7 +45,8 @@ DEFAULT = "claude-code"
 #   memory        CLAUDE.md + memory.md: native (read by the engine) | injected (given by the adapter)
 #   skills        the workspace skills (SKILL.md) are offered to the model
 #   mcp           MCP servers of Harness (browser, devices, approvals, Settings -> MCP)
-#   cost          reported (dollars per turn) | tokens (tokens only) | none
+#   cost          reported (dollars per turn) | estimated (its tokens at the list prices of OpenRouter's
+#                 catalogue) | tokens (tokens only) | none
 #   quotas        the plan's 5-hour / weekly usage
 #   effort        reasoning effort levels
 #   models        default (the engine's list) | provider (`provider/model`, any model of a provider)
@@ -75,7 +76,7 @@ CAPS: dict[str, dict] = {
         "label": "Codex", "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"],
         "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
         "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
-        "cost": "tokens", "quotas": False, "effort": ["low", "medium", "high", "xhigh"], "models": "default",
+        "cost": "estimated", "quotas": False, "effort": ["low", "medium", "high", "xhigh"], "models": "default",
         "images": False, "thinking": True, "agents": True, "tool_rules": False, "oneshot": True,
         "via": ["openrouter"],
     },

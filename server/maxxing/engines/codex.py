@@ -220,6 +220,7 @@ class Turn:
         self.proc: subprocess.Popen | None = None
         self.interrupted = False
         self.steps = 0
+        self.cost = 0.0
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "exec"]
@@ -321,17 +322,67 @@ def init_event(tid: str, model: str, cwd: str, servers: set[str]) -> dict:
             "claude_code_version": f"codex-adapter {ADAPTER_VERSION} (Codex {PIN})"}
 
 
-def result_event(turn: Turn, t0: float) -> dict:
+PRICES_URL = os.environ.get("MAXXING_CODEX_PRICES_URL") or "https://openrouter.ai/api/v1/models"   # tests: file://
+PRICES_MAX_AGE = 86400
+
+
+def prices() -> dict[str, dict]:
+    """{model id: {prompt, completion, cache_read} dollars per token} from OpenRouter's public catalogue (list prices,
+    OpenAI's models under `openai/`), kept a day in Codex's folder; {} when offline and never fetched."""
+    f = home() / "prices.json"
+    try:
+        hit = json.loads(f.read_text())
+        if time.time() - float(hit.get("at") or 0) < PRICES_MAX_AGE:
+            return hit.get("models") or {}
+    except (OSError, ValueError):
+        hit = {}
+    try:
+        import urllib.request
+        with urllib.request.urlopen(urllib.request.Request(PRICES_URL, headers={"User-Agent": "harness"}),
+                                    timeout=10) as r:
+            data = (json.loads(r.read()) or {}).get("data") or []
+    except Exception:  # noqa: BLE001 - offline: the last list, else no estimate
+        return hit.get("models") or {}
+    got: dict[str, dict] = {}
+    for m in data:
+        p = (m or {}).get("pricing") or {}
+        try:
+            got[str(m["id"])] = {"prompt": float(p.get("prompt") or 0), "completion": float(p.get("completion") or 0),
+                                 "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
+        except (KeyError, TypeError, ValueError):
+            continue
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"at": time.time(), "models": got}))
+    except OSError:
+        pass
+    return got
+
+
+def cost_of(model: str, usage: dict, table: dict | None = None) -> float:
+    """A turn's cost at list prices (an estimate on a ChatGPT plan, which is paid by the month); 0 = unknown model."""
+    table = prices() if table is None else table
+    name = model[len("openrouter/"):] if model.startswith("openrouter/") else model
+    p = table.get(name) or table.get(f"openai/{name}")
+    if not p:
+        return 0.0
+    cached = int(usage.get("cache_read_input_tokens") or 0)
+    fresh = max(0, int(usage.get("input_tokens") or 0) - cached)       # Codex counts the cached tokens in its input
+    return round(fresh * p["prompt"] + cached * p["cache_read"] + int(usage.get("output_tokens") or 0) * p["completion"], 6)
+
+
+def result_event(turn: Turn, t0: float, total: float = 0.0) -> dict:
+    """Claude Code's result; `total`: the cost of the process's turns so far, this one included (as Claude Code)."""
     ok = not turn.errors and not turn.interrupted
     r = {"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok,
          "duration_ms": int((time.time() - t0) * 1000), "num_turns": turn.steps, "result": turn.text,
-         "stop_reason": "end_turn" if ok else None, "session_id": turn.tid, "total_cost_usd": 0.0,
+         "stop_reason": "end_turn" if ok else None, "session_id": turn.tid, "total_cost_usd": round(total, 6),
          "usage": dict(turn.usage),
          "modelUsage": {turn.model or "codex": {"inputTokens": turn.usage["input_tokens"],
                                                 "outputTokens": turn.usage["output_tokens"],
                                                 "cacheReadInputTokens": turn.usage["cache_read_input_tokens"],
                                                 "cacheCreationInputTokens": turn.usage["cache_creation_input_tokens"],
-                                                "costUSD": 0.0, "contextWindow": WINDOW}},
+                                                "costUSD": turn.cost, "contextWindow": WINDOW}},
          "permission_denials": [], "engine": "codex"}
     if turn.errors:
         r["errors"] = turn.errors
@@ -418,6 +469,7 @@ def main(argv: list[str]) -> int:
         eof.set()
 
     rc = 0
+    total = 0.0
     while True:
         with cond:
             while not messages and not eof.is_set():
@@ -434,7 +486,9 @@ def main(argv: list[str]) -> int:
         thread = turn.thread or thread
         if thread and not tid.startswith("oneshot-"):
             threads.set(tid, thread=thread, cwd=cwd, model=model)
-        r = result_event(turn, t0)
+        turn.cost = cost_of(model, turn.usage)
+        total += turn.cost
+        r = result_event(turn, t0, total)
         if stream_out:
             oc.emit(r)
         elif o.get("--output-format") == "json":

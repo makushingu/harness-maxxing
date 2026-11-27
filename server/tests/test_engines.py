@@ -349,6 +349,10 @@ def cx(mx: dict, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("FAKE_CODEX_DIR", str(mx["tmp"] / "fake-codex"))
     (mx["tmp"] / "fake-codex").mkdir(exist_ok=True)
     monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-codex"))
+    prices = mx["tmp"] / "prices.json"                   # OpenRouter's catalogue, offline
+    prices.write_text(json.dumps({"data": [{"id": "openai/gpt-6-luna", "pricing": {
+        "prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002"}}]}))
+    monkeypatch.setenv("MAXXING_CODEX_PRICES_URL", prices.as_uri())
     return mx["tmp"] / "fake-codex"
 
 
@@ -375,6 +379,8 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     assert any(x.startswith("developer_instructions=") and "PEAR" in x for x in first["argv"])   # memory given
     assert any("plum-skill: Picks plums." in x and "SKILL.md" in x for x in first["argv"])     # the topic's skills
     assert first["env"]["CODEX_API_KEY"] == "sk-openai-test" and first["env"]["CODEX_HOME"].startswith(str(mx["state"]))
+    res = [e for e in evs if e["type"] == "result"]
+    assert res and res[-1].get("cost_usd", res[-1].get("total_cost_usd", 0)) > 0, res   # estimated at list prices
     client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
     _turns(client, s["id"], 2)
     second = _calls(cx)[1]
@@ -438,3 +444,12 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
     assert "MCP server(s) old need to be connected again" in argv              # the session is told
     assert "codex" in mcp_bridge.marks()["old"]
     assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]
+
+
+def test_codex_cost_is_estimated_at_list_prices():
+    from maxxing.engines import codex
+    table = {"openai/gpt-6-luna": {"prompt": 2e-6, "completion": 1e-5, "cache_read": 2e-7}}
+    u = {"input_tokens": 1200, "cache_read_input_tokens": 800, "output_tokens": 40}
+    assert codex.cost_of("gpt-6-luna", u, table) == round(400 * 2e-6 + 800 * 2e-7 + 40 * 1e-5, 6)
+    assert codex.cost_of("openrouter/openai/gpt-6-luna", u, table) > 0
+    assert codex.cost_of("unknown", u, table) == 0.0
