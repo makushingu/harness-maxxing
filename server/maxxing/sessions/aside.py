@@ -43,10 +43,13 @@ def ask(sid: str, question: str) -> dict:
     if not question:
         raise SessionError(400, "empty", "Empty question")
     from .. import engines
-    owner = engines.thread_engine(m)
-    if not engines.caps(owner)["aside"]:
+    eng = engines.active(config.load_config())
+    if not engines.caps(eng)["aside"]:
         raise SessionError(409, "engine_unsupported",
-                           f"Side questions are not available with {engines.caps(owner)['label']} (Settings -> Engine).")
+                           f"Side questions are not available with {engines.caps(eng)['label']} (Settings -> Engine).")
+    if str(m.get("csid_engine") or engines.DEFAULT) != eng:   # its thread is another engine's (or another provider's)
+        raise SessionError(409, "no_thread", f"Nothing to ask about yet: {engines.caps(eng)['label']} has not "
+                                             "answered in this session since Harness switched engine.")
     csid = m.get("csid")
     first = bool(m.get("fresh", True))                  # no turn of this thread has ended yet
     if not csid or (first and m.get("state") != "running"):

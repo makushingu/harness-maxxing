@@ -520,7 +520,7 @@ def models(max_age_s: float = 3600) -> list[str]:
     return got
 
 
-SETTINGS = ("engines.opencode.model",)      # its config keys (Settings -> Engine, OpenCode's panel)
+SETTINGS = ("engines.opencode",)            # its config keys: {model, small_model, favorites} (engines.settings_of)
 
 
 def model_setting(cfg: dict) -> str:
@@ -528,28 +528,22 @@ def model_setting(cfg: dict) -> str:
 
 
 def info(cfg: dict, keys: set[str]) -> dict:
-    """Its state for the API (`/api/engines`): installed / pinned version, its model, whether its provider's key
-    is in the vault (exposed to sessions), what is missing."""
+    """Its state for the API (`/api/engines`): installed / pinned version, whether the provider of its model has its
+    key (Settings -> Providers: the key selected for it; a provider not listed there: its usual variable exposed to
+    sessions), what is missing."""
+    from maxxing import providers
     model = model_setting(cfg)
     provider = model.split("/", 1)[0]
-    wanted = PROVIDER_KEYS.get(provider) or []
+    if providers.get(provider):
+        wanted = [providers.get(provider)["env"]]
+        ok = providers.connected(cfg, provider)
+    else:
+        wanted = PROVIDER_KEYS.get(provider) or []
+        ok = not wanted or any(k in keys for k in wanted)
     installed = version()
-    key = {"provider": provider, "names": wanted, "ok": not wanted or any(k in keys for k in wanted)}
-    return {"installed": installed, "pinned": PIN, "settings": {"model": model}, "key": key,
-            "needs": [n for n, missing in (("install", not installed), ("key", not key["ok"])) if missing]}
-
-
-_MODEL = re.compile(r"[\w.-]+/[\w.:@/+-]{1,160}")
-
-
-def model_changes(cfg: dict, model: str) -> dict:
-    """Config changes for its model (`provider/model`; empty = back to DEFAULT_MODEL). ValueError otherwise."""
-    model = model.strip()
-    if model and not _MODEL.fullmatch(model):
-        raise ValueError("An OpenCode model is provider/model")
-    cur = dict(cfg.get("engines") or {})
-    cur["opencode"] = {**(cur.get("opencode") or {}), "model": model}
-    return {"engines": cur}
+    key = {"provider": provider, "names": wanted, "ok": ok}
+    return {"installed": installed, "pinned": PIN, "key": key,
+            "needs": [n for n, missing in (("install", not installed), ("key", not ok)) if missing]}
 
 
 def version() -> str | None:

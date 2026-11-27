@@ -1,0 +1,156 @@
+"""Providers: who the models are paid to (Settings -> Providers). Data only: adding one is one entry of PROVIDERS.
+
+Three notions, kept apart (docs/dev/ENGINES.md):
+  provider   how the AI is paid: a subscription (Claude, ChatGPT: the engine signs in itself) or an API key;
+  engine     the coding agent that works (engines/): it says which providers it accepts (`engines` of each entry);
+  model      `provider/model` for a provider other than the engine's own (engines.provider_of).
+
+A key provider uses the vault entry the user SELECTED for it (`config.providers.<id>.key`): the keys of the vault are
+listed in Settings -> Providers, never taken without being chosen. The turn of an engine gets that value under the
+name the engine reads (`env`), whatever the vault entry is called.
+
+Stdlib only: imported by the turn runner (through spawn).
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.request
+
+# kind      subscription (signed in by its engine) | key (an API key of the vault)
+# env       the variable the engines read for this key
+# engines   the engines that may use it
+# anthropic / openai   its Anthropic- / OpenAI-compatible API (an engine with its own provider goes through it)
+# quota     how its remaining usage is read (usage()): claude | chatgpt | openrouter | "" (not shown)
+# catalog   public list of its models (Settings -> Engine, favourites)
+PROVIDERS: list[dict] = [
+    {"id": "claude", "label": "Claude subscription", "kind": "subscription", "engines": ["claude-code"],
+     "quota": "claude", "url": "https://claude.ai"},
+    {"id": "chatgpt", "label": "ChatGPT subscription", "kind": "subscription", "engines": ["codex"],
+     "quota": "chatgpt", "url": "https://chatgpt.com"},
+    {"id": "openrouter", "label": "OpenRouter", "kind": "key", "env": "OPENROUTER_API_KEY",
+     "engines": ["claude-code", "codex", "opencode"], "anthropic": "https://openrouter.ai/api",
+     "openai": "https://openrouter.ai/api/v1", "quota": "openrouter",
+     "catalog": "https://openrouter.ai/api/v1/models", "url": "https://openrouter.ai/keys"},
+    {"id": "anthropic", "label": "Anthropic API", "kind": "key", "env": "ANTHROPIC_API_KEY",
+     "engines": ["opencode"], "quota": "", "url": "https://console.anthropic.com/settings/keys"},
+    {"id": "openai", "label": "OpenAI API", "kind": "key", "env": "OPENAI_API_KEY",
+     "engines": ["codex", "opencode"], "quota": "", "url": "https://platform.openai.com/api-keys"},
+]
+BY_ID = {p["id"]: p for p in PROVIDERS}
+
+
+def get(pid: str) -> dict | None:
+    return BY_ID.get(pid)
+
+
+def chosen_key(cfg: dict, pid: str) -> str:
+    """The name of the vault entry selected for a key provider ("" = none)."""
+    return str(((cfg.get("providers") or {}).get(pid) or {}).get("key") or "")
+
+
+def key_value(cfg: dict, pid: str) -> str:
+    name = chosen_key(cfg, pid)
+    if not name:
+        return ""
+    from maxxing import vault
+    return vault.get(name) or ""
+
+
+def connected(cfg: dict, pid: str) -> bool:
+    """A key provider with a selected key that still exists in the vault. Subscriptions: their engine says."""
+    p = get(pid)
+    return bool(p and p["kind"] == "key" and key_value(cfg, pid))
+
+
+def for_engine(engine: str) -> list[dict]:
+    return [p for p in PROVIDERS if engine in p["engines"]]
+
+
+def engine_env(cfg: dict, engine: str, model: str = "") -> dict[str, str]:
+    """What a turn of `engine` adds to its environment: every selected key it may use, under the name it reads; and
+    for an engine with its own provider whose model goes through another one (Claude Code on `openrouter/...`), that
+    provider's compatible API in place of its own."""
+    from maxxing import engines
+    out: dict[str, str] = {}
+    for p in for_engine(engine):
+        if p["kind"] == "key" and (v := key_value(cfg, p["id"])):
+            out[p["env"]] = v
+    via = engines.provider_of(model) if engines.caps(engine)["models"] != "provider" else ""
+    p = get(via) if via else None
+    if engine == engines.DEFAULT and p and p.get("anthropic"):
+        key = key_value(cfg, via)
+        name = model[len(via) + 1:]
+        out.update({"ANTHROPIC_BASE_URL": p["anthropic"], "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": "",
+                    "CLAUDE_CODE_OAUTH_TOKEN": "",
+                    # Claude Code's own background calls (titles, summaries) ask for its small model by name
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": name, "ANTHROPIC_DEFAULT_SONNET_MODEL": name,
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": name, "ANTHROPIC_SMALL_FAST_MODEL": name})
+    return out
+
+
+def cli_model(engine: str, model: str) -> str:
+    """The model id the engine's CLI is given: Claude Code / Codex on another provider take its own id
+    (`openrouter/z-ai/glm-4.6` -> `z-ai/glm-4.6`), OpenCode takes `provider/model` as it is."""
+    from maxxing import engines
+    p = engines.provider_of(model)
+    if p and engines.caps(engine)["models"] != "provider":
+        return model[len(p) + 1:]
+    return model
+
+
+def missing_for(cfg: dict, engine: str, model: str) -> str:
+    """Why a turn of `engine` on `model` cannot reach its provider ("" = it can): a model of a key provider without a
+    selected key."""
+    from maxxing import engines
+    p = engines.provider_of(model)
+    prov = get(p) if p else None
+    if prov and prov["kind"] == "key" and engine in prov["engines"] and not key_value(cfg, p):
+        return f"no key selected for {prov['label']} (Settings -> Providers)"
+    return ""
+
+
+# ---- remaining usage ------------------------------------------------------------------------------------------------
+_cache: dict[str, tuple[float, dict | None]] = {}
+
+
+def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
+    """{used, limit, remaining} in dollars of an OpenRouter key (GET /api/v1/key), None when unknown."""
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < max_age_s:
+        return hit[1]
+    out = None
+    try:
+        req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            d = (json.loads(r.read()) or {}).get("data") or {}
+        out = {"used": float(d.get("usage") or 0), "limit": d.get("limit"),
+               "remaining": d.get("limit_remaining"), "free_tier": bool(d.get("is_free_tier"))}
+    except Exception:  # noqa: BLE001 - offline, revoked key: nothing shown
+        out = None
+    _cache[key] = (time.time(), out)
+    return out
+
+
+def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
+    """The public model list of a provider ([{id, name, free}]), cached an hour; [] when it has none or is offline."""
+    p = get(pid)
+    url = (p or {}).get("catalog")
+    if not url:
+        return []
+    hit = _cache.get("catalog:" + pid)
+    if hit and time.time() - hit[0] < max_age_s and hit[1]:
+        return list(hit[1]["list"])
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "harness"}), timeout=15) as r:
+            data = (json.loads(r.read()) or {}).get("data") or []
+    except Exception:  # noqa: BLE001
+        return list(hit[1]["list"]) if hit and hit[1] else []
+    got = []
+    for m in data:
+        if isinstance(m, dict) and isinstance(m.get("id"), str):
+            pr = m.get("pricing") or {}
+            free = m["id"].endswith(":free") or (str(pr.get("prompt")) == "0" and str(pr.get("completion")) == "0")
+            got.append({"id": f"{pid}/{m['id']}", "name": str(m.get("name") or m["id"])[:120], "free": free})
+    _cache["catalog:" + pid] = (time.time(), {"list": got})
+    return got

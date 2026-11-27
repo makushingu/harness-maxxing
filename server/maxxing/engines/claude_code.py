@@ -4,8 +4,7 @@ Not an adapter: the runner starts `claude -p` itself (the protocol IS Claude Cod
 only copy its stdin to its stdout). This module gives Claude Code the same shape as every other engine module, so
 the registry, the API (`/api/engines`) and Settings -> Engine treat it like the others:
 
-    info(cfg, keys) -> {installed, pinned, settings, needs}    its state for the API
-    model_changes(cfg, model) -> config changes                its default model (ValueError: not one of its own)
+    info(cfg, keys) -> {installed, pinned, needs}              its state for the API (its settings: engines.settings_of)
     SETTINGS                                                   the config keys that are its own (kept top-level
                                                                for compatibility: older configs, backups, crons)
 
@@ -22,14 +21,9 @@ PIN = None                                   # its own updates: claude_update (S
 
 def info(cfg: dict, keys: set[str]) -> dict:
     from maxxing import claude_auth
+    from maxxing import engines, providers
     method = claude_auth.auth_method()[0]    # no network call
-    return {"installed": True, "pinned": PIN, "settings": {"model": str(cfg.get("default_model") or "")},
-            "needs": [] if method else ["signin"]}
-
-
-def model_changes(cfg: dict, model: str) -> dict:
-    from maxxing import engines
-    model = model.strip()
-    if not engines.model_fits("claude-code", model) or len(model) > 200:
-        raise ValueError("Not a Claude model (an alias like sonnet, or a model id)")
-    return {"default_model": model}
+    via = engines.provider_of(engines.settings_of(cfg, "claude-code")["model"])
+    if not method and via and providers.connected(cfg, via):
+        method = via                         # no Claude account: its default model goes through another provider
+    return {"installed": True, "pinned": PIN, "needs": [] if method else ["signin"]}

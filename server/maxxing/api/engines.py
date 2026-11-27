@@ -1,11 +1,15 @@
-"""Engines (maxxing/engines): the coding agent CLI that runs the sessions' turns, Claude Code by default.
+"""Engines (maxxing/engines): the coding agent CLI that runs every turn of Harness - ONE active engine for everything.
 
-  GET  /api/engines                    feature on/off, default engine, every engine of the matrix: its capabilities,
-                                       installed version, pinned version, settings, whether its key is in the vault
-  PUT  /api/engines                    {engine?, models?: {id: model}} the default engine of new sessions, the
-                                       default model of any engine (its module's `model_changes`)
+  GET  /api/engines                    the active engine, every engine of the matrix: its capabilities, installed and
+                                       pinned version, settings {model, small_model, favorites}, the providers it
+                                       accepts (connected or not), `ready` and what it `needs`
+  PUT  /api/engines                    {engine?, settings?: {id: {model?, small_model?, favorites?}}} - `engine`
+                                       switches the whole of Harness (409 `not_ready` when it lacks something)
+  GET  /api/engines/{id}/impact        what switching to it would refuse (plan mode, agents, modes it cannot do)
+  GET  /api/engines/models             the chat's model list for the active engine (?engine= another): its own
+                                       models and the favourites chosen in Settings -> Engine, by provider
+  GET  /api/engines/{id}/catalog       every model it could run (to pick favourites), by provider
   POST /api/engines/{id}/install       install (or move to) the pinned version - a few minutes (download)
-  GET  /api/engines/opencode/models    every `provider/model` OpenCode knows, with the providers that have a key
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import bus, config, engines
+from .. import bus, config, engines, providers
 from ..security import require_auth
 
 router = APIRouter(prefix="/api/engines", tags=["engines"], dependencies=[Depends(require_auth)])
@@ -29,21 +33,49 @@ def _keys() -> set[str]:
     return set(vault.exposed_env())
 
 
+def _providers_of(eid: str, cfg: dict) -> list[dict]:
+    out = []
+    for p in providers.for_engine(eid):
+        on = providers.connected(cfg, p["id"]) if p["kind"] == "key" else None   # subscriptions: the engine says
+        out.append({"id": p["id"], "label": p["label"], "kind": p["kind"], "connected": on})
+    return out
+
+
 def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     """An engine of the matrix with its state: the same shape for every engine (its module's `info`)."""
-    out = {"id": eid, **engines.CAPS[eid], "installed": None, "pinned": None, "settings": {}, "needs": [],
-           "installing": eid in _installing}
+    out = {"id": eid, **engines.CAPS[eid], "installed": None, "pinned": None, "needs": [],
+           "installing": eid in _installing, "settings": engines.settings_of(cfg, eid),
+           "providers": _providers_of(eid, cfg)}
     mod = engines.module(eid)
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
+    if not engines.usable(eid):
+        out["needs"] = ["planned"]
+    out["ready"] = not out["needs"]
     return out
 
 
 def _state() -> dict:
     cfg = config.load_config()
     keys = _keys()
-    return {"feature": engines.feature_on(cfg), "default": engines.default_engine(cfg),
-            "engines": [_engine(e, cfg, keys) for e in engines.ORDER]}
+    return {"active": engines.active(cfg), "engines": [_engine(e, cfg, keys) for e in engines.ORDER]}
+
+
+NEEDS = {"planned": "not available yet in this version", "install": "not installed",
+         "key": "the key of its model's provider is not selected (Settings -> Providers)",
+         "signin": "not signed in"}
+
+
+def switch(eid: str) -> dict:
+    """Switch the whole of Harness to `eid` (API and CLI). ValueError(code, message) when it is not ready."""
+    if eid not in engines.CAPS:
+        raise ValueError("bad_engine", f"Unknown engine: {eid}")
+    st = _engine(eid, config.load_config(), _keys())
+    if not st["ready"]:
+        raise ValueError("not_ready", f"{st['label']} is not ready: " + ", ".join(NEEDS.get(n, n) for n in st["needs"]))
+    config.update_config(engine=eid)
+    bus.invalidate("engines")
+    return _state()
 
 
 @router.get("")
@@ -51,32 +83,144 @@ async def get_engines():
     return await asyncio.to_thread(_state)
 
 
+class EngineSettingsIn(BaseModel):
+    model: Optional[str] = Field(None, max_length=200)
+    small_model: Optional[str] = Field(None, max_length=200)
+    favorites: Optional[list[str]] = Field(None, max_length=engines.FAVORITES_MAX * 2)
+
+
 class EnginesIn(BaseModel):
     engine: Optional[str] = Field(None, max_length=40)
-    models: Optional[dict[str, str]] = None            # {"opencode": "openrouter/…", "claude-code": "sonnet"}
+    settings: Optional[dict[str, EngineSettingsIn]] = None
 
 
 @router.put("")
 async def put_engines(body: EnginesIn):
     def run() -> dict:
         changes: dict = {}
-        if body.engine is not None:
-            if not engines.usable(body.engine):
-                raise HTTPException(400, detail={"error": "bad_engine", "message": "Unknown or unavailable engine"})
-            changes["engine"] = body.engine
-        for eid, model in (body.models or {}).items():
-            mod = engines.module(eid)
-            if mod is None or not hasattr(mod, "model_changes"):
-                raise HTTPException(400, detail={"error": "bad_engine", "message": f"No model setting for {eid}"})
+        for eid, patch in (body.settings or {}).items():
             try:
-                changes.update(mod.model_changes({**config.load_config(), **changes}, str(model)[:200]))
+                changes.update(engines.settings_changes({**config.load_config(), **changes}, eid,
+                                                        patch.model_dump(exclude_none=True)))
             except ValueError as e:
                 raise HTTPException(400, detail={"error": "bad_model", "message": str(e)}) from None
         if changes:
             config.update_config(**changes)
             bus.invalidate("engines")
+        if body.engine is not None and body.engine != engines.active(config.load_config()):
+            try:
+                return switch(body.engine)
+            except ValueError as e:
+                code, msg = e.args
+                raise HTTPException(409 if code == "not_ready" else 400, detail={"error": code, "message": msg}) \
+                    from None
         return _state()
     return await asyncio.to_thread(run)
+
+
+def impact(eid: str) -> dict:
+    """What a switch to `eid` would refuse, so the confirmation says it: sessions in plan mode, agents (or theirs
+    with a sandbox / approvals), the permission modes in use that it cannot do. Counts, never names of contents."""
+    from .. import agents, workspace
+    from ..sessions import store
+    c = engines.caps(eid)
+    cfg = config.load_config()
+    out: dict = {"engine": eid, "plan_sessions": 0, "agents": 0, "agents_boxed": 0, "modes": [], "aside": c["aside"]}
+    if not c["plan_mode"]:
+        for sid in store.list_ids():
+            m = store.read_cached(sid) or {}
+            if m.get("plan_mode") and not m.get("archived"):
+                out["plan_sessions"] += 1
+    try:
+        listed = agents.list_agents(counts=False) if agents.feature_on() else []
+    except Exception:  # noqa: BLE001 - a broken agent folder never blocks the dialog
+        listed = []
+    for a in listed:
+        if not c["agents"]:
+            out["agents"] += 1
+        elif (a.get("sandbox") and c["sandbox"] == "none") or (a.get("approvals") and not c["approvals"]):
+            out["agents_boxed"] += 1
+    modes = {str(cfg.get("permission_mode") or "bypass")}
+    root = config.workspace()
+    for d in sorted(root.glob("projects/*/topics/*")):
+        if d.is_dir():
+            modes.add(workspace.topic_permission_mode(str(d.relative_to(root))))
+    modes.discard("")
+    out["modes"] = sorted(m for m in modes if (m == "ask" and not c["approvals"]) or
+                          (m == "sandbox" and c["sandbox"] == "none") or (m not in c["modes"] and m != "ask"))
+    return out
+
+
+@router.get("/{eid}/impact")
+async def get_impact(eid: str):
+    if eid not in engines.CAPS:
+        raise HTTPException(404, detail={"error": "bad_engine", "message": "Unknown engine"})
+    return await asyncio.to_thread(impact, eid)
+
+
+def _base_models(eid: str, cfg: dict) -> list[dict]:
+    """The engine's own models (its provider's list), before the favourites."""
+    if eid == engines.DEFAULT:
+        from ..sessions import service
+        return [{"id": m["id"], "label": m.get("label"), "context_window": m.get("context_window"),
+                 "provider": "", "base": True} for m in service.models()]
+    st = engines.settings_of(cfg, eid)
+    return [{"id": m, "provider": engines.provider_of(m), "base": True} for m in (st["model"], st["small_model"]) if m]
+
+
+def chat_models(eid: str) -> dict:
+    cfg = config.load_config()
+    st = engines.settings_of(cfg, eid)
+    out, seen = [], set()
+    for m in _base_models(eid, cfg) + [{"id": f, "provider": engines.provider_of(f) or "", "base": False}
+                                       for f in st["favorites"]]:
+        if m["id"] in seen or not engines.model_fits(eid, m["id"]):
+            continue
+        seen.add(m["id"])
+        m["missing"] = providers.missing_for(cfg, eid, m["id"])   # a provider without its key: shown, not usable
+        m["free"] = m["id"].endswith(":free") or m["id"].endswith("/free")
+        out.append(m)
+    return {"engine": eid, "label": engines.caps(eid)["label"], "default": st["model"], "models": out}
+
+
+@router.get("/models")
+async def get_chat_models(engine: Optional[str] = None):
+    eid = engine or engines.active(config.load_config())
+    if eid not in engines.CAPS:
+        raise HTTPException(404, detail={"error": "bad_engine", "message": "Unknown engine"})
+    return await asyncio.to_thread(chat_models, eid)
+
+
+def catalog(eid: str) -> dict:
+    """Every model `eid` could run, by provider: OpenCode's own catalogue; the others: their providers' public lists."""
+    cfg = config.load_config()
+    groups: list[dict] = []
+    if engines.caps(eid)["models"] == "provider":
+        from ..engines import opencode
+        free = {m["id"] for m in providers.catalog("openrouter") if m["free"]}
+        by: dict[str, list] = {}
+        for m in opencode.models():
+            by.setdefault(m.split("/", 1)[0], []).append({"id": m, "name": m.split("/", 1)[1], "free": m in free
+                                                          or m.endswith(":free")})
+        for pid, ms in sorted(by.items()):
+            p = providers.get(pid)
+            groups.append({"provider": pid, "label": p["label"] if p else pid, "models": ms,
+                           "connected": providers.connected(cfg, pid) if p else None})
+    else:
+        groups.append({"provider": "", "label": engines.caps(eid)["vendor"],
+                       "models": [{"id": m["id"], "name": m["id"], "free": False} for m in _base_models(eid, cfg)],
+                       "connected": None})
+        for via in engines.caps(eid).get("via", []):
+            groups.append({"provider": via, "label": providers.get(via)["label"], "models": providers.catalog(via),
+                           "connected": providers.connected(cfg, via)})
+    return {"engine": eid, "groups": groups}
+
+
+@router.get("/{eid}/catalog")
+async def get_catalog(eid: str):
+    if eid not in engines.CAPS:
+        raise HTTPException(404, detail={"error": "bad_engine", "message": "Unknown engine"})
+    return await asyncio.to_thread(catalog, eid)
 
 
 @router.post("/{eid}/install")
@@ -95,14 +239,3 @@ async def install(eid: str):
     if not ok:
         raise HTTPException(502, detail={"error": "install_failed", "message": msg})
     return await asyncio.to_thread(_state)
-
-
-@router.get("/opencode/models")
-async def opencode_models():
-    from ..engines import opencode
-
-    def run() -> dict:
-        keys = _keys()
-        have = sorted(p for p, names in opencode.PROVIDER_KEYS.items() if any(n in keys for n in names))
-        return {"models": opencode.models(), "providers_with_key": have}
-    return await asyncio.to_thread(run)

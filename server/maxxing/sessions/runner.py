@@ -56,7 +56,7 @@ from typing import Callable, Iterator
 if __package__ in (None, ""):                       # path invocation
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from maxxing import approval_mcp, claude_auth, codediff, config, engines, mcp_auto   # noqa: E402  (stdlib-only modules)
+from maxxing import approval_mcp, claude_auth, codediff, config, engines, mcp_auto, providers   # noqa: E402  (stdlib-only modules)
 from maxxing.sessions import clip, resume, spawn, store      # noqa: E402
 
 RESUME_LOST = re.compile(r"no conversation found|session .{0,80}not found|no such session|"
@@ -76,6 +76,13 @@ STDERR_TAIL = 4000
 CGROUP_FS = Path("/sys/fs/cgroup")
 OOM_ERROR = ("Claude was killed by the kernel: the turn ran out of memory (a command used too much RAM; "
              "`journalctl -k | grep -i oom` shows which).")
+CATCH_UP_MAX = 60_000                                  # characters of history given to an engine taking a session over
+CATCH_UP = ("[Harness: {how} What was said and done{since} is below (this session's history, kept by Harness; "
+            "shortened in the middle when long). Go on from there; answer the message that follows it.]\n\n"
+            "{text}\n\n[End of the history.]")
+ENGINE_REFUSED = ("{label} cannot do {why}, and Harness never runs it on another engine. Change this session's setting "
+                  "(permission mode, plan mode, the agent's settings) or switch Harness to an engine that can "
+                  "(Settings -> Engine).")
 TOPIC_SANDBOX_ERROR = ("The sandbox of this topic cannot run on this server: run `maxxing agents sandbox-setup` as root, or "
                        "choose another permission mode for the topic (missing: ")
 SANDBOX_ERROR = ("The agent's sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root, or turn the "
@@ -226,6 +233,7 @@ class _Proc:
 class Runner:
     def __init__(self, sid: str) -> None:
         self.engine = engines.DEFAULT
+        self.thread = engines.DEFAULT                  # its thread key: `claude-code@openrouter` = not Claude's account
         self.sid = sid
         self.child: subprocess.Popen | None = None
         self.stop_flag = threading.Event()
@@ -390,7 +398,7 @@ class Runner:
                     "auto": True, "idle": True, "at": time.time()}
         m["queue"], m["state"], m["pid"] = q, "running", os.getpid()
         # the server may send SIGUSR1 (steer) / SIGUSR2 (inject) - when the session's engine can take them
-        m["runner_caps"] = engines.runner_caps(engines.for_session(m, cfg))
+        m["runner_caps"] = engines.runner_caps(engines.active(cfg))
         # Before releasing the lock: a steer can only target this turn once its id is known.
         self.turn_id = m["turn_id"] = uuid.uuid4().hex[:12]
         # Still under the lock: a Stop / steer for THIS turn can only be sent once the item is popped, so it is
@@ -436,6 +444,7 @@ class Runner:
         kind = item.get("kind") or "user"
         voices = [v for v in item.get("voice") or [] if isinstance(v, dict) and v.get("path")]
         self.turn_at = time.time()                     # its message's time: on_turn_end finds this turn by it
+        log_start = store.log_size(self.sid)           # the history before this turn (what a new thread catches up on)
         store.append_log(self.sid, {"type": "mx_user", "text": item.get("text") or "",
                                     "attachments": item.get("attachments") or [],
                                     "source": item.get("source") or "web", "kind": kind,
@@ -467,13 +476,12 @@ class Runner:
         agent = agents.run_settings(meta.get("path") or "", env.get("MAXXING_AGENT_OUTSIDE") == "1",
                                     session=self.sid, group=str(env.get("MAXXING_AGENT_GROUP") or ""),
                                     manager=agents.manager_turn(meta))
-        model = (meta.get("model") or agent.get("model") or cfg.get("default_model") or "").strip()
-        eng = self._engine(meta, cfg, agent, plan, mode)
-        if not engines.model_fits(eng, model):          # the model of another engine (a Claude id on OpenCode, or an
-            # OpenCode session's `provider/model` on a turn that falls back on Claude Code): the agent's or the
-            # default model of this engine runs instead, else the engine's own default
-            other = (agent.get("model") or cfg.get("default_model") or "").strip()
-            model = other if engines.model_fits(eng, other) else ""
+        eng = engines.active(cfg)                       # one engine for the whole of Harness (Settings -> Engine)
+        # the session's, else the agent's choice when it is one of this engine's models, else the engine's default
+        # (a session chosen on another engine keeps its choice for when Harness comes back to that engine)
+        own = (meta.get("model") or "").strip()
+        model = own if own and engines.model_fits(eng, own) else \
+            engines.resolve_model(eng, (agent.get("model") or "").strip(), cfg)
         if agent.get("manager") and not plan:           # the owner's conversation with an agent: like a session of
             # its topic, not the mode of its runs (the agent folder's path would give the agent's own mode back)
             mode = effective_mode({**meta, "permission_mode": "", "path": agents.topic_of(meta.get("path") or "")}, cfg)
@@ -513,6 +521,17 @@ class Runner:
             "folder": str(approvals_dir()), "session": self.sid,
             "agent_path": str(meta.get("path") or "") if agent else "",
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
+        why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
+                                  sandbox=box or bool(agent.get("sandbox")))
+        unreachable = providers.missing_for(cfg, eng, model)
+        if why or unreachable:                          # never run on another engine behind the user's back
+            err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
+                   f"The model {model} cannot be reached: {unreachable}.")
+            self.note(err, "error")
+            self._record(Attempt(rc=1, stderr=err), item)
+            return err
+        self.engine, self.thread = eng, engines.thread_key(eng, model)
+        catch = self._switch_thread(meta, self.thread, log_start)
         mcp_plan = mcp_auto.plan(self.sid, cfg, meta, cwd, item.get("text") or "")   # MCP servers this turn needs
         copy = _copy_note(meta, cwd)
         web = browser_args(self.sid, str(meta.get("path") or ""), agent) if not plan else []
@@ -534,12 +553,17 @@ class Runner:
             if not agent:                               # a topic's agents with `subagent` on: callable from its sessions
                 from maxxing import agent_format
                 b += agent_format.subagents_args(meta.get("path") or "")
-            b += ["--model", model] if model else []
+            b += ["--model", providers.cli_model(eng, model)] if model else []
             b += ["--effort", effort] if effort in spawn.EFFORTS and effort in engines.caps(eng)["effort"] else []
             b += agent.get("args") or []
             return b + mcp.args + approval + web + dev
         base = argv(mcp_plan)
         env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None)
+        for k, v in providers.engine_env(cfg, eng, model).items():   # the keys selected in Settings -> Providers
+            if v:
+                env[k] = v
+            else:
+                env.pop(k, None)                        # Claude Code on OpenRouter: never its own credentials
         env["MAXXING_SESSION"] = self.sid               # `maxxing mcp load` run by the turn finds its session
         window = spawn.compact_window(cfg)              # the session's own threshold (Jarvis), else the server's
         if window:
@@ -551,10 +575,14 @@ class Runner:
                 env["MAXXING_PORT"] = str(wt["port"])
         if meta.get("seed") and meta.get("fresh", True):   # first message after a compaction: it carries the summary
             item = {**item, "preface": "\n\n".join(p for p in (meta["seed"], item.get("preface") or "") if p)}
-        text = (PLAN_PREFACE if plan else "") + build_prompt(item)
-        prompt = text
-        if STREAM_INPUT:                                # always a user message: stdin stays open (steer)
-            prompt = user_message(text)
+        if catch:                                      # this engine's thread missed part of the session: it reads it
+            item = {**item, "preface": "\n\n".join(p for p in (catch, item.get("preface") or "") if p)}
+
+        def make_prompt(it: dict) -> str:
+            t = (PLAN_PREFACE if plan else "") + build_prompt(it)
+            return user_message(t) if STREAM_INPUT else t   # always a user message: stdin stays open (steer)
+        prompt = make_prompt(item)
+        if STREAM_INPUT:
             base += ["--input-format", "stream-json"]
         timeout_s = meta.get("timeout_s")
 
@@ -602,8 +630,14 @@ class Runner:
         if not fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover and _resume_lost(a):
             csid = str(uuid.uuid4())
             store.update(self.sid, csid=csid, fresh=True)
+            lost = "" if catch else history_text(self.sid, 0, log_start)   # the whole history, once (a catch-up
+            if lost:                                   # already carries what this thread missed)
+                prompt = make_prompt({**item, "preface": "\n\n".join(p for p in (CATCH_UP.format(
+                    how="the previous thread of this conversation was lost, a new one starts.", since="",
+                    text=lost), item.get("preface") or "") if p)})
             self.note("The previous conversation thread was no longer available. A new thread was started in "
-                      "this session: the history above is kept, but Harness no longer remembers it.", "warn")
+                      "this session" + (", given the history above." if lost or catch else
+                                        ": the history above is kept, but it was not given to it."), "warn")
             a = self.attempt(base + ["--session-id", csid], prompt, cwd, env, timeout_s, hold=False, csid=csid)
             a.fresh = True
         else:
@@ -619,6 +653,7 @@ class Runner:
             with store.edit(self.sid) as m:
                 m["fresh"] = False
                 m.pop("seed", None)                    # the thread holds the summary now
+                m["thread_log_at"] = store.log_size(self.sid)   # what this thread has seen (a later catch-up)
         if a.stopped and self.interrupted and not a.timed_out:
             self.note("Interrupted to take your new message into account - Harness continues the task with it."
                       + (" Background tasks keep running." if a.handover else ""))
@@ -784,46 +819,40 @@ class Runner:
                   f"continues in a fresh thread (automatic compaction, Settings -> Engine{small}). The history stays "
                   "displayed here.")
 
-    def _engine(self, meta: dict, cfg: dict, agent: dict, plan: bool, mode: str) -> str:
-        """The engine of this turn (engines.for_session). What it cannot do safely runs on Claude Code instead, with a
-        note: an agent's run, plan mode, a permission mode it does not have (the topic's walls are never dropped)."""
-        eng = engines.for_session(meta, cfg)
-        if eng != engines.DEFAULT:
-            c = engines.caps(eng)
-            why = ("an agent's conversation" if agent and not c["agents"] else
-                   "plan mode" if plan and not c["plan_mode"] else
-                   f"the permission mode {mode}" if mode not in c["modes"] else "")
-            if why:
-                if meta.get("engine_note") != why:
-                    self.note(f"This turn runs on Claude Code: {c['label']} cannot do {why} (Settings -> Engine)")
-                    store.update(self.sid, engine_note=why)
-                eng = engines.DEFAULT
-            elif meta.get("engine_note"):
-                store.update(self.sid, engine_note=None)
-        self.engine = eng
-        self._switch_thread(meta, eng)
-        return eng
-
-    def _switch_thread(self, meta: dict, eng: str) -> None:
-        """Each engine keeps its own thread of the session: a turn on another engine than the last one (an OpenCode
-        session's plan-mode turn on Claude Code, Engines switched off) puts the current thread aside under `engine_threads`
-        and goes on with this engine's own (a fresh one the first time), so coming back resumes where it was."""
-        owner = engines.thread_engine(meta)
-        if owner == eng:
-            return
+    def _switch_thread(self, meta: dict, key: str, log_start: int) -> str:
+        """Each engine keeps its own thread of the session (engines.thread_key): a turn on another one than the last
+        (Harness switched engine, a model of another provider) puts the current thread aside under `engine_threads`
+        and goes on with that one's (a fresh one the first time). Returns the catch-up text: what the session said
+        since that thread last took part, from Harness's own history ("" when it missed nothing)."""
+        owner = str(meta.get("csid_engine") or engines.DEFAULT)
+        if owner == key:
+            return ""
+        ran = "thread_log_at" in meta or not meta.get("fresh", True)
+        if not ran:                                    # the current thread never ran: it simply becomes this one's
+            store.update(self.sid, csid_engine=key)
+            meta["csid_engine"] = key
+            return ""
         threads = dict(meta.get("engine_threads") or {})
         csid = meta.get("csid") or self.sid
         tc = meta.get("thread_cost") if (meta.get("thread_cost") or {}).get("csid") == csid else None
-        threads[owner] = {"csid": csid, "fresh": bool(meta.get("fresh", True)), "thread_cost": tc}
-        nxt = threads.pop(eng, None) or {"csid": str(uuid.uuid4()), "fresh": True}
+        threads[owner] = {"csid": csid, "fresh": bool(meta.get("fresh", True)), "thread_cost": tc,
+                          "log_at": int(meta.get("thread_log_at", log_start) or 0),
+                          **({"seed": meta["seed"]} if meta.get("seed") else {})}
+        nxt = threads.pop(key, None) or {"csid": str(uuid.uuid4()), "fresh": True, "log_at": 0}
         # its running cost goes with it: a turn's cost is told by difference with the thread's last total
-        ch = {"engine_threads": threads, "csid": nxt["csid"], "fresh": bool(nxt["fresh"]), "csid_engine": eng,
-              "thread_cost": nxt.get("thread_cost")}
+        ch = {"engine_threads": threads, "csid": nxt["csid"], "fresh": bool(nxt["fresh"]), "csid_engine": key,
+              "thread_cost": nxt.get("thread_cost"), "thread_log_at": int(nxt.get("log_at") or 0),
+              "seed": nxt.get("seed")}
         store.update(self.sid, **ch)
         meta.update(ch)
-        if ch["fresh"] and not threads[owner]["fresh"]:
-            self.note(f"{engines.caps(eng)['label']} starts its own thread in this session: it does not know what "
-                      f"{engines.caps(owner)['label']} said before (the history stays displayed here).")
+        text = history_text(self.sid, int(nxt.get("log_at") or 0), log_start)
+        label = engines.caps(key.split("@", 1)[0])["label"]
+        if not text:
+            return ""
+        self.note(f"{label} takes this conversation over: it was given what was said before (Harness's history).")
+        back = bool(nxt.get("log_at"))
+        return CATCH_UP.format(how=f"{label} takes this conversation over" + (" again." if back else "."),
+                               since=" since you last took part" if back else "", text=text)
 
     @staticmethod
     def _cwd(cfg: dict, meta: dict) -> str | None:
@@ -1070,8 +1099,7 @@ class Runner:
         with open(store.log_path(self.sid), "a") as f:
             f.write(line + "\n")
 
-    @staticmethod
-    def _observe(ev: dict, a: Attempt) -> None:
+    def _observe(self, ev: dict, a: Attempt) -> None:
         t = ev.get("type")
         if a.start_s is None and a.t0:
             a.start_s = round(time.time() - a.t0, 3)
@@ -1104,7 +1132,7 @@ class Runner:
             for b in msg.get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "text" and (b.get("text") or "").strip():
                     a.final_text = b["text"]
-        elif t == "rate_limit_event":
+        elif t == "rate_limit_event" and self.thread == engines.DEFAULT:   # the Claude subscription's limits
             claude_auth.record_limits(ev.get("rate_limit_info"))
         elif t == "result":
             a.result = ev
@@ -1131,7 +1159,7 @@ class Runner:
                 err = OOM_ERROR
             elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder
                 err = BUDGET_ERROR
-        if not (a.stopped and not a.timed_out) and self.engine == engines.DEFAULT:   # Claude's sign-in state
+        if not (a.stopped and not a.timed_out) and self.thread == engines.DEFAULT:   # Claude's sign-in state
             auth_err = _auth_error(a, ok)
             if auth_err:
                 err = auth_err
@@ -1539,6 +1567,36 @@ def effective_mode(meta: dict, cfg: dict) -> str:
 def user_message(prompt: str) -> str:
     """The prompt as one stream-json user message line (stream input: stdin stays open for steering)."""
     return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}) + "\n"
+
+
+def history_text(sid: str, start: int, end: int, limit: int = CATCH_UP_MAX) -> str:
+    """The session's history between two offsets of its log as plain text: the owner's messages, the answers, one line
+    per action (and its failures) - what an engine that did not take part needs to go on. Long: its beginning and its
+    end are kept (the end matters most)."""
+    from maxxing.sessions import normalize
+    if end <= start:
+        return ""
+    try:
+        with open(store.log_path(sid), "rb") as f:
+            f.seek(max(0, start))
+            raw = f.read(max(0, end - start))
+    except OSError:
+        return ""
+    parts: list[str] = []
+    for ev in normalize.normalize_lines(raw.decode("utf-8", "replace").split("\n")):
+        t, txt = ev.get("type"), ev.get("text")
+        if t == "user" and ev.get("source") == "system":
+            continue                                   # Harness's own prompts (compaction summaries...)
+        if t in ("user", "assistant", "voice_text") and isinstance(txt, str) and txt.strip():
+            parts.append(("[ASSISTANT] " if t == "assistant" else "[USER] ") + txt.strip()[:8000])
+        elif t == "tool_use":
+            parts.append("[DID] " + " ".join(str(ev.get("summary") or ev.get("name") or "").split())[:240])
+        elif t == "tool_result" and ev.get("is_error"):
+            parts.append("[FAILED] " + " ".join(str(txt or "").split())[:300])
+    text = "\n\n".join(parts)
+    if len(text) > limit:
+        text = text[:limit // 4] + "\n\n[... part of the history left out ...]\n\n" + text[-limit * 3 // 4:]
+    return text
 
 
 PLAN_PREFACE = ("[Plan mode is on: you must not create, edit or delete files nor run commands that change "

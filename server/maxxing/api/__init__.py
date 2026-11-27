@@ -13,6 +13,7 @@ ROUTERS = [
     "workspace",
     "sessions",
     "engines",
+    "providers",
     "trash",
     "importer",
     "files",

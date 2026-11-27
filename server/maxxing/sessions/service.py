@@ -42,18 +42,10 @@ def _check_effort(effort: str | None) -> str:
     return effort
 
 
-def _check_engine(engine: str | None) -> str:
-    """The engine a new session keeps: "" while the Engines feature is off (Claude Code, as always)."""
-    from .. import config, engines
-    cfg = config.load_config()
-    engine = (engine or "").strip()
-    if not engines.feature_on(cfg):
-        if engine and engine != engines.DEFAULT:
-            raise SessionError(400, "engines_off", "Engines are off (Settings -> Features -> Engines)")
-        return ""
-    if engine and not engines.usable(engine):
-        raise SessionError(400, "bad_engine", f"Unknown or unavailable engine: {engine}")
-    return engine or engines.default_engine(cfg)
+def _thread_engine(m: dict) -> str:
+    """The engine that answered this session last (its current thread's): shown, never chosen (one engine for all)."""
+    from .. import engines
+    return engines.thread_engine(m)
 
 
 def _check_model(model: str | None) -> str:
@@ -187,7 +179,7 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
             "browser_asks": _browser_waiting(m["id"]),
             "browser_exit": _exit_waiting(m["id"]) if exits_waiting is None else exits_waiting.get(m["id"]),
             "device_asks": _devices_waiting(m["id"]), "compact_tokens": _own_compact(m),
-            "engine": m.get("engine") or ""}
+            "engine": _thread_engine(m)}
 
 
 def _own_compact(m: dict) -> int | None:
@@ -391,10 +383,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                    permission_mode: str = "", auto_title: bool = False, voice_path: str | None = None,
                    client_id: str | None = None, silent_ok: bool = False, ref: str | None = None,
                    effort: str | None = None, worktree: dict | None = None, call: str | None = None,
-                   sender: dict | None = None, shown: str | None = None, push: bool = True,
-                   engine: str | None = None) -> dict:
-    """`engine`: the engine that runs its turns (engines.py; only when Settings -> Features -> Engines is on), else
-    the server's default engine of the moment - kept by the session.
+                   sender: dict | None = None, shown: str | None = None, push: bool = True) -> dict:
+    """Its turns run on the active engine of the moment (Settings -> Engine), like every session's.
     `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
     `worktree` = {repo, base?, prepare?, copy_env?, pr?}: the session works on a separate copy (worktrees.py),
     made before its first turn.
@@ -417,9 +407,6 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                           permission_mode=permission_mode)
     if not push:
         meta["push"] = False
-    eng = _check_engine(engine)
-    if eng:
-        meta["engine"] = eng
     automatic, has_text = auto_title or not given, bool((message or "").strip())
     if effort:
         meta["effort"] = effort

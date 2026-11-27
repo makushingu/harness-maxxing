@@ -70,7 +70,6 @@ class CreateIn(_Text):
     voice: str | None = None          # absolute path of a voice message sent directly (transcribed afterwards)
     client_id: str | None = Field(None, pattern=CLIENT_ID_RE)   # the sender's id for the first message (see MessageIn)
     worktree: WorktreeIn | None = None                    # work on a separate copy (Code mode, worktrees.py)
-    engine: str | None = Field(None, max_length=40)       # Settings -> Features -> Engines on: who runs the turns
 
 
 class PatchIn(_Text):
@@ -164,7 +163,7 @@ async def create_session(body: CreateIn):
     return await _call(service.create_session, body.path, message=body.message, title=body.title,
                        model=body.model, effort=body.effort, attachments=body.attachments, source="web",
                        plan_mode=body.plan_mode, voice_path=body.voice, client_id=body.client_id, worktree=wt,
-                       push=body.push, engine=body.engine)
+                       push=body.push)
 
 
 def _remember_copy(w: WorktreeIn) -> None:
