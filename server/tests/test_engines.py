@@ -360,6 +360,9 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     config.update_config(providers={"openai": {"key": "MY_OPENAI"}})
     assert client.put("/api/engines", json={"engine": "codex"}).status_code == 200
     (mx["ws"] / topic / "memory.md").write_text("code word PEAR\n")
+    sk = mx["ws"] / topic / ".claude" / "skills" / "plum-skill"
+    sk.mkdir(parents=True)
+    (sk / "SKILL.md").write_text("---\nname: plum-skill\ndescription: Picks plums.\n---\nSteps.\n")
     s = client.post("/api/sessions", json={"path": topic, "message": "TOOL please", "model": "gpt-6-luna"}).json()
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", done
@@ -370,6 +373,7 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     first = _calls(cx)[0]
     assert first["argv"][first["argv"].index("-m") + 1] == "gpt-6-luna" and "resume" not in first["argv"]
     assert any(x.startswith("developer_instructions=") and "PEAR" in x for x in first["argv"])   # memory given
+    assert any("plum-skill: Picks plums." in x and "SKILL.md" in x for x in first["argv"])     # the topic's skills
     assert first["env"]["CODEX_API_KEY"] == "sk-openai-test" and first["env"]["CODEX_HOME"].startswith(str(mx["state"]))
     client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
     _turns(client, s["id"], 2)

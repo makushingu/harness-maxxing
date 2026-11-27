@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from maxxing.engines import sandbox
+from maxxing.engines import sandbox, skills
 
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
@@ -321,7 +321,8 @@ def servers_of(o: dict, cwd: str) -> dict:
 def config_for(o: dict, cwd: str, tid: str) -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
     instructions = imported_files(cwd)
-    extra = "\n\n".join(x for x in (o.get("--system-prompt"), o.get("--append-system-prompt")) if x)
+    extra = "\n\n".join(x for x in (o.get("--system-prompt"), o.get("--append-system-prompt"),
+                                     skills.catalogue(cwd)) if x)
     if extra:
         d = home() / "prompts"
         d.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 from maxxing.engines import opencode as oc
-from maxxing.engines import sandbox
+from maxxing.engines import sandbox, skills
 
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "1"
@@ -104,6 +104,7 @@ def instructions(o: dict, cwd: str) -> str:
         except OSError:
             pass
     parts += [x for x in (o.get("--system-prompt"), o.get("--append-system-prompt")) if x]
+    parts.append(skills.catalogue(cwd))                        # Harness's skills, read when a task matches
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
