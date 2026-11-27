@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 from maxxing.engines import opencode as oc
-from maxxing.engines import sandbox, skills
+from maxxing.engines import mcp_bridge, sandbox, skills
 
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "1"
@@ -105,12 +105,19 @@ def instructions(o: dict, cwd: str) -> str:
             pass
     parts += [x for x in (o.get("--system-prompt"), o.get("--append-system-prompt")) if x]
     parts.append(skills.catalogue(cwd))                        # Harness's skills, read when a task matches
+    oc.servers_of(o, cwd, "codex")
+    parts.append(mcp_bridge.note(o.get("_mcp_stale") or [], "Codex"))
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
 def _toml(v) -> str:
     """A value for `-c key=value` (parsed as TOML: a JSON string or list of strings is valid TOML)."""
     return json.dumps(v, ensure_ascii=False)
+
+
+def _inline(d: dict) -> str:
+    """A TOML inline table of strings."""
+    return "{" + ", ".join(f"{_toml(k)} = {_toml(v)}" for k, v in d.items()) + "}"
 
 
 def config_args(o: dict, cwd: str, model: str) -> list[str]:
@@ -120,15 +127,25 @@ def config_args(o: dict, cwd: str, model: str) -> list[str]:
         args += ["-c", f"developer_instructions={_toml(text)}"]
     if (o.get("_walls") or {}).get("no_web_tool"):         # the web forbidden to an agent: its search tool too
         args += ["-c", 'web_search="disabled"']
-    for name, s in oc.servers_of(o, cwd).items():
+    # secrets (headers, env values) never on the command line: in Codex's environment, named in its config
+    secret_env = o.setdefault("_mcp_env", {})
+    for n, (name, s) in enumerate(oc.servers_of(o, cwd, "codex").items()):
         key = re.sub(r"[^A-Za-z0-9_-]", "_", name)
         if s.get("type") == "remote":
             args += ["-c", f"mcp_servers.{key}.url={_toml(s['url'])}"]
+            names = {}
+            for i, (h, v) in enumerate((s.get("headers") or {}).items()):
+                var = f"MX_MCP_{n}_H{i}"
+                secret_env[var], names[h] = str(v), var
+            if names:
+                args += ["-c", f"mcp_servers.{key}.env_http_headers={_inline(names)}"]
         else:
             cmd = s.get("command") or []
             args += ["-c", f"mcp_servers.{key}.command={_toml(cmd[0])}", "-c", f"mcp_servers.{key}.args={_toml(cmd[1:])}"]
-            for k, v in (s.get("environment") or {}).items():
-                args += ["-c", f"mcp_servers.{key}.env.{k}={_toml(v)}"]
+            env = s.get("environment") or {}
+            secret_env.update({k: str(v) for k, v in env.items()})
+            if env:
+                args += ["-c", f"mcp_servers.{key}.env_vars={_toml(sorted(env))}"]
     effort = o.get("--effort")
     if effort in ("low", "medium", "high", "xhigh"):
         args += ["-c", f"model_reasoning_effort={_toml(effort)}"]
@@ -231,7 +248,9 @@ class Turn:
                 ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
             except (OSError, AttributeError):
                 pass
-        self.proc = sandbox.popen(self.argv(binary), self.o, [str(home())], API_DOMAINS, cwd=self.cwd, env=env,
+        argv = self.argv(binary)
+        env = {**env, **(self.o.get("_mcp_env") or {})}         # MCP servers' secrets (config_args)
+        self.proc = sandbox.popen(argv, self.o, [str(home())], API_DOMAINS, cwd=self.cwd, env=env,
                                   stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=child)
         try:
@@ -356,7 +375,7 @@ def main(argv: list[str]) -> int:
             oc.emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": err,
                      "errors": [err], "session_id": tid})
         return 1
-    servers = set(oc.servers_of(o, cwd))
+    servers = set(oc.servers_of(o, cwd, "codex"))
     env = env_for(dict(os.environ))
     thread = (known or {}).get("thread")
     messages: list = []

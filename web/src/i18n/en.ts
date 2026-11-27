@@ -1270,6 +1270,8 @@ export const en = {
   'mcp.state.failed': 'Error',
   'mcp.state.pending': 'To approve',
   'mcp.state.unknown': 'Not checked',
+  "mcp.engineAuth": "To reconnect for {engines}",
+  "mcp.engineAuthTip": "Its sign-in had expired when this engine needed it. Connect again: every engine then uses the new sign-in.",
   'mcp.connect': 'Connect',
   'mcp.reconnect': 'Reconnect',
   'mcp.connectTitle': 'Connect {name}',

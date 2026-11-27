@@ -1257,6 +1257,8 @@ export const fr: Record<keyof typeof en, string> = {
   'mcp.state.failed': 'Erreur',
   'mcp.state.pending': 'À approuver',
   'mcp.state.unknown': 'Non vérifié',
+  "mcp.engineAuth": "À reconnecter pour {engines}",
+  "mcp.engineAuthTip": "Sa connexion avait expiré quand ce moteur en a eu besoin. Reconnectez-le : tous les moteurs utilisent ensuite la nouvelle connexion.",
   'mcp.connect': 'Connecter',
   'mcp.reconnect': 'Reconnecter',
   'mcp.connectTitle': 'Connecter {name}',

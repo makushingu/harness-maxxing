@@ -338,6 +338,8 @@ def servers() -> list[dict]:
     """Every MCP server Claude Code would load in this workspace, with its last known state."""
     d = _read_cfg()
     out: list[dict] = []
+    from .engines import CAPS, mcp_bridge
+    stale = mcp_bridge.marks()        # signed in for Claude Code, expired when another engine needed it
 
     def add(scope: str, folder: str | None, name: str, cfg: Any, **extra) -> None:
         if not isinstance(cfg, dict):
@@ -345,7 +347,8 @@ def servers() -> list[dict]:
         st = _status.get(_id(scope, folder, name)) or {}
         out.append({"id": _id(scope, folder, name), "name": name, "scope": scope, "where": where_of(folder),
                     **_public(cfg), "state": st.get("state", "unknown"), "detail": st.get("detail"),
-                    "checked_at": st.get("at"), **extra})
+                    "checked_at": st.get("at"),
+                    "engine_auth": [CAPS[e]["label"] for e in sorted(stale.get(name) or {}) if e in CAPS], **extra})
     for name, cfg in _dict(d.get("mcpServers")).items():
         add("user", None, name, cfg)
     projects = _dict(d.get("projects"))

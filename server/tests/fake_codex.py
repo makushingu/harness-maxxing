@@ -49,7 +49,7 @@ def main() -> int:
     with open(STORE / "calls.jsonl", "a") as f:
         f.write(json.dumps({"argv": a, "prompt": prompt, "cwd": os.getcwd(),
                             "env": {k: os.environ.get(k) for k in ("CODEX_HOME", "CODEX_API_KEY", "OPENROUTER_API_KEY")},
-                            "box": box()})
+                            "box": box(), "mcp_env": {k: v for k, v in os.environ.items() if k.startswith("MX_MCP_")}})
                 + "\n")
     out(type="thread.started", thread_id=thread)
     out(type="turn.started")

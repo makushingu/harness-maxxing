@@ -525,6 +525,8 @@ export type McpServer = {
   state: McpState
   detail: string | null
   approved?: boolean
+  /** engines (labels) for which its Claude Code sign-in had expired: Connect again */
+  engine_auth?: string[]
 }
 export type McpView = { servers: McpServer[]; checking: boolean; checked_at: number | null; config_file: string; /** config `mcp_auto`: each turn loads only the servers its session needs */ auto?: boolean }
 export type McpAddBody = { name: string; where: string; type: 'http' | 'sse' | 'stdio'; url?: string; command?: string; headers?: Record<string, string>; env?: Record<string, string> }

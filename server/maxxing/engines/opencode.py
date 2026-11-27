@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from maxxing.engines import sandbox, skills
+from maxxing.engines import mcp_bridge, sandbox, skills
 
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
@@ -188,16 +188,23 @@ def _load_json(v: str | None) -> dict:
 
 def mcp_servers(configs: list[str]) -> dict:
     """Claude Code's --mcp-config files ({"mcpServers": {...}}) -> OpenCode's `mcp.servers`."""
-    out: dict = {}
+    raw: dict = {}
     for c in configs or []:
-        for name, s in (_load_json(c).get("mcpServers") or {}).items():
-            if not isinstance(s, dict):
-                continue
-            if s.get("url"):
-                out[name] = {"type": "remote", "url": s["url"], **({"headers": s["headers"]} if s.get("headers") else {})}
-            elif s.get("command"):
-                out[name] = {"type": "local", "command": [s["command"], *[str(x) for x in s.get("args") or []]],
-                             **({"environment": {k: str(v) for k, v in s["env"].items()}} if s.get("env") else {})}
+        raw.update({n: s for n, s in (_load_json(c).get("mcpServers") or {}).items() if isinstance(s, dict)})
+    return translate(raw)
+
+
+def translate(raw: dict) -> dict:
+    """Claude Code's server configs -> OpenCode's `mcp.servers` (also read by the Codex adapter)."""
+    out: dict = {}
+    for name, s in raw.items():
+        if not isinstance(s, dict):
+            continue
+        if s.get("url"):
+            out[name] = {"type": "remote", "url": s["url"], **({"headers": s["headers"]} if s.get("headers") else {})}
+        elif s.get("command"):
+            out[name] = {"type": "local", "command": [s["command"], *[str(x) for x in s.get("args") or []]],
+                         **({"environment": {k: str(v) for k, v in s["env"].items()}} if s.get("env") else {})}
     return out
 
 
@@ -310,9 +317,13 @@ def tool_rules(o: dict) -> list[dict]:
     return out
 
 
-def servers_of(o: dict, cwd: str) -> dict:
-    """The MCP servers given to the engine: Harness's own (--mcp-config), minus those an agent may not use."""
-    out = mcp_servers(o.get("--mcp-config") or [])
+def servers_of(o: dict, cwd: str, engine: str = "opencode") -> dict:
+    """The MCP servers given to the engine (engines/mcp_bridge.py: Harness's own, those of Settings -> MCP), minus
+    those an agent may not use. The ones to reconnect are kept in o["_mcp_stale"]."""
+    if "_mcp" not in o:
+        raw, o["_mcp_stale"] = mcp_bridge.servers(o, cwd, engine)
+        o["_mcp"] = translate(raw)
+    out = dict(o["_mcp"])
     for name in (o.get("_walls") or {}).get("mcp_off") or []:
         out.pop(name, None)
     return out
@@ -321,8 +332,10 @@ def servers_of(o: dict, cwd: str) -> dict:
 def config_for(o: dict, cwd: str, tid: str) -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
     instructions = imported_files(cwd)
+    servers = servers_of(o, cwd)
     extra = "\n\n".join(x for x in (o.get("--system-prompt"), o.get("--append-system-prompt"),
-                                     skills.catalogue(cwd)) if x)
+                                     skills.catalogue(cwd), mcp_bridge.note(o.get("_mcp_stale") or [], "OpenCode"))
+                          if x)
     if extra:
         d = home() / "prompts"
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -336,7 +349,6 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
     deny = tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd)
     if deny:
         cfg["permissions"] = deny
-    servers = servers_of(o, cwd)
     if servers:
         cfg["mcp"] = {"servers": servers}
     return cfg

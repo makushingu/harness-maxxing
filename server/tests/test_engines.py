@@ -405,3 +405,36 @@ def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx
     assert done["state"] == "idle", _notes(client, run["session"]["id"])
     c = _calls(cx)[-1]
     assert 'web_search="disabled"' in c["argv"] and c["box"]["proxy"]          # no web: neither tool nor site
+
+
+def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(client, topic, cx, mx):
+    import time as _t
+    from maxxing import mcp
+    from maxxing.engines import mcp_bridge
+    vault.put("MY_OPENAI", "sk")
+    own = mx["tmp"] / "claude-home"                      # never the real Claude Code folder of this server
+    own.mkdir()
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex", claude_dir=str(own))
+    cfgf = mcp._cfg_path()
+    assert str(cfgf).startswith(str(mx["tmp"])) and str(config.claude_dir()).startswith(str(mx["tmp"]))
+    cfgf.parent.mkdir(parents=True, exist_ok=True)
+    cfgf.write_text(json.dumps({"mcpServers": {
+        "ads": {"type": "http", "url": "https://ads.example.com/mcp"},
+        "old": {"type": "http", "url": "https://old.example.com/mcp"},
+        "tool": {"command": "acme-mcp", "args": ["--fast"], "env": {"ACME_TOKEN": "${MY_OPENAI}"}}}}))
+    soon = (_t.time() + 3600) * 1000
+    (config.claude_dir() / ".credentials.json").write_text(json.dumps({"mcpOAuth": {
+        "ads|1": {"serverName": "ads", "serverUrl": "https://ads.example.com/mcp", "accessToken": "tok-ads",
+                  "expiresAt": soon},
+        "old|2": {"serverName": "old", "serverUrl": "https://old.example.com/mcp", "accessToken": "x",
+                  "expiresAt": 1000}}}))
+    s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
+    assert wait_idle(client, s["id"])["state"] == "idle"
+    c = _calls(cx)[-1]
+    argv = " ".join(c["argv"])
+    assert "mcp_servers.ads.url=" in argv and "mcp_servers.tool.command=" in argv and "mcp_servers.old" not in argv
+    assert "tok-ads" not in argv and "Bearer tok-ads" in c["mcp_env"].values()   # secrets in the environment only
+    assert "env_vars" in argv and "sk" not in c["argv"]                        # ${MY_OPENAI}: by its name only
+    assert "MCP server(s) old need to be connected again" in argv              # the session is told
+    assert "codex" in mcp_bridge.marks()["old"]
+    assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]
