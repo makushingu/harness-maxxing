@@ -131,7 +131,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   const q = e.quota
   const pct = q && q.limit ? Math.min(100, Math.max(0, Math.round((q.used / q.limit) * 100))) : null
   const usd = (n: number) => '$' + n.toFixed(2)
-  const detail = q ? (q.remaining != null ? t('shell.engineLeft', { left: usd(q.remaining) }) : t('shell.engineUsed', { used: usd(q.used) })) : e.model || ''
+  const detail = q ? (q.remaining != null ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
   const heading = `${e.label} · ${e.provider_label}`
   return (
     <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">

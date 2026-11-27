@@ -249,7 +249,7 @@ function ModelsCard({ e }: { e: Engine }) {
           {favs.length ? (
             <ul className="flex flex-wrap gap-1.5" data-testid="engine-favorites">
               {favs.map((f) => (
-                <li key={f} className="inline-flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-2 font-mono text-xs">
+                <li key={f} className="inline-flex items-center gap-1 rounded-md border bg-fill-1 py-0.5 pr-0.5 pl-2 font-mono text-xs">
                   {f}
                   <button
                     type="button"
