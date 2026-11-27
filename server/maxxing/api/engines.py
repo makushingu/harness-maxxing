@@ -10,11 +10,15 @@
                                        models and the favourites chosen in Settings -> Engine, by provider
   GET  /api/engines/{id}/catalog       every model it could run (to pick favourites), by provider
   POST /api/engines/{id}/install       install (or move to) the pinned version - a few minutes (download)
+  POST /api/engines/codex/login        start `codex login --device-auth` (ChatGPT plan): {state, url, code}
+  GET  /api/engines/codex/login        where it is: waiting (url + code to enter) | done | failed (error)
 """
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -165,7 +169,11 @@ def _base_models(eid: str, cfg: dict) -> list[dict]:
         return [{"id": m["id"], "label": m.get("label"), "context_window": m.get("context_window"),
                  "provider": "", "base": True} for m in service.models()]
     st = engines.settings_of(cfg, eid)
-    return [{"id": m, "provider": engines.provider_of(m), "base": True} for m in (st["model"], st["small_model"]) if m]
+    own = [m for m in (st["model"], st["small_model"]) if m]
+    mod = engines.module(eid)
+    if engines.caps(eid)["models"] == "default" and mod is not None and hasattr(mod, "models"):
+        own += [m for m in mod.models() if m not in own]           # its own catalogue (Codex: `codex debug models`)
+    return [{"id": m, "provider": engines.provider_of(m), "base": True} for m in own]
 
 
 def chat_models(eid: str) -> dict:
@@ -239,3 +247,58 @@ async def install(eid: str):
     if not ok:
         raise HTTPException(502, detail={"error": "install_failed", "message": msg})
     return await asyncio.to_thread(_state)
+
+
+# ---- Codex: sign in to a ChatGPT plan by device code (a server has no browser) -------------------------------------
+_login: dict = {"state": "idle", "url": "", "code": "", "error": "", "proc": None}
+_URL = re.compile(r"https://\S+")
+_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\b")
+
+
+def _watch_login(proc) -> None:
+    out: list[str] = []
+    for line in proc.stdout:
+        out.append(line)
+        text = _ANSI.sub("", line)
+        if not _login["url"] and (m := _URL.search(text)):
+            _login["url"] = m.group(0).rstrip(".,)")
+        if not _login["code"] and (m := _CODE.search(text)):
+            _login["code"] = m.group(0)
+    proc.wait()
+    ok = proc.returncode == 0
+    _login.update(state="done" if ok else "failed", proc=None,
+                  error="" if ok else _ANSI.sub("", "".join(out[-6:])).strip()[-400:])
+    bus.invalidate("engines")
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _login_public() -> dict:
+    return {k: _login[k] for k in ("state", "url", "code", "error")}
+
+
+@router.post("/codex/login")
+async def codex_login():
+    from ..engines import codex
+
+    def run() -> dict:
+        with _lock:
+            if _login["state"] == "waiting" and _login["proc"] is not None:
+                return _login_public()
+            try:
+                proc = codex.login_device()
+            except FileNotFoundError as e:
+                raise HTTPException(409, detail={"error": "not_installed", "message": str(e)}) from None
+            _login.update(state="waiting", url="", code="", error="", proc=proc)
+        threading.Thread(target=_watch_login, args=(proc,), daemon=True).start()
+        deadline = time.time() + 20                      # the URL and the code come within a few seconds
+        while time.time() < deadline and _login["state"] == "waiting" and not (_login["url"] and _login["code"]):
+            time.sleep(0.2)
+        return _login_public()
+    return await asyncio.to_thread(run)
+
+
+@router.get("/codex/login")
+async def codex_login_state():
+    return _login_public()

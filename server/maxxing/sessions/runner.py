@@ -522,7 +522,8 @@ class Runner:
             "agent_path": str(meta.get("path") or "") if agent else "",
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
-                                  sandbox=box or bool(agent.get("sandbox")))
+                                  sandbox=box or bool(agent.get("sandbox")),
+                                  tool_rules=any(a in ("--disallowedTools", "--tools") for a in agent.get("args") or []))
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else

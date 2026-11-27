@@ -51,6 +51,7 @@ DEFAULT = "claude-code"
 #   images        pictures attached to a message are seen by the model
 #   thinking      the model's reasoning is shown
 #   agents        Harness agents (Agents page) may run on it
+#   tool_rules    an agent's forbidden tools (disallowed_tools) are enforced
 #   oneshot       short internal calls (titles, summaries, Team, commit messages: engines.quick)
 #   via           providers other than its own a model may go through (`openrouter/vendor/model`)
 CAPS: dict[str, dict] = {
@@ -60,21 +61,21 @@ CAPS: dict[str, dict] = {
         "modes": ["bypass", "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "native",
         "memory": "native", "skills": True, "mcp": True, "cost": "reported", "quotas": True,
         "effort": ["low", "medium", "high", "xhigh", "max"], "models": "default", "images": True, "thinking": True,
-        "agents": True, "oneshot": True, "via": ["openrouter"],
+        "agents": True, "tool_rules": True, "oneshot": True, "via": ["openrouter"],
     },
     "opencode": {
         "label": "OpenCode", "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"],
         "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
         "modes": ["bypass"], "sandbox": "none", "memory": "injected", "skills": True, "mcp": True,
         "cost": "reported", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
-        "agents": True, "oneshot": True, "via": [],
+        "agents": True, "tool_rules": True, "oneshot": True, "via": [],
     },
     "codex": {
-        "label": "Codex", "vendor": "OpenAI", "status": "planned", "auth": ["subscription", "api_key"],
-        "resume": True, "steer": True, "inject": True, "aside": True, "plan_mode": True, "approvals": True,
-        "modes": ["bypass", "acceptEdits", "default", "plan", "ask"], "sandbox": "native", "memory": "injected",
-        "skills": True, "mcp": True, "cost": "tokens", "quotas": True, "effort": ["low", "medium", "high", "xhigh"],
-        "models": "default", "images": True, "thinking": True, "agents": False, "oneshot": False,
+        "label": "Codex", "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"],
+        "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
+        "modes": ["bypass"], "sandbox": "none", "memory": "injected", "skills": False, "mcp": True,
+        "cost": "tokens", "quotas": False, "effort": ["low", "medium", "high", "xhigh"], "models": "default",
+        "images": False, "thinking": True, "agents": True, "tool_rules": False, "oneshot": True,
         "via": ["openrouter"],
     },
 }
@@ -223,7 +224,7 @@ def thread_engine(meta: dict) -> str:
 
 
 def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool = False, approvals: bool = False,
-                sandbox: bool = False) -> str:
+                sandbox: bool = False, tool_rules: bool = False) -> str:
     """Why this turn cannot run on `engine` ("" = it can): the turn is refused with that reason, never moved to
     another engine (the user changes the setting, or switches engine)."""
     c = caps(engine)
@@ -235,6 +236,8 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
         return "asking before risky actions (mode Ask, an agent's approvals)"
     if sandbox and c["sandbox"] == "none":
         return "the sandbox"
+    if tool_rules and not c.get("tool_rules"):
+        return "an agent's forbidden tools"
     if mode and mode not in c["modes"]:
         return f"the permission mode {mode}"
     return ""

@@ -313,3 +313,58 @@ def test_an_agent_runs_on_opencode_with_its_rules_and_a_sandboxed_one_is_refused
     wait_idle(client, run["session"]["id"])
     assert any("OpenCode cannot do the sandbox" in n for n in _notes(client, run["session"]["id"]))
     assert _claude(mx) == [] and len(_calls(oc)) == 1
+
+
+FAKE_CODEX = Path(__file__).parent / "fake_codex.py"
+
+
+@pytest.fixture
+def cx(mx: dict, monkeypatch: pytest.MonkeyPatch) -> Path:
+    FAKE_CODEX.chmod(0o755)
+    monkeypatch.setenv("MAXXING_CODEX_BIN", str(FAKE_CODEX))
+    monkeypatch.setenv("FAKE_CODEX_DIR", str(mx["tmp"] / "fake-codex"))
+    return mx["tmp"] / "fake-codex"
+
+
+def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, mx):
+    r = client.get("/api/engines").json()
+    c = next(e for e in r["engines"] if e["id"] == "codex")
+    assert c["installed"] == "0.172.0" and c["needs"] == ["signin"] and not c["ready"]
+    vault.put("MY_OPENAI", "sk-openai-test")
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}})
+    assert client.put("/api/engines", json={"engine": "codex"}).status_code == 200
+    (mx["ws"] / topic / "memory.md").write_text("code word PEAR\n")
+    s = client.post("/api/sessions", json={"path": topic, "message": "TOOL please", "model": "gpt-6-luna"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle", done
+    evs = all_events(client, s["id"])
+    assert any(e["type"] == "tool_use" and e["name"] == "Bash" for e in evs)
+    assert any(e["type"] == "tool_use" and e["name"] == "Write" for e in evs)
+    assert any("Fake Codex answer to:" in t for t in _texts(client, s["id"]))
+    first = _calls(cx)[0]
+    assert first["argv"][first["argv"].index("-m") + 1] == "gpt-6-luna" and "resume" not in first["argv"]
+    assert any(x.startswith("developer_instructions=") and "PEAR" in x for x in first["argv"])   # memory given
+    assert first["env"]["CODEX_API_KEY"] == "sk-openai-test" and first["env"]["CODEX_HOME"].startswith(str(mx["state"]))
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
+    _turns(client, s["id"], 2)
+    second = _calls(cx)[1]
+    assert second["argv"][second["argv"].index("resume") + 1]            # the same Codex thread
+    chat = client.get("/api/engines/models").json()
+    assert chat["engine"] == "codex" and [m["id"] for m in chat["models"]] == ["gpt-6.2-sol", "gpt-6-luna"]
+    s2 = client.post("/api/sessions", json={"path": topic, "message": "FAIL"}).json()
+    assert wait_idle(client, s2["id"])["state"] == "error"
+    assert _claude(mx) == []
+
+
+def test_codex_refuses_an_agent_with_forbidden_tools(client, topic, cx, mx):
+    from maxxing import agents
+    vault.put("MY_OPENAI", "sk")
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex")
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    assert client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes.",
+                                            "sandbox": False, "permission_mode": "bypass",
+                                            "disallowed_tools": ["WebFetch"]}).status_code == 200
+    run = agents.fire(topic + "/agents/writer", trigger="manual", prompt="hi", source="command line")
+    wait_idle(client, run["session"]["id"])
+    assert any("forbidden tools" in n for n in _notes(client, run["session"]["id"]))
+    assert _calls(cx) == []
