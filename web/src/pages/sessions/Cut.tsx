@@ -5,6 +5,7 @@ import * as React from 'react'
 import { ChevronRight, CircleAlert, ExternalLink, Hourglass, RotateCw, ServerCrash } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
+import { useActiveEngine } from '@/lib/queries'
 import { Button, Sensitive } from '@/components/ui'
 import type { Cut } from './log'
 
@@ -28,6 +29,7 @@ const bare = (detail = '') => detail.replace(/^Turn failed: /, '')
 
 export function CutCard({ cut, last, children }: { cut: Cut; /** The thread ends on this turn. */ last: boolean; /** The result line of the turn, if it has one. */ children?: React.ReactNode }) {
   const t = useT()
+  const engine = useActiveEngine().caps?.label || 'Claude Code'   // the card names the engine that stopped
   const { resume, model, error } = React.useContext(CutContext)
   const [open, setOpen] = React.useState(false)
   const kind = kindOf(cut)
@@ -39,14 +41,14 @@ export function CutCard({ cut, last, children }: { cut: Cut; /** The thread ends
   const lines = [kind === 'error' ? (cut.text ? kept : '') : cut.text, detail].filter(Boolean).join('\n')
   const url = kind === 'limit' ? usageUrl(cut.text) : null
   const resumeText = t('cut.resumeText')
-  const title = t(`cut.${kind}.title`)
+  const title = t(`cut.${kind}.title`, { engine })
   return (
     <div role={last ? 'alert' : undefined} data-testid="cut-card" data-kind={kind} className="rounded-lg border bg-fill-1 text-xs">
       <div className="flex items-start gap-2.5 px-3 pt-2.5 pb-2">
         <Icon className={cn('mt-0.5 size-4 shrink-0', kind === 'error' ? 'text-destructive' : 'text-warning')} />
         <div className="min-w-0 flex-1">
           <div className="text-[13px] leading-5 font-medium text-foreground">{title}</div>
-          <p className="mt-0.5 leading-5 text-muted-foreground [overflow-wrap:anywhere]">{said ? <Sensitive>{said}</Sensitive> : t(`cut.${kind}.text`)}</p>
+          <p className="mt-0.5 leading-5 text-muted-foreground [overflow-wrap:anywhere]">{said ? <Sensitive>{said}</Sensitive> : t(`cut.${kind}.text`, { engine })}</p>
           {(last && (resume || model)) || url || lines ? (
             <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
               {last && resume && (

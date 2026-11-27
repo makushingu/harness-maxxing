@@ -38,6 +38,7 @@ const BrowserSection = React.lazy(withGroups(['browser'], () => import('@/featur
 const DevicesSection = React.lazy(withGroups(['devices'], () => import('@/features/devices/DevicesSettings').then((m) => ({ default: m.DevicesSettingsSection }))))
 
 // The engine section (Claude Code, OpenCode...): its own chunk (and texts), loaded when it opens.
+const ProvidersSection = React.lazy(withGroups(['engines'], () => import('@/features/engines/ProvidersSettings').then((m) => ({ default: m.ProvidersSettingsSection }))))
 const EngineSection = React.lazy(withGroups(['engines'], () => import('@/features/engines/EnginesSettings').then((m) => ({ default: m.EngineSettingsSection }))))
 
 // The crons section is a whole page (list, history, editor): its own chunk, loaded when it opens.
@@ -61,6 +62,7 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   memory: MemorySection,
   security: SecuritySection,
   engine: EngineSection,
+  providers: ProvidersSection,
   telegram: TelegramSection,
   voice: VoiceSection,
   backup: BackupSection,

@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { BarChart3, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useEngines, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
+import { qk, useBudget, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
 import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -84,20 +84,23 @@ function QuotaCard() {
   )
 }
 
-/** Engines on: the quota of each other engine - none without a plan (an API key: paid to the provider, its cost is
- * in the table below). The plan usage above is Claude Code's. */
+/** The credits left on the providers paid by key (OpenRouter): the plan usage above is the Claude subscription's. */
 function OtherEnginesQuota() {
   const t = useT()
-  const { data: settings } = useSettings()
-  const { data: st } = useEngines(!!settings?.engines_feature)
-  const others = settings?.engines_feature ? (st?.engines || []).filter((e) => e.id !== 'claude-code' && e.status !== 'planned') : []
-  if (!others.length) return null
+  const { data } = useProviders(true)
+  const rows = (data?.providers || []).filter((p) => p.connected && p.usage)
+  if (!rows.length) return null
+  const usd = (n: number) => '$' + n.toFixed(2)
   return (
     <ul className="mt-4 grid gap-1 border-t pt-3 text-sm" data-testid="quota-engines">
-      {others.map((e) => (
-        <li key={e.id} className="flex flex-wrap gap-x-2">
-          <span className="font-medium">{e.label}</span>
-          <span className="text-muted-foreground">{t(e.quotas ? 'stats.engineQuotaSoon' : 'stats.engineNoQuota')}</span>
+      {rows.map((p) => (
+        <li key={p.id} className="flex flex-wrap gap-x-2">
+          <span className="font-medium">{p.label}</span>
+          <span className="text-muted-foreground">
+            {p.usage!.remaining != null
+              ? t('providers.credits', { left: usd(p.usage!.remaining), limit: usd(p.usage!.limit ?? 0) })
+              : t('providers.used', { used: usd(p.usage!.used) })}
+          </span>
         </li>
       ))}
     </ul>

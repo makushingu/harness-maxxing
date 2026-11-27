@@ -48,6 +48,7 @@ import {
   useWorkspace,
   uploadAttachment,
   sessionsQuery,
+  useActiveEngine,
 } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import type { Effort, SentMention, Session } from '@/lib/types'
@@ -86,7 +87,6 @@ import { Thread, type ThreadHandle } from './Thread'
 import { Composer, type ComposerHandle } from './Composer'
 import { VoiceCall } from '@/features/voice/VoiceCall'
 import { CopyBar, CopyMark } from '@/features/code/CopyBar'
-import { EngineModelPicker, EnginePicker, useNewEngine, useSessionEngine } from '@/features/engines/EnginePicker'
 import { NewCopy, useNewCopy } from '@/features/code/NewCopy'
 import { QuotePill } from './Quote'
 import { FileMenu } from './FileMenu'
@@ -618,9 +618,9 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   const tgLinked = !!tg?.configured && !!tg?.chat
   // a session on another engine (Settings -> Engine) does not need Claude's sign-in
-  const eng = useSessionEngine(session?.engine)
-  const otherEngine = eng.other
-  const authReason = claude && !claude.auth.ok && !otherEngine ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
+  const eng = useActiveEngine()                     // one engine for all Harness: what the chat offers comes from it
+  const planOk = !eng.caps || eng.caps.plan_mode      // no plan mode: greyed (an old one can still be switched off)
+  const authReason = claude && !claude.auth.ok && eng.id === 'claude-code' ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
   const dir = absTopicDir(ws, path)
 
   // The terminal drawer (Settings -> Features -> Sessions -> Code mode; never for agents): Ctrl+J, /terminal, the session's options.
@@ -711,7 +711,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     effort: session?.effort || '',
     onEffort: actions.effort,
     plan: !!session?.plan_mode,
-    onPlan: session ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined,
+    onPlan: session && (planOk || session.plan_mode) ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined,
     onCompact: () => idleWithTurns() && actions.compact(),
     onHandoff: () => idleWithTurns() && void actions.handoff(),
     onNew: path ? () => navigate(`/sessions?path=${encodeURIComponent(path)}&new=1`, { state: { mxPushed: true } }) : undefined,
@@ -754,7 +754,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
       tgLinked={tgLinked}
       running={running}
       agentRun={agentRun}
-      onPlan={() => patch.mutate({ id: sid, plan_mode: !session.plan_mode })}
+      onPlan={planOk || session.plan_mode ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined}
       onNotify={actions.notify}
       onPush={() => patch.mutate({ id: sid, push: session.push === false })}
       onCompact={actions.compact}
@@ -940,9 +940,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             toolbar={
               session ? (
                 <>
-                  {otherEngine ? <EngineModelPicker engine={session.engine || ''} chosen={session.model || ''} real={session.real_model} onChange={actions.model} /> : (
-  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} />
-                  )}
+                  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} />
                   <CompactGauge tokens={session.context_tokens} window={session.context_window} model={session.model} realModel={session.real_model} setting={session.compact_tokens} />
                   {session.plan_mode && <PlanChip session={session} />}
                   <VoiceCall sid={sid} running={running} queueCount={session.queue || 0} onSend={(text, atts, call) => onSend(text, atts, undefined, undefined, call)} onStop={onStop} />
@@ -1283,8 +1281,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [push, setPush] = React.useState(true)
   const phones = useHasPushDevice()
   const copy = useNewCopy(col.path)
-  const eng = useNewEngine()
-  const [engModel, setEngModel] = React.useState('')
+  const eng = useActiveEngine()
+  const planOk = !eng.caps || eng.caps.plan_mode
   const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: () => setPlanMode((p) => !p) })
   const composer = React.useRef<ComposerHandle>(null)
   const drop = useFileDrop(col.key, null, composer)
@@ -1315,7 +1313,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   // The first message (or voice note) creates the session, which then takes the column.
   const start = async (body: { message?: string; client_id?: string; attachments?: string[]; voice?: string }, pending: Parameters<ReturnType<typeof usePending.getState>['add']>[1]) => {
     try {
-      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: (eng.other ? engModel : model) || undefined, effort: (!eng.other && effort) || undefined, plan_mode: (!eng.other && planMode) || undefined, push: push ? undefined : false, worktree: copy.value, engine: eng.on ? eng.value : undefined, ...body })
+      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, push: push ? undefined : false, worktree: copy.value, ...body })
       made.current = s.id
       seedEmptyLog(s.id)
       usePending.getState().add(s.id, pending)
@@ -1412,24 +1410,13 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
               </Label>
               <Input id={`title-${col.key}`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('sessions.new.titlePlaceholder')} maxLength={120} autoComplete="off" />
             </div>
-            <EnginePicker e={eng} id={`engine-${col.key}`} />
-            {eng.other && (
-            <div className="grid gap-1.5">
-              <span className="text-sm font-medium">{t('sessions.model.label')}</span>
-              <div>
-                <EngineModelPicker engine={eng.value} chosen={engModel} onChange={setEngModel} />
-              </div>
-            </div>
-            )}
-            {!eng.other && (
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">{t('sessions.model.label')}</span>
               <div>
                 <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
               </div>
             </div>
-            )}
-            {!eng.other && (
+            {planOk && (
             <label htmlFor={`plan-${col.key}`} className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/[0.06]">
               <Checkbox id={`plan-${col.key}`} checked={planMode} onCheckedChange={(v) => setPlanMode(v === true)} className="mt-0.5" />
               <span className="grid gap-0.5 leading-tight">
@@ -1456,7 +1443,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           draftKey={`new:${col.path}`}
           topicPath={col.path}
           commands={newCommands}
-          disabledReason={!valid ? t('sessions.new.pickTopic') : claude && !claude.auth.ok && !eng.other ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null}
+          disabledReason={!valid ? t('sessions.new.pickTopic') : claude && !claude.auth.ok && eng.id === 'claude-code' ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null}
           onSend={onSend}
           checkSent={checkSent}
           onSendVoice={onSendVoice}

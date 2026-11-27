@@ -20,7 +20,7 @@ export const GROUPS = {
   // Devices (Settings -> Devices, the session line, the live view window, an agent's devices)
   devices: ['devices'],
   // Engines (Settings -> Engine, its switch in Features, the engine of a new session)
-  engines: ['engines'],
+  engines: ['engines', 'providers'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications

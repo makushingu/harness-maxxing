@@ -9,6 +9,8 @@ import { NewPasswordFields, validatePasswords } from '@/pages/auth/PasswordField
 import { Callout, SettingRow } from '@/features/common'
 import { TwoFactorRow } from '@/features/auth/TwoFactorRow'
 import { SettingsCard, SectionStack } from './ui'
+import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
+import { useActiveEngine } from '@/lib/queries'
 
 export function SecuritySection() {
   const t = useT()
@@ -87,6 +89,22 @@ export function SecuritySection() {
           </div>
         </div>
       </SettingsCard>
+      <RunsCard />
     </SectionStack>
+  )
+}
+
+/** What every turn may do, whatever the engine: protected secrets, the permission mode (and its sandbox). The modes the
+ * active engine cannot do say so: their turns are refused, never moved to another engine. */
+function RunsCard() {
+  const t = useT()
+  const { caps } = useActiveEngine()
+  const missing = caps
+    ? ['bypass', 'sandbox', 'acceptEdits', 'ask', 'default'].filter((m) => (m === 'ask' ? !caps.approvals : m === 'sandbox' ? caps.sandbox === 'none' : !caps.modes.includes(m)))
+    : []
+  return (
+    <SettingsCard title={t('security.runs.title')} description={t('security.runs.desc')}>
+      <ClaudeDefaults part="security" unsupported={caps && missing.length ? { label: caps.label, modes: missing } : undefined} />
+    </SettingsCard>
   )
 }

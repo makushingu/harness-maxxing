@@ -1,12 +1,12 @@
 // Settings sub-navigation (route /settings/:section). Lightweight on purpose: also used by the palette.
 // Sections are grouped under headings in the left column (and in the phone tabs, in the same order).
 // Old ids keep working: SECTION_MOVED sends them to the section that took their content.
-import { UserRound, BarChart3, Cpu, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Webhook, Zap, type LucideIcon } from 'lucide-react'
+import { UserRound, BarChart3, Cpu, Wallet, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Webhook, Zap, type LucideIcon } from 'lucide-react'
 import type { TKey } from '@/i18n'
 
 export type SettingsSectionId =
   | 'general' | 'appearance' | 'profile' | 'security' | 'features'
-  | 'engine' | 'memory' | 'skills' | 'mcp' | 'keys' | 'browser' | 'devices' | 'usage'
+  | 'engine' | 'providers' | 'memory' | 'skills' | 'mcp' | 'keys' | 'browser' | 'devices' | 'usage'
   | 'crons' | 'webhooks' | 'events' | 'alerts' | 'feed' | 'telegram' | 'voice'
   | 'widgets' | 'pages' | 'views' | 'themes'
   | 'templates' | 'import' | 'backup' | 'trash'
@@ -28,11 +28,12 @@ export const SETTINGS_SECTIONS: { id: SettingsSectionId; group: SettingsGroupId;
   { id: 'general', group: 'general', label: 'settings.general', description: 'settings.general.desc', icon: SlidersHorizontal, keywords: 'language timezone region install app phone home screen tour tutorial help' },
   { id: 'appearance', group: 'general', label: 'settings.appearance', description: 'settings.appearance.desc', icon: Palette, keywords: 'theme dark light accent color background tint density compact font mono layout touch phone first screen look' },
   { id: 'profile', group: 'general', label: 'settings.profile', description: 'settings.profile.desc', icon: UserRound, keywords: 'pseudo name nickname avatar color emoji identity stay in touch contact news email register counter' },
-  { id: 'security', group: 'general', label: 'settings.security', description: 'settings.security.desc', icon: Shield, keywords: 'password sign out 2fa two factor presentation privacy blur hide' },
+  { id: 'security', group: 'general', label: 'settings.security', description: 'settings.security.desc', icon: Shield, keywords: 'password sign out 2fa two factor presentation privacy blur hide permission mode sandbox ask secrets protect' },
   { id: 'features', group: 'general', label: 'settings.features', description: 'settings.features.desc', icon: ToggleRight, keywords: 'features pages options agents tasks team mail email infra git devices tabs maxxing result line cost enable' },
   { id: 'voice', group: 'general', label: 'settings.voice', description: 'settings.voice.desc', icon: Mic, keywords: 'microphone speech transcription whisper dictation audio' },
-  { id: 'engine', group: 'engine', label: 'settings.engine', description: 'settings.engine.desc', icon: Cpu, keywords: 'engine engines claude claude code opencode codex model token api key sign in permission mode compaction secrets openrouter provider coding agent cli moteur moteurs' },
-  { id: 'memory', group: 'engine', label: 'settings.memory', description: 'settings.memory.desc', icon: Brain, keywords: 'second brain memory.md clean compaction lines' },
+  { id: 'engine', group: 'engine', label: 'settings.engine', description: 'settings.engine.desc', icon: Cpu, keywords: 'engine engines claude claude code opencode codex model models favourites favorites small model switch token sign in coding agent cli moteur moteurs' },
+  { id: 'providers', group: 'engine', label: 'settings.providers', description: 'settings.providers.desc', icon: Wallet, keywords: 'providers provider openrouter anthropic openai chatgpt claude subscription api key credits models fournisseurs' },
+  { id: 'memory', group: 'engine', label: 'settings.memory', description: 'settings.memory.desc', icon: Brain, keywords: 'second brain memory.md clean compaction lines context compact idle smart resume' },
   { id: 'skills', group: 'engine', label: 'settings.skills', description: 'settings.skills.desc', icon: Sparkles, keywords: 'skills skill.md recipes commands slash abilities' },
   { id: 'mcp', group: 'engine', label: 'settings.mcp', description: 'settings.mcp.desc', icon: Plug, keywords: 'mcp servers tools connectors oauth model context protocol' },
   { id: 'keys', group: 'engine', label: 'settings.keys', description: 'settings.keys.desc', icon: KeyRound, keywords: 'secrets vault env api keys' },

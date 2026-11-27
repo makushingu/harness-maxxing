@@ -1,37 +1,54 @@
-// Settings -> Engine (/settings/engine): every engine the same way. The Engines switch, the engine chosen (its
-// panel below: Claude Code's sign-in and model, OpenCode's install, model and key...), the settings of every engine,
-// and the capability matrix. Engines off: only Claude Code, as before. `?engine=<id>` opens that engine's panel.
+// Settings -> Engine (/settings/engine): ONE active engine for the whole of Harness. The line "Active engine", one
+// tab per engine to LOOK at it and set it up (a tab never switches anything), the button that switches all of
+// Harness (with what it would refuse), then the same blocks for every engine: state, models, its own settings.
+// `?engine=<id>` opens that engine's tab.
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Check, Download, Minus } from 'lucide-react'
+import { Check, Download, Minus, Plus, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
-import { useEngines, useInstallEngine, useOpencodeModels, useSaveEngines, useSettings } from '@/lib/queries'
-import type { Engine } from '@/lib/types'
+import { api } from '@/lib/api'
+import { useEngineCatalog, useEngines, useInstallEngine, useSaveEngines } from '@/lib/queries'
+import type { Engine, EngineImpact } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { Badge, Button, Input, Segmented, Skeleton, Spinner } from '@/components/ui'
+import { Badge, Button, confirm, Segmented, Skeleton, Spinner } from '@/components/ui'
+import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
 import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
-import { EnginesFeature } from './EnginesFeature'
 
 export function EngineSettingsSection() {
   const t = useT()
-  const { data: s } = useSettings()
-  const on = !!s?.engines_feature
   const { data: st } = useEngines()
   const [params, setParams] = useSearchParams()
-  const asked = params.get('engine')
-  const shown = (on && st?.engines.find((e) => e.id === (asked || st.default))) || st?.engines.find((e) => e.id === 'claude-code') || null
+  if (!st) return <Skeleton className="h-40" />
+  const active = st.engines.find((e) => e.id === st.active) || st.engines[0]
+  const shown = st.engines.find((e) => e.id === params.get('engine')) || active
   const pick = (id: string) => setParams((p) => { p.set('engine', id); return p }, { replace: true })
   return (
     <SectionStack>
-      <EnginesFeature />
-      {on && st && shown && <Chooser engines={st.engines} shown={shown.id} defaultId={st.default} onPick={pick} />}
-      {!st ? <Skeleton className="h-40" /> : shown && <Panel e={shown} on={on} isDefault={st.default === shown.id} />}
-      <SettingsCard title={t('engines.common.title')} description={t('engines.common.desc')}>
-        <ClaudeDefaults part="common" />
+      <SettingsCard title={t('engines.active.title')} description={t('engines.active.desc')}>
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="engines-active">
+          <span className="text-base font-semibold">{active.label}</span>
+          <StatusBadge e={active} />
+          {active.settings.model && <span className="truncate font-mono text-xs text-muted-foreground">{active.settings.model}</span>}
+        </div>
       </SettingsCard>
+      <Segmented
+        value={shown.id}
+        onChange={pick}
+        aria-label={t('engines.choose')}
+        options={st.engines.map((e) => ({
+          value: e.id,
+          label: (
+            <span className={cn('flex items-center gap-1.5', e.status === 'planned' && 'opacity-60')} data-testid={`engine-tab-${e.id}`}>
+              {e.label}
+              {e.id === st.active && <Check className="size-3.5 text-primary" aria-label={t('engines.isActive')} />}
+            </span>
+          ),
+        }))}
+      />
+      <Panel key={shown.id} e={shown} active={active} />
       <Matrix />
     </SectionStack>
   )
@@ -42,122 +59,210 @@ function StatusBadge({ e }: { e: Engine }) {
   return <Badge variant={e.status === 'ready' ? 'success' : e.status === 'preview' ? 'warning' : 'muted'}>{t(`engines.status.${e.status}` as TKey)}</Badge>
 }
 
-/** Which engine's panel is shown (every engine of the matrix, planned ones too): not the default, chosen in it. */
-function Chooser({ engines, shown, defaultId, onPick }: { engines: Engine[]; shown: string; defaultId: string; onPick: (id: string) => void }) {
+function needsText(t: ReturnType<typeof useT>, e: Engine): string {
+  return e.needs.map((n) => t(`engines.needs.${n}` as TKey)).join(', ')
+}
+
+/** The switch of the whole of Harness, after a confirmation that says what the engine would refuse. */
+function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
   const t = useT()
-  return (
-    <div className="grid gap-1.5" data-testid="engines-chooser">
-      <Segmented
-        value={shown}
-        onChange={onPick}
-        aria-label={t('engines.choose')}
-        options={engines.map((e) => ({
-          value: e.id,
-          label: (
-            <span className={cn('flex items-center gap-1.5', e.status === 'planned' && 'opacity-60')}>
-              {e.label}
-              {e.id === defaultId && <Check className="size-3.5 text-primary" aria-label={t('engines.isDefault')} />}
+  const save = useSaveEngines()
+  const [busy, setBusy] = React.useState(false)
+  if (e.id === active.id) return <Badge variant="success" data-testid="engine-is-active">{t('engines.isActive')}</Badge>
+  const go = async () => {
+    setBusy(true)
+    let imp: EngineImpact | null = null
+    try {
+      imp = await api.get<EngineImpact>(`/api/engines/${encodeURIComponent(e.id)}/impact`)
+    } catch {
+      imp = null
+    }
+    setBusy(false)
+    const refused: string[] = []
+    if (imp?.plan_sessions) refused.push(t('engines.switch.plan', { n: imp.plan_sessions }))
+    if (imp?.agents) refused.push(t('engines.switch.agents', { n: imp.agents }))
+    if (imp?.agents_boxed) refused.push(t('engines.switch.boxed', { n: imp.agents_boxed }))
+    if (imp?.modes.length) refused.push(t('engines.switch.modes', { modes: imp.modes.map((m) => tDyn(t, `engines.mode.${m}`, m)).join(', ') }))
+    if (imp && !imp.aside) refused.push(t('engines.switch.aside'))
+    const ok = await confirm({
+      title: t('engines.switch.title', { engine: e.label }),
+      description: (
+        <span className="grid gap-2">
+          <span>{t('engines.switch.desc', { engine: e.label, from: active.label })}</span>
+          {refused.length > 0 && (
+            <span className="grid gap-1">
+              <span>{t('engines.switch.refused', { engine: e.label })}</span>
+              <span className="grid gap-0.5 pl-3">
+                {refused.map((r) => <span key={r}>· {r}</span>)}
+              </span>
             </span>
-          ),
-        }))}
-      />
-    </div>
+          )}
+        </span>
+      ),
+      confirmText: t('engines.switch.confirm'),
+    })
+    if (ok) save.mutate({ engine: e.id })
+  }
+  return (
+    <Button size="sm" onClick={() => void go()} disabled={!e.ready} loading={busy || save.isPending} data-testid="engine-switch">
+      {t('engines.switch', { engine: e.label })}
+    </Button>
   )
 }
 
-/** The panel of one engine: what it is, whether new sessions use it, then its own settings. */
-function Panel({ e, on, isDefault }: { e: Engine; on: boolean; isDefault: boolean }) {
+/** One engine: the same blocks for all - state (program, sign-in, providers, the switch), models, its own settings. */
+function Panel({ e, active }: { e: Engine; active: Engine }) {
   const t = useT()
-  const save = useSaveEngines()
+  const install = useInstallEngine()
+  const busy = install.isPending || e.installing
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6" data-testid={`engine-panel-${e.id}`}>
       <SettingsCard
         title={<span className="flex flex-wrap items-center gap-2">{e.label} <StatusBadge e={e} /></span>}
         description={t(`engines.about.${e.id}` as TKey)}
       >
-        <div className="divide-y" data-testid={`engine-panel-${e.id}`}>
-          {on && e.status !== 'planned' && (
-            <SettingRow label={t('engines.default.title')} description={t('engines.default.kept')}>
-              {isDefault ? (
-                <Badge variant="success">{t('engines.isDefault')}</Badge>
-              ) : (
-                <Button size="sm" variant="outline" onClick={() => save.mutate({ engine: e.id })} loading={save.isPending} data-testid="engines-make-default">
-                  {t('engines.makeDefault')}
+        <div className="divide-y">
+          {e.status !== 'planned' && (
+            <SettingRow
+              label={t('engines.switch.row')}
+              description={e.id === active.id ? t('engines.switch.isActive') : e.ready ? t('engines.switch.ready') : t('engines.switch.notReady', { why: needsText(t, e) })}
+            >
+              <SwitchButton e={e} active={active} />
+            </SettingRow>
+          )}
+          {e.pinned && (
+            <SettingRow
+              label={t('engines.install.row')}
+              description={e.installed ? t('engines.install.installed', { v: String(e.installed), pin: e.pinned }) : t('engines.install.missing', { pin: e.pinned })}
+            >
+              {(!e.installed || e.installed !== e.pinned) && (
+                <Button size="sm" variant="outline" onClick={() => install.mutate(e.id)} disabled={busy} data-testid="engines-install">
+                  {busy ? <Spinner /> : <Download />} {t(busy ? 'engines.install.busy' : 'engines.install.btn')}
                 </Button>
               )}
             </SettingRow>
           )}
-          {e.id === 'claude-code' && on && (
-            <div className="py-3">
-              <Callout tone="info">{t('engines.claude.internal')}</Callout>
-            </div>
+          {e.providers.length > 0 && (
+            <SettingRow label={t('engines.providers.row')} description={<Link to="/settings/providers" className="underline">{t('engines.providers.link')}</Link>}>
+              <span className="flex flex-wrap justify-end gap-1.5">
+                {e.providers.map((p) => (
+                  <Badge key={p.id} variant={p.connected === false ? 'muted' : 'success'}>
+                    {p.label}
+                    {p.connected === false && ` · ${t('engines.providers.off')}`}
+                  </Badge>
+                ))}
+              </span>
+            </SettingRow>
           )}
           {e.status === 'planned' && (
             <div className="py-3">
               <Callout tone="info">{t('engines.planned')}</Callout>
             </div>
           )}
+          {e.id === 'opencode' && (
+            <div className="py-3">
+              <Callout tone="info">{t('engines.opencode.limits')}</Callout>
+            </div>
+          )}
         </div>
       </SettingsCard>
       {e.id === 'claude-code' && (
-        <>
-          <SettingsCard title={t('claude.connection')} description={t('claude.connectionDesc')}>
-            <ClaudeConnect />
-          </SettingsCard>
-          <SettingsCard title={t('engines.claude.settings')} description={t('engines.claude.settingsDesc')}>
-            <ClaudeDefaults part="claude" />
-          </SettingsCard>
-        </>
+        <SettingsCard title={t('claude.connection')} description={t('claude.connectionDesc')}>
+          <ClaudeConnect />
+        </SettingsCard>
       )}
-      {e.id === 'opencode' && <OpenCodeCard e={e} />}
+      {e.status !== 'planned' && <ModelsCard e={e} />}
+      {e.id === 'claude-code' && (
+        <SettingsCard title={t('engines.claude.settings')} description={t('engines.claude.settingsDesc')}>
+          <ClaudeDefaults part="claude" />
+        </SettingsCard>
+      )}
     </div>
   )
 }
 
-function OpenCodeCard({ e }: { e: Engine }) {
+/** Default model, small model, favourites: one picker for every engine, fed by its catalogue (its own models, then
+ * those of the providers it may go through). */
+function ModelsCard({ e }: { e: Engine }) {
   const t = useT()
-  const install = useInstallEngine()
   const save = useSaveEngines()
-  const { data: models } = useOpencodeModels(!!e.installed)
-  const [model, setModel] = React.useState(e.settings.model || '')
-  React.useEffect(() => setModel(e.settings.model || ''), [e.settings.model])
-  const busy = install.isPending || e.installing
+  const [wanted, setWanted] = React.useState(false)
+  const { data: cat, isFetching } = useEngineCatalog(e.id, wanted)
+  const patch = (p: { model?: string; small_model?: string; favorites?: string[] }) => save.mutate({ settings: { [e.id]: p } })
+  const options = (withDefault: boolean) => () => {
+    const out: { value: string; label: string; hint?: string }[] = withDefault ? [{ value: '', label: t('engines.models.own') }] : []
+    for (const g of cat?.groups || []) {
+      for (const m of g.models) {
+        out.push({ value: m.id, label: m.id, hint: [g.label, m.free ? t('engines.model.free') : '', g.connected === false ? t('engines.providers.off') : ''].filter(Boolean).join(' · ') })
+      }
+    }
+    if (!cat && isFetching) out.push({ value: '__loading__', label: t('engines.models.loading') })
+    return out
+  }
+  const picker = (value: string, onChange: (v: string) => void, label: string, testid: string, withDefault = true) => (
+    <div onPointerDown={() => setWanted(true)} onFocus={() => setWanted(true)} data-testid={testid}>
+      <Combobox
+        value={value}
+        onChange={(v) => v !== '__loading__' && onChange(v)}
+        options={options(withDefault)}
+        labelOf={(v) => v || t('engines.models.own')}
+        searchPlaceholder={t('engines.model.search')}
+        contentClassName="w-[min(34rem,calc(100vw-2rem))]"
+        aria-label={label}
+        className="font-mono text-[13px] sm:max-w-md"
+      />
+    </div>
+  )
+  const favs = e.settings.favorites
   return (
-    <SettingsCard title={t('engines.opencode.settings')} description={t('engines.opencode.desc')}>
-      <div className="divide-y" data-testid="engines-opencode">
-        <SettingRow
-          label={t('engines.opencode.install')}
-          description={e.installed ? t('engines.opencode.installed', { v: String(e.installed), pin: e.pinned || '' }) : t('engines.opencode.notInstalled', { pin: e.pinned || '' })}
-        >
-          {(!e.installed || e.installed !== e.pinned) && (
-            <Button size="sm" variant="outline" onClick={() => install.mutate('opencode')} disabled={busy} data-testid="engines-install">
-              {busy ? <Spinner /> : <Download />} {t(busy ? 'engines.opencode.installing' : 'engines.opencode.installBtn')}
-            </Button>
-          )}
-        </SettingRow>
-        <div className="grid gap-1.5 py-3">
-          <label htmlFor="oc-model" className="text-sm font-medium">{t('engines.opencode.model')}</label>
-          <div className="flex gap-2">
-            <Input id="oc-model" list="oc-models" value={model} onChange={(x) => setModel(x.target.value)} placeholder="openrouter/openrouter/free" className="font-mono text-[13px]" autoComplete="off" />
-            <Button size="sm" variant="outline" disabled={!model.trim() || model.trim() === e.settings.model || save.isPending} onClick={() => save.mutate({ models: { opencode: model.trim() } })}>
-              {t('engines.save')}
-            </Button>
-          </div>
-          <datalist id="oc-models">
-            {(models?.models || []).filter((m) => !models?.providers_with_key.length || models.providers_with_key.includes(m.split('/')[0])).slice(0, 500).map((m) => <option key={m} value={m} />)}
-          </datalist>
-          <p className="text-xs text-muted-foreground">{t('engines.opencode.modelHint')}</p>
+    <SettingsCard title={t('engines.models.title')} description={t('engines.models.desc')}>
+      <div className="grid gap-5" data-testid={`engine-models-${e.id}`}>
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium">{t('engines.models.default')}</span>
+          {picker(e.settings.model, (v) => patch({ model: v }), t('engines.models.default'), 'engine-model-default')}
         </div>
-        {e.key && !e.key.ok && (
-          <div className="py-3">
-            <Callout tone="warning" title={t('engines.opencode.noKey', { provider: e.key.provider })}>
-              {t('engines.opencode.noKeyHint', { names: e.key.names.join(', ') })}{' '}
-              <Link to="/settings/keys" className="underline">{t('engines.opencode.keysLink')}</Link>
-            </Callout>
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium">{t('engines.models.small')}</span>
+          {picker(e.settings.small_model, (v) => patch({ small_model: v }), t('engines.models.small'), 'engine-model-small')}
+          <p className="text-xs text-muted-foreground">{t('engines.models.smallHint')}</p>
+        </div>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">{t('engines.models.favorites')}</span>
+          <p className="text-xs text-muted-foreground">{t('engines.models.favoritesHint')}</p>
+          {favs.length ? (
+            <ul className="flex flex-wrap gap-1.5" data-testid="engine-favorites">
+              {favs.map((f) => (
+                <li key={f} className="inline-flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-2 font-mono text-xs">
+                  {f}
+                  <button
+                    type="button"
+                    className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={t('engines.models.remove', { model: f })}
+                    onClick={() => patch({ favorites: favs.filter((x) => x !== f) })}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t('engines.models.none')}</p>
+          )}
+          <div onPointerDown={() => setWanted(true)} onFocus={() => setWanted(true)}>
+            <Combobox
+              value=""
+              onChange={(v) => v && v !== '__loading__' && !favs.includes(v) && patch({ favorites: [...favs, v] })}
+              options={options(false)}
+              searchPlaceholder={t('engines.model.search')}
+              contentClassName="w-[min(34rem,calc(100vw-2rem))]"
+              aria-label={t('engines.models.add')}
+              trigger={
+                <Button size="sm" variant="outline" className="w-fit" data-testid="engine-favorite-add">
+                  <Plus /> {t('engines.models.add')}
+                </Button>
+              }
+            />
           </div>
-        )}
-        <div className="py-3">
-          <Callout tone="info">{t('engines.opencode.limits')}</Callout>
         </div>
       </div>
     </SettingsCard>
@@ -167,6 +272,7 @@ function OpenCodeCard({ e }: { e: Engine }) {
 // The rows of the matrix: a capability, how to show its value.
 const ROWS: { key: keyof Engine; label: TKey }[] = [
   { key: 'auth', label: 'engines.cap.auth' },
+  { key: 'via', label: 'engines.cap.via' },
   { key: 'resume', label: 'engines.cap.resume' },
   { key: 'steer', label: 'engines.cap.steer' },
   { key: 'inject', label: 'engines.cap.inject' },

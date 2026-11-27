@@ -388,7 +388,7 @@ export type Session = {
   device_asks?: number
   /** Its own compaction threshold (Jarvis's conversation), else null: the server's auto_compact_tokens. */
   compact_tokens?: number | null
-  /** The engine that runs its turns (Settings -> Features -> Engines); '' = Claude Code. */
+  /** The engine that answered it last (one active engine for all, Settings -> Engine). */
   engine?: string
 }
 /** A session's separate copy (server: maxxing/worktrees.py). */
@@ -428,7 +428,7 @@ export type Approval = {
 }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof EFFORTS)[number]
-export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean }; /** The engine of its turns (Engines on). */ engine?: string }
+export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean }; }
 export type PatchSessionBody = { title?: string; model?: string; effort?: Effort | ''; archived?: boolean; notify?: boolean; push?: boolean; plan_mode?: boolean; favorite?: boolean; /** Move to another topic (idle sessions only). */ path?: string }
 export type SendMessageBody = { text: string; attachments?: string[]; /** Sent during a voice call, in that language: Claude answers short and easy to say. */ call?: string; /** Absolute path of a voice message sent directly: the server transcribes it, then sends it. */ voice?: string; /** This page's id for the message, found again in `client_ids` of its queue item and its log event (a reload mid-send checks it). */ client_id?: string; /** The @ of the composer: the server tells Claude how to write to each. */ mentions?: Mention[] }
 export type SendMessageResult = { queued: boolean; session: Session }
@@ -954,7 +954,6 @@ export type Settings = {
   browser_feature?: boolean
   /** Settings -> Features: Devices (Claude uses the person's computers and phones running Harness Link) */
   devices_feature?: boolean
-  engines_feature?: boolean
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
@@ -1103,6 +1102,9 @@ export type UsagePayload = {
   stale?: string | boolean
   /** Rate limited: no new reading before this time (Unix seconds). */
   retry_at?: number
+  /** The active engine and what pays its default model: provider "claude" = the plan above; "openrouter" = the credits
+   *  of its key (`quota`, dollars). */
+  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
 /* ---------------------------------------------------------------- Docs */
@@ -1860,11 +1862,41 @@ export type Engine = {
   thinking: boolean
   agents: boolean
   oneshot: boolean
+  /** Providers other than its own a model may go through (`openrouter/vendor/model`). */
+  via: string[]
   installed: string | boolean | null
   pinned: string | null
-  settings: { model?: string }
+  settings: { model: string; small_model: string; favorites: string[] }
+  /** The providers it accepts (Settings -> Providers); `connected` null = a subscription its engine signs in to. */
+  providers: { id: string; label: string; kind: 'subscription' | 'key'; connected: boolean | null }[]
   key?: { provider: string; names: string[]; ok: boolean }
-  needs: ('install' | 'key')[]
+  needs: ('install' | 'key' | 'signin' | 'planned')[]
+  /** Nothing missing: Harness can be switched to it. */
+  ready: boolean
   installing: boolean
 }
-export type EnginesState = { feature: boolean; default: string; engines: Engine[] }
+/** ONE active engine for the whole of Harness. */
+export type EnginesState = { active: string; engines: Engine[] }
+/** GET /api/engines/{id}/impact: what a switch to it would refuse. */
+export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; modes: string[]; aside: boolean }
+/** GET /api/engines/models: the chat's list for the active engine (its own models, then the favourites). */
+export type ChatModel = { id: string; label?: string; provider: string; base: boolean; missing: string; free: boolean; context_window?: number | null }
+export type ChatModels = { engine: string; label: string; default: string; models: ChatModel[] }
+/** GET /api/engines/{id}/catalog: every model it could run, by provider (favourites). */
+export type EngineCatalog = { engine: string; groups: { provider: string; label: string; connected: boolean | null; models: { id: string; name: string; free: boolean }[] }[] }
+/** GET /api/providers (Settings -> Providers). */
+export type Provider = {
+  id: string
+  label: string
+  kind: 'subscription' | 'key'
+  engines: string[]
+  env?: string
+  url?: string
+  /** The vault entry selected for it ("" = none: never taken without being chosen). */
+  key?: string
+  connected?: boolean
+  /** The entry named like its usual variable, offered (not selected). */
+  suggested?: string
+  usage?: { used: number; limit: number | null; remaining: number | null; free_tier: boolean } | null
+}
+export type ProvidersState = { providers: Provider[]; keys: string[] }

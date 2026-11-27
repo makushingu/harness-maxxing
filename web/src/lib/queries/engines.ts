@@ -1,23 +1,35 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import type { EnginesState } from '../types'
+import type { ChatModels, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
-// Engines (api/engines.py): the coding agent CLIs that run the sessions' turns. The bus topic `engines` refreshes
-// every key below (BUS_KEYS).
+// Engines (api/engines.py): ONE active engine for the whole of Harness. The bus topic `engines` refreshes every key
+// below (BUS_KEYS), the providers' too.
 const engineKeys = {
   all: ['engines'] as const,
   state: ['engines', 'state'] as const,
-  models: ['engines', 'opencode-models'] as const,
+  models: (id: string) => ['engines', 'models', id] as const,
+  catalog: (id: string) => ['engines', 'catalog', id] as const,
+  impact: (id: string) => ['engines', 'impact', id] as const,
+  providers: ['engines', 'providers'] as const,
 }
 
 export function useEngines(enabled = true) {
   return useQuery({ queryKey: engineKeys.state, queryFn: () => api.get<EnginesState>('/api/engines'), enabled, staleTime: 30_000 })
 }
 
-/** The default engine of new sessions, the default model of any engine (`models: {opencode: 'provider/model'}`). */
+/** The active engine's row of the matrix (what the chat offers is read from it, never from its id). */
+export function useActiveEngine() {
+  const { data } = useEngines()
+  const id = data?.active || 'claude-code'
+  return { id, caps: data?.engines.find((e) => e.id === id) || null }
+}
+
+export type EngineSettingsPatch = { model?: string; small_model?: string; favorites?: string[] }
+
+/** `engine`: switch the whole of Harness (409 not_ready); `settings`: an engine's models and favourites. */
 export function useSaveEngines() {
-  return useMut((b: { engine?: string; models?: Record<string, string> }) => api.put<EnginesState>('/api/engines', b), { invalidate: [engineKeys.all] })
+  return useMut((b: { engine?: string; settings?: Record<string, EngineSettingsPatch> }) => api.put<EnginesState>('/api/engines', b), { invalidate: [engineKeys.all] })
 }
 
 /** Install (or move to) the pinned version: a download of a few minutes. */
@@ -25,11 +37,35 @@ export function useInstallEngine() {
   return useMut((id: string) => api.post<EnginesState>(`/api/engines/${encodeURIComponent(id)}/install`, {}), { invalidate: [engineKeys.all] })
 }
 
-export function useOpencodeModels(enabled: boolean) {
+/** The chat's model list (composer, new session, Telegram): the active engine's, or `engine`'s. */
+export function useChatModels(engine?: string) {
+  const { data: st } = useEngines()
+  const id = engine || st?.active || ''
   return useQuery({
-    queryKey: engineKeys.models,
-    queryFn: () => api.get<{ models: string[]; providers_with_key: string[] }>('/api/engines/opencode/models'),
+    queryKey: engineKeys.models(id),
+    queryFn: () => api.get<ChatModels>(`/api/engines/models?engine=${encodeURIComponent(id)}`),
+    enabled: !!id,
+    staleTime: 60_000,
+  })
+}
+
+export function useEngineCatalog(engine: string, enabled: boolean) {
+  return useQuery({
+    queryKey: engineKeys.catalog(engine),
+    queryFn: () => api.get<EngineCatalog>(`/api/engines/${encodeURIComponent(engine)}/catalog`),
     enabled,
     staleTime: 10 * 60_000,
   })
+}
+
+export function useEngineImpact(engine: string, enabled: boolean) {
+  return useQuery({ queryKey: engineKeys.impact(engine), queryFn: () => api.get<EngineImpact>(`/api/engines/${encodeURIComponent(engine)}/impact`), enabled })
+}
+
+export function useProviders(usage = false) {
+  return useQuery({ queryKey: [...engineKeys.providers, usage], queryFn: () => api.get<ProvidersState>(`/api/providers${usage ? '?usage=1' : ''}`), staleTime: 30_000 })
+}
+
+export function useSaveProvider() {
+  return useMut((b: { id: string; key: string }) => api.put<ProvidersState>(`/api/providers/${encodeURIComponent(b.id)}`, { key: b.key }), { invalidate: [engineKeys.all] })
 }

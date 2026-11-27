@@ -14,12 +14,15 @@ const IDLE_AT = [0, 40_000, 60_000, 100_000, 200_000]
 /** Smart resume thresholds offered (context from which a return after the cache expired is summarized for its message); 0 = off. */
 const SMART_AT = [0, 60_000, 100_000, 150_000, 200_000]
 
-/** Default model + permission mode (saved immediately). `part`: Settings -> Engine shows Claude Code's own settings
- * in its panel (`claude`: model, titles, its updates) and the ones of every engine apart (`common`: compaction,
- * secrets, permission mode); the onboarding shows both (`all`). */
-export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'common' }) {
-  const own = part !== 'common'
-  const common = part !== 'claude'
+/** Settings saved immediately, in parts: `claude` = Claude Code's own (titles, its updates: its panel of Settings ->
+ * Engine), `compaction` = the context of conversations (Settings -> Memory), `security` = protected secrets and the
+ * permission mode (Settings -> Security), the same for every engine; the onboarding shows them all with the default
+ * model (`all`). A mode the active engine cannot do says so (`unsupported`): its turns are refused, never moved. */
+export function ClaudeDefaults({ part = 'all', unsupported }: { part?: 'all' | 'claude' | 'compaction' | 'security'; unsupported?: { label: string; modes: string[] } }) {
+  const all = part === 'all'
+  const own = all || part === 'claude'
+  const compaction = all || part === 'compaction'
+  const security = all || part === 'security'
   const t = useT()
   const lang = useLang()
   const { data: s } = useClaudeStatus()
@@ -42,7 +45,7 @@ export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'co
   ]
   return (
     <div className="grid gap-6">
-      {own && (
+      {all && (
         <>
           <FormField label={t('cdef.defaultModel')} hint={t('cdef.defaultModelHint')}>
             <Select
@@ -55,7 +58,7 @@ export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'co
           </FormField>
         </>
       )}
-      {common && (
+      {compaction && (
         <>
           <FormField label={t('cdef.autoCompact')} hint={t('cdef.autoCompactHint')}>
             <Select
@@ -106,7 +109,7 @@ export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'co
           </FormField>
         </>
       )}
-      {common && (
+      {security && (
         <>
           <SettingRow label={t('cdef.protectSecrets')} description={t('cdef.protectSecretsHint')} htmlFor="mx-protect-secrets">
             <Switch id="mx-protect-secrets" checked={s.protect_secrets ?? true} onCheckedChange={(v) => save.mutate({ protect_secrets: v })} />
@@ -149,7 +152,7 @@ export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'co
           </div>
         </>
       )}
-      {common && (
+      {security && (
         <>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">{t('claude.permissionMode')}</legend>
@@ -164,7 +167,13 @@ export function ClaudeDefaults({ part = 'all' }: { part?: 'all' | 'claude' | 'co
                   icon={m.icon}
                   title={m.title}
                   description={m.desc}
-                  badge={m.badge ? <Badge variant="warning">{m.badge}</Badge> : undefined}
+                  badge={
+                    unsupported?.modes.includes(m.id) ? (
+                      <Badge variant="muted">{t('engines.mode.notWith', { engine: unsupported.label })}</Badge>
+                    ) : m.badge ? (
+                      <Badge variant="warning">{m.badge}</Badge>
+                    ) : undefined
+                  }
                 />
               ))}
             </div>
