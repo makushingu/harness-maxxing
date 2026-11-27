@@ -1,0 +1,54 @@
+---
+section: Using Harness Maxxing
+---
+# Engine: Codex
+
+OpenAI's coding agent, **in preview**. See [Engines](engines) for what is common to every engine.
+
+## Sign-in and providers
+
+- **ChatGPT plan** (Plus, Pro, Business): Settings -> Engine -> Codex -> **Sign in with ChatGPT**: open the link
+  shown, sign in, type the code. Nothing to install on your computer.
+- **OpenAI API key**: put it in Settings -> Keys, then choose it in Settings -> Providers -> OpenAI API.
+- **OpenRouter**: Codex can run OpenRouter models (`openrouter/vendor/model`) with your OpenRouter key.
+
+**Install** in its panel downloads the version Harness was tested with (about 260 MB); its data stays in Harness's
+own folder.
+
+## Models
+
+Its own list (refreshed from Codex), plus your favourites. Effort levels: low to xhigh.
+
+## What works
+
+Conversation, tools, files and the Changes view, memory, skills, MCP servers, Harness Browser, Devices, steer,
+agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, summaries).
+
+## How Harness adapts it
+
+- **Memory**: the folder's CLAUDE.md, its imports and the levels above are given to Codex as its instructions.
+- **Sandbox**: Harness's own sandbox around the whole of Codex, with the walls Claude Code would get: the folders it
+  may write, secrets and home folder hidden, the allowed sites plus OpenAI and OpenRouter.
+- **An agent's forbidden tools**: writing, the web (its web search too) and MCP servers are enforced by the sandbox.
+  Finer rules (a forbidden command, Bash forbidden while writing is allowed, Read forbidden) cannot be enforced on
+  Codex: such an agent is refused with the reason.
+- **Skills**: the list of your skills is in its instructions; it reads a skill when a task matches.
+- **MCP servers**: those of Settings -> MCP and Harness's own. Their secrets go to Codex through its environment,
+  never on a command line. A sign-in done in Claude Code is reused; if it has expired, see [Engines](engines).
+- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices (also on a ChatGPT plan, paid by
+  the month), so agents' daily budgets work.
+
+## Limits
+
+Refused with the reason, never run on another engine: plan mode, Ask mode and an agent's approvals, Add to plan,
+side questions, an agent's fine tool rules. Pictures attached to a message are given as file paths. No plan limits in
+the sidebar.
+
+## From a terminal
+
+```
+maxxing engines install codex
+maxxing engines use codex                            (refused while it is not signed in)
+maxxing engines model codex <model>                  (--small: its small model)
+maxxing engines provider openai OPENAI_API_KEY       the vault key of the OpenAI API
+```

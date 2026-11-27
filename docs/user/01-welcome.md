@@ -72,7 +72,8 @@ missing and never re-create a project or topic you deleted.
   See [Devices](devices).
 - **Engines** (Settings -> Engine): Claude Code by default, or Codex (ChatGPT plan or OpenAI key) and OpenCode (any
   model with a provider's key, free OpenRouter models included) for the whole of Harness, switched in one click;
-  keys chosen in Settings -> Providers. See [Engines](engines).
+  keys chosen in Settings -> Providers. See [Engines](engines) and the page of each engine:
+  [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night
   pass that tidies its memory. See [Jarvis](jarvis).

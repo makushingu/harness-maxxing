@@ -71,25 +71,38 @@ an engine that can.
 | OpenRouter models | yes | yes | yes |
 | Conversation, tools, files, Changes view | yes | yes | yes |
 | Memory (CLAUDE.md, memory.md) | yes | yes (given by Harness) | yes (given by Harness) |
-| Workspace skills | yes | no | yes |
+| Skills | yes | yes (given by Harness) | yes (given by Harness) |
+| MCP servers of Settings -> MCP | yes | yes (given by Harness) | yes (given by Harness) |
 | Harness Browser, Devices | yes | yes | yes |
 | Steer (interrupt and redirect) | yes | yes | yes |
 | Add to plan during a turn, side question | yes | no | no |
-| Plan mode, Ask and Sandbox modes, approvals | yes | no | no |
-| Agents | yes | yes, without a sandbox or forbidden tools | yes, without a sandbox |
-| Cost | in dollars | tokens only | in dollars |
+| Plan mode, Ask mode, approvals | yes | no | no |
+| Sandbox mode, sandboxed agents | its own sandbox | Harness's sandbox | Harness's sandbox |
+| An agent's forbidden tools | all | writing, the web, MCP servers | all |
+| Cost | in dollars | estimated in dollars | in dollars |
 | Plan limits in the sidebar | Claude plan | - | - (OpenRouter credits shown) |
 | Effort levels | yes | yes | no |
 | Pictures attached to a message | seen | file path only | file path only |
 
-Good to know:
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode).
 
-- Codex and OpenCode work in **full access** (no sandbox, no approvals): they can run any command on the server. An
-  agent with a **sandbox** (many are, by default) is refused on them; turn its sandbox off or stay on Claude Code.
-- Codex cannot enforce an agent's **forbidden tools**: such an agent is refused on Codex.
-- Codex reports tokens, not dollars: an agent's daily budget cannot be measured on it.
-- The MCP servers you add in **Settings -> MCP** are Claude Code's: the other engines get Harness's own (Harness
-  Browser, Devices), not those.
+## The same rules for every engine
+
+- **Sandbox.** Claude Code has its own sandbox; for an engine without one, Harness puts the whole engine in **its own
+  sandbox**, with the same walls: the folders it may write, the server's secrets and the home folder hidden, only the
+  sites allowed (plus its model provider). The Sandbox mode of a topic and the sandboxed agents work on every engine.
+  Inside, nothing is retried outside the sandbox: a command that needs more fails and says so.
+- **An agent's forbidden tools.** Forbidding writing (Write and Edit), the web (WebFetch and WebSearch) or an MCP
+  server is enforced by the sandbox, the same way on every engine: read-only folders, no site, the server not given.
+  Finer rules (a forbidden shell command, Bash forbidden while writing is allowed) need the engine's own rules: Claude
+  Code and OpenCode have them, Codex refuses such an agent with the reason.
+- **Skills** are shared: the other engines get the list of your skills (Claude Code's folder and the `.claude/skills`
+  of the topic and the folders above it) and read a skill when a task matches.
+- **MCP servers** of Settings -> MCP are shared. A server you signed in to in Claude Code gets that sign-in. If it has
+  expired when another engine needs it, the server is skipped, the session is told, and Settings -> MCP shows
+  **To reconnect for <engine>**: **Connect** signs in again, and every engine uses the new sign-in.
+- **Cost**: in dollars as the provider reports it; for Codex, estimated from its tokens at the public list prices
+  (also on a ChatGPT plan, paid by the month), so agents' daily budgets work everywhere.
 - The **voice mode** keeps its own setting (Settings -> Voice).
 - Each provider has its own terms, prices and limits; free models are slower and less reliable. A model that is
   not good at using tools makes a poor coding agent: prefer the models made for agents.

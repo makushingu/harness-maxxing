@@ -11,7 +11,7 @@ Code: `server/maxxing/engines/` (`__init__.py` = registry, matrix, `quick()`; **
 included**: `claude_code.py`, `opencode.py`, `codex.py`), `providers.py` (who the models are paid to),
 `api/engines.py`, `api/providers.py`, `cmd_engines.py`; runner: `sessions/runner.py` (`_switch_thread`,
 `history_text`); UI: `web/src/features/engines/` (Settings -> Engine, Settings -> Providers). HTTP contract: API.md,
-"Engines" and "Providers". User docs: `docs/user/40-engines.md`.
+"Engines" and "Providers". User docs: `docs/user/40-engines.md` and one page per engine (`41-engine-claude-code.md`, `42-engine-codex.md`, `43-engine-opencode.md`).
 
 **An engine = four things, the same for every engine** (Claude Code is the complete example):
 
@@ -131,9 +131,9 @@ key nobody reads is a promise:
 | `agents` | `engines.unsupported` (runner); `impact` | the agent's turn is refused with the reason |
 | `plan_mode` | `unsupported` (runner); UI (plan toggle greyed); `impact` | plan-mode turn refused |
 | `approvals` | `unsupported` (mode Ask, an agent's approvals) | refused |
-| `sandbox` | `unsupported` (a topic in mode Sandbox, a sandboxed agent) | refused: walls are never dropped |
-| `modes` | `unsupported` (the turn's permission mode) | refused |
-| `tool_rules` | `unsupported` (an agent with `--disallowedTools` / `--tools`) | refused (Codex cannot enforce them) |
+| `sandbox` | `unsupported` (a topic in mode Sandbox, a sandboxed agent); runner (a topic's sandbox asks before a retry outside only when `native`) | `none`: refused, walls are never dropped; `harness`: the adapter runs the engine in Harness's sandbox (section 6) |
+| `modes` | `unsupported` (the turn's permission mode; acceptEdits / default of a sandboxed turn pass on a `harness` sandbox: the walls stand in) | refused |
+| `tool_rules` | `unsupported` (an agent with `--disallowedTools` / `--tools`) | false: what the walls cannot express (`sandbox.unenforceable`) is refused; writing, the web and MCP servers are walls (section 6.2) |
 | `steer`, `inject` | `runner_caps` -> `service.steer` / `inject`; UI | no inject: "Add to plan" greyed; no steer: a steer stops the turn |
 | `aside` | `aside.ask`; UI; `impact` | `409 engine_unsupported`, button greyed |
 | `effort` | runner (`--effort` only if listed); UI model picker | effort dropped / hidden |
@@ -141,8 +141,8 @@ key nobody reads is a promise:
 | `memory` | runner: `injected` = the levels above always given (`spawn.upper_memory(force=True)`) | - |
 | `oneshot` | `engines.quick` callers | (all three: true) |
 | `quotas` | UI sidebar (the plan's 5-hour / weekly usage) | the provider's credits are shown instead (OpenRouter), or nothing |
-| `cost` | descriptive: `tokens` = `total_cost_usd` 0 (agents' budgets cannot be measured) | told to the user |
-| `auth`, `resume`, `skills`, `mcp`, `images`, `thinking` | descriptive: the matrix of the UI and the user docs | told to the user |
+| `cost` | descriptive: `estimated` = the adapter prices the tokens (section 6.5), `tokens` = `total_cost_usd` 0 (agents' budgets cannot be measured) | told to the user |
+| `auth`, `resume`, `skills`, `mcp`, `images`, `thinking` | descriptive: the matrix of the UI and the user docs (skills and MCP servers are given by the adapters, sections 6.3-6.4) | told to the user |
 
 A new capability: add it to every engine (honest value), to the table above, to API.md, to the matrix of the user
 docs and to the UI (`ROWS` of `EnginesSettings.tsx`, `engines.cap.*` texts), and grey what it lacks from the active
@@ -170,7 +170,7 @@ A resume that fails ("No conversation found") starts a new thread with the whole
 ### 3.2 Refusals, never a hidden fallback
 
 Before starting the process the runner calls `engines.unsupported(engine, plan, mode, agent, approvals, sandbox,
-tool_rules)` and `providers.missing_for(cfg, engine, model)`. A reason = the turn is not run: the session gets the
+tools)` (`tools` = the agent's `(--disallowedTools, --tools)` values, `runner._agent_tools`) and `providers.missing_for(cfg, engine, model)`. A reason = the turn is not run: the session gets the
 error note `ENGINE_REFUSED` ("<engine> cannot do <why>, and Harness never runs it on another engine...") or "The
 model M cannot be reached: no key selected for <provider>", and the attempt is recorded failed. The UI greys the same
 things from the active engine's caps; `GET /api/engines/{id}/impact` counts what a switch would refuse (sessions in
@@ -197,9 +197,9 @@ others; `tests/fake_claude.py` is the reference every adapter is compared with.
 | `auth` | `subscription`, `api_key` |
 | `resume`, `steer`, `inject`, `aside`, `plan_mode`, `approvals`, `skills`, `mcp`, `quotas`, `images`, `thinking`, `agents`, `tool_rules`, `oneshot` | bool |
 | `modes` | permission modes that work: `bypass`, `acceptEdits`, `default`, `plan`, `sandbox`, `ask` |
-| `sandbox` | `native` / `none` |
+| `sandbox` | `native` (its own, fed by Harness) / `harness` (Harness's bubblewrap around the engine: the default of a new engine) / `none` |
 | `memory` | `native` / `injected` |
-| `cost` | `reported` / `tokens` / `none` |
+| `cost` | `reported` / `estimated` / `tokens` / `none` |
 | `effort` | reasoning levels passed as `--effort` (others are dropped by the runner) |
 | `models` | `default` (the engine's list) / `provider` (`provider/model`, any model of a provider) |
 | `via` | providers other than its own its models may go through (`openrouter`) |
@@ -249,8 +249,9 @@ engine's id:
    `opencode.py` or `codex.py` (argument parsing `WITH_VALUE`, threads map, event translation, interrupt, SIGTERM).
 2. Run the engine in the turn's folder (set `PWD` too: OpenCode takes its project from `$PWD`). Translate Claude
    Code's path deny rules of `--settings` (the server's secrets, a topic's `.maxxing.json`) and an agent's
-   `--tools` / `--disallowedTools` to the engine's own rules, or declare `tool_rules: false` (refused). Test them with
-   a real run: OpenCode matches a path inside the project by its relative path only.
+   `--tools` / `--disallowedTools` to the engine's own rules (`tool_rules: true`), or rely on the walls
+   (`tool_rules: false`: writing / web / MCP become walls, finer rules are refused). Test them with a real run:
+   OpenCode matches a path inside the project by its relative path only.
 3. Its own data under `<state>/engines/<id>/` (`engines.state()`), never in the user's folders (Codex: `CODEX_HOME`);
    credentials come from the turn's environment (the provider keys selected, `providers.engine_env`), never written
    by the adapter.
@@ -261,9 +262,94 @@ engine's id:
    (`choose_engine`, `ENGINE`).
 6. A fake CLI in `tests/fake_<id>.py` (shapes copied from real runs) and tests in `tests/test_engines.py`: a turn
    with a tool, a resume, a steer, a provider error, the memory given, a refused turn, a one-shot call.
-7. The user docs (`docs/user/40-engines.md`: matrix, sign-in, limits), CHANGELOG / CHANGES.
+7. The user docs (`docs/user/40-engines.md`: matrix, and a page `docs/user/4N-engine-<id>.md` with the same
+   blocks as the others), CHANGELOG / CHANGES. The checklist of section 6.6.
 
-## 6. The installer
+## 6. The same rules for every engine
+
+### 6.1 Harness's sandbox (`engines/sandbox.py`, `sandbox: "harness"`)
+
+Claude Code's sandbox only wraps its shell commands; an engine without one is wrapped whole by its adapter
+(`sandbox.popen` instead of `subprocess.Popen`, after `sandbox.prepare(o)` set `o["_walls"]`; a missing `bwrap` /
+`socat` = an error result naming `maxxing agents sandbox-setup`). The walls come from the same source as Claude
+Code's: the `sandbox` block of `--settings` written by `agent_guard` (`settings` for an agent, `topic_settings` for a
+topic in mode Sandbox), plus an agent's forbidden tools (6.2). `sandbox.walls(o)` -> `{deny_read, allow_read, write,
+deny_write, domains, no_web_tool, mcp_off}` or None (no wall: the engine runs as before).
+
+bubblewrap: `--ro-bind / /` (or `--bind / /` when only the network is walled), `--unshare-pid/ipc/uts`,
+`--die-with-parent`, a private `/tmp` (tmpfs; the turn's folder stays visible read only when it lives in /tmp), the
+`write` folders bound read-write (again after the denied ones, so a writable folder under a hidden one comes back),
+`deny_read` hidden (tmpfs on a folder, `/dev/null` on a file; globs expanded), `allow_read` re-bound read only,
+`deny_write` re-bound read only, then the engine's own folders writable (`own`: `<state>/engines/<id>`: program,
+sessions, sign-in) and the folder of its program read only (`MAXXING_<ID>_BIN` anywhere). Inside, the engine runs in
+full access (Codex `--dangerously-bypass-approvals-and-sandbox`, OpenCode `--auto`): nothing is retried outside, so
+a topic's sandbox needs no approval tool (the runner adds it only for a `native` sandbox).
+
+Network: `domains` None = the server's network (a topic's sandbox: any public site). A list = `--unshare-net` and a
+CONNECT / plain-HTTP proxy of the adapter (`sandbox.Proxy`, allow-list of host names, `*.example.com` allowed) on a
+unix socket bound inside, exposed by `socat` on `127.0.0.1:3128` with `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`; the
+allow-list = the agent's domains + the engine's `API_DOMAINS` (OpenCode: OpenRouter, Anthropic, OpenAI, models.dev,
+opencode.ai; Codex: OpenAI, ChatGPT sign-in, OpenRouter). Known limit: the engine's own sign-in (its folder, its
+key in the environment) is readable by its commands, as Claude Code's sign-in variables are.
+
+Tests: `MAXXING_SANDBOX_WRITABLE` (colon-separated folders) adds writable folders (the fake CLIs' records);
+`tests/test_engine_sandbox.py` runs real walls where bubblewrap exists.
+
+### 6.2 An agent's forbidden tools as walls
+
+`sandbox.tool_walls(disallowed, tools)`: Write and Edit forbidden (or absent from `--tools`) -> `write: []` (every
+folder read only but the engine's own); WebFetch and WebSearch -> `domains: []` (no site but the engine's API) and
+`no_web_tool` (Codex `-c web_search="disabled"`); `mcp__<server>[__tool]` -> the server is not given (`mcp_off`).
+Bash forbidden with writing and the web also forbidden = a shell that only reads: accepted. What is left
+(`unenforceable`: a fine rule such as `Bash(rm:*)`, Bash alone, Read) needs the engine's rules (`tool_rules: true`:
+Claude Code, OpenCode's permissions); otherwise `engines.unsupported` refuses the agent and names the tools.
+
+### 6.3 Skills (`engines/skills.py`)
+
+`skills.catalogue(cwd)`: the SKILL.md files of Claude Code's `skills` folder, then of `.claude/skills` in every folder
+from the workspace down to `cwd` (the nearer wins on a name), as a short list (name, description, path; at most 120)
+appended to the engine's instructions (Codex `developer_instructions`, OpenCode's instructions file). The engine
+reads a SKILL.md when a task matches, as Claude Code does.
+
+### 6.4 MCP servers (`engines/mcp_bridge.py`)
+
+`mcp_bridge.servers(o, cwd, engine)` -> Claude Code configs: those of `--mcp-config` (Harness's own servers; with
+`mcp_auto`, the servers chosen for the turn), plus, when the turn is not `--strict-mcp-config`, every server Claude
+Code would load in the folder (`mcp_auto.candidates`: user scope, local and approved project ones). `${VAR}` /
+`${VAR:-default}` are expanded from the turn's environment (the Keys vault). An http/sse server without an
+`Authorization` header that has an OAuth token in Claude Code's `.credentials.json` (`mcpOAuth`, matched on
+`serverName` and `serverUrl`) gets `Authorization: Bearer` while the token is valid (> 60 s left); an expired one is
+not passed, marked in `<state>/engines/mcp-auth.json` (`{server: {engine: time}}`, cleared at the next valid use),
+named in the instructions (`mcp_bridge.note`) and shown by `GET /api/mcp` (`engine_auth`) as "To reconnect for
+<engine>" (Settings -> MCP, Connect = Claude Code's sign-in, reused by every engine). OpenCode's adapter translates
+them (`opencode.translate`); Codex's passes no secret on its command line: header values and stdio env values go in
+Codex's environment, named by `mcp_servers.<k>.env_http_headers` / `env_vars`. `servers_of` drops an agent's
+`mcp_off` servers.
+
+### 6.5 Cost
+
+An engine that reports no dollars gets an estimate (`cost: "estimated"`): Codex prices its tokens at the list prices
+of OpenRouter's public catalogue (`openai/<model>` or the OpenRouter model; fresh input, cached input and output
+priced apart), cached a day in `<state>/engines/codex/prices.json` (`MAXXING_CODEX_PRICES_URL`, a `file://` URL in
+tests); an unknown model costs 0. Also on a ChatGPT plan (paid by the month): the agents' budgets stay measurable.
+
+### 6.6 Checklist to add an engine
+
+| Item | Where |
+|---|---|
+| Module: `PIN`, `install()`, `version()`, `info(cfg, keys)` (`installed, pinned, signed_in, needs`), `models()`, `SETTINGS`, the adapter (`Turn`, `main`) | `engines/<id>.py` (5.1) |
+| Matrix row, honest; `sandbox: "harness"` unless it has its own fed by Harness | `engines.CAPS`, `ORDER` |
+| `API_DOMAINS` (its providers' APIs and sign-in) | the module |
+| Spawn through `sandbox.popen` after `sandbox.prepare` | the adapter |
+| Forbidden tools: its own rules (`tool_rules: true`) or walls only | the adapter, the matrix |
+| Memory and skills in its instructions (`skills.catalogue`) | the adapter |
+| MCP servers: `opencode.servers_of(o, cwd, "<id>")` translated to its format, secrets never on its command line | the adapter |
+| Cost: reported, else `estimated` from a price list | the adapter's result event |
+| Providers (`engines` of `PROVIDERS`), model format (`model_fits`), panel and texts, `install.sh` choice | 4, 5.2 |
+| Fake CLI + tests (turn, tool, resume, steer, error, memory, skills, MCP, sandbox, refusal) | `tests/` |
+| User page `docs/user/4N-engine-<id>.md`, the matrix of `40-engines.md`, the help index | docs |
+
+## 7. The installer
 
 `install.sh` asks which engine runs the sessions (`choose_engine`: Claude Code recommended, Codex, OpenCode; `ENGINE=`
 without a terminal, default `claude-code`; a re-run keeps the configured `engine`). Claude Code is installed in every
@@ -271,23 +357,23 @@ case (the reference engine, the voice mode uses it). Another engine: step "Engin
 <id>` then `maxxing engines use <id> --before-sign-in`; the web onboarding's "Connect" step shows that engine's panel
 and Settings -> Providers.
 
-## 7. Bumping a pinned version
+## 8. Bumping a pinned version
 
 Engines move fast (OpenCode: ~15 releases a month, renamed tools and permissions; Codex: weekly). For each bump: read
 the release notes, run a real turn (text, a tool, a resume, an interrupt) with `MAXXING_STATE=/tmp/…`, compare its
 JSON with the fake's shapes, update the fake and the translation if a tool or a field was renamed, run
 `tests/test_engines.py`, then move `PIN`.
 
-## 8. Engines today
+## 9. Engines today
 
 | Engine | Adapter | Status | Notes |
 |---|---|---|---|
 | Claude Code | none (native) | ready | the reference; Claude plan or Anthropic key; `openrouter/...` models through OpenRouter's Anthropic API (own thread `claude-code@openrouter`) |
-| OpenCode | `engines/opencode.py` | preview | `opencode run --standalone --format json` per message (message on stdin), XDG folders under `<state>/engines/opencode/home`, thread map `threads.json`; any `provider/model` with its provider's key selected; permissions v2 `[{action, resource, effect}]` (last rule wins) carry the path deny rules and an agent's forbidden tools; budget `--max-budget-usd` enforced (interrupt, `error_max_budget_usd`); bypass mode only (no approvals, no sandbox), no Add to plan, no side question, no plan mode |
+| OpenCode | `engines/opencode.py` | preview | `opencode run --standalone --format json` per message (message on stdin), XDG folders under `<state>/engines/opencode/home`, thread map `threads.json`; any `provider/model` with its provider's key selected; permissions v2 `[{action, resource, effect}]` (last rule wins) carry the path deny rules and an agent's forbidden tools; budget `--max-budget-usd` enforced (interrupt, `error_max_budget_usd`); Harness's sandbox (6.1); no approvals, no Add to plan, no side question, no plan mode |
 | Codex | `engines/codex.py` | preview | below |
 | Gemini CLI | – | not planned | Google moved consumer accounts to another CLI (June 2026); Gemini models are reachable through OpenCode with a key |
 
-### 8.1 Codex
+### 9.1 Codex
 
 - **Program**: `@openai/codex` `PIN` 0.172.0, this platform's npm package only (`--ignore-scripts`) under
   `<state>/engines/codex/npm`; binary `node_modules/@openai/codex-<plat>/vendor/<rust triple>/bin/codex`
@@ -299,14 +385,14 @@ JSON with the fake's shapes, update the fake and the translation if a tool or a 
   `reasoning` -> thinking, `command_execution` -> `Bash` + result (exit code), `file_change` -> one `Write` (add) /
   `Edit` per file, `mcp_tool_call` -> `mcp__<server>__<tool>`, `web_search` -> `WebSearch`, `todo_list` ->
   `TodoWrite`, `error` items ignored (notices); `turn.completed` usage (cached / reasoning tokens added);
-  `turn.failed` -> `API Error (codex): ...` + `result` `is_error`. Cost 0 (`cost: tokens`).
-- **Config by `-c`**: `developer_instructions` (folder `CLAUDE.md` + imports + appended prompt), `mcp_servers.<name>`
-  from `--mcp-config` (Harness's own servers), `model_reasoning_effort`, `check_for_update_on_startup=false`,
+  `turn.failed` -> `API Error (codex): ...` + `result` `is_error`. Cost estimated (6.5).
+- **Config by `-c`**: `developer_instructions` (folder `CLAUDE.md` + imports + appended prompt + skills catalogue +
+  MCP note), `mcp_servers.<name>` (6.4, secrets in the environment), `web_search="disabled"` (web forbidden), `model_reasoning_effort`, `check_for_update_on_startup=false`,
   `features.memories=false`, the OpenRouter `model_providers` entry for `openrouter/...`.
 - **Sign-in**: `CODEX_HOME=<state>/engines/codex/codex-home` (never `~/.codex`). ChatGPT plan: `codex login
   --device-auth` (`POST/GET /api/engines/codex/login`: the URL and the code to enter, then `auth.json`); else the
   OpenAI key selected (`OPENAI_API_KEY` -> `CODEX_API_KEY`); or an `openrouter/...` model with the OpenRouter key.
 - **Steer**: SIGINT to the running exec, the next message resumes the thread.
-- **Limits** (matrix): full access only (no sandbox, no approvals, no plan mode, no Add to plan, no side question),
-  an agent's forbidden tools cannot be enforced (`tool_rules: false`: refused), no workspace skills, tokens only,
-  no images; untested end to end on a paid account at the time of writing.
+- **Limits** (matrix): no approvals, no plan mode, no Add to plan, no side question; sandbox and an agent's forbidden
+  writing / web / MCP servers by Harness's sandbox (6.1-6.2), finer tool rules refused (`tool_rules: false`); no
+  images.

@@ -744,8 +744,8 @@ ONE active engine for the whole of Harness (docs/dev/ENGINES.md):
   `provider_of(model)`, `model_fits(id, model)`, `settings_of(cfg, id)` / `settings_changes(cfg, id, patch)`
   (`{model, small_model, favorites}`), `resolve_model(id, ref, cfg, small=)` (an agent's / cron's / template's model
   for that engine), `thread_key(id, model)` (`<engine>` or `<engine>@<provider>`), `thread_engine(meta)`,
-  `unsupported(id, plan=, mode=, agent=, approvals=, sandbox=, tool_rules=)` (the reason a turn is refused, "" = it
-  runs), `quick(prompt, ...)` (internal one-shot calls on the active engine: titles, summaries, Team, commit messages,
+  `unsupported(id, plan=, mode=, agent=, approvals=, sandbox=, tools=(disallowed, tools))` (the reason a turn is
+  refused, "" = it runs), `quick(prompt, ...)` (internal one-shot calls on the active engine: titles, summaries, Team, commit messages,
   guide, memory review, feedback), `state(id, ...)`. Claude Code has its row and goes through the same functions.
 - Session meta: `csid_engine` (thread key of `csid`), `engine_threads` `{key: {csid, fresh, thread_cost, log_at,
   seed?}}` (`Runner._switch_thread`), `thread_log_at` (log offset the current thread has seen: catch-up from
@@ -756,7 +756,18 @@ ONE active engine for the whole of Harness (docs/dev/ENGINES.md):
   docs/dev/ENGINES.md 5.1). `engines.claude_code`: Claude Code's (no adapter).
 - `engines.opencode` / `engines.codex`: the adapters (`main(argv)`, `Turn`, `install()`, `version()`, `binary()` -
   `MAXXING_OPENCODE_BIN` / `MAXXING_CODEX_BIN` in tests -, `models()`, `PIN`); `codex.signed_in()`,
-  `codex.login_device()` (ChatGPT device sign-in, `CODEX_HOME` under `<state>/engines/codex`).
+  `codex.login_device()` (ChatGPT device sign-in, `CODEX_HOME` under `<state>/engines/codex`), `codex.prices()` /
+  `cost_of(model, usage)` (cost estimated at OpenRouter's list prices); `API_DOMAINS` of each (reachable from a walled
+  sandbox); `opencode.servers_of(o, cwd, engine)` / `translate(raw)` (MCP servers in OpenCode's format, also read by
+  Codex).
+- `engines.sandbox`: Harness's own sandbox for `sandbox: "harness"` engines: `walls(o)` (the `--settings` sandbox
+  block + forbidden tools), `tool_walls` / `unenforceable`, `prepare(o)`, `popen(argv, o, own, api, **kw)` (bubblewrap,
+  CONNECT proxy `Proxy` + socat when the sites are limited), `host_allowed`, `available()`.
+- `engines.skills`: `catalogue(cwd)` / `found(cwd)` (Claude Code's skills folder + `.claude/skills` from the workspace
+  down to the folder) for the engines' instructions.
+- `engines.mcp_bridge`: `servers(o, cwd, engine)` (Harness's servers + those of Settings -> MCP when not strict,
+  `${VAR}` expanded, Claude Code's OAuth tokens passed while valid), `marks()` (`<state>/engines/mcp-auth.json`:
+  servers to reconnect per engine, read by `mcp.servers` -> `engine_auth`), `note(stale, label)`.
 
 ## maxxing.providers  (stdlib only) - Providers
 `PROVIDERS` (data: subscriptions and key providers, the engines that use them, their compatible URLs, quota, catalogue),

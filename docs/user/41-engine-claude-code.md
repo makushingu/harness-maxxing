@@ -1,0 +1,47 @@
+---
+section: Using Harness Maxxing
+---
+# Engine: Claude Code
+
+Anthropic's coding agent, the **default engine** and the reference: everything Harness offers works on it. See
+[Engines](engines) for what is common to every engine.
+
+## Sign-in and providers
+
+- **Claude plan** (Pro, Max, Team): Settings -> Engine -> Claude Code -> sign in, or a token from `claude setup-token`.
+- **Anthropic API key**: the same panel.
+- **OpenRouter**: Claude Code can also run OpenRouter models (`openrouter/vendor/model`) with your OpenRouter key,
+  chosen in Settings -> Providers. Such a model has its own thread of the conversation, which catches up like any
+  engine switch.
+
+## Models
+
+The default model (Sonnet, Opus, Haiku...), a small model for titles and summaries, and your favourites (OpenRouter
+models included), shown in the chat's model menu. Effort levels: low to max.
+
+## What works
+
+Everything: plan mode, Ask mode and approvals, Add to plan during a turn, side questions, steer, the Changes view,
+agents, Harness Browser, Devices, pictures attached to a message, the Claude plan limits in the sidebar.
+
+## How Harness uses it
+
+- **Sandbox**: Claude Code's own sandbox, fed by Harness with the walls of the topic or the agent (folders it may
+  write, secrets hidden, allowed sites). In a topic's Sandbox mode, a command that cannot run inside is asked to you
+  before it runs outside.
+- **An agent's forbidden tools**: Claude Code's own rules, from the broad (no Bash) to the fine (one command).
+- **Memory, skills, MCP servers**: read natively (CLAUDE.md and memory.md, skills folders, Settings -> MCP).
+- **Cost**: in dollars, as Claude Code reports it.
+
+## Limits
+
+None on Harness's side. The Claude plan's own limits apply (shown in the sidebar); with an OpenRouter model, the
+model's own abilities (some use tools poorly).
+
+## From a terminal
+
+```
+maxxing engines use claude-code
+maxxing engines model claude-code sonnet            (--small: its small model)
+maxxing engines favorite claude-code openrouter/z-ai/glm-4.6
+```

@@ -397,7 +397,9 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
     value that is not only ${KEY} references (an auth scheme word aside; Content-Type, Accept... stay), the
     user:password and query values of url)
   literal_secret:bool, keys:[vault names referenced as ${KEY}],
-  state:"connected"|"needs_auth"|"failed"|"pending"|"unknown", detail, checked_at, approved? (project scope)}
+  state:"connected"|"needs_auth"|"failed"|"pending"|"unknown", detail, checked_at, approved? (project scope),
+  engine_auth:[engine label] (engines for which its Claude Code OAuth sign-in had expired when they needed it:
+    "To reconnect for <engine>", Connect signs in again; engines/mcp_bridge.py)}
 ```
 | Method | Path | Body | Response |
 |---|---|---|---|
