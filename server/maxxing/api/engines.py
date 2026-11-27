@@ -53,6 +53,9 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     mod = engines.module(eid)
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
+    for p in out["providers"]:                         # a subscription is connected when its engine is signed in
+        if p["kind"] == "subscription":
+            p["connected"] = bool(out.get("signed_in"))
     if not engines.usable(eid):
         out["needs"] = ["planned"]
     out["ready"] = not out["needs"]

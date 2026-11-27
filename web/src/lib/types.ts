@@ -1874,7 +1874,7 @@ export type Engine = {
   /** Nothing missing: Harness can be switched to it. */
   ready: boolean
   installing: boolean
-  /** Codex: signed in (ChatGPT plan or `codex login`) */
+  /** signed in to its own account (Claude plan, ChatGPT plan): its subscription provider shows connected */
   signed_in?: boolean
 }
 /** ONE active engine for the whole of Harness. */

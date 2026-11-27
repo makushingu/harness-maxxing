@@ -164,7 +164,7 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
                 {e.providers.map((p) => (
                   <Badge key={p.id} variant={p.connected === false ? 'muted' : 'success'}>
                     {p.label}
-                    {p.connected === false && ` · ${t('engines.providers.off')}`}
+                    {p.connected === false && ` · ${t(p.kind === 'subscription' ? 'engines.needs.signin' : 'engines.providers.off')}`}
                   </Badge>
                 ))}
               </span>

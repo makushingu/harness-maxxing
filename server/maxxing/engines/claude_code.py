@@ -23,7 +23,8 @@ def info(cfg: dict, keys: set[str]) -> dict:
     from maxxing import claude_auth
     from maxxing import engines, providers
     method = claude_auth.auth_method()[0]    # no network call
+    signed = bool(method)
     via = engines.provider_of(engines.settings_of(cfg, "claude-code")["model"])
     if not method and via and providers.connected(cfg, via):
         method = via                         # no Claude account: its default model goes through another provider
-    return {"installed": True, "pinned": PIN, "needs": [] if method else ["signin"]}
+    return {"installed": True, "pinned": PIN, "signed_in": signed, "needs": [] if method else ["signin"]}
