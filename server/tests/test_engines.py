@@ -277,3 +277,39 @@ def test_path_rules_are_written_the_way_opencode_matches_them(tmp_path):
     assert opencode.resources(f"{root}/notes/key.txt", root) == [f"{root}/notes/key.txt", "notes/key.txt"]
     ws = f"{tmp_path}/ws/**/.maxxing.json"                                                            # around it
     assert opencode.resources(ws, root) == [ws, "**/.maxxing.json", ".maxxing.json"]
+
+
+def test_nothing_calls_claude_code_behind_the_active_engine():
+    """Every call of a model goes through the active engine (engines.command / engines.quick). The only files that
+    may start `claude` themselves are Claude Code's own: its sign-in test, its MCP settings, the doctor, the side
+    question (Claude Code only, refused on another engine) and the voice mode (its own setting)."""
+    root = Path(__file__).parent.parent / "maxxing"
+    allowed = {"api/claude.py", "cmd_core.py", "engines/__init__.py", "mcp.py", "sessions/aside.py",
+               "sessions/spawn.py", "voicecall.py"}
+    users = {str(p.relative_to(root)) for p in root.rglob("*.py") if "claude_bin()" in p.read_text()}
+    assert users <= allowed, users - allowed
+
+
+def test_an_agent_runs_on_opencode_with_its_rules_and_a_sandboxed_one_is_refused(client, topic, oc, mx):
+    from maxxing import agents
+    _on()
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    r = client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes.",
+                                         "sandbox": False, "permission_mode": "bypass",
+                                         "disallowed_tools": ["WebFetch", "Bash(rm:*)"]})
+    assert r.status_code == 200, r.text
+    a = topic + "/agents/writer"
+    run = agents.fire(a, trigger="manual", prompt="hello agent", source="command line")
+    done = wait_idle(client, run["session"]["id"])
+    assert done["state"] == "idle", done
+    c = _calls(oc)[-1]
+    assert "Fake OpenCode answer to:" in "".join(_texts(client, run["session"]["id"]))
+    rules = c["config"]["permissions"]
+    assert {"action": "webfetch", "resource": "*", "effect": "deny"} in rules
+    assert {"action": "shell", "resource": "rm *", "effect": "deny"} in rules
+    assert _claude(mx) == []                                         # never on Claude Code
+    client.patch("/api/agents/acme/blog/writer", json={"sandbox": True})
+    run = agents.fire(a, trigger="manual", prompt="again", source="command line")
+    wait_idle(client, run["session"]["id"])
+    assert any("OpenCode cannot do the sandbox" in n for n in _notes(client, run["session"]["id"]))
+    assert _claude(mx) == [] and len(_calls(oc)) == 1

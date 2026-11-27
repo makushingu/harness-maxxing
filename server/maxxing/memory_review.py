@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
 import threading
 import time
 import uuid
@@ -304,23 +303,18 @@ def reject(pid: str) -> str:
 
 def _ask(system: str, payload: str, model: str) -> tuple[dict, float, str]:
     """One call without tools -> (the JSON object of the answer, its cost, an error or "")."""
-    from .sessions import spawn
-    cmd = [spawn.claude_bin(), "-p", "--output-format", "json", "--model", MODELS.get(model, model), "--tools", "",
-           "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", system]
-    try:
-        r = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=TIMEOUT_S,
-                           cwd=config.state_dir("claude-memory"), env=spawn.claude_env(None, "default"))
-        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        return {}, 0.0, str(e) or type(e).__name__
-    if r.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
-        return {}, 0.0, f"exit {r.returncode}"
-    m = re.search(r"\{.*\}", str(data.get("result") or ""), re.DOTALL)
+    from . import engines
+    eng = engines.active(config.load_config())
+    r = engines.quick(payload, system=system, model=MODELS.get(model, model) if eng == engines.DEFAULT else model,
+                      small=False, timeout=TIMEOUT_S, cwd=str(config.state_dir("claude-memory")))
+    if not r["ok"]:
+        return {}, 0.0, r["error"] or "failed"
+    m = re.search(r"\{.*\}", r["text"], re.DOTALL)
     try:
         out = json.loads(m.group(0)) if m else {}
     except ValueError:
         out = {}
-    return (out if isinstance(out, dict) else {}), float(data.get("total_cost_usd") or 0.0), ""
+    return (out if isinstance(out, dict) else {}), float(r["cost"] or 0.0), ""
 
 
 def learn(path: str, model: str = "haiku") -> dict:

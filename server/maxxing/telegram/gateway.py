@@ -681,13 +681,18 @@ def _topic_dir(path: str) -> Path:
 
 
 def _models() -> list[tuple[str, str]]:
-    """(id, label) of selectable models (sessions.service.models() when available)."""
+    """(id, label) of selectable models: the active engine's list, as the chat's model picker (its own models and
+    the favourites of Settings -> Engine)."""
     try:
-        out = [("", "Default")] + [(m["id"], m.get("label") or m["id"]) for m in _service().models()
-                                   if isinstance(m, dict) and m.get("id")]
+        from .. import config, engines
+        from ..api.engines import chat_models
+        got = chat_models(engines.active(config.load_config()))
+        out = [("", "Default")] + [(m["id"], m.get("label") or m["id"].split("/")[-1]) for m in got["models"]
+                                   if m.get("id") and not m.get("missing")]
+        claude = got["engine"] == "claude-code"
     except Exception:
-        out = []
-    return out[:12] if len(out) > 1 else list(FALLBACK_MODELS)
+        out, claude = [], True
+    return out[:12] if len(out) > 1 or not claude else list(FALLBACK_MODELS)
 
 
 def _expand_entities(text: str, entities: list | None) -> str:

@@ -492,6 +492,29 @@ def usage(force: bool = False) -> dict:
     return {**_usage_any(force), "plan": claude_auth.plan_name()}
 
 
+def engine_usage() -> dict:
+    """The active engine and what pays its default model (the sidebar's quota): `provider` "claude" = the Claude
+    plan above; "openrouter" = the credits of the selected key ({used, limit, remaining} in dollars); another
+    provider = nothing to show (`quota` None)."""
+    from . import engines, providers
+    cfg = config.load_config()
+    eng = engines.active(cfg)
+    model = engines.settings_of(cfg, eng)["model"]
+    via = engines.provider_of(model)
+    if eng == engines.DEFAULT and not via:
+        pid = "claude"
+    elif not via:
+        pid = next((p["id"] for p in providers.for_engine(eng) if p["kind"] == "subscription"), "")
+    else:
+        pid = via
+    p = providers.get(pid) or {}
+    out = {"id": eng, "label": engines.caps(eng)["label"], "model": model, "provider": pid,
+           "provider_label": p.get("label") or pid, "quota": None}
+    if p.get("quota") == "openrouter" and providers.connected(cfg, pid):
+        out["quota"] = providers.openrouter_usage(providers.key_value(cfg, pid))
+    return out
+
+
 def _usage_any(force: bool) -> dict:
     """Plan usage. Never raises. First source: the limits Claude Code printed in the last turn (no call, always on,
     `source: "turn"`, `seen_at`); with config usage_widget, the experimental endpoint when those are older than

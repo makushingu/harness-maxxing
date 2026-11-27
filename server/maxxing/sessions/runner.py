@@ -74,7 +74,7 @@ SEED_HANDOFF = ("Context carried over from session '{title}' (automatic summary)
                 "Read it; we continue from there.")
 STDERR_TAIL = 4000
 CGROUP_FS = Path("/sys/fs/cgroup")
-OOM_ERROR = ("Claude was killed by the kernel: the turn ran out of memory (a command used too much RAM; "
+OOM_ERROR = ("The engine was killed by the kernel: the turn ran out of memory (a command used too much RAM; "
              "`journalctl -k | grep -i oom` shows which).")
 CATCH_UP_MAX = 60_000                                  # characters of history given to an engine taking a session over
 CATCH_UP = ("[Harness: {how} What was said and done{since} is below (this session's history, kept by Harness; "
@@ -1154,7 +1154,7 @@ class Runner:
             errors = res.get("errors") if isinstance(res.get("errors"), list) else []
             err = ("; ".join(str(e) for e in errors) or a.stderr or
                    ("Turn stopped (timeout)" if a.timed_out else "")
-                   or f"Claude exited with code {a.rc}")[-300:]
+                   or f"{engines.caps(self.engine)['label']} exited with code {a.rc}")[-300:]
             if a.oom and not a.timed_out:
                 err = OOM_ERROR
             elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder

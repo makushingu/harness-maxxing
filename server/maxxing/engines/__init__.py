@@ -67,7 +67,7 @@ CAPS: dict[str, dict] = {
         "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
         "modes": ["bypass"], "sandbox": "none", "memory": "injected", "skills": True, "mcp": True,
         "cost": "reported", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
-        "agents": False, "oneshot": False, "via": [],
+        "agents": True, "oneshot": True, "via": [],
     },
     "codex": {
         "label": "Codex", "vendor": "OpenAI", "status": "planned", "auth": ["subscription", "api_key"],
@@ -256,6 +256,68 @@ def runner_caps(engine: str) -> list[str]:
     """What the runner tells the server it may signal for this turn (service.steer / service.inject)."""
     c = caps(engine)
     return [x for x in ("steer", "inject") if c.get(x)]
+
+
+def quick(prompt: str, *, system: str = "", model: str = "", small: bool = True, timeout: float = 90,
+          cwd: str | None = None, tools: str | None = "", add_dirs: tuple | list = (), extra: tuple | list = (),
+          env_extra: dict | None = None) -> dict:
+    """A short internal call on the active engine (titles, summaries, Team, commit messages, proposals): prompt in,
+    text out, no saved thread, no MCP server. `model` "" = the engine's small model (`small`) or its default;
+    a Claude alias given to another engine becomes that engine's small / default model (resolve_model).
+    `tools`: "" none (default), "Read,Grep,Glob" only those, None the engine's usual set.
+    -> {ok, text, cost, error, engine, model}. Same protocol for every engine (`-p --output-format json`)."""
+    import json as _json
+    import subprocess
+    from maxxing import config, providers
+    from maxxing.sessions import spawn
+    cfg = config.load_config()
+    eng = active(cfg)
+    m = resolve_model(eng, model, cfg, small=small and not model)
+    out = {"ok": False, "text": "", "cost": 0.0, "error": "", "engine": eng, "model": m}
+    if why := providers.missing_for(cfg, eng, m):
+        out["error"] = why
+        return out
+    cmd = [*command(eng), "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+           "--disable-slash-commands"]
+    cmd += ["--model", providers.cli_model(eng, m)] if m else []
+    if tools is not None:
+        cmd += ["--tools", tools] + (["--allowedTools", tools] if tools else [])
+    cmd += ["--system-prompt", system] if system else []
+    for d in add_dirs:
+        cmd += ["--add-dir", str(d)]
+    cmd += list(extra)
+    env = spawn.claude_env(env_extra, "default")
+    for k, v in providers.engine_env(cfg, eng, m).items():
+        if v:
+            env[k] = v
+        else:
+            env.pop(k, None)
+    text = prompt.encode("utf-8", "replace").decode("utf-8")   # a lone surrogate cannot be written to the pipe
+    try:
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=timeout,
+                           cwd=cwd or str(config.state_dir("quick")), env=env)
+    except subprocess.TimeoutExpired:
+        out.update(error=f"No answer from {caps(eng)['label']} after {int(timeout)} s", timeout=True)
+        return out
+    except (OSError, ValueError) as e:
+        out.update(error=f"{caps(eng)['label']} could not start: {e}"[:300], spawn_failed=True)
+        return out
+    try:
+        data = _json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    out["cost"] = float(data.get("total_cost_usd") or 0)
+    out["text"] = str(data.get("result") or "")
+    out["raw"] = data
+    if r.returncode != 0 or data.get("is_error") or not data:
+        errs = data.get("errors") if isinstance(data.get("errors"), list) else []
+        out["error"] = ("; ".join(map(str, errs)) or (r.stderr or "").strip()[-300:]
+                        or f"{caps(eng)['label']} exited with code {r.returncode}")[:300]
+        return out
+    out["ok"] = True
+    return out
 
 
 def which(name: str) -> str | None:

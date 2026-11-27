@@ -97,4 +97,4 @@ def test_claude_killed_by_the_oom_killer_says_so(mx, monkeypatch, tmp_path):
     assert "out of memory" in err and store.read(meta["id"])["error"] == err
     # killed without a new OOM kill (a stop, kill -9 by hand): the plain exit code
     a = r.attempt(["sh", "-c", "kill -9 $$"], "hi", str(tmp_path), {"PATH": "/usr/bin:/bin"}, None, False)
-    assert r._record(a, {"text": "hi"}) == "Claude exited with code -9"
+    assert r._record(a, {"text": "hi"}) == "Claude Code exited with code -9"

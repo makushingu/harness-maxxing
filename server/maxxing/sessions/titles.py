@@ -8,15 +8,13 @@ words first, the heuristic staying the fallback when the call fails or times out
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
-import subprocess
 import threading
 
 from .. import bus, config
-from . import spawn, store
+from . import store
 
 log = logging.getLogger("maxxing.titles")
 
@@ -101,26 +99,14 @@ def clean(answer: str) -> str | None:
 
 
 def ask_claude(message: str) -> str | None:
-    """One small `claude -p` call (no tools, no saved thread) -> a clean title, or None."""
-    b = spawn.claude_bin()
-    cmd = [b, "-p", "--output-format", "json", "--model", MODEL, "--tools", "", "--no-session-persistence",
-           "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", SYSTEM_PROMPT]
-    # a lone surrogate (badly decoded text) cannot be written to the pipe
-    prompt = message[:MESSAGE_CHARS].encode("utf-8", "replace").decode("utf-8")
-    try:
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S,
-                           cwd=config.state_dir("claude-titles"), env=spawn.claude_env(None, "default"))
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        log.info("title call failed: %s", e)
+    """One small call on the active engine (no tools, no saved thread) -> a clean title, or None."""
+    from .. import engines
+    r = engines.quick(message[:MESSAGE_CHARS], system=SYSTEM_PROMPT, model=MODEL, timeout=TIMEOUT_S,
+                      cwd=str(config.state_dir("claude-titles")))
+    if not r["ok"]:
+        log.info("title call failed: %s", r["error"])
         return None
-    try:
-        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except ValueError:
-        data = {}
-    if r.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
-        log.info("title call failed: exit %s", r.returncode)
-        return None
-    return clean(str(data.get("result") or ""))
+    return clean(r["text"])
 
 
 def refine(sid: str, current: str, message: str) -> str | None:

@@ -258,6 +258,53 @@ def deny_rules(settings: str | None, cwd: str) -> list[dict]:
     return out
 
 
+# Claude Code's tool names -> OpenCode v2 permission actions (`--tools` / `--disallowedTools` of the runner)
+ACTIONS = ("read", "edit", "glob", "grep", "shell", "subagent", "skill", "question", "webfetch", "websearch",
+           "generate_image", "external_directory", "execute")
+TOOL_ACTION = {"Read": "read", "LS": "read", "Write": "edit", "Edit": "edit", "MultiEdit": "edit",
+               "NotebookEdit": "edit", "Glob": "glob", "Grep": "grep", "Bash": "shell", "Task": "subagent",
+               "Agent": "subagent", "Skill": "skill", "WebFetch": "webfetch", "WebSearch": "websearch",
+               "AskUserQuestion": "question"}
+_TOOL = re.compile(r"^([A-Za-z_][\w-]*)(?:\((.*)\))?$")
+
+
+def _tool_rule(spec: str) -> tuple[str, str] | None:
+    """`Bash(git push:*)` -> ("shell", "git push *"); `mcp__srv__tool` -> ("srv_tool", "*"); unknown -> None."""
+    m = _TOOL.match(spec.strip())
+    if not m:
+        return None
+    name, pattern = m.group(1), (m.group(2) or "").strip()
+    if name.startswith("mcp__"):
+        parts = name.split("__")
+        action = "_".join(parts[1:]) if len(parts) > 2 else (parts[1] + "_*" if len(parts) == 2 else "")
+    else:
+        action = TOOL_ACTION.get(name, "")
+    if not action:
+        return None
+    if pattern.endswith(":*"):
+        pattern = pattern[:-2] + " *"
+    return action, pattern or "*"
+
+
+def _split(v) -> list[str]:
+    vals = v if isinstance(v, list) else [v]
+    return [x for val in vals if isinstance(val, str) for x in re.split(r"[,\s]+(?![^()]*\))", val) if x.strip()]
+
+
+def tool_rules(o: dict) -> list[dict]:
+    """`--tools` (the only tools the turn has; "" = none) and `--disallowedTools` -> OpenCode deny rules.
+    `--allowedTools` only pre-approves in Claude Code: OpenCode runs with --auto, nothing to add."""
+    out: list[dict] = []
+    if "--tools" in o:
+        keep = {r[0] for r in (_tool_rule(t) for t in _split(o.get("--tools") or "")) if r}
+        out += [{"action": a, "resource": "*", "effect": "deny"} for a in ACTIONS if a not in keep]
+    for spec in _split(o.get("--disallowedTools") or o.get("--disallowed-tools") or ""):
+        r = _tool_rule(spec)
+        if r:
+            out.append({"action": r[0], "resource": r[1], "effect": "deny"})
+    return out
+
+
 def config_for(o: dict, cwd: str, tid: str) -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
     instructions = imported_files(cwd)
@@ -269,7 +316,10 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
         f.write_text(extra)
         instructions.append(str(f))
     cfg: dict = {"instructions": instructions, "share": "disabled"}
-    deny = deny_rules(o.get("--settings"), cwd)
+    extra_dirs = [{"action": "external_directory", "resource": f"{d.rstrip('/')}/**", "effect": "allow"}
+                  for d in (o.get("--add-dir") or []) if isinstance(d, str) and d.startswith("/")]
+    # the last rule that applies wins: the tools, then the folders added (--add-dir), the denied paths last
+    deny = tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd)
     if deny:
         cfg["permissions"] = deny
     servers = mcp_servers(o.get("--mcp-config") or [])
@@ -343,6 +393,11 @@ class Turn:
         self.interrupted = False
         self.steps = 0
         self.step_usage: dict = {}
+        try:                                                 # an agent's budget left (--max-budget-usd)
+            self.budget = float(o.get("--max-budget-usd") or 0) or None
+        except ValueError:
+            self.budget = None
+        self.over_budget = False
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "run", "--standalone", "--format", "json", "--thinking", "--auto", "-m", self.model]
@@ -414,6 +469,9 @@ class Turn:
             self.cost += float(part.get("cost") or 0)
             self.steps += 1
             self.flush(final=True)
+            if self.budget is not None and self.cost >= self.budget and not self.over_budget:
+                self.over_budget = True                      # Claude Code stops the turn itself: the same here
+                self.interrupt()
         elif t == "error":
             e = ev.get("error") or {}
             msg = str(e.get("message") or (e.get("data") or {}).get("message") or e.get("name") or "OpenCode error")
@@ -444,7 +502,8 @@ def init_event(tid: str, model: str, cwd: str, servers: set[str]) -> dict:
 
 def result_event(turn: Turn, total: float, t0: float) -> dict:
     ok = not turn.errors and not turn.interrupted
-    r = {"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok,
+    sub = "success" if ok else "error_max_budget_usd" if turn.over_budget else "error_during_execution"
+    r = {"type": "result", "subtype": sub, "is_error": not ok,
          "duration_ms": int((time.time() - t0) * 1000), "num_turns": turn.steps, "result": turn.text,
          "stop_reason": "end_turn" if ok else None, "session_id": turn.tid, "total_cost_usd": round(total, 6),
          "usage": dict(turn.usage),
@@ -660,7 +719,9 @@ def main(argv: list[str]) -> int:
             print(json.dumps(r))
         else:
             print(turn.text)
-        rc = 0 if not r["is_error"] or turn.interrupted else 1
+        rc = 0 if not r["is_error"] or (turn.interrupted and not turn.over_budget) else 1
+        if tid.startswith("oneshot-"):                   # a short call leaves nothing behind
+            (home() / "prompts" / f"{re.sub(r'[^A-Za-z0-9_-]', '_', tid)[:80]}.md").unlink(missing_ok=True)
         if not stream_in:
             return rc
 

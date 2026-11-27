@@ -53,6 +53,8 @@ def _check_model(model: str | None) -> str:
     if model and not _MODEL_ID.fullmatch(model):
         raise SessionError(400, "bad_model", "Invalid model id")
     return model
+
+
 _WINDOW_RE = re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*\{[^{}]*?"contextWindow"\s*:\s*(\d+)')
 
 
