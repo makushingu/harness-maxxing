@@ -34,6 +34,8 @@ import threading
 import time
 from pathlib import Path
 
+from maxxing.engines import sandbox
+
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
 ADAPTER_VERSION = "1"
@@ -69,6 +71,9 @@ MULTI = {"--mcp-config", "--add-dir"}
 
 
 # -- paths -----------------------------------------------------------------------------------------------------
+
+# what its model providers need, reachable from a sandbox limited to a few sites (engines/sandbox.py)
+API_DOMAINS = ["openrouter.ai", "api.anthropic.com", "api.openai.com", "models.dev", "opencode.ai"]
 
 def home() -> Path:
     from maxxing import config
@@ -305,6 +310,14 @@ def tool_rules(o: dict) -> list[dict]:
     return out
 
 
+def servers_of(o: dict, cwd: str) -> dict:
+    """The MCP servers given to the engine: Harness's own (--mcp-config), minus those an agent may not use."""
+    out = mcp_servers(o.get("--mcp-config") or [])
+    for name in (o.get("_walls") or {}).get("mcp_off") or []:
+        out.pop(name, None)
+    return out
+
+
 def config_for(o: dict, cwd: str, tid: str) -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
     instructions = imported_files(cwd)
@@ -322,7 +335,7 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
     deny = tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd)
     if deny:
         cfg["permissions"] = deny
-    servers = mcp_servers(o.get("--mcp-config") or [])
+    servers = servers_of(o, cwd)
     if servers:
         cfg["mcp"] = {"servers": servers}
     return cfg
@@ -412,7 +425,8 @@ class Turn:
                 ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
             except (OSError, AttributeError):
                 pass
-        self.proc = subprocess.Popen(self.argv(binary), cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+        self.proc = sandbox.popen(self.argv(binary), self.o, [str(home())], API_DOMAINS, cwd=self.cwd, env=env,
+                                  stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=child)
         try:
             self.proc.stdin.write(self.prompt)
@@ -647,6 +661,13 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"Error: Session ID {tid} is already in use.\n")
         return 1
     model = model_of(o)
+    err = sandbox.prepare(o)
+    if err:
+        sys.stderr.write(err + "\n")
+        if stream_out:
+            emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": err,
+                  "errors": [err], "session_id": tid})
+        return 1
     cfg = config_for(o, cwd, tid)
     servers = set((cfg.get("mcp") or {}).get("servers") or {})
     env = env_for(dict(os.environ))

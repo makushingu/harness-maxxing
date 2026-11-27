@@ -23,6 +23,16 @@ def out(**kw) -> None:
     sys.stdout.flush()
 
 
+def box() -> dict:
+    """What the engine sees of its walls (engines/sandbox.py): the server state hidden, a proxy, a read-only workspace."""
+    st = os.environ.get("MAXXING_STATE") or ""
+    try:
+        hidden = bool(st) and "config.json" not in os.listdir(st)
+    except OSError:
+        hidden = True
+    return {"state_hidden": hidden, "proxy": os.environ.get("HTTPS_PROXY"), "pid": os.getpid()}
+
+
 def main() -> int:
     a = sys.argv[1:]
     if "--version" in a:
@@ -38,7 +48,8 @@ def main() -> int:
     STORE.mkdir(parents=True, exist_ok=True)
     with open(STORE / "calls.jsonl", "a") as f:
         f.write(json.dumps({"argv": a, "prompt": prompt, "cwd": os.getcwd(),
-                            "env": {k: os.environ.get(k) for k in ("CODEX_HOME", "CODEX_API_KEY", "OPENROUTER_API_KEY")}})
+                            "env": {k: os.environ.get(k) for k in ("CODEX_HOME", "CODEX_API_KEY", "OPENROUTER_API_KEY")},
+                            "box": box()})
                 + "\n")
     out(type="thread.started", thread_id=thread)
     out(type="turn.started")

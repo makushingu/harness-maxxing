@@ -23,6 +23,16 @@ def out(t: str, ses: str, **kw) -> None:
     sys.stdout.flush()
 
 
+def box() -> dict:
+    """What the engine sees of its walls (engines/sandbox.py): the server state hidden, a proxy, a read-only workspace."""
+    st = os.environ.get("MAXXING_STATE") or ""
+    try:
+        hidden = bool(st) and "config.json" not in os.listdir(st)
+    except OSError:
+        hidden = True
+    return {"state_hidden": hidden, "proxy": os.environ.get("HTTPS_PROXY"), "pid": os.getpid()}
+
+
 def main() -> int:
     a = sys.argv[1:]
     if "--version" in a:
@@ -37,7 +47,7 @@ def main() -> int:
     with open(STORE / "calls.jsonl", "a") as f:
         f.write(json.dumps({"argv": a, "prompt": prompt, "cwd": os.getcwd(),
                             "config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT") or "{}"),
-                            "xdg": os.environ.get("XDG_DATA_HOME"), "pwd": os.environ.get("PWD")}) + "\n")
+                            "xdg": os.environ.get("XDG_DATA_HOME"), "pwd": os.environ.get("PWD"), "box": box()}) + "\n")
     out("step_start", ses, part={"type": "step-start"})
     if "AUTHFAIL" in prompt:
         out("error", ses, error={"type": "provider.auth", "message": "Invalid API key", "status": 401})

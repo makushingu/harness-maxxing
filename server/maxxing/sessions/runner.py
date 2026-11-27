@@ -502,7 +502,8 @@ class Runner:
                 return err
             topic = agents.topic_of(meta.get("path") or "") if agent else str(meta.get("path") or "")
             extra = agent_guard.merge(extra or {}, agent_guard.topic_settings(topic, cwd))
-            approval = approval_args(self.sid, "", cfg.get("approval_timeout_s"))
+            if engines.caps(eng)["sandbox"] == "native":    # Harness' own sandbox: nothing is retried outside
+                approval = approval_args(self.sid, "", cfg.get("approval_timeout_s"))
         if agent.get("sandbox"):                        # Claude Code's sandbox; never bypass (domains not enforced)
             from maxxing import agent_guard
             if not agent_guard.available()["ok"]:
@@ -523,7 +524,7 @@ class Runner:
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
-                                  tool_rules=any(a in ("--disallowedTools", "--tools") for a in agent.get("args") or []))
+                                  tools=_agent_tools(agent.get("args") or []))
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
@@ -1568,6 +1569,22 @@ def effective_mode(meta: dict, cfg: dict) -> str:
 def user_message(prompt: str) -> str:
     """The prompt as one stream-json user message line (stream input: stdin stays open for steering)."""
     return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}) + "\n"
+
+
+def _agent_tools(args: list) -> tuple[list[str], list[str]]:
+    """An agent's (--disallowedTools, --tools) values from its CLI arguments."""
+    deny: list[str] = []
+    only: list[str] = []
+    cur = None
+    for a in args:
+        a = str(a)
+        if a in ("--disallowedTools", "--disallowed-tools", "--tools"):
+            cur = only if a == "--tools" else deny
+        elif a.startswith("-"):
+            cur = None
+        elif cur is not None:
+            cur.append(a)
+    return deny, only
 
 
 def history_text(sid: str, start: int, end: int, limit: int = CATCH_UP_MAX) -> str:

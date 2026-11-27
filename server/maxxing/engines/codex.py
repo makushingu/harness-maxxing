@@ -36,6 +36,7 @@ import time
 from pathlib import Path
 
 from maxxing.engines import opencode as oc
+from maxxing.engines import sandbox
 
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "1"
@@ -43,6 +44,9 @@ DEFAULT_MODEL = ""                   # "" = Codex's own default for the account
 WINDOW = 272_000
 SETTINGS = ("engines.codex",)
 
+
+# what it needs to reach from a sandbox limited to a few sites (engines/sandbox.py): its API, the ChatGPT sign-in
+API_DOMAINS = ["api.openai.com", "chatgpt.com", "auth.openai.com", "ab.chatgpt.com", "openrouter.ai"]
 
 def home() -> Path:
     from maxxing import config
@@ -113,7 +117,9 @@ def config_args(o: dict, cwd: str, model: str) -> list[str]:
     text = instructions(o, cwd)
     if text:
         args += ["-c", f"developer_instructions={_toml(text)}"]
-    for name, s in (oc.mcp_servers(o.get("--mcp-config") or [])).items():
+    if (o.get("_walls") or {}).get("no_web_tool"):         # the web forbidden to an agent: its search tool too
+        args += ["-c", 'web_search="disabled"']
+    for name, s in oc.servers_of(o, cwd).items():
         key = re.sub(r"[^A-Za-z0-9_-]", "_", name)
         if s.get("type") == "remote":
             args += ["-c", f"mcp_servers.{key}.url={_toml(s['url'])}"]
@@ -224,7 +230,8 @@ class Turn:
                 ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
             except (OSError, AttributeError):
                 pass
-        self.proc = subprocess.Popen(self.argv(binary), cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+        self.proc = sandbox.popen(self.argv(binary), self.o, [str(home())], API_DOMAINS, cwd=self.cwd, env=env,
+                                  stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=child)
         try:
             self.proc.stdin.write(self.prompt)
@@ -341,7 +348,14 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"Error: Session ID {tid} is already in use.\n")
         return 1
     model = model_of(o)
-    servers = set(oc.mcp_servers(o.get("--mcp-config") or []))
+    err = sandbox.prepare(o)
+    if err:
+        sys.stderr.write(err + "\n")
+        if stream_out:
+            oc.emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": err,
+                     "errors": [err], "session_id": tid})
+        return 1
+    servers = set(oc.servers_of(o, cwd))
     env = env_for(dict(os.environ))
     thread = (known or {}).get("thread")
     messages: list = []

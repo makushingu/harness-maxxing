@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import shutil
+
 import pytest
 
 from maxxing import config, engines, providers, vault
@@ -18,6 +20,8 @@ FAKE_OPENCODE = Path(__file__).parent / "fake_opencode.py"
 def oc(mx: dict, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("MAXXING_OPENCODE_BIN", str(FAKE_OPENCODE))
     monkeypatch.setenv("FAKE_OPENCODE_DIR", str(mx["tmp"] / "fake-opencode"))
+    (mx["tmp"] / "fake-opencode").mkdir(exist_ok=True)
+    monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-opencode"))   # its record, in a sandbox
     return mx["tmp"] / "fake-opencode"
 
 
@@ -105,8 +109,21 @@ def test_memory_imports_and_the_levels_above_are_given_as_instructions(client, t
     assert any(r["action"] == "read" and r["resource"].startswith("/") for r in deny)
 
 
-@pytest.mark.parametrize("setting", [{"permission_mode": "sandbox"}, {"permission_mode": "ask"},
-                                     {"permission_mode": "acceptEdits"}])
+needs_bwrap = pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap/socat")
+
+
+@needs_bwrap
+def test_a_sandboxed_topic_runs_on_opencode_inside_harness_walls(client, topic, oc, mx):
+    _on(permission_mode="sandbox")
+    s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle", _notes(client, s["id"])
+    box = _calls(oc)[-1]["box"]
+    assert box["state_hidden"] and box["proxy"] is None          # a topic's sandbox: any site, no server state
+    assert _claude(mx) == []
+
+
+@pytest.mark.parametrize("setting", [{"permission_mode": "ask"}, {"permission_mode": "acceptEdits"}])
 def test_what_it_cannot_do_is_refused_never_run_on_claude_code(client, topic, oc, mx, setting):
     _on(**setting)
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
@@ -293,7 +310,8 @@ def test_nothing_calls_claude_code_behind_the_active_engine():
     assert users <= allowed, users - allowed
 
 
-def test_an_agent_runs_on_opencode_with_its_rules_and_a_sandboxed_one_is_refused(client, topic, oc, mx):
+@needs_bwrap
+def test_an_agent_runs_on_opencode_with_its_rules_and_inside_its_sandbox(client, topic, oc, mx):
     from maxxing import agents
     _on()
     assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
@@ -312,10 +330,13 @@ def test_an_agent_runs_on_opencode_with_its_rules_and_a_sandboxed_one_is_refused
     assert {"action": "shell", "resource": "rm *", "effect": "deny"} in rules
     assert _claude(mx) == []                                         # never on Claude Code
     client.patch("/api/agents/acme/blog/writer", json={"sandbox": True})
+    assert _calls(oc)[-1]["box"]["proxy"] is None                    # no sandbox, no walls: the server's network
     run = agents.fire(a, trigger="manual", prompt="again", source="command line")
-    wait_idle(client, run["session"]["id"])
-    assert any("OpenCode cannot do the sandbox" in n for n in _notes(client, run["session"]["id"]))
-    assert _claude(mx) == [] and len(_calls(oc)) == 1
+    done = wait_idle(client, run["session"]["id"])
+    assert done["state"] == "idle", _notes(client, run["session"]["id"])
+    box = _calls(oc)[-1]["box"]
+    assert box["state_hidden"] and box["proxy"].startswith("http://127.0.0.1:")   # its domains only, by the proxy
+    assert _claude(mx) == [] and len(_calls(oc)) == 2
 
 
 FAKE_CODEX = Path(__file__).parent / "fake_codex.py"
@@ -326,6 +347,8 @@ def cx(mx: dict, monkeypatch: pytest.MonkeyPatch) -> Path:
     FAKE_CODEX.chmod(0o755)
     monkeypatch.setenv("MAXXING_CODEX_BIN", str(FAKE_CODEX))
     monkeypatch.setenv("FAKE_CODEX_DIR", str(mx["tmp"] / "fake-codex"))
+    (mx["tmp"] / "fake-codex").mkdir(exist_ok=True)
+    monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-codex"))
     return mx["tmp"] / "fake-codex"
 
 
@@ -359,7 +382,8 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     assert _claude(mx) == []
 
 
-def test_codex_refuses_an_agent_with_forbidden_tools(client, topic, cx, mx):
+@needs_bwrap
+def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
     vault.put("MY_OPENAI", "sk")
     config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex")
@@ -369,5 +393,11 @@ def test_codex_refuses_an_agent_with_forbidden_tools(client, topic, cx, mx):
                                             "disallowed_tools": ["WebFetch"]}).status_code == 200
     run = agents.fire(topic + "/agents/writer", trigger="manual", prompt="hi", source="command line")
     wait_idle(client, run["session"]["id"])
-    assert any("forbidden tools" in n for n in _notes(client, run["session"]["id"]))
+    assert any("forbidding WebFetch" in n for n in _notes(client, run["session"]["id"]))   # WebSearch still allowed
     assert _calls(cx) == []
+    client.patch("/api/agents/acme/blog/writer", json={"disallowed_tools": ["WebFetch", "WebSearch", "Write", "Edit"]})
+    run = agents.fire(topic + "/agents/writer", trigger="manual", prompt="hi", source="command line")
+    done = wait_idle(client, run["session"]["id"])
+    assert done["state"] == "idle", _notes(client, run["session"]["id"])
+    c = _calls(cx)[-1]
+    assert 'web_search="disabled"' in c["argv"] and c["box"]["proxy"]          # no web: neither tool nor site

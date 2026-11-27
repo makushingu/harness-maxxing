@@ -40,7 +40,8 @@ DEFAULT = "claude-code"
 #   plan_mode     read-only turn that ends with a plan to approve
 #   approvals     Harness asks the user before risky tools (mode Ask, agents' approvals)
 #   modes         permission modes of Settings -> Sessions that work (bypass, acceptEdits, default, plan, sandbox, ask)
-#   sandbox       walls around the turn: native (the engine's own) | none
+#   sandbox       walls around the turn: native (the engine's own, fed by Harness) | harness (Harness puts the
+#                 whole engine in bubblewrap: engines/sandbox.py - the default of a new engine) | none
 #   memory        CLAUDE.md + memory.md: native (read by the engine) | injected (given by the adapter)
 #   skills        the workspace skills (SKILL.md) are offered to the model
 #   mcp           MCP servers of Harness (browser, devices, approvals, Settings -> MCP)
@@ -66,14 +67,14 @@ CAPS: dict[str, dict] = {
     "opencode": {
         "label": "OpenCode", "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"],
         "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
-        "modes": ["bypass"], "sandbox": "none", "memory": "injected", "skills": True, "mcp": True,
+        "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
         "cost": "reported", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
         "agents": True, "tool_rules": True, "oneshot": True, "via": [],
     },
     "codex": {
         "label": "Codex", "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"],
         "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
-        "modes": ["bypass"], "sandbox": "none", "memory": "injected", "skills": False, "mcp": True,
+        "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
         "cost": "tokens", "quotas": False, "effort": ["low", "medium", "high", "xhigh"], "models": "default",
         "images": False, "thinking": True, "agents": True, "tool_rules": False, "oneshot": True,
         "via": ["openrouter"],
@@ -224,7 +225,7 @@ def thread_engine(meta: dict) -> str:
 
 
 def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool = False, approvals: bool = False,
-                sandbox: bool = False, tool_rules: bool = False) -> str:
+                sandbox: bool = False, tools: tuple = ((), ())) -> str:
     """Why this turn cannot run on `engine` ("" = it can): the turn is refused with that reason, never moved to
     another engine (the user changes the setting, or switches engine)."""
     c = caps(engine)
@@ -236,9 +237,14 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
         return "asking before risky actions (mode Ask, an agent's approvals)"
     if sandbox and c["sandbox"] == "none":
         return "the sandbox"
-    if tool_rules and not c.get("tool_rules"):
-        return "an agent's forbidden tools"
-    if mode and mode not in c["modes"]:
+    if (tools[0] or tools[1]) and not c.get("tool_rules"):     # walls (engines/sandbox.py) or the engine's rules
+        from maxxing.engines import sandbox as box
+        left = box.unenforceable(*tools)
+        if left:
+            return "forbidding " + ", ".join(left) + " to an agent (only writing, the web and MCP servers can be"\
+                " forbidden on this engine)"
+    walled = sandbox and c["sandbox"] == "harness" and mode in ("acceptEdits", "default")
+    if mode and mode not in c["modes"] and not walled:
         return f"the permission mode {mode}"
     return ""
 
