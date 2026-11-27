@@ -873,9 +873,9 @@ def check_claude_version(fetch: bool = True) -> Check | None:
     if claude_update.enabled():
         last = claude_update.load().get("last") or {}
         why = (f"the automatic update failed: {last.get('error')}" if last.get("ok") is False and last.get("to") == latest
-               else "the server updates it by itself when nothing has run for 10 min (Settings -> Claude)")
+               else "the server updates it by itself when nothing has run for 10 min (Settings -> Engine -> Claude Code)")
     else:
-        why = "releases carry fixes, security ones included; automatic update is off (Settings -> Claude)"
+        why = "releases carry fixes, security ones included; automatic update is off (Settings -> Engine -> Claude Code)"
     return _c("claude_version", INFO, f"Claude Code {installed}, {latest} available ({n} release(s) behind)",
               why[:300], f"{b} update   (then maxxing doctor --live)")
 
@@ -916,19 +916,19 @@ def check_claude_auth(live: bool = False) -> Check:
     if not method:
         return _c("claude_auth", FAIL, "Claude is not signed in", detail,
                   "run `claude setup-token` (any machine with a browser) and paste the token in "
-                  "Settings -> Claude, or set an API key there")
+                  "Settings -> Engine -> Claude Code, or set an API key there")
     if not live:
         from . import claude_auth as ca
         st = ca.status()
         if st["method"] == method and not st["ok"]:
             return _c("claude_auth", FAIL, "Claude sign-in expired", st.get("error") or st["detail"],
                       "run `claude` then /login on the server, or `claude setup-token` and paste the token "
-                      "in Settings -> Claude (`maxxing doctor --live` re-tests)")
+                      "in Settings -> Engine -> Claude Code (`maxxing doctor --live` re-tests)")
         ends = ca.ending(st) if st["method"] == method else None
         if ends:
             return _c("claude_auth", WARN, f"Claude sign-in ends on {ends}", detail,
                       "run `claude` then /login on the server again, or `claude setup-token` and paste the "
-                      "long-lived token in Settings -> Claude")
+                      "long-lived token in Settings -> Engine -> Claude Code")
         when = (f", verified {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['checked_at']))}"
                 if st["method"] == method and st.get("checked_at") else ", not verified yet")
         return _c("claude_auth", OK, f"Claude auth: {method}{when}", detail)
@@ -950,9 +950,9 @@ def check_claude_auth(live: bool = False) -> Check:
         ca.record(False, auth_err, "check")
         return _c("claude_auth", FAIL, "Claude sign-in expired", auth_err,
                   "run `claude` then /login on the server, or `claude setup-token` and paste the token "
-                  "in Settings -> Claude")
+                  "in Settings -> Engine -> Claude Code")
     return _c("claude_auth", FAIL, f"Claude auth: {method} but the test call failed", out.strip()[-300:],
-              "renew the token (`claude setup-token`) or check the API key in Settings -> Claude")
+              "renew the token (`claude setup-token`) or check the API key in Settings -> Engine -> Claude Code")
 
 
 def check_service() -> Check:

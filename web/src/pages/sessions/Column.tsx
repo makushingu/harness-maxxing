@@ -86,6 +86,7 @@ import { Thread, type ThreadHandle } from './Thread'
 import { Composer, type ComposerHandle } from './Composer'
 import { VoiceCall } from '@/features/voice/VoiceCall'
 import { CopyBar, CopyMark } from '@/features/code/CopyBar'
+import { EngineModelPicker, EnginePicker, useNewEngine, useSessionEngine } from '@/features/engines/EnginePicker'
 import { NewCopy, useNewCopy } from '@/features/code/NewCopy'
 import { QuotePill } from './Quote'
 import { FileMenu } from './FileMenu'
@@ -616,7 +617,10 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     )
 
   const tgLinked = !!tg?.configured && !!tg?.chat
-  const authReason = claude && !claude.auth.ok ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
+  // a session on another engine (Settings -> Engine) does not need Claude's sign-in
+  const eng = useSessionEngine(session?.engine)
+  const otherEngine = eng.other
+  const authReason = claude && !claude.auth.ok && !otherEngine ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
   const dir = absTopicDir(ws, path)
 
   // The terminal drawer (Settings -> Features -> Sessions -> Code mode; never for agents): Ctrl+J, /terminal, the session's options.
@@ -908,7 +912,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               })
             }
             steerPending={steerPending}
-            onInject={() =>
+            onInject={eng.caps && !eng.caps.inject ? undefined : () =>
               inject.mutate(sid, {
                 onSuccess: (r) => {
                   if (r.injected) return
@@ -924,7 +928,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               return r.messages
             }}
             steering={steer.isPending}
-            onAsk={() => void onAsk()}
+            onAsk={eng.caps && !eng.caps.aside ? undefined : () => void onAsk()}
             asking={takeQueue.isPending || aside.pending}
             clearingQueue={clearQueue.isPending}
             onSend={onSend}
@@ -936,7 +940,9 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             toolbar={
               session ? (
                 <>
-                  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} />
+                  {otherEngine ? <EngineModelPicker engine={session.engine || ''} chosen={session.model || ''} real={session.real_model} onChange={actions.model} /> : (
+  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} />
+                  )}
                   <CompactGauge tokens={session.context_tokens} window={session.context_window} model={session.model} realModel={session.real_model} setting={session.compact_tokens} />
                   {session.plan_mode && <PlanChip session={session} />}
                   <VoiceCall sid={sid} running={running} queueCount={session.queue || 0} onSend={(text, atts, call) => onSend(text, atts, undefined, undefined, call)} onStop={onStop} />
@@ -1277,6 +1283,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [push, setPush] = React.useState(true)
   const phones = useHasPushDevice()
   const copy = useNewCopy(col.path)
+  const eng = useNewEngine()
+  const [engModel, setEngModel] = React.useState('')
   const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: () => setPlanMode((p) => !p) })
   const composer = React.useRef<ComposerHandle>(null)
   const drop = useFileDrop(col.key, null, composer)
@@ -1307,7 +1315,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   // The first message (or voice note) creates the session, which then takes the column.
   const start = async (body: { message?: string; client_id?: string; attachments?: string[]; voice?: string }, pending: Parameters<ReturnType<typeof usePending.getState>['add']>[1]) => {
     try {
-      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: effort || undefined, plan_mode: planMode || undefined, push: push ? undefined : false, worktree: copy.value, ...body })
+      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: (eng.other ? engModel : model) || undefined, effort: (!eng.other && effort) || undefined, plan_mode: (!eng.other && planMode) || undefined, push: push ? undefined : false, worktree: copy.value, engine: eng.on ? eng.value : undefined, ...body })
       made.current = s.id
       seedEmptyLog(s.id)
       usePending.getState().add(s.id, pending)
@@ -1404,12 +1412,24 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
               </Label>
               <Input id={`title-${col.key}`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('sessions.new.titlePlaceholder')} maxLength={120} autoComplete="off" />
             </div>
+            <EnginePicker e={eng} id={`engine-${col.key}`} />
+            {eng.other && (
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">{t('sessions.model.label')}</span>
+              <div>
+                <EngineModelPicker engine={eng.value} chosen={engModel} onChange={setEngModel} />
+              </div>
+            </div>
+            )}
+            {!eng.other && (
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">{t('sessions.model.label')}</span>
               <div>
                 <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
               </div>
             </div>
+            )}
+            {!eng.other && (
             <label htmlFor={`plan-${col.key}`} className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/[0.06]">
               <Checkbox id={`plan-${col.key}`} checked={planMode} onCheckedChange={(v) => setPlanMode(v === true)} className="mt-0.5" />
               <span className="grid gap-0.5 leading-tight">
@@ -1419,6 +1439,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
                 <span className="text-xs text-muted-foreground">{t('plan.newHint')}</span>
               </span>
             </label>
+            )}
             {phones && (
               <label htmlFor={`push-${col.key}`} className="flex cursor-pointer items-center gap-2.5 px-1 text-sm">
                 <Checkbox id={`push-${col.key}`} checked={push} onCheckedChange={(v) => setPush(v === true)} />
@@ -1435,7 +1456,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           draftKey={`new:${col.path}`}
           topicPath={col.path}
           commands={newCommands}
-          disabledReason={!valid ? t('sessions.new.pickTopic') : claude && !claude.auth.ok ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null}
+          disabledReason={!valid ? t('sessions.new.pickTopic') : claude && !claude.auth.ok && !eng.other ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null}
           onSend={onSend}
           checkSent={checkSent}
           onSendVoice={onSendVoice}

@@ -251,7 +251,7 @@ def _tick(now: float, force_check: bool) -> str:
                  failed_version=None, failed_at=None)
         _save(d)
         feed.system(f"Claude Code updated to {after}", f"From {installed}, while nothing was running.", "success",
-                    "system", "/settings/claude")
+                    "system", "/settings/engine")
         return "updated"
     if not ok:
         err = out or "The update failed"
@@ -263,7 +263,7 @@ def _tick(now: float, force_check: bool) -> str:
              last={"from": installed, "to": latest, "at": at, "ok": False, "error": err[-400:]})
     _save(d)
     if feed.system(f"Claude Code could not update to {latest}", f"{err[-600:]}\nBy hand: claude update", "error",
-                   "system", "/settings/claude", dedupe=f"claude-update-failed:{latest}") is not None:
+                   "system", "/settings/engine", dedupe=f"claude-update-failed:{latest}") is not None:
         from .telegram import gateway
         gateway.system_alert(f"Claude Code could not update to {latest}:\n{err[-600:]}\nBy hand: claude update")
     return "failed"

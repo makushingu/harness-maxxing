@@ -19,6 +19,8 @@ export const GROUPS = {
   browser: ['browser'],
   // Devices (Settings -> Devices, the session line, the live view window, an agent's devices)
   devices: ['devices'],
+  // Engines (Settings -> Engine, its switch in Features, the engine of a new session)
+  engines: ['engines'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications
@@ -54,7 +56,7 @@ export const GROUPS = {
   // "Copy the text" of a file (features/files/copyText.tsx): with the Files page, else on the first file shown in the viewer
   ctext: ['ctext'],
   sel: ['sel'],
-  // the `sandbox` permission mode (Settings -> Claude, a topic's Permissions, a job): on its first text asked
+  // the `sandbox` permission mode (Settings -> Engine, a topic's Permissions, a job): on its first text asked
   pbox: ['pbox'],
   // "Mark as read / unread" of a session's menu (pages/sessions/Tree.tsx): on its first text asked
   rmark: ['rmark'],

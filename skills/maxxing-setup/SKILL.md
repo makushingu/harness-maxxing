@@ -35,9 +35,9 @@ or `maxxing setup-link --reset`.
 ## 4. Claude authentication (`claude_auth`)
 Sessions need Claude credentials. Options, best first:
 1. Long-lived token: the user runs `claude setup-token` on any machine with a browser, then pastes
-   the token in **Settings -> Claude** (or onboarding step 2). From the terminal:
+   the token in **Settings -> Engine -> Claude Code** (or onboarding step 2). From the terminal:
    `printf %s '<token>' | maxxing init --quiet --secret-from-stdin claude_oauth_token`
-2. API key (pay-as-you-go): Settings -> Claude, or `--secret-from-stdin anthropic_api_key`.
+2. API key (pay-as-you-go): Settings -> Engine -> Claude Code, or `--secret-from-stdin anthropic_api_key`.
 3. Interactive CLI login: run `claude` once on the server and use `/login`.
 Never echo a token back in the conversation or write it to a file other than through these commands.
 Verify with `maxxing doctor --live` (makes one real one-line call).

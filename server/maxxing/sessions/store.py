@@ -6,7 +6,8 @@ Meta (`<id>.json`, internal - service.public() turns it into the API.md Session)
   sessions created before 2.0.0a6 until stats.py backfills it from the log), days {YYYY-MM-DD:
   {tokens, cost}} (last 90 days), model, real_model, context_tokens, base_tokens (context of the
   first call of the current thread: the fixed part), context_window (from the last result), archived, notify,
-  source, cron, last_text, error, csid (Claude session id), fresh (next turn uses --session-id), seed (summary of
+  source, cron, last_text, error, csid (thread id of the engine `csid_engine`; the other engines' threads in
+  `engine_threads`), fresh (next turn uses --session-id), seed (summary of
   a compaction, carried by the first message of the fresh thread),
   pid (runner), unit, spawned_at, finished_at, seen_at, marked_unread ("Mark as unread", until read), cache_at (last side question: it warmed the
   thread's prompt cache too), env {..}, timeout_s, handoff_pending (continuation waiting for its hand-off
@@ -240,11 +241,16 @@ def day_of(when: float) -> str:
     return datetime.fromtimestamp(when, zone).strftime("%Y-%m-%d")
 
 
-def add_usage(m: dict, usage: dict | None, cost: float, when: float) -> None:
-    """Add one Claude `result` (raw usage + cost) to the meta counters. `tokens` is only kept up to date
-    once it exists (new sessions; older ones are backfilled from their log first, see stats.py)."""
+def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "claude-code") -> None:
+    """Add one `result` (raw usage + cost) to the meta counters. `tokens` is only kept up to date
+    once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
+    {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine)."""
     u = usage if isinstance(usage, dict) else {}
     total = sum(int(u.get(src) or 0) for _, src in TOKEN_KEYS)
+    eu = m.get("engine_usage") if isinstance(m.get("engine_usage"), dict) else {}
+    e = eu.get(engine) if isinstance(eu.get(engine), dict) else {}
+    eu[engine] = {"tokens": int(e.get("tokens") or 0) + total, "cost": round(float(e.get("cost") or 0) + float(cost or 0), 6)}
+    m["engine_usage"] = eu
     if isinstance(m.get("tokens"), dict):
         tk = m["tokens"]
         for k, src in TOKEN_KEYS:

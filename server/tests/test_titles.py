@@ -14,7 +14,7 @@ MSG = "Tu vas me créer une session d'automatisation de E-ink"
 
 @pytest.fixture
 def on(monkeypatch):
-    """Short titles by the model (the option of Settings -> Claude)."""
+    """Short titles by the model (the option of Settings -> Engine -> Claude Code)."""
     monkeypatch.delenv("MAXXING_SHORT_TITLES", raising=False)
     config.update_config(short_titles_model=True)
 

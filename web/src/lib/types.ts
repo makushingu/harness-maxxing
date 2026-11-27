@@ -388,6 +388,8 @@ export type Session = {
   device_asks?: number
   /** Its own compaction threshold (Jarvis's conversation), else null: the server's auto_compact_tokens. */
   compact_tokens?: number | null
+  /** The engine that runs its turns (Settings -> Features -> Engines); '' = Claude Code. */
+  engine?: string
 }
 /** A session's separate copy (server: maxxing/worktrees.py). */
 type SessionCopy = {
@@ -426,7 +428,7 @@ export type Approval = {
 }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof EFFORTS)[number]
-export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean } }
+export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean }; /** The engine of its turns (Engines on). */ engine?: string }
 export type PatchSessionBody = { title?: string; model?: string; effort?: Effort | ''; archived?: boolean; notify?: boolean; push?: boolean; plan_mode?: boolean; favorite?: boolean; /** Move to another topic (idle sessions only). */ path?: string }
 export type SendMessageBody = { text: string; attachments?: string[]; /** Sent during a voice call, in that language: Claude answers short and easy to say. */ call?: string; /** Absolute path of a voice message sent directly: the server transcribes it, then sends it. */ voice?: string; /** This page's id for the message, found again in `client_ids` of its queue item and its log event (a reload mid-send checks it). */ client_id?: string; /** The @ of the composer: the server tells Claude how to write to each. */ mentions?: Mention[] }
 export type SendMessageResult = { queued: boolean; session: Session }
@@ -501,7 +503,7 @@ export type SessionEventsBackPage = {
 export type SessionStreamEvents = { events: SessionEvent[]; next: number }
 
 /* ---------------------------------------------------------------- Global bus */
-export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks'
+export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines'
 
 /* ---------------------------------------------------------------- MCP servers (Settings -> MCP) */
 export type McpState = 'connected' | 'needs_auth' | 'failed' | 'pending' | 'unknown'
@@ -952,6 +954,7 @@ export type Settings = {
   browser_feature?: boolean
   /** Settings -> Features: Devices (Claude uses the person's computers and phones running Harness Link) */
   devices_feature?: boolean
+  engines_feature?: boolean
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
@@ -972,6 +975,8 @@ export type TokenStats = {
   projects: (TokenCounts & { name: string })[]
   topics: (TokenCounts & { path: string })[]
   sessions: (Omit<TokenCounts, 'sessions'> & { id: string; title: string; path: string; archived: boolean; updated: number })[]
+  /** What each engine used (Claude Code, OpenCode...): tokens, cost, sessions that used it. */
+  engines?: { engine: string; label: string; total: number; cost_usd: number; sessions: number }[]
   days: { date: string; tokens: number; cost_usd: number }[]
   /** Recent turns: median seconds until Claude Code's first event (start) and its first answer. */
   latency?: { start_s: number | null; first_answer_s: number | null; turns: number }
@@ -1827,3 +1832,39 @@ export interface JarvisStatus {
   asks: number
   conversations: { id: string; title: string; updated: number; state: string; current: boolean }[]
 }
+
+/** Engines (GET /api/engines): the capability matrix and each engine's state. */
+export type EngineStatus = 'ready' | 'preview' | 'planned'
+export type Engine = {
+  id: string
+  label: string
+  vendor: string
+  status: EngineStatus
+  auth: ('subscription' | 'api_key')[]
+  resume: boolean
+  steer: boolean
+  inject: boolean
+  aside: boolean
+  plan_mode: boolean
+  approvals: boolean
+  modes: string[]
+  sandbox: 'native' | 'none'
+  memory: 'native' | 'injected'
+  skills: boolean
+  mcp: boolean
+  cost: 'reported' | 'tokens' | 'none'
+  quotas: boolean
+  effort: string[]
+  models: 'default' | 'provider'
+  images: boolean
+  thinking: boolean
+  agents: boolean
+  oneshot: boolean
+  installed: string | boolean | null
+  pinned: string | null
+  settings: { model?: string }
+  key?: { provider: string; names: string[]; ok: boolean }
+  needs: ('install' | 'key')[]
+  installing: boolean
+}
+export type EnginesState = { feature: boolean; default: string; engines: Engine[] }

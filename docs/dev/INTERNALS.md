@@ -737,6 +737,21 @@ optional auth scheme word) or a `PLAIN_HEADERS` header; URL userinfo and query v
 `.claude.json` / `.mcp.json` goes through `_dict()` (hand-edited files). `.claude.json` rewrites use a unique
 0600 temp file + `os.replace`.
 
+## maxxing.engines  (stdlib only, also used by the runner) - Engines
+- `CAPS` / `ORDER`: the capability matrix; `feature_on(cfg)`, `default_engine(cfg)`, `for_session(meta, cfg)` (Claude
+  Code unless `engines_feature`), `caps(id)`, `usable(id)`, `command(id)` (argv replacing `claude`; tests:
+  `MAXXING_ENGINE_<ID>_CMD`), `runner_caps(id)`, `model_fits(id, model)` (a session's model belongs to its engine),
+  `thread_engine(meta)` (owner of `csid`: meta `csid_engine`, else the session's `engine`), `state(id, ...)`.
+  Claude Code has its row and goes through the same functions; it is the protocol's reference, so no adapter.
+- Session meta: `engine` (kept from creation), `engine_note` (last fallback reason), `csid_engine` +
+  `engine_threads` `{engine: {csid, fresh, thread_cost}}` (`Runner._switch_thread`: each engine its own thread),
+  `engine_usage` `{engine: {tokens, cost}}` (`store.add_usage(..., engine)`, read by `stats._by_engine`).
+- `engines.module(id)`: the engine's module (`maxxing.engines.<id>`, None when it has none yet); every module has
+  `info(cfg, keys)`, `model_changes(cfg, model)`, `SETTINGS`; installed engines add `PIN`, `install()`, `version()`
+  (contract: docs/dev/ENGINES.md 4.1). `engines.claude_code`: Claude Code's (no adapter).
+- `engines.opencode`: the OpenCode adapter (`main(argv)`, `install()`, `version()`, `binary()` - `MAXXING_OPENCODE_BIN`
+  in tests -, `models()`, `PIN`, `PROVIDER_KEYS`). Protocol and how to write another: docs/dev/ENGINES.md.
+
 ## maxxing.devices  (owner: organisation) - Devices
 The person's computers and phones running Harness Link (API.md "Devices", user doc 34, protocol `link/PROTOCOL.md`
 v2). Off unless `devices_feature`. Modules:

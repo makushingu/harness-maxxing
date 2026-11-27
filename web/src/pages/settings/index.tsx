@@ -12,7 +12,6 @@ import { GeneralSection } from './sections/General'
 import { ProfileSection } from './sections/Profile'
 import { FeaturesSection } from './sections/Features'
 import { SecuritySection } from './sections/Security'
-import { ClaudeSection } from './sections/Claude'
 import { TelegramSection } from './sections/Telegram'
 import { BackupSection } from './sections/Backup'
 import { VoiceSection } from './sections/Voice'
@@ -38,6 +37,9 @@ const BrowserSection = React.lazy(withGroups(['browser'], () => import('@/featur
 // The devices section: its own chunk (and texts), loaded when it opens.
 const DevicesSection = React.lazy(withGroups(['devices'], () => import('@/features/devices/DevicesSettings').then((m) => ({ default: m.DevicesSettingsSection }))))
 
+// The engine section (Claude Code, OpenCode...): its own chunk (and texts), loaded when it opens.
+const EngineSection = React.lazy(withGroups(['engines'], () => import('@/features/engines/EnginesSettings').then((m) => ({ default: m.EngineSettingsSection }))))
+
 // The crons section is a whole page (list, history, editor): its own chunk, loaded when it opens.
 const CronsSection = React.lazy(() => import('@/pages/crons'))
 
@@ -58,7 +60,7 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   about: AboutSection,
   memory: MemorySection,
   security: SecuritySection,
-  claude: ClaudeSection,
+  engine: EngineSection,
   telegram: TelegramSection,
   voice: VoiceSection,
   backup: BackupSection,
@@ -165,8 +167,9 @@ function SettingsPage({ section }: { section: string }) {
   if (!meta) {
     const moved = Object.hasOwn(SECTION_MOVED, section) ? SECTION_MOVED[section] : undefined   // never constructor, __proto__…
     if (moved) {
-      const [path, hash = ''] = moved.split('#')
-      return <Navigate to={{ pathname: path, search, hash: hash || anchor }} replace />   // an old link's anchor kept
+      const [where, hash = ''] = moved.split('#')
+      const [path, query] = where.split('?')
+      return <Navigate to={{ pathname: path, search: query ? `?${query}` : search, hash: hash || anchor }} replace />   // an old link's anchor kept
     }
     return <Navigate to="/settings/general" replace />
   }

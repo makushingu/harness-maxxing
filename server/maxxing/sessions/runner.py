@@ -56,7 +56,7 @@ from typing import Callable, Iterator
 if __package__ in (None, ""):                       # path invocation
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from maxxing import approval_mcp, claude_auth, codediff, config, mcp_auto   # noqa: E402  (stdlib-only modules)
+from maxxing import approval_mcp, claude_auth, codediff, config, engines, mcp_auto   # noqa: E402  (stdlib-only modules)
 from maxxing.sessions import clip, resume, spawn, store      # noqa: E402
 
 RESUME_LOST = re.compile(r"no conversation found|session .{0,80}not found|no such session|"
@@ -225,6 +225,7 @@ class _Proc:
 
 class Runner:
     def __init__(self, sid: str) -> None:
+        self.engine = engines.DEFAULT
         self.sid = sid
         self.child: subprocess.Popen | None = None
         self.stop_flag = threading.Event()
@@ -388,7 +389,8 @@ class Runner:
             item = {"text": prompt, "attachments": [], "source": "system", "kind": "compact",
                     "auto": True, "idle": True, "at": time.time()}
         m["queue"], m["state"], m["pid"] = q, "running", os.getpid()
-        m["runner_caps"] = ["steer", "inject"]         # the server may send SIGUSR1 (steer) / SIGUSR2 (inject)
+        # the server may send SIGUSR1 (steer) / SIGUSR2 (inject) - when the session's engine can take them
+        m["runner_caps"] = engines.runner_caps(engines.for_session(m, cfg))
         # Before releasing the lock: a steer can only target this turn once its id is known.
         self.turn_id = m["turn_id"] = uuid.uuid4().hex[:12]
         # Still under the lock: a Stop / steer for THIS turn can only be sent once the item is popped, so it is
@@ -406,11 +408,11 @@ class Runner:
             hours, tokens = idle
             if smart:
                 text = (f"Back after {hours}: Harness summarized the session ({tokens}k tokens) for your message "
-                        "before sending it - cheaper from now on (smart resume, Settings -> Claude). The history "
+                        "before sending it - cheaper from now on (smart resume, Settings -> Engine). The history "
                         "stays displayed here.")
             else:
                 text = (f"Back after {hours}: the cache had expired, Harness summarized the session ({tokens}k tokens) "
-                        "before your message - cheaper from now on (idle compaction, Settings -> Claude). The history "
+                        "before your message - cheaper from now on (idle compaction, Settings -> Engine). The history "
                         "stays displayed here.")
             self.note(text)                            # under the lock: written before the summary turn starts
         return item
@@ -466,6 +468,12 @@ class Runner:
                                     session=self.sid, group=str(env.get("MAXXING_AGENT_GROUP") or ""),
                                     manager=agents.manager_turn(meta))
         model = (meta.get("model") or agent.get("model") or cfg.get("default_model") or "").strip()
+        eng = self._engine(meta, cfg, agent, plan, mode)
+        if not engines.model_fits(eng, model):          # the model of another engine (a Claude id on OpenCode, or an
+            # OpenCode session's `provider/model` on a turn that falls back on Claude Code): the agent's or the
+            # default model of this engine runs instead, else the engine's own default
+            other = (agent.get("model") or cfg.get("default_model") or "").strip()
+            model = other if engines.model_fits(eng, other) else ""
         if agent.get("manager") and not plan:           # the owner's conversation with an agent: like a session of
             # its topic, not the mode of its runs (the agent folder's path would give the agent's own mode back)
             mode = effective_mode({**meta, "permission_mode": "", "path": agents.topic_of(meta.get("path") or "")}, cfg)
@@ -509,7 +517,8 @@ class Runner:
         copy = _copy_note(meta, cwd)
         web = browser_args(self.sid, str(meta.get("path") or ""), agent) if not plan else []
         dev = devices_args(self.sid, str(meta.get("path") or ""), agent, web) if not plan else []
-        memory = spawn.upper_memory(cwd, cfg.get("workspace") or "")   # the levels above: never loaded otherwise
+        # the levels above: never loaded otherwise (another engine never follows the approved imports)
+        memory = spawn.upper_memory(cwd, cfg.get("workspace") or "", force=engines.caps(eng)["memory"] == "injected")
         allow = workspace_allowed(meta.get("path") or "") if not agent and (mode == "default" or box) else []
         # a report read by Jarvis may carry its own effort (jarvis.settings report_effort): this turn only
         effort = str((item.get("relay") or {}).get("effort") or meta.get("effort") or "").strip()
@@ -517,7 +526,7 @@ class Runner:
         def argv(mcp: mcp_auto.Plan) -> list[str]:
             hint = "\n\n".join(x for x in (mcp.hint, spawn.CRON_SILENT if item.get("silent_ok") else "", copy,
                                            memory) if x)
-            b = [spawn.claude_bin(), "-p", "--output-format", "stream-json", "--verbose"]
+            b = [*engines.command(eng), "-p", "--output-format", "stream-json", "--verbose"]
             b += spawn.permission_args(mode)[0] + spawn.settings_args(cfg, extra, allow)
             b += spawn.agents_args(cfg, "\n\n".join(x for x in (agent.get("system_note"), hint,
                                                                   BROWSER_NOTE if web else "",
@@ -526,7 +535,7 @@ class Runner:
                 from maxxing import agent_format
                 b += agent_format.subagents_args(meta.get("path") or "")
             b += ["--model", model] if model else []
-            b += ["--effort", effort] if effort in spawn.EFFORTS else []
+            b += ["--effort", effort] if effort in spawn.EFFORTS and effort in engines.caps(eng)["effort"] else []
             b += agent.get("args") or []
             return b + mcp.args + approval + web + dev
         base = argv(mcp_plan)
@@ -772,8 +781,49 @@ class Runner:
                            "auto": True, "at": time.time()}] + q
         small = f" - this model's window is {window // 1000}k" if window and limit < asked else ""
         self.note(f"The context reached {a.context_tokens // 1000}k tokens: Harness summarizes this session and "
-                  f"continues in a fresh thread (automatic compaction, Settings -> Claude{small}). The history stays "
+                  f"continues in a fresh thread (automatic compaction, Settings -> Engine{small}). The history stays "
                   "displayed here.")
+
+    def _engine(self, meta: dict, cfg: dict, agent: dict, plan: bool, mode: str) -> str:
+        """The engine of this turn (engines.for_session). What it cannot do safely runs on Claude Code instead, with a
+        note: an agent's run, plan mode, a permission mode it does not have (the topic's walls are never dropped)."""
+        eng = engines.for_session(meta, cfg)
+        if eng != engines.DEFAULT:
+            c = engines.caps(eng)
+            why = ("an agent's conversation" if agent and not c["agents"] else
+                   "plan mode" if plan and not c["plan_mode"] else
+                   f"the permission mode {mode}" if mode not in c["modes"] else "")
+            if why:
+                if meta.get("engine_note") != why:
+                    self.note(f"This turn runs on Claude Code: {c['label']} cannot do {why} (Settings -> Engine)")
+                    store.update(self.sid, engine_note=why)
+                eng = engines.DEFAULT
+            elif meta.get("engine_note"):
+                store.update(self.sid, engine_note=None)
+        self.engine = eng
+        self._switch_thread(meta, eng)
+        return eng
+
+    def _switch_thread(self, meta: dict, eng: str) -> None:
+        """Each engine keeps its own thread of the session: a turn on another engine than the last one (an OpenCode
+        session's plan-mode turn on Claude Code, Engines switched off) puts the current thread aside under `engine_threads`
+        and goes on with this engine's own (a fresh one the first time), so coming back resumes where it was."""
+        owner = engines.thread_engine(meta)
+        if owner == eng:
+            return
+        threads = dict(meta.get("engine_threads") or {})
+        csid = meta.get("csid") or self.sid
+        tc = meta.get("thread_cost") if (meta.get("thread_cost") or {}).get("csid") == csid else None
+        threads[owner] = {"csid": csid, "fresh": bool(meta.get("fresh", True)), "thread_cost": tc}
+        nxt = threads.pop(eng, None) or {"csid": str(uuid.uuid4()), "fresh": True}
+        # its running cost goes with it: a turn's cost is told by difference with the thread's last total
+        ch = {"engine_threads": threads, "csid": nxt["csid"], "fresh": bool(nxt["fresh"]), "csid_engine": eng,
+              "thread_cost": nxt.get("thread_cost")}
+        store.update(self.sid, **ch)
+        meta.update(ch)
+        if ch["fresh"] and not threads[owner]["fresh"]:
+            self.note(f"{engines.caps(eng)['label']} starts its own thread in this session: it does not know what "
+                      f"{engines.caps(owner)['label']} said before (the history stays displayed here).")
 
     @staticmethod
     def _cwd(cfg: dict, meta: dict) -> str | None:
@@ -1081,7 +1131,7 @@ class Runner:
                 err = OOM_ERROR
             elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder
                 err = BUDGET_ERROR
-        if not (a.stopped and not a.timed_out):
+        if not (a.stopped and not a.timed_out) and self.engine == engines.DEFAULT:   # Claude's sign-in state
             auth_err = _auth_error(a, ok)
             if auth_err:
                 err = auth_err
@@ -1095,7 +1145,7 @@ class Runner:
             m["turns"] = int(m.get("turns") or 0) + 1
             m["cost_usd"] = round(float(m.get("cost_usd") or 0) + float(cost or 0), 6)
             if a.result is not None:
-                store.add_usage(m, res.get("usage"), float(cost or 0), time.time())
+                store.add_usage(m, res.get("usage"), float(cost or 0), time.time(), self.engine)
             if a.real_model:
                 m["real_model"] = a.real_model
             if a.start_s is not None:                  # Stats: how fast turns start (last LATENCY_KEPT turns)

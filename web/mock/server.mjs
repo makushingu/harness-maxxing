@@ -914,7 +914,7 @@ Harness Maxxing runs **Claude Code** on your server and gives you a web UI, a Te
 
 ## First steps
 
-1. Connect Claude (Settings → Claude). A long-lived token from §claude setup-token§ is the easiest.
+1. Connect Claude (Settings → Engine → Claude Code). A long-lived token from §claude setup-token§ is the easiest.
 2. Create a project and a first topic.
 3. Open the topic and start a [session](sessions).
 4. Optionally link [Telegram](telegram) to talk to the same sessions from your phone.

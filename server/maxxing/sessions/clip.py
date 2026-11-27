@@ -24,7 +24,7 @@ INPUT_MAX = 20_000            # characters kept per large tool input field (Writ
 INPUT_FIELDS = ("content", "old_string", "new_string", "new_source", "text")
 DUPLICATES = ("tool_use_result", "toolUseResult")   # raw copies of the tool output (never displayed)
 INIT_KEEP = ("type", "subtype", "cwd", "session_id", "model", "permissionMode", "apiKeySource",
-             "claude_code_version", "output_style", "fast_mode_state", "mcp_servers", "uuid", "mx_at")
+             "claude_code_version", "engine", "output_style", "fast_mode_state", "mcp_servers", "uuid", "mx_at")
 DROP_SUBTYPES = ("thinking_tokens",)                 # system progress lines: never written
 OPAQUE = {"thinking": "signature", "redacted_thinking": "data"}   # block type -> field read by the API only
 

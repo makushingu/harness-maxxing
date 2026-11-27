@@ -196,13 +196,14 @@ def _has_facts(text: str) -> bool:
     return any(ln.strip() and not ln.startswith("#") and ln not in blank for ln in body.splitlines())
 
 
-def upper_memory(cwd: str, root: str) -> str:
+def upper_memory(cwd: str, root: str, force: bool = False) -> str:
     """The memory.md of the levels above the working folder, up to the workspace (project and workspace for a topic;
     the topic too for an agent), for `--append-system-prompt`. "" outside the workspace, when there is none, or when
-    Claude Code loads them itself (imports approved for this folder)."""
+    Claude Code loads them itself (imports approved for this folder) - unless `force` (another engine: it never
+    follows the imports)."""
     try:
         here, top = Path(cwd).resolve(), Path(root or "/").resolve()
-        if top == Path("/") or here == top or top not in here.parents or _includes_approved(here):
+        if top == Path("/") or here == top or top not in here.parents or (_includes_approved(here) and not force):
             return ""
     except OSError:
         return ""

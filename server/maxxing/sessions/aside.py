@@ -34,7 +34,7 @@ _busy: set[str] = set()
 
 def ask(sid: str, question: str) -> dict:
     """-> {answer, cost_usd, duration_ms}. 409 when the session has no Claude thread yet or is already
-    answering a side question, 429 when two side questions are running.
+    answering a side question or its thread is on an engine without side questions (engines.CAPS `aside`), 429 when two side questions are running.
 
     `fresh` is only cleared when a turn ends: while the first turn of a thread runs (a new session, or the thread
     that follows a compaction) the thread is already on disk and can be asked about."""
@@ -42,6 +42,11 @@ def ask(sid: str, question: str) -> dict:
     question = (question or "").strip()[:QUESTION_MAX]
     if not question:
         raise SessionError(400, "empty", "Empty question")
+    from .. import engines
+    owner = engines.thread_engine(m)
+    if not engines.caps(owner)["aside"]:
+        raise SessionError(409, "engine_unsupported",
+                           f"Side questions are not available with {engines.caps(owner)['label']} (Settings -> Engine).")
     csid = m.get("csid")
     first = bool(m.get("fresh", True))                  # no turn of this thread has ended yet
     if not csid or (first and m.get("state") != "running"):

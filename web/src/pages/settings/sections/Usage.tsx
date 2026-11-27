@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { BarChart3, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
+import { qk, useBudget, useEngines, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
 import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -79,7 +79,28 @@ function QuotaCard() {
           )}
         </div>
       )}
+      <OtherEnginesQuota />
     </SettingsCard>
+  )
+}
+
+/** Engines on: the quota of each other engine - none without a plan (an API key: paid to the provider, its cost is
+ * in the table below). The plan usage above is Claude Code's. */
+function OtherEnginesQuota() {
+  const t = useT()
+  const { data: settings } = useSettings()
+  const { data: st } = useEngines(!!settings?.engines_feature)
+  const others = settings?.engines_feature ? (st?.engines || []).filter((e) => e.id !== 'claude-code' && e.status !== 'planned') : []
+  if (!others.length) return null
+  return (
+    <ul className="mt-4 grid gap-1 border-t pt-3 text-sm" data-testid="quota-engines">
+      {others.map((e) => (
+        <li key={e.id} className="flex flex-wrap gap-x-2">
+          <span className="font-medium">{e.label}</span>
+          <span className="text-muted-foreground">{t(e.quotas ? 'stats.engineQuotaSoon' : 'stats.engineNoQuota')}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -237,6 +258,16 @@ function TokensCard() {
               />
             )}
           </div>
+          {data.engines && (data.engines.length > 1 || data.engines.some((e) => e.engine !== 'claude-code')) && (
+            <div className="grid gap-1.5" data-testid="usage-engines">
+              <h4 className="text-[13px] font-medium">{t('stats.byEngine')}</h4>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {data.engines.map((e) => (
+                  <Tile key={e.engine} label={e.label} value={n(e.total)} hint={t('stats.engineHint', { cost: `$${e.cost_usd.toFixed(2)}`, count: e.sessions })} />
+                ))}
+              </div>
+            </div>
+          )}
           {days.length > 1 && (
             <div className="grid gap-1.5">
               <h4 className="text-[13px] font-medium">{t('stats.perDay')}</h4>

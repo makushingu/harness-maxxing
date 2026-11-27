@@ -103,6 +103,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "browser_feature": False,          # Settings -> Features: the Harness Browser (one Chromium for the user, sessions, agents)
     "browser": {},                     # its settings (maxxing/browser DEFAULTS: sites, sign-ins, asks, sleep)
     "devices_feature": False,          # Settings -> Features: Devices (Claude uses the user's computers and phones)
+    "engines_feature": False,          # Settings -> Features: Engines (other coding agents than Claude Code: engines/)
+    "engine": "claude-code",           # Settings -> Engine: the engine of new sessions (engines.DEFAULT)
+    "engines": {},                     # per engine settings: {"opencode": {"model": "provider/model"}}
     "jarvis_feature": False,           # Settings -> Features: Jarvis (one assistant who runs Harness: jarvis.py)
     "jarvis": {},                      # its settings (jarvis.DEFAULTS: model, root, ask_first, internals, daily, brief, dream)
     "dashboard": {"order": [], "hidden": []},
