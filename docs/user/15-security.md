@@ -72,7 +72,8 @@ forwarded messages are the ones to put in a stricter mode.
 
 **Protect the secrets** (Settings -> Engine, on by default) makes Claude's tools refuse to read or edit
 `secrets.json`, `~/.ssh` and the Harness SSH key of your other servers in every mode. It is a speed bump, not a wall: a script written on purpose to open the
-file still can.
+file still can. On Codex, which has no such rules, the vault, the secret files and the Harness SSH key are hidden
+from it instead (its `maxxing` commands still reach them); `~/.ssh` stays readable there so that git and ssh work.
 
 ## Who can reach the UI
 

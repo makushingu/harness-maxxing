@@ -31,6 +31,9 @@ agents (with their forbidden tools), the Sandbox mode of a topic, sandboxed agen
   task or a notification.
 - **Scheduled tasks**: OpenCode's own scheduler is off; it schedules with Harness (`maxxing cron`, an agent's
   schedules), so every job shows in Crons and keeps its budget and guards.
+- **MCP servers in the sandbox**: the local ones run outside its walls, as Claude Code runs them (so `npx` servers
+  and the Harness Browser's "take over" work); remote ones are let through its allowed sites.
+- **Images and videos**: its generation tools are off (billed by the provider apart from the turn's cost).
 - **An agent's forbidden tools**: writing, the web and MCP servers by the sandbox, finer rules (a forbidden command)
   by OpenCode's own permissions.
 - **Skills**: the list of your skills is in its instructions.

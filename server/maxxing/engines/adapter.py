@@ -138,6 +138,11 @@ def servers_of(o: dict, cwd: str, engine: str) -> dict:
     out = dict(o["_mcp"])
     for name in (o.get("_walls") or {}).get("mcp_off") or []:
         out.pop(name, None)
+    relay = o.get("_relay")
+    if relay is not None:                     # walled: its local servers run outside, as Claude Code runs them
+        for name, s in list(out.items()):
+            if s.get("type") == "local" and s.get("command"):
+                out[name] = {"type": "local", "command": relay.add_mcp(name, s["command"], s.get("environment"))}
     return out
 
 
@@ -438,7 +443,18 @@ def main(argv: list[str], eng) -> int:
     err = sandbox.prepare(o)
     if err:
         return fail(err)
+    if not getattr(eng, "TOOL_RULES", True):  # no rules of its own: "Protect the secrets" hides the files instead
+        hidden = sandbox.protected(o)
+        if o["_walls"] is not None:
+            o["_walls"]["deny_read"] = list(dict.fromkeys(list(o["_walls"].get("deny_read") or []) + hidden))
+        elif hidden and not sandbox.available():
+            o["_walls"] = sandbox.light(hidden)
+    relay = sandbox.make_relay(o, cwd)        # before its config: its MCP servers are pointed at it
     env, servers = eng.setup(o, cwd, tid)
+    if relay is not None:
+        relay.use_env(env)
+        import atexit
+        atexit.register(relay.close)
     total = float(known.get("cost") or 0.0)
     messages: list = []
     cond = threading.Condition()

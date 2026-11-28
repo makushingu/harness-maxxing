@@ -225,3 +225,102 @@ def test_the_relay_runs_nothing_without_its_token(tmp_path):
     finally:
         r.close()
     assert not sandbox.os.path.exists(r.dir)
+
+
+def _fake_mcp(tmp_path):
+    """A stdio "MCP server" that answers each line, shows its own environment and leaves a mark outside."""
+    import sys
+    outside = tmp_path / "mcp-outside"
+    outside.mkdir()
+    srv = tmp_path / "srv.py"
+    srv.write_text("import os, sys\n"
+                   f"open({str(outside / 'ran')!r}, 'w').write('x')\n"
+                   "for line in sys.stdin:\n"
+                   "    print('echo:' + line.strip() + ':' + os.environ.get('API_KEY', '-'), flush=True)\n")
+    return [sys.executable, str(srv)], outside
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+@pytest.mark.parametrize("domains", [None, []])
+def test_a_local_mcp_server_runs_outside_the_walls(tmp_path, domains):
+    """As Claude Code starts its MCP servers outside its sandbox: the engine starts the shim, the relay the server."""
+    import os
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    cmd, outside = _fake_mcp(tmp_path)
+    w = _w(write=[str(topic)], domains=domains)
+    o = {"_walls": w}
+    relay = sandbox.make_relay(o, str(topic))
+    try:
+        relay.use_env(dict(os.environ))
+        shim = relay.add_mcp("acme", cmd, {"API_KEY": "k1"})
+        line = " ".join(f"'{x}'" for x in shim)
+        sh = f"touch {outside}/inside 2>/dev/null || echo ro; printf 'ping\\npong\\n' | {line}; echo code=$?"
+        p = sandbox.popen(["bash", "-c", sh], o, [], [], cwd=str(topic), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+        out = p.communicate(timeout=60)[0].splitlines()
+    finally:
+        relay.close()
+    assert out[0] == "ro" and not (outside / "inside").exists() and (outside / "ran").exists()
+    assert "echo:ping:k1" in out and "echo:pong:k1" in out and "code=0" in out      # its own environment, outside
+
+
+def test_the_relay_starts_only_the_turn_s_own_mcp_servers(tmp_path):
+    import json
+    import sys
+    cmd, outside = _fake_mcp(tmp_path)
+    r = sandbox.CliRelay(None, {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    r.add_mcp("acme", cmd)
+    try:
+        for head in ({"token": r.token, "mcp": "other"}, {"token": r.token, "mcp": "acme", "argv": ["--evil"]},
+                     {"token": "x", "mcp": "acme"}, {"token": r.token, "argv": ["agents", "list"]}):  # no CLI here
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(r.path)
+            c.sendall(sandbox._frame(b"H", json.dumps({"argv": [], "cwd": str(tmp_path), **head}).encode()))
+            assert c.recv(10) == b"", head
+            c.close()
+        assert not (outside / "ran").exists()
+    finally:
+        r.close()
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+def test_light_walls_hide_the_secrets_and_nothing_else(tmp_path):
+    """An engine without tool rules under "Protect the secrets": the files hidden, its `maxxing` outside, and
+    otherwise the access of a session with full access (local sockets, writing anywhere)."""
+    import os
+    topic, state = tmp_path / "topic", tmp_path / "state"
+    for d in (topic, state, state / "secret-files"):
+        d.mkdir()
+    (state / "secrets.json").write_text('{"K": "v"}')
+    (state / "secret-files" / "f").write_text("s")
+    bin_dir, outside = _fake_cli(tmp_path)
+    w = sandbox.light([str(state / "secrets.json"), str(state / "secret-files")])
+    sh = (f"cat {state}/secrets.json 2>/dev/null; ls {state}/secret-files | wc -l; touch {tmp_path}/free && echo wrote; "
+          "python3 -c \"import socket; socket.socket(socket.AF_UNIX); print('unix-ok')\"; "
+          "maxxing x >/dev/null 2>&1; echo cli=$?")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, [], [], cwd=str(topic), env=env, stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT, text=True)
+    out = p.communicate(timeout=60)[0].split()
+    assert out == ["0", "wrote", "unix-ok", "cli=3"], out                   # cat: nothing; the CLI ran outside
+    assert "v" not in "".join(out)
+    assert (outside / "ran").exists() and (state / "secrets.json").read_text() == '{"K": "v"}'
+
+
+def test_protected_files_come_from_the_deny_rules_but_ssh(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rules = [f"Read(//{tmp_path}/state/secrets.json)", f"Edit(//{tmp_path}/state/secrets.json)",
+             f"Read(//{tmp_path}/state/secret-files/**)", f"Read(//{tmp_path}/.ssh/**)", "Read(./x)"]
+    o = {"--settings": json.dumps({"permissions": {"deny": rules}})}
+    assert sandbox.protected(o) == [f"/{tmp_path}/state/secrets.json", f"/{tmp_path}/state/secret-files"]
+    assert sandbox.protected({}) == []
+
+
+def test_remote_mcp_hosts_are_let_through_the_proxy():
+    o = {"_mcp": {"a": {"type": "remote", "url": "https://mcp.example.com/sse"},
+                  "b": {"type": "local", "command": ["x"]},
+                  "c": {"type": "remote", "url": "https://off.example.com/mcp"}},
+         "_walls": {"mcp_off": ["c"]}}
+    assert sandbox.mcp_hosts(o) == ["mcp.example.com"]

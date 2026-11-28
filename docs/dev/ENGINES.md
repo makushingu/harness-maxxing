@@ -443,6 +443,30 @@ and streams stdin / stdout / stderr / the exit code (frames: kind byte + 4-byte 
 state hidden or read only, the agent "not found", and an agent's own conversation refused `maxxing agents cron
 <itself>`. A dropped client kills its command; the relay closes with the engine.
 
+MCP servers: Claude Code starts its own outside its sandbox; an engine starts them itself, so inside. The adapter
+makes the relay before the engine's config (`sandbox.make_relay` -> `o["_relay"]`, its environment set by `use_env`
+after `setup`); `adapter.servers_of` then gives the engine, for each local server, the shim instead
+(`relay.add_mcp(name, command, environment)` -> `python -IS <shim> --mx-relay PORT TOKEN --mx-mcp NAME`: on the
+command line, Codex filters the environment of its servers). The relay starts only a server registered for the
+turn, with no extra argument, with the turn's environment plus the server's own (its secrets never reach the
+engine's environment). So `npx` servers (their cache in `~/.npm`, read only inside), the Harness Browser's
+"take over" (its requests are files in the state) and the Browser / Devices tools of an agent with a network of its
+own (Harness's server on 127.0.0.1) work as on Claude Code. Remote servers are reached by the engine: their host
+names join the proxy's allow-list (`sandbox.mcp_hosts`).
+
+"Protect the secrets" on an engine without tool rules (matrix `tool_rules` false: Codex, `TOOL_RULES` of its
+module): its `Read(//path)` deny rules (`spawn.protected_paths`) become hidden files (`sandbox.protected`), in its
+walls or, without walls, in light ones (`sandbox.light`: `--dev-bind / /` + the hidden files + the relay, no other
+limit, no seccomp: a session with full access). `~/.ssh` stays visible (git and ssh of its commands), as for Claude
+Code's commands. Without bubblewrap the light walls are skipped (the rest of the protection is then the engine's
+instructions only). A file hidden this way reads as "Permission denied" (`/dev/null` on a `nodev` folder) or empty.
+
+What an engine does by itself is turned off where Harness does it: OpenCode's automations (`automations: false`)
+and image / video tools (permissions `generate_image`, `generate_video`: billed apart from the turn's cost); Codex's
+`codex.FEATURES_OFF` (memories, ChatGPT apps and plugins, browser and computer use, hooks, MCP dependency install,
+the daemon, image generation, tool suggestions). OpenCode's cache warming runs only while its process lives (one
+turn) and is not configured: nothing to turn off.
+
 Environment (`providers.engine_env`, `providers.CREDENTIALS`): an engine other than Claude Code loses every known
 credential (Claude Code's sign-in, keys exposed from the vault, an agent's named keys) and gets only the key selected
 in Settings -> Providers for the provider of its model; Claude Code on a subscription never gets a provider key.

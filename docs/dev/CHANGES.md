@@ -47,6 +47,17 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `test_maxxing_in_the_walls_runs_outside_through_the_relay`, `test_the_relay_runs_nothing_without_its_token`,
   `test_the_owner_s_conversation_with_an_agent_changes_its_schedule_from_inside_the_walls`; `fake_opencode.py`
   prompt word `SHELL:`.
+- Engines, audit of what Claude Code does outside its sandbox (docs/dev/ENGINES.md §6.1): local MCP servers of a walled
+  turn run outside through the relay (`sandbox.make_relay`, `CliRelay.add_mcp` / `use_env`, `adapter.servers_of`;
+  before, `npx` servers failed on `~/.npm` read only, the Browser's take-over could not write its request, an agent's
+  Browser / Devices tools could not reach the server in a network of its own); remote MCP hosts join the proxy's
+  allow-list (`sandbox.mcp_hosts`). Codex (`TOOL_RULES = False`): "Protect the secrets" hides the vault, secret files
+  and Harness's SSH key (`sandbox.protected`, light walls `sandbox.light` when the turn has none); `FEATURES_OFF`
+  (13 features). OpenCode: `generate_image` / `generate_video` denied. `wrap(..., relay=None)` returns the closers of
+  what it made. Tests: `test_a_local_mcp_server_runs_outside_the_walls`, `test_the_relay_starts_only_the_turn_s_own_mcp_servers`,
+  `test_light_walls_hide_the_secrets_and_nothing_else`, `test_protected_files_come_from_the_deny_rules_but_ssh`,
+  `test_remote_mcp_hosts_are_let_through_the_proxy`, `test_codex_under_protect_the_secrets_cannot_read_them_but_its_maxxing_can`;
+  `fake_codex.py` prompt word `SHELL:`.
 - **Upgrade note to write at the next version** (`docs/upgrade/<version>.md`), for the engines (after the Scrapling one): "## 2. The help index knows the engines - Check: `projects/system/topics/help/CLAUDE.md` has a row for `40-engines.md` (skip if that topic was deleted on purpose). - Do: from `<CODE>/templates/workspace/projects/system/topics/help/CLAUDE.md`, copy into the user's file the row of `11-settings-and-keys.md` (settings in seven blocks: Settings -> Claude is now Settings -> Engine, its permission mode and protected secrets moved to Settings -> Security, the context of conversations to Settings -> Memory, and its group is now **AI & tools**) in place of the old one, and add the rows `40-engines.md` and `41-engine-claude-code.md`, `42-engine-codex.md`, `43-engine-opencode.md` after the row `39-themes.md`. - Ask first if: the user edited that table (rows that differ from the previous template): show the diff and merge only the engine rows."
 - Observability, five parts, nothing stored for any of them:
   - `stats.compute()` adds `agents` (the topic rows of agent paths, with `name` and `days` = the last `AGENT_DAYS` 30 days that have usage) to `GET /api/stats/tokens`; `full=True` lifts the row caps for the export.

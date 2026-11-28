@@ -38,8 +38,15 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
   Finer rules (a forbidden command, Bash forbidden while writing is allowed, Read forbidden) cannot be enforced on
   Codex: such an agent is refused with the reason.
 - **Skills**: the list of your skills is in its instructions; it reads a skill when a task matches.
-- **MCP servers**: those of Settings -> MCP and Harness's own. Their secrets go to Codex through its environment,
-  never on a command line. A sign-in done in Claude Code is reused; if it has expired, see [Engines](engines).
+- **MCP servers**: those of Settings -> MCP and Harness's own. In the sandbox, and whenever "Protect the secrets" is
+  on, the local ones run outside Codex's walls, as Claude Code runs them, their secrets never in Codex's
+  environment; otherwise their secrets go to Codex through its environment, never on a command line. A sign-in done
+  in Claude Code is reused; if it has expired, see [Engines](engines).
+- **Protect the secrets** (Settings -> Security): Codex has no rules to refuse a file, so the vault, the secret files
+  and the Harness SSH key are hidden from it; `~/.ssh` stays readable (git and ssh).
+- **Off**: Codex's own memory, ChatGPT apps and plugins, its browser and computer use, hooks, MCP dependencies it
+  would install, its background daemon, image generation and tool suggestions. Harness does these (memory, Settings
+  -> MCP, the Harness Browser, Devices) within its rules and budgets.
 - **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices (also on a ChatGPT subscription,
   paid by the month), so agents' daily budgets work.
 

@@ -36,6 +36,7 @@ from pathlib import Path
 from maxxing.engines import adapter, mcp_bridge, skills
 
 ID, LABEL = "opencode", "OpenCode"
+TOOL_RULES = True       # matrix `tool_rules`: its permissions refuse what Claude Code's rules refuse
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
 ADAPTER_VERSION = "1"
@@ -239,7 +240,9 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
     extra_dirs = [{"action": "external_directory", "resource": f"{d.rstrip('/')}/**", "effect": "allow"}
                   for d in (o.get("--add-dir") or []) if isinstance(d, str) and d.startswith("/")]
     # the last rule that applies wins: the tools, then the folders added (--add-dir), the denied paths last
-    deny = tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd)
+    # its image and video tools off (billed by the provider apart from the turn's cost; Claude Code has none either)
+    deny = ([{"action": a, "resource": "*", "effect": "deny"} for a in ("generate_image", "generate_video")]
+            + tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd))
     if deny:
         cfg["permissions"] = deny
     if servers:

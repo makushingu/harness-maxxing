@@ -10,7 +10,8 @@ reports the thread's totals; SIGINT aborts the turn (recorded) and exits 1.
 
 Prompt words: TOOL (item.started + item.completed of a command, a file change, a todo list), FAIL (turn.failed, exit
 1), NOTICE (top-level `error` retry notices, then a normal answer), GIVEUP (retry notices, then exit 1 with nothing
-else), STDERR (`Error: ...` on stderr, exit 1), SLOW (30 s after its first model call: interrupts, budgets).
+else), STDERR (`Error: ...` on stderr, exit 1), SLOW (30 s after its first model call: interrupts, budgets),
+SHELL: <command> (runs it with bash like its shell tool, its output in the answer).
 Every call is appended to $FAKE_CODEX_DIR/calls.jsonl (argv, prompt, cwd, profile, env), signals to signals.jsonl.
 `--version`, `debug models`, `login status`, `login --device-auth` ($FAKE_CODEX_LOGIN: ok | refuse | wait).
 """
@@ -176,8 +177,13 @@ def main() -> int:
     if "SLOW" in prompt:
         tokens()
         time.sleep(30)
-    out(type="item.completed", item={"id": "item_3", "type": "agent_message",
-                                     "text": "Fake Codex answer to: " + prompt.strip()[-60:]})
+    answer = "Fake Codex answer to: " + prompt.strip()[-60:]
+    if "SHELL:" in prompt:
+        import subprocess
+        cmd = prompt.split("SHELL:", 1)[1].strip()
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        answer = f"SHELL OUTPUT: {r.stdout}{r.stderr}exit={r.returncode}"
+    out(type="item.completed", item={"id": "item_3", "type": "agent_message", "text": answer})
     if "SLOW" not in prompt:
         tokens()
     out(type="turn.completed", usage={k: tot[k] for k in ("input_tokens", "cached_input_tokens", "output_tokens")})

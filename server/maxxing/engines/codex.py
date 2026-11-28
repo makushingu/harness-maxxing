@@ -37,6 +37,7 @@ from pathlib import Path
 from maxxing.engines import adapter, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
+TOOL_RULES = False      # matrix `tool_rules`: no rules of its own, "Protect the secrets" hides the files (adapter.main)
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "2"
 DEFAULT_MODEL = ""                   # "" = Codex's own default for the account (its catalogue's first model)
@@ -44,6 +45,14 @@ WINDOW = 272_000                     # when neither Codex nor its catalogue says
 SETTINGS = ("engines.codex",)
 
 # what it needs to reach from a sandbox limited to a few sites (engines/sandbox.py): its API, the ChatGPT sign-in
+# Codex's own ways around Harness, off: its memory (Harness gives it the memory files), ChatGPT apps / connectors and
+# plugins (tools outside Settings -> MCP and an agent's forbidden list), its browser and computer use (outside the
+# Harness Browser's rules), hooks, MCP dependencies it would install by itself, a daemon outliving the turn, image
+# generation (billed apart from the tokens Harness counts) and tool suggestions. `codex features list` names them.
+FEATURES_OFF = [x for f in ("memories", "apps", "plugins", "remote_plugin", "plugin_sharing", "browser_use",
+                            "browser_use_external", "computer_use", "hooks", "skill_mcp_dependency_install",
+                            "daemon_auto_start", "image_generation", "tool_suggest")
+                for x in ("-c", f"features.{f}=false")]
 API_DOMAINS = ["api.openai.com", "chatgpt.com", "auth.openai.com", "ab.chatgpt.com", "openrouter.ai"]
 
 # Harness's own CODEX_HOME settings: sign-in in auth.json (never the system keyring: a server has none, and the
@@ -375,7 +384,7 @@ class Turn(adapter.Turn):
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "exec", "-C", self.cwd, "--json", "--skip-git-repo-check",
-             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, "-c", "features.memories=false"]
+             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, *FEATURES_OFF]
         if self.o.get("_profile"):
             b += ["-p", self.o["_profile"]]
         name = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model

@@ -108,6 +108,7 @@ def test_memory_imports_and_the_levels_above_are_given_as_instructions(client, t
     assert {"action": "edit", "resource": f"{mx['ws']}/**/.maxxing.json", "effect": "deny"} in deny
     assert any(r["action"] == "read" and r["resource"].startswith("/") for r in deny)
     assert cfg["automations"] is False                           # its own scheduler: out of Harness's crons and guards
+    assert {"action": "generate_image", "resource": "*", "effect": "deny"} in deny   # billed apart from the turn
 
 
 needs_bwrap = pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap/socat")
@@ -643,7 +644,8 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
     from maxxing import mcp
     from maxxing.engines import mcp_bridge
     vault.put("MY_OPENAI", "sk")
-    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex")
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex",
+                         protect_secrets=False)                 # no walls at all: Codex starts its servers itself
     cfgf = mcp._cfg_path()
     assert str(cfgf).startswith(str(mx["tmp"])) and str(config.claude_dir()).startswith(str(mx["tmp"]))
     cfgf.parent.mkdir(parents=True, exist_ok=True)
@@ -675,6 +677,36 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
     assert "MCP server(s) old need to be connected again" in c["profile"]["developer_instructions"]
     assert "codex" in mcp_bridge.marks()["old"]
     assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]
+    if shutil.which("bwrap") and shutil.which("socat"):
+        config.update_config(protect_secrets=True)              # its files hidden: its local servers run outside
+        s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
+        assert wait_idle(client, s["id"])["state"] == "idle"
+        c = _calls(cx)[-1]
+        srv = c["profile"]["mcp_servers"]
+        for name in ("tool", "other"):
+            assert srv[name]["args"][-2:] == ["--mx-mcp", name] and "env_vars" not in srv[name]
+        assert srv["ads"]["url"] == "https://ads.example.com/mcp"             # a remote one: Codex reaches it
+        assert "one" not in c["mcp_env"].values() and "two" not in c["mcp_env"].values()   # never in its env
+
+
+@needs_bwrap
+def test_codex_under_protect_the_secrets_cannot_read_them_but_its_maxxing_can(client, topic, cx, mx):
+    """Codex has no rules to refuse a file with: under "Protect the secrets" (on by default) the vault is hidden from
+    it - a `cat` gets nothing - while its `maxxing` runs outside and still sees the keys; the rest stays full access."""
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message":
+                    f"SHELL: cat {mx['state']}/secrets.json; echo; maxxing keys list"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle", _notes(client, s["id"])
+    said = "".join(_texts(client, s["id"]))
+    assert "sk-openai-test" not in said and "MY_OPENAI" in said, said        # hidden from it, seen by its CLI
+    argv = _calls(cx)[-1]["argv"]
+    for f in ("apps", "plugins", "browser_use", "computer_use", "hooks", "image_generation", "daemon_auto_start"):
+        assert f"features.{f}=false" in argv                                  # its own ways around Harness, off
+    config.update_config(protect_secrets=False)
+    s = client.post("/api/sessions", json={"path": topic, "message": f"SHELL: cat {mx['state']}/secrets.json"}).json()
+    wait_idle(client, s["id"])
+    assert "sk-openai-test" in "".join(_texts(client, s["id"]))               # off: as Claude Code's shell
 
 
 def test_codex_cost_is_estimated_at_list_prices():

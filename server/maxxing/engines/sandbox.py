@@ -283,8 +283,15 @@ def _exact(s, n):
         b += chunk
     return b
 
+args = sys.argv[1:]
+port, token = os.environ.get("MX_CLI_PORT", ""), os.environ.get("MX_CLI_TOKEN", "")
+if args[:1] == ["--mx-relay"] and len(args) >= 3:   # an MCP server: its engine may give it a filtered environment
+    port, token, args = args[1], args[2], args[3:]
+mcp = ""
+if args[:1] == ["--mx-mcp"] and len(args) >= 2:
+    mcp, args = args[1], args[2:]
 try:
-    s = socket.create_connection(("127.0.0.1", int(os.environ["MX_CLI_PORT"])), timeout=30)
+    s = socket.create_connection(("127.0.0.1", int(port)), timeout=30)
     s.settimeout(None)
 except (KeyError, ValueError, OSError) as e:
     sys.stderr.write("maxxing: Harness cannot be reached from this sandbox (%s)\n" % e)
@@ -294,7 +301,7 @@ try:
 except OSError:
     cwd = ""
 lock = threading.Lock()
-_send(s, b"H", json.dumps({"token": os.environ.get("MX_CLI_TOKEN", ""), "argv": sys.argv[1:], "cwd": cwd}).encode())
+_send(s, b"H", json.dumps({"token": token, "argv": args, "cwd": cwd, "mcp": mcp}).encode())
 
 def _feed():
     try:
@@ -366,7 +373,7 @@ class CliRelay:
     """Runs the `maxxing` commands of a sandboxed engine outside its walls (see CLI_SHIM): `cli` the real command,
     `env` and `cwd` the turn's (a folder that only exists inside, its own /tmp, falls back to the turn's)."""
 
-    def __init__(self, cli: str, env: dict[str, str], cwd: str, python: str):
+    def __init__(self, cli: str | None, env: dict[str, str], cwd: str, python: str, port: int = CLI_PORT):
         import secrets
         self.cli, self.env, self.cwd = cli, dict(env), cwd
         self.token = secrets.token_hex(32)
@@ -376,12 +383,26 @@ class CliRelay:
         with open(self.shim, "w") as f:
             f.write(f"#!{python} -IS\n" + CLI_SHIM)
         os.chmod(self.shim, 0o755)
-        self.port = CLI_PORT
+        self.port = port
+        self.python = python
+        self.mcp: dict[str, tuple[list[str], dict[str, str]]] = {}     # name -> (command, its own environment)
         self.procs: set = set()
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.bind(self.path)
         self.sock.listen(16)
         threading.Thread(target=self._serve, daemon=True).start()
+
+    def use_env(self, env: dict[str, str]) -> None:
+        """The turn's environment (the engine's, before its walls): its commands run with it, the first `maxxing` of
+        its PATH is the one run."""
+        self.env = dict(env)
+        self.cli = harness_cli(self.env)[0]
+
+    def add_mcp(self, name: str, command: list[str], environment: dict[str, str] | None = None) -> list[str]:
+        """A local MCP server run outside the walls, as Claude Code runs its own: -> the command the engine starts
+        instead (the shim, which carries the relay's address and token on its command line)."""
+        self.mcp[name] = ([str(x) for x in command], {str(k): str(v) for k, v in (environment or {}).items()})
+        return [self.python, "-IS", self.shim, "--mx-relay", str(self.port), self.token, "--mx-mcp", name]
 
     def close(self) -> None:
         try:
@@ -415,7 +436,17 @@ class CliRelay:
             cwd = h.get("cwd") if isinstance(h.get("cwd"), str) and os.path.isdir(h["cwd"]) else self.cwd
             if cwd.startswith("/tmp/") and not cwd.startswith(self.cwd.rstrip("/") + "/") and cwd != self.cwd:
                 cwd = self.cwd                               # inside, /tmp is the sandbox's own
-            p = subprocess.Popen([self.cli, *argv], cwd=cwd, env=self.env, stdin=subprocess.PIPE,
+            name = h.get("mcp") or ""
+            if name:                                         # one of the turn's MCP servers, nothing else
+                if not isinstance(name, str) or name not in self.mcp or argv:
+                    return
+                cmd, own_env = self.mcp[name]
+                env = {**self.env, **own_env}
+            elif self.cli:
+                cmd, env = [self.cli, *argv], self.env
+            else:
+                return
+            p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             self.procs.add(p)
             lock = threading.Lock()
@@ -591,11 +622,55 @@ def _writable_env() -> list[str]:
     return [p for p in os.environ.get("MAXXING_SANDBOX_WRITABLE", "").split(":") if p and os.path.isdir(p)]
 
 
-def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str], api: list[str]):
-    """The engine's command inside bubblewrap: (argv, env, [what to close when it ends: the proxy, the relay of its
-    `maxxing` commands]). `own`: the engine's folders (sessions, sign-in), writable; `api`: the host names its model
-    provider needs (always reachable)."""
+def relay_port(w: dict) -> int:
+    """Where the shim reaches the relay: a fixed port in a network of its own, else a free port of the loopback."""
+    return CLI_PORT if w.get("domains") is not None and not w.get("light") else _free_port()
+
+
+def make_relay(o: dict, cwd: str) -> CliRelay | None:
+    """The relay of a walled turn (o["_relay"]), made before the engine's config so its MCP servers can be pointed at
+    it (`adapter.servers_of`); its command and environment come with `CliRelay.use_env`. None without walls."""
     import sys
+    w = o.get("_walls")
+    if w is None:
+        return None
+    r = CliRelay(None, {}, cwd, os.path.realpath(sys.executable), relay_port(w))
+    o["_relay"] = r
+    return r
+
+
+def light(hidden: list[str]) -> dict:
+    """Walls that only hide some files (an engine without tool rules and `protect_secrets` on): no other limit, as
+    for a session with full access - the files hidden, its `maxxing` and MCP servers outside (they need them)."""
+    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None, "deny_write": [],
+            "domains": None, "no_web_tool": False, "mcp_off": []}
+
+
+def _hide(hidden: list[str]) -> list[str]:
+    out: list[str] = []
+    for p in hidden:
+        out += ["--tmpfs", p] if os.path.isdir(p) and not os.path.islink(p) else ["--ro-bind", "/dev/null", p]
+    return out
+
+
+def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str], api: list[str],
+         relay: CliRelay | None = None):
+    """The engine's command inside bubblewrap: (argv, env, [what to close when it ends: the proxy, the relay of its
+    `maxxing` commands when made here]). `own`: the engine's folders (sessions, sign-in), writable; `api`: the host
+    names its model provider and its remote MCP servers need (always reachable); `relay`: the turn's (make_relay)."""
+    import sys
+    py = os.path.realpath(sys.executable)
+    turn_env, env = dict(env), dict(env)
+    closers: list = []
+    if w.get("light"):
+        b = ["bwrap", "--die-with-parent", "--dev-bind", "/", "/", *_hide(_expand(w.get("deny_read") or []))]
+        if relay is None:
+            relay = _own_relay(turn_env, cwd, py, w, closers)
+        if relay is None:
+            return b + ["--", *argv], env, closers
+        b += _relay_mounts(relay, turn_env, [], env)
+        start = _socat([(relay.port, relay.path)])
+        return b + ["--", "bash", "-c", start + 'exec "$@"', "mx-sandbox", *argv], env, closers
     b = ["bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
          "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys", "/sys",
          "--tmpfs", "/run"]                                  # /run: systemd, D-Bus, Docker sockets
@@ -617,8 +692,7 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
             b += ["--ro-bind", cwd, cwd]                     # its folder stays visible (read only unless writable)
         for p in write:
             b += ["--bind", p, p]
-    for p in hidden:
-        b += ["--tmpfs", p] if os.path.isdir(p) and not os.path.islink(p) else ["--ro-bind", "/dev/null", p]
+    b += _hide(hidden)
     for p in _expand(w.get("allow_read") or []):
         b += ["--ro-bind", p, p]
     if write is not None:
@@ -640,15 +714,12 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     prog = os.path.dirname(os.path.realpath(argv[0])) if os.path.isabs(argv[0]) else ""
     if prog:
         b += ["--ro-bind", prog, prog]                       # its program, wherever it is (MAXXING_*_BIN)
-    py = os.path.realpath(sys.executable)
     for p in dict.fromkeys((os.path.dirname(py), os.path.realpath(sys.base_prefix))):
         if os.path.isdir(p) and _under(p, hidden):           # the Python of the seccomp step, under a hidden home
             b += ["--ro-bind", p, p]
     if cwd and os.path.isdir(cwd):
         b += ["--chdir", cwd]
     inner = [py, "-I", "-S", "-c", SECCOMP_EXEC, *argv]
-    turn_env, env = dict(env), dict(env)
-    closers: list = []
     links: list[tuple[int, str]] = []                        # (port on 127.0.0.1 inside, unix socket outside)
     if w.get("domains") is not None:
         proxy = Proxy(list(dict.fromkeys(list(api) + list(w["domains"]))))
@@ -659,26 +730,43 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
             env[k] = url
         env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
         links.append((PROXY_PORT, proxy.path))
-    cli, shims = harness_cli(turn_env)
-    if cli:                                                  # its `maxxing` commands run outside, as in Claude Code
-        relay = CliRelay(cli, turn_env, cwd, py)
-        closers.append(relay)
-        if w.get("domains") is None:                         # the server's loopback: a free port, the token guards it
-            relay.port = _free_port()
-        b += ["--ro-bind", relay.dir, relay.dir]          # read only: its shim cannot be changed
-        for p in shims:
-            if not _under(p, hidden):
-                b += ["--ro-bind", relay.shim, p]
-        env["MX_CLI_PORT"], env["MX_CLI_TOKEN"] = str(relay.port), relay.token
+    if relay is None:                                        # its `maxxing` commands run outside, as in Claude Code
+        relay = _own_relay(turn_env, cwd, py, w, closers)
+    if relay is not None:
+        b += _relay_mounts(relay, turn_env, hidden, env)
         links.append((relay.port, relay.path))
     if not links:
         return b + ["--", *inner], env, closers
     # socat connects the unix sockets BEFORE the filter: the engine itself can open none
+    return b + ["--", "bash", "-c", _socat(links) + 'exec "$@"', "mx-sandbox", *inner], env, closers
+
+
+def _own_relay(env: dict[str, str], cwd: str, py: str, w: dict, closers: list) -> CliRelay | None:
+    """A relay for this one process (no o["_relay"]: tests, a direct call), closed with it."""
+    cli, _ = harness_cli(env)
+    if not cli:
+        return None
+    relay = CliRelay(cli, env, cwd, py, relay_port(w))
+    closers.append(relay)
+    return relay
+
+
+def _relay_mounts(relay: CliRelay, turn_env: dict[str, str], hidden: list[str], env: dict[str, str]) -> list[str]:
+    """Its folder (read only: the shim cannot be changed) and the shim over every `maxxing` of the PATH."""
+    b = ["--ro-bind", relay.dir, relay.dir]
+    for p in harness_cli(turn_env)[1]:
+        if not _under(p, hidden):
+            b += ["--ro-bind", relay.shim, p]
+    env["MX_CLI_PORT"], env["MX_CLI_TOKEN"] = str(relay.port), relay.token
+    return b
+
+
+def _socat(links: list[tuple[int, str]]) -> str:
+    """Shell that exposes each unix socket on its 127.0.0.1 port inside, then waits until they answer."""
     start = "".join(f'socat TCP-LISTEN:{port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:"{path}" >/dev/null 2>&1 & '
                     for port, path in links)
-    start += "".join(f'i=0; while [ $i -lt 50 ]; do (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null && break; '
-                     f'i=$((i+1)); sleep 0.05; done; ' for port, _ in links)
-    return b + ["--", "bash", "-c", start + 'exec "$@"', "mx-sandbox", *inner], env, closers
+    return start + "".join(f'i=0; while [ $i -lt 50 ]; do (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null && break; '
+                           f'i=$((i+1)); sleep 0.05; done; ' for port, _ in links)
 
 
 def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
@@ -688,7 +776,9 @@ def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
     w = o.get("_walls")
     if w is None:
         return subprocess.Popen(argv, **kw)
-    argv, kw["env"], closers = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api)
+    api = list(api) + mcp_hosts(o)                          # its remote MCP servers: reached by the engine itself
+    argv, kw["env"], closers = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api,
+                                    o.get("_relay"))
     try:
         proc = subprocess.Popen(argv, **kw)
     except BaseException:
@@ -698,6 +788,42 @@ def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
     if closers:
         threading.Thread(target=lambda: (proc.wait(), [c.close() for c in closers]), daemon=True).start()
     return proc
+
+
+def protected(o: dict) -> list[str]:
+    """The files of "Protect the secrets" (`Read(//path)` deny rules of --settings: spawn.protected_paths), for an
+    engine that has no rules to refuse them with: hidden instead. ~/.ssh stays (git and ssh of its commands need
+    it, as Claude Code's do); the vault, the secret files and Harness's own SSH key go."""
+    home = os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))
+    out: list[str] = []
+    for r in (_load(o.get("--settings")).get("permissions") or {}).get("deny") or []:
+        m = re.fullmatch(r"Read\(/(/.+)\)", str(r).strip())
+        if not m:
+            continue
+        p = m.group(1)[:-3] if m.group(1).endswith("/**") else m.group(1)
+        if _under(os.path.realpath(p.split("*")[0]), [os.path.join(home, ".ssh")]):
+            continue
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def mcp_hosts(o: dict) -> list[str]:
+    """Host names of the turn's remote MCP servers (o["_mcp"], adapter.servers_of): Claude Code reaches them outside
+    its sandbox, an engine from inside, through the proxy."""
+    from urllib.parse import urlsplit
+    off = set((o.get("_walls") or {}).get("mcp_off") or [])
+    out = []
+    for name, s in (o.get("_mcp") or {}).items():
+        if name in off or not isinstance(s, dict) or s.get("type") != "remote":
+            continue
+        try:
+            host = urlsplit(str(s.get("url") or "")).hostname
+        except ValueError:
+            host = None
+        if host and host not in out:
+            out.append(host)
+    return out
 
 
 def prepare(o: dict) -> str:
