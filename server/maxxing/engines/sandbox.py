@@ -16,6 +16,10 @@ The network of a limited sandbox goes through a small CONNECT proxy of the adapt
 unix socket, exposed inside by socat on 127.0.0.1 (HTTPS_PROXY / HTTP_PROXY / ALL_PROXY), as in Claude Code's own
 sandbox; a sandbox without `network` keeps the server's network (a topic's sandbox: any public site).
 
+`maxxing` inside runs outside the walls, as a plain `maxxing …` does in Claude Code's sandbox (excludedCommands): every
+`maxxing` of the PATH is a client of a relay of the adapter (CliRelay), which runs the real command in the turn's unit,
+where the agent guard checks it like any other.
+
 What keeps an engine running as root inside (no other user to drop to):
   - every capability dropped (`--cap-drop ALL`: no mount, no ptrace of the others), a pid namespace with its own
     /proc (the server's processes and their environment are not there), its own /dev, /sys read only;
@@ -253,6 +257,236 @@ class Proxy:
             c.close()
 
 
+# `maxxing` run by the engine inside its walls goes out through this relay, like a plain `maxxing …` in Claude Code's
+# sandbox (excludedCommands): inside, every `maxxing` of the PATH is a small client (CLI_SHIM); outside, the adapter
+# (in the turn's unit, so the agent guard finds the turn by its cgroup, never by an environment the turn could change)
+# runs the real command and streams it back. Without it the command would run inside the walls, Harness's state read
+# only or hidden: nothing found, nothing written, and the agent guard misreading the turn. Frames both ways: one kind
+# byte + a 4-byte big-endian length + the bytes. In: H {token, argv, cwd} first, then I (stdin) ... E (end of stdin);
+# out: O (stdout), R (stderr), X (exit code, decimal). The token (a sandbox's own, in its environment only) keeps any
+# other local process from running a command through it.
+CLI_PORT = 3129                     # inside a sandbox with its own network; else a free port of the server's loopback
+CLI_ARGS_MAX = 4096
+CLI_FRAME_MAX = 1 << 20
+CLI_SHIM = r'''
+import json, os, socket, struct, sys, threading
+
+def _send(s, kind, data):
+    s.sendall(kind + struct.pack(">I", len(data)) + data)
+
+def _exact(s, n):
+    b = b""
+    while len(b) < n:
+        chunk = s.recv(n - len(b))
+        if not chunk:
+            return None
+        b += chunk
+    return b
+
+try:
+    s = socket.create_connection(("127.0.0.1", int(os.environ["MX_CLI_PORT"])), timeout=30)
+    s.settimeout(None)
+except (KeyError, ValueError, OSError) as e:
+    sys.stderr.write("maxxing: Harness cannot be reached from this sandbox (%s)\n" % e)
+    sys.exit(1)
+try:
+    cwd = os.getcwd()
+except OSError:
+    cwd = ""
+lock = threading.Lock()
+_send(s, b"H", json.dumps({"token": os.environ.get("MX_CLI_TOKEN", ""), "argv": sys.argv[1:], "cwd": cwd}).encode())
+
+def _feed():
+    try:
+        while True:
+            b = os.read(0, 65536)
+            if not b:
+                break
+            with lock:
+                _send(s, b"I", b)
+        with lock:
+            _send(s, b"E", b"")
+    except OSError:
+        pass
+
+threading.Thread(target=_feed, daemon=True).start()
+code = 1
+while True:
+    head = _exact(s, 5)
+    if head is None:
+        sys.stderr.write("maxxing: the connection to Harness was cut\n")
+        break
+    data = _exact(s, struct.unpack(">I", head[1:])[0]) or b""
+    if head[:1] == b"O":
+        sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
+    elif head[:1] == b"R":
+        sys.stderr.buffer.write(data); sys.stderr.buffer.flush()
+    elif head[:1] == b"X":
+        code = int(data or b"1")
+        break
+sys.stdout.flush()
+os._exit(code)
+'''
+
+
+def _frame(kind: bytes, data: bytes) -> bytes:
+    import struct
+    return kind + struct.pack(">I", len(data)) + data
+
+
+def _read_frame(c: socket.socket) -> tuple[bytes, bytes] | None:
+    import struct
+    head = _recv_exact(c, 5)
+    if head is None:
+        return None
+    n = struct.unpack(">I", head[1:])[0]
+    if n > CLI_FRAME_MAX:
+        return None
+    data = _recv_exact(c, n) if n else b""
+    return None if data is None else (head[:1], data)
+
+
+def _recv_exact(c: socket.socket, n: int) -> bytes | None:
+    b = b""
+    while len(b) < n:
+        chunk = c.recv(n - len(b))
+        if not chunk:
+            return None
+        b += chunk
+    return b
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class CliRelay:
+    """Runs the `maxxing` commands of a sandboxed engine outside its walls (see CLI_SHIM): `cli` the real command,
+    `env` and `cwd` the turn's (a folder that only exists inside, its own /tmp, falls back to the turn's)."""
+
+    def __init__(self, cli: str, env: dict[str, str], cwd: str, python: str):
+        import secrets
+        self.cli, self.env, self.cwd = cli, dict(env), cwd
+        self.token = secrets.token_hex(32)
+        self.dir = tempfile.mkdtemp(prefix="mx-cli-")
+        self.path = os.path.join(self.dir, "cli.sock")
+        self.shim = os.path.join(self.dir, "maxxing")
+        with open(self.shim, "w") as f:
+            f.write(f"#!{python} -IS\n" + CLI_SHIM)
+        os.chmod(self.shim, 0o755)
+        self.port = CLI_PORT
+        self.procs: set = set()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(self.path)
+        self.sock.listen(16)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        finally:
+            for p in list(self.procs):
+                _kill(p)
+            shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(c,), daemon=True).start()
+
+    def _one(self, c: socket.socket) -> None:
+        import hmac
+        import subprocess
+        p = None
+        try:
+            first = _read_frame(c)
+            if first is None or first[0] != b"H":
+                return
+            h = json.loads(first[1])
+            argv = h.get("argv") if isinstance(h, dict) else None
+            if (not isinstance(argv, list) or len(argv) > CLI_ARGS_MAX or not all(isinstance(a, str) for a in argv)
+                    or not hmac.compare_digest(str(h.get("token") or ""), self.token)):
+                return
+            cwd = h.get("cwd") if isinstance(h.get("cwd"), str) and os.path.isdir(h["cwd"]) else self.cwd
+            if cwd.startswith("/tmp/") and not cwd.startswith(self.cwd.rstrip("/") + "/") and cwd != self.cwd:
+                cwd = self.cwd                               # inside, /tmp is the sandbox's own
+            p = subprocess.Popen([self.cli, *argv], cwd=cwd, env=self.env, stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.procs.add(p)
+            lock = threading.Lock()
+
+            def pump(src, kind):
+                try:
+                    for chunk in iter(lambda: src.read1(65536), b""):
+                        with lock:
+                            c.sendall(_frame(kind, chunk))
+                except (OSError, ValueError):
+                    _kill(p)
+
+            outs = [threading.Thread(target=pump, args=(p.stdout, b"O"), daemon=True),
+                    threading.Thread(target=pump, args=(p.stderr, b"R"), daemon=True)]
+            for t in outs:
+                t.start()
+
+            def feed():
+                try:
+                    while True:
+                        fr = _read_frame(c)
+                        if fr is None:                       # the client is gone: so is its command
+                            _kill(p)
+                            return
+                        if fr[0] == b"E":
+                            p.stdin.close()
+                            return
+                        if fr[0] == b"I":
+                            p.stdin.write(fr[1])
+                            p.stdin.flush()
+                except (OSError, ValueError):
+                    try:
+                        p.stdin.close()
+                    except OSError:
+                        pass
+
+            threading.Thread(target=feed, daemon=True).start()
+            code = p.wait()
+            for t in outs:
+                t.join(timeout=5)
+            with lock:
+                c.sendall(_frame(b"X", str(code if code >= 0 else 128 - code).encode()))
+        except (OSError, ValueError):
+            if p is not None:
+                _kill(p)
+        finally:
+            if p is not None:
+                self.procs.discard(p)
+            c.close()
+
+
+def _kill(p) -> None:
+    try:
+        if p.poll() is None:
+            p.kill()
+    except OSError:
+        pass
+
+
+def harness_cli(env: dict[str, str]) -> tuple[str | None, list[str]]:
+    """(the `maxxing` command the relay runs outside, the paths a shim covers inside): the first `maxxing` of the
+    turn's PATH (a test instance's own wrapper), the usual /usr/local/bin one and the CLI of this Python's venv."""
+    import sys
+    first = shutil.which("maxxing", path=env.get("PATH") or os.defpath)
+    venv = os.path.join(os.path.dirname(sys.executable), "maxxing")
+    # a link (/usr/local/bin/maxxing -> the venv's) is covered through its target: bubblewrap mounts on files only
+    paths = list(dict.fromkeys(os.path.realpath(x) for x in (first, "/usr/local/bin/maxxing", venv)
+                               if x and os.path.isfile(x)))
+    return (first or (venv if os.path.isfile(venv) else None)), paths
+
+
 # Run inside the sandbox by the adapter's own Python, after socat (when there is a proxy) and before the engine: no new
 # privileges, then a seccomp filter (refuses socket(AF_UNIX) and io_uring_setup with EPERM, kills a foreign
 # syscall ABI), then exec. Self-contained: `python -I -S -c SECCOMP_EXEC engine args...`.
@@ -358,8 +592,9 @@ def _writable_env() -> list[str]:
 
 
 def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str], api: list[str]):
-    """The engine's command inside bubblewrap: (argv, env, proxy or None). `own`: the engine's folders (sessions,
-    sign-in), writable; `api`: the host names its model provider needs (always reachable)."""
+    """The engine's command inside bubblewrap: (argv, env, [what to close when it ends: the proxy, the relay of its
+    `maxxing` commands]). `own`: the engine's folders (sessions, sign-in), writable; `api`: the host names its model
+    provider needs (always reachable)."""
     import sys
     b = ["bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
          "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys", "/sys",
@@ -412,34 +647,56 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if cwd and os.path.isdir(cwd):
         b += ["--chdir", cwd]
     inner = [py, "-I", "-S", "-c", SECCOMP_EXEC, *argv]
-    env = dict(env)
-    proxy = None
+    turn_env, env = dict(env), dict(env)
+    closers: list = []
+    links: list[tuple[int, str]] = []                        # (port on 127.0.0.1 inside, unix socket outside)
     if w.get("domains") is not None:
         proxy = Proxy(list(dict.fromkeys(list(api) + list(w["domains"]))))
+        closers.append(proxy)
         b += ["--unshare-net", "--bind", proxy.dir, proxy.dir, "--setenv", "MX_PROXY_SOCK", proxy.path]
         url = f"http://127.0.0.1:{PROXY_PORT}"
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
             env[k] = url
         env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
-        # socat connects the proxy's unix socket BEFORE the filter: the engine itself can open none
-        start = (f'socat TCP-LISTEN:{PROXY_PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:"$MX_PROXY_SOCK" '
-                 f'>/dev/null 2>&1 & i=0; while [ $i -lt 50 ]; do (exec 3<>/dev/tcp/127.0.0.1/{PROXY_PORT}) 2>/dev/null '
-                 f'&& break; i=$((i+1)); sleep 0.05; done; exec "$@"')
-        return b + ["--", "bash", "-c", start, "mx-sandbox", *inner], env, proxy
-    return b + ["--", *inner], env, proxy
+        links.append((PROXY_PORT, proxy.path))
+    cli, shims = harness_cli(turn_env)
+    if cli:                                                  # its `maxxing` commands run outside, as in Claude Code
+        relay = CliRelay(cli, turn_env, cwd, py)
+        closers.append(relay)
+        if w.get("domains") is None:                         # the server's loopback: a free port, the token guards it
+            relay.port = _free_port()
+        b += ["--ro-bind", relay.dir, relay.dir]          # read only: its shim cannot be changed
+        for p in shims:
+            if not _under(p, hidden):
+                b += ["--ro-bind", relay.shim, p]
+        env["MX_CLI_PORT"], env["MX_CLI_TOKEN"] = str(relay.port), relay.token
+        links.append((relay.port, relay.path))
+    if not links:
+        return b + ["--", *inner], env, closers
+    # socat connects the unix sockets BEFORE the filter: the engine itself can open none
+    start = "".join(f'socat TCP-LISTEN:{port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:"{path}" >/dev/null 2>&1 & '
+                    for port, path in links)
+    start += "".join(f'i=0; while [ $i -lt 50 ]; do (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null && break; '
+                     f'i=$((i+1)); sleep 0.05; done; ' for port, _ in links)
+    return b + ["--", "bash", "-c", start + 'exec "$@"', "mx-sandbox", *inner], env, closers
 
 
 def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
     """subprocess.Popen of the engine, inside its walls when the turn has some (o["_walls"], set by `prepare`); the
-    network proxy, if any, closes when the engine ends."""
+    network proxy and the relay of its `maxxing` commands close when the engine ends."""
     import subprocess
     w = o.get("_walls")
     if w is None:
         return subprocess.Popen(argv, **kw)
-    argv, kw["env"], proxy = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api)
-    proc = subprocess.Popen(argv, **kw)
-    if proxy is not None:
-        threading.Thread(target=lambda: (proc.wait(), proxy.close()), daemon=True).start()
+    argv, kw["env"], closers = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api)
+    try:
+        proc = subprocess.Popen(argv, **kw)
+    except BaseException:
+        for c in closers:
+            c.close()
+        raise
+    if closers:
+        threading.Thread(target=lambda: (proc.wait(), [c.close() for c in closers]), daemon=True).start()
     return proc
 
 

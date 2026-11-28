@@ -233,7 +233,9 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
         f = d / f"{adapter.safe_name(tid)}.md"
         f.write_text(extra)
         instructions.append(str(f))
-    cfg: dict = {"instructions": instructions, "share": "disabled"}
+    # its own scheduler off: an automation lives in OpenCode's database, out of Harness's crons, budgets and guards,
+    # and only fires while some OpenCode runs (Harness schedules with `maxxing cron` / `maxxing agents cron`)
+    cfg: dict = {"instructions": instructions, "share": "disabled", "automations": False}
     extra_dirs = [{"action": "external_directory", "resource": f"{d.rstrip('/')}/**", "effect": "allow"}
                   for d in (o.get("--add-dir") or []) if isinstance(d, str) and d.startswith("/")]
     # the last rule that applies wins: the tools, then the folders added (--add-dir), the denied paths last

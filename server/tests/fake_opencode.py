@@ -7,7 +7,8 @@ id silently starts an empty session under that id (the adapter must check first)
 $FAKE_OPENCODE_DIR/signals.jsonl).
 
 Prompt words: SLOW (a long turn: interrupt tests, budgets), TOOL (writes fake.txt with the write tool), FAIL (a typed
-provider error), STDERR (`Error: ...` on stderr, exit 1). Every call is appended to $FAKE_OPENCODE_DIR/calls.jsonl
+provider error), STDERR (`Error: ...` on stderr, exit 1), SHELL: <command> (runs it with bash like its shell tool,
+inside the same walls, its output in the answer). Every call is appended to $FAKE_OPENCODE_DIR/calls.jsonl
 (argv, prompt, cwd, config).
 `--version` prints "opencode v2.4.2"; `models` prints two models.
 """
@@ -84,6 +85,17 @@ def main() -> int:
         out("step_finish", ses, part={"type": "step-finish", "reason": "tool-calls", "cost": 0.001,
                                       "tokens": {"input": 2000, "output": 50, "reasoning": 0, "cache": {"read": 6000, "write": 0}}})
         out("step_start", ses, part={"type": "step-start"})
+    if "SHELL:" in prompt:
+        import subprocess
+        cmd = prompt.split("SHELL:", 1)[1].strip()
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        output = f"{r.stdout}{r.stderr}exit={r.returncode}"
+        out("tool_use", ses, part={"type": "tool", "tool": "bash", "callID": "call_sh", "state": {
+            "status": "completed", "input": {"command": cmd}, "output": output}})
+        out("text", ses, part={"type": "text", "text": "SHELL OUTPUT: " + output})
+        out("step_finish", ses, part={"type": "step-finish", "reason": "stop", "cost": 0.001,
+                                      "tokens": {"input": 10, "output": 5, "reasoning": 0, "cache": {"read": 0, "write": 0}}})
+        return 0
     if "SLOW" in prompt:
         out("step_finish", ses, part={"type": "step-finish", "reason": "tool-calls", "cost": 0.5,
                                       "tokens": {"input": 100, "output": 5, "reasoning": 0,

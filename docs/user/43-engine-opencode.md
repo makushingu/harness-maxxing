@@ -26,7 +26,11 @@ agents (with their forbidden tools), the Sandbox mode of a topic, sandboxed agen
 
 - **Memory**: the folder's CLAUDE.md, its imports and the levels above are given as its instructions.
 - **Sandbox**: Harness's own sandbox around the whole of OpenCode, with the walls Claude Code would get (the folders
-  it may write, secrets and home folder hidden, the allowed sites plus its providers' APIs).
+  it may write, secrets and home folder hidden, the allowed sites plus its providers' APIs). Its `maxxing` commands
+  run outside the sandbox, as with Claude Code: an agent you talk with changes its own schedule, a session adds a
+  task or a notification.
+- **Scheduled tasks**: OpenCode's own scheduler is off; it schedules with Harness (`maxxing cron`, an agent's
+  schedules), so every job shows in Crons and keeps its budget and guards.
 - **An agent's forbidden tools**: writing, the web and MCP servers by the sandbox, finer rules (a forbidden command)
   by OpenCode's own permissions.
 - **Skills**: the list of your skills is in its instructions.

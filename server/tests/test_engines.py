@@ -107,6 +107,7 @@ def test_memory_imports_and_the_levels_above_are_given_as_instructions(client, t
     deny = cfg["permissions"]                                    # Claude Code's deny rules: secrets, .maxxing.json
     assert {"action": "edit", "resource": f"{mx['ws']}/**/.maxxing.json", "effect": "deny"} in deny
     assert any(r["action"] == "read" and r["resource"].startswith("/") for r in deny)
+    assert cfg["automations"] is False                           # its own scheduler: out of Harness's crons and guards
 
 
 needs_bwrap = pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap/socat")
@@ -337,6 +338,34 @@ def test_an_agent_runs_on_opencode_with_its_rules_and_inside_its_sandbox(client,
     box = _calls(oc)[-1]["box"]
     assert box["state_hidden"] and box["proxy"].startswith("http://127.0.0.1:")   # its domains only, by the proxy
     assert _claude(mx) == [] and len(_calls(oc)) == 2
+
+
+@needs_bwrap
+def test_the_owner_s_conversation_with_an_agent_changes_its_schedule_from_inside_the_walls(client, topic, oc, mx):
+    """A sandboxed topic on OpenCode: the agent's `maxxing agents cron <itself>` runs outside the walls through the
+    relay (engines/sandbox.py, CliRelay), sees the server's state and is checked as its manager's command - inside
+    the walls the state is hidden, the agent was "not found" and the guard refused it."""
+    from maxxing import agents, crons
+    _on(permission_mode="sandbox")
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    r = client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes."})
+    assert r.status_code == 200, r.text
+    a = topic + "/agents/writer"
+    run = agents.fire(a, trigger="manual", source="manual",
+                      prompt='SHELL: maxxing agents cron writer --schedule "0 8 * * *" --prompt "Solve 2+2."')
+    done = wait_idle(client, run["session"]["id"])
+    assert done["state"] == "idle", _notes(client, run["session"]["id"])
+    said = "".join(_texts(client, run["session"]["id"]))
+    assert "exit=0" in said and "not allowed" not in said, said
+    assert _calls(oc)[-1]["box"]["state_hidden"]                  # the engine itself stays inside its walls
+    assert "schedule added" in said, said
+    jobs = lambda: [j for j in crons.list_jobs() if "0 8 * * *" in json.dumps(j) or "0 9 * * *" in json.dumps(j)]  # noqa: E731
+    assert len(jobs()) == 1, crons.list_jobs()
+    run = agents.fire(a, trigger="cron:x", source="cron", prompt="SHELL: maxxing agents cron writer --schedule '0 9 * * *'")
+    done = wait_idle(client, run["session"]["id"])
+    said = "".join(_texts(client, run["session"]["id"]))
+    assert "not allowed in an agent turn" in said, said            # a run of its own (not the owner) still may not
+    assert len(jobs()) == 1
 
 
 FAKE_CODEX = Path(__file__).parent / "fake_codex.py"

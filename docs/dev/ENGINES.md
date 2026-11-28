@@ -431,6 +431,18 @@ allow-list = the agent's domains + the engine's `API_DOMAINS` (OpenCode: OpenRou
 opencode.ai; Codex: OpenAI, ChatGPT sign-in, OpenRouter). The proxy opens CONNECT to port 443 and plain HTTP to port
 80 only. An MCP server the agent may not use is never handed to the engine (`mcp_bridge.servers` filters it).
 
+`maxxing` inside the walls (`sandbox.CliRelay`): as a plain `maxxing …` in Claude Code's sandbox (`excludedCommands`),
+it runs outside them. Every `maxxing` of the turn's PATH (resolved: `/usr/local/bin/maxxing` is a link) is covered
+by a read-only client (`CLI_SHIM`, `python -IS`, stdlib); it connects to `127.0.0.1:$MX_CLI_PORT` (3129 inside a
+network of its own, else a free port of the server's loopback), exposed by `socat` (started before the seccomp
+filter) on the relay's unix socket. The relay, in the adapter (so in the turn's unit), checks the sandbox's token
+(`MX_CLI_TOKEN`, 32 random bytes, only in the engine's environment), then runs the real first `maxxing` of the PATH
+with the turn's environment and folder (a folder that exists only inside, its own `/tmp`, falls back to the turn's)
+and streams stdin / stdout / stderr / the exit code (frames: kind byte + 4-byte length; in `H` `I` `E`, out `O` `R`
+`X`). The agent guard then finds the turn by its cgroup, as for Claude Code. Without it, the command ran inside: the
+state hidden or read only, the agent "not found", and an agent's own conversation refused `maxxing agents cron
+<itself>`. A dropped client kills its command; the relay closes with the engine.
+
 Environment (`providers.engine_env`, `providers.CREDENTIALS`): an engine other than Claude Code loses every known
 credential (Claude Code's sign-in, keys exposed from the vault, an agent's named keys) and gets only the key selected
 in Settings -> Providers for the provider of its model; Claude Code on a subscription never gets a provider key.

@@ -31,7 +31,9 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
 
 - **Memory**: the folder's CLAUDE.md, its imports and the levels above are given to Codex as its instructions.
 - **Sandbox**: Harness's own sandbox around the whole of Codex, with the walls Claude Code would get: the folders it
-  may write, secrets and home folder hidden, the allowed sites plus OpenAI and OpenRouter.
+  may write, secrets and home folder hidden, the allowed sites plus OpenAI and OpenRouter. Its `maxxing` commands run
+  outside the sandbox, as with Claude Code: an agent you talk with changes its own schedule, a session adds a task
+  or a notification.
 - **An agent's forbidden tools**: writing, the web (its web search too) and MCP servers are enforced by the sandbox.
   Finer rules (a forbidden command, Bash forbidden while writing is allowed, Read forbidden) cannot be enforced on
   Codex: such an agent is refused with the reason.

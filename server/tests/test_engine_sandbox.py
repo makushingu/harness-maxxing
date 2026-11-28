@@ -163,3 +163,65 @@ def test_writing_allowed_but_not_where_it_would_run_later(mx):
         assert not (mx["state"] / "x").exists() and (mx["state"] / "engines" / "e" / "ok").exists()
         assert not (topic / ".claude" / "settings.json").exists() and not os.path.exists("/etc/cron.d/mx-probe")
         assert not gone or not os.path.lexists(f"{home}/{gone}")
+
+
+def _fake_cli(tmp_path):
+    """A `maxxing` first in the PATH that shows where it ran: its argv, its folder, its stdin, and a file it writes in
+    a folder the sandbox keeps read only."""
+    import os
+    import sys
+    bin_dir, outside = tmp_path / "bin", tmp_path / "outside"
+    bin_dir.mkdir()
+    outside.mkdir()
+    cli = bin_dir / "maxxing"
+    cli.write_text(f"#!{sys.executable}\nimport os, sys\nopen({str(outside / 'ran')!r}, 'w').write('x')\n"
+                   "print('argv=' + '|'.join(sys.argv[1:])); print('cwd=' + os.getcwd())\n"
+                   "print('in=' + sys.stdin.read().strip()); sys.stderr.write('err-line\\n'); sys.exit(3)\n")
+    cli.chmod(0o755)
+    return bin_dir, outside
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+@pytest.mark.parametrize("domains", [None, []])            # the server's network, and a network of its own
+def test_maxxing_in_the_walls_runs_outside_through_the_relay(tmp_path, domains):
+    import os
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    bin_dir, outside = _fake_cli(tmp_path)
+    w = _w(write=[str(topic)], domains=domains)
+    sh = (f"touch {outside}/inside 2>/dev/null || echo ro; echo hello | maxxing agents cron 'a b'; echo code=$?; "
+          f"env | grep -c MX_CLI_TOKEN")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, [], [], cwd=str(topic), env=env, stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT, text=True)
+    out = p.communicate(timeout=60)[0].splitlines()
+    assert out[0] == "ro" and not (outside / "inside").exists()          # the walls stand for the engine itself...
+    assert (outside / "ran").exists()                                    # ...but its `maxxing` ran outside them
+    assert "argv=agents|cron|a b" in out and f"cwd={topic}" in out and "in=hello" in out and "err-line" in out
+    assert "code=3" in out                                               # its exit code comes back
+
+
+def test_the_relay_runs_nothing_without_its_token(tmp_path):
+    import json
+    import sys
+    bin_dir, outside = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for token in ("", "0" * 64, r.token[:-1] + "x"):
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(r.path)
+            c.sendall(sandbox._frame(b"H", json.dumps({"token": token, "argv": ["x"], "cwd": str(tmp_path)}).encode()))
+            assert c.recv(10) == b""                                     # closed, nothing run
+            c.close()
+        assert not (outside / "ran").exists()
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(r.path)
+        c.sendall(sandbox._frame(b"H", json.dumps({"token": r.token, "argv": ["ok"], "cwd": "/nowhere"}).encode())
+                  + sandbox._frame(b"E", b""))
+        got = b""
+        while (chunk := c.recv(65536)):
+            got += chunk
+        assert b"argv=ok" in got and f"cwd={tmp_path}".encode() in got and got.endswith(b"X\x00\x00\x00\x013")
+    finally:
+        r.close()
+    assert not sandbox.os.path.exists(r.dir)

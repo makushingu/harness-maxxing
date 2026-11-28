@@ -39,6 +39,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   through the provider (Claude Code on OpenRouter). `mcp_bridge`: a token only for the same name and URL, `_mark`
   under `ProcessLock`. `api/providers.select_key` shared by the API and `maxxing engines provider`.
   `api/engines.check_switch` validates before writing; `impact` uses `engines.unsupported`.
+- Engines, `maxxing` in Harness's sandbox: `sandbox.CliRelay` + `CLI_SHIM` (docs/dev/ENGINES.md §6.1): the engine's
+  `maxxing` commands run outside its walls in the turn's unit, as Claude Code's `excludedCommands: ["maxxing:*"]`
+  (before, an agent's conversation on OpenCode / Codex in a sandboxed topic got "not allowed in an agent turn" for
+  `maxxing agents cron <itself>`: the state was hidden inside). `wrap` returns the objects to close (proxy, relay).
+  OpenCode: `automations: false` in its config (its own scheduler, out of Harness's crons and guards). Tests:
+  `test_maxxing_in_the_walls_runs_outside_through_the_relay`, `test_the_relay_runs_nothing_without_its_token`,
+  `test_the_owner_s_conversation_with_an_agent_changes_its_schedule_from_inside_the_walls`; `fake_opencode.py`
+  prompt word `SHELL:`.
 - **Upgrade note to write at the next version** (`docs/upgrade/<version>.md`), for the engines (after the Scrapling one): "## 2. The help index knows the engines - Check: `projects/system/topics/help/CLAUDE.md` has a row for `40-engines.md` (skip if that topic was deleted on purpose). - Do: from `<CODE>/templates/workspace/projects/system/topics/help/CLAUDE.md`, copy into the user's file the row of `11-settings-and-keys.md` (settings in seven blocks: Settings -> Claude is now Settings -> Engine, its permission mode and protected secrets moved to Settings -> Security, the context of conversations to Settings -> Memory, and its group is now **AI & tools**) in place of the old one, and add the rows `40-engines.md` and `41-engine-claude-code.md`, `42-engine-codex.md`, `43-engine-opencode.md` after the row `39-themes.md`. - Ask first if: the user edited that table (rows that differ from the previous template): show the diff and merge only the engine rows."
 - Observability, five parts, nothing stored for any of them:
   - `stats.compute()` adds `agents` (the topic rows of agent paths, with `name` and `days` = the last `AGENT_DAYS` 30 days that have usage) to `GET /api/stats/tokens`; `full=True` lifts the row caps for the export.
