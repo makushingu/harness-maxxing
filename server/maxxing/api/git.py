@@ -58,7 +58,7 @@ async def pull(repo: str, number: int):
 
 class PullAct(BaseModel):
     repo: str
-    number: int
+    number: int = Field(..., strict=True, ge=1)  # `true` would otherwise be pull request #1
 
 
 class CommentIn(PullAct):
@@ -81,22 +81,51 @@ class ReviewIn(PullAct):
     event: str                                  # APPROVE | REQUEST_CHANGES | COMMENT
     body: str = Field("", max_length=60000)
     comments: list[LineComment] = Field(default_factory=list, max_length=100)
+    sha: str | None = Field(None, max_length=64)
 
 
 @router.post("/api/git/pull/review")
 async def pull_review(b: ReviewIn):
     return await _call(gitview.pull_review, _gh_repo(b.repo), b.number, b.event, b.body,
-                       [c.model_dump() for c in b.comments])
+                       [c.model_dump() for c in b.comments], b.sha)
 
 
 class MergeIn(PullAct):
     method: str = "squash"
     sha: str | None = None                      # merge only if the head is still this commit
+    anyway: bool = False                        # although the repository's gate is closed (gate.py)
 
 
 @router.post("/api/git/pull/merge")
 async def pull_merge(b: MergeIn):
-    return await _call(gitview.pull_merge, _gh_repo(b.repo), b.number, b.method, b.sha)
+    from .. import gate, taskflow
+
+    def run():
+        full, sha = _gh_repo(b.repo), b.sha
+        if not b.anyway:
+            t = gate.pr_target(full, b.number, fresh=True)
+            gate.check(t)
+            sha = t.sha if t else sha             # what was verified and reviewed, nothing pushed since
+        return gitview.pull_merge(full, b.number, b.method, sha)
+    out = await _call(run)
+    taskflow.soon()                              # the task this pull request delivers is done
+    return out
+
+
+class CheckAct(BaseModel):
+    repo: str
+    id: int = Field(..., strict=True, ge=1)
+
+
+@router.get("/api/git/pull/check-log")
+async def pull_check_log(repo: str, id: int):
+    """The end of the log of a GitHub Actions job (a check with `job: true`)."""
+    return await _call(gitview.check_log, _gh_repo(repo), id)
+
+
+@router.post("/api/git/pull/check-rerun")
+async def pull_check_rerun(b: CheckAct):
+    return await _call(gitview.check_rerun, _gh_repo(b.repo), b.id)
 
 
 @router.post("/api/git/pull/close")

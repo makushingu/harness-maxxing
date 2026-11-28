@@ -9,7 +9,7 @@ from maxxing import config
 def test_get_defaults(client, org):
     s = client.get("/api/settings").json()
     assert s == {"timezone": "UTC", "language": "en", "public_url": "", "files_root": str(org.tmp),
-                 "presentation_default": False, "daily_budget_usd": 0.0, "limit_retry": True, "limit_retry_delay_s": 60, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "jarvis_feature": False,
+                 "presentation_default": False, "daily_budget_usd": 0.0, "limit_retry": True, "limit_retry_delay_s": 60, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "jarvis_feature": False,
                  "maxxing_mode": False,
                  "memory_max_lines": 100, "cpu_priorities": True, "result_line_hidden": [], "donation_hidden": False, "sidebar_order": [],
                  "nav_badges_hidden": []}
@@ -71,7 +71,7 @@ def test_put_and_validate(client, org):
     assert client.put("/api/settings", json={"timezone": "localtime"}).json()["error"] == "invalid_timezone"
     # `Factory` is a zone for Python but not for browsers (Intl.DateTimeFormat throws: the Crons page broke)
     assert client.put("/api/settings", json={"timezone": "Factory"}).json()["error"] == "invalid_timezone"
-    assert client.put("/api/settings", json={"language": "de"}).status_code == 422
+    assert client.put("/api/settings", json={"language": "xx"}).status_code == 422
     assert client.put("/api/settings", json={"public_url": "ftp://x"}).json()["error"] == "invalid_url"
     assert client.put("/api/settings", json={"files_root": "/does/not/exist"}).json()["error"] == "invalid_files_root"
     assert client.put("/api/settings", json={"files_root": "relative"}).status_code == 400
@@ -194,7 +194,7 @@ def test_a_lone_surrogate_in_the_public_url_is_refused(client, org):
 def test_a_damaged_value_shown_cleaned_does_not_block_every_other_setting(client):
     path = config.config_path()
     cfg = json.loads(path.read_text()) if path.exists() else {}
-    path.write_text(json.dumps({**cfg, "memory_max_lines": 30.5, "language": "de"}))
+    path.write_text(json.dumps({**cfg, "memory_max_lines": 30.5, "language": "xx"}))
     shown = client.get("/api/settings").json()
     assert shown["language"] == "en" and shown["memory_max_lines"] == 30
     r = client.put("/api/settings", json={**shown, "cpu_priorities": not shown["cpu_priorities"]})

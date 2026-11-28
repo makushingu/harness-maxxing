@@ -3,7 +3,9 @@
 import type { Look } from '@/stores/ui'
 
 export type Ok = { ok: boolean }
-export type Language = 'en' | 'fr'
+/** The interface languages: one dictionary each in src/i18n/<id>.ts (en and fr by hand, the others by scripts/translate_ui.py). */
+export const LANGUAGE_IDS = ['en', 'fr', 'es', 'de', 'zh', 'ja'] as const
+export type Language = (typeof LANGUAGE_IDS)[number]
 export type Tone = 'ok' | 'warn' | 'error'
 
 /* ---------------------------------------------------------------- Auth & setup */
@@ -19,7 +21,12 @@ export type AuthState = {
 export type SetupBody = { token: string; password: string }
 export type LoginBody = { password: string }
 /** A sign-in (or turning two-step sign-in on) waiting for an approval in Telegram. */
-export type TwoFactorChallenge = { challenge: string; expires_in: number }
+export type TwoFactorChallenge = { challenge: string; expires_in: number; methods?: ('telegram' | 'totp')[] }
+export type SecondFactor = { telegram: boolean; totp: boolean; recovery_left: number }
+export type TotpEnrol = { secret: string; uri: string }
+export type RecoveryCodes = { recovery_codes: string[] }
+export type SignedInBrowser = { id: string; label: string; ip: string; created: number; seen: number; current: boolean }
+export type SignedInBrowsers = { devices: SignedInBrowser[]; legacy: boolean; legacy_current: boolean }
 export type LoginResult = { ok: boolean; two_factor?: TwoFactorChallenge }
 export type TwoFactorPoll = { ok: boolean; status: 'pending' | 'approved'; expires_in?: number }
 export type ChangePasswordBody = { current: string; new: string }
@@ -84,6 +91,8 @@ export type Topic = {
   telegram_thread: number | null
   /** The topic's "Always allow" rules (Claude Code rules added from an approval card). */
   allowed_tools?: string[]
+  /** Sessions in the order chosen by drag and drop (ids); the others (new ones) come first, by activity. */
+  session_order?: string[]
   /** The topic's own permission mode for Claude turns; '' = the global setting. */
   permission_mode?: '' | PermissionMode
   /** Agents of the topic (Settings -> Features -> agents_page), without their status fields. */
@@ -557,7 +566,7 @@ export type FeedRule = 'auto' | 'off' | 'silent' | 'loud'
 export type FeedHookKind = 'stripe' | 'shopify' | 'github' | 'generic'
 export type FeedHook = { id: string; name: string; kind: FeedHookKind; created: number; url: string; has_secret: boolean }
 export type FeedSource = { source: string; label: string; builtin: boolean; rule: FeedRule; own_thread: boolean }
-export type FeedSettings = { telegram: boolean; health: boolean; sources: FeedSource[]; hooks: FeedHook[]; kinds: FeedHookKind[]; rules: FeedRule[] }
+export type FeedSettings = { telegram: boolean; push: 'all' | 'asks' | 'off'; health: boolean; sources: FeedSource[]; hooks: FeedHook[]; kinds: FeedHookKind[]; rules: FeedRule[] }
 
 /* ---------------------------------------------------------------- Webhooks & events (Settings -> Automate) */
 export type WebhookSource = 'stripe' | 'shopify' | 'github' | 'generic' | 'phone'
@@ -688,6 +697,16 @@ export type Task = {
   updated: number
   done_at: number | null
   order: number
+  /** The session started for the task, and where its code is (branch, pull request, checks): followed by the server. */
+  session?: string | null
+  work?: TaskWork | null
+}
+export type TaskWork = {
+  branch: string | null
+  github: string | null
+  pr: { number: number; url: string; draft: boolean } | null
+  checks: { total: number; ok: number; failed: number; pending: number } | null
+  merged: { number?: number; url?: string; local?: boolean } | null
 }
 /** `workspace` = the workspace project it follows (created, renamed with it); `hidden` = left out of the sidebar. */
 export type TaskProject = { id: string; name: string; color: string; workspace?: string | null; hidden?: boolean }
@@ -930,6 +949,10 @@ export type Settings = {
   daily_budget_usd?: number
   limit_retry?: boolean
   limit_retry_delay_s?: number
+  /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
+  alert_spend_factor?: number
+  alert_turn_usd?: number
+  alert_tool_errors?: boolean
   usage_widget: boolean
   /** Settings -> Features: the Tasks page (/tasks), its sidebar entry and dashboard widget (off when new) */
   tasks_page?: boolean
@@ -968,13 +991,32 @@ export type Settings = {
 export type ResultField = 'model' | 'duration' | 'cost' | 'tokens' | 'cache'
 
 /* ---------------------------------------------------------------- Memory, stats, changelog */
-type MemoryFile = { path: string; level: 'global' | 'project' | 'topic'; lines: number; bytes: number; over: boolean; heavy?: boolean }
+type MemoryFile = { path: string; level: 'global' | 'project' | 'topic' | 'agent'; lines: number; bytes: number; over: boolean; heavy?: boolean; modified?: number }
+export type MemoryReviewAction = 'accept' | 'refuse' | 'undo'
+/** One thing the memory review wrote (`applied`) or proposes (`new`): a bullet of a memory.md, or a skill. */
+export type MemoryReviewItem = {
+  id: string
+  state: 'new' | 'applied'
+  level: 'global' | 'project' | 'topic' | 'agent' | 'skill'
+  action: 'add' | 'replace' | 'remove'
+  at: number
+  text: string
+  old: string
+  why: string
+  file: string
+  auto: boolean
+  session: { id: string; title: string; path: string } | null
+  can: MemoryReviewAction[]
+}
+export type MemoryReview = { mode: 'auto' | 'ask' | 'off'; items: MemoryReviewItem[] }
 export type MemoryInfo = { max_lines: number; max_bytes?: number; files: MemoryFile[] }
 export type TokenCounts = { input: number; output: number; cache_read: number; cache_write: number; total: number; cost_usd: number; turns: number; sessions: number }
 export type TokenStats = {
   totals: TokenCounts
   projects: (TokenCounts & { name: string })[]
   topics: (TokenCounts & { path: string })[]
+  /** One row per agent folder (what `topics` counts for it), with its own last 30 days. */
+  agents?: (TokenCounts & { path: string; name: string; label: string; days: { date: string; tokens: number; cost_usd: number }[] })[]
   sessions: (Omit<TokenCounts, 'sessions'> & { id: string; title: string; path: string; archived: boolean; updated: number })[]
   /** What each engine used (Claude Code, OpenCode...): tokens, cost, sessions that used it. */
   engines?: { engine: string; label: string; total: number; cost_usd: number; sessions: number }[]
@@ -985,11 +1027,11 @@ export type TokenStats = {
 }
 export type ChangelogEntry = { version: string; label: string; current: boolean; body: string }
 export type Changelog = { version: string; entries: ChangelogEntry[] }
-export type Secret = { name: string; note: string; expose: boolean; updated: number; preview: string }
+export type Secret = { name: string; note: string; expose: boolean; /** projects / topics the key is given to; [] = every topic */ topics?: string[]; updated: number; preview: string }
 /** A file of the Keys vault: only its description, the content never reaches the browser. */
-export type SecretFile = { name: string; filename: string; size: number; sha256: string; note: string; expose: boolean; updated: number }
-export type SecretFilePutBody = { file?: File; note?: string; expose?: boolean; create?: boolean }
-export type SecretPutBody = { value?: string; note?: string; expose?: boolean; create?: boolean }
+export type SecretFile = { name: string; filename: string; size: number; sha256: string; note: string; expose: boolean; topics?: string[]; updated: number }
+export type SecretFilePutBody = { file?: File; note?: string; expose?: boolean; topics?: string[]; create?: boolean }
+export type SecretPutBody = { value?: string; note?: string; expose?: boolean; topics?: string[]; create?: boolean }
 
 /* ---------------------------------------------------------------- System */
 /** `seen`: marked as seen - it does not count in the sidebar until it changes or for 24 h. */
@@ -1027,7 +1069,21 @@ export type CpuSnapshot = {
 }
 export type Service = { name: string; label: string; active: boolean; enabled: boolean; since: number | null; state: string }
 export type ServiceAction = 'start' | 'stop' | 'restart'
-export type LogsPayload = { lines: string[] }
+export type LogsPayload = { lines: string[]; /** a search only: lines that match, journal lines read, and whether the journal held more than was read */ matched?: number; scanned?: number; truncated?: boolean }
+export type LogFilters = { since: string; level: string; q: string }
+/** GET /metrics (Prometheus): its switch; `token` only in the answer that created it. */
+export type MetricsStatus = { enabled: boolean; has_token: boolean; url: string; token?: string | null }
+/** What a turn did (GET /api/sessions/{id}/turns): see docs/dev/API.md. */
+export type TurnInfo = {
+  n: number; at: number | null; prompt: string; state: 'done' | 'failed' | 'stopped' | 'timed_out' | 'running'; duration_s: number | null
+  cost_usd: number | null; model: string; tokens: { input: number; output: number; cache_read: number; cache_write: number }; total_tokens: number
+  model_calls: number; tool_calls: number; errors: number
+}
+export type TurnStep =
+  | { kind: 'model'; at: number | null; model: string; context: number; cache_read: number; cache_write: number; text_chars: number; thinking: boolean; sub: boolean }
+  | { kind: 'tool'; at: number | null; name: string; summary: string; duration_s: number | null; error: boolean; done: boolean; sub: boolean }
+  | { kind: 'note'; at: number | null; level: string; text: string }
+export type TurnDetail = TurnInfo & { steps: TurnStep[]; steps_dropped: number }
 export type VersionInfo = {
   version: string
   commit: string

@@ -14,6 +14,7 @@ import fcntl
 import hashlib
 import json
 import os
+import sys
 import platform
 import pwd
 import re
@@ -31,7 +32,8 @@ from . import config
 MANIFEST = Path(__file__).with_name("deps.toml")
 SYSTEM_PATH = tuple((os.environ.get("MAXXING_DEPS_SYSTEM_PATH") or            # tests point it elsewhere
                      "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").split(os.pathsep))
-LINK_DIR = Path(os.environ.get("MAXXING_DEPS_BIN") or "/usr/local/bin")   # tests point it elsewhere
+LINK_DIR = Path(os.environ.get("MAXXING_DEPS_BIN")
+                or (Path.home() / ".local" / "bin" if config.user_mode() else "/usr/local/bin"))   # tests point it elsewhere
 NODE_LEGACY_PARTS = ("bin/node", "bin/npm", "bin/npx", "bin/corepack", "include/node", "lib/node_modules/npm",
                      "lib/node_modules/corepack", "share/doc/node", "share/man/man1/node.1",
                      "share/systemtap/tapsets/node.stp")
@@ -79,7 +81,8 @@ def get(name: str) -> dict:
 
 def machine() -> str:
     m = platform.machine().lower()
-    return {"amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    m = {"amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    return f"darwin_{m}" if sys.platform == "darwin" else m          # macOS builds have their own pins
 
 
 def root_home() -> Path:
@@ -103,7 +106,10 @@ def url_of(c: dict, m: str | None = None) -> str:
     arch = (c.get("arch") or {}).get(m)
     if not arch:
         raise DepError(f"{c.get('title')}: no build for {m}")
-    return c["url"].replace("{version}", c["version"]).replace("{arch}", arch)
+    url = c.get("url_darwin") if m.startswith("darwin_") else c["url"]
+    if not url:
+        raise DepError(f"{c.get('title')}: no build for macOS")
+    return url.replace("{version}", c["version"]).replace("{arch}", arch)
 
 
 def sha_of(c: dict, m: str | None = None) -> str:
@@ -389,6 +395,9 @@ def chromium_bin(rev: str | None = None) -> Path | None:
         for p in (base / f"chromium-{r}" / "chrome-linux64" / "chrome", base / f"chromium-{r}" / "chrome-linux" / "chrome"):
             if p.is_file():
                 return p
+        for p in sorted((base / f"chromium-{r}").glob("chrome-mac*/*.app/Contents/MacOS/*")):   # macOS: an application
+            if p.is_file():
+                return p
     return None
 
 
@@ -524,6 +533,8 @@ def foreign_owned(root: Path, owner: str = "root", limit: int = 20) -> list[str]
         uid = pwd.getpwnam(owner).pw_uid
     except KeyError:
         uid = 0
+    if owner == "root" and config.user_mode():     # installed without root: the components are that user's
+        uid = os.geteuid()
     bad: list[str] = []
     todo = [root]
     while todo and len(bad) < limit:
@@ -578,6 +589,8 @@ def verify(names: list[str] | None = None, versions: dict[str, str | None] | Non
     before = json.dumps(shas, sort_keys=True)
     for name in names or list(comps):
         c = comps[name]
+        if c.get("kind") == "apt" and config.user_mode():    # a package of the system: its administrator's, not ours
+            continue
         version = versions[name] if versions is not None and name in versions else installed(name)["version"]
         if version is None:
             if wanted(name):
@@ -586,7 +599,7 @@ def verify(names: list[str] | None = None, versions: dict[str, str | None] | Non
         problems: list[str] = []
         bad = [f for p in owned_paths(name) for f in foreign_owned(p, c.get("owner", "root"))]
         if bad:
-            problems.append("not owned by root or writable by others: " + ", ".join(bad[:3]) + (" ..." if len(bad) > 3 else ""))
+            problems.append(("not yours" if config.user_mode() else "not owned by root") + " or writable by others: " + ", ".join(bad[:3]) + (" ..." if len(bad) > 3 else ""))
         for path, want in (rec.get(name) or {}).get("files", {}).items():
             try:
                 if _known_sha(Path(path), shas) != want:
@@ -1100,7 +1113,7 @@ def remove(name: str, force: bool = False) -> list[str]:
     if name in ESSENTIAL and not force:
         raise DepError(f"{name} is needed by Harness Maxxing itself (only `maxxing uninstall --purge` removes it)")
     if name == "caddy" and not force:
-        raise DepError("Caddy serves the domain: remove it with apt (`apt-get purge caddy`) after `maxxing uninstall`")
+        raise DepError("Caddy serves the domain: remove it with the package manager of the system after `maxxing uninstall`")
     gone = []
     for p in [expand(x) for x in c.get("remove", [])]:
         if name == "claude" and p.parent == LINK_DIR and p.is_symlink() and not os.readlink(p).startswith(str(root_home())):
@@ -1154,6 +1167,9 @@ def _in_use(roots: list[Path]) -> set[Path]:
     if not roots:
         return set()
     seen: set[str] = set()
+    if sys.platform == "darwin":
+        from . import mac
+        seen = mac.process_paths()
     for d in Path("/proc").glob("[0-9]*"):
         with contextlib.suppress(OSError):
             seen.update(x for x in (d / "cmdline").read_bytes().decode("utf-8", "replace").split("\0") if x.startswith("/"))

@@ -299,7 +299,8 @@ def _effective(mode: str, tokens: dict[str, str]) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------- loading
 
 def _text(v: Any, cap: int) -> Any:
-    """A label: a string, or {"en": ..., "fr": ...} (other languages kept), cut at `cap`."""
+    """A label: a string, or one text per language {"en": ..., "fr": ..., "de": ...} (every two-letter language
+    kept), cut at `cap`."""
     if isinstance(v, str):
         return v.strip()[:cap]
     if isinstance(v, dict):
@@ -362,6 +363,33 @@ _CSS_BANNED = [
 ]
 
 
+def _strip_comments(v: str) -> str | None:
+    """CSS without its comments, like the browser reads it: `/*` inside a quoted string is text, not a comment
+    (a regex would cut `content: "/*"` and the rule after it). None when a comment is never closed."""
+    out, i, n, quote = [], 0, len(v), ""
+    while i < n:
+        c = v[i]
+        if quote:
+            out.append(c)
+            if c == quote or c == "\n":          # a newline ends a string for the browser as well
+                quote = ""
+            i += 1
+        elif c in "\"'":
+            quote = c
+            out.append(c)
+            i += 1
+        elif v.startswith("/*", i):
+            j = v.find("*/", i + 2)
+            if j < 0:
+                return None
+            out.append(" ")
+            i = j + 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def _css(v: Any, warn: list[str]) -> str | None:
     """The advanced CSS of a theme (a string, or a list of lines), or None with a warning: refused as a whole."""
     if v is None or v == "" or v == []:
@@ -378,8 +406,8 @@ def _css(v: Any, warn: list[str]) -> str | None:
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f\u2028\u2029]", v):
         warn.append("css: control characters (only newlines and tabs), ignored")
         return None
-    bare = re.sub(r"/\*.*?\*/", " ", v, flags=re.S)
-    if "/*" in bare:
+    bare = _strip_comments(v)
+    if bare is None:
         warn.append("css: unclosed comment, ignored")
         return None
     depth, quote = 0, ""
@@ -602,6 +630,9 @@ def list_themes() -> dict:
     for d in sorted(r.iterdir()) if r.is_dir() else []:
         if not d.is_dir() or d.name.startswith((".", "_")):
             continue
+        if d.is_symlink():              # a linked folder would serve files from anywhere on the server
+            errors.append({"id": d.name, "error": "the theme folder is a link, ignored"})
+            continue
         try:
             t, _, err = load(d)
         except Exception as e:          # one broken folder never hides the others
@@ -617,7 +648,7 @@ def list_themes() -> dict:
 
 
 def get(tid: str) -> dict | None:
-    if not ID_RE.fullmatch(tid) or not (root() / tid).is_dir():
+    if not ID_RE.fullmatch(tid) or not (root() / tid).is_dir() or (root() / tid).is_symlink():
         return None
     t, _, _ = load(root() / tid)
     return t

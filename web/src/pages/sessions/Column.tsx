@@ -50,7 +50,7 @@ import {
   sessionsQuery,
   useActiveEngine,
 } from '@/lib/queries'
-import { errorMessage, isApiError } from '@/lib/api'
+import { api, errorMessage, isApiError, seg } from '@/lib/api'
 import type { Effort, SentMention, Session } from '@/lib/types'
 import {
   Button,
@@ -88,6 +88,7 @@ import { Composer, type ComposerHandle } from './Composer'
 import { VoiceCall } from '@/features/voice/VoiceCall'
 import { CopyBar, CopyMark } from '@/features/code/CopyBar'
 import { NewCopy, useNewCopy } from '@/features/code/NewCopy'
+import { hasTask, takeTask } from '@/lib/taskStart'
 import { QuotePill } from './Quote'
 import { FileMenu } from './FileMenu'
 import { ItemContext } from './Items'
@@ -1286,7 +1287,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [planMode, setPlanMode] = React.useState(false)
   const [push, setPush] = React.useState(true)
   const phones = useHasPushDevice()
-  const copy = useNewCopy(col.path)
+  const copy = useNewCopy(col.path, hasTask(`new:${col.path}`))
   const eng = useActiveEngine()
   const planOk = !eng.caps || eng.caps.plan_mode
   const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }) })
@@ -1321,6 +1322,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
     try {
       const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, push: push ? undefined : false, worktree: copy.value, ...body })
       made.current = s.id
+      const task = takeTask(`new:${col.path}`, body.message || '')
+      if (task) void api.post(`/api/tasks/${seg(task)}/session`, { session: s.id }).catch(() => undefined)   // the task follows this session
       seedEmptyLog(s.id)
       usePending.getState().add(s.id, pending)
       if (!body.voice) saveDraft(`new:${col.path}`, '')

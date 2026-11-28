@@ -72,6 +72,16 @@ Settings -> Keys and mention only the key name).
   at every edit, until the session is summarized (automatic compaction) - sometimes after almost every message.
 - From a shell: `maxxing memory` prints the same list.
 
+## Recall: finding what is not loaded
+
+Memory files stay short on purpose; the detail lives in past sessions and files. When Claude needs a fact that is
+not in its context - what was decided, a value, a path, what an earlier session did - it runs
+`maxxing search "two or three words"`: the search of the interface (Ctrl K), with the passage around each result.
+Every session is told to do so before reading old logs or answering that it does not know.
+
+Nothing is lost when memory is compacted: what the daily compaction takes out of a `memory.md` goes to a
+`memory-archive.md` in the same folder. That file is never loaded into a session, but the search finds it.
+
 ## Learning by itself: what agents and topics learned
 
 Harness also looks at the work itself, and keeps what is worth keeping. It writes it at once and tells you in
@@ -84,12 +94,28 @@ Harness also looks at the work itself, and keeps what is worth keeping. It write
   corrections); when you gave the same correction twice, a rule in the topic's `memory.md`. A skill of yours with
   the same name is never replaced.
 
+- **Once a day, for the sessions you worked in**: a session with at least three new turns that has been quiet for
+  two hours is read once, and what should stay - a decision, a rule you gave, a path, the state of the work - is
+  written into the right `memory.md` (two lines at most for one session). Memory no longer depends on Claude
+  thinking of it at the end of an exchange.
+- **Once a day, the skills nobody uses**: a skill of yours with nothing in it, or that no session started in 30
+  days, gets a notification asking whether to remove it. This one is always asked: **Accept** moves the skill to the
+  [Trash](settings-and-keys) (it can be restored), **Refuse** keeps it and it is never asked again. The skills
+  shipped with Harness are never concerned.
+
 A small model reads the conversation (Haiku: a fraction of a cent per look), with no tools and no access to
 anything else. What you undo is not written again; at most three things are written in 24 hours for one agent or
-topic. From a shell: `maxxing memory-review undo ID`.
+topic. The daily look reads the topics that had at least three sessions in the last 14 days, ten topics a day at
+most. From a shell: `maxxing memory-review undo ID` takes one back, `maxxing memory-review daily` runs the daily
+look now.
+
+**Settings -> Memory**, card **Written by Harness**, lists everything it wrote or proposes: the line, its memory
+file, why, a link to the session it comes from, and **Undo** (or **Accept** / **Refuse**). Every line it writes ends
+with its date, `(2026-11-28)`, so the newer of two lines is known; the table of memory files shows when each file
+last changed.
 
 To decide each one yourself, set `"memory_review": "ask"` in `config.json`: nothing is written, each one arrives
-with **Accept** and **Refuse** (`maxxing memory-review list`, `apply ID`, `reject ID`), and while three wait for one
+with **Accept** and **Refuse** (`maxxing memory-review list`, `apply ID` or `apply all`, `reject ID`), and while three wait for one
 agent or topic, it is not read again. `"memory_review": false` turns it off.
 
 ## Editing memory yourself

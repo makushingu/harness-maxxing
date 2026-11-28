@@ -344,3 +344,102 @@ def test_a_prefix_git_would_refuse_is_refused(client, code, prefix):
     r = client.put("/api/code/copy-prefs", json={"repo": str(clone), "prefix": prefix})
     assert r.status_code == 400 and r.json()["error"] == "bad_prefix", r.text
     assert client.put("/api/code/copy-prefs", json={"repo": str(clone), "prefix": "feat/x"}).status_code == 200
+
+
+def test_a_branch_under_the_name_or_on_the_prefix_never_breaks_the_copy(code):
+    topic, clone = code
+    _git(clone, "branch", "session/fix-login/step-2")                    # git cannot make session/fix-login
+    w = worktrees.create(topic, str(clone), None, "Fix login", "11111111-sid")
+    assert w["branch"] == "session/fix-login-2"
+    worktrees.undo("11111111-sid", w)
+    _git(clone, "branch", "-D", "session/fix-login/step-2")
+    _git(clone, "branch", "session")                                     # nothing can be made under session/
+    with pytest.raises(worktrees.GitError) as e:
+        worktrees.create(topic, str(clone), None, "Fix login", "22222222-sid")
+    assert e.value.code == "bad_prefix"
+
+
+def test_a_damaged_prefs_file_is_kept_before_it_is_written_over(code):
+    worktrees.set_prefs("/r/a", prepare="npm ci")
+    f = worktrees._prefs_file()
+    f.write_text(f.read_text()[:-1])                                     # cut by a full disk
+    worktrees.set_prefs("/r/c", prepare="make")
+    kept = list(f.parent.glob("worktrees.json.damaged-*"))
+    assert len(kept) == 1 and "npm ci" in kept[0].read_text()
+    assert worktrees.prefs("/r/c")["prepare"] == "make"
+
+
+def test_two_copies_made_at_the_same_time_get_their_own_branch(code, monkeypatch):
+    import threading
+    topic, clone = code
+    gate, real = threading.Barrier(2, timeout=2), worktrees._free_branch
+    def slow(*a, **kw):                                  # both pick a name before either makes it
+        name = real(*a, **kw)
+        try:
+            gate.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return name
+    monkeypatch.setattr(worktrees, "_free_branch", slow)
+    out, errors = {}, []
+    def make(sid):
+        try:
+            out[sid] = worktrees.create(topic, str(clone), None, "Fix login", sid)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=make, args=(f"{n}" * 8 + "-sid",)) for n in (1, 2)]
+    [t.start() for t in ts]
+    [t.join(30) for t in ts]
+    assert not errors and len({w["branch"] for w in out.values()}) == 2
+    branches = set(_git(clone, "branch", "--format=%(refname:short)").split())
+    assert branches == {"main", *(w["branch"] for w in out.values())}
+    for sid, w in out.items():
+        worktrees.undo(sid, w)
+
+
+def test_a_copy_not_yet_recorded_keeps_its_ports(code):
+    topic, clone = code
+    one = worktrees.create(topic, str(clone), None, "one", "a" * 8 + "-sid")
+    two = worktrees.create(topic, str(clone), None, "two", "b" * 8 + "-sid")
+    assert abs(one["port"] - two["port"]) >= worktrees.PORT_BLOCK
+    worktrees.undo("a" * 8 + "-sid", one)
+    three = worktrees.create(topic, str(clone), None, "three", "c" * 8 + "-sid")
+    assert three["port"] == one["port"]                  # given back by the copy that was undone
+    for sid, w in (("b" * 8 + "-sid", two), ("c" * 8 + "-sid", three)):
+        worktrees.undo(sid, w)
+
+
+def test_a_clone_env_is_never_copied_through_a_linked_folder_of_the_copy(tmp_path):
+    clone = _init(tmp_path / "clone")
+    (clone / "conf").mkdir()
+    (clone / "conf" / "app.ini").write_text("x\n")
+    _git(clone, "add", ".")
+    _git(clone, "commit", "-qm", "conf")
+    (clone / "conf" / ".env").write_text("SECRET=1\n")
+    (clone / ".env").write_text("A=1\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    (copy / "conf").symlink_to(outside)              # the base branch commits conf as a link
+    done = worktrees._copy_env(clone, copy)
+    assert list(outside.iterdir()) == [] and done == [".env"] and (copy / ".env").read_text() == "A=1\n"
+
+
+def test_a_repository_entry_that_is_not_an_object_counts_as_none(code):
+    _, clone = code
+    worktrees._prefs_file().write_text('{"%s": ["x"]}' % clone)
+    assert worktrees.prefs(clone)["copy_env"] is False
+    worktrees._prefs_file().write_text('{"%s": "x"}' % clone)
+    assert worktrees.set_prefs(clone, prepare="make")["prepare"] == "make"
+
+
+def test_two_damaged_versions_in_the_same_second_are_both_kept(code):
+    _, clone = code
+    f = worktrees._prefs_file()
+    f.write_text("{garbage-one")
+    worktrees.set_prefs(clone, prepare="a")
+    f.write_text("{garbage-two")
+    worktrees.set_prefs(clone, prepare="b")
+    kept = [p.read_text() for p in config.damaged_copies(f)]
+    assert "{garbage-one" in kept and "{garbage-two" in kept, kept

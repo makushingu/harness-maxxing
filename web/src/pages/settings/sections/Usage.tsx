@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link } from 'react-router'
-import { BarChart3, RotateCw } from 'lucide-react'
+import { BarChart3, Download, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { qk, useBudget, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
@@ -8,12 +8,14 @@ import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
-import { Button, EmptyState, Input, ProgressBar, Segmented, Sensitive, Skeleton, Switch } from '@/components/ui'
+import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
 import { Chart, compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
 
-type Group = 'projects' | 'topics' | 'sessions'
+type Group = 'projects' | 'topics' | 'agents' | 'sessions'
+const GROUP_KEY = { projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
+const cost = (v: number) => `$${v.toFixed(v < 10 ? 2 : 0)}`
 
 
 function QuotaRow({ label, w }: { label: string; w: UsageWindow | null }) {
@@ -155,6 +157,59 @@ function BudgetCard() {
   )
 }
 
+const SPEND_FACTORS = [0, 2, 3, 5, 10]
+
+/** Usage alerts: the feed says when a day, an agent or a turn leaves the usual range (server/maxxing/usage_alerts.py;
+ *  config `alert_spend_factor`, `alert_turn_usd`, `alert_tool_errors`). Nothing is stopped: that is the budgets' job. */
+function AlertsCard() {
+  const t = useT()
+  const { data: s } = useSettings()
+  const save = useSaveSettings()
+  const factor = s?.alert_spend_factor ?? 3
+  const saved = s?.alert_turn_usd ?? 0
+  const [text, setText] = React.useState<string | null>(null)
+  const commit = () => {
+    const n = text === null || text.trim() === '' ? 0 : Number(text.replace(',', '.'))
+    setText(null)
+    if (!Number.isFinite(n) || n < 0 || n > 100000 || Math.round(n * 100) / 100 === saved) return
+    save.mutate({ alert_turn_usd: Math.round(n * 100) / 100 })
+  }
+  const factors = SPEND_FACTORS.includes(factor) ? SPEND_FACTORS : [...SPEND_FACTORS, factor].sort((a, b) => a - b)
+  return (
+    <SettingsCard title={t('stats.alerts')} description={t('stats.alertsDesc')}>
+      <SettingRow label={t('stats.alertSpend')} description={t('stats.alertSpendDesc')} htmlFor="mx-alert-spend">
+        <Select
+          id="mx-alert-spend"
+          data-testid="alert-spend"
+          className="w-36"
+          disabled={!s}
+          value={String(factor)}
+          onValueChange={(v) => save.mutate({ alert_spend_factor: Number(v) })}
+          options={factors.map((f) => ({ value: String(f), label: f ? t('stats.alertSpendTimes', { n: f }) : t('stats.alertOff') }))}
+        />
+      </SettingRow>
+      <SettingRow label={t('stats.alertTurn')} description={t('stats.alertTurnDesc')} htmlFor="mx-alert-turn">
+        <Input
+          id="mx-alert-turn"
+          data-testid="alert-turn"
+          inputMode="decimal"
+          className="w-28 text-right tabular-nums"
+          disabled={!s}
+          value={text ?? String(saved)}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+        />
+      </SettingRow>
+      <SettingRow label={t('stats.alertErrors')} description={t('stats.alertErrorsDesc')} htmlFor="mx-alert-errors">
+        <Switch id="mx-alert-errors" data-testid="alert-errors" checked={s?.alert_tool_errors !== false} disabled={!s} onCheckedChange={(v) => save.mutate({ alert_tool_errors: v })} />
+      </SettingRow>
+    </SettingsCard>
+  )
+}
+
 /** A job or an agent run stopped by the plan's usage limit starts again after the reset (config `limit_retry`,
  *  `limit_retry_delay_s`; server/maxxing/crons.py limit_retry_at). */
 function LimitRetryCard() {
@@ -209,6 +264,7 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
 function rowsOf(data: TokenStats, group: Group, root: string) {
   if (group === 'projects') return data.projects.map((p) => ({ key: p.name || '~', label: p.name || root, href: null as string | null, c: p as Omit<TokenCounts, 'sessions'> & { sessions?: number } }))
   if (group === 'topics') return data.topics.map((tp) => ({ key: tp.path || '~', label: tp.path ? tp.path.replace(/^projects\//, '').replace('/topics/', ' / ').replace('/agents/', ' · ') : root, href: `/sessions?path=${encodeURIComponent(tp.path)}`, c: tp }))
+  if (group === 'agents') return (data.agents || []).map((a) => ({ key: a.path, label: a.label, href: `/sessions?path=${encodeURIComponent(a.path)}`, c: a }))
   return data.sessions.map((s) => ({ key: s.id, label: s.title, href: `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`, c: s }))
 }
 
@@ -286,15 +342,17 @@ function TokensCard() {
               options={[
                 { value: 'projects', label: t('stats.byProject') },
                 { value: 'topics', label: t('stats.byTopic') },
+                ...(data.agents?.length ? [{ value: 'agents' as const, label: t('stats.byAgent') }] : []),
                 { value: 'sessions', label: t('stats.bySession') },
               ]}
             />
             <div className="-mx-2 overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm" data-testid="usage-table">
                 <thead>
                   <tr className="text-left text-xs text-muted-foreground">
-                    <th className="px-2 py-1.5 font-medium">{t(group === 'projects' ? 'stats.byProject' : group === 'topics' ? 'stats.byTopic' : 'stats.bySession')}</th>
+                    <th className="w-2/5 px-2 py-1.5 font-medium">{t(GROUP_KEY[group])}</th>
                     <th className="px-2 py-1.5 text-right font-medium">{t('stats.total')}</th>
+                    <th className="px-2 py-1.5 text-right font-medium">{t('stats.costCol')}</th>
                     <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.inOut')}</th>
                     <th className="px-2 py-1.5 text-right font-medium max-md:hidden">{t('stats.cache')}</th>
                     <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.turnsCol')}</th>
@@ -322,6 +380,9 @@ function TokensCard() {
                             </div>
                           </td>
                           <td className="px-2 py-1.5 text-right font-medium tabular-nums">{n(r.c.total)}</td>
+                          <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
+                            <Sensitive length={4}>{cost(r.c.cost_usd)}</Sensitive>
+                          </td>
                           <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums max-sm:hidden">
                             {n(r.c.input)} / {n(r.c.output)}
                           </td>
@@ -332,6 +393,22 @@ function TokensCard() {
                     })}
                 </tbody>
               </table>
+            </div>
+            {/* the same grouping as a file, every row (the table stops at 50); "days" = the chart above */}
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
+              <span>{t('stats.export')}</span>
+              {(['csv', 'json'] as const).map((f) => (
+                <Button key={f} asChild variant="outline" size="sm">
+                  <a href={`/api/stats/export?group=${group}&format=${f}`} download={`harness-usage-${group}.${f}`} data-testid={`usage-export-${f}`}>
+                    <Download /> {f.toUpperCase()}
+                  </a>
+                </Button>
+              ))}
+              <Button asChild variant="ghost" size="sm">
+                <a href="/api/stats/export?group=days&format=csv" download="harness-usage-days.csv">
+                  <Download /> {t('stats.exportDays')}
+                </a>
+              </Button>
             </div>
           </div>
         </div>
@@ -344,6 +421,7 @@ export function UsageSection() {
   return (
     <SectionStack>
       <BudgetCard />
+      <AlertsCard />
       <LimitRetryCard />
       <QuotaCard />
       <TokensCard />

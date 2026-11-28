@@ -7,14 +7,15 @@ import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, CircleAlert, Eye, EyeOff, FolderGit2, GitBranch, GitMerge, GitPullRequest, Loader2, MoreHorizontal, Sparkles, Trash2, Wrench } from 'lucide-react'
 import {
-  Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input, Sensitive, Textarea, Tooltip, toast,
+  Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input, Popover, PopoverContent, PopoverTrigger, Sensitive, Textarea, Tooltip, toast,
 } from '@/components/ui'
 import { errorMessage, isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import type { Session } from '@/lib/types'
 import { openFileViewer } from '@/features/files/viewerStore'
-import { codeApi, useRepoStatus } from './api'
+import { codeApi, useGate, useRepoStatus } from './api'
+import { GatePanel } from './Gate'
 import { copyApi, copyKeys, useCopyStatus, type CopyStatus } from './copyApi'
 import { prPath } from './prApi'
 
@@ -73,30 +74,44 @@ export function CopyBar({ session, running, onAsk }: { session: Session; running
       toast.error(t('code.failed'), errorMessage(e))
     }
   }
+  const longState = s?.exists
+    ? `${` · ${s.ahead ? t('copy.ahead', { count: s.ahead }) : t('copy.noCommit')}`}${s.behind ? ` · ${t('copy.behind', { count: s.behind, base: s.base })}` : ''}${dirty ? ` · ${t('copy.dirty', { count: dirty })}` : ''}`
+    : ''
+  const details = (
+    <span className="grid max-w-80 gap-0.5 text-[11px]">
+      <span className="font-mono break-all"><Sensitive>{s?.branch || wt.branch}</Sensitive></span>
+      <span className="font-mono break-all">{wt.path}</span>
+      {s?.exists && <span><Sensitive>{`← ${s.base}`}</Sensitive>{longState}</span>}
+      {!!s?.port && <span>{t('copy.ports', { a: s.port, b: s.port + 9 })}</span>}
+      {!!s?.included && <span>{t('copy.included', { count: s.included })}</span>}
+    </span>
+  )
   return (
     <div className="flex min-w-0 items-center gap-2 border-t bg-muted px-3 py-1 text-[12px]" data-testid="copy-bar">
-      <Tooltip
-        content={
-          <span className="grid max-w-80 gap-0.5 text-[11px]">
-            <span className="font-mono break-all">{wt.path}</span>
-            {!!s?.port && <span>{t('copy.ports', { a: s.port, b: s.port + 9 })}</span>}
-            {!!s?.included && <span>{t('copy.included', { count: s.included })}</span>}
-          </span>
-        }
-      >
-        <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[11px]">
-          <GitBranch className="size-3.5 shrink-0 text-primary" />
-          <span className="truncate"><Sensitive>{s?.branch || wt.branch}</Sensitive></span>
-        </span>
-      </Tooltip>
-      {s?.exists && (
-        <span className="min-w-0 truncate text-[11px] text-muted-foreground tabular-nums">
-          <Sensitive>{`← ${s.base}`}</Sensitive>
-          {` · ${s.ahead ? t('copy.ahead', { count: s.ahead }) : t('copy.noCommit')}`}
-          {!!s.behind && ` · ${t('copy.behind', { count: s.behind, base: s.base })}`}
-          {!!dirty && ` · ${t('copy.dirty', { count: dirty })}`}
-        </span>
-      )}
+      {/* the branch and the state are cut on a phone: the whole group opens its details on a tap (a tooltip only
+          shows on hover), and under 480 px the state takes its short form (↑ ahead, ↓ behind, • not committed) */}
+      <Popover>
+        <Tooltip content={details}>
+          <PopoverTrigger asChild>
+            <button type="button" className="flex min-w-0 items-center gap-2 text-left" aria-label={t('copy.details')} data-testid="copy-info">
+              <span className="inline-flex min-w-20 items-center gap-1 font-mono text-[11px]">
+                <GitBranch className="size-3.5 shrink-0 text-primary" />
+                <span className="truncate"><Sensitive>{s?.branch || wt.branch}</Sensitive></span>
+              </span>
+              {s?.exists && (
+                <span className="min-w-0 truncate text-[11px] text-muted-foreground tabular-nums" data-testid="copy-state">
+                  <Sensitive>{`← ${s.base}`}</Sensitive>
+                  <span className="hidden min-[480px]:inline">{longState}</span>
+                  <span className="min-[480px]:hidden">{` ↑${s.ahead ?? 0}`}{!!s.behind && ` ↓${s.behind}`}{!!dirty && ` •${dirty}`}</span>
+                </span>
+              )}
+            </button>
+          </PopoverTrigger>
+        </Tooltip>
+        <PopoverContent align="start" className="w-auto max-w-80 p-2.5" onOpenAutoFocus={(e) => e.preventDefault()}>
+          {details}
+        </PopoverContent>
+      </Popover>
       {wt.preparing && (
         <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
           <Loader2 className="size-3 animate-spin" />
@@ -144,14 +159,14 @@ export function CopyBar({ session, running, onAsk }: { session: Session; running
           </Button>
         )}
         {main === 'merge' && (
-          <Button size="sm" variant="outline" className="h-7" onClick={() => setEnd('merge')} disabled={running || (!s?.ahead && !dirty)} data-testid="copy-merge">
+          <Button size="sm" variant="outline" className="h-7 max-w-40" onClick={() => setEnd('merge')} disabled={running || (!s?.ahead && !dirty)} title={t('copy.mergeInto', { base: s?.base ?? wt.base })} data-testid="copy-merge">
             <GitMerge />
-            {t('copy.mergeInto', { base: s?.base ?? wt.base })}
+            <span className="min-w-0 truncate">{t('copy.mergeInto', { base: s?.base ?? wt.base })}</span>
           </Button>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" className="size-7" aria-label={t('copy.finish')} disabled={running}>
+            <Button size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label={t('copy.finish')} disabled={running}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
@@ -227,7 +242,7 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
         await copyApi.remove(session.id, true)
         toast.success(t('copy.discarded'))
       } else if (choice === 'merge') {
-        const r = await copyApi.merge(session.id, commitFirst && dirty ? msg.trim() : undefined)
+        const r = await copyApi.merge(session.id, commitFirst && dirty ? msg.trim() : undefined, held)
         toast.success(t('copy.merged', { base: r.base }))
       } else {
         if (commitFirst && dirty) await codeApi.commit(st.path, msg.trim(), false)
@@ -249,6 +264,10 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
       setBusy(null)
     }
   }
+  // the repository holds its merges (gate.py): what the merge waits for, and "Merge anyway"
+  const gateAt = React.useMemo(() => ({ session: session.id }), [session.id])
+  const gate = useGate(gateAt, choice === 'merge').data
+  const held = choice === 'merge' && !!gate?.active && !gate.open
   const lost = choice === 'discard' && (dirty > 0 || (st.ahead ?? 0) > 0)
   const needMsg = choice !== 'discard' && dirty > 0 && commitFirst && !msg.trim()
   const blocked = choice !== 'discard' && dirty > 0 && !commitFirst
@@ -307,13 +326,14 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
             <Textarea value={prBody} onChange={(e) => setPrBody(e.target.value)} minRows={4} maxRows={12} placeholder={writing ? t('copy.prWriting') : t('copy.prBodyPh')} className="text-[13px]" />
           </div>
         )}
+        {choice === 'merge' && gate?.active && <GatePanel target={gateAt} gate={gate} onLeave={onClose} />}
         {lost && <p className="text-xs text-destructive">{t('copy.lost', { files: dirty, commits: st.ahead ?? 0 })}</p>}
         {blocked && <p className="text-xs text-muted-foreground">{t('copy.commitNeeded')}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant={choice === 'discard' ? 'destructive' : 'default'} onClick={() => void go()} disabled={!!busy || needMsg || blocked} data-testid="copy-end-go">
+          <Button variant={choice === 'discard' || held ? 'destructive' : 'default'} onClick={() => void go()} disabled={!!busy || needMsg || blocked} data-testid="copy-end-go">
             {busy === 'go' ? <Loader2 className="animate-spin" /> : <Check />}
-            {choice === 'discard' ? (st.pr ? t('copy.tidy') : t('copy.discard')) : choice === 'merge' ? t('copy.merge') : t('code.openPrBtn')}
+            {choice === 'discard' ? (st.pr ? t('copy.tidy') : t('copy.discard')) : choice === 'merge' ? (held ? t('code.gate.anyway') : t('copy.merge')) : t('code.openPrBtn')}
           </Button>
         </DialogFooter>
       </DialogContent>

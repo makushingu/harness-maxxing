@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 import time
 
 from .sessions import store
 
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "data": None, "inflight": None}
+_cache_full: dict = {"at": 0.0, "data": None, "inflight": None}    # every session (the export), same rules
 CACHE_S = 20.0
 FORCE_MIN_S = 3.0          # a forced refresh younger than this returns the cache
 COMPUTE_WAIT_S = 120.0     # a call sharing a running computation waits at most this long
+AGENT_DAYS = 30            # days of an agent's own history in the payload
 
 
 def _scan_log(sid: str) -> dict:
@@ -146,11 +150,13 @@ def _median(values: list[float]) -> float | None:
     return round(v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2, 3)
 
 
-def compute() -> dict:
+def compute(full: bool = False) -> dict:
+    """The usage payload. `full` (the export) keeps every session instead of the top 100."""
     totals: dict = {}
     projects: dict[str, dict] = {}
     topics: dict[str, dict] = {}
     days: dict[str, dict] = {}
+    path_days: dict[str, dict[str, dict]] = {}      # per folder, for the agents: {path: {day: {tokens, cost_usd}}}
     sessions = []
     by_engine: dict[str, dict] = {}
     starts: list[float] = []
@@ -173,11 +179,11 @@ def compute() -> dict:
         _add(projects.setdefault(_project_of(path), {"name": _project_of(path)}), tk, cost, turns)
         _add(topics.setdefault(path, {"path": path}), tk, cost, turns)
         for day, d in (m.get("days") if isinstance(m.get("days"), dict) else {}).items():
-            if isinstance(d, dict):
-                day = _text(day)
-                cur = days.setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})
-                cur["tokens"] += _int(d.get("tokens"))
-                cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
+            if isinstance(d, dict) and isinstance(day, str) and _DAY.fullmatch(day):   # a hand-made key sorted
+                cur = days.setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})    # after them pushed real days out
+                for cur in (cur, path_days.setdefault(path, {}).setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})):
+                    cur["tokens"] += _int(d.get("tokens"))
+                    cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
         _by_engine(by_engine, m, sum(tk.values()), cost)
         title = _text(m.get("title"))
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
@@ -185,13 +191,17 @@ def compute() -> dict:
                          **tk, "total": sum(tk.values()), "cost_usd": round(cost, 6), "turns": turns})
     for row in topics.values():
         row.update(_where_label(row["path"]))
+    # one row per agent folder: what `topics` counts for it, with its own days (the agent page draws them)
+    agents = [{**row, "name": row["agent"], "days": [d for _, d in sorted(path_days.get(row["path"], {}).items())][-AGENT_DAYS:]}
+              for row in topics.values() if row.get("agent")]
     by_total = lambda x: (x.get("total", 0), x.get("cost_usd", 0))  # noqa: E731
     sessions.sort(key=by_total, reverse=True)
     return {
         "totals": totals or {**store.empty_tokens(), "total": 0, "cost_usd": 0.0, "turns": 0, "sessions": 0},
         "projects": sorted(projects.values(), key=by_total, reverse=True),
         "topics": sorted(topics.values(), key=by_total, reverse=True),
-        "sessions": sessions[:100],
+        "agents": sorted(agents, key=by_total, reverse=True),
+        "sessions": sessions if full else sessions[:100],
         "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
         "days": [days[k] for k in sorted(days)][-store.DAYS_KEPT:],
         # recent turns of every session: seconds until Claude Code's first event / its first answer
@@ -202,35 +212,86 @@ def compute() -> dict:
 
 def invalidate() -> None:
     with _lock:
-        _cache["at"], _cache["data"] = 0.0, None
+        for c in (_cache, _cache_full):
+            c["at"], c["data"] = 0.0, None
 
 
-def tokens(force: bool = False) -> dict:
+def tokens(force: bool = False, full: bool = False) -> dict:
     """The usage payload, cached CACHE_S seconds. `force` (the Refresh button) recomputes unless the cache is
     under FORCE_MIN_S old. The computation runs outside `_lock`: readers of a cached payload never wait for it,
-    and calls that arrive while it runs share its result instead of starting another one."""
+    and calls that arrive while it runs share its result instead of starting another one. `full`: every session
+    (the export), cached apart with the same rules."""
+    cache = _cache_full if full else _cache
     with _lock:
-        age = time.time() - _cache["at"]
-        if _cache["data"] is not None and age < (FORCE_MIN_S if force else CACHE_S):
-            return _cache["data"]
-        inflight = _cache.get("inflight")
+        age = time.time() - cache["at"]
+        if cache["data"] is not None and age < (FORCE_MIN_S if force else CACHE_S):
+            return cache["data"]
+        inflight = cache.get("inflight")
         mine = inflight is None
         if mine:
-            inflight = _cache["inflight"] = threading.Event()
-        elif _cache["data"] is not None and not force:
-            return _cache["data"]                      # stale, a recompute is already on its way
+            inflight = cache["inflight"] = threading.Event()
+        elif cache["data"] is not None and not force:
+            return cache["data"]                       # stale, a recompute is already on its way
     if not mine:
         inflight.wait(COMPUTE_WAIT_S)
         with _lock:
-            if _cache["data"] is not None:
-                return _cache["data"]
+            if cache["data"] is not None:
+                return cache["data"]
     try:
-        data = compute()
+        data = compute(full=True) if full else compute()
         with _lock:
-            _cache["data"], _cache["at"] = data, time.time()
+            cache["data"], cache["at"] = data, time.time()
     finally:
         if mine:
             with _lock:
-                _cache["inflight"] = None
+                cache["inflight"] = None
             inflight.set()
     return data
+
+
+# ---------------------------------------------------------------- export (Settings -> Usage, `maxxing usage export`)
+EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions")
+_COUNTS = ("total", "input", "output", "cache_read", "cache_write", "cost_usd", "turns")
+_COLUMNS = {
+    "days": ("date", "tokens", "cost_usd"),
+    "projects": ("project", *_COUNTS, "sessions"),
+    "topics": ("path", "label", "agent", *_COUNTS, "sessions"),
+    "agents": ("path", "agent", "label", *_COUNTS, "sessions"),
+    "sessions": ("id", "title", "path", "archived", "updated", *_COUNTS),
+}
+
+
+def export_rows(group: str) -> tuple[tuple[str, ...], list[dict]]:
+    """(columns, rows) of one grouping of the usage, every session included. Raises ValueError on an unknown group."""
+    if group not in EXPORT_GROUPS:
+        raise ValueError(group)
+    data = tokens(full=True)        # concurrent exports share one computation, cached CACHE_S seconds
+    cols = _COLUMNS[group]
+    rows = []
+    for r in data[group]:
+        r = {**r, "project": r.get("name") or "", "agent": r.get("agent") or r.get("name") or ""} if group != "sessions" else r
+        rows.append({c: r.get(c, "") if r.get(c) is not None else "" for c in cols})
+    return cols, rows
+
+
+def _cell(v) -> str:
+    """A CSV cell that a spreadsheet never runs as a formula: a title or a folder name starting with = + - @ (or a
+    tab / carriage return) gets a leading apostrophe. Numbers are written as they are."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(round(v, 6)) if isinstance(v, float) else str(v)
+    s = str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+def export_csv(group: str) -> str:
+    import csv
+    import io
+    cols, rows = export_rows(group)
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([_cell(r[c]) for c in cols])
+    return out.getvalue()

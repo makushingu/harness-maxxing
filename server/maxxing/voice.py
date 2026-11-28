@@ -33,7 +33,7 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config
+from . import config, pkg
 
 log = logging.getLogger("maxxing.voice")
 
@@ -116,6 +116,9 @@ def update_settings(**kw: Any) -> dict:
 
 # ---- environment ---------------------------------------------------------------------------
 def ram_gb() -> float:
+    if sys.platform == "darwin":
+        from . import mac
+        return round(mac.meminfo()["total"] / 1024 ** 3, 1)
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -235,7 +238,7 @@ def normalise(src: Path, dest: Path, max_seconds: int = MAX_SECONDS) -> float:
     Raises VoiceError(422 bad_audio | 413 too_long | 503 no_ffmpeg)."""
     ff = ffmpeg_bin()
     if not ff:
-        raise VoiceError(503, "no_ffmpeg", "ffmpeg is not installed on the server (apt-get install ffmpeg)")
+        raise VoiceError(503, "no_ffmpeg", f"ffmpeg is not installed on the server ({pkg.hint('ffmpeg')})")
     cmd = [ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file",   # no URLs
            "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", str(max_seconds + 1), str(dest)]
     try:
@@ -243,6 +246,8 @@ def normalise(src: Path, dest: Path, max_seconds: int = MAX_SECONDS) -> float:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired:
         raise VoiceError(422, "bad_audio", "audio conversion timed out") from None
+    except OSError:                                    # removed (or no longer runnable) since it was looked up
+        raise VoiceError(503, "no_ffmpeg", f"ffmpeg is not installed on the server ({pkg.hint('ffmpeg')})") from None
     if p.returncode != 0 or not dest.is_file():
         err = (p.stderr or "").strip().splitlines()
         raise VoiceError(422, "bad_audio", "unreadable audio" + (f": {err[-1][:200]}" if err else ""))
@@ -430,7 +435,8 @@ def _engine_api(engine: str, wav: Path, language: str, s: dict) -> dict:
             msg = (r.json().get("error") or {}).get("message") or r.text
         except Exception:  # noqa: BLE001
             msg = r.text
-        raise VoiceError(502, "engine_error", f"{engine} error {r.status_code}: {_clean(str(msg)[:200])}")
+        msg = str(msg).replace(key, "***")    # a proxy may echo the request headers back
+        raise VoiceError(502, "engine_error", f"{engine} error {r.status_code}: {_clean(msg[:200])}")
     try:
         j = r.json()
     except ValueError:
@@ -622,7 +628,7 @@ def doctor() -> tuple[str, str, str, str]:
         return "info", "voice messages off", "", "Settings → Voice to enable them"
     ready, reason = readiness(s)
     if not ready:
-        fixes = {"no_ffmpeg": "apt-get install -y ffmpeg",
+        fixes = {"no_ffmpeg": pkg.hint("ffmpeg"),
                  "not_installed": f"cd {code_dir()} && uv sync --extra voice   (or Settings → Voice → Install)",
                  "no_key": f"add {KEY_NAMES.get(s['engine'], '')} in Settings → Keys"}
         return "warn", f"voice ({s['engine']}) not ready: {reason}", "", fixes.get(reason or "", "")

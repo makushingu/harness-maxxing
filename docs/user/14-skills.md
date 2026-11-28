@@ -21,6 +21,10 @@ installer used other paths than the defaults; `maxxing init` (run by every updat
 
 The page only reads the skills: changes go through Claude (or your editor), never through a form.
 
+A skill can also appear by itself in a topic: when you asked for the same procedure in three sessions, Harness
+writes one into the topic's `.claude/skills/` and tells you in Notifications, with **Undo**. A skill of yours with
+the same name is never replaced. See [Memory](memory#learning-by-itself-what-agents-and-topics-learned).
+
 ## Shipped skills
 
 | Skill | Claude uses it when |
@@ -33,6 +37,8 @@ The page only reads the skills: changes go through Claude (or your editor), neve
 | `maxxing-backup` | you configure, run or restore the backup, or move to a new server |
 | `maxxing-cron` | you want something to happen on a schedule |
 | `maxxing-tasks` | you talk about your tasks or the board |
+| `maxxing-agents` | you want "an agent that…": a lasting role in a topic started by a schedule, a webhook, the feed, Telegram or another agent, or several agents working together (see [Agents](agents)) |
+| `maxxing-infra` | you want a site online, a database or a bucket on this server, another server added, or ask "where is X / is it up" (see [Infra](infra)) |
 | `maxxing-feed` | you say "notify me when…", or want sales, orders, deployments, e-mails or a script's results reported (webhooks, `maxxing feed post`) |
 | `maxxing-webhooks` | you want a URL that a service calls (Stripe, GitHub, a form, n8n, a phone Shortcut) or "when X happens, do Y" without AI: Settings -> Webhooks / Events |
 | `maxxing-mail` | you talk about your inbox, mail to answer or sort, drafts, or want an agent to handle a mailbox |
@@ -93,5 +99,9 @@ Tips:
   `SKILL.md` and its scripts, no secret) to a public GitHub repository and list it on the site, or create an API key
   there and ask Claude: *"Publish my skill `<name>` to the Harness Maxxing community: follow
   https://harness-maxxing.com/community/publish.md"*. Every listing is reviewed before it appears.
+- **A skill from someone else** is instructions Claude will follow, sometimes with scripts: before installing it, read
+  what it does with `maxxing community check <folder or zip>` (scripts, hooks, network, keys, downloads; a reading
+  aid, not a verdict), then `maxxing community install` copies exactly what was checked into
+  `<workspace>/.claude/skills/<name>/`: see [13-page-extensions.md](13-page-extensions.md#what-a-package-does-before-it-is-installed).
 - Check how your Claude Code version discovers project-level skills (`claude --help`, Claude Code
   docs) if a workspace skill is not picked up in a topic session; the user level always works.

@@ -276,6 +276,7 @@ def _topic_obj(project: str, name: str, stats: dict, threads: dict) -> dict:
             "description": read_description(folder),
             "permission_mode": mode if mode in PERMISSION_MODES else "",
             "allowed_tools": topic_allowed_tools(path),
+            "session_order": topic_session_order(path),
             "session_count": st.get("sessions", 0), "archived_count": st.get("archived", 0), "running": st.get("running", 0),
             "unread": st.get("unread", 0), "errors": st.get("errors", 0), "telegram_thread": thread if isinstance(thread, int) else None,
             "agents": _agents_of(project, name, stats)}
@@ -346,6 +347,34 @@ def set_topic_order(project: str, names: list[str]) -> list[str]:
     return topic_names(project)
 
 
+SESSION_ORDER_MAX = 500
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def topic_session_order(path: str) -> list[str]:
+    """Sessions of a topic in the order chosen by drag and drop (ids; "sessions" in the topic's .maxxing.json). The
+    tree shows the sessions not listed (new ones) first, by activity, then these in this order."""
+    try:
+        ids = _folder_meta(topic_dir(path)).get("sessions")
+    except (ValueError, OSError):
+        return []
+    return [i for i in ids if isinstance(i, str) and _SESSION_ID_RE.fullmatch(i)][:SESSION_ORDER_MAX] if isinstance(ids, list) else []
+
+
+def set_topic_session_order(project: str, topic: str, ids: list[str]) -> list[str]:
+    d = project_dir(check_slug(project)) / "topics" / check_slug(topic)
+    if not d.is_dir():
+        raise WorkspaceError(404, "not_found", f"Topic {project}/{topic} not found")
+    from .sessions import store
+    here = topic_path(project, topic)            # only this topic's sessions (fullmatch: "$" lets a final "\n" in)
+    order = [i for i in dict.fromkeys(ids) if isinstance(i, str) and _SESSION_ID_RE.fullmatch(i)
+             and (store.read_cached(i) or {}).get("path") == here][:SESSION_ORDER_MAX]
+    with _meta_lock:
+        _set_folder_meta(d, "sessions", order)
+    bus.invalidate("workspace")
+    return topic_session_order(topic_path(project, topic))
+
+
 def _rename_in_order(names: list, old: str, new: str) -> list:
     return [new if n == old else n for n in names] if isinstance(names, list) else names
 
@@ -399,10 +428,29 @@ def topic_permission_mode(path: str) -> str:
         own = agents.load(path)["permission_mode"] if agents.exists(path) else ""
         return own if own in PERMISSION_MODES else topic_permission_mode(agents.topic_of(path))
     try:
-        mode = _folder_meta(topic_dir(path)).get("permission_mode")
+        folder = topic_dir(path)
+        meta = _folder_meta(folder)
     except (ValueError, OSError):
         return ""
-    return mode if mode in PERMISSION_MODES else ""
+    mode = meta.get("permission_mode")
+    if mode in PERMISSION_MODES or (mode in (None, "") and (meta or not _meta_unreadable(folder / META_FILE))):
+        return mode or ""
+    # a mode that is set but unknown (a typo) or a .maxxing.json that cannot be read (cut by a crash): never the
+    # global setting (bypass by default), which would take a sandboxed topic out of its sandbox
+    log.warning("%s: permission mode %r not understood, the topic asks before acting (default)",
+                path, mode if meta else "unreadable .maxxing.json")
+    return "default"
+
+
+def _meta_unreadable(f: Path) -> bool:
+    """A .maxxing.json that exists but is not a JSON object (empty file included)."""
+    try:
+        if not f.is_file():
+            return False
+        data = json.loads(_read_small(f))
+    except (ValueError, RecursionError, OSError):
+        return True
+    return not isinstance(data, dict)
 
 
 ALLOWED_MAX = 100             # "Always allow" rules of a topic

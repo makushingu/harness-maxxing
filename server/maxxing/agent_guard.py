@@ -142,10 +142,10 @@ def setup() -> list[str]:
     done: list[str] = []
     pkgs = [p for p, b in (("bubblewrap", "bwrap"), ("socat", "socat")) if not shutil.which(b)]
     if pkgs:
-        if not shutil.which("apt-get"):
-            raise RuntimeError(f"install {' and '.join(pkgs)} with the package manager of this system")
-        env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-        subprocess.run(["apt-get", "install", "-y", "-q", *pkgs], check=True, env=env, stdout=subprocess.DEVNULL)
+        from . import pkg
+        code, out = pkg.install(*pkgs)
+        if code != 0:
+            raise RuntimeError(f"install {' and '.join(pkgs)} with the package manager of this system ({out.strip()[-200:]})")
         done.append("installed " + ", ".join(pkgs))
     if _distro_profile_loaded() and not _probe() and drop_distro_profile():
         done.append(f"AppArmor profile {DISTRO_FILE} switched off (it kept the sandbox from starting; "
@@ -535,17 +535,19 @@ def settings(path: str, a: dict, approvals: bool = False, chat: bool = False) ->
         # no sandbox, and not free (bypass): Write/Edit reach its `writable` folders (--add-dir), so the files that
         # are the owner's keep off them as in the sandbox; the topic is read without asking, its .env files excepted
         topic = folder.parent.parent
-        deny = [f"Read(/{topic}/{g})" for g in ENV_GLOBS]
+        deny = [f"Read(/{topic}/{g})" for g in ENV_GLOBS] + [_deny_edit(p) for p in locked_paths(path)]
         if a.get("writable"):
-            deny += topic_edit_denied(path)
+            deny += [r for r in topic_edit_denied(path) if r not in deny]
         out["permissions"] = {"deny": deny, "allow": topic_read(path) + ([] if approvals else list(FREE_CLI))}
     if a.get("rules"):
         out["hooks"] = {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(path)}]}]}
     return out
 
 
-TOPIC_CLI = ("status", "tasks", "feed", "pdf", "video", "mcp load", "cron list", "sessions list", "infra status",
-             "infra list", "team list", "memory")      # `maxxing` sub-commands a sandboxed topic runs without asking
+# `maxxing` sub-commands a sandboxed topic runs without asking (outside the sandbox: never one that reads or writes a
+# path it is given, such as `pdf` or `video`, which would reach any file of the server)
+TOPIC_CLI = ("status", "tasks", "feed", "mcp load", "cron list", "sessions list", "infra status", "infra list",
+             "team list", "memory")
 TOPIC_OWNED = (".maxxing.json", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json", "agents")
 
 
@@ -560,11 +562,12 @@ def topic_settings(path: str, cwd: str = "") -> dict:
     ws = config.workspace()
     folder = ws / path.strip("/")
     secrets = secret_paths()
-    owned = [str(folder / p) for p in TOPIC_OWNED]
     write = [str(folder)] + ([cwd] if cwd and Path(cwd) != folder else [])
+    # the separate copy is the session's cwd: its own .claude/settings.json and .mcp.json (hooks, MCP servers, rules
+    # loaded by the next turn outside the sandbox) are kept off as the topic's
+    owned = [str(Path(w) / p) for w in write for p in TOPIC_OWNED]
     memory = [str(ws / "memory.md"), str(folder.parent.parent / "memory.md")]     # the levels above: the memory skill
-    deny = _deny_secrets(secrets) + [f"Edit(/{folder}/{p})" for p in TOPIC_OWNED[:4]] \
-        + [f"Edit(/{folder}/agents/**/agent.json)"]
+    deny = _deny_secrets(secrets) + [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED]   # as denyWrite
     return {"sandbox": {"enabled": True, "allowUnsandboxedCommands": True, "failIfUnavailable": True,
                         "autoAllowBashIfSandboxed": True, "excludedCommands": ["maxxing:*"],
                         "filesystem": {"denyRead": secrets + [p for p in home_wall() if p not in secrets],
@@ -582,6 +585,12 @@ def _deny_secrets(paths: list[str]) -> list[str]:
             and not Path(p).name.startswith(".env") else p
         out += [f"Read(/{g})", f"Edit(/{g})"]
     return out
+
+
+def _deny_edit_owned(folder: Path, p: str) -> str:
+    """Edit deny of a TOPIC_OWNED entry: a folder (agents/) with all it holds, so a session never plants an agent's
+    hooks, MCP servers or role there."""
+    return f"Edit(/{folder}/{p}/**)" if p == "agents" else f"Edit(/{folder}/{p})"
 
 
 def _deny_edit(p: str) -> str:
@@ -723,6 +732,8 @@ def sandboxed_turn() -> str | None:
     """The agent path when this process belongs to a sandboxed agent turn (its systemd unit), else None. The owner's
     conversation with that agent is not one: it runs outside the sandbox (agents.run_settings)."""
     meta = turn_meta()
+    if meta is None and not _unit():        # no unit (no systemd-run): the environment is all there is
+        meta = {"path": (os.environ.get("MAXXING_AGENT") or "").strip(), "env": dict(os.environ)}
     p = (meta or {}).get("path") or ""
     from . import agents
     return p if p and _sandboxed(p) and not agents.manager_turn(meta) else None
@@ -741,7 +752,14 @@ AGENT_MANAGER = {"cron", "webhook", "watch", "after", "on", "off", "silent", "lo
 
 # ...and so is what starts something with the owner's rights outside the agent's guards (a session of any topic,
 # a scheduled job now): an agent hands work to another agent (`maxxing agents send`), which keeps its own
-OWNER_ONLY = {"sessions": {"new", "send"}, "cron": {"run", "restore"}}
+OWNER_ONLY = {"sessions": {"new", "send"}, "cron": {"run", "restore"},
+              "jarvis": {"say", "new", "set", "brief", "dream"}}      # + `jarvis work close` (check_cli)
+# ...and, outside the owner's conversation with the agent: what shows the address that starts a webhook (its URL
+# is its key) or what it received; marking the owner's notifications as read
+OWNER_KEPT = {"webhooks": ({"list", "show", "url", "calls", "call", "data"},
+                           "the address of a webhook starts it, and what it received is the owner's. Say what you "
+                           "need in your answer."),
+              "feed": ({"read-all"}, "the notifications are the owner's to mark as read.")}
 
 
 def _manages(turn: dict, words: list[str], argv: list[str]) -> bool:
@@ -784,6 +802,8 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                                     "devices='[\"<id>\"]'`: a request the owner allows)."),
     "themes": (frozenset({"install", "verify", "remove"}), "themes change the owner's interface. Say which theme to install in "
                                                  "your answer."),
+    "community": (frozenset({"install"}), "a package from outside is installed by the owner, who reads what it does "
+                                          "first. Give the `maxxing community check` report in your answer."),
     "webhooks": (WEBHOOKS_OWNER_ONLY, "webhooks and events run commands and calls with the owner's rights, without "
                                       "an agent's budget or guards. Say what should be done in your answer."),
 }
@@ -810,7 +830,11 @@ def check_cli(argv: list[str]) -> str | None:
     subs, why = OWNER_SUBS.get(cmd, ((), ""))
     if turn["path"] and sub in subs:
         return f"`maxxing {cmd} {sub}` is not allowed in an agent turn: {why}"
-    if turn["path"] and not turn.get("manager") and sub in OWNER_ONLY.get(cmd, ()):
+    kept, why = OWNER_KEPT.get(cmd, ((), ""))
+    if turn["path"] and not turn.get("manager") and sub in kept:
+        return f"`maxxing {cmd} {sub}` is not allowed in an agent run: {why}"
+    if turn["path"] and not turn.get("manager") and (sub in OWNER_ONLY.get(cmd, ())
+                                                     or words[:3] == ["jarvis", "work", "close"]):
         return (f"`maxxing {cmd} {sub}` is not allowed in an agent run: it would start work with the owner's rights, "
                 "outside this agent's budget and guards. Hand it to another agent (`maxxing agents send`) or say "
                 "what should be done in your answer.")

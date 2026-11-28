@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
-  ArrowUp, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleDot, ExternalLink, FileQuestion, GitBranch, GitMerge, GitPullRequest, Hammer, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, ShieldAlert, Trash2, X, XCircle,
+  ArrowUp, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleDot, ExternalLink, FileQuestion, GitBranch, GitMerge, GitPullRequest, Hammer, Loader2, RotateCw, ScrollText, Wrench, Maximize2, MessageSquare, Minimize2, MoreHorizontal, ShieldAlert, Trash2, X, XCircle,
 } from 'lucide-react'
 import {
   Badge, Button, CodeBlock, confirm, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Segmented, Sensitive, Skeleton, Textarea, Tooltip, toast,
@@ -24,6 +24,8 @@ import { useFileViewer } from '@/features/files/viewerStore'
 import { prefillDraft } from '@/pages/sessions/store'
 import { DiffRows, STATUS_TONE, diffRows, selected, useLineSelection } from './DiffRows'
 import { checksState, parsePrPath, prApi, prKeys, prPath, usePull, type DraftComment, type PrFile, type PrRef, type Pull, type ReviewEvent } from './prApi'
+import { useGate } from './api'
+import { GatePanel } from './Gate'
 
 type Props = { path: string; index: number; count: number; fullscreen: boolean; canFull: boolean; onFull: () => void; swipe: React.HTMLAttributes<HTMLDivElement> }
 
@@ -272,27 +274,113 @@ function FileList({ pr, onFile }: { pr: Pull; onFile: (f: PrFile) => void }) {
   )
 }
 
+const FAILED_CHECK = ['failure', 'timed_out', 'cancelled', 'action_required']
+
 function Checks({ pr }: { pr: Pull }) {
   const t = useT()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const close = useFileViewer((s) => s.close)
+  const { data: settings } = useSettings()
+  const [fixing, setFixing] = React.useState(false)
   if (!pr.checks.length) return <p className="text-[13px] text-muted-foreground">{t('code.noChecks')}</p>
+  const anyFailed = pr.checks.some((c) => FAILED_CHECK.includes(c.conclusion || ''))
+  const can = !!settings?.code_mode && pr.local_paths.length > 0
+  const fix = async () => {
+    setFixing(true)
+    try {
+      const r = await prApi.fixChecks(pr.full, pr.number)
+      void qc.invalidateQueries({ queryKey: ['sessions'] })
+      close()
+      navigate(`/sessions/${r.session}`)
+    } catch (e) {
+      toast.error(t('code.failed'), errorMessage(e))
+    } finally {
+      setFixing(false)
+    }
+  }
   return (
-    <ul className="grid gap-1" data-testid="pr-checks">
-      {pr.checks.map((c, i) => {
-        const failed = ['failure', 'timed_out', 'cancelled', 'action_required'].includes(c.conclusion || '')
-        const done = c.status === 'completed' || c.conclusion != null
-        return (
-          <li key={i} className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-[13px]">
-            {failed ? <CircleAlert className="size-4 shrink-0 text-destructive" /> : !done ? <Loader2 className="size-4 shrink-0 animate-spin text-warning" /> : <Check className="size-4 shrink-0 text-success" />}
-            <span className="min-w-0 truncate"><Sensitive>{c.name}</Sensitive></span>
-            {c.url && (
-              <a href={c.url} target="_blank" rel="noopener noreferrer" className="ml-auto flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground pointer-coarse:size-10" aria-label={t('pr.onGithub')}>
-                <ExternalLink className="size-3.5" />
-              </a>
-            )}
-          </li>
-        )
-      })}
-    </ul>
+    <div className="grid gap-2">
+      {anyFailed && pr.state === 'open' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Tooltip content={!settings?.code_mode ? t('pr.needCodeMode') : !pr.local_paths.length ? t('pr.needClone', { repo: pr.full }) : t('pr.fixChecksTip')}>
+            <span>
+              <Button size="sm" variant="outline" onClick={() => void fix()} disabled={fixing || !can} data-testid="pr-fix-checks">
+                {fixing ? <Loader2 className="animate-spin" /> : <Wrench />}
+                {t('pr.fixChecks')}
+              </Button>
+            </span>
+          </Tooltip>
+        </div>
+      )}
+      <ul className="grid gap-1" data-testid="pr-checks">
+        {pr.checks.map((c, i) => (
+          <CheckRow key={c.id ?? `${c.name}:${i}`} pr={pr} c={c} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function CheckRow({ pr, c }: { pr: Pull; c: Pull['checks'][number] }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const failed = FAILED_CHECK.includes(c.conclusion || '')
+  const done = c.status === 'completed' || c.conclusion != null
+  const job = !!c.job && typeof c.id === 'number'
+  const [open, setOpen] = React.useState(false)
+  const [log, setLog] = React.useState<{ text?: string; error?: string } | null>(null)
+  const [rerun, setRerun] = React.useState(false)
+  const show = () => {
+    setOpen((o) => !o)
+    if (log || !job) return
+    setLog({})
+    prApi.checkLog(pr.full, c.id as number).then((r) => setLog({ text: r.log }), (e) => setLog({ error: errorMessage(e) }))
+  }
+  const again = async () => {
+    setRerun(true)
+    try {
+      await prApi.checkRerun(pr.full, c.id as number)
+      toast.success(t('pr.rerunStarted'))
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: prKeys.one(pr.full, pr.number) }), 4000)   // GitHub lists the new run a moment later
+    } catch (e) {
+      toast.error(t('code.failed'), errorMessage(e))
+    } finally {
+      setRerun(false)
+    }
+  }
+  return (
+    <li className="min-w-0 rounded-md px-2 py-1 text-[13px]">
+      <div className="flex min-w-0 items-center gap-2">
+        {failed ? <CircleAlert className="size-4 shrink-0 text-destructive" /> : !done ? <Loader2 className="size-4 shrink-0 animate-spin text-warning" /> : <Check className="size-4 shrink-0 text-success" />}
+        <span className="min-w-0 truncate"><Sensitive>{c.name}</Sensitive></span>
+        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          {failed && job && (
+            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={show} aria-expanded={open} data-testid="pr-check-log">
+              <ScrollText className="size-3.5" /> {t('pr.checkLog')}
+            </Button>
+          )}
+          {failed && job && pr.can_write && pr.state === 'open' && (
+            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => void again()} disabled={rerun} data-testid="pr-check-rerun">
+              {rerun ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCw className="size-3.5" />} {t('pr.rerun')}
+            </Button>
+          )}
+          {c.url && (
+            <a href={c.url} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground pointer-coarse:size-10" aria-label={t('pr.onGithub')}>
+              <ExternalLink className="size-3.5" />
+            </a>
+          )}
+        </span>
+      </div>
+      {failed && !job && c.summary && <p className="mt-0.5 whitespace-pre-wrap pl-6 text-xs text-muted-foreground"><Sensitive>{c.summary}</Sensitive></p>}
+      {open && job && (
+        <div className="mt-1 pl-6" data-testid="pr-check-log-text">
+          {log?.error ? <p className="text-xs text-destructive">{log.error}</p> : log?.text === undefined ? <Skeleton className="h-16 w-full" /> : (
+            <pre className="max-h-80 overflow-auto rounded-md border bg-fill-1 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">{log.text || t('pr.checkLogEmpty')}</pre>
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 
@@ -421,7 +509,7 @@ function ActionBar({ pr }: { pr: Pull }) {
       if (await run('comment', () => prApi.comment(pr.full, pr.number, text.trim()), t('pr.commented'))) setText('')
       return
     }
-    const ok = await run(event, () => prApi.review(pr.full, pr.number, event, text.trim(), drafts), event === 'APPROVE' ? t('pr.approved') : event === 'REQUEST_CHANGES' ? t('pr.changesAsked') : t('pr.commented'))
+    const ok = await run(event, () => prApi.review(pr.full, pr.number, event, text.trim(), drafts, pr.head_sha), event === 'APPROVE' ? t('pr.approved') : event === 'REQUEST_CHANGES' ? t('pr.changesAsked') : t('pr.commented'))
     if (ok) {
       setText('')
       useDrafts.getState().clear(key)
@@ -429,9 +517,18 @@ function ActionBar({ pr }: { pr: Pull }) {
   }
   const failed = checksState(pr.checks) === 'failed'
   const blocked = pr.draft ? t('pr.blocked.draft') : pr.mergeable === false ? t('pr.blocked.conflict') : null
+  // the repository holds its merges (gate.py): Merge waits for the verification and the review, or is forced
+  const gateAt = React.useMemo(() => ({ repo: `github:${pr.full}`, number: pr.number }), [pr.full, pr.number])
+  const gate = useGate(gateAt, pr.state === 'open' && pr.can_write).data
+  const held = !!gate?.active && !gate.open
   const merge = async () => {
-    const ok = await confirm({ title: t('pr.mergeConfirm', { n: pr.number, base: pr.base }), description: failed ? t('pr.mergeFailedChecks') : t(`pr.method.${method}Desc`, { base: pr.base }), confirmText: t('pr.merge'), destructive: failed })
-    if (ok) await run('merge', () => prApi.merge(pr.full, pr.number, method, pr.head_sha), t('pr.merged'))
+    const ok = await confirm({
+      title: t('pr.mergeConfirm', { n: pr.number, base: pr.base }),
+      description: held ? t('code.gate.anywayDesc') : failed ? t('pr.mergeFailedChecks') : t(`pr.method.${method}Desc`, { base: pr.base }),
+      confirmText: held ? t('code.gate.anyway') : t('pr.merge'),
+      destructive: failed || held,
+    })
+    if (ok) await run('merge', () => prApi.merge(pr.full, pr.number, method, pr.head_sha, held), t('pr.merged'))
   }
   const closePr = async () => {
     if (await confirm({ title: t('pr.closeConfirm', { n: pr.number }), confirmText: t('pr.close'), destructive: true })) await run('close', () => prApi.close(pr.full, pr.number), t('pr.closed'))
@@ -458,6 +555,7 @@ function ActionBar({ pr }: { pr: Pull }) {
   const noClone = !pr.local_paths.length
   return (
     <div className="space-y-2 border-t px-3 py-2.5" data-testid="pr-actions">
+      {gate?.active && <GatePanel target={gateAt} gate={gate} onLeave={close} />}
       <Textarea value={text} onChange={(e) => setText(e.target.value)} minRows={1} maxRows={8} placeholder={drafts.length ? t('pr.reviewPh', { count: drafts.length }) : t('pr.commentPh')} className="text-[13px]"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
@@ -487,9 +585,9 @@ function ActionBar({ pr }: { pr: Pull }) {
           {pr.can_write && (
             <Tooltip content={blocked ?? (failed ? t('pr.checksFailed') : t(`pr.method.${method}Desc`, { base: pr.base }))}>
               <div className="flex">
-                <Button size="sm" className={cn(pr.methods.length > 1 && 'rounded-r-none')} onClick={() => void merge()} disabled={!!busy || !!blocked} data-testid="pr-merge">
+                <Button size="sm" variant={held ? 'outline' : 'default'} className={cn(pr.methods.length > 1 && 'rounded-r-none')} onClick={() => void merge()} disabled={!!busy || !!blocked} data-testid="pr-merge">
                   {spin('merge', <GitMerge />)}
-                  {t(`pr.method.${method}`)}
+                  {held ? t('code.gate.anyway') : t(`pr.method.${method}`)}
                 </Button>
                 {pr.methods.length > 1 && (
                   <DropdownMenu>

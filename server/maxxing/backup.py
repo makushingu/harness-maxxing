@@ -61,7 +61,7 @@ AUTHOR = ("Harness Maxxing", "backup@localhost")
 # Directories never descended into, files never copied (matched on the base name, case-insensitive).
 PRUNE_DIRS = {".git", "node_modules", "attachments", ".venv", "venv", "__pycache__", ".cache", ".trash",
               ".ssh", ".gnupg", META_DIR, "worktrees"}     # worktrees: copies of Code mode
-DENY_FILES = [r"secrets\.json", r"keys\.json", r"\.env", r".*\.env", r"\.env\..*", r".*\.pem", r".*\.key",
+DENY_FILES = [r"secrets\.json", r"secrets\.json\.cred", r"signins\.json", r"keys\.json", r"\.env", r".*\.env", r"\.env\..*", r".*\.pem", r".*\.key",
               r".*\.p12", r".*\.pfx", r"id_(rsa|dsa|ecdsa|ed25519).*", r".*credentials.*", r".*\.log",
               r".*\.jsonl", r".*\.sqlite3?", r".*\.db", r"\.netrc", r"\.git-credentials", r".*\.kdbx"]
 _DENY = re.compile(r"\A(?:" + "|".join(DENY_FILES) + r")\Z", re.I | re.S)    # S, \Z: a newline in a name hides nothing
@@ -936,6 +936,8 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
                 with config._lock:                                       # noqa: SLF001
                     cfg = config.load_config()
                     for k, clean in (("schedule", clean_schedule), ("include", clean_include)):
+                        if hold and k == "include":       # what the next backups send out: this server's own list
+                            continue
                         if saved["backup"].get(k):
                             try:
                                 cfg["backup"][k] = clean(saved["backup"][k])
@@ -1115,26 +1117,29 @@ def _strip_hooks(rel: str, data: bytes) -> tuple[bytes, object]:
 _AGENT_FILE = re.compile(r"\Aprojects/[^/]+/topics/[^/]+/agents/[^/]+/agent\.json\Z")
 _FOLDER_FILE = re.compile(r"\Aprojects/[^/]+(/topics/[^/]+)?/\.maxxing\.json\Z")
 _FOLDER_RULES = ("permission_mode", "allowed_tools", "browser", "devices")
+_GROUP_FILE = re.compile(r"\Aprojects/[^/]+/groups/[^/]+/group\.json\Z")
+_GROUP_RULES = ("members", "lead", "shared_files", "trust_members", "limits")   # who talks to whom, trusted or not
 
 
 def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
-    """agent.json / .maxxing.json restored on a server in use: their security settings stay the ones of this server
-    (a new agent comes back switched off, a new folder with the default rules; an agent or a trigger switched off here
-    stays off). -> (data to write, changed)."""
+    """agent.json / .maxxing.json / group.json restored on a server in use: their security settings stay the ones of
+    this server (a new agent comes back switched off, a new folder with the default rules, a new group without trust
+    between its members; an agent or a trigger switched off here stays off). -> (data to write, changed)."""
     agent = bool(_AGENT_FILE.match(rel))
-    if not agent and not _FOLDER_FILE.match(rel):
+    group = bool(_GROUP_FILE.match(rel))
+    if not agent and not group and not _FOLDER_FILE.match(rel):
         return data, False
     from . import agents
-    keys = (*agents.SECURITY_FIELDS, *agents.SECURITY_LIMITS) if agent else _FOLDER_RULES
+    keys = (*agents.SECURITY_FIELDS, *agents.SECURITY_LIMITS) if agent else _GROUP_RULES if group else _FOLDER_RULES
     try:
         d = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):        # nested too deep: never stops the restore
         d = None
     if not isinstance(d, dict):
         return data, False                       # not a settings file the product would read anyway
     try:
         local = json.loads(dest.read_text()) if dest.is_file() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         local = None
     out = dict(d)
     if isinstance(local, dict):
@@ -1144,6 +1149,9 @@ def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
                 out[k] = local[k]
         if agent:
             _keep_switched_off(out, local)
+    elif group:                                  # a group new here: its members' hand-overs count as outside text
+        out["trust_members"] = False
+        out.pop("limits", None)
     else:
         for k in keys if not agent else ():
             out.pop(k, None)

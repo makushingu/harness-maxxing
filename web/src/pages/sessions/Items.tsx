@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useT, useLang } from '@/i18n'
+import { useT, useLang, withGroups } from '@/i18n'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -812,7 +812,8 @@ export function ToolGroup({ items, live }: { items: Extract<Item, { kind: 'tool'
   )
 }
 
-export function toolDiff(name: string, input: Record<string, unknown>, writeLines = 0): DiffLine[] | null {
+/** `whole`: every line of a Write (what an approval is about); a tool card shows its first 200. */
+export function toolDiff(name: string, input: Record<string, unknown>, writeLines = 0, whole = false): DiffLine[] | null {
   const s = (v: unknown) => (typeof v === 'string' ? v : '')
   if (name === 'Edit') return lineDiff(s(input.old_string), s(input.new_string))
   if (name === 'MultiEdit' && Array.isArray(input.edits)) {
@@ -825,7 +826,7 @@ export function toolDiff(name: string, input: Record<string, unknown>, writeLine
   }
   if (name === 'Write') {
     const lines = s(input.content).split('\n')
-    const shown: DiffLine[] = lines.slice(0, 200).map((l) => ({ t: '+' as const, s: l }))
+    const shown: DiffLine[] = (whole ? lines : lines.slice(0, 200)).map((l) => ({ t: '+' as const, s: l }))
     const rest = Math.max(writeLines, lines.length) - shown.length
     if (rest > 0) shown.push({ t: ' ', s: `⋯ ${rest}` })
     return shown
@@ -834,7 +835,10 @@ export function toolDiff(name: string, input: Record<string, unknown>, writeLine
 }
 
 export function ToolInput({ name, input, diff, display }: { name: string; input: Record<string, unknown>; diff: DiffLine[] | null; display: string | null }) {
+  const t = useT()
   const open = useOpenPreview()
+  // the diff shows one occurrence: say when the edit changes them all
+  const everywhere = input.replace_all === true || (Array.isArray(input.edits) && input.edits.some((e: { replace_all?: unknown } | null) => e?.replace_all === true))
   const file = typeof input.file_path === 'string' ? input.file_path : typeof input.notebook_path === 'string' ? input.notebook_path : null
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
@@ -847,6 +851,7 @@ export function ToolInput({ name, input, diff, display }: { name: string; input:
           </button>
         </Tooltip>
       )}
+      {diff && everywhere && <p className="text-xs font-medium text-warning" data-testid="tool-replace-all">{t('sessions.diff.all')}</p>}
       {diff ? (
         <DiffView lines={diff} />
       ) : name === 'Bash' && typeof input.command === 'string' ? (
@@ -941,6 +946,8 @@ function ToolOutput({ text, error }: { text: string; error: boolean }) {
 }
 
 /* ---------------------------------------------------------------- meta rows */
+const TurnDetails = React.lazy(withGroups(['trace'], () => import('./TurnDetails')))
+
 function InitRow({ model }: { model: string }) {
   const { models } = React.useContext(ItemContext)
   return (
@@ -967,6 +974,7 @@ function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev'
   const { models, sid } = React.useContext(ItemContext)
   const { hidden } = useResultLine()
   const billed = useCostIsBilled()
+  const [details, setDetails] = React.useState(false)
   const show = (f: ResultField) => !hidden.includes(f)
   const u = ev.usage
   const ctx = (u?.input || 0) + (u?.cache_read || 0) + (u?.cache_write || 0)
@@ -993,7 +1001,12 @@ function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev'
         .filter(Boolean)
         .flatMap((el, i) => (i ? [<span key={`s${i}`} aria-hidden>·</span>, el] : [el]))}
       {changes && sid && <ChangesChip sid={sid} ev={changes} />}
-      <ResultLineMenu />
+      <ResultLineMenu onDetails={sid ? () => setDetails(true) : undefined} />
+      {details && sid && (
+        <React.Suspense fallback={null}>
+          <TurnDetails sid={sid} at={ev.at} onClose={() => setDetails(false)} />
+        </React.Suspense>
+      )}
     </div>
   )
 }

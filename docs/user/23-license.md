@@ -57,7 +57,9 @@ then `systemctl restart claude-maxxing`. The checkbox then shows it is turned of
 
 Unchecking everything (or **Stop, don't contact me**) stops it: the server sends nothing more and is never contacted
 again (security alerts included). To have what we have about it erased, ask us (see
-[harness-maxxing.com/privacy](https://harness-maxxing.com/privacy)). The counter is on by default since 2.0.0a94: an
+[harness-maxxing.com/privacy](https://harness-maxxing.com/privacy)). A new installation asks the question in the
+terminal (`ANON_COUNT=1` or `0` answers it in advance; without a terminal and without an answer, nothing is sent).
+On servers installed before, the counter is on by default since 2.0.0a94: an
 update turned it on once for servers where nobody had ever answered this choice; a server where someone had seen it
 and left it unchecked keeps it off. An update never turns on the email or the news.
 
@@ -124,7 +126,7 @@ comes from GitHub like every install.
 They used to update from signed archives. Since 2.0.0a87 they **move to the public git repository by themselves**:
 a few minutes after their next update (or at the next `maxxing update`) the code follows the `stable` branch of
 `github.com/makushingu/harness-maxxing`, at the same version, with the customizations kept; the key stays (Settings
-→ License). If it cannot move yet (no network, uncommitted changes in the code folder, an update being finished) it
+→ About). If it cannot move yet (no network, uncommitted changes in the code folder, an update being finished) it
 tries again every few hours and `maxxing doctor` says why.
 
 ## What is sent to the license server

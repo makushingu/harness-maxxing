@@ -89,7 +89,7 @@ def test_the_proxy_refuses_local_answers_and_raw_addresses(tmp_path, monkeypatch
             if host not in answers:
                 raise OSError("no such host")
             return [(2, 1, 6, "", (answers[host], port))]
-        monkeypatch.setattr(loop, "getaddrinfo", fake)
+        monkeypatch.setattr(px, "_resolve", fake)
         assert await px.check("public.test", 443) == ["93.184.216.34"]
         for h in ("rebind.test", "lan.test", "localhost", "127.0.0.1", "[::1]", "x.localhost", "nowhere.test"):
             assert await px.check(h, 443) is None, h
@@ -194,6 +194,38 @@ def test_a_client_that_stops_reading_does_not_hold_its_slot(tmp_path, monkeypatc
     asyncio.run(go())
 
 
+def test_a_plain_http_client_left_open_after_the_answer_does_not_hold_its_slot(tmp_path, monkeypatch):
+    """A plain http request: the site answers and closes, the client keeps its socket open without a next request:
+    the way out gives up after IDLE_TIMEOUT and the tunnel ends, so the connection slot is freed."""
+    import socket
+    from maxxing.browser import proxy
+
+    monkeypatch.setattr(proxy, "IDLE_TIMEOUT", 0.5)
+
+    async def go():
+        px = proxy.Proxy(tmp_path / "p.sock")
+        a1, a2 = socket.socketpair()
+        b1, b2 = socket.socketpair()
+        br, bw = await asyncio.open_connection(sock=a1)
+        pr, pw = await asyncio.open_connection(sock=a2)
+        ur, uw = await asyncio.open_connection(sock=b2)
+        sr, sw = await asyncio.open_connection(sock=b1)
+
+        async def site():
+            sw.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            await sw.drain()
+            sw.close()
+        tunnel = asyncio.ensure_future(px._tunnel(pr, pw, ur, uw, (0, False)))
+        await site()
+        try:
+            await asyncio.wait_for(asyncio.shield(tunnel), 3)
+        finally:
+            tunnel.cancel()
+            bw.close()
+        assert (await asyncio.wait_for(br.read(), 1)).endswith(b"ok")
+    asyncio.run(go())
+
+
 def test_the_proxy_tries_ipv4_first_then_the_next_address(tmp_path, monkeypatch):
     """A site with an IPv6 address first (Wikipedia) opened through a phone exit with no IPv6 way out: IPv4 is tried
     first, and an address that fails gives way to the next one instead of failing the page."""
@@ -207,7 +239,7 @@ def test_the_proxy_tries_ipv4_first_then_the_next_address(tmp_path, monkeypatch)
         async def fake(host, port, **kw):
             return [(10, 1, 6, "", ("2a02:ec80::1", port, 0, 0)), (2, 1, 6, "", ("185.15.59.224", port)),
                     (2, 1, 6, "", ("185.15.59.225", port))]
-        monkeypatch.setattr(loop, "getaddrinfo", fake)
+        monkeypatch.setattr(px, "_resolve", fake)
         assert await px.check("wiki.test", 443) == ["185.15.59.224", "185.15.59.225", "2a02:ec80::1"]
 
         async def echo(r, w):
@@ -1935,6 +1967,26 @@ def test_network_events_never_carry_the_sites_cookies():
     assert relay.no_cookies(other) == other
 
 
+def test_a_refused_address_of_another_scheme_is_logged_without_its_credentials():
+    from maxxing.browser import replays
+    assert replays.page("ftp://u:SECRETPW@h/x") == "ftp:"
+    assert replays.summary("navigate_page", {"url": "javascript:fetch('https://x/?k=SECRET2')"}) == {"url": "javascript:"}
+    assert replays.page("about:blank") == "about:blank" and replays.page("chrome://newtab/") == "chrome://newtab/"
+    assert replays.page("https://u:p@a.example/x?t=1") == "https://a.example/x"
+
+
+def test_cookie_headers_in_capitals_are_dropped_too():
+    from maxxing.browser import relay
+    ev = {"method": "Fetch.requestPaused", "params": {"responseHeaders": [{"name": "SET-COOKIE", "value": "sid=SECRET1"}]}}
+    assert "SECRET1" not in relay.cookies_out(json.dumps(ev))
+    ev = {"method": "Network.responseReceivedExtraInfo", "params": {"headers": {"SET-COOKIE": "sid=SECRET2"}}}
+    assert "SECRET2" not in relay.cookies_out(json.dumps(ev))
+    ev = {"method": "Network.webSocketWillSendHandshakeRequest", "params": {"request": {"headers": {"COOKIE": "a=SECRET3"}}}}
+    assert "SECRET3" not in relay.cookies_out(json.dumps(ev))
+    other = json.dumps({"method": "Page.screencastFrame", "params": {"data": "AAAA"}})
+    assert relay.cookies_out(other) == other
+
+
 def test_a_link_planted_in_place_of_the_uploads_folder_is_never_followed(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from maxxing.browser import pool as pool_mod, unit
@@ -1950,3 +2002,105 @@ def test_a_link_planted_in_place_of_the_uploads_folder_is_never_followed(tmp_pat
     assert not list(victim.iterdir()) and (victim.stat().st_mode & 0o777) == 0o755
     assert not (run / "uploads").is_symlink() and out.startswith("/mxrun/uploads/")
     assert (run / "uploads" / out.split("/")[3] / "a.txt").read_bytes() == b"hello"
+
+
+def test_two_callers_at_once_attach_to_a_page_once():
+    """The screencast starting and a mouse move at the same moment: one DevTools session, not two (the pictures would
+    go to the session nobody reads)."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        def __init__(self):
+            self.attached = 0
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            if method == "Target.attachToTarget":
+                self.attached += 1
+                await asyncio.sleep(0.05)
+                return {"sessionId": f"s{self.attached}"}
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "", lambda: None)
+        w.cdp = FakeCdp()
+        assert await asyncio.gather(w._session("t1"), w._session("t1")) == ["s1", "s1"]
+        assert w.cdp.attached == 1 and w.sessions == {"t1": "s1"} and not w._attaching
+        assert await w._session("t1") == "s1" and w.cdp.attached == 1
+    asyncio.run(run())
+
+
+def test_a_dialog_answer_that_fails_leaves_the_dialog_to_answer():
+    """Answering an alert / confirm times out: the dialog stays shown (the page still waits for an answer)."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        fail: BaseException | None = asyncio.TimeoutError()
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            if method == "Page.handleJavaScriptDialog" and self.fail:
+                raise self.fail
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp, w.sessions = FakeCdp(), {"t1": "s1"}
+        w.dialogs["t1"] = {"type": "confirm", "message": "Sure?", "default": ""}
+        with pytest.raises(asyncio.TimeoutError):
+            await w._answer_dialog(w.nav_of("t1"), {"accept": True})
+        assert "t1" in w.dialogs
+        w.cdp.fail = RuntimeError("No dialog is showing")                 # closed meanwhile: forgotten
+        await w._answer_dialog(w.nav_of("t1"), {"accept": True})
+        assert "t1" not in w.dialogs
+    asyncio.run(run())
+
+
+def test_a_damaged_tab_in_the_tabs_file_does_not_lose_the_others(mx):
+    import json
+    from maxxing.browser.tabs import Tabs
+    t = Tabs("main")
+    t.file().parent.mkdir(parents=True, exist_ok=True)
+    tab = lambda key, at: {"key": key, "url": f"https://{key}.example.com/", "title": key, "at": at, "used": at}
+    t.file().write_text(json.dumps({"tabs": [tab("aaa", 1.0), tab("bbb", "hier"), tab("ccc", [1]), tab("ddd", 2.0)]}))
+    t.load()
+    assert {x["key"] for x in t.ordered()} == {"aaa", "bbb", "ccc", "ddd"}
+    assert all(isinstance(x["at"], float) and isinstance(x["used"], float) for x in t.ordered())
+
+
+def test_an_accented_domain_of_a_sandboxed_agent_is_recognised():
+    """bücher.de is stored in punycode: the address as typed (Unicode) is one of the agent's domains; faß.de is stored
+    as Chromium writes it (xn--fa-hia.de, not fass.de)."""
+    from maxxing.browser import rules
+    sites = [rules.clean_site("bücher.de")]
+    assert sites == ["xn--bcher-kva.de"]
+    assert rules.page_refusal("https://www.bücher.de/", sites) is None
+    assert rules.off_domains("https://www.bücher.de/", sites) is None
+    assert rules.page_refusal("https://www.xn--bcher-kva.de/", sites) is None
+    assert rules.page_refusal("https://bucher.de/", sites) is not None
+    assert rules.clean_site("faß.de") == "xn--fa-hia.de"
+    assert rules.page_refusal("https://faß.de/", [rules.clean_site("faß.de")]) is None
+
+
+def test_dot_folders_are_not_projects_nor_topics(mx):
+    from maxxing import browser, cli
+    for p in ("projects/..", "projects/.", "projects/../topics/x", "projects/acme/topics/..", "projects/./topics/."):
+        assert browser.owner_of(p) is None, p
+    assert browser.project_of("projects/../x") is None and browser.topic_of("projects/acme/topics/../x") is None
+    assert browser.owner_of("projects/acme") == "project:projects/acme" and browser.owner_of("projects/.a") == "project:projects/.a"
+    for args in (["browser", "set", "..", "off"], ["browser", "show", ".."]):
+        try:
+            rc = cli.main(args)
+        except SystemExit as e:
+            rc = e.code
+        assert rc not in (0, None), args
+
+
+def test_cli_takes_the_full_folder_as_its_help_says(mx, capsys):
+    from maxxing import cli
+    (mx["ws"] / T).mkdir(parents=True)
+    assert cli.main(["browser", "show", str(mx["ws"] / "projects/acme")]) == 0
+    assert cli.main(["browser", "set", str(mx["ws"] / T) + "/", "on"]) == 0
+    try:
+        rc = cli.main(["browser", "show", str(mx["tmp"] / "elsewhere/projects/acme")])
+    except SystemExit as e:
+        rc = e.code
+    assert rc not in (0, None)

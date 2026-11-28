@@ -763,3 +763,114 @@ def test_a_mail_port_corrected_after_a_known_one_keeps_its_security(tmp_path):
                 walk('starttls', ['143', '14', '1', '19', '199', '1993']), walk('ssl', ['2', '25', '252', '2525']),
                 walk('ssl', ['587']), walk('ssl', ['constructor'])]""")
     assert out == ["starttls", "starttls", "starttls", "ssl", "starttls", "ssl"]
+
+
+def test_quick_add_labels_that_look_the_same_are_one_and_count_characters(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", """
+        const a = m.parseQuickAdd('x #caf\\u00e9 #cafe\\u0301', [], '2026-11-25')
+        const b = m.parseQuickAdd('y #' + '\\u{1F642}'.repeat(21), [], '2026-11-25')
+        return [a.labels, a.title, b.labels.length, b.title]""")
+    assert out == [["café"], "x", 1, "y"]
+
+
+def test_a_late_answer_to_a_widget_that_reloaded_never_reaches_the_new_document(tmp_path):
+    """A reload (or a link then Back) is a new widget document whose seq starts again at 1: it may greet before its
+    load event, at the same generation as the one that asked."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "widgetKey.ts", """const r = []
+        const s = m.newFrame(); m.frameLoaded(s); m.frameHello(s)
+        const asked = s.gen, doc = s.doc
+        m.frameBye(s); m.frameHello(s); r.push(m.mayReply(s, asked, doc), m.mayReply(s, s.gen, s.doc))
+        m.frameLoaded(s); m.frameHello(s); r.push(m.mayReply(s, asked, doc))
+        m.frameHello(s); r.push(m.mayReply(s, s.gen, s.doc))                          // a ping's hello: the same one
+        return r""")
+    assert out == [False, True, False, True]
+    src = (WEB / "pages" / "dashboard" / "HtmlWidget.tsx").read_text(encoding="utf-8")
+    assert "mayReply(seen.current, asked, doc)" in src and "mayReply(seen.current, r.asked, r.doc)" in src
+
+
+def test_a_chart_value_that_is_not_a_number_leaves_the_scale_of_the_others(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts",
+                  "return [[3, undefined], [1, NaN, 3], [8, 'n/a', -2], [null]].map((v) => m.chartScale(v).ticks)")
+    assert out == [[0, 2.5, 5], [0, 2.5, 5], [-2, 0, 10], [0, 0.5, 1]]
+    src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
+    assert src.count("Number.isFinite(p[1])") == 2                  # no bar, a gap in the line
+
+
+def test_the_branch_name_preview_is_the_name_the_server_gives(tmp_path):
+    from maxxing import worktrees
+    src = (WEB / "features" / "code" / "copyApi.ts").read_text(encoding="utf-8")
+    a = src.index("export function branchSlug(")
+    (tmp_path / "slug.ts").write_text(src[a:src.index("\n}\n", a) + 3], encoding="utf-8")
+    texts = ["Straße reparieren", "Ærø", "Fix the login page!", "Łódź đường", "Crème brûlée, øl og æbler", "İstanbul ﬁx",
+             "a" * 30 + " ß " + "b" * 30]
+    out = _run_ts(tmp_path, tmp_path / "slug.ts", f"return {json.dumps(texts)}.map((t) => m.branchSlug(t))")
+    assert out == [worktrees.slug(t) for t in texts]
+
+
+def test_a_grouped_alert_repeated_today_is_shown_under_today(tmp_path):
+    src = (WEB / "pages" / "feed" / "index.tsx").read_text(encoding="utf-8")
+    a = src.index("function byDay(")
+    (tmp_path / "days.ts").write_text("type FeedEvent = { id: number; at: number }\nexport "
+                                      + src[a:src.index("\n}\n", a) + 3], encoding="utf-8")
+    day = 86400
+    # ids newest first, as the server sends them: id 1 is an alert of yesterday repeated now (its date moved)
+    events = [{"id": 3, "at": 10 * day + 100}, {"id": 2, "at": 9 * day + 100}, {"id": 1, "at": 10 * day + 200}]
+    out = _run_ts(tmp_path, tmp_path / "days.ts",
+                  f"return m.byDay({json.dumps(events)}).map((d) => d.events.map((e) => e.id))")
+    assert out == [[1, 3], [2]]
+
+
+def test_an_agent_menu_item_held_down_never_reaches_the_long_press_of_the_card():
+    src = (WEB / "features" / "agents" / "AgentMenu.tsx").read_text(encoding="utf-8")
+    a = src.index("<DropdownMenuContent align=\"start\"")
+    content = src[a:src.index(">", src.index("aria-label=", a))]
+    for ev in ("onContextMenu", "onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel"):
+        assert f"{ev}={{stop}}" in content, ev
+
+
+def test_the_team_forward_dialog_forgets_the_session_chosen_the_previous_time():
+    src = (WEB / "features" / "team" / "Dialogs.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function ForwardDialog("):]
+    body = body[:body.index("\n}\n")]
+    resets = re.findall(r"React\.useEffect\(\(\) => \{\n    if \(!open\) return\n(.*?)\n  \}, \[open\]\)", body, re.S)
+    assert resets and all(f in resets[0] for f in ("setSession('')", "setPath('')", "setMode('existing')"))
+
+
+def test_an_invitation_asked_before_the_team_dialog_was_reopened_is_not_shown():
+    src = (WEB / "features" / "team" / "Friends.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function AddFriendDialog("):]
+    assert "opened.current += 1" in body[:body.index("}, [open])")]
+    assert re.search(r"const n = opened\.current\s+invite\.mutate\(undefined, \{ onSuccess: \(r\) => n === opened\.current && setCode", body)
+
+
+def test_the_join_error_goes_once_the_link_is_changed_or_tried_again():
+    src = (WEB / "features" / "team" / "Friends.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function AddFriendDialog("):]
+    assert re.search(r"const doJoin = \(\) => \{\s+setJoinError\(''\)", body)
+    assert re.search(r"onChange=\{\(e\) => \{\s+setPaste\(e\.target\.value\)\s+setJoinError\(''\)", body)
+
+
+def test_a_chart_value_sent_as_text_is_drawn_like_a_number(tmp_path):
+    """An extension in shell / jq often sends "40": the scale counts it; null, "" and "abc" stay points without a value."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        return [m.chartScale(['40', '7']), m.chartScale([null, '', 'abc', 8]).max,
+                [m.chartValue(' 12 '), m.chartValue(null), m.chartValue(''), m.chartValue('abc')].map((v) => Number.isFinite(v) ? v : 'nan')]""")
+    assert out == [{"min": 0, "max": 50, "ticks": [0, 25, 50]}, 10, [12, "nan", "nan", "nan"]]
+    src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
+    assert "chartValue(p[1])" in src
+
+
+def test_a_very_long_chart_series_still_gets_a_scale(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const v = Array.from({ length: 200000 }, (_, i) => i % 97 - 10)
+        return m.chartScale(v)""")
+    assert out == {"min": -10, "max": 100, "ticks": [-10, 0, 100]}
+
+
+def test_the_chart_tooltip_shows_a_dash_for_a_point_without_a_value(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const f = (n) => n + ' €'
+        return [null, undefined, NaN, 'abc', 0, '40'].map((v) => m.tipValue(v, f))""")
+    assert out == ["–", "–", "–", "–", "0 €", "40 €"]
+    src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
+    assert "tipValue(s.points[hover]?.[1], fmtV)" in src and "?.[1] ?? 0" not in src

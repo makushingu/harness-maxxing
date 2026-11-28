@@ -14,7 +14,7 @@
 // Sidebar screenshots (hm-sidebar-proto):
 //   MOCK_FEATURES=all  -> optional pages on (agents/mail/infra/team/tasks/git_page) + page extension "radar" pinned;
 //                         default = fresh install (all off, nothing pinned; stock "notes" page extension kept).
-//   MOCK_LANG=fr       -> settings.language (default en).
+//   MOCK_LANG=fr       -> settings.language (default en; any interface language).
 //   Settings carry those *_page flags + sidebar_order (GET/PUT /api/settings); page extensions carry pinned/pin_order
 //   (PATCH /api/extensions/:id {pinned}, PUT /api/extensions/pins {order}). /api/usage returns a Max plan (5 h and week moving,
 //   see meters(); MOCK_METERS=off = 5 h 23 %, week 47 %). Empty stubs: /api/agents, /api/team, /api/feed so the shell's badges do not 404.
@@ -31,6 +31,7 @@ const PORT = Number(process.env.MOCK_PORT || 8809)
 const HOST = '127.0.0.1'
 const ROOT = '/root/maxxing'
 const VERSION = '2.0.0'
+const UI_LANGS = ['en', 'fr', 'es', 'de', 'zh', 'ja'] // src/lib/types.ts LANGUAGE_IDS
 const SETUP_TOKEN = 'dev-token'
 const DEFAULT_PASSWORD = 'password123'
 const SCENARIOS = ['setup', 'login', 'onboarding', 'ready', 'maxxing']
@@ -168,7 +169,7 @@ function buildState(scenario) {
     ],
     fs: new Map(),
   }
-  if (process.env.MOCK_LANG === 'fr') st.settings.language = 'fr'
+  if (UI_LANGS.includes(process.env.MOCK_LANG)) st.settings.language = process.env.MOCK_LANG
 
   if (scenario !== 'setup' && scenario !== 'onboarding') {
     // full workspace
@@ -637,7 +638,7 @@ function topicObj(p, tp) {
   const ss = S.sessions.filter((s) => s.path === pth && !s.archived)
   const th = S.telegram.threads.find((x) => x.path === pth)
   return { name: tp.name, project: p.name, path: pth, description: tp.description || '', session_count: ss.length, archived_count: S.sessions.filter((s) => s.path === pth && s.archived).length,
-    running: ss.filter((s) => s.state === 'running').length, unread: ss.filter((s) => s.unread).length, errors: ss.filter((s) => s.unread && s.state === 'error').length, telegram_thread: th ? th.thread_id : null,
+    running: ss.filter((s) => s.state === 'running').length, unread: ss.filter((s) => s.unread).length, errors: ss.filter((s) => s.unread && s.state === 'error').length, telegram_thread: th ? th.thread_id : null, session_order: tp.session_order || [],
     ...(MOCK_ALL ? { agents: mockAgents().filter((a) => a.project === p.name && a.topic === tp.name) } : {}) }
 }
 function projectObj(p) {
@@ -739,6 +740,7 @@ function startTurn(s, text, attachments = [], cid = '') {
     const cost = +(0.02 + Math.random() * 0.12).toFixed(4)
     s.turns += 1; s.cost_usd = +(s.cost_usd + cost).toFixed(4); s.real_model = model; s.context_tokens = 20000 + Math.floor(Math.random() * 30000)
     s.last_text = answer.replace(/[*`#]/g, '').slice(0, 200); s.updated = now(); s.unread = true; s.state = 'idle'
+    if (S.settings.code_mode) addEvents(s, { type: 'changes', n: s.turns, repos: [codeRepo()], at: now() })   // the Changes view (features/code)
     addEvents(s, { type: 'assistant', text: answer, at: now() },
       { type: 'result', ok: true, cost_usd: cost, duration_ms: 3400, model, usage: { input: 820, output: 164, cache_read: 19870, cache_write: 512 }, at: now() })
     bus('sessions', 'workspace')
@@ -1184,6 +1186,48 @@ R('POST', '/api/auth/password', ({ body }) => {
   return { ok: true }
 })
 
+// two-step sign-in with an authenticator app, recovery codes, signed-in browsers (Settings -> Security)
+const MOCK_2F = { totp: false, recovery: 0 }
+const mockCodes = () => Array.from({ length: 10 }, (_, i) => `abcd-efgh-ijkl-mn${String(i).padStart(2, '0')}`)
+R('GET', '/api/auth/second-factor', () => ({ telegram: false, totp: MOCK_2F.totp, recovery_left: MOCK_2F.recovery }))
+R('POST', '/api/auth/totp', ({ body }) => {
+  if (body.password !== S.password) fail(401, 'bad_password', 'Current password is wrong')
+  return { secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Harness%20Maxxing%3Amock?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Harness%20Maxxing&algorithm=SHA1&digits=6&period=30' }
+})
+R('POST', '/api/auth/totp/confirm', ({ body }) => {
+  if (!/^\d{6}$/.test(String(body.code || '').replace(/\s/g, ''))) fail(400, 'bad_code', 'Wrong code')
+  Object.assign(MOCK_2F, { totp: true, recovery: 10 })
+  return { ok: true, recovery_codes: mockCodes() }
+})
+R('POST', '/api/auth/totp/off', ({ body }) => {
+  if (body.password !== S.password) fail(401, 'bad_password', 'Current password is wrong')
+  if (!body.code) fail(400, 'bad_code', 'Wrong code')
+  Object.assign(MOCK_2F, { totp: false, recovery: 0 })
+  return { ok: true }
+})
+R('POST', '/api/auth/recovery-codes', ({ body }) => {
+  if (body.password !== S.password) fail(401, 'bad_password', 'Current password is wrong')
+  MOCK_2F.recovery = 10
+  return { recovery_codes: mockCodes() }
+})
+const MOCK_BROWSERS = { legacy: true, list: [
+  { id: 'b1', label: 'Chrome · Windows', ip: '203.0.113.7', current: true, age: 20 },
+  { id: 'b2', label: 'Safari · iPhone', ip: '198.51.100.24', current: false, age: 5400 },
+  { id: 'b3', label: 'Firefox · Linux', ip: '2001:db8::42', current: false, age: 3 * 86400 },
+] }
+R('GET', '/api/auth/devices', () => ({
+  devices: MOCK_BROWSERS.list.map(({ age, ...d }) => ({ ...d, created: Math.floor(Date.now() / 1000) - age - 3600, seen: Math.floor(Date.now() / 1000) - age })),
+  legacy: MOCK_BROWSERS.legacy, legacy_current: false,
+}))
+R('POST', '/api/auth/devices/disconnect-others', () => {
+  Object.assign(MOCK_BROWSERS, { legacy: false, list: MOCK_BROWSERS.list.filter((d) => d.current) })
+  return { ok: true }
+})
+R('DELETE', '/api/auth/devices/:id', ({ params }) => {
+  MOCK_BROWSERS.list = MOCK_BROWSERS.list.filter((d) => d.id !== params.id)
+  return { ok: true }
+})
+
 /* ---- onboarding */
 R('GET', '/api/onboarding', () => onboardingObj())
 // Installed themes (Settings -> Appearance): two examples, as the server sends them once checked (themes.py).
@@ -1198,6 +1242,26 @@ const MOCK_THEMES = [
     css: '& .rounded-xl { box-shadow: 0 0 0 1px oklch(0.75 0.17 55 / 0.25) }', css_state: 'stale', warnings: [] },
 ]
 R('GET', '/api/themes', () => ({ themes: MOCK_THEMES, errors: [] }))
+// Settings -> Community: the catalogue of the website, the report of one listing, its install
+const MOCK_CATALOGUE = [
+  { slug: 'shopify-stats', type: 'widget', tab: 'extension', title: 'Shopify stats', description: 'Sales of the day on the dashboard.', repo: 'someone/shopify-stats', sha: 'a'.repeat(40), server_code: true, stars: 4, author: 'someone', banner: '', url: 'https://harness-maxxing.com/community/shopify-stats' },
+  { slug: 'neon-sunset', type: 'theme', tab: 'theme', title: 'Neon sunset', description: 'A dark theme with warm accents.', repo: 'someone/neon', sha: 'b'.repeat(40), server_code: false, stars: 2, author: 'someone', banner: '', url: 'https://harness-maxxing.com/community/neon-sunset' },
+]
+const communityInstalled = []
+R('GET', '/api/community/installed', () => ({ packages: communityInstalled }))
+R('GET', '/api/community/catalogue', () => ({ items: MOCK_CATALOGUE }))
+R('POST', '/api/community/catalogue/:slug/check', ({ params }) => {
+  const listing = MOCK_CATALOGUE.find((x) => x.slug === params.slug)
+  if (!listing) fail(400, 'package', 'this listing is not in the catalogue')
+  return { kind: listing.tab, id: listing.slug, sha256: 'c'.repeat(64), files: 4, summary: '1 point to read first, 1 to know.', runs_on_server: listing.server_code, counts: { danger: 1, warn: 1, info: 0 }, listing,
+    findings: [{ level: 'danger', code: 'process', what: 'starts a process on the server', file: 'api.py', line: 12, excerpt: 'subprocess.run(cmd)' }, { level: 'warn', code: 'host', what: 'calls the host api.shopify.com', file: 'api.py', line: 30, excerpt: '' }] }
+})
+R('POST', '/api/community/catalogue/:slug/install', ({ params, body }) => {
+  if (body?.sha256 !== 'c'.repeat(64) || !body?.read_it) fail(409, 'changed', 'the content is not the one that was checked')
+  const it = MOCK_CATALOGUE.find((x) => x.slug === params.slug)
+  communityInstalled.push({ kind: it.tab, id: it.slug, sha256: body.sha256, source: `${it.url} @ ${it.sha.slice(0, 12)}`, installed_at: Math.floor(Date.now() / 1000), state: 'ok' })
+  return { kind: it.tab, id: it.slug, record: {} }
+})
 /* ---- getting-started guide (guide.py): cards "written" 1.5 s after they are asked */
 const GUIDE = { file: null }
 const GUIDE_WRITES = new Set(['welcome', 'first-prompt', 'memory', 'agents', 'agents-sessions', 'crons', 'tasks', 'code', 'sites', 'mail', 'content', 'final'])
@@ -1327,6 +1391,12 @@ R('PATCH', '/api/workspace/projects/:project/topics/:topic', ({ params, body }) 
   bus('workspace', 'sessions')
   return topicObj(p, tp)
 })
+R('PUT', '/api/workspace/projects/:project/topics/:topic/sessions-order', ({ params, body }) => {
+  const tp = findProject(params.project).topics.find((x) => x.name === params.topic) || fail(404, 'not_found', 'Topic not found')
+  tp.session_order = [...new Set((body.names || []).filter((x) => typeof x === 'string'))]
+  bus('workspace')
+  return { sessions: tp.session_order }
+})
 R('DELETE', '/api/workspace/projects/:project/topics/:topic', ({ params }) => {
   const p = findProject(params.project)
   const tp = p.topics.find((x) => x.name === params.topic) || fail(404, 'not_found', 'Topic not found')
@@ -1393,6 +1463,9 @@ R('POST', '/api/sessions/open', ({ body }) => {
 // the phones that get the notifications (webpush.py): one, so the per-session switch shows
 const PUSH_DEVICES = [{ id: 'demo-phone', label: 'Chrome · Android', at: Date.now() / 1000 - 86400 }]
 R('GET', '/api/push/devices', () => PUSH_DEVICES)
+const FEED_SETTINGS = { telegram: true, push: 'all', health: false, sources: [], hooks: [], kinds: [], rules: ['auto', 'off', 'silent', 'loud'] }
+R('GET', '/api/feed/settings', () => FEED_SETTINGS)
+R('PUT', '/api/feed/settings', ({ body }) => Object.assign(FEED_SETTINGS, body && typeof body.push === 'string' ? { push: body.push } : {}))
 R('GET', '/api/sessions', ({ q }) => {
   const pth = q.get('path')
   const arch = q.get('archived') === '1'
@@ -1716,6 +1789,95 @@ R('PATCH', '/api/tasks/:id', ({ params, body }) => {
   applyTask(tk, body); bus('tasks')
   return tk
 })
+// the session started for a task: here its pull request is already open, one check failed (taskflow.py)
+R('POST', '/api/tasks/:id/session', ({ params, body }) => {
+  const tk = S.tasks.tasks.find((x) => x.id === params.id) || fail(404, 'not_found', 'Task not found')
+  Object.assign(tk, { session: body.session, status: tk.status === 'todo' ? 'doing' : tk.status,
+    work: { branch: 'session/fix-the-login-page', github: 'acme/app', pr: { number: 12, url: 'https://github.com/acme/app/pull/12', draft: false },
+      checks: { total: 3, ok: 2, failed: 1, pending: 0 }, merged: null } })
+  bus('tasks')
+  return tk
+})
+// ---- the pull request of that task, in the PR view: one failed job, its log, "Fix the checks" (gitview.py) ----
+R('GET', '/api/git/pull', ({ q }) => {
+  const t = now()
+  return { full: 'acme/app', number: Number(q.get('number')) || 12, title: 'Fix the login page', body: 'The form keeps the e-mail on an error.',
+    author: { login: 'ann', avatar: '' }, association: 'OWNER', outside: false, state: 'open', draft: false, mergeable: true, mergeable_state: 'unstable',
+    merged: false, head: 'session/fix-the-login-page', head_sha: 'a'.repeat(40), head_repo: 'acme/app', fork: false, base: 'main',
+    url: 'https://github.com/acme/app/pull/12', created: t - 3600, updated: t - 600, commits: 1, add: 4, del: 1, files: [], files_total: 0,
+    conversation: [], line_comments: [], methods: ['squash'], can_write: true, local_paths: ['/srv/app'],
+    checks: [{ name: 'tests', status: 'completed', conclusion: 'failure', url: 'https://github.com/acme/app/actions/runs/1/job/55', id: 55, job: true, summary: '' },
+      { name: 'lint', status: 'completed', conclusion: 'success', url: null, id: 56, job: true, summary: '' },
+      { name: 'ci/deploy-preview', status: 'completed', conclusion: 'failure', url: null, id: null, job: false, summary: 'The preview could not be built' }] }
+})
+R('GET', '/api/git/pull/check-log', () => ({ log: 'Run sh test.sh\nFAIL: status.txt says broken, expected ok\n##[error]Process completed with exit code 1.' }))
+R('POST', '/api/git/pull/check-rerun', () => ({ ok: true }))
+R('POST', '/api/code/fix-checks', () => {
+  const tk = S.tasks.tasks.find((x) => x.session) || fail(409, 'no_failed_check', 'no check of this pull request has failed')
+  const s = findSession(tk.session)
+  startTurn(s, '[GitHub, pull request #12 of acme/app, watched by Harness]\n\nChecks failed on aaaaaaaaa:\n- tests: failure')
+  bus('sessions')
+  return { session: s.id, path: s.path, started: false }
+})
+// ---- the Changes view of a turn: one repository, one commit to push, its verification command (verify.py) ----
+function codeRepo() {
+  return { root: '/srv/app', name: 'app', branch: 'session/fix-the-login-page', pre: 'a'.repeat(40), post: 'now', add: 4, del: 1,
+    files: [{ path: 'src/login.js', old: null, status: 'M', add: 4, del: 1, binary: false }] }
+}
+const verifyState = { command: '', run: null, fixed: false, pushed: 0, gate: false, review: 'missing', verified: 'missing', merged: null }
+const verifyOut = () => ({ command: verifyState.command, suggest: verifyState.command ? [] : ['npm test', 'npm run lint'], run: verifyState.run, gate: verifyState.gate })
+// the merge gate of that repository (gate.py): pull request #12 waits for the verification and a review by another model
+function gateOut() {
+  if (!verifyState.gate) return { active: false }
+  const v = verifyState
+  return { active: true, sha: 'a'.repeat(40), branch: 'session/fix-the-login-page', checks: { state: 'ok', total: 2, ok: 2, failed: 0 },
+    verify: { state: v.verified, command: 'npm test' },
+    review: { state: v.review, session: null, model: v.review === 'missing' ? null : 'claude-sonnet-5-5', summary: v.review === 'accepted' ? 'The form keeps the e-mail; the test covers it.' : '', comments: 0, rounds: 0, max: 3 },
+    open: v.verified === 'passed' && v.review === 'accepted' }
+}
+R('GET', '/api/code/gate', gateOut)
+R('POST', '/api/code/gate/verify', () => { verifyState.verified = 'passed'; return gateOut() })
+R('POST', '/api/code/gate/review', () => {
+  const gen = GEN
+  verifyState.review = 'running'
+  setTimeout(() => { if (gen === GEN) verifyState.review = 'accepted' }, 1200)
+  return gateOut()
+})
+R('POST', '/api/git/pull/merge', ({ body }) => {
+  if (verifyState.gate && !gateOut().open && !body.anyway) fail(409, 'gate_closed', 'this repository holds its merges')
+  verifyState.merged = body.anyway ? 'anyway' : 'open'
+  return { merged: true }
+})
+R('GET', '/api/git/pull/merged-how', () => ({ merged: verifyState.merged }))   // for the journey only: how the merge went through
+R('GET', '/api/sessions/:id/changes', ({ q }) => ({ scope: q.get('scope') || 'turn', n: Number(q.get('n')) || null, repos: [codeRepo()] }))
+R('GET', '/api/code/status', () => ({ root: '/srv/app', name: 'app', branch: 'session/fix-the-login-page', upstream: 'origin/session/fix-the-login-page',
+  ahead: verifyState.pushed ? 0 : 1, behind: 0, dirty: 0, github: null, pr: null, merged_pr: null, checks: null }))
+R('POST', '/api/code/push', () => { verifyState.pushed += 1; return { branch: 'session/fix-the-login-page', ahead: 0 } })
+R('GET', '/api/code/verify', verifyOut)
+R('PUT', '/api/code/verify', ({ body }) => {
+  if (body.command !== undefined) Object.assign(verifyState, { command: String(body.command || ''), run: null })
+  if (body.gate !== undefined) verifyState.gate = !!body.gate
+  return verifyOut()
+})
+R('POST', '/api/code/verify', () => {
+  const gen = GEN
+  verifyState.run = { state: 'running', command: verifyState.command, sha: 'a'.repeat(40), clean: true, started: now(), fresh: true }
+  setTimeout(() => {
+    if (gen !== GEN || !verifyState.run) return
+    const ok = verifyState.fixed
+    Object.assign(verifyState.run, { state: ok ? 'passed' : 'failed', exit: ok ? 0 : 1, ended: now(),
+      tail: ok ? '$ npm test\n3 tests passed\n\n[exit 0]' : '$ npm test\nFAIL login.test.js: the e-mail is lost on an error\n\n[exit 1]' })
+  }, 1200)
+  return verifyOut()
+})
+R('POST', '/api/code/verify/stop', verifyOut)
+R('POST', '/api/code/verify/fix', ({ body }) => {
+  const s = findSession(body.session)
+  verifyState.fixed = true
+  startTurn(s, '[Harness, verification of this repository]\n\nThe verification command `npm test` failed (exit 1) in /srv/app.')
+  bus('sessions')
+  return { session: s.id }
+})
 R('DELETE', '/api/tasks/:id', ({ params }) => {
   const tk = S.tasks.tasks.find((x) => x.id === params.id) || fail(404, 'not_found', 'Task not found')
   S.tasks.tasks = S.tasks.tasks.filter((x) => x !== tk); bus('tasks')
@@ -1887,9 +2049,9 @@ R('DELETE', '/api/backup', () => {
 /* ---- settings & secrets */
 R('GET', '/api/settings', () => S.settings)
 R('PUT', '/api/settings', ({ body }) => {
-  if (body.language !== undefined && !['en', 'fr'].includes(body.language)) fail(422, 'invalid', 'language must be en or fr')
+  if (body.language !== undefined && !UI_LANGS.includes(body.language)) fail(422, 'invalid', `language must be one of ${UI_LANGS.join(', ')}`)
   if (body.public_url !== undefined && body.public_url && !/^https?:\/\//.test(body.public_url)) fail(422, 'invalid', 'public_url must start with http(s)://')
-  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'usage_widget', 'memory_max_lines', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
+  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
   return S.settings
 })
 /* ---- feedback: checked first (a word decides here: "bug" or "idea" is sent, "model" or "API" is for this
@@ -1986,7 +2148,23 @@ R('GET', '/api/system/logs', ({ q }) => {
   const unit = q.get('unit') || 'claude-maxxing'
   if (!S.services.some((s) => s.name === unit)) fail(404, 'not_found', 'Unknown unit')
   const n = Math.min(2000, Math.max(1, parseInt(q.get('lines') || '200', 10) || 200))
-  return { lines: journal(unit, n) }
+  const text = (q.get('q') || '').toLowerCase()
+  const level = q.get('level') || ''
+  if (!text && !level && !q.get('since')) return { lines: journal(unit, n) }
+  // a search: the same journal, filtered (the mock knows WARN / ERROR by the word in the line)
+  const all = journal(unit, 2000)
+  const hit = all.filter((l) => (!text || l.toLowerCase().includes(text)) && (!level || level === 'info' || /WARN|ERROR/.test(l)) && (level !== 'error' || /ERROR/.test(l)))
+  return { lines: hit.slice(-n), matched: hit.length, scanned: all.length, truncated: false }
+})
+R('GET', '/api/system/metrics', () => ({ enabled: !!S.metrics?.enabled, has_token: !!S.metrics?.token, url: 'http://127.0.0.1:8787/metrics' }))
+R('PUT', '/api/system/metrics', ({ body }) => {
+  const first = !!body.enabled && !S.metrics?.token
+  S.metrics = { enabled: !!body.enabled, token: S.metrics?.token || (body.enabled ? 'hmx_mock-token-0001' : '') }
+  return { enabled: S.metrics.enabled, has_token: !!S.metrics.token, url: 'http://127.0.0.1:8787/metrics', token: first ? S.metrics.token : null }
+})
+R('POST', '/api/system/metrics/token', () => {
+  S.metrics = { enabled: !!S.metrics?.enabled, token: 'hmx_mock-token-' + String(Date.now()).slice(-4) }
+  return { enabled: S.metrics.enabled, has_token: true, url: 'http://127.0.0.1:8787/metrics', token: S.metrics.token }
 })
 R('GET', '/api/system/version', () => ({ version: VERSION, commit: 'a1b2c3d', latest_commit: 'e4f5a6b', behind: 3 }))
 R('POST', '/api/system/update', () => ({ ok: true }))
@@ -1995,20 +2173,75 @@ R('GET', '/api/system/changelog', () => ({ version: VERSION, entries: [
   { version: '1.9.0', label: '', current: false, body: '- Earlier release.' },
 ] }))
 R('GET', '/api/memory', () => ({ max_lines: S.settings.memory_max_lines ?? 200, files: [
-  { path: 'memory.md', level: 'global', lines: 42, bytes: 2100, over: false },
+  { path: 'memory.md', level: 'global', lines: 42, bytes: 2100, over: false, modified: now() - 7200 },
   { path: 'projects/acme/memory.md', level: 'project', lines: 260, bytes: 14000, over: (S.settings.memory_max_lines ?? 200) > 0 && 260 > (S.settings.memory_max_lines ?? 200) },
   { path: 'projects/acme/topics/blog/memory.md', level: 'topic', lines: 80, bytes: 4100, over: false },
 ] }))
 R('POST', '/api/memory/compact', () => ({ session: S.sessions[0] || null }))
+// what the memory review wrote (Undo) or proposes (Accept / Refuse): Settings -> Memory
+const MOCK_REVIEW = { list: [
+  { id: 'mr1', state: 'new', level: 'topic', action: 'add', at: now() - 3600, text: 'Articles go out on Tuesdays.', old: '', why: 'said in 3 sessions', file: 'projects/acme/topics/blog/memory.md', auto: false, session: null, can: ['accept', 'refuse'] },
+  { id: 'mr2', state: 'applied', level: 'agent', action: 'add', at: now() - 86400, text: 'Wait 30 s after asking for the export (2026-11-27)', old: '', why: 'failed twice without', file: 'projects/acme/topics/blog/agents/writer/memory.md', auto: true, session: null, can: ['undo'] },
+] }
+R('GET', '/api/memory/review', () => ({ mode: 'auto', items: MOCK_REVIEW.list }))
+R('POST', '/api/memory/review/:pid/:action', ({ params }) => {
+  const it = MOCK_REVIEW.list.find((x) => x.id === params.pid)
+  if (!it) return { result: 'unknown or already handled' }
+  if (params.action === 'accept') Object.assign(it, { state: 'applied', can: ['undo'] })
+  else MOCK_REVIEW.list = MOCK_REVIEW.list.filter((x) => x !== it)
+  return { result: params.action === 'accept' ? 'added' : params.action === 'undo' ? 'taken back' : 'rejected' }
+})
 // the day's spend of the mock is fixed: $8.40
 R('GET', '/api/stats/budget', () => ({ usd_per_day: S.settings.daily_budget_usd || 0, spent_today: 8.4, reached: !!S.settings.daily_budget_usd && S.settings.daily_budget_usd <= 8.4 }))
-R('GET', '/api/stats/tokens', () => {
+function mockTokenStats() {
   const row = (total) => ({ input: Math.round(total * 0.05), output: Math.round(total * 0.05), cache_read: Math.round(total * 0.85), cache_write: Math.round(total * 0.05), total, cost_usd: total / 400000, turns: Math.round(total / 50000), sessions: 3 })
   const days = Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10), tokens: 200000 + ((i * 7919) % 9) * 90000, cost_usd: 1.2 }))
   return { totals: row(12_500_000), projects: [{ name: 'acme', ...row(9_000_000) }, { name: '', ...row(3_500_000) }],
     topics: [{ path: 'projects/acme/topics/blog', ...row(6_000_000) }, { path: 'projects/acme/topics/shop', ...row(3_000_000) }],
     sessions: (S.sessions || []).slice(0, 5).map((x, i) => ({ id: x.id, title: x.title, path: x.path, archived: false, updated: x.updated, ...row(2_000_000 - i * 300_000) })),
+    agents: mockAgents().slice(0, 2).map((a, i) => ({ path: a.path, label: a.display_name, name: a.name, agent: a.display_name, ...row(1_800_000 - i * 700_000), days: days.slice(-14).map((d) => ({ ...d, tokens: Math.round(d.tokens / (4 + i)) })) })),
     days, at: now() }
+}
+R('GET', '/api/stats/tokens', () => mockTokenStats())
+// Settings -> Usage, CSV / JSON buttons: the same columns as the server (stats.export_rows), from the mock's figures
+const EXPORT_COUNTS = ['total', 'input', 'output', 'cache_read', 'cache_write', 'cost_usd', 'turns']
+const EXPORT_COLUMNS = { days: ['date', 'tokens', 'cost_usd'], projects: ['project', ...EXPORT_COUNTS, 'sessions'],
+  topics: ['path', 'label', 'agent', ...EXPORT_COUNTS, 'sessions'], agents: ['path', 'agent', 'label', ...EXPORT_COUNTS, 'sessions'],
+  sessions: ['id', 'title', 'path', 'archived', 'updated', ...EXPORT_COUNTS] }
+R('GET', '/api/stats/export', ({ q, res }) => {
+  const group = q.get('group') || 'days', format = q.get('format') || 'csv'
+  if (!EXPORT_COLUMNS[group]) fail(400, 'bad_group', 'group is one of ' + Object.keys(EXPORT_COLUMNS).join(', '))
+  if (!['csv', 'json'].includes(format)) fail(400, 'bad_format', 'format is csv or json')
+  const cols = EXPORT_COLUMNS[group]
+  const rows = (mockTokenStats()[group] || []).map((r) => {
+    const x = group === 'sessions' ? r : { ...r, project: r.name || '', agent: r.agent || r.name || '' }
+    return Object.fromEntries(cols.map((c) => [c, x[c] ?? '']))
+  })
+  const cell = (v) => { const t = String(v); return typeof v === 'string' && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t }
+  const quote = (t) => (/[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t)
+  const body = format === 'csv' ? [cols.join(','), ...rows.map((r) => cols.map((c) => quote(cell(r[c]))).join(','))].join('\n') + '\n'
+    : JSON.stringify({ group, columns: cols, rows })
+  res.writeHead(200, { 'Content-Type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json',
+    'Content-Disposition': `attachment; filename="harness-usage-${group}.${format}"`, 'Cache-Control': 'no-store' })
+  res.end(body)
+  return RAW
+})
+// What a turn did (the "Turn details" window): two turns for every session of the mock.
+function mockTurns() {
+  const t = now()
+  const info = (n, at, prompt, extra) => ({ n, at, prompt, state: 'done', duration_s: 41.2, cost_usd: 0.31, model: 'claude-opus-4-5', tokens: { input: 1200, output: 2400, cache_read: 182000, cache_write: 9000 },
+    total_tokens: 194600, model_calls: 3, tool_calls: 3, errors: 1, ...extra })
+  return [info(1, t - 3 * HOUR, 'Draft the weekly article', {}), info(2, t - 2 * HOUR, 'Shorten the intro and fix the title', { duration_s: 18.4, cost_usd: 0.12 })]
+}
+R('GET', '/api/sessions/:id/turns', () => ({ turns: mockTurns() }))
+R('GET', '/api/sessions/:id/turns/:n', ({ params }) => {
+  const turn = mockTurns().find((x) => String(x.n) === params.n)
+  if (!turn) fail(404, 'not_found', 'Unknown turn')
+  const at = turn.at
+  const model = (d, context) => ({ kind: 'model', at: at + d, model: turn.model, context, cache_read: Math.round(context * 0.9), cache_write: 3000, text_chars: 420, thinking: d < 1, sub: false })
+  const tool = (d, name, summary, extra = {}) => ({ kind: 'tool', at: at + d, name, summary, duration_s: 1.4, error: false, done: true, sub: false, ...extra })
+  return { turn: { ...turn, steps_dropped: 0, steps: [model(0.4, 61000), tool(3.1, 'Read', 'Read drafts/article.md'), tool(4.9, 'Bash', 'npm run lint', { error: true, duration_s: 6.2 }),
+    model(11.6, 64500), tool(14.2, 'Edit', 'Edit drafts/article.md'), { kind: 'note', at: at + 15, level: 'info', text: 'Context compacted' }, model(16, 66200)] } }
 })
 R('GET', '/api/usage', () => ({ available: true, plan: 'Max', source: 'api', seen_at: now(),
   five_hour: { pct: +meters().five.toFixed(1), resets_at: now() + 2 * HOUR }, seven_day: { pct: +meters().week.toFixed(1), resets_at: now() + 3 * DAY } }))
@@ -2058,6 +2291,12 @@ R('POST', '/api/jarvis/new', () => { jarvisSid = ''; return jarvisStatus() })
 R('PUT', '/api/jarvis/settings', () => jarvisStatus())
 R('POST', '/api/jarvis/work/:id/close', () => jarvisStatus())
 R('GET', '/api/agents', () => ({ agents: mockAgents(), avatar: {} }))
+R('GET', '/api/agents/:project/:topic/:name', ({ params }) => {
+  const a = mockAgents().find((x) => x.project === params.project && x.topic === params.topic && x.name === params.name)
+  if (!a) fail(404, 'not_found', 'Unknown agent')
+  return { ...a, crons: [], webhooks: [], trigger_stats: {} }
+})
+R('GET', '/api/agents/:project/:topic/:name/thread', () => ({ messages: [] }))
 R('GET', '/api/agents/layout', () => ({ projects: [], colors: {}, agents: {} }))
 // MOCK_FEATURES=all: three chats (a DM with unread messages, a quiet DM, a group) for the Team bubbles.
 const TEAM = (() => {
@@ -2267,6 +2506,8 @@ function resetScenario(name) {
   for (const id of Object.keys(S?.timers || {})) for (const h of S.timers[id]) clearTimeout(h)
   GEN++
   S = buildState(name)
+  Object.assign(openShared, { ids: null, rev: 0 })   // the sessions of the state before no longer exist
+  Object.assign(verifyState, { command: '', run: null, fixed: false, pushed: 0, gate: false, review: 'missing', verified: 'missing', merged: null })
   startMaxxing()
   for (const set of sessionSubs.values()) for (const r of set) r.end()
   sessionSubs.clear()

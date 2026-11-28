@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, mac, pkg
 
 CACHE_S = 30
 DISK_WARN, DISK_ERROR = 90.0, 97.0
@@ -50,6 +50,8 @@ def cpu_pct() -> float | None:
     0.25 s on every first call), except after more than 10 min without a call: a 0.1 s sample.
     Calls closer than 1 s apart repeat the last value."""
     global _cpu_prev, _cpu_last
+    if mac.is_mac():
+        return mac.cpu_pct()
     try:
         now = time.time()
         busy, total = _cpu_times()
@@ -73,6 +75,8 @@ def cpu_pct() -> float | None:
 
 
 def meminfo() -> dict[str, int]:
+    if mac.is_mac():
+        return mac.meminfo()
     out: dict[str, int] = {}
     try:
         with open("/proc/meminfo") as f:
@@ -90,6 +94,8 @@ def meminfo() -> dict[str, int]:
 
 def loadavg() -> list[float]:
     try:
+        if mac.is_mac():
+            return [round(x, 2) for x in os.getloadavg()]
         with open("/proc/loadavg") as f:
             return [float(x) for x in f.read().split()[:3]]
     except (OSError, ValueError):
@@ -97,6 +103,8 @@ def loadavg() -> list[float]:
 
 
 def uptime_s() -> float:
+    if mac.is_mac():
+        return mac.uptime_s()
     try:
         with open("/proc/uptime") as f:
             return float(f.read().split()[0])
@@ -118,7 +126,8 @@ def disk(path: Path | None = None) -> dict[str, float]:
 # ---- services -------------------------------------------------------------------------------
 def service_names() -> list[str]:
     extra = config.load_config().get("services_extra") or []
-    names = list(CORE_SERVICES)
+    cron = pkg.cron_service()                         # `crond` on Fedora, `cronie` on Arch
+    names = [cron if n == "cron" else n for n in CORE_SERVICES]
     for n in extra:
         if isinstance(n, str) and n and n not in names:
             names.append(n)
@@ -135,7 +144,12 @@ def _systemctl_show_all(names: list[str]) -> dict[str, dict[str, str]]:
     systemctl prints one block per unit, separated by a blank line, in the order asked."""
     if not names:
         return {}
-    cmd = ["systemctl", "show", *names, "--no-pager"]
+    if mac.is_mac():                                # launchd: our own agent is the only service there
+        return {SELF_UNIT: mac.service_info()} if SELF_UNIT in names else {}
+    if config.user_mode() and SELF_UNIT in names and len(names) > 1:   # our unit is the user's, the others the system's
+        rest = [n for n in names if n != SELF_UNIT]
+        return {**_systemctl_show_all(rest), **_systemctl_show_all([SELF_UNIT])}
+    cmd = [*(config.sd() if names == [SELF_UNIT] else ["systemctl"]), "show", *names, "--no-pager"]
     for p in _PROPS:
         cmd += ["-p", p]
     try:
@@ -161,7 +175,7 @@ def _state(name: str, info: dict[str, str]) -> dict[str, Any] | None:
     mono = info.get("ActiveEnterTimestampMonotonic", "0")
     if active and mono.isdigit() and int(mono) > 0:
         since = round(time.time() - (time.monotonic() - int(mono) / 1e6), 0)
-    return {"name": name, "label": LABELS.get(name) or info.get("Description") or name, "active": active,
+    return {"name": name, "label": LABELS.get("cron" if name in ("crond", "cronie") else name) or info.get("Description") or name, "active": active,
             "enabled": info.get("UnitFileState") in ("enabled", "enabled-runtime", "static", "alias"),
             "since": since, "state": info.get("ActiveState", "")}
 
@@ -282,12 +296,13 @@ def _seen_path() -> Path:
     return config.STATE / "health-seen.json"
 
 
-def issue_id(issue: dict) -> str:
+def issue_id(issue: dict, ref: bool = True) -> str:
     """Stable id of an issue: its code and text without the numbers ("Last backup is 31 h old" keeps the id of
-    "30 h old"; another job failing is another issue). Quoted names keep their digits ("Backup 1" / "Backup 2")."""
+    "30 h old"; another job failing is another issue). Quoted names keep their digits ("Backup 1" / "Backup 2").
+    `ref=False`: the id without the issue's `ref`, as it was before ids held one (marks made before that update)."""
     text = "".join(part if i % 2 else "".join(c for c in part if not c.isdigit())
                    for i, part in enumerate(re.split(r'("[^"]*")', issue["text"])))
-    key = issue["code"] + ":" + text + (f":{issue['ref']}" if issue.get("ref") else "")
+    key = issue["code"] + ":" + text + (f":{issue['ref']}" if ref and issue.get("ref") else "")
     return hashlib.sha1(key.encode()).hexdigest()[:12]
 
 
@@ -305,6 +320,8 @@ def _apply_seen(issues: list[dict]) -> None:
         for i in issues:
             i["id"] = issue_id(i)
             at = seen.get(i["id"])
+            if at is None and i.get("ref"):                 # a mark made before ids held the ref: carried over
+                at = seen.get(issue_id(i, ref=False))
             i["seen"] = at is not None and now - at < SEEN_TTL_S
             if i["seen"]:
                 keep[i["id"]] = at
@@ -379,8 +396,9 @@ def _collect() -> dict:
                              f"Disk {dsk['pct']:.0f} % full ({dsk['free'] / 1e9:.1f} GB free)"))
     if mem["total"] and mem["avail"] < MEM_MIN:
         issues.append(_issue("warn", "low_memory", f"Only {mem['avail'] // (1024 * 1024)} MB of RAM available"))
-    infos = _systemctl_show_all(list(WATCHED))
-    for name in WATCHED:
+    watched = [pkg.cron_service() if n == "cron" else n for n in WATCHED]
+    infos = _systemctl_show_all(watched)
+    for name in watched:
         st = _state(name, infos.get(name, {}))
         if st and st["enabled"] and not st["active"]:
             issues.append(_issue("error", "service_down", f"Service {st['label']} is {st['state'] or 'inactive'}"))

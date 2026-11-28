@@ -247,6 +247,7 @@ class Guard:
     def read_file(self, f: str, max_bytes: int) -> tuple[Path, bytes]:
         import os
         self.readable(f)
+        _needs_o_path()
         try:                                    # a handle on the name only (opening a device could act already)
             pfd = os.open(f, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
         except OSError as e:
@@ -271,6 +272,7 @@ class Guard:
         if into:
             p = p / default_name
         self.writable(str(p))
+        _needs_o_path()
         try:
             dfd = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         except OSError as e:
@@ -396,6 +398,14 @@ def _ordinary(fd: int, name: str):
     if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
         raise Refused(f"{name}: not an ordinary file (an agent reads and writes ordinary files with one name only)")
     return st
+
+
+def _needs_o_path() -> None:
+    """The files of a mail are read and written through handles on their names (O_PATH, /proc/self/fd): Linux only.
+    On macOS they are refused rather than opened with a weaker check."""
+    import os
+    if not hasattr(os, "O_PATH"):
+        raise Refused("files of a mail (attach a file, save an attachment) are not available on macOS yet")
 
 
 def _fd_path(fd: int) -> str:
@@ -687,7 +697,11 @@ def _write(a, acc: dict, out, guard: Guard | None = None, g: dict | None = None)
                 from .mail import outbox
                 why = "every message waits for the owner's OK" if g["approve_send"] == "always" else \
                     f"new recipient{'s' if len(new) > 1 else ''}: {', '.join(new)}"
-                res = outbox.queue(acc, guard.path, draft, files, why)
+                with outbox.agent_lock(guard.path):
+                    if store.outbox_waiting(guard.path) >= outbox.WAITING_MAX:
+                        raise Refused(f"{outbox.WAITING_MAX} messages of this agent already wait for the owner's "
+                                      "OK: nothing more until the owner answers them in Notifications")
+                    res = outbox.queue(acc, guard.path, draft, files, why)
                 guard.note(acc, source, a.folder, "draft", "waiting for the owner's OK")
                 print(json.dumps(res) if out else f"not sent yet: {why}. The message is in {res['folder']} (uid "
                       f"{res['uid']}) and waits for the owner's OK in Notifications; do not send it again.\n"

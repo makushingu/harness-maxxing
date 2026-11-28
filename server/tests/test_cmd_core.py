@@ -966,6 +966,22 @@ def test_update_signature_signed_tag_is_enough(env, repos, monkeypatch, capsys):
     assert "tag v1.1 signature verified" in capsys.readouterr().out
 
 
+def test_update_signature_default_stops_an_unsigned_published_version(env, repos, monkeypatch, capsys):
+    """Mode "stable": on the branch that only takes published versions, an unsigned one is refused; a
+    server that has no way to check (no ssh-keygen, old git) is warned and updates."""
+    clone, seen = _signed_update_env(env, repos, monkeypatch, verify_commit=1)
+    monkeypatch.setattr(cmd_core, "signature_mode", lambda branch: "auto")
+    monkeypatch.setattr(cmd_core, "signature_unavailable", lambda: "")
+    assert run_cli("update") == 1
+    assert "no valid signature" in capsys.readouterr().out
+    assert any("+refs/tags/v*:refs/tags/v*" in c for c in seen)          # the tags are fetched before the check
+    assert "signed?" not in (clone / "CHANGELOG.md").read_text()
+    monkeypatch.setattr(cmd_core, "signature_unavailable", lambda: "ssh-keygen is not installed")
+    assert run_cli("update") == 0
+    assert "was not checked: ssh-keygen is not installed" in capsys.readouterr().out
+    assert "signed?" in (clone / "CHANGELOG.md").read_text()
+
+
 def test_doctor_update_signature(env, repos, monkeypatch):
     monkeypatch.setattr(config, "CODE", repos["clone"])
     assert cmd_core.check_update_signature() is None
@@ -1098,3 +1114,17 @@ def test_branch_names_reject_a_trailing_newline():
     from maxxing import cmd_core
     assert cmd_core._BRANCH_RE.match("feat/x")
     assert not cmd_core._BRANCH_RE.match("feat/x\n")
+
+
+def test_uninstall_without_root_leaves_the_system_files(env, monkeypatch):
+    """An installation without root never wrote the Caddy site, the slices nor the fail2ban jail: those of a system
+    installation on the same machine stay."""
+    run_cli("init", "--workspace", str(env["ws"]), "--quiet")
+    monkeypatch.setattr(cmd_core, "USER_MODE", True)
+    jail = env["etc"] / "harness-maxxing.local"
+    monkeypatch.setattr(cmd_core, "F2B_JAIL", jail)
+    for f in (cmd_core.UNIT_PATH, cmd_core.CADDY_SITE, cmd_core.JOBS_SLICE_PATH, jail):
+        f.write_text("x\n")
+    assert run_cli("uninstall", "--yes") == 0
+    assert not cmd_core.UNIT_PATH.exists()                    # its own unit goes
+    assert cmd_core.CADDY_SITE.exists() and cmd_core.JOBS_SLICE_PATH.exists() and jail.exists()

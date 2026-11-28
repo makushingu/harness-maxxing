@@ -59,6 +59,51 @@ At the bottom of each repository block:
 
 Claude never commits or pushes through these buttons: they only run when you click them.
 
+## Verify before you send
+
+Give a repository its **verification command**: the one line that says whether the code is good (its tests, its
+lint: `npm test`, `uv run pytest`, `make check`...). In the Changes view, under the buttons of the repository, click
+**Set a verification command**: Harness proposes the commands the repository declares itself (`package.json`,
+`pyproject.toml`, `Makefile`, `Cargo.toml`, `go.mod`) and you keep or type one. Nothing is guessed nor run before
+that. The command belongs to the repository: its separate copies share it.
+
+- **Verify** runs it in the folder you look at (the copy of the session, or the clone) and shows **Passed** or
+  **Failed**, with **Output** (the end of what it printed). A result is about one state of the code: after another
+  commit or another change it is marked *before the last changes*. **Stop** ends a run; a run is stopped by itself
+  after 20 minutes.
+- **Fix** sends the end of a failed output to the session, so that Claude finds the cause, fixes it and runs the
+  command again.
+- **Push** and **Pull request** run the command first when its last result is not about the code as it is. A failure
+  sends nothing and says so; **Push anyway** stays one click away.
+
+The command is a shell command of yours: it runs with the rights of the server, like the preparation command of a
+copy. A push Claude does itself in a turn is not held by it.
+
+## Hold the merges of a repository
+
+Under the verification command, **Hold the merges of this repository until verified and reviewed** turns the merge
+gate on for that repository - and only that one; it is off everywhere until you tick it. From then on, merging a pull
+request of that repository in the PR view, or a separate copy into its base, waits for three things **on the commit
+to merge**:
+
+- **Checks**: the checks of GitHub are green (a pull request without checks waits for none).
+- **Verification**: the verification command passed on that commit, in a folder of this server. It runs by itself
+  when the review starts; **Verify** runs it again. A repository without a command has nothing to run.
+- **Review**: another Claude model than the one that wrote the code read the changes and said *accepted* - Sonnet
+  for code written by Opus or Fable, Opus otherwise. The review is a session of its own, in plan mode (it changes no
+  file), on its own copy; **Read it** opens it. It starts by itself when Harness opens the pull request; **Ask for
+  the review** starts it for any other pull request or copy.
+
+When the review asks for changes, they go to the session that wrote the code, which fixes and commits; the new
+commit is reviewed again a few minutes later, three rounds at most for a branch. A new commit always needs its own
+verification and its own review: nothing carries over. The same goes when the base moved after the review: merging
+the copy would first merge the base into it, a commit nobody checked, so the merge is held until you merge the base
+into the copy (or ask Claude to) and that commit is verified and reviewed in turn.
+
+Until the three are green the button reads **Merge anyway**: it asks for a confirmation and merges, your call. The
+gate holds the merges done from Harness; a merge done on GitHub itself is ruled by the repository's settings there.
+A review is a turn of Claude like any other and counts in your usage. The models are both Claude models for now.
+
 ## Pull requests in Harness
 
 With a GitHub token (**Settings → Keys**), a pull request opens **in Harness**, in the same panel as the changes:
@@ -68,7 +113,11 @@ outside the repository are marked), or from the pull request badge of the Change
 - **Conversation**: the description, the comments and the reviews. **Files**: the same list and the same diff as the
   Changes view; click a line number (Shift for several) to comment on those lines: your comments wait (**pending**)
   until you send them with your review. A file's diff is shown whole; for a file too big for GitHub to send its diff,
-  a link opens it on GitHub. **Checks**: what passed, failed or still runs.
+  a link opens it on GitHub. **Checks**: what passed, failed or still runs. A failed job of GitHub Actions has
+  **Log** (the end of its log, up to the error) and **Run again**; a check from another service shows what it says of
+  itself. **Fix the checks** sends the failed checks and the end of their logs to the session that works on the pull
+  request - or starts one on it - so that Claude reproduces the failure, fixes its cause and pushes. The same button
+  is on a task whose pull request has a failed check.
 - At the bottom: **Comment**, **Approve**, **Request changes**, **Merge** (squash, merge or rebase, as the repository
   allows; refused for a draft or a conflict; a warning when checks failed). ⋯ **Close the pull request**. GitHub stays
   one click away (↗).
@@ -103,8 +152,9 @@ its own folder and its own branch, so two sessions on the same repository never 
   repository, with the syntax of `.gitignore` (the same file Claude Code reads); every new copy gets them.
 - **Ports**: each copy has 10 ports of its own (4100-4109 for the first one, 4110-4119 for the next…), so that the dev
   servers of two copies never fight for 3000. Claude knows them; your preparation command and scripts read the first
-  one in `$MAXXING_PORT`. Hover the branch in the bar to see them.
-- **The bar above the composer**: the branch, `← main`, the commits of the branch, what is not committed; one main
+  one in `$MAXXING_PORT`. Hover the branch in the bar (tap it on a phone) to see them.
+- **The bar above the composer**: the branch, `← main`, the commits of the branch, what is not committed (on a
+  phone in short: `↑3` commits, `↓12` new on main, `•7` not committed; tap the branch for the full line); one main
   button: **Open a PR** on a GitHub repository, **Merge into main** otherwise. ⋯ **Bring in main** (asks Claude to
   merge the latest main and settle the conflicts), **Discard the copy**.
 - **Finish** (the main button or ⋯): open a pull request, merge into the base on this server, or discard. Files not
@@ -133,7 +183,8 @@ command on the server). Then:
 - **+** opens another one, in any repository of the session; one tab per terminal; drag the top edge to resize.
 - Select text, then **Send the selection to Claude**: it goes into your next message as a quote.
 - A page reload finds the terminals again with what they printed. They close when you close them, after 30 minutes
-  without activity, or when the Harness service restarts. 4 at most at a time.
+  without activity, when the sign-in they belong to ends (sign-out, password change, **Disconnect** in Settings ->
+  Security) or when the Harness service restarts. 4 at most at a time.
 - On a phone the drawer takes most of the screen, with a row of keys a phone keyboard lacks (Esc, Tab, Ctrl+C,
   arrows).
 - Agents never get a terminal.

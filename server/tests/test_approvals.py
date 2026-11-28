@@ -287,6 +287,32 @@ def test_a_request_written_while_the_server_was_down_is_announced_once(client, t
     assert [m["kind"] for m in agents.thread(A) if m.get("approval") == rid] == ["approval"]
 
 
+@pytest.mark.parametrize("bad", [["s1"], {"id": 1}, 7])
+def test_a_request_with_a_session_that_is_not_text_does_not_stop_the_watcher(client, mx, bad):
+    from maxxing import approval_mcp, approvals
+    folder = approvals.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    approval_mcp.write_atomic(folder / "0123456789abcdef.json", {
+        "id": "0123456789abcdef", "session": bad, "tool": ["Bash"], "kind": {}, "status": "pending",
+        "input": {"command": "ls"}, "at": time.time(), "expires": time.time() + 1800})
+    approvals.prime()
+    approvals.scan(force=True)
+    assert approvals.pending()[0]["session"] == "" and approvals.waiting("") == 0
+
+
+@pytest.mark.parametrize("bad", [["s1"], {"id": 1}])
+def test_answering_a_request_with_a_session_that_is_not_text_is_not_a_500(client, mx, bad):
+    from maxxing import approval_mcp, approvals
+    folder = approvals.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    rid = "0123456789abcdee"
+    approval_mcp.write_atomic(folder / f"{rid}.json", {
+        "id": rid, "session": bad, "tool": "Bash", "status": "pending", "input": {"command": "ls"},
+        "at": time.time(), "expires": time.time() + 1800})
+    assert approvals.decide(rid, "deny")["status"] == "deny"
+    assert approval_mcp.read(folder / f"{rid}.json")["status"] == "deny"
+
+
 def test_two_answers_at_once_only_one_wins(client, mx):
     from maxxing import approval_mcp, approvals
     folder = approvals.folder()
@@ -638,6 +664,14 @@ def test_a_topic_in_mode_sandbox_runs_in_claude_codes_sandbox_and_full_access_le
     assert approvals.short("Bash", {"command": "apt install x", "dangerouslyDisableSandbox": True}) == "Bash outside the sandbox: apt install x"
 
 
+def test_a_sandboxed_topic_session_cannot_edit_anything_in_its_agents_folder(client, topic, mx):
+    from maxxing import agent_guard, config
+    folder = config.workspace() / topic
+    deny = agent_guard.topic_settings(topic)["permissions"]["deny"]
+    assert f"Edit(/{folder}/agents/**)" in deny      # an agent's .claude/settings.json (hooks), .mcp.json, CLAUDE.md
+    assert f"Edit(/{folder}/.maxxing.json)" in deny and f"Edit(/{folder}/.claude/settings.json)" in deny
+
+
 def test_full_access_is_refused_outside_a_sandboxed_topic(client, topic, mx):
     assert client.patch("/api/workspace/projects/acme/topics/blog", json={"permission_mode": "ask"}).status_code == 200
     sid = client.post("/api/sessions", json={"path": topic, "message": "APPROVE push"}).json()["id"]
@@ -647,3 +681,70 @@ def test_full_access_is_refused_outside_a_sandboxed_topic(client, topic, mx):
     assert r.status_code == 400 and "not_sandboxed" in r.text
     client.post(f"/api/approvals/{p['id']}", json={"decision": "deny"})
     wait_idle(client, sid)
+
+
+def _quiet_watcher(monkeypatch) -> None:
+    from maxxing import approvals
+    approvals._parsed.clear(); approvals._seen.clear(); approvals._sig["v"] = None
+    for n in ("_note", "_invalidate", "_feed_new", "_telegram", "_post"):
+        monkeypatch.setattr(approvals, n, lambda *a, **k: None)
+
+
+def test_a_decided_request_with_nan_times_is_still_cleaned_up(mx, monkeypatch):
+    from maxxing import approvals
+    _quiet_watcher(monkeypatch)
+    monkeypatch.setattr(approvals, "_running", lambda sid: True)
+    d = approvals.folder()
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"{'a' * 16}.json"
+    f.write_text('{"id":"%s","session":"s1","status":"deny","at":NaN,"decided_at":NaN}' % ("a" * 16))
+    assert next(x for x in approvals._all() if x["id"] == "a" * 16)["decided_at"] is None
+    approvals.scan(force=True)
+    assert f.exists()                           # decided just now: kept for a day
+    old = time.time() - approvals.KEEP_S - 60
+    os.utime(f, (old, old))
+    approvals.scan(force=True)
+    approvals.scan(force=True)
+    assert not f.exists()
+
+
+@pytest.mark.parametrize("age, expired", [(10 * 86400, True), (60, False), (None, True)])
+def test_an_agent_change_request_without_a_valid_expiry_still_expires(mx, monkeypatch, age, expired):
+    from maxxing import approval_mcp, approvals
+    _quiet_watcher(monkeypatch)
+    monkeypatch.setattr(approvals, "_running", lambda sid: False)
+    d = approvals.folder()
+    d.mkdir(parents=True, exist_ok=True)
+    rid = "c" * 16
+    at = "x" if age is None else time.time() - age
+    approval_mcp.write_atomic(d / f"{rid}.json", {"id": rid, "session": "s1", "status": "pending", "at": at,
+                                                  "kind": "agent_change", "expires": "x", "tool": "Bash", "input": {}})
+    approvals.scan(force=True)
+    assert (approval_mcp.read(d / f"{rid}.json")["status"] == "expired") is expired
+
+
+def test_the_feed_buttons_of_a_request_that_is_gone_end_the_event(client, mx):
+    from maxxing import feed
+    ev = feed.post("Approval", source="agents", ref="approval:0123456789abcdef",
+                   actions=[{"id": "allow", "label": "Allow"}, {"id": "deny", "label": "Deny"}])
+    r = client.post(f"/api/feed/{ev['id']}/act/allow")
+    assert r.status_code < 500
+    assert feed.get(ev["id"])["resolved"]
+
+
+def test_a_sandboxed_topic_never_runs_a_path_taking_command_outside_without_asking(topic):
+    from maxxing import agent_guard
+    allow = agent_guard.topic_settings(topic)["permissions"]["allow"]
+    assert "Bash(maxxing tasks:*)" in allow
+    assert not any(r.startswith(("Bash(maxxing pdf", "Bash(maxxing video")) for r in allow)
+
+
+def test_a_sandboxed_separate_copy_cannot_change_its_own_claude_settings(topic, tmp_path):
+    from maxxing import agent_guard
+    copy = str(tmp_path / "copy")
+    st = agent_guard.topic_settings(topic, copy)
+    assert copy in st["sandbox"]["filesystem"]["allowWrite"]
+    deny_write = st["sandbox"]["filesystem"]["denyWrite"]
+    assert {f"{copy}/.claude/settings.json", f"{copy}/.mcp.json", f"{copy}/.maxxing.json"} <= set(deny_write)
+    deny = st["permissions"]["deny"]
+    assert f"Edit(/{copy}/.claude/settings.json)" in deny and f"Edit(/{copy}/.mcp.json)" in deny

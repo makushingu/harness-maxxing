@@ -805,6 +805,7 @@ def _start(path: str, me: str, item: dict, st: dict, g: dict) -> str | None:
         outside = item.get("reason") == "handover" and not g["trust_members"]
         files = _origin_files(path, me, st)
         st.setdefault("turns", {})
+        made = ""
         try:
             if not fresh:
                 st["turns"][sid] = {"outside": outside}
@@ -815,16 +816,28 @@ def _start(path: str, me: str, item: dict, st: dict, g: dict) -> str | None:
                 env = {"MAXXING_AGENT": me, "MAXXING_AGENT_TRIGGER": f"group:{path}", "MAXXING_AGENT_DEPTH": "0",
                        "MAXXING_AGENT_GROUP": path}
                 title = f"{a['name'] or slug(me)} - {g['emoji'] + ' ' if g['emoji'] else ''}{g['name'] or parse(path)[1]}"
-                s = service.create_session(me, message=_message(path, me, item, st, True), title=title,
-                                           attachments=files or None,
+                first = _message(path, me, item, st, True)
+                # outside text: the session exists (and its mark is written) before its first turn starts, which
+                # reads it (turn_outside) from another process
+                s = service.create_session(me, message=None if outside else first, title=title,
+                                           attachments=None if outside else files or None,
                                            model=a["model"] or None, source="agent", notify=False, cron=True,
                                            env=env, timeout_s=a["limits"]["timeout_s"],
                                            permission_mode=a["permission_mode"],
                                            sender=_group_sender(path, g))
-                sid = s["id"]
+                sid = made = s["id"]
                 sessions[me] = sid
                 st["turns"][sid] = {"outside": outside}
+                if outside:
+                    _write_state(path, st)
+                    service.send_message(sid, first, attachments=files or None, source="agent",
+                                         sender=_group_sender(path, g))
         except Exception as e:  # noqa: BLE001 - SessionError (bad model, busy...)
+            if made:                # its first message never went: the next turn starts afresh (header, since)
+                sessions.pop(me, None)
+                st["turns"].pop(made, None)
+                with contextlib.suppress(Exception):
+                    service.delete_session(made)
             post(path, "skip", f"{_at(g, me)}: {e}", author=me, reason="error")
             return None
         st.setdefault("since", {})[me] = time.time()

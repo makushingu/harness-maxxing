@@ -417,3 +417,29 @@ def test_the_memory_files_list_shows_whole_paths_on_a_phone():
     src = (WEB / "pages" / "settings" / "sections" / "Memory.tsx").read_text()
     cell = re.search(r'<td className="([^"]*)" title=\{mask\(f\.path', src)
     assert cell and {"max-md:whitespace-normal", "max-md:[overflow-wrap:anywhere]"} <= set(cell[1].split())
+
+
+def test_copy_bar_merge_button_is_capped_so_the_menu_stays_on_screen():
+    # "Merge into <base>" with a long base (release/2026.11-payments-hotfix) was 324 px in a shrink-0 block: on a
+    # phone the bar overflowed, the ⋯ menu (Update, Discard) went off screen and the branch fell to 0 px
+    src = (WEB / "features" / "code" / "CopyBar.tsx").read_text()
+    m = re.search(r'<Button [^\n]*?className="([^"]*)"[^\n]*data-testid="copy-merge">\s*<GitMerge />\s*<span className="([^"]*)">', src)
+    assert m, "the merge button's label is not in its own span"
+    assert re.search(r"\bmax-w-\d+\b", m[1]) and "truncate" in m[2].split() and "min-w-0" in m[2].split()
+    branch = re.search(r'<span className="inline-flex ([^"]*) items-center gap-1 font-mono text-\[11px\]">\s*<GitBranch', src)
+    assert branch and re.search(r"\bmin-w-(?!0\b)\d+\b", branch[1]), "the copy's branch can shrink to nothing"
+
+
+def test_the_ask_harness_links_of_themes_and_appearance_are_big_enough_to_tap():
+    for name, key in (("Themes.tsx", "appearance.cssVerifyPrompt"), ("Appearance.tsx", "appearance.askPrompt")):
+        src = (WEB / "pages" / "settings" / "sections" / name).read_text(encoding="utf-8")
+        m = re.search(r'className="([^"]*)"', src[src.index(key):])            # the button that asks Harness
+        assert m and "pointer-coarse:min-h-10" in m[1].split(), name
+
+
+def test_the_community_tabs_stay_on_one_line_on_a_phone():
+    # Extensions, Themes, Skills with their counts took ~289 px of the 286 a 360 px phone leaves: Skills wrapped
+    src = (WEB / "pages" / "settings" / "sections" / "Community.tsx").read_text(encoding="utf-8")
+    seg = src[src.index("<Segmented<Tab>"):]
+    seg = seg[:seg.index("/>")]
+    assert 'className="max-md:[&>button]:px-2"' in seg

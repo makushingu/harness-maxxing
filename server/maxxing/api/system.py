@@ -15,12 +15,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from .. import __version__, bus, config, health
+from .. import __version__, bus, config, health, logsearch, mac
 from ..security import require_auth
 
 log = logging.getLogger("maxxing.license")
 router = APIRouter(prefix="/api", tags=["system"], dependencies=[Depends(require_auth)])
 
+_SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{8,80}\Z")
 _TRANSIENT_UNIT = re.compile(r"^maxxing-[a-z0-9-]{1,64}\Z")     # session turns, cron runs, update
 
 
@@ -31,6 +32,12 @@ def _err(status: int, code: str, msg: str) -> HTTPException:
 @router.get("/system/health")
 async def get_health(force: bool = False):
     return await asyncio.to_thread(health.collect, force)
+
+
+@router.get("/system/security")
+async def get_security():
+    from .. import cmd_core
+    return {"checks": await asyncio.to_thread(cmd_core.security_report)}
 
 
 class SeenBody(BaseModel):
@@ -64,8 +71,11 @@ def _service_action(name: str, action: str) -> None:
         if action == "stop":
             raise _err(400, "refused", "Stopping Harness Maxxing from its own UI would lock you out")
         # restart (or start) ourselves: deferred so this response can be sent first
-        r = subprocess.run(["systemd-run", "--collect", "--quiet", "--on-active=2",
-                            "--timer-property=AccuracySec=100ms", "systemctl", "restart", health.SELF_UNIT],
+        if mac.is_mac():
+            mac.restart_later()
+            return
+        r = subprocess.run([*config.sd("systemd-run"), "--collect", "--quiet", "--on-active=2",
+                            "--timer-property=AccuracySec=100ms", *config.sd(), "restart", health.SELF_UNIT],
                            capture_output=True, text=True, timeout=15)
     else:
         r = subprocess.run(["systemctl", action, name], capture_output=True, text=True, timeout=60)
@@ -113,17 +123,37 @@ async def cleanup_run(body: CleanupBody):
 
 
 def _logs(unit: str, lines: int) -> list[str]:
-    r = subprocess.run(["journalctl", "-u", unit, "-n", str(lines), "--no-pager", "-o", "short-iso"],
+    if mac.is_mac():                                   # no journal: the file launchd writes the server's output to
+        from .. import logs as logs_mod
+        return [logs_mod.redact(ln) for ln in mac.log_tail(lines) if ln.strip()] if unit == health.SELF_UNIT else []
+    r = subprocess.run([*(config.sd("journalctl") if unit == health.SELF_UNIT else ["journalctl"]), "-u", unit, "-n", str(lines), "--no-pager", "-o", "short-iso"],
                        capture_output=True, text=True, timeout=20)
-    return [ln for ln in r.stdout.splitlines() if ln.strip()]
+    from .. import logs as logs_mod
+    return [logs_mod.redact(ln) for ln in r.stdout.splitlines() if ln.strip()]   # turn units print raw tool output
 
 
 @router.get("/system/logs")
-async def logs(unit: str = health.SELF_UNIT, lines: int = Query(200, ge=1, le=5000)):
+async def logs(unit: str = health.SELF_UNIT, lines: int = Query(200, ge=1, le=5000), since: str = "", level: str = "",
+               q: str = Query("", max_length=logsearch.Q_MAX), session: str = Query("", max_length=80)):
+    """The last lines of a unit's journal. With `since`, `level`, `q` or `session`: a search (logsearch.py) - a
+    period, a minimum level, a text, or the journal of one session (its turn unit + what the server says about it)."""
     if unit not in health.service_names() and not _TRANSIENT_UNIT.match(unit):
         raise _err(400, "unit_not_allowed", f"logs of {unit} are not available here")
+    if level and level not in logsearch.LEVELS:
+        raise _err(400, "bad_level", "level is one of " + ", ".join(logsearch.LEVELS))
+    if since and since not in logsearch.SINCE:
+        raise _err(400, "bad_since", "since is one of " + ", ".join(logsearch.SINCE))
+    units, mention = [unit], None
+    if session:
+        from ..sessions import spawn, store
+        if not _SESSION_ID.match(session) or store.read_cached(session) is None:
+            raise _err(404, "not_found", "Session not found")
+        units, mention = [health.SELF_UNIT, spawn.unit_name(session)], {health.SELF_UNIT: session[:8]}
     try:
-        return {"lines": await asyncio.to_thread(_logs, unit, lines)}
+        if not (since or level or q or session):
+            return {"lines": await asyncio.to_thread(_logs, unit, lines)}
+        r = await asyncio.to_thread(lambda: logsearch.search(units, lines=lines, since=since, level=level, q=q, mention=mention))
+        return {k: r[k] for k in ("lines", "matched", "scanned", "truncated")}
     except (OSError, subprocess.TimeoutExpired) as e:
         raise _err(502, "journalctl_failed", str(e)) from None
 

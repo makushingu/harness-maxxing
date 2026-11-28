@@ -6,8 +6,9 @@ import { loadGroups, useT } from '@/i18n'
 import { Button, Sensitive, Spinner, Tooltip, toast } from '@/components/ui'
 import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
-import { DRAFT_EVENT, leftOutbox, loadAtts, loadDraft, loadQuotes, onSeed, outboxAdd, outboxDone, outboxMove, registerComposer, saveAtts, saveDraft, saveQuotes, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
+import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuotes, onSeed, outboxAdd, outboxDone, outboxMove, registerComposer, saveAtts, saveDraft, saveQuotes, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
 import { busyEnd, busyStart } from '@/lib/busy'
+import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
 import { baseName, isImage, quotedFile, quotesMarkdown, thumbUrl } from './util'
@@ -108,6 +109,9 @@ export const Composer = React.forwardRef<ComposerHandle, {
     window.addEventListener(DRAFT_EVENT, onDraft)
     return () => window.removeEventListener(DRAFT_EVENT, onDraft)
   }, [draftKey])
+
+  // A dictation that ended while this box was gone: added to the text shown (which may hold what was just typed).
+  React.useEffect(() => onAppendDraft(draftKey, (t) => setText((cur) => joinDraft(cur, t))), [draftKey])
 
   // Draft key changes (new column → real session): carry the text over.
   const prevKey = React.useRef(draftKey)
@@ -232,6 +236,18 @@ export const Composer = React.forwardRef<ComposerHandle, {
       }
     })
   }, [])
+  // Files given from outside (shared to the installed app): attached as soon as this composer is there.
+  React.useEffect(() => {
+    const take = (e?: Event) => {
+      if (e && (e as CustomEvent<string>).detail !== draftKey) return
+      const files = takeFiles(draftKey)
+      if (files.length) addFiles(files)
+    }
+    take()
+    window.addEventListener(FILES_EVENT, take)
+    return () => window.removeEventListener(FILES_EVENT, take)
+  }, [draftKey, addFiles])
+
   React.useImperativeHandle(ref, () => ({ addFiles, focus: () => ta.current?.focus(), quote, bringBack }), [addFiles, quote, bringBack])
   // "New session from this message": the seed may be waiting when this composer mounts, or arrive while it is open.
   React.useEffect(() => {
@@ -673,7 +689,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
             />
           )}
         </div>
-        <div className="flex items-center gap-2 px-3 pt-1 pb-5">
+        {/* @container: in Zones a column is narrow on a wide screen, so the labels follow the card's width, not the screen's */}
+        <div className="@container flex items-center gap-2 px-3 pt-1 pb-5">
           <ol className="grid min-w-0 flex-1 gap-0.5 text-[14px] leading-relaxed text-foreground">
             {queuedShown.map((p) => (
               <li key={p.key} className="line-clamp-2 break-words">
@@ -693,7 +710,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
             {onTakeQueue && (
               <Tooltip content={t('sessions.queue.editTip')}>
                 <Button size="sm" variant="ghost" className={small} onClick={() => void editQueue()} loading={taking} disabled={steerPending}>
-                  <Pencil className="size-3.5" /> <span className="max-sm:sr-only">{t('sessions.queue.edit')}</span>
+                  <Pencil className="size-3.5" /> <span className="@max-2xl:sr-only">{t('sessions.queue.edit')}</span>
                 </Button>
               </Tooltip>
             )}
@@ -702,7 +719,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
                 {/* a disabled button gets no pointer events: the span carries the tooltip of a greyed one */}
                 <span className="inline-flex">
                   <Button size="sm" variant="ghost" className={small} onClick={onAsk} loading={asking} disabled={steerPending || !onAsk}>
-                    <MessageCircleQuestion className="size-3.5" /> <span className="max-sm:sr-only">{t('aside.ask')}</span>
+                    <MessageCircleQuestion className="size-3.5" /> <span className="@max-2xl:sr-only">{t('aside.ask')}</span>
                   </Button>
                 </span>
               </Tooltip>
@@ -711,7 +728,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
               <Tooltip content={injectOff || t('sessions.queue.injectTip')}>
                 <span className="inline-flex">
                   <Button size="sm" variant="ghost" className={small} onClick={onInject} loading={injecting} disabled={steerPending || !onInject}>
-                    <ListPlus className="size-3.5" /> <span className="max-sm:sr-only">{t('sessions.queue.inject')}</span>
+                    <ListPlus className="size-3.5" /> <span className="@max-2xl:sr-only">{t('sessions.queue.inject')}</span>
                   </Button>
                 </span>
               </Tooltip>

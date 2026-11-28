@@ -1,7 +1,7 @@
 // Settings -> Widgets, Pages and Agents views (2.0.0a132, were one Extensions list; views apart since 2.0.0a169, as on
 // Community): the extensions of <workspace>/extensions, each in the section of what it brings (a page that also
 // brings an Agents view shows in both). Themes: Themes.tsx.
-// The community catalogue stays on the website: only a link here.
+// The community catalogue: Community.tsx (a link to it under each list).
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router'
 import { AlertTriangle, Blocks, ExternalLink, Pencil, Plus, RefreshCw, Users } from 'lucide-react'
@@ -13,6 +13,7 @@ import { useT } from '@/i18n'
 import { Badge, Button, EmptyState, NamedIcon, Skeleton, Switch, toast } from '@/components/ui'
 import { SettingsCard, SectionStack } from './ui'
 import { useHarnessTopic } from './harnessTopic'
+import { InstalledFrom } from './InstalledFrom'
 
 type Kind = 'widgets' | 'pages' | 'views'
 const inKind = (x: Extension, k: Kind) => (k === 'views' ? !!x.agents_view || x.type === 'view' : k === 'widgets' ? x.type === 'widget' : x.type !== 'widget' && x.type !== 'view')   // pages: also a wrong type, to show its error
@@ -54,7 +55,7 @@ export function ViewsSection() {
   )
 }
 
-/** A link to the community catalogue (on the website, on purpose: nothing is installed from here). */
+/** A link to the community catalogue on the website (installing from the UI: Settings -> Community). */
 export function CommunityLink({ text, type }: { text: string; type?: string }) {
   return (
     <p className="flex items-center gap-1.5 px-1 text-[13px] text-muted-foreground">
@@ -127,6 +128,7 @@ function ExtensionList({ kind, extra }: { kind: Kind; extra?: React.ReactNode })
                       <span className="font-mono break-all">{x.error}</span>
                     </p>
                   )}
+                  <InstalledFrom kind="extension" id={x.id} />
                   {kind === 'pages' && x.enabled && !x.error && (
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                       <Link to={`/x/${x.id}`} className="inline-flex w-fit items-center gap-1 pointer-coarse:min-h-10 text-[13px] font-medium text-primary hover:underline">

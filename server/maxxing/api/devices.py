@@ -34,7 +34,7 @@ from starlette.websockets import WebSocketDisconnect
 from .. import config, devices, downloads
 from ..devices import asks, dist, store, tools, turns
 from ..devices.hub import DeviceError, Offline, hub
-from ..security import COOKIE, client_key, cookie_valid, loopback, require_auth
+from ..security import COOKIE, client_key, cookie_valid, hold_socket, loopback, require_auth
 from .browser import LiveTokens
 
 log = logging.getLogger("maxxing.api.devices")
@@ -255,7 +255,7 @@ async def download(target: str, request: Request, code: str = ""):
 async def link_page(code: str, request: Request):
     if _throttled(request):
         raise HTTPException(429, detail={"error": "throttled", "message": "Too many wrong codes: wait 10 minutes"})
-    lang = "fr" if config.load_config().get("language") == "fr" else "en"
+    lang = config.language()
     if not devices.feature_on():
         st, page = 410, dist.link_page("", _server_url(request), lang)[1]
     else:
@@ -377,7 +377,7 @@ async def live(ws: WebSocket, device_id: str):
             await asyncio.sleep(1.0)
 
     h.watch(device_id, vid, push)
-    tasks = [asyncio.create_task(pump()), asyncio.create_task(follow())]
+    tasks = [asyncio.create_task(pump()), asyncio.create_task(follow()), hold_socket(ws, 4403)]
     try:
         while True:
             raw = await ws.receive_text()

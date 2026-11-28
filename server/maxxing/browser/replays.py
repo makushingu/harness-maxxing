@@ -14,7 +14,8 @@ MAX_ACTIONS = 500
 MAX_BYTES = 400_000          # past this the journal is cut down to KEEP_BYTES (whole lines, the newest)
 KEEP_BYTES = 200_000
 _lock = threading.Lock()     # appends and the compaction: a line written during a compaction is never lost
-SECRET_ARGS = ("value", "text", "values", "key", "keys", "function", "script", "expression", "elements")
+SECRET_ARGS = ("value", "text", "values", "key", "keys", "function", "script", "expression", "elements",
+               "promptText", "initScript")
 SID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}\Z")
 
 
@@ -23,7 +24,11 @@ def page(url: object) -> str:
     try:
         u = urlsplit(str(url or ""))
         host = u.hostname or ""
-        return f"{u.scheme}://{host}{u.path}"[:300] if u.scheme in ("http", "https") else str(url or "")[:40]
+        if u.scheme in ("http", "https"):
+            return f"{u.scheme}://{host}{u.path}"[:300]
+        if u.scheme in ("about", "chrome"):                         # about:blank, chrome://newtab/: no credentials
+            return str(url or "").split("?")[0].split("#")[0][:40]
+        return f"{u.scheme}:" if u.scheme else ""                   # ftp://user:password@..., javascript:...: the scheme only
     except ValueError:
         return ""
 

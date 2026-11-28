@@ -7,7 +7,7 @@ export const GROUPS = {
   settings: [
     'mcp', 'system', 'stats', 'keys', 'memory', 'trash', 'features', 'security', 'profile', 'fonts', 'accent',
     'density', 'tint', 'backup', 'import', 'telegram', 'packs', 'license', 'register', 'cdef',
-    'keyfiles', 'about', 'appearance', 'skills', 'emoji', 'push',
+    'keyfiles', 'about', 'appearance', 'skills', 'emoji', 'push', 'pkg',
   ],
   auth: ['onb', 'setup', 'login', 'pw', 'twofa'],
   infra: ['infra'],
@@ -71,6 +71,8 @@ export const GROUPS = {
   cpuwho: ['cpuwho'],
   // the hands-free voice mode of a session (features/voice/VoiceCall.tsx, its card in Settings -> Voice): on its first text asked
   vmode: ['vmode'],
+  // "Turn details" of the line under an answer (pages/sessions/TurnDetails.tsx): when that menu is reached
+  trace: ['trace'],
   // the plain-language titles of tool calls in a thread (pages/sessions/toolLabel.ts): on the first title shown
   tlabel: ['tl'],
   // rarely shown, on their first text asked: the install dialog of the app (pwa/), the donation links, a diagram's

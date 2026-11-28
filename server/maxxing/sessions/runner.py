@@ -388,7 +388,7 @@ class Runner:
         item = _merge_reports(item, q)
         if smart:                                      # a summary written for this message (smart resume)
             idle = (resume.away_text(smart[0]), smart[1] // 1000)
-            prompt = resume.summary_prompt(item.get("text") or "")
+            prompt = resume.summary_prompt(item.get("text") or "", item.get("relay"))
         else:                                          # the idle rule: a plain summary
             idle = _idle_compact(m, item, cfg, now, window)
             prompt = SUMMARY_PROMPT
@@ -489,8 +489,9 @@ class Runner:
         ask = mode == "ask"                             # the topic's mode `ask`: the same, for any session
         if ask:
             mode = "default"
-        box = mode == "sandbox" and (not agent or bool(agent.get("manager"))) and not plan
-        if mode == "sandbox" and not box:               # an agent's run has its own walls (its sandbox, its rules)
+        # an agent's run has its own walls (its sandbox, its rules); without its sandbox, the topic's one applies
+        box = mode == "sandbox" and (not agent or bool(agent.get("manager")) or not agent.get("sandbox")) and not plan
+        if mode == "sandbox" and not box:
             mode = "acceptEdits"
         extra = agent.get("settings")
         if box:                                         # the topic's sandbox: what leaves it is asked to the owner
@@ -560,7 +561,8 @@ class Runner:
             b += agent.get("args") or []
             return b + mcp.args + approval + web + dev
         base = argv(mcp_plan)
-        env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None)
+        env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None,
+                               path=str(meta.get("path") or ""))
         for k, v in providers.engine_env(cfg, eng, model, agent=bool(agent)).items():   # the keys selected in Settings -> Providers
             if v:
                 env[k] = v
@@ -1791,6 +1793,12 @@ def _free_stale_claim(csid: str, env: dict) -> int:
             start = Path(f"/proc/{p.stem}/stat").read_text().rsplit(")", 1)[1].split()[19]
         except (OSError, IndexError):
             start = None                                # no such process
+        if start is None and sys.platform == "darwin":  # no /proc: only "is it running" is known there
+            try:
+                os.kill(int(p.stem), 0)
+                continue
+            except (OSError, ValueError):
+                pass
         if start is not None and str(claim.get("procStart") or start) == start:
             continue                                    # still running: really in use
         p.unlink(missing_ok=True)

@@ -224,7 +224,11 @@ def _pull(body: PullIn) -> dict:
     subjects = [c["subject"] for c in codediff.commits(r, f"origin/{base}")]
     title = (body.title or (subjects[-1] if len(subjects) == 1 else (subjects[0] if subjects else head["branch"])))
     text = body.body if body.body is not None else _pr_text(r, subjects)
-    return gitview.open_pull(full, head["branch"], base, title.strip(), text, body.draft)
+    out = gitview.open_pull(full, head["branch"], base, title.strip(), text, body.draft)
+    from .. import gate
+    if out.get("number") and gate.active(r):
+        gate.opened(full, out["number"])             # its merge waits for a review: started now
+    return out
 
 
 PR_TEMPLATES = (".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md",
@@ -249,7 +253,10 @@ def _pr_text(r, subjects: list[str]) -> str:
 
 @router.post("/api/code/pr")
 async def pull(body: PullIn):
-    return await _call(_pull, body)
+    from .. import taskflow
+    out = await _call(_pull, body)
+    taskflow.soon()                                  # the task this session does shows its pull request
+    return out
 
 
 class MessageIn(BaseModel):
@@ -452,18 +459,22 @@ def _idle(sid: str, when: str = "first") -> dict:
 
 class CopyEndIn(BaseModel):
     message: Optional[str] = None          # commit what is not committed first, with this message
+    anyway: bool = False                   # merge although the repository's gate is closed (gate.py)
 
 
 @router.post("/api/sessions/{sid}/copy/merge")
 async def copy_merge(sid: str, body: CopyEndIn):
-    from .. import bus, worktrees
+    from .. import bus, gate, taskflow, worktrees
 
     def run():
         meta = _idle(sid)
         wt = worktrees.live(meta)
         if wt and body.message and codediff.dirty(Path(wt["path"])):
             codediff.commit(Path(wt["path"]), body.message)
+        if not body.anyway:
+            gate.check(gate.copy_target(meta))
         out = worktrees.merge(meta)
+        taskflow.merged_here(sid, (wt or {}).get("branch"))
         bus.invalidate("sessions")
         return out
     return await _call(run)
@@ -573,6 +584,176 @@ async def pr_session(body: PrSessionIn):
     return await _call(run)
 
 
+class FixChecksIn(BaseModel):
+    repo: str                              # github:owner/name
+    number: int
+
+
+def _fix_checks(body: FixChecksIn) -> dict:
+    """Send the failed checks of a pull request, with the end of their logs, to the session that works on its
+    branch; without one, a session is started on the pull request ("Work on this pull request")."""
+    from .. import prwatch, worktrees
+    from ..sessions import service
+    if not body.repo.startswith("github:"):
+        raise GitError(400, "not_github", "pull requests need github:owner/name")
+    full, n = gitview._full(body.repo[7:]), gitview._number(body.number)
+    p = gitview._gh_repo(full, f"/repos/{full}/pulls/{n}")
+    head = p.get("head") or {}
+    brief = gitview.failed_brief(full, head.get("sha") or "")
+    if not brief:
+        raise GitError(409, "no_failed_check", "no check of this pull request has failed")
+    text = prwatch.message(full, n, [(f"checks:{head.get('sha')}", brief)])
+    for m in prwatch._targets():                                     # the session whose copy is on that branch
+        wt = m["worktree"]
+        try:
+            here = codediff.repo_head(Path(wt["path"]))
+        except GitError:
+            continue
+        if here.get("branch") == head.get("ref") and (gitview.github_name(here.get("remote") or "") or "").lower() == full.lower():
+            service.send_message(m["id"], text, source="github")
+            return {"session": m["id"], "path": m.get("path"), "started": False}
+    worktrees._need_enabled()
+    s = _pr_session(PrSessionIn(repo=body.repo, number=n, message=text))
+    return {"session": s["id"], "path": s.get("path"), "started": True}
+
+
+@router.post("/api/code/fix-checks")
+async def fix_checks(body: FixChecksIn):
+    from ..sessions.service import SessionError
+
+    def run():
+        try:
+            return _fix_checks(body)
+        except SessionError as e:
+            raise GitError(e.status, e.code, e.message) from None
+    return await _call(run)
+
+
+# ---- the verification command of a repository (maxxing/verify.py) ---------------------------------------------
+
+class VerifyIn(BaseModel):
+    repo: str
+    command: Optional[str] = None
+    gate: Optional[bool] = None            # hold the merges of this repository (gate.py)
+
+
+class VerifyFixIn(BaseModel):
+    repo: str
+    session: str
+
+
+@router.get("/api/code/verify")
+async def verify_status(repo: str):
+    """The repository's verification command, what the repository proposes when it has none, and its last run."""
+    from .. import verify
+    return await _call(lambda: verify.status(codediff.checked_repo(repo)))
+
+
+@router.put("/api/code/verify")
+async def verify_set(body: VerifyIn):
+    from .. import gate, verify
+
+    def run():
+        r = codediff.checked_repo(body.repo)
+        if body.command is not None:
+            verify.set_command(r, body.command)
+        if body.gate is not None:
+            gate.set_active(r, body.gate)
+        return verify.status(r)
+    return await _call(run)
+
+
+@router.post("/api/code/verify")
+async def verify_run(body: VerifyIn):
+    from .. import verify
+
+    def run():
+        r = codediff.checked_repo(body.repo)
+        verify.start(r)
+        return verify.status(r)
+    return await _call(run)
+
+
+@router.post("/api/code/verify/stop")
+async def verify_stop(body: VerifyIn):
+    from .. import verify
+
+    def run():
+        r = codediff.checked_repo(body.repo)
+        verify.stop(r)
+        return verify.status(r)
+    return await _call(run)
+
+
+@router.post("/api/code/verify/fix")
+async def verify_fix(body: VerifyFixIn):
+    """Send the output of the failed verification to the session that works in this folder."""
+    from .. import verify
+    from ..sessions import service
+    from ..sessions.service import SessionError
+
+    def run():
+        _meta(body.session)
+        text = verify.failure_message(codediff.checked_repo(body.repo))
+        try:
+            service.send_message(body.session, text, source="system")
+        except SessionError as e:
+            raise GitError(e.status, e.code, e.message) from None
+        return {"session": body.session}
+    return await _call(run)
+
+
+# ---- the merge gate of a repository (maxxing/gate.py) ---------------------------------------------------------
+
+class GateIn(BaseModel):
+    repo: Optional[str] = None             # github:owner/name + number: a pull request
+    number: Optional[int] = None
+    session: Optional[str] = None          # or the separate copy of a session, merged here
+
+
+def _gate_target(repo: str | None, number: int | None, session: str | None, fresh: bool = False):
+    from .. import gate
+    if session:
+        return gate.copy_target(_meta(session))
+    if not (repo or "").startswith("github:") or number is None:
+        raise GitError(400, "bad_target", "a pull request (github:owner/name, number) or a session")
+    return gate.pr_target(repo[7:], number, fresh)
+
+
+@router.get("/api/code/gate")
+async def gate_status(repo: Optional[str] = None, number: Optional[int] = None, session: Optional[str] = None):
+    """What the merge of this pull request (or of this session's copy) waits for; `{active: false}` when its
+    repository does not hold its merges."""
+    from .. import gate
+    return await _call(lambda: gate.status(_gate_target(repo, number, session)))
+
+
+@router.post("/api/code/gate/review")
+async def gate_review(body: GateIn):
+    from .. import gate
+
+    def run():
+        t = _gate_target(body.repo, body.number, body.session, fresh=True)
+        if t is None:
+            raise GitError(409, "gate_off", "this repository does not hold its merges")
+        s = gate.start_review(t)
+        return {**gate.status(t), "started": s["id"]}
+    return await _call(run)
+
+
+@router.post("/api/code/gate/verify")
+async def gate_verify(body: GateIn):
+    from .. import gate
+
+    def run():
+        t = _gate_target(body.repo, body.number, body.session)
+        if t is None:
+            raise GitError(409, "gate_off", "this repository does not hold its merges")
+        gate.run_verify(t)
+        return gate.status(t)
+    return await _call(run)
+
+
 # ---- Claude watches the pull request of its copy (maxxing/prwatch.py) ------------------------------------------
 
 class WatchIn(BaseModel):
@@ -595,13 +776,15 @@ _watch_task: Optional[asyncio.Task] = None
 
 
 async def _watch_loop() -> None:
-    from .. import prwatch
+    from .. import gate, prwatch, taskflow
     while True:
         await asyncio.sleep(prwatch.INTERVAL)
-        try:
-            await asyncio.to_thread(prwatch.scan)
-        except Exception:
-            log.exception("pull request watch failed")
+        # the tasks follow the pull request of their session; a commit that answers a review is reviewed again
+        for scan in (prwatch.scan, taskflow.scan, gate.scan):
+            try:
+                await asyncio.to_thread(scan)
+            except Exception:
+                log.exception("pull request watch failed")
 
 
 async def startup() -> None:

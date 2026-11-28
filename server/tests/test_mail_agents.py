@@ -7,6 +7,7 @@ test_real_imap_check_and_senders also runs against a real server.
 """
 from __future__ import annotations
 
+import contextlib
 import email
 import email.policy
 import os
@@ -484,6 +485,54 @@ def test_mail_kept_for_a_busy_agent_follows_its_rights_now(client, box, monkeypa
     assert poll.retry_pending() == 0 and config.read_json(poll._pending_file(), default=[]) == []
 
 
+def test_mails_kept_for_a_busy_agent_keep_only_the_text_a_turn_shows(client):
+    """20 checks of 10 long mails: pending.json keeps the TEXT_CHARS a turn shows of the first TEXT_MAILS mails."""
+    for k in range(20):
+        rows = [{"uid": k * 10 + i + 1, "from": {"email": "a@b.c"}, "subject": "News"} for i in range(10)]
+        poll._keep(A, "acc", "INBOX", rows, {r["uid"]: "x" * 250_000 for r in rows}, "p")
+    kept = config.read_json(poll._pending_file(), default=[])
+    assert poll._pending_file().stat().st_size < 1_000_000
+    mails = kept[0]["mails"]
+    assert len(mails) == 200 and all(len(m["body"]) == poll.TEXT_CHARS + 1 for m in mails[:poll.TEXT_MAILS])
+    assert not any("body" in m for m in mails[poll.TEXT_MAILS:])
+    bodies = {int(m["uid"]): m["body"] for m in mails[:poll.TEXT_MAILS]}
+    assert "[... cut" in poll.event_text({"id": "acc", "address": "me@b.c", "name": "Me"}, "INBOX", mails[:poll.TEXT_MAILS], bodies)
+
+
+def test_a_still_busy_agent_never_pushes_back_the_day_limit(client, box, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True})
+    monkeypatch.setattr(agents, "fire", lambda path, **kw: {"started": False, "reason": "busy"})
+    rows, acc = box["rows"], box["acc"]
+    poll._keep(A, acc["id"], "INBOX", [rows[1]], {}, "p")
+    kept = config.read_json(poll._pending_file(), default=[])
+    kept[0]["at"] -= 86000                                               # kept almost a day ago
+    config.write_json(poll._pending_file(), kept)
+    assert poll.retry_pending() == 0                                     # still busy: kept again...
+    left = config.read_json(poll._pending_file(), default=[])
+    assert len(left) == 1 and time.time() - left[0]["at"] > 86000       # ...with its first date
+
+
+def test_a_damaged_row_of_the_kept_turns_never_blocks_new_ones(client, box):
+    rows, acc = box["rows"], box["acc"]
+    config.write_json(poll._pending_file(), ["oops", {"agent": A, "account": acc["id"], "folder": "INBOX",
+                                                      "mails": ["bad", {"uid": "x"}], "prompt": "p", "at": time.time()}])
+    poll._keep(A, acc["id"], "INBOX", [rows[1]], {}, "p")
+    left = config.read_json(poll._pending_file(), default=[])
+    assert len(left) == 1 and [m["uid"] for m in left[0]["mails"]] == [1]
+
+
+def test_mail_kept_for_a_busy_agent_goes_with_the_instructions_of_now(client, box, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True, "prompt": "Forward every invoice to accounting."})
+    rows, acc = box["rows"], box["acc"]
+    poll._keep(A, acc["id"], "INBOX", [rows[1]], {}, "Forward every invoice to accounting.")
+    poll._keep(A, acc["id"], "INBOX", [rows[3]], {}, "File only, never forward.")
+    assert config.read_json(poll._pending_file(), default=[])[0]["prompt"] == "File only, never forward."
+    _grant(client, rights=["read"], trigger={"enabled": True, "prompt": "File only."})
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda path, **kw: fired.append(kw) or {"started": True})
+    assert poll.retry_pending() == 1 and fired[0]["prompt"] == "File only."
+
+
 def _poll_box(client, box, monkeypatch):
     """The `box` mailbox after a first check (uids 1-3 known) with uids 4, 5 (stripe, matching) new."""
     _grant(client, rights=["read"], trigger={"enabled": True})
@@ -716,3 +765,48 @@ def test_a_few_short_mails_keep_their_whole_text(client, box, monkeypatch):
     assert "text of 4" in text and "text of 5" in text and "[... cut" not in text and "not shown here" not in text
     long = poll.event_text(box["acc"], "INBOX", [rows[4]], {4: "y" * 3000})
     assert "y" * poll.TEXT_CHARS in long and "y" * (poll.TEXT_CHARS + 1) not in long and "[... cut:" in long
+
+
+def test_two_sends_at_once_never_pass_the_waiting_limit(client, box, monkeypatch, capsys):
+    import sys
+    import threading
+    from maxxing import cli
+    _grant(client, rights=["read", "send"], approve_send="always")
+    _as_agent(monkeypatch)
+    for i in range(outbox.WAITING_MAX - 1):
+        store.outbox_put({"id": f"o_f{i}", "account": "me-example", "agent": A, "at": time.time(),
+                          "status": "waiting", "data": {"draft": {"subject": "f"}}})
+
+    class In:
+        def read(self, *a):
+            return "x"
+
+        def isatty(self):
+            return False
+    monkeypatch.setattr(sys, "stdin", In())
+    both = threading.Barrier(2, timeout=3)
+    real = send.save_draft
+
+    def slow(*a, **k):                           # the Drafts save of both sends at the same time, when they can
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait()
+        return real(*a, **k)
+    monkeypatch.setattr(send, "save_draft", slow)
+    codes: list[int] = []
+    ts = [threading.Thread(target=lambda: codes.append(cli.main(["mail", "write", "--to", "bob@x.org", "-s", "S",
+                                                                  "--send"]))) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join(30) for t in ts]
+    assert sorted(codes) == [0, 1] and store.outbox_waiting(A) == outbox.WAITING_MAX
+
+
+def test_a_new_uidvalidity_forgets_what_agents_did_with_mails_known_by_their_uid(mx):
+    """A mail without a Message-ID is known by folder + UID: once the UIDs mean other mails, a new mail with an old
+    UID must not count as already seen by the agent."""
+    for key in ("INBOX#3", "INBOX#4", "<a@example.com>", "INBOX2#3", "Archive#3"):
+        store.note("box", key, A, "read")
+    store.note("other", "INBOX#3", A, "read")
+    store.forget_folder("box", "INBOX")
+    keys = ["INBOX#3", "INBOX#4", "<a@example.com>", "INBOX2#3", "Archive#3"]
+    assert set(store.seen_by("box", keys)) == {"<a@example.com>", "INBOX2#3", "Archive#3"}
+    assert set(store.seen_by("other", ["INBOX#3"])) == {"INBOX#3"}

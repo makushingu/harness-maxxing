@@ -31,6 +31,7 @@ log = logging.getLogger("maxxing.feed")
 
 LEVELS = ("info", "success", "warning", "error")
 RULES = ("auto", "off", "silent", "loud")
+PUSH = ("all", "asks", "off")     # what of the feed rings on the phones: requests and alerts, requests only, nothing
 RETENTION_DAYS = 30
 GROUP_WINDOW_S = 24 * 3600
 TITLE_MAX, BODY_MAX = 200, 4000
@@ -88,12 +89,40 @@ def _conn() -> sqlite3.Connection:
         except sqlite3.DatabaseError as e:
             if key in _ready or not _damaged(e):
                 raise
-        stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.monotonic_ns()}"   # never overwrites an older copy
-        for suffix in ("", "-wal", "-shm"):
-            with contextlib.suppress(OSError):
-                os.replace(f"{path}{suffix}", f"{path}.damaged-{stamp}{suffix}")
-        log.warning("feed.db was unreadable: moved to feed.db.damaged-%s, starting a new feed", stamp)
+        _set_aside(path, key)
         return _open(path, key)
+
+
+def _set_aside(path: Path, key: str) -> None:
+    """Move a broken feed.db (and its -wal / -shm) out of the way; the next open starts a fresh one. Under _aside_lock."""
+    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.monotonic_ns()}"   # never overwrites an older copy
+    for suffix in ("", "-wal", "-shm"):
+        with contextlib.suppress(OSError):
+            os.replace(f"{path}{suffix}", f"{path}.damaged-{stamp}{suffix}")
+    _ready.discard(key)
+    log.warning("feed.db was unreadable: moved to feed.db.damaged-%s, starting a new feed", stamp)
+
+
+def _heal() -> bool:
+    """A write hit a damaged page of a feed.db that opened fine (only its header is read at open): set it aside if
+    it is still damaged - another writer may already have replaced it. True when the next write can try again."""
+    path = db_path()
+    key = str(path)
+    with _aside_lock:
+        try:
+            c = sqlite3.connect(path, timeout=10)
+            try:
+                ok = c.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+            finally:
+                c.close()
+        except sqlite3.DatabaseError as e:
+            if not _damaged(e):
+                return False
+            ok = False
+        if ok:
+            return True
+        _set_aside(path, key)
+        return True
 
 
 def _damaged(e: sqlite3.DatabaseError) -> bool:
@@ -191,6 +220,8 @@ def _no_controls(s: str | None) -> str | None:
 
 
 def _clean_actions(actions: Any) -> str | None:
+    if actions and not isinstance(actions, list):
+        raise FeedError(400, "bad_action", "Actions are a list of {id, label, style}")
     out = []
     for a in (actions or [])[:4]:
         if not isinstance(a, dict) or not re.match(r"^[a-z][a-z0-9_-]{0,19}\Z", str(a.get("id") or "")):
@@ -214,9 +245,26 @@ def post(title: str, body: str = "", level: str = "info", source: str = "custom"
          hops: int = 0) -> dict | None:
     """Add an event. Returns it, or None when `dedupe` says it was already posted. `actions` (buttons), `ref` (what it
     follows) and `agent` (the agent it is about) make it an alert: see act() and update(). `hops`: posted from an agent
-    run (agents.scan_feed starts the runs it triggers that many hops deep)."""
+    run (agents.scan_feed starts the runs it triggers that many hops deep). A damaged feed.db is set aside and the
+    event goes to a fresh one, or every notification would be lost from then on."""
+    args = (title, body, level, source, url, dedupe, group, notify)
+    kw = {"actions": actions, "ref": ref, "agent": agent, "hops": hops}
+    try:
+        return _post(*args, **kw)
+    except sqlite3.DatabaseError as e:
+        if not _damaged(e) or not _heal():
+            raise
+    return _post(*args, **kw)
+
+
+def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str | None, group: str | None,
+          notify: bool, *, actions: list[dict] | None, ref: str | None, agent: str | None, hops: int) -> dict | None:
     title, body, url = _no_controls(_utf8(title)), _no_controls(_utf8(body)), _utf8(url)
     acts = _clean_actions(actions)
+    try:
+        hops = min(max(0, int(hops or 0)), 1000)
+    except (TypeError, ValueError, OverflowError):
+        raise FeedError(400, "bad_hops", "hops is a whole number") from None
     ref = (_utf8(str(ref)) or "")[:300] or None if ref else None
     agent = (_utf8(str(agent)) or "")[:300] or None if agent else None
     dedupe, group = ((_utf8(str(v))[:200] or None) if v else None for v in (dedupe, group))
@@ -248,7 +296,7 @@ def post(title: str, body: str = "", level: str = "info", source: str = "custom"
                 cur = c.execute("INSERT INTO events(at, source, level, title, body, url, dedupe, grp, actions, ref, "
                                 "agent, hops) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (now, source, level, title, body, url, dedupe, group, acts, ref, agent,
-                                 max(0, int(hops or 0)) or None))
+                                 hops or None))
             except sqlite3.IntegrityError:             # the same dedupe key inserted by a concurrent request
                 if dedupe:
                     return None
@@ -578,7 +626,10 @@ def watch_id() -> int:
         return last
 
 
-def mark_read(ids: list[int] | None = None, source: str | None = None, everything: bool = False) -> int:
+def mark_read(ids: list[int] | None = None, source: str | None = None, everything: bool = False,
+              upto: int | None = None) -> int:
+    """`upto`: with `everything` or `source`, the newest event the reader saw (Mark all as read): those that came
+    after it stay unread."""
     source = _utf8(source)                           # a lone surrogate: SQLite cannot take it (UnicodeEncodeError)
     with _conn() as c:
         # open alerts read now: their Telegram message loses its Seen button (update_alert)
@@ -589,6 +640,8 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
         else:
             args = [i for i in map(_id, (ids or [])[:500]) if i is not None]
             where = f" AND id IN ({','.join('?' * len(args))})"
+        if (everything or source) and upto is not None and _id(upto) is not None:
+            where, args = where + " AND id<=?", [*args, _id(upto)]
         out = []
         if everything or source or args:
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
@@ -622,12 +675,12 @@ def get(event_id: int) -> dict | None:
 def settings() -> dict:
     f = config.load_config().get("feed") or {}
     rules = {k: v for k, v in (f.get("rules") or {}).items() if v in RULES}
-    return {"telegram": f.get("telegram", True) is not False, "rules": rules, "hooks": list(f.get("hooks") or []),
-            "health": bool(config.load_config().get("health_feed"))}
+    return {"telegram": f.get("telegram", True) is not False, "push": f.get("push") if f.get("push") in PUSH else "all", "rules": rules,
+            "hooks": list(f.get("hooks") or []), "health": bool(config.load_config().get("health_feed"))}
 
 
 def save_settings(telegram: bool | None = None, rules: dict | None = None, hooks: list | None = None,
-                  health: bool | None = None) -> dict:
+                  health: bool | None = None, push: str | None = None) -> dict:
     with config._lock:
         cfg = config.load_config()
         if health is not None:
@@ -635,6 +688,10 @@ def save_settings(telegram: bool | None = None, rules: dict | None = None, hooks
         f = dict(cfg.get("feed") or {})
         if telegram is not None:
             f["telegram"] = bool(telegram)
+        if push is not None:
+            if push not in PUSH:
+                raise FeedError(400, "bad_push", f"Phones: {', '.join(PUSH)}")
+            f["push"] = push
         if rules is not None:
             clean = {}
             for k, v in rules.items():
@@ -662,6 +719,15 @@ def rule_for(source: str, level: str, s: dict | None = None) -> str:
     if source in OWN_THREAD:
         return "off"
     return {"error": "loud", "warning": "silent"}.get(level, "off")
+
+
+def rings_phone(ev: dict, s: dict | None = None) -> bool:
+    """Whether an event also goes to the phones (api/push.py, Settings -> Notifications -> Mobile notifications):
+    one waiting for an answer, and with "all" a warning or an error; never one already dealt with."""
+    mode = (s or settings())["push"]
+    if mode == "off" or ev.get("read") or ev.get("resolved"):
+        return False
+    return bool(ev.get("actions")) or (mode == "all" and ev.get("level") in ("warning", "error"))
 
 
 def _to_telegram(ev: dict) -> None:

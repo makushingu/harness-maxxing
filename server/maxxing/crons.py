@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
-from . import config
+from . import config, mac, pkg
 
 BLOCK_BEGIN = "# >>> claude-maxxing (managed) >>>"
 BLOCK_END = "# <<< claude-maxxing <<<"
@@ -891,7 +891,7 @@ def align_system_timezone(tz: str) -> bool:
         if r.returncode != 0:
             log.warning("timedatectl set-timezone %s failed: %s", tz, r.stderr.strip()[:200])
             return False
-        subprocess.run(["systemctl", "restart", "cron"], capture_output=True, timeout=30)
+        subprocess.run(["systemctl", "restart", pkg.cron_service()], capture_output=True, timeout=30)
         return True
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -1180,17 +1180,18 @@ def _tail(path: Path, n: int = OUTPUT_TAIL) -> str:
 def _job_env(job: dict) -> dict[str, str]:
     """The environment of a Claude turn, so a script can call `claude -p`: PATH with `claude`, HOME, Harness'
     own Claude Code folder (CLAUDE_CONFIG_DIR when set), the Claude credentials stored in Harness and the
-    vault keys flagged `expose`."""
+    vault keys flagged `expose` (a key limited to topics: only when the job's `topic_path` is one of them)."""
+    topic = str(job.get("topic_path") or "")
     try:
         from .sessions import spawn
         env = spawn.base_env()
-        env.update(spawn.auth_env())
+        env.update(spawn.auth_env(path=topic))
     except Exception:
         env = dict(os.environ)
         try:
             from . import vault, vault_files
-            env.update(vault.exposed_env())
-            env.update(vault_files.exposed_files_env())
+            env.update(vault.exposed_env(topic))
+            env.update(vault_files.exposed_files_env(topic))
         except Exception:
             pass
     env.update(MAXXING_CRON_ID=job["id"], MAXXING_CRON_NAME=job["name"])
@@ -1354,6 +1355,8 @@ _live_locks: dict[str, tuple] = {}                   # cron id -> (open lock fil
 
 def _proc_start(pid: int) -> str | None:
     """Boot id + start time (clock ticks) of a process: who it is, not just its number (numbers are reused)."""
+    if mac.is_mac():
+        return mac.proc_start(pid)
     try:
         boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         stat = Path(f"/proc/{pid}/stat").read_text()

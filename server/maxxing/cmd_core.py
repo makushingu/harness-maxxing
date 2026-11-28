@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import __version__, cli, config
+from . import __version__, cli, config, mac, pkg
 
 SERVICE = "claude-maxxing"
 UNIT_PATH = Path("/etc/systemd/system/claude-maxxing.service")
@@ -34,6 +34,20 @@ JOBS_SLICE_PATH = Path("/etc/systemd/system/maxxing-jobs.slice")
 SYSTEMD_DIR = Path("/run/systemd/system")          # present when systemd is PID 1
 CADDYFILE = Path("/etc/caddy/Caddyfile")
 BIN_LINK = Path("/usr/local/bin/maxxing")
+USER_MODE = config.user_mode()
+if USER_MODE:                                       # installed without root: the user's own unit and command
+    UNIT_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user" / "claude-maxxing.service"
+    BIN_LINK = Path.home() / ".local" / "bin" / "maxxing"
+SYSTEMCTL = " ".join(config.sd())                   # as typed in the hints: "systemctl" or "systemctl --user"
+JOURNALCTL = " ".join(config.sd("journalctl"))
+RESTART_CMD = f"{SYSTEMCTL} restart {SERVICE}"       # as typed in the hints
+STATUS_CMD = f"{SYSTEMCTL} status {SERVICE}"
+LOGS_CMD = f"{JOURNALCTL} -u {SERVICE} -n 50 --no-pager"
+if mac.is_mac():                                    # macOS: a launchd agent of the user, its output in a file
+    UNIT_PATH = mac.plist_path()
+    RESTART_CMD = f"launchctl kickstart -k gui/$(id -u)/{mac.LABEL}"
+    STATUS_CMD = f"launchctl print gui/$(id -u)/{mac.LABEL}"
+    LOGS_CMD = f"tail -n 50 {mac.log_path()}"
 PRODUCT_SKILLS_EXTRA = ("memory", "memory-compaction", "video-motion-design", "pdf-document", "image-edit",
                         "seo-audit", "web-scraping")                     # + every skill named maxxing-*
 UPDATE_TOKEN = "github_update_token"
@@ -51,6 +65,7 @@ COMPACTION_JOB = {
     "enabled": False,               # turned on at the end of the onboarding, once Claude is signed in
     "notify": "failure",
     "timeout_s": 1800,
+    "permission_mode": "bypass",    # it rewrites the memory files of every project, whatever the server's default
 }
 ENABLE_AFTER_ONBOARDING = ("memory-compaction",)   # default jobs created off until Claude is signed in
 
@@ -95,9 +110,13 @@ def run(cmd: list[str], timeout: float = 60, cwd: str | Path | None = None,
 
 
 def systemctl(*args: str, timeout: float = 60) -> tuple[int, str]:
+    if mac.is_mac():                                # launchd: our own agent only
+        if args and (args[-1] == SERVICE or args[0] == "daemon-reload"):
+            return mac.service(args[0])
+        return 127, "no systemd on macOS"
     if not Path("/run/systemd/system").is_dir():
         return 127, "systemd is not running"
-    return run(["systemctl", *args], timeout=timeout)
+    return run([*config.sd(), *args], timeout=timeout)
 
 
 def http_get(url: str, timeout: float = 6) -> tuple[int, str]:
@@ -574,7 +593,7 @@ def check_cpu_priorities() -> Check | None:
         code, out = systemctl("show", "-p", "Slice", "--value", SERVICE, timeout=10)
         if code == 0 and out.strip() and out.strip() != cpu.SLICES[cpu.LIVE]:
             return _c("cpu_priorities", INFO, "CPU priorities on, the server joins its slice at its next restart",
-                      f"now in {out.strip()}", f"systemctl restart {SERVICE}  (a few seconds without the UI)")
+                      f"now in {out.strip()}", f"{RESTART_CMD}  (a few seconds without the UI)")
     return _c("cpu_priorities", OK, f"CPU priorities {state}" + ("" if state == "on" else " (equal weights)"))
 
 
@@ -632,6 +651,14 @@ def do_init(a: argparse.Namespace) -> dict:
                  ("health_feed", not older), ("tasks_page", older), ("agents_page", not older),
                  ("usage_widget", not older)):
         raw.setdefault(k, v)
+    if not older and "permission_mode" not in raw and _sandbox_ready():
+        # a new install: sessions work inside their topic folder (mode sandbox), the `system` project keeps full
+        # access (it repairs and changes Harness itself); an older install keeps the mode it had
+        raw["permission_mode"] = "sandbox"
+        raw["sandbox_default"] = True
+    if getattr(a, "count", None):                 # answered in the installer: never turned on by itself after that
+        reg = raw.get("register") if isinstance(raw.get("register"), dict) else {}
+        raw["register"] = {**reg, "count": a.count == "yes", "asked": True}
     from . import register                        # once (2.0.0a94): anonymous counter on unless the user was asked
     register.migrate(raw)
     config.write_json(config.config_path(), raw)
@@ -653,6 +680,10 @@ def do_init(a: argparse.Namespace) -> dict:
 
     ws = Path(raw["workspace"])
     report["workspace_created"] = copy_templates(ws)
+    if raw.pop("sandbox_default", None):
+        report["permission_mode"] = "sandbox (project system: full access)"
+        _system_full_access(ws)
+        config.write_json(config.config_path(), raw)
     report["skills"] = install_skills()
     report["claude_settings"] = "defaults set (transcripts kept, no AI credit in commits)" if claude_settings_defaults() else "unchanged"
     report["crons"] = "skipped (--no-crons)" if a.no_crons else ensure_default_crons()
@@ -668,6 +699,25 @@ def do_init(a: argparse.Namespace) -> dict:
     if not security.password_is_set():
         report["setup_link"] = f"{cli._base(config.load_config())}/setup?token={security.ensure_setup_token()}"
     return report
+
+
+def _sandbox_ready() -> bool:
+    """What the mode `sandbox` needs is on this server (the AppArmor profile over bubblewrap is loaded when missing)."""
+    from . import agent_guard
+    try:
+        agent_guard.ensure_profile()
+        return bool(agent_guard.available(fresh=True)["ok"])
+    except Exception:  # noqa: BLE001 - never a reason to fail an install
+        return False
+
+
+def _system_full_access(ws: Path) -> None:
+    """The topics of the `system` project in mode bypass, where the server's default is the sandbox."""
+    from . import workspace
+    topics = ws / "projects/system/topics"
+    for d in sorted(topics.iterdir()) if topics.is_dir() else []:
+        if d.is_dir() and not workspace._folder_meta(d).get("permission_mode"):
+            workspace._set_folder_meta(d, "permission_mode", "bypass")
 
 
 def _is_hostname(s: str) -> bool:
@@ -713,7 +763,9 @@ def _cfg_init(p: argparse.ArgumentParser) -> None:
     p.add_argument("--bind", help="listen address: 127.0.0.1 or the Tailscale IP (never 0.0.0.0)")
     p.add_argument("--public-url", help="public URL, e.g. https://ui.example.com ('' to clear)")
     p.add_argument("--timezone", help="IANA time zone, e.g. Europe/Paris (default: system)")
-    p.add_argument("--language", choices=["en", "fr"], help="UI language")
+    p.add_argument("--language", choices=list(config.LANGUAGES), help="UI language")
+    p.add_argument("--count", choices=["yes", "no"],
+                   help="the anonymous daily count of installations, as answered at the installation")
     p.add_argument("--system-clock", choices=["follow", "keep"],
                    help="follow: the system zone follows the configured one; keep: never touch it (shared server)")
     p.add_argument("--claude-dir", help="Claude Code folder for Harness Maxxing (default ~/.claude): another one keeps "
@@ -742,6 +794,8 @@ def claude_bin() -> str | None:
 
 
 def uv_bin() -> str | None:
+    if USER_MODE and (home() / ".local" / "bin" / "uv").exists():     # the user's own, not the system's
+        return str(home() / ".local" / "bin" / "uv")
     if Path("/usr/local/bin/uv").exists():            # the pinned one (deps.toml) before any other on PATH
         return "/usr/local/bin/uv"
     p = home() / ".local" / "bin" / "uv"
@@ -766,6 +820,8 @@ def claude_auth() -> tuple[str | None, str]:
 
 def _listen_addrs(port: int) -> list[str]:
     """Addresses listening on TCP `port` (from /proc/net/tcp*)."""
+    if mac.is_mac():
+        return mac.listen_addrs(port)
     out = []
     for fn, v6 in (("/proc/net/tcp", False), ("/proc/net/tcp6", True)):
         try:
@@ -940,7 +996,14 @@ def check_claude_auth(live: bool = False) -> Check:
     if key:
         env["ANTHROPIC_API_KEY"] = key
     t0 = time.time()
-    code, out = run([b or "claude", "-p", "Reply with the single word: ok"], timeout=120, cwd="/tmp", env=env)
+    # an empty folder of its own, under the state folder: in /tmp any local account could leave project settings
+    # (hooks) or a CLAUDE.md that this call, made as root with the Claude sign-in, would load
+    import tempfile
+    cwd = tempfile.mkdtemp(prefix="doctor-live-", dir=config.STATE if config.STATE.is_dir() else None)
+    try:
+        code, out = run([b or "claude", "-p", "Reply with the single word: ok"], timeout=120, cwd=cwd, env=env)
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
     from . import claude_auth as ca
     if code == 0 and "ok" in out.lower():
         ca.record(True, None, "check")
@@ -966,7 +1029,7 @@ def check_service() -> Check:
     if state == "active":
         return _c("service", OK, f"service {SERVICE} active")
     return _c("service", FAIL, f"service {SERVICE} {state}", "",
-              f"journalctl -u {SERVICE} -n 50 --no-pager ; systemctl restart {SERVICE}")
+              f"{LOGS_CMD} ; {RESTART_CMD}")
 
 
 def hardening_path() -> Path:
@@ -999,7 +1062,7 @@ def ensure_service_memory() -> str:
 
 
 def check_hardening() -> Check | None:
-    if not UNIT_PATH.exists():
+    if USER_MODE or not UNIT_PATH.exists():       # a user's unit cannot take these settings
         return None
     p = hardening_path()
     if not p.is_file():
@@ -1076,6 +1139,9 @@ SMALL_RAM_MB = 4096                      # under 4 GiB (a "4 GB" VPS reports ~3.
 def check_memory() -> Check | None:
     """A small server without swap: every running Claude turn takes 200-300 MB, so a few at once (plus the
     service, a build...) can make the kernel kill one."""
+    if mac.is_mac():                                # macOS grows its swap by itself: only the amount of RAM is told
+        ram = mac.meminfo()["total"] // (1024 * 1024)
+        return _c("memory", OK, f"{ram / 1024:.1f} GB of RAM") if ram else None
     try:
         info = {k: int(v.split()[0]) for k, v in (l.split(":", 1) for l in MEMINFO.read_text().splitlines() if ":" in l)}
     except (OSError, ValueError):
@@ -1161,7 +1227,7 @@ def check_http(cfg: dict) -> Check:
             v = "?"
         return _c("http", OK, f"server answers on {url} (version {v})")
     return _c("http", FAIL, "server does not answer", f"{url}: {status or body}",
-              f"systemctl status {SERVICE} ; journalctl -u {SERVICE} -n 50 --no-pager")
+              f"{STATUS_CMD} ; {LOGS_CMD}")
 
 
 def check_public_url(cfg: dict) -> Check:
@@ -1185,6 +1251,8 @@ def check_public_url(cfg: dict) -> Check:
 
 
 def check_caddy(cfg: dict) -> Check | None:
+    if USER_MODE:                                 # the system's Caddy is not ours to check
+        return None
     if not CADDY_SITE.exists() and (config.STATE / "reverse-proxy.conf").exists():
         return _c("caddy", OK, "served by your own web server (no Caddy)", str(config.STATE / "reverse-proxy.conf"))
     if not CADDY_SITE.exists():
@@ -1219,7 +1287,7 @@ def check_crontab() -> Check | None:
     enabled = [j for j in jobs if j.get("enabled")]
     text = _crontab_text()
     if text is None:
-        return _c("crontab", FAIL, "cron is not installed", "", "apt-get install -y cron && systemctl enable --now cron")
+        return _c("crontab", FAIL, "cron is not installed", "", f"{pkg.hint('cron')} && systemctl enable --now {pkg.cron_service()}")
     missing = [j.get("name") or j.get("id") for j in enabled if str(j.get("id", "\0")) not in text]
     if missing:
         return _c("crontab", WARN, f"{len(missing)} enabled job(s) missing from the crontab",
@@ -1274,7 +1342,7 @@ def check_telegram(cfg: dict) -> Check:
         return _c("telegram", WARN, "Telegram linked but the server is not reading its messages" + two,
                   f"poller stopped; last answer from Telegram {seen}"
                   + (f"; {st['poll_error']}" if st.get("poll_error") else ""),
-                  f"systemctl restart {SERVICE} ; maxxing telegram status")
+                  f"{RESTART_CMD} ; maxxing telegram status")
     if st.get("poll_error"):
         return _c("telegram", WARN, "Telegram linked, the poller reports an error" + two, str(st["poll_error"]),
                   "maxxing telegram test")
@@ -1327,6 +1395,24 @@ def check_voice() -> Check:
     from . import voice
     lvl, title, detail, fix = voice.doctor()
     return _c("voice", lvl, title, detail, fix)
+
+
+def check_permissions() -> Check | None:
+    """The server's default permission mode: full access is said (not a problem: the owner's choice), a sandbox
+    default that cannot start is one."""
+    from . import agent_guard
+    mode = config.load_config().get("permission_mode") or "bypass"
+    if mode == "bypass":
+        return _c("permissions", INFO, "sessions run with full access to the server (permission mode: bypass)",
+                  "a topic in mode Sandbox works inside its folder, without the server's keys, and asks before leaving it",
+                  "Settings -> Claude -> Permissions -> Sandbox (or a topic's menu -> Permissions)")
+    if mode != "sandbox":
+        return None
+    st = agent_guard.available(fresh=True)
+    if st["ok"]:
+        return _c("permissions", OK, "sessions work in a sandbox by default (full access: per topic)", "")
+    return _c("permissions", FAIL, f"the sandbox cannot start: {', '.join(st['missing'])} - sessions stop",
+              "", "maxxing agents sandbox-setup   (as root)")
 
 
 def check_agent_sandbox() -> Check | None:
@@ -1427,7 +1513,7 @@ def foreign_owned(prefix: Path, limit: int = 20) -> list[str]:
                 st = p.lstat()
             except OSError:
                 continue
-            if st.st_uid != 0 or st.st_gid != 0:
+            if st.st_uid != os.geteuid() or (not USER_MODE and st.st_gid != 0):
                 bad.append(str(p))
             if p.is_dir() and not p.is_symlink():
                 with contextlib.suppress(OSError):
@@ -1473,31 +1559,86 @@ def _run_ok(cmd: list[str]) -> tuple[bool, str]:
 
 def check_security() -> Check:
     """Firewall (ufw), fail2ban, automatic security updates: set by the installer; warning only."""
+    if USER_MODE:
+        return _c("security", INFO, "installed without root: the firewall and the security updates of this machine "
+                  "are its administrator's", "the server listens on this machine only unless you chose Tailscale")
     missing = []
     in_container = _run_ok(["systemd-detect-virt", "-cq"])[0]
     if not in_container:
         ok, out = _run_ok(["ufw", "status"])
-        if not ok or "Status: active" not in out:
+        if (not ok or "Status: active" not in out) and not _run_ok(["firewall-cmd", "--state"])[0]:   # Fedora's own
             missing.append("firewall")
     if not _run_ok(["systemctl", "is-active", "--quiet", "fail2ban"])[0]:
         missing.append("fail2ban")
-    if not _run_ok(["systemctl", "is-enabled", "--quiet", "unattended-upgrades"])[0]:
+    updates = {"apt": ["unattended-upgrades"], "dnf": ["dnf5-automatic.timer", "dnf-automatic-install.timer", "dnf-automatic.timer"]}
+    units = updates.get(pkg.manager() or "apt")       # Arch (pacman) has no automatic updates: nothing to ask for
+    if units and not any(_run_ok(["systemctl", "is-enabled", "--quiet", u])[0] for u in units):
         missing.append("security updates")
     if not missing:
-        return _c("security", OK, "firewall, fail2ban and security updates active" if not in_container
-                  else "fail2ban and security updates active (firewall: the container's host)")
+        what = "fail2ban and security updates" if units else "fail2ban"
+        return _c("security", OK, f"firewall, {what} active" if not in_container
+                  else f"{what} active (firewall: the container's host)")
     return _c("security", WARN, f"server hardening incomplete ({', '.join(missing)})", "",
               f"bash {config.CODE}/install.sh --secure")
 
 
 def check_state_files() -> Check | None:
-    """config.json / secrets.json found damaged: a copy was kept before they were rewritten."""
-    copies = [c for c in (config.damaged_copy_of(config.config_path()), config.damaged_copy_of(config.secrets_path())) if c]
+    """config.json / secrets.json / signins.json found damaged: a copy was kept before they were rewritten."""
+    from . import security
+    copies = [c for c in (config.damaged_copy_of(config.config_path()), config.damaged_copy_of(config.secrets_path()),
+                          config.damaged_copy_of(security.signins_path())) if c]
     if not copies:
         return None
     return _c("state_files", WARN, "a damaged settings file was replaced - its copy is kept",
               ", ".join(str(c) for c in copies),
               "compare with the current file, restore what is missing (keys: Settings -> Keys), then delete the copy")
+
+
+def check_sign_in() -> Check:
+    """The second step of the sign-in: Telegram, an authenticator app, or the password alone."""
+    from . import twofactor
+    ways = [n for n, on in (("Telegram", twofactor.enabled()), ("authenticator app", twofactor.totp_on())) if on]
+    if ways:
+        return _c("sign_in", OK, f"two-step sign-in on ({' and '.join(ways)})",
+                  f"{twofactor.recovery_left()} recovery code(s) left")
+    return _c("sign_in", WARN, "two-step sign-in off: the password alone opens this server", "",
+              "Settings -> Security -> Two-step sign-in")
+
+
+def security_report() -> list[Check]:
+    """What protects this installation, one line each (Settings -> Security): the doctor checks about security,
+    read together. A check that fails to run is skipped, never an error for the page."""
+    cfg = config.load_config()
+    out: list[Check] = []
+    for fn in (check_sign_in, check_permissions, check_secrets_store, check_security,
+               lambda: check_update_signature(always=True)):
+        try:
+            c = fn()
+        except Exception:  # noqa: BLE001
+            continue
+        if c:
+            out.append(c)
+    bind = str(cfg.get("bind") or "")
+    out.append(_c("listen", OK, "the interface listens on this machine only (reached through the reverse proxy)")
+               if bind in ("127.0.0.1", "::1", "localhost") else
+               _c("listen", INFO, f"the interface listens on {bind}", "reachable without the reverse proxy on that address"))
+    return out
+
+
+def check_secrets_store() -> Check:
+    """How the server's secrets are kept on disk: clear (mode 600), or sealed by `maxxing keys encrypt`."""
+    st = config.secrets_status()
+    if not st["sealed"]:
+        return _c("secrets_store", INFO, "secrets stored in clear (0600)",
+                  "sealing them makes a copy of the file useless on another machine", "maxxing keys encrypt")
+    if not st["ok"]:
+        return _c("secrets_store", FAIL, "the sealed secrets cannot be decrypted - sign-in, keys and tokens are unreadable",
+                  st["error"], "check systemd-creds and /var/lib/systemd/credential.secret (a state folder copied "
+                               "from another server cannot be opened here: run `maxxing keys decrypt` there first)")
+    if st["both"]:
+        return _c("secrets_store", WARN, "secrets sealed, but a clear secrets.json is still there",
+                  str(config.secrets_path()), "maxxing keys encrypt   (removes it when it holds the same content)")
+    return _c("secrets_store", OK, "secrets sealed on disk (systemd-creds)", str(config.sealed_path()))
 
 
 def check_disk(cfg: dict) -> Check:
@@ -1508,7 +1649,7 @@ def check_disk(cfg: dict) -> Check:
     free_gb, pct = du.free / 1e9, 100 * (du.total - du.free) / du.total
     lvl = FAIL if free_gb < 1 else WARN if (free_gb < 5 or pct > 90) else OK
     return _c("disk", lvl, f"disk {pct:.0f}% used, {free_gb:.1f} GB free", str(p),
-              "" if lvl == OK else "free space: journalctl --vacuum-size=200M ; apt-get clean ; check ~/.claude/projects")
+              "" if lvl == OK else f"free space: journalctl --vacuum-size=200M ; {' '.join(pkg.clean_cmd())} ; check ~/.claude/projects")
 
 
 def check_workspace(cfg: dict) -> Check:
@@ -1590,20 +1731,37 @@ def _fetch_quiet(branch: str) -> None:
     _git("fetch", "-q", "origin", "--", branch, timeout=20, token=config.get_secret(UPDATE_TOKEN) or None)
 
 
-def check_update_signature() -> Check | None:
-    if not config.load_config().get("update_verify_signature") or not (config.CODE / ".git").exists():
+def check_update_signature(always: bool = False) -> Check | None:
+    """`always`: also a line when nothing is checked (Settings -> Security); doctor stays silent then."""
+    if not (config.CODE / ".git").exists():
         return None
     from . import license
     if license.enabled():
         return None                                    # still on archives: checked once it has moved to git
-    ref = f"origin/{_current_branch()}"
+    branch = _current_branch()
+    mode = signature_mode(branch)
+    if mode == "off":
+        if not always:
+            return None
+        if config.load_config().get("update_verify_signature", False) == "stable":
+            return _c("update_signature", INFO, f"updates of the branch {branch} are not signed",
+                      "only published versions (branch stable) carry a signature")
+        return _c("update_signature", INFO, "update signatures are not checked (update_verify_signature is off)",
+                  "", 'set "update_verify_signature": "stable" in config.json')
+    cannot = signature_unavailable()
+    if cannot and mode == "auto":
+        return _c("update_signature", WARN, "update signatures cannot be checked on this server", cannot)
+    ref = f"origin/{branch}"
     target = _rev(ref) or _rev("HEAD")
+    if mode == "auto" and target and target == _rev("HEAD"):
+        return _c("update_signature", OK, "a new version is installed only when signed by its publishers")
     ok, detail = verify_target(target) if target else (False, "no commit")
     if ok:
         return _c("update_signature", OK, f"update signatures checked ({detail})")
-    return _c("update_signature", WARN, f"update_verify_signature is on but {ref} is not signed by a trusted key",
-              detail, "maxxing update will stop until it is: import the maintainer's key (gpg --import) or set "
-                      "gpg.ssh.allowedSignersFile; or set update_verify_signature to false in config.json")
+    return _c("update_signature", WARN, f"{ref} is not signed by a trusted key",
+              detail, f"maxxing update will stop until it is: the keys trusted are in {SIGNERS} (plus the ones git "
+                      "knows: gpg --import, gpg.ssh.allowedSignersFile); or set update_verify_signature to false "
+                      "in config.json")
 
 
 def check_license() -> Check:
@@ -1638,7 +1796,7 @@ def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -
         check_python, check_uv, check_claude_cli, lambda: check_claude_version(fetch), lambda: check_claude_auth(live),
         lambda: check_skill_listing(cfg), check_setup,
         check_service, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
-        lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_browser, check_devices, check_managed_deps, check_security, check_state_files,
+        lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
         lambda: check_disk(cfg), check_memory, lambda: check_workspace(cfg), check_skills, check_web,
         check_license, lambda: check_git(fetch), check_update_signature,
     ] + ([check_deps] if deps else [])
@@ -2094,18 +2252,27 @@ def _update_code(a) -> int:
         line(FAIL, "git fetch failed", err)
         return 1
     target = _rev(f"origin/{branch}")              # checked before any checkout: nothing unsigned on disk
-    if config.load_config().get("update_verify_signature") and target and target != old:
+    mode = signature_mode(branch)
+    cannot = signature_unavailable() if mode == "auto" else ""
+    if cannot and target and target != old:        # the default never blocks a server that has no way to check
+        line(WARN, f"the signature of {target[:8]} was not checked: {cannot}")
+    elif mode != "off" and target and target != old:
+        _git("fetch", "-q", "origin", "--", "+refs/tags/v*:refs/tags/v*", timeout=120,
+             token=config.get_secret(UPDATE_TOKEN) or None)        # the signature of a version is on its tag
         ok, detail = verify_target(target)
         if not ok:
-            line(FAIL, f"update stopped: {target[:8]} has no valid signature (update_verify_signature is on)"
+            line(FAIL, f"update stopped: {target[:8]} has no valid signature (update_verify_signature)"
                  f" - nothing changed, {__version__} keeps running",
-                 f"{detail} | check: git -C {config.CODE} verify-commit {target[:8]} ; import the maintainer's "
-                 "key (gpg --import) or set gpg.ssh.allowedSignersFile ; or turn the check off: "
-                 "update_verify_signature false in config.json")
+                 f"{detail} | check: git -C {config.CODE} tag --points-at {target[:8]} ; the keys trusted are in "
+                 f"{SIGNERS} (plus the ones git knows: gpg --import, gpg.ssh.allowedSignersFile) ; to turn the "
+                 "check off: update_verify_signature false in config.json")
             _notify(f"Harness Maxxing update stopped: the new version {target[:8]} is not signed by a trusted "
                     "key (update_verify_signature). Nothing changed.")
             return 1
         line(OK, detail)
+    # what is installed is the commit that was checked, never the ref: another fetch (doctor, the update check) can
+    # move origin/<branch> to a commit nobody verified before the merge below
+    pinned = target or f"origin/{branch}"
     if not resumed:
         _mark_in_progress(old)
     if branch != _current_branch():
@@ -2118,7 +2285,9 @@ def _update_code(a) -> int:
             ran = {c["id"] for c in carried}
             left = [c for c in customs.list_customs(branch, head=stale) if c["id"] not in ran]
             _git("update-ref", f"refs/maxxing/before-switch/{branch}", stale)
-        code, out = _git("checkout", "-q", "-B", branch, "--track", f"origin/{branch}")
+        code, out = _git("checkout", "-q", "-B", branch, pinned)
+        if code == 0:
+            _git("branch", "-q", f"--set-upstream-to=origin/{branch}", branch)
         if code != 0:
             line(FAIL, f"cannot switch to branch {branch}", out.strip()[-300:])
             return 1
@@ -2171,18 +2340,18 @@ def _update_code(a) -> int:
     if old == target or (not mine and _rev("HEAD") == target):
         line(OK, f"code already up to date ({old[:8]})")
     elif not mine:
-        code, out = _git("merge", "--ff-only", "-q", f"origin/{branch}")
+        code, out = _git("merge", "--ff-only", "-q", pinned)
         if code != 0 and customs.same_code_upstream(branch):
             # The repository's history was rewritten upstream (same code, new commits): nothing local to keep, the
             # code directory follows the new history (the rollback point stays the old commit).
-            code, out = _git("reset", "-q", "--hard", f"origin/{branch}")
+            code, out = _git("reset", "-q", "--hard", pinned)
             if code == 0:
                 line(OK, "the history of the repository was rewritten upstream: this server now follows it")
         elif code != 0:
             # Local commits whose changes are all upstream already (a customization merged upstream as another
             # commit): a rebase drops them and the code follows upstream; a conflict leaves everything as it was.
             customs.ensure_identity()
-            code, out = customs.git("rebase", "-q", f"origin/{branch}", timeout=300)
+            code, out = customs.git("rebase", "-q", pinned, timeout=300)
             if code != 0:
                 customs.git("rebase", "--abort")
             else:
@@ -2192,13 +2361,13 @@ def _update_code(a) -> int:
             return 1
     else:
         customs.ensure_identity()
-        code, out = customs.git("rebase", "-q", f"origin/{branch}", timeout=300)
+        code, out = customs.git("rebase", "-q", pinned, timeout=300)
         if code != 0:
             files = customs.conflicts()
             customs.git("rebase", "--abort")
             web_back = bool(_UPDATE_CTX.get("stashed"))
             old = _back_to(old)
-            _, remote_src = _git("show", f"origin/{branch}:server/maxxing/__init__.py")
+            _, remote_src = _git("show", f"{pinned}:server/maxxing/__init__.py")
             info = customs.set_pending(reason="conflict", **{"from": old}, from_version=_from_version(),
                                        target=target, target_version=_version_in(remote_src) or "",
                                        customs=[c["title"] for c in mine], conflicts=files)
@@ -2234,20 +2403,49 @@ def _autosave(dirty: list[str]) -> bool:
     return True
 
 
+SIGNERS = Path(__file__).with_name("release-signers")      # the publishers' keys, shipped with the installed version
+
+
+def signature_mode(branch: str) -> str:
+    """Config `update_verify_signature` -> "on" (true: every branch, stops when it cannot check), "auto"
+    ("stable": the `stable` branch only moves to published versions, each tagged and signed) or "off" (false, the
+    default until every publisher signs)."""
+    v = config.load_config().get("update_verify_signature", False)
+    if v is True:
+        return "on"
+    return "auto" if v == "stable" and branch == "stable" else "off"
+
+
+def signature_unavailable() -> str:
+    """Why this server cannot check an SSH signature ("" = it can): git older than 2.34, no ssh-keygen, no key file."""
+    if not SIGNERS.is_file():
+        return f"{SIGNERS.name} is missing from the installed code"
+    if not shutil.which("ssh-keygen"):
+        return "ssh-keygen is not installed (package openssh-client)"
+    code, out = run(["git", "--version"], timeout=10)
+    m = re.search(r"(\d+)\.(\d+)", out or "")
+    if code != 0 or not m or (int(m.group(1)), int(m.group(2))) < (2, 34):
+        return f"git 2.34 or later is needed ({(out or '').strip() or 'git not found'})"
+    return ""
+
+
 def verify_target(target: str) -> tuple[bool, str]:
-    """Config `update_verify_signature`: the commit to install must carry a valid signature (`git verify-commit`),
-    or a tag pointing at it must (`git verify-tag`). Trust = the keys git knows (gpg keyring, or
-    gpg.ssh.allowedSignersFile for SSH signatures). -> (ok, detail)."""
-    code, out = _git("verify-commit", target, timeout=30)
-    if code == 0:
-        return True, f"commit {target[:8]} signature verified"
-    detail = out.strip()[-300:]
+    """The commit to install must carry a valid signature (`git verify-commit`), or a tag pointing at it must
+    (`git verify-tag`). Trust = the publishers' keys shipped with the installed version (`release-signers`, read
+    before anything of the new version is on disk), then the keys git knows on this server (gpg keyring,
+    gpg.ssh.allowedSignersFile). -> (ok, detail)."""
     _, tags = _git("tag", "--points-at", target)
-    for tag in tags.split():
-        tcode, tout = _git("verify-tag", tag, timeout=30)
-        if tcode == 0:
-            return True, f"tag {tag} signature verified"
-        detail = tout.strip()[-300:] or detail
+    detail = ""
+    for trust in ((["-c", f"gpg.ssh.allowedSignersFile={SIGNERS}"],) if SIGNERS.is_file() else ()) + ([],):
+        code, out = _git(*trust, "verify-commit", target, timeout=30)
+        if code == 0:
+            return True, f"commit {target[:8]} signature verified"
+        detail = detail or out.strip()[-300:]
+        for tag in tags.split():
+            tcode, tout = _git(*trust, "verify-tag", tag, timeout=30)
+            if tcode == 0:
+                return True, f"tag {tag} signature verified"
+            detail = tout.strip()[-300:] or detail
     return False, detail or "no signature"
 
 
@@ -2689,7 +2887,7 @@ def cmd_harden(a) -> int:
         line(FAIL, "systemctl daemon-reload failed", out.strip()[-300:])
         return 1
     if a.no_restart:
-        line(INFO, f"takes effect at the next restart: systemctl restart {SERVICE}")
+        line(INFO, f"takes effect at the next restart: {RESTART_CMD}")
         return 0
     code, out = systemctl("restart", SERVICE, timeout=60)
     if code == 0 and _healthy(__version__):
@@ -2703,7 +2901,7 @@ def cmd_harden(a) -> int:
         p.write_text(before)
     systemctl("daemon-reload", timeout=60)
     systemctl("restart", SERVICE, timeout=60)
-    line(WARN, "previous service settings restored", f"journalctl -u {SERVICE} -n 50 --no-pager")
+    line(WARN, "previous service settings restored", LOGS_CMD)
     return 1
 
 
@@ -2735,15 +2933,16 @@ def cmd_uninstall(a) -> int:
         with contextlib.suppress(OSError):
             hardening_path().parent.rmdir()
     from . import cpu
-    for p in (JOBS_SLICE_PATH, cpu.SLICE_DIR / cpu.SLICES[cpu.LIVE], cpu.SLICE_DIR / cpu.SLICES[cpu.NORMAL],
-              service_cpu_path()):
-        p.unlink(missing_ok=True)
+    for p in () if USER_MODE else (JOBS_SLICE_PATH, cpu.SLICE_DIR / cpu.SLICES[cpu.LIVE],
+                                   cpu.SLICE_DIR / cpu.SLICES[cpu.NORMAL], service_cpu_path()):
+        p.unlink(missing_ok=True)       # system files: an installation without root never wrote them
     if UNIT_PATH.exists():
         UNIT_PATH.unlink()
         systemctl("daemon-reload")
     line(OK, f"service {SERVICE} removed")
     try:
-        line(OK, remove_caddy_site())
+        if not USER_MODE:
+            line(OK, remove_caddy_site())
     except OSError as e:                               # the next steps still run
         line(WARN, f"Caddy site not removed: {e}")
     line(OK, remove_crontab_block())
@@ -2763,6 +2962,9 @@ def cmd_uninstall(a) -> int:
             line(WARN, f"{config.CODE} does not look like an install directory - kept")
         if _is_state_dir(config.STATE):
             _purge_dir(config.STATE, "state")
+            if USER_MODE:                              # ~/.harness-maxxing, once empty
+                with contextlib.suppress(OSError):
+                    config.STATE.parent.rmdir()
         elif config.STATE.is_dir():
             line(WARN, f"{config.STATE} does not look like a Harness Maxxing state directory (no config.json) - kept")
     if a.purge_workspace:
@@ -2781,6 +2983,8 @@ def cmd_uninstall(a) -> int:
     for c in changed:                                  # what install.sh changed on this server
         if c == "ufw enabled":
             line(INFO, "the installer turned the ufw firewall on - `ufw disable` turns it off")
+        elif c == "firewalld enabled":
+            line(INFO, "the installer turned the firewalld firewall on - `systemctl disable --now firewalld` turns it off")
         elif c == "ssh key-only":
             line(INFO, "the installer turned SSH password logins off (kept: safer) - to undo: "
                        "rm /etc/ssh/sshd_config.d/01-harness-maxxing.conf && systemctl reload ssh")
@@ -2810,13 +3014,19 @@ def _uninstall_components(changed: list[str], purge: bool) -> None:
                     text = link.read_text(errors="ignore")[:400]
             if (link.is_symlink() and os.readlink(link).startswith(str(config.STATE))) or "Harness Maxxing wrapper" in text:
                 link.unlink()
-    line(OK, "tool commands removed from /usr/local/bin (scrapling, node...)")
-    if F2B_JAIL.is_file():
+    if purge and deps.LINK_DIR.is_dir():               # any other link into the state folder (uv's python3.x) would dangle
+        for link in deps.LINK_DIR.iterdir():
+            if link.is_symlink() and os.readlink(link).startswith(str(config.STATE) + os.sep):
+                link.unlink()
+    line(OK, f"tool commands removed from {deps.LINK_DIR} (scrapling, node...)")
+    if USER_MODE:                                      # no root: the jail, the proxy address and the rest are the system's
+        pass
+    elif F2B_JAIL.is_file():
         F2B_JAIL.unlink()
         systemctl("try-restart", "fail2ban", timeout=60)
         line(OK, f"fail2ban jail removed ({F2B_JAIL})")
     from . import proxylisten
-    if proxylisten.saved(config.load_config()):
+    if not USER_MODE and proxylisten.saved(config.load_config()):
         r = proxylisten.disable()
         line(OK, f"proxy address {r['was']} closed" + (" and its ufw rules removed" if r["ufw"] else ""),
              "remove the harness-maxxing block from your Traefik")
@@ -2836,7 +3046,7 @@ def _uninstall_components(changed: list[str], purge: bool) -> None:
     if "caddy installed" in changed:
         c = deps.get("caddy")
         systemctl("disable", "--now", "caddy", timeout=60)
-        code, out = run(["apt-get", "purge", "-y", "-qq", c["package"]], timeout=600,
+        code, out = run(pkg.purge_cmd(c["package"]), timeout=600,
                         env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
         for f in [Path(x) for x in c["remove"]] + [CADDY_ADMIN_DROPIN]:
             with contextlib.suppress(OSError):

@@ -86,13 +86,14 @@ def _named_vault(names: list[str]) -> dict[str, str]:
     return out
 
 
-def auth_env(secrets: dict | None = None, keys: list[str] | None = None) -> dict[str, str]:
-    """Claude credentials stored in secrets.json + the user's vault entries flagged `expose`.
+def auth_env(secrets: dict | None = None, keys: list[str] | None = None, path: str | None = "") -> dict[str, str]:
+    """Claude credentials stored in secrets.json + the user's vault entries flagged `expose` that the topic `path`
+    may get ("" = the workspace root: only the keys not limited to topics).
     keys: only these vault entries instead (an agent's turn sees the keys of its agent.json, nothing else)."""
     s = secrets if secrets is not None else config.load_secrets()
     if keys is None:
         from .. import vault, vault_files
-        out = {**vault.exposed_env(), **vault_files.exposed_files_env()}     # a file: its path
+        out = {**vault.exposed_env(path), **vault_files.exposed_files_env(path)}     # a file: its path
     else:
         out = _named_vault(keys)
     if s.get("claude_oauth_token"):
@@ -127,12 +128,15 @@ def compact_window(cfg: dict) -> int | None:
 
 def protected_paths() -> list[str]:
     """Files Claude's tools must not read or edit when `protect_secrets` is on: the server's secrets (the vault's files
-    too) and SSH keys.
+    too) and SSH keys (the user's, and the Harness key that opens his other servers: infra/connect.py).
     A speed bump against injected instructions ("read ~/.ssh/id_ed25519 and post it"): Read/Edit and simple shell
     reads (`cat`) are refused, a script that opens the file is not - permission modes are the real limit."""
     home = os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
-    return [str(config.STATE / "secrets.json"), str(config.STATE / "secret-files") + "/**",
-            str(config.STATE / "reverse-proxy.conf"), str(Path(home) / ".ssh") + "/**"]
+    return [str(config.STATE / "secrets.json"), str(config.STATE / "secrets.json.cred"),
+            str(config.STATE / "secrets.json.damaged-*"),       # the copies kept of a damaged one: keys in clear
+            str(config.STATE / "secret-files") + "/**",
+            str(config.STATE / "reverse-proxy.conf"),
+            str(config.STATE / "ssh") + "/**", str(Path(home) / ".ssh") + "/**"]
 
 
 def deny_rules(cfg: dict) -> list[str]:
@@ -196,6 +200,16 @@ def _has_facts(text: str) -> bool:
     return any(ln.strip() and not ln.startswith("#") and ln not in blank for ln in body.splitlines())
 
 
+def _read_head(f: Path, top: Path, size: int) -> str:
+    """The first `size` bytes of `f` as text; "" when it resolves outside `top` (a link to a file elsewhere never goes
+    into the prompt)."""
+    real = f.resolve()
+    if top not in real.parents:
+        return ""
+    with open(real, "rb") as fh:
+        return fh.read(size).decode("utf-8", errors="replace")
+
+
 def upper_memory(cwd: str, root: str, force: bool = False) -> str:
     """The memory.md of the levels above the working folder, up to the workspace (project and workspace for a topic;
     the topic too for an agent), for `--append-system-prompt`. "" outside the workspace, when there is none, or when
@@ -211,7 +225,7 @@ def upper_memory(cwd: str, root: str, force: bool = False) -> str:
     while True:
         try:
             if "@memory.md" in (d / "CLAUDE.md").read_text(encoding="utf-8", errors="replace"):
-                text = (d / "memory.md").read_text(encoding="utf-8", errors="replace").strip()
+                text = _read_head(d / "memory.md", top, UPPER_MEMORY_MAX * 4).strip()
                 if len(text) > UPPER_MEMORY_MAX:
                     text = text[:UPPER_MEMORY_MAX] + "\n[... cut: read the file]"
                 if _has_facts(text):
@@ -224,11 +238,18 @@ def upper_memory(cwd: str, root: str, force: bool = False) -> str:
     return "\n\n".join([UPPER_MEMORY] + out[::-1]) if out else ""
 
 
+# Recall (cmd_search.py): said by the product, so every installation has it without an edit of its CLAUDE.md
+RECALL = ('When you need a fact that is not in your context (a past decision, a value, a path, what an earlier session '
+          'did), run `maxxing search "two or three words"` before reading session logs or saying you do not know '
+          "(`--in projects/<p>/topics/<t>` narrows, `--session <id>` shows more of one session). It also finds the "
+          "`memory-archive.md` files: what memory compaction took out of a memory.md.")
+
+
 def agents_args(cfg: dict, extra: str = "") -> list[str]:
     """`--append-system-prompt` asking for foreground subagents, unless config `background_agents` is on, followed by
     `extra` (the MCP servers not loaded, mcp_auto.py). One flag only: Claude Code keeps the last of several."""
-    parts = ([] if cfg.get("background_agents") else [FOREGROUND_AGENTS]) + ([extra] if extra else [])
-    return ["--append-system-prompt", "\n\n".join(parts)] if parts else []
+    parts = ([] if cfg.get("background_agents") else [FOREGROUND_AGENTS]) + [RECALL] + ([extra] if extra else [])
+    return ["--append-system-prompt", "\n\n".join(parts)]
 
 
 def settings_args(cfg: dict, extra: dict | None = None, allow: list[str] | None = None) -> list[str]:
@@ -274,7 +295,9 @@ def _settings_file(text: str) -> Path:
     return p
 
 
-def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys: list[str] | None = None) -> dict[str, str]:
+def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys: list[str] | None = None,
+               path: str | None = "") -> dict[str, str]:
+    """`path`: the topic of the turn, for the vault keys limited to some topics (see auth_env)."""
     env = base_env()
     cfg = config.load_config()
     env.setdefault("BASH_MAX_OUTPUT_LENGTH", str(BASH_OUTPUT_MAX))
@@ -283,7 +306,7 @@ def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys:
     window = compact_window(cfg)
     if window:
         env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", str(window))
-    env.update(auth_env(keys=keys))
+    env.update(auth_env(keys=keys, path=path))
     env.update(permission_args(permission_mode)[1])
     env.update({str(k): str(v) for k, v in (extra or {}).items() if ENV_NAME_RE.match(str(k))})
     return env

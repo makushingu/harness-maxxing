@@ -5,16 +5,18 @@ section: Getting started
 
 ## Requirements
 
-- A server running **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04 and 26.04, Debian 12; other apt-based systems
-  usually work) with **systemd**, on **x86_64 or arm64**. **2 vCPU, 4 GB RAM and 40 GB disk**
+- A server running **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, **Fedora 43** and
+  **Arch Linux**; also [macOS](#macos) and [Windows through WSL 2](#windows-wsl-2); other systems with apt, dnf or pacman usually work - see [Fedora and Arch](#fedora-and-arch))
+  with **systemd**, on **x86_64 or arm64**. **2 vCPU, 4 GB RAM and 40 GB disk**
   recommended (the tools for videos and scraping take ~1.5 GB). Under 4 GB of RAM without swap the installer adds a
   2 GB swap file; under 3 GB local voice transcription stays off unless you ask for it.
-- Root access (`sudo -i`).
+- Root access (`sudo -i`) - or none at all: see [Install without root](#install-without-root).
 - A **Claude** subscription (Pro, Max or Ultra) or an **Anthropic API key**.
 - For HTTPS access: a domain name whose DNS A/AAAA record points to the server, and ports 80/443
   open. Alternatively Tailscale, or an SSH tunnel.
 
-We recommend a server dedicated to Harness Maxxing: by default Claude runs with full permissions
+We recommend a server dedicated to Harness Maxxing: on a new installation a session works in the sandbox of its
+topic, but the `system` project, and every topic you give **Full access**, run with full permissions on the server
 (see [Security](security)). A server that already runs other things works too - see
 [Installing on a server already in use](#installing-on-a-server-already-in-use).
 
@@ -28,7 +30,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
 
 (`--proto '=https' --tlsv1.2`: curl only speaks HTTPS with TLS 1.2 or newer, even if a redirect points elsewhere.)
 
-It asks three questions (access mode, domain, restore a backup), then clones the public git repository
+It asks a few questions (access mode, domain, restore a backup, the anonymous daily count), then clones the public git repository
 (`github.com/makushingu/harness-maxxing`, branch `stable` = the published versions) - no key, no account. Updates then come from that branch
 (`maxxing update`). Unattended install:
 `curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=domain DOMAIN=ui.example.com ASSUME_YES=1 bash`.
@@ -40,7 +42,7 @@ No license key is asked. A company that needs an Enterprise key gives it after t
 After the questions the installer runs unattended with a live progress display. Voice messages are enabled with the
 local engine (on servers with at least 3 GB of RAM) and the time zone is chosen in the web onboarding:
 
-1. checks the server (root, apt, systemd, architecture) and whether it is already in use (see below);
+1. checks the server (root, the package manager - apt, dnf or pacman -, systemd, architecture) and whether it is already in use (see below);
 2. installs the system packages it needs: the base ones right away (git, curl, python3, gnupg, openssh-client,
    cron...), the others (ffmpeg, jq, ripgrep, ImageMagick, the browser libraries, unattended-upgrades, fail2ban...)
    **in one pass in the background** while the next steps run, turning Ubuntu's `universe` component on if the
@@ -57,7 +59,7 @@ local engine (on servers with at least 3 GB of RAM) and the time zone is chosen 
 6. optionally restores your memory from a backup;
 7. sets up access (Caddy for a domain, Tailscale, or local only);
 8. **secures the server**: automatic security updates, SSH logins by key only (only when it is
-   proven safe, see [Security](security)), fail2ban for SSH, and a firewall (ufw) that
+   proven safe, see [Security](security)), fail2ban for SSH, and a firewall (ufw; firewalld on Fedora) that
    lets in only SSH, 80/443 (domain) or Tailscale - see [Security](security) (on a server already in
    use, the firewall is handled carefully: see below);
 9. installs and starts the `claude-maxxing` service and checks it answers;
@@ -99,10 +101,124 @@ on if you want them), and `maxxing update` keeps a working server Python and a `
 already has its own `node`: Harness Maxxing uses its copy, your programs keep theirs.
 
 Each `maxxing update` moves them to the versions of the new release (installed next to the old ones, switched once
-they work). Claude Code keeps updating itself (Settings -> Engine -> Claude Code). System packages (Caddy, ffmpeg, git...) get their
+they work). Claude Code is updated apart: by hand (`claude update`), or by the server when **Update Claude Code automatically**
+is on (Settings -> Engine -> Claude Code, off by default). System packages (Caddy, ffmpeg, git...) get their
 security updates from `unattended-upgrades`.
 
 Open the link: the [onboarding](onboarding) does the rest.
+
+## Fedora and Arch
+
+The same command installs Harness Maxxing on Fedora (and systems of its family that use `dnf`) and on Arch Linux
+(`pacman`), as root or [without root](#install-without-root). What differs from Ubuntu and Debian:
+
+| | Ubuntu, Debian | Fedora | Arch |
+|---|---|---|---|
+| Packages | `apt` | `dnf` | `pacman` (a stale package list is refreshed with a full `pacman -Syu`, as Arch asks) |
+| Scheduled jobs | `cron` | `cronie` (service `crond`) | `cronie` |
+| Automatic security updates | `unattended-upgrades` | dnf's `automatic` plugin and its timer, security updates only | none: Arch has no such thing, keep the system up to date yourself |
+| Firewall | `ufw` | `firewalld` (an active one is kept; 80/443 or the Tailscale interface are added to it) | `ufw` |
+| fail2ban for SSH | yes | yes (bans through firewalld, or nftables when firewalld is not the firewall) | yes |
+| Caddy (domain access) | Caddy's own signed repository | the distribution's package | the distribution's package |
+
+On Fedora with SELinux enforcing, the installer allows Caddy to reach the server on `127.0.0.1`
+(`httpd_can_network_connect`). `maxxing doctor` and the fixes it prints use the names of your system.
+
+## macOS
+
+On a Mac (macOS 13 or later, Apple Silicon or Intel), the same command as on Linux, in the Terminal, **without
+`sudo`**:
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
+```
+
+It installs everything in your home folder, like [Install without root](#install-without-root) on Linux, and
+changes nothing of the system:
+
+| | |
+|---|---|
+| Code, state | `~/.harness-maxxing/app`, `~/.harness-maxxing/state` |
+| Workspace | `~/maxxing` |
+| Commands | `~/.local/bin` (`maxxing`, `uv`, `claude`) |
+| Service | a launchd agent of your account, `com.harness-maxxing.server`: starts when you sign in to the Mac, restarted if it stops; its output goes to `~/.harness-maxxing/state/logs/server.log` |
+| Access | `http://127.0.0.1:8787`, on this Mac only |
+
+What it needs: Apple's Command Line Tools (for git - the installer opens the window that installs them when they
+are missing) and, for videos, PDFs and voice messages, [Homebrew](https://brew.sh): with it the installer adds
+ffmpeg, jq, ripgrep, imagemagick and poppler; without it, it tells you the line to run later.
+
+What a Mac does not have: the **sandbox mode** (it relies on bubblewrap, which is Linux only - sessions there run
+with your own rights, in mode ask or bypass), domain access with automatic HTTPS, and the server hardening
+(firewall, fail2ban). Attaching a file to a mail from a session is not available there yet. It runs while your
+session on the Mac is open: for a server that is always on, use a Linux server.
+
+`maxxing doctor`, `maxxing update` and `maxxing uninstall` work as on Linux; to restart the service by hand:
+`launchctl kickstart -k gui/$(id -u)/com.harness-maxxing.server`.
+
+## Windows (WSL 2)
+
+On Windows 10 (version 2004 or later) and Windows 11, Harness Maxxing runs inside WSL 2, the Linux that ships with
+Windows. In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/makushingu/harness-maxxing/main/install.ps1 | iex
+```
+
+The script does what is missing, and can be run again at any time:
+
+1. turns WSL on - the first time only, from a PowerShell opened **as administrator**, followed by a restart of
+   Windows; run the same command again after it;
+2. installs an Ubuntu 24.04 distribution in WSL (or uses the one you name: `$env:HM_DISTRO = "Debian"` before the
+   command) and turns systemd on in it;
+3. runs the Linux installer inside it, as root: the same one as on a server, with **local** access;
+4. adds a Windows task, "Harness Maxxing (WSL)", that starts the distribution when you sign in and keeps it
+   running - Windows stops a WSL distribution nobody uses, and Harness Maxxing with it
+   (`$env:HM_KEEPALIVE = "0"` skips the task).
+
+Harness Maxxing then answers on `http://localhost:8787` in the browser of that PC. Your files are in the Linux
+distribution (`\\wsl$\Ubuntu-24.04\root\maxxing` in the Explorer); the drives of Windows are under `/mnt/c`.
+A terminal inside it: `wsl -d Ubuntu-24.04 -u root`; every `maxxing` command of this documentation runs there.
+
+It runs while your Windows session is open: for a server that is always on, use a Linux server. To reach it from
+your phone or another computer, install Tailscale **inside** the distribution and run the installer again with
+`ACCESS=tailscale`. To remove it: `wsl -d Ubuntu-24.04 -u root -- maxxing uninstall`, then
+`Unregister-ScheduledTask -TaskName "Harness Maxxing (WSL)"` (and `wsl --unregister Ubuntu-24.04` to delete the
+distribution with everything in it).
+
+## Install without root
+
+Run the same command as a normal user, without `sudo`: on your own computer, or on a server where you have no
+administrator rights.
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
+```
+
+Everything then belongs to that user and nothing of the system is changed:
+
+| | As root | Without root |
+|---|---|---|
+| Code and state | `/opt/claude-maxxing`, `/var/lib/claude-maxxing` | `~/.harness-maxxing/app`, `~/.harness-maxxing/state` |
+| Workspace | `/root/maxxing` | `~/maxxing` |
+| Commands (`maxxing`, `uv`, `claude`) | `/usr/local/bin` | `~/.local/bin` |
+| Service | `systemctl status claude-maxxing` | `systemctl --user status claude-maxxing` |
+| Access | domain, Tailscale or local | this machine only (`http://127.0.0.1:8787`), or Tailscale with `ACCESS=tailscale` |
+| System packages, firewall, SSH, Caddy, swap, clock | set up by the installer | never touched |
+| Sessions and jobs | one systemd unit each | plain processes of that user |
+
+What to know:
+
+- **System packages are not installed.** When a needed one is missing (git, curl, cron...) the installer stops and
+  prints the one `sudo apt-get install ...` line to give an administrator. Optional ones (ffmpeg, the libraries
+  of the browser, bubblewrap for the Sandbox mode) are listed the same way; without them the matching feature stays off.
+- **It keeps running when you sign out** and starts with the machine when the system lets a user ask for it
+  (`loginctl enable-linger`). When it does not, the installer says so and gives the line for an administrator.
+- **A domain with HTTPS needs root** (ports 80 and 443). Put your own reverse proxy in front of `127.0.0.1:8787`, or
+  install as root.
+- A session can do what that user can do on the machine, no more.
+- `maxxing update`, `maxxing doctor`, `maxxing deps update` and `maxxing uninstall` work the same, without `sudo`.
+- It lives next to an installation made as root on the same machine without touching it (pick another `PORT`).
 
 ## Installing on a server already in use
 
@@ -192,9 +308,11 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=d
 | `CLAUDE_DIR` | `~/.claude` (`~/.claude-harness` when Claude Code is already used and you keep the default answer) | Claude Code folder used by Harness Maxxing; set it to skip the question. Another folder (e.g. `/root/.claude-harness`) keeps it apart from a Claude Code you already use on this server: its own skills, global `CLAUDE.md`, conversations and sign-in; your `~/.claude` is not touched. Bring skills over one by one when you need them |
 | `RESTORE_FROM`, `RESTORE_TOKEN` | – | restore an existing memory backup (see below) |
 | `ENGINE` | asked (`claude-code` without a terminal) | the engine every session runs on: `claude-code`, `codex` (preview) or `opencode` (preview); Claude Code is installed in every case, Settings -> Engine changes it later |
+| `RESTORE_TRUST` | `0` | `1` = turn on what the restore brought back and kept off (scheduled jobs, extensions, Claude Code hooks, local MCP servers, customizations of the product) without asking |
 | `CLAUDE_TOKEN` / `ANTHROPIC_API_KEY` | – | optional: Claude credentials stored right away |
 | `FIREWALL` | `auto` | `auto` = ufw only on a server with nothing else exposed (an active ufw is kept, rules added), `1` = always, `0` = never (security updates and fail2ban are still set up) |
 | `SSH_HARDEN` | `auto` | `auto` = turn SSH password logins off only when this session is proven to use a key, `1` = also when a key is installed but the session cannot be checked (console, web terminal), `0` = never touch SSH |
+| `ANON_COUNT` | `ask` | the anonymous daily count of installations ([what is sent](license)): `ask` = a new installation asks in the terminal (not sent when there is no terminal), `1` = send it, `0` = never |
 | `VOICE` | `local` (`off` under 3 GB of RAM) | voice messages: `local` (Whisper on the server, model downloaded in the background), `groq`, `openai` or `off` - see Voice messages. `VOICE=local` on a smaller server is asked, refused unattended |
 | `TOOLS` | `background` | `background` = Node.js, Chromium, Remotion, Scrapling and the speech model are installed once the service runs, `foreground` = wait for them, `0` = skip (`maxxing deps update` later) |
 | `SWAP` | `auto` | `auto` = a 2 GB `/swapfile` under 4 GB of RAM when there is no swap, on a fresh server only (not in containers, not on a server already in use or a re-run), `1` = the same on any server, `0` = never |
@@ -211,8 +329,12 @@ server: Settings → About → Remove the key, see [License](license)):
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | RESTORE_FROM=owner/memory-backup RESTORE_TOKEN=<token> bash
 ```
 
-The installer runs `maxxing backup restore --from owner/memory-backup` after creating the
-workspace. See [Backup](backup).
+The installer runs `maxxing backup restore --from owner/memory-backup --hold` after creating the
+workspace: what would run code on the new server (scheduled jobs, extensions, Claude Code hooks, local MCP
+servers, your customizations of the product) comes back turned off. The installer lists it and asks **Turn all
+of this on now?** - say yes only if you trust everything in that repository (`RESTORE_TRUST=1` answers yes in
+advance). Later: `maxxing backup release`, and `maxxing custom restore` for the customizations. See
+[Backup](backup).
 
 ## Re-running, updating, uninstalling
 

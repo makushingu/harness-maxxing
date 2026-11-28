@@ -57,7 +57,8 @@ export const qk = {
   system: {
     services: ['system', 'services'] as const,
     cpu: ['system', 'cpu'] as const,
-    logs: (unit: string, lines: number) => ['system', 'logs', unit, lines] as const,
+    logs: (unit: string, lines: number, since = '', level = '', q = '') => ['system', 'logs', unit, lines, since, level, q] as const,
+    metrics: ['system', 'metrics'] as const,
     version: ['system', 'version'] as const,
     usage: ['system', 'usage'] as const,
     changelog: ['system', 'changelog'] as const,
@@ -65,6 +66,7 @@ export const qk = {
     cleanup: ['system', 'cleanup'] as const,
   },
   memory: ['memory'] as const,
+  memoryReview: ['memory', 'review'] as const,
   stats: { tokens: ['stats', 'tokens'] as const, budget: ['stats', 'budget'] as const },
   docs: {
     list: ['docs', 'list'] as const,

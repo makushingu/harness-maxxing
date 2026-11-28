@@ -10,6 +10,7 @@ import { useT } from '@/i18n'
 import { Badge, Button, EmptyState, Skeleton } from '@/components/ui'
 import { SettingsCard, SectionStack } from './ui'
 import { CommunityLink } from './Extensions'
+import { InstalledFrom } from './InstalledFrom'
 import { ACCENT_SWATCH, ThemePreview, useAskHarness } from './Appearance'
 
 export function ThemesSection() {
@@ -74,12 +75,13 @@ export function ThemesSection() {
                       <p className="text-[13px] text-muted-foreground">
                         {t('appearance.css')}: {t(th.css_state === 'on' ? 'themes.cssOn' : 'themes.cssStale')}
                         {th.css_state === 'stale' && (
-                          <button type="button" onClick={() => ask(t('appearance.cssVerifyPrompt', { id: th.id }))} className="ml-2 font-medium text-primary underline-offset-4 hover:underline pointer-coarse:py-1">
+                          <button type="button" onClick={() => ask(t('appearance.cssVerifyPrompt', { id: th.id }))} className="ml-2 font-medium text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center">
                             {t('appearance.cssVerify')}
                           </button>
                         )}
                       </p>
                     )}
+                    <InstalledFrom kind="theme" id={th.id} />
                     {!!th.warnings.length && (
                       <p className="text-[13px] text-muted-foreground">{t('themes.warnings', { n: th.warnings.length })}</p>
                     )}
