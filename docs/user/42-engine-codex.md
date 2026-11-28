@@ -7,8 +7,11 @@ OpenAI's coding agent, **in preview**. See [Engines](engines) for what is common
 
 ## Sign-in and providers
 
-- **ChatGPT plan** (Plus, Pro, Business): Settings -> Engine -> Codex -> **Sign in with ChatGPT**: open the link
+- **ChatGPT subscription** (Plus, Pro, Business): Settings -> Engine -> Codex -> **Sign in with ChatGPT**: open the link
   shown, sign in, type the code. Nothing to install on your computer.
+  The first time, turn on **Device code authorization** in ChatGPT -> Settings -> Security (on a Team, Enterprise or
+  Edu workspace an admin must also allow it), otherwise ChatGPT refuses the code and Harness says so. The code expires
+  after 15 minutes; **Cancel** stops a sign-in you do not finish.
 - **OpenAI API key**: put it in Settings -> Keys, then choose it in Settings -> Providers -> OpenAI API.
 - **OpenRouter**: Codex can run OpenRouter models (`openrouter/vendor/model`) with your OpenRouter key.
 
@@ -35,14 +38,14 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
 - **Skills**: the list of your skills is in its instructions; it reads a skill when a task matches.
 - **MCP servers**: those of Settings -> MCP and Harness's own. Their secrets go to Codex through its environment,
   never on a command line. A sign-in done in Claude Code is reused; if it has expired, see [Engines](engines).
-- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices (also on a ChatGPT plan, paid by
-  the month), so agents' daily budgets work.
+- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices (also on a ChatGPT subscription,
+  paid by the month), so agents' daily budgets work.
 
 ## Limits
 
-Refused with the reason, never run on another engine: plan mode, Ask mode and an agent's approvals, Add to plan,
-side questions, an agent's fine tool rules. Pictures attached to a message are given as file paths. No plan limits in
-the sidebar.
+Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add
+to task, side questions, an agent's fine tool rules. Pictures attached to a message are given as file paths. No
+subscription limits in the sidebar.
 
 ## From a terminal
 

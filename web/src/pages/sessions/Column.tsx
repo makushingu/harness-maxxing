@@ -620,6 +620,8 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   // a session on another engine (Settings -> Engine) does not need Claude's sign-in
   const eng = useActiveEngine()                     // one engine for all Harness: what the chat offers comes from it
   const planOk = !eng.caps || eng.caps.plan_mode      // no plan mode: greyed (an old one can still be switched off)
+  // what the active engine cannot do is greyed with this reason, never hidden
+  const notWith = t('engoff.notWith', { engine: eng.caps?.label || eng.id })
   const authReason = claude && !claude.auth.ok && eng.id === 'claude-code' ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
   const dir = absTopicDir(ws, path)
 
@@ -712,6 +714,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     onEffort: actions.effort,
     plan: !!session?.plan_mode,
     onPlan: session && (planOk || session.plan_mode) ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined,
+    planOff: planOk ? undefined : notWith,
     onCompact: () => idleWithTurns() && actions.compact(),
     onHandoff: () => idleWithTurns() && void actions.handoff(),
     onNew: path ? () => navigate(`/sessions?path=${encodeURIComponent(path)}&new=1`, { state: { mxPushed: true } }) : undefined,
@@ -755,6 +758,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
       running={running}
       agentRun={agentRun}
       onPlan={planOk || session.plan_mode ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined}
+      planOff={planOk ? undefined : notWith}
       onNotify={actions.notify}
       onPush={() => patch.mutate({ id: sid, push: session.push === false })}
       onCompact={actions.compact}
@@ -912,6 +916,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               })
             }
             steerPending={steerPending}
+            injectOff={eng.caps && !eng.caps.inject ? notWith : undefined}
             onInject={eng.caps && !eng.caps.inject ? undefined : () =>
               inject.mutate(sid, {
                 onSuccess: (r) => {
@@ -928,6 +933,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               return r.messages
             }}
             steering={steer.isPending}
+            askOff={eng.caps && !eng.caps.aside ? notWith : undefined}
             onAsk={eng.caps && !eng.caps.aside ? undefined : () => void onAsk()}
             asking={takeQueue.isPending || aside.pending}
             clearingQueue={clearQueue.isPending}
@@ -1283,7 +1289,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const copy = useNewCopy(col.path)
   const eng = useActiveEngine()
   const planOk = !eng.caps || eng.caps.plan_mode
-  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: () => setPlanMode((p) => !p) })
+  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }) })
   const composer = React.useRef<ComposerHandle>(null)
   const drop = useFileDrop(col.key, null, composer)
   const mask = useMask()
@@ -1416,17 +1422,16 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
                 <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
               </div>
             </div>
-            {planOk && (
-            <label htmlFor={`plan-${col.key}`} className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/[0.06]">
-              <Checkbox id={`plan-${col.key}`} checked={planMode} onCheckedChange={(v) => setPlanMode(v === true)} className="mt-0.5" />
+            {/* no plan mode with the active engine: greyed with the reason, never hidden */}
+            <label htmlFor={`plan-${col.key}`} className={cn('flex items-start gap-2.5 rounded-lg border px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/[0.06]', planOk ? 'cursor-pointer' : 'cursor-not-allowed opacity-60')}>
+              <Checkbox id={`plan-${col.key}`} checked={planOk && planMode} onCheckedChange={(v) => setPlanMode(v === true)} disabled={!planOk} className="mt-0.5" />
               <span className="grid gap-0.5 leading-tight">
                 <span className="flex items-center gap-1.5 text-sm font-medium">
                   <ListChecks className="size-3.5 text-primary" /> {t('plan.newLabel')}
                 </span>
-                <span className="text-xs text-muted-foreground">{t('plan.newHint')}</span>
+                <span className="text-xs text-muted-foreground">{planOk ? t('plan.newHint') : t('engoff.notWith', { engine: eng.caps?.label || eng.id })}</span>
               </span>
             </label>
-            )}
             {phones && (
               <label htmlFor={`push-${col.key}`} className="flex cursor-pointer items-center gap-2.5 px-1 text-sm">
                 <Checkbox id={`push-${col.key}`} checked={push} onCheckedChange={(v) => setPush(v === true)} />

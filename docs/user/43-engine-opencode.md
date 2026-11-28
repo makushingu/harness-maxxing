@@ -35,9 +35,9 @@ agents (with their forbidden tools), the Sandbox mode of a topic, sandboxed agen
 
 ## Limits
 
-Refused with the reason, never run on another engine: plan mode, Ask mode and an agent's approvals, Add to plan,
-side questions. Pictures attached to a message are given as file paths. The OpenRouter credits are shown in the
-sidebar instead of plan limits. Free models are often slow or rate-limited.
+Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add
+to task, side questions. Pictures attached to a message are given as file paths. The OpenRouter credits are shown in the
+sidebar instead of subscription limits. Free models are often slow or rate-limited.
 
 ## From a terminal
 

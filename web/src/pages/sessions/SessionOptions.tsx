@@ -21,6 +21,7 @@ export function SessionOptions({
   running,
   agentRun,
   onPlan,
+  planOff,
   onNotify,
   onPush,
   onCompact,
@@ -41,6 +42,8 @@ export function SessionOptions({
   agentRun?: boolean
   /** Absent: the active engine has no plan mode (greyed; it can still be switched off). */
   onPlan?: () => void
+  /** Why plan mode is greyed (the active engine has none): shown instead of its hint. */
+  planOff?: string
   onNotify: () => void
   /** Mobile notifications of this session on / off (shown once a device gets them). */
   onPush: () => void
@@ -72,7 +75,7 @@ export function SessionOptions({
         </div>
 
         <div className="border-t px-2 py-2">
-          <Toggle icon={ListChecks} label={t('plan.toggle')} hint={t('sessions.options.planHint')} checked={!!session.plan_mode} onChange={() => onPlan?.()} disabled={!onPlan} />
+          <Toggle icon={ListChecks} label={t('plan.toggle')} hint={planOff || t('sessions.options.planHint')} checked={!!session.plan_mode} onChange={() => onPlan?.()} disabled={!onPlan} />
           {tgLinked ? (
             <Toggle icon={Bell} label={t('sessions.options.notify')} hint={t('sessions.options.notifyHint')} checked={!!session.notify} onChange={onNotify} />
           ) : (

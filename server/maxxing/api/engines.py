@@ -12,6 +12,7 @@
   POST /api/engines/{id}/install       install (or move to) the pinned version - a few minutes (download)
   POST /api/engines/codex/login        start `codex login --device-auth` (ChatGPT plan): {state, url, code}
   GET  /api/engines/codex/login        where it is: waiting (url + code to enter) | done | failed (error)
+  DELETE /api/engines/codex/login      cancel a sign-in waiting for its code
 """
 from __future__ import annotations
 
@@ -73,14 +74,20 @@ NEEDS = {"planned": "not available yet in this version", "install": "not install
          "signin": "not signed in"}
 
 
+def check_switch(eid: str, force: bool = False, cfg: dict | None = None) -> None:
+    """ValueError(code, message) when Harness cannot switch to `eid` with the settings `cfg` (default: the saved ones)
+    - before anything is written."""
+    if eid not in engines.CAPS:
+        raise ValueError("bad_engine", f"Unknown engine: {eid}")
+    st = _engine(eid, cfg if cfg is not None else config.load_config(), _keys())
+    if not st["ready"] and not (force and "install" not in st["needs"] and st["status"] != "planned"):
+        raise ValueError("not_ready", f"{st['label']} is not ready: " + ", ".join(NEEDS.get(n, n) for n in st["needs"]))
+
+
 def switch(eid: str, force: bool = False) -> dict:
     """Switch the whole of Harness to `eid` (API and CLI). ValueError(code, message) when it is not ready, unless
     `force` (the installer, before the sign-in: an unready engine's turns are refused with what is missing)."""
-    if eid not in engines.CAPS:
-        raise ValueError("bad_engine", f"Unknown engine: {eid}")
-    st = _engine(eid, config.load_config(), _keys())
-    if not st["ready"] and not (force and "install" not in st["needs"] and st["status"] != "planned"):
-        raise ValueError("not_ready", f"{st['label']} is not ready: " + ", ".join(NEEDS.get(n, n) for n in st["needs"]))
+    check_switch(eid, force)
     config.update_config(engine=eid)
     bus.invalidate("engines")
     return _state()
@@ -112,29 +119,49 @@ async def put_engines(body: EnginesIn):
                                                         patch.model_dump(exclude_none=True)))
             except ValueError as e:
                 raise HTTPException(400, detail={"error": "bad_model", "message": str(e)}) from None
-        if changes:
-            config.update_config(**changes)
-            bus.invalidate("engines")
-        if body.engine is not None and body.engine != engines.active(config.load_config()):
+        to = body.engine if body.engine is not None and body.engine != engines.active(config.load_config()) else None
+        if to is not None:                             # checked with the new settings, before any of them is written
             try:
-                return switch(body.engine)
+                check_switch(to, cfg={**config.load_config(), **changes})
             except ValueError as e:
                 code, msg = e.args
                 raise HTTPException(409 if code == "not_ready" else 400, detail={"error": code, "message": msg}) \
                     from None
+        if changes or to is not None:
+            config.update_config(**changes, **({"engine": to} if to is not None else {}))
+            bus.invalidate("engines")
         return _state()
     return await asyncio.to_thread(run)
 
 
+def _agent_refused(eid: str, a: dict, cfg: dict) -> str:
+    """Why an agent's runs would be refused on `eid` (engines.unsupported, as the runner asks it)."""
+    from .. import agent_guard
+    mode = str(a.get("permission_mode") or cfg.get("permission_mode") or "bypass")
+    mode = "acceptEdits" if mode == "sandbox" else mode
+    if a.get("approvals"):
+        mode = "default"
+    if a.get("sandbox"):
+        mode = agent_guard.mode(mode)
+    return engines.unsupported(eid, mode=mode, agent=True, approvals=bool(a.get("approvals")),
+                               sandbox=bool(a.get("sandbox")), tools=(list(a.get("disallowed_tools") or []), []))
+
+
+def _mode_refused(eid: str, m: str) -> str:
+    """Why a topic's permission mode would be refused on `eid` (as the runner asks it: `ask` = default + approvals)."""
+    return engines.unsupported(eid, mode="default" if m == "ask" else m, approvals=m == "ask", sandbox=m == "sandbox")
+
+
 def impact(eid: str) -> dict:
     """What a switch to `eid` would refuse, so the confirmation says it: sessions in plan mode, agents (or theirs
-    with a sandbox / approvals), the permission modes in use that it cannot do. Counts, never names of contents."""
+    with a sandbox / approvals / forbidden tools / a mode it cannot do), the permission modes in use that it cannot
+    do. The same answers as the turns' (engines.unsupported). Counts, never names of contents."""
     from .. import agents, workspace
     from ..sessions import store
     c = engines.caps(eid)
     cfg = config.load_config()
     out: dict = {"engine": eid, "plan_sessions": 0, "agents": 0, "agents_boxed": 0, "modes": [], "aside": c["aside"]}
-    if not c["plan_mode"]:
+    if engines.unsupported(eid, plan=True):
         for sid in store.list_ids():
             m = store.read_cached(sid) or {}
             if m.get("plan_mode") and not m.get("archived"):
@@ -144,9 +171,9 @@ def impact(eid: str) -> dict:
     except Exception:  # noqa: BLE001 - a broken agent folder never blocks the dialog
         listed = []
     for a in listed:
-        if not c["agents"]:
+        if engines.unsupported(eid, agent=True):
             out["agents"] += 1
-        elif (a.get("sandbox") and c["sandbox"] == "none") or (a.get("approvals") and not c["approvals"]):
+        elif _agent_refused(eid, a, cfg):
             out["agents_boxed"] += 1
     modes = {str(cfg.get("permission_mode") or "bypass")}
     root = config.workspace()
@@ -154,8 +181,7 @@ def impact(eid: str) -> dict:
         if d.is_dir():
             modes.add(workspace.topic_permission_mode(str(d.relative_to(root))))
     modes.discard("")
-    out["modes"] = sorted(m for m in modes if (m == "ask" and not c["approvals"]) or
-                          (m == "sandbox" and c["sandbox"] == "none") or (m not in c["modes"] and m != "ask"))
+    out["modes"] = sorted(m for m in modes if _mode_refused(eid, m))
     return out
 
 
@@ -269,9 +295,10 @@ def _watch_login(proc) -> None:
         if not _login["code"] and (m := _CODE.search(text)):
             _login["code"] = m.group(0)
     proc.wait()
-    ok = proc.returncode == 0
-    _login.update(state="done" if ok else "failed", proc=None,
-                  error="" if ok else _ANSI.sub("", "".join(out[-6:])).strip()[-400:])
+    from ..engines import codex
+    error = codex.login_error("".join(out), proc.returncode, getattr(proc, "mx_timed_out", False))
+    if _login["proc"] is proc:                          # not a cancelled attempt replaced by a new one
+        _login.update(state="failed" if error else "done", proc=None, error=error)
     bus.invalidate("engines")
 
 
@@ -305,4 +332,14 @@ async def codex_login():
 
 @router.get("/codex/login")
 async def codex_login_state():
+    return _login_public()
+
+
+@router.delete("/codex/login")
+async def codex_login_cancel():
+    from ..engines import codex
+    with _lock:
+        proc = _login["proc"]
+        _login.update(state="idle", url="", code="", error="", proc=None)
+    codex.login_cancel(proc)
     return _login_public()

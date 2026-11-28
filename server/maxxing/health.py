@@ -504,7 +504,7 @@ def engine_usage() -> dict:
     if eng == engines.DEFAULT and not via:
         pid = "claude"
     elif not via:
-        pid = next((p["id"] for p in providers.for_engine(eng) if p["kind"] == "subscription"), "")
+        pid = _own_provider(cfg, eng)
     else:
         pid = via
     p = providers.get(pid) or {}
@@ -513,6 +513,35 @@ def engine_usage() -> dict:
     if p.get("quota") == "openrouter" and providers.connected(cfg, pid):
         out["quota"] = providers.openrouter_usage(providers.key_value(cfg, pid))
     return out
+
+
+def _own_provider(cfg: dict, eng: str) -> str:
+    """What pays an engine's own model (a bare id): its subscription when it is signed in with one, else its vendor's
+    key when one is selected (Codex on an OpenAI key: "openai", never "ChatGPT subscription"), else the subscription
+    (to sign in to)."""
+    from . import engines, providers
+    subs = [p["id"] for p in providers.for_engine(eng) if p["kind"] == "subscription"]
+    keys = [p["id"] for p in providers.for_engine(eng)
+            if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai")) and providers.connected(cfg, p["id"])]
+    mod = engines.module(eng)
+    signed = getattr(mod, "subscription_signed_in", None) if mod is not None else None
+    if signed is None and eng == "codex":
+        signed = _codex_chatgpt
+    if subs and (signed() if callable(signed) else not keys):
+        return subs[0]
+    return keys[0] if keys else (subs[0] if subs else "")
+
+
+def _codex_chatgpt() -> bool:
+    """Codex signed in to a ChatGPT plan (its auth.json holds ChatGPT tokens, not only an API key)."""
+    from .engines import codex
+    try:
+        d = json.loads((codex.home() / "codex-home" / "auth.json").read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(d, dict):
+        return False
+    return d.get("auth_mode") == "chatgpt" or (d.get("auth_mode") is None and bool(d.get("tokens")))
 
 
 def _usage_any(force: bool) -> dict:

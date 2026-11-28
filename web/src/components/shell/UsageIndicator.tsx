@@ -124,7 +124,7 @@ export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
   return <ClaudePlanStatus collapsed={collapsed} />
 }
 
-/** The sidebar's entry when the active engine is not paid by the Claude plan: "OpenCode · OpenRouter" and what is left
+/** The sidebar's entry (a link to Settings -> Usage, as the Claude plan's) when the active engine is not paid by the Claude plan: "OpenCode · OpenRouter" and what is left
  *  of the key's credits (a ring when the key has a limit). Nothing to read (another provider): the engine's name only. */
 function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
   const t = useT()
@@ -136,7 +136,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   return (
     <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
       <Link
-        to="/settings/providers"
+        to="/settings/usage"
         aria-label={`${heading}: ${detail}`}
         data-testid="status-engine"
         className={cn(

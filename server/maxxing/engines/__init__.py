@@ -209,8 +209,22 @@ def resolve_model(engine: str, ref: str, cfg: dict, *, small: bool = False) -> s
         if st["small_model"] and model_fits(engine, st["small_model"]):
             return st["small_model"]
         if engine == DEFAULT:
-            return "haiku"
+            # Claude Code paid through another provider (openrouter/...): its small calls go there too, on its model
+            # (no Claude sign-in to answer `haiku`); else Claude's small model
+            return st["model"] if provider_of(st["model"]) and model_fits(engine, st["model"]) else "haiku"
     return st["model"] if model_fits(engine, st["model"]) else ""
+
+
+def _through_provider(cfg: dict, m: str, small: bool) -> str:
+    """An internal call of Claude Code paid through another provider (its model `openrouter/...` in Settings ->
+    Engine): the Claude model it names (`haiku`, `sonnet`...) cannot be reached without a Claude sign-in, so it runs
+    on that provider - its small model for a small one, else its model. "" = Claude Code is on its own provider."""
+    st = settings_of(cfg, DEFAULT)
+    if not provider_of(st["model"]) or (m and m == st["small_model"]):     # a Claude small model chosen: kept
+        return ""
+    if (small or m.lower().startswith("claude-haiku") or m.lower() in SMALL_ALIASES) and provider_of(st["small_model"]):
+        return st["small_model"]
+    return st["model"]
 
 
 def thread_key(engine: str, model: str) -> str:
@@ -283,6 +297,8 @@ def quick(prompt: str, *, system: str = "", model: str = "", small: bool = True,
     cfg = config.load_config()
     eng = active(cfg)
     m = resolve_model(eng, model, cfg, small=small and not model)
+    if eng == DEFAULT and not provider_of(m) and _claude_id(m or "default"):
+        m = _through_provider(cfg, m, small) or m
     out = {"ok": False, "text": "", "cost": 0.0, "error": "", "engine": eng, "model": m}
     if why := providers.missing_for(cfg, eng, m):
         out["error"] = why

@@ -75,6 +75,10 @@ export function useCodexLogin(poll: boolean) {
   return useQuery({ queryKey: ['engines', 'codex-login'], queryFn: () => api.get<CodexLogin>('/api/engines/codex/login'), enabled: poll, refetchInterval: poll ? 3000 : false })
 }
 
+export function useCancelCodexLogin() {
+  return useMut(() => api.del<CodexLogin>('/api/engines/codex/login'), { invalidate: [['engines', 'codex-login']] })
+}
+
 export function useStartCodexLogin() {
   return useMut(() => api.post<CodexLogin>('/api/engines/codex/login', {}), { invalidate: [['engines', 'codex-login']] })
 }

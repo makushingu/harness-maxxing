@@ -1,0 +1,1 @@
+var e={"engoff.notWith":`Not with {engine}`,"engoff.greyed":`{what}: {why}`,"engoff.noKey":`{provider}: no key`};export{e as default};

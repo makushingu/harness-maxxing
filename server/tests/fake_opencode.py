@@ -2,14 +2,21 @@
 """Fake `opencode` CLI for tests: `run --standalone --format json [-s ses] -m model` with the message on stdin,
 printing OpenCode 2.x's JSONL (step_start, text, tool_use, step_finish, error) - shapes copied from real runs.
 
-Prompt words: SLOW (a long turn: interrupt tests), TOOL (writes fake.txt with the write tool), FAIL (a typed
-provider error). Every call is appended to $FAKE_OPENCODE_DIR/calls.jsonl (argv, prompt, cwd, config).
+Like the real one: sessions are rows of `session_v2` in $XDG_DATA_HOME/opencode/opencode.db, and `-s` with an unknown
+id silently starts an empty session under that id (the adapter must check first); SIGTERM ends the turn (recorded in
+$FAKE_OPENCODE_DIR/signals.jsonl).
+
+Prompt words: SLOW (a long turn: interrupt tests, budgets), TOOL (writes fake.txt with the write tool), FAIL (a typed
+provider error), STDERR (`Error: ...` on stderr, exit 1). Every call is appended to $FAKE_OPENCODE_DIR/calls.jsonl
+(argv, prompt, cwd, config).
 `--version` prints "opencode v2.4.2"; `models` prints two models.
 """
 from __future__ import annotations
 
 import json
 import os
+import signal
+import sqlite3
 import sys
 import time
 import uuid
@@ -48,7 +55,21 @@ def main() -> int:
         f.write(json.dumps({"argv": a, "prompt": prompt, "cwd": os.getcwd(),
                             "config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT") or "{}"),
                             "xdg": os.environ.get("XDG_DATA_HOME"), "pwd": os.environ.get("PWD"), "box": box()}) + "\n")
+    data = Path(os.environ.get("XDG_DATA_HOME") or STORE) / "opencode"
+    data.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(data / "opencode.db") as db:
+        db.execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, title TEXT)")
+        db.execute("INSERT OR IGNORE INTO session_v2 (id, title) VALUES (?, ?)", (ses, prompt[:40]))
+
+    def ended(_sig, _frm) -> None:
+        with open(STORE / "signals.jsonl", "a") as f:
+            f.write(json.dumps({"signal": "TERM", "ses": ses, "pid": os.getpid()}) + "\n")
+        sys.exit(143)
+    signal.signal(signal.SIGTERM, ended)
     out("step_start", ses, part={"type": "step-start"})
+    if "STDERR" in prompt:
+        sys.stderr.write("INFO starting\nError: Unexpected error, check the log file at ~/.local/share/opencode/log\n")
+        return 1
     if "AUTHFAIL" in prompt:
         out("error", ses, error={"type": "provider.auth", "message": "Invalid API key", "status": 401})
         return 1
@@ -64,6 +85,9 @@ def main() -> int:
                                       "tokens": {"input": 2000, "output": 50, "reasoning": 0, "cache": {"read": 6000, "write": 0}}})
         out("step_start", ses, part={"type": "step-start"})
     if "SLOW" in prompt:
+        out("step_finish", ses, part={"type": "step-finish", "reason": "tool-calls", "cost": 0.5,
+                                      "tokens": {"input": 100, "output": 5, "reasoning": 0,
+                                                 "cache": {"read": 0, "write": 0}}})
         time.sleep(30)
     out("text", ses, part={"type": "text", "text": "Fake OpenCode answer to: " + prompt.strip()[:60]})
     out("step_finish", ses, part={"type": "step-finish", "reason": "stop", "cost": 0.002,

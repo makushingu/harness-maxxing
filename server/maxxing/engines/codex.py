@@ -5,28 +5,27 @@
 
 The runner starts it like `claude -p` (engines.command); each user message on stdin runs one
 `codex exec --json` (`codex exec resume <thread>` from the second one), its JSONL events translated into Claude Code's
-stream-json (assistant / user messages, result). Harness's thread id is kept next to Codex's own thread id
-(<state>/engines/codex/threads.json), so `--resume` goes on in the same Codex thread.
+stream-json (assistant / user messages, result). Harness's thread id is kept next to Codex's own thread id and the
+thread's running cost (<state>/engines/codex/threads.json), so `--resume` goes on in the same Codex thread. The shared
+half (arguments, main loop, process, interrupt) is engines/adapter.py.
 
-What it gives Codex:
-- memory: the folder's CLAUDE.md, the files it imports (`@memory.md`) and `--append-system-prompt` (the levels above,
-  Harness's notes) as `developer_instructions` - Codex reads AGENTS.md only;
-- MCP servers of `--mcp-config` (Harness's browser, devices) as `mcp_servers.<name>`;
+What it gives Codex, in a profile written for the process (`-p mx-<thread>`: `$CODEX_HOME/mx-<thread>.config.toml`,
+never on the command line):
+- memory: the folder's CLAUDE.md, the files it imports (`@memory.md`), `--append-system-prompt` (the levels above,
+  Harness's notes) and the skills catalogue as `developer_instructions` - Codex reads AGENTS.md only;
+- MCP servers (engines/mcp_bridge.py) as `mcp_servers.<name>`, their secrets in Codex's environment only;
 - a model: its own (a bare id: the ChatGPT plan it is signed in to, or OPENAI_API_KEY) or `openrouter/...` (the
   OpenRouter key selected in Settings -> Providers, through its Responses API);
-- full access (`--dangerously-bypass-approvals-and-sandbox`): `codex exec` asks nothing, the walls Harness wants for a
-  turn are refused by the runner (engines.CAPS) rather than half kept.
-Its own data lives under <state>/engines/codex (CODEX_HOME), never ~/.codex. Steer = SIGINT to the running exec, the
-next message resumes the thread. Cost: Codex reports tokens only (`cost: tokens`).
+- full access (`--dangerously-bypass-approvals-and-sandbox`) inside Harness's sandbox when the turn has walls.
+Its own data lives under <state>/engines/codex (CODEX_HOME), never ~/.codex. Tokens, the model that answered and its
+context window are read from Codex's own record of the thread (its rollout file), the cost estimated at list prices.
 
 Stdlib only.
 """
 from __future__ import annotations
 
-import ctypes
 import json
 import os
-import platform
 import re
 import signal
 import subprocess
@@ -35,31 +34,37 @@ import threading
 import time
 from pathlib import Path
 
-from maxxing.engines import opencode as oc
-from maxxing.engines import mcp_bridge, sandbox, skills
+from maxxing.engines import adapter, mcp_bridge, skills
 
+ID, LABEL = "codex", "Codex"
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
-ADAPTER_VERSION = "1"
-DEFAULT_MODEL = ""                   # "" = Codex's own default for the account
-WINDOW = 272_000
+ADAPTER_VERSION = "2"
+DEFAULT_MODEL = ""                   # "" = Codex's own default for the account (its catalogue's first model)
+WINDOW = 272_000                     # when neither Codex nor its catalogue says
 SETTINGS = ("engines.codex",)
-
 
 # what it needs to reach from a sandbox limited to a few sites (engines/sandbox.py): its API, the ChatGPT sign-in
 API_DOMAINS = ["api.openai.com", "chatgpt.com", "auth.openai.com", "ab.chatgpt.com", "openrouter.ai"]
+
+# Harness's own CODEX_HOME settings: sign-in in auth.json (never the system keyring: a server has none, and the
+# sandbox sees only this folder), no self-update (the version is pinned), no memories of its own (Harness has them)
+BASE_CONFIG = ('cli_auth_credentials_store = "file"\ncheck_for_update_on_startup = false\n\n'
+               '[features]\nmemories = false\n')
+BASE_ARGS = ["-c", 'cli_auth_credentials_store="file"', "-c", "check_for_update_on_startup=false"]
+
 
 def home() -> Path:
     from maxxing import config
     return config.state_dir("engines", "codex")
 
 
-def _triple() -> tuple[str, str]:
-    system = {"Linux": "linux", "Darwin": "darwin", "Windows": "win32"}.get(platform.system(), "linux")
-    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower(), "x64")
-    rust = {("linux", "x64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
-            ("darwin", "x64"): "x86_64-apple-darwin", ("darwin", "arm64"): "aarch64-apple-darwin",
-            ("win32", "x64"): "x86_64-pc-windows-msvc", ("win32", "arm64"): "aarch64-pc-windows-msvc"}
-    return f"{system}-{arch}", rust.get((system, arch), "x86_64-unknown-linux-musl")
+def codex_home() -> Path:
+    return home() / "codex-home"
+
+
+RUST = {("linux", "x64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
+        ("darwin", "x64"): "x86_64-apple-darwin", ("darwin", "arm64"): "aarch64-apple-darwin",
+        ("win32", "x64"): "x86_64-pc-windows-msvc", ("win32", "arm64"): "aarch64-pc-windows-msvc"}
 
 
 def binary() -> str | None:
@@ -67,94 +72,131 @@ def binary() -> str | None:
     explicit = os.environ.get("MAXXING_CODEX_BIN")
     if explicit:
         return explicit
-    plat, rust = _triple()
-    b = home() / "npm" / "node_modules" / "@openai" / f"codex-{plat}" / "vendor" / rust / "bin" / "codex"
+    system, arch = adapter.machine()
+    rust = RUST.get((system, arch), "x86_64-unknown-linux-musl")
+    b = home() / "npm" / "node_modules" / "@openai" / f"codex-{system}-{arch}" / "vendor" / rust / "bin" / "codex"
     return str(b) if b.is_file() else None
 
 
 def env_for(base: dict[str, str]) -> dict[str, str]:
     """Codex's own folders under Harness' state (auth, sessions, logs), never the user's ~/.codex."""
     env = dict(base)
-    h = home() / "codex-home"
+    h = codex_home()
     h.mkdir(parents=True, exist_ok=True, mode=0o700)       # CODEX_HOME must exist before Codex starts
+    cfg = h / "config.toml"
+    try:
+        text = cfg.read_text()
+    except OSError:
+        text = ""
+    if "cli_auth_credentials_store" not in text:          # ours, or one written before this setting
+        cfg.write_text(BASE_CONFIG if not text.strip() else 'cli_auth_credentials_store = "file"\n' + text)
     env["CODEX_HOME"] = str(h)
     if env.get("OPENAI_API_KEY") and not (h / "auth.json").is_file():
         env["CODEX_API_KEY"] = env["OPENAI_API_KEY"]        # the OpenAI key selected in Settings -> Providers
     return env
 
 
-class Threads(oc.Threads):
-    """Harness thread id -> {thread: Codex thread id, tokens}. Locked file, atomic writes."""
-
-    def __init__(self) -> None:
-        self.path = home() / "threads.json"
-
+# -- the profile of a process ----------------------------------------------------------------------------------
 
 def instructions(o: dict, cwd: str) -> str:
     """What Claude Code would load and Codex does not: the folder's CLAUDE.md, its imports, the appended prompt."""
     parts: list[str] = []
-    md = Path(cwd) / "CLAUDE.md"
     try:
-        parts.append(md.read_text(errors="replace"))
+        parts.append((Path(cwd) / "CLAUDE.md").read_text(errors="replace"))
     except OSError:
         pass
-    for f in oc.imported_files(cwd):
+    for f in adapter.imported_files(cwd):
         try:
             parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
         except OSError:
             pass
     parts += [x for x in (o.get("--system-prompt"), o.get("--append-system-prompt")) if x]
     parts.append(skills.catalogue(cwd))                        # Harness's skills, read when a task matches
-    oc.servers_of(o, cwd, "codex")
-    parts.append(mcp_bridge.note(o.get("_mcp_stale") or [], "Codex"))
+    adapter.servers_of(o, cwd, ID)
+    parts.append(mcp_bridge.note(o.get("_mcp_stale") or [], LABEL))
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
 def _toml(v) -> str:
-    """A value for `-c key=value` (parsed as TOML: a JSON string or list of strings is valid TOML)."""
-    return json.dumps(v, ensure_ascii=False)
+    """A TOML value: a JSON string / list of strings is valid TOML once DEL is escaped too."""
+    return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-def _inline(d: dict) -> str:
-    """A TOML inline table of strings."""
-    return "{" + ", ".join(f"{_toml(k)} = {_toml(v)}" for k, v in d.items()) + "}"
+def _key(*parts: str) -> str:
+    return ".".join(p if re.fullmatch(r"[A-Za-z0-9_-]+", p) else _toml(p) for p in parts)
 
 
-def config_args(o: dict, cwd: str, model: str) -> list[str]:
-    args = ["-c", "check_for_update_on_startup=false", "-c", "features.memories=false"]
+_VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def profile(o: dict, cwd: str, model: str) -> tuple[str, dict[str, str]]:
+    """The TOML of this process's profile, and the secrets it names (put in Codex's environment, never in a file)."""
+    lines = []
     text = instructions(o, cwd)
     if text:
-        args += ["-c", f"developer_instructions={_toml(text)}"]
+        lines.append(f"developer_instructions = {_toml(text)}")
     if (o.get("_walls") or {}).get("no_web_tool"):         # the web forbidden to an agent: its search tool too
-        args += ["-c", 'web_search="disabled"']
-    # secrets (headers, env values) never on the command line: in Codex's environment, named in its config
-    secret_env = o.setdefault("_mcp_env", {})
-    for n, (name, s) in enumerate(oc.servers_of(o, cwd, "codex").items()):
-        key = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+        lines.append('web_search = "disabled"')
+    effort = o.get("--effort")
+    if effort in ("low", "medium", "high", "xhigh"):
+        lines.append(f"model_reasoning_effort = {_toml(effort)}")
+    if model.startswith("openrouter/"):                     # through OpenRouter's Responses API, its key selected
+        lines += ['model_provider = "openrouter"', 'model_providers.openrouter.name = "OpenRouter"',
+                  'model_providers.openrouter.base_url = "https://openrouter.ai/api/v1"',
+                  'model_providers.openrouter.env_key = "OPENROUTER_API_KEY"',
+                  'model_providers.openrouter.wire_api = "responses"']
+    secrets: dict[str, str] = {}
+    for n, (name, s) in enumerate(adapter.servers_of(o, cwd, ID).items()):
+        k = re.sub(r"[^A-Za-z0-9_-]", "_", name)
         if s.get("type") == "remote":
-            args += ["-c", f"mcp_servers.{key}.url={_toml(s['url'])}"]
+            lines.append(f"{_key('mcp_servers', k, 'url')} = {_toml(s['url'])}")
             names = {}
             for i, (h, v) in enumerate((s.get("headers") or {}).items()):
                 var = f"MX_MCP_{n}_H{i}"
-                secret_env[var], names[h] = str(v), var
+                secrets[var], names[h] = str(v), var
             if names:
-                args += ["-c", f"mcp_servers.{key}.env_http_headers={_inline(names)}"]
-        else:
-            cmd = s.get("command") or []
-            args += ["-c", f"mcp_servers.{key}.command={_toml(cmd[0])}", "-c", f"mcp_servers.{key}.args={_toml(cmd[1:])}"]
-            env = s.get("environment") or {}
-            secret_env.update({k: str(v) for k, v in env.items()})
-            if env:
-                args += ["-c", f"mcp_servers.{key}.env_vars={_toml(sorted(env))}"]
-    effort = o.get("--effort")
-    if effort in ("low", "medium", "high", "xhigh"):
-        args += ["-c", f"model_reasoning_effort={_toml(effort)}"]
-    if model.startswith("openrouter/"):                     # through OpenRouter's Responses API, its key selected
-        args += ["-c", "model_provider=openrouter", "-c", 'model_providers.openrouter.name="OpenRouter"',
-                 "-c", 'model_providers.openrouter.base_url="https://openrouter.ai/api/v1"',
-                 "-c", 'model_providers.openrouter.env_key="OPENROUTER_API_KEY"',
-                 "-c", 'model_providers.openrouter.wire_api="responses"']
-    return args
+                lines.append(f"{_key('mcp_servers', k, 'env_http_headers')} = "
+                             "{" + ", ".join(f"{_toml(h)} = {_toml(v)}" for h, v in names.items()) + "}")
+            continue
+        cmd = s.get("command") or []
+        env = {v: str(x) for v, x in (s.get("environment") or {}).items() if _VAR.fullmatch(v)}
+        if env:                                             # each server's own names (two may both want API_KEY):
+            own = {v: f"MX_MCP_{n}_{v}" for v in env}       # passed under a prefix, renamed by a shell at its start
+            secrets.update({own[v]: x for v, x in env.items()})
+            sets = " ".join(f'{v}="${own[v]}"' for v in sorted(env))
+            cmd = ["/bin/sh", "-c", f'{sets} exec "$0" "$@"', *cmd]
+            lines.append(f"{_key('mcp_servers', k, 'env_vars')} = {_toml(sorted(own.values()))}")
+        lines += [f"{_key('mcp_servers', k, 'command')} = {_toml(cmd[0])}",
+                  f"{_key('mcp_servers', k, 'args')} = {_toml(cmd[1:])}"]
+    return "\n".join(lines) + "\n", secrets
+
+
+def profile_name(tid: str) -> str:
+    return "mx-" + adapter.safe_name(tid)
+
+
+def setup(o: dict, cwd: str, tid: str) -> tuple[dict[str, str], set[str]]:
+    """Per adapter process: Codex's environment and the profile of this thread (removed when the process ends)."""
+    env = env_for(dict(os.environ))
+    text, secrets = profile(o, cwd, model_of(o))
+    h = codex_home()
+    now = time.time()
+    for old in h.glob("mx-*.config.toml"):                 # left by a process that was killed
+        try:
+            if now - old.stat().st_mtime > 2 * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    f = h / f"{profile_name(tid)}.config.toml"
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
+    o["_profile"] = profile_name(tid)
+    return {**env, **secrets}, set(adapter.servers_of(o, cwd, ID))
+
+
+def cleanup(tid: str) -> None:
+    (codex_home() / f"{profile_name(tid)}.config.toml").unlink(missing_ok=True)
 
 
 def model_of(o: dict) -> str:
@@ -163,164 +205,326 @@ def model_of(o: dict) -> str:
         return m
     try:
         from maxxing import config, engines
-        return engines.settings_of(config.load_config(), "codex")["model"]
+        return engines.settings_of(config.load_config(), ID)["model"]
     except Exception:  # noqa: BLE001 - the adapter must run even if the config cannot be read
         return DEFAULT_MODEL
 
 
-def tool_blocks(item: dict, servers: set[str]) -> list[tuple[dict, dict]]:
+# -- Codex's record of a thread (its rollout file) ------------------------------------------------------------------
+
+def _zero() -> dict:
+    return {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+
+
+def _tokens(u) -> dict:
+    u = u if isinstance(u, dict) else {}
+    return {k: int(u.get(k) or 0) for k in _zero()}
+
+
+def claude_usage(u: dict) -> dict:
+    """Codex's TokenUsage -> Claude Code's usage. Codex's `input_tokens` holds the cached ones (not added again) and
+    its `output_tokens` the reasoning ones (`reasoning_output_tokens` is a part of it)."""
+    cached = min(u["cached_input_tokens"], u["input_tokens"])
+    return {"input_tokens": u["input_tokens"] - cached, "output_tokens": u["output_tokens"],
+            "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0}
+
+
+class Rollout:
+    """Tail of `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`: the model of the turn (`turn_context`),
+    the thread's token totals, the last model call's tokens (its context) and the context window (`token_count`)."""
+
+    def __init__(self, thread: str) -> None:
+        self.thread, self.path, self.pos = thread, None, 0
+        self.model, self.window = "", 0
+        self.total: dict | None = None
+        self.last: dict | None = None
+        self.lock = threading.Lock()
+
+    def poll(self) -> None:
+        with self.lock:
+            if self.path is None:
+                hits = sorted(codex_home().glob(f"sessions/*/*/*/rollout-*-{self.thread}.jsonl"))
+                if not hits:
+                    return
+                self.path = hits[-1]
+            try:
+                with open(self.path, "rb") as f:
+                    f.seek(self.pos)
+                    data = f.read()
+            except OSError:
+                return
+            end = data.rfind(b"\n") + 1                    # only whole lines
+            self.pos += end
+            for line in data[:end].splitlines():
+                if b'"token_count"' not in line and b'"turn_context"' not in line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                p = ev.get("payload") or {}
+                if ev.get("type") == "turn_context" and p.get("model"):
+                    self.model = str(p["model"])
+                elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+                    info = p["info"]
+                    tot = info.get("total_token_usage") or info.get("thread_token_usage")
+                    if isinstance(tot, dict):
+                        self.total = _tokens(tot)
+                    if isinstance(info.get("last_token_usage"), dict):
+                        self.last = _tokens(info["last_token_usage"])
+                    if info.get("model_context_window"):
+                        self.window = int(info["model_context_window"])
+
+
+_rollouts: dict[str, Rollout] = {}
+
+
+def rollout(thread: str) -> Rollout:
+    if thread not in _rollouts:
+        _rollouts[thread] = Rollout(thread)
+    r = _rollouts[thread]
+    r.poll()
+    return r
+
+
+# -- events ----------------------------------------------------------------------------------------------------
+
+def _error_text(e) -> str:
+    if isinstance(e, dict):
+        return str(e.get("message") or e.get("error") or json.dumps(e))
+    return str(e or "")
+
+
+def tool_use(item: dict) -> dict | None:
+    """A Codex item -> Claude Code's tool_use block (None: not a tool). A file change: see tool_blocks."""
+    t, uid = item.get("type"), str(item.get("id") or "")
+    if t == "command_execution":
+        return {"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": str(item.get("command") or "")}}
+    if t == "mcp_tool_call":
+        return {"type": "tool_use", "id": uid, "name": f"mcp__{item.get('server')}__{item.get('tool')}",
+                "input": item.get("arguments") if isinstance(item.get("arguments"), dict) else {}}
+    if t == "web_search":
+        return {"type": "tool_use", "id": uid, "name": "WebSearch", "input": {"query": str(item.get("query") or "")}}
+    if t == "todo_list":
+        todos = [{"content": str(x.get("text") or ""), "status": "completed" if x.get("completed") else "pending",
+                  "activeForm": str(x.get("text") or "")} for x in item.get("items") or [] if isinstance(x, dict)]
+        return {"type": "tool_use", "id": uid, "name": "TodoWrite", "input": {"todos": todos}}
+    return None
+
+
+def tool_blocks(item: dict) -> list[tuple[dict, dict]]:
     """A completed Codex item -> Claude Code's (tool_use, tool_result) blocks (a file change: one per file)."""
     t = item.get("type")
     uid = str(item.get("id") or f"item_{time.time_ns()}")
-    if t == "command_execution":
-        out = str(item.get("aggregated_output") or "")
-        bad = item.get("status") in ("failed", "declined") or (item.get("exit_code") not in (0, None))
-        return [({"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": str(item.get("command") or "")}},
-                 {"type": "tool_result", "tool_use_id": uid, "content": out, "is_error": bool(bad)})]
+    item = {**item, "id": uid}
+    failed = item.get("status") in ("failed", "declined")
     if t == "file_change":
         out = []
         for n, ch in enumerate(item.get("changes") or []):
             kind = ch.get("kind")
-            name = "Write" if kind == "add" else "Edit"
             i = f"{uid}_{n}"
-            out.append(({"type": "tool_use", "id": i, "name": name, "input": {"file_path": str(ch.get("path") or "")}},
-                        {"type": "tool_result", "tool_use_id": i, "is_error": item.get("status") == "failed",
+            out.append(({"type": "tool_use", "id": i, "name": "Write" if kind == "add" else "Edit",
+                         "input": {"file_path": str(ch.get("path") or "")}},
+                        {"type": "tool_result", "tool_use_id": i, "is_error": failed,
                          "content": {"add": "Created file", "delete": "Deleted file"}.get(kind, "Updated file")}))
         return out
-    if t == "mcp_tool_call":
+    use = tool_use(item)
+    if use is None:
+        return []
+    if t == "command_execution":
+        content = str(item.get("aggregated_output") or "")
+        bad = failed or item.get("exit_code") not in (0, None)
+    elif t == "mcp_tool_call":
         res = item.get("result") or {}
-        content = res.get("content") if isinstance(res, dict) else res
-        text = json.dumps(content) if not isinstance(content, str) else content
-        return [({"type": "tool_use", "id": uid, "name": f"mcp__{item.get('server')}__{item.get('tool')}",
-                  "input": item.get("arguments") if isinstance(item.get("arguments"), dict) else {}},
-                 {"type": "tool_result", "tool_use_id": uid, "content": str(item.get("error") or text or ""),
-                  "is_error": bool(item.get("error")) or item.get("status") == "failed"})]
-    if t == "web_search":
-        return [({"type": "tool_use", "id": uid, "name": "WebSearch", "input": {"query": str(item.get("query") or "")}},
-                 {"type": "tool_result", "tool_use_id": uid, "content": json.dumps(item.get("results") or "")[:4000],
-                  "is_error": False})]
-    if t == "todo_list":
-        todos = [{"content": str(x.get("text") or ""), "status": "completed" if x.get("completed") else "pending",
-                  "activeForm": str(x.get("text") or "")} for x in item.get("items") or [] if isinstance(x, dict)]
-        return [({"type": "tool_use", "id": uid, "name": "TodoWrite", "input": {"todos": todos}},
-                 {"type": "tool_result", "tool_use_id": uid, "content": "Todos updated", "is_error": False})]
-    return []
+        c = res.get("content") if isinstance(res, dict) else res
+        content = _error_text(item["error"]) if item.get("error") else (c if isinstance(c, str) else json.dumps(c))
+        bad = bool(item.get("error")) or failed
+    elif t == "web_search":
+        content, bad = f"Searched: {item.get('query') or ''}", failed
+    else:
+        content, bad = "Todos updated", False
+    return [(use, {"type": "tool_result", "tool_use_id": uid, "content": content, "is_error": bool(bad)})]
 
 
-class Turn:
+LIVE = ("command_execution", "mcp_tool_call", "web_search")   # shown as running from item.started
+AUTH_ERROR = re.compile(r"refresh[_ ]token|invalid_grant|already used|revoked|token (is )?expired|log ?in again|"
+                        r"not logged in|401 Unauthorized", re.I)
+
+
+class Turn(adapter.Turn):
     """One user message run by `codex exec --json`; its events translated as they come."""
 
-    def __init__(self, o: dict, tid: str, thread: str | None, model: str, prompt: str, cwd: str, servers: set[str]):
-        self.o, self.tid, self.thread, self.model, self.prompt, self.cwd = o, tid, thread, model, prompt, cwd
-        self.servers = servers
-        self.text = ""
-        self.usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
-                      "cache_creation_input_tokens": 0}
-        self.errors: list[str] = []
-        self.proc: subprocess.Popen | None = None
-        self.interrupted = False
-        self.steps = 0
-        self.cost = 0.0
+    STOP_SIGNAL = signal.SIGINT                            # Codex records the turn as aborted, the thread stays
+    LOST = re.compile(r"no rollout found|thread not found|no conversation found", re.I)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.real_model = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
+        self.real_model = self.real_model or default_model()
+        self.window = context_window(self.real_model)
+        self.held: dict | None = None                      # the last answer, sent with the usage that follows
+        self.opened: set[str] = set()                      # tools shown as running (item.started)
+        self.todos = ""
+        self.notice = ""                                   # Codex's last top-level `error` (a retry notice...)
+        self.completed = False
+        self.reported: dict | None = None                  # turn.completed usage (when there is no rollout)
+        self.ctx: dict = {}
+        self.record: Rollout | None = None
+        self.before = _zero()
+        self.acct = threading.Lock()
 
     def argv(self, binary: str) -> list[str]:
-        b = [binary, "exec"]
-        common = ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
-                  *config_args(self.o, self.cwd, self.model)]
+        b = [binary, "exec", "-C", self.cwd, "--json", "--skip-git-repo-check",
+             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, "-c", "features.memories=false"]
+        if self.o.get("_profile"):
+            b += ["-p", self.o["_profile"]]
         name = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
-        common += ["-m", name] if name else []
+        b += ["-m", name] if name else []
         if self.tid.startswith("oneshot-"):                 # a short call (title, summary): no rollout kept
-            common.append("--ephemeral")
+            b.append("--ephemeral")
         if self.thread:
-            return b + ["-C", self.cwd, *common, "resume", self.thread, "-"]
-        return b + ["-C", self.cwd, *common, "-"]               # the message goes on stdin (it may start with "-")
-
-    def interrupt(self) -> None:
-        self.interrupted = True
-        if self.proc and self.proc.poll() is None:
-            try:
-                os.killpg(self.proc.pid, signal.SIGINT)        # Codex records the turn as aborted, the thread stays
-            except OSError:
-                pass
+            return b + ["resume", self.thread, "-"]
+        return b + ["-"]                                    # the message goes on stdin (it may start with "-")
 
     def run(self, binary: str, env: dict[str, str]) -> None:
-        def child() -> None:
-            os.setsid()
-            try:
-                ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
-            except (OSError, AttributeError):
-                pass
-        argv = self.argv(binary)
-        env = {**env, **(self.o.get("_mcp_env") or {})}         # MCP servers' secrets (config_args)
-        self.proc = sandbox.popen(argv, self.o, [str(home())], API_DOMAINS, cwd=self.cwd, env=env,
-                                  stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=child)
+        if self.thread:
+            self._watch(self.thread)
+        stop = threading.Event()
+
+        def tick() -> None:                                 # the budget is checked while Codex works
+            while not stop.wait(1.0):
+                self.account()
+        threading.Thread(target=tick, daemon=True).start()
         try:
-            self.proc.stdin.write(self.prompt)
-            self.proc.stdin.close()
-        except OSError:
-            pass
-        err: list[str] = []
-        t = threading.Thread(target=lambda: err.extend(self.proc.stderr.readlines()), daemon=True)
-        t.start()
-        for line in self.proc.stdout:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(ev, dict):
-                self.on(ev)
-        self.proc.wait()
-        t.join(2)
-        if self.proc.returncode and not self.interrupted and not self.errors:
-            tail = "".join(e for e in err[-20:] if "ERROR" in e or "error" in e).strip()
-            self.errors.append(tail[-2000:] or f"codex exited with code {self.proc.returncode}")
+            super().run(binary, env)
+        finally:
+            stop.set()
+
+    def _watch(self, thread: str) -> None:
+        self.record = rollout(thread)
+        self.before = dict(self.record.total or _zero())
+
+    def account(self) -> None:
+        """This turn's tokens, cost, model and context so far, from Codex's record (else what it reported)."""
+        with self.acct:
+            r = self.record
+            if r is not None:
+                r.poll()
+                self.real_model = r.model or self.real_model
+                self.window = r.window or self.window
+            if r is not None and r.total is not None:
+                tot, b = r.total, self.before
+                turn = ({k: tot[k] - b[k] for k in tot} if all(tot[k] >= b[k] for k in tot) else dict(tot))
+                if r.last:
+                    self.ctx = claude_usage(r.last)
+            elif self.reported is not None:
+                turn = self.reported
+                self.ctx = claude_usage(turn)
+            else:
+                return
+            self.usage = claude_usage(turn)
+            self.spend(cost_of(self.real_model, self.usage))
 
     def on(self, ev: dict) -> None:
         t = ev.get("type")
         if t == "thread.started":
             self.thread = self.thread or ev.get("thread_id")
+            if self.thread and self.record is None and not self.tid.startswith("oneshot-"):
+                self._watch(self.thread)                    # a new thread: nothing before this turn
+                self.before = _zero()
+        elif t in ("item.started", "item.updated"):
+            item = ev.get("item") or {}
+            if item.get("type") in LIVE and item.get("id") and str(item["id"]) not in self.opened:
+                self.opened.add(str(item["id"]))
+                self._emit([tool_use(item)], [])
+            elif item.get("type") == "todo_list":
+                self._todos(item)
         elif t == "item.completed":
             item = ev.get("item") or {}
             it = item.get("type")
             if it == "agent_message" and str(item.get("text") or "").strip():
                 self.text = item["text"]
-                self._emit([{"type": "text", "text": item["text"]}], [])
+                self._emit([{"type": "text", "text": item["text"]}], [], hold=True)
             elif it == "reasoning" and str(item.get("text") or "").strip():
                 self._emit([{"type": "thinking", "thinking": item["text"]}], [])
             elif it == "error":
-                pass                                         # a notice (fallback transport, missing metadata)
+                self.notice = str(item.get("message") or self.notice)   # a notice (ignored settings, fallbacks)
+            elif it == "todo_list":
+                self._todos(item)
             else:
-                pairs = tool_blocks(item, self.servers)
+                pairs = tool_blocks(item)
+                uses = [u for u, _ in pairs if u["id"] not in self.opened]
                 if pairs:
-                    self._emit([u for u, _ in pairs], [r for _, r in pairs])
+                    self._emit(uses, [r for _, r in pairs])
         elif t == "turn.completed":
-            u = ev.get("usage") or {}
-            self.usage["input_tokens"] += int(u.get("input_tokens") or 0)
-            self.usage["output_tokens"] += int(u.get("output_tokens") or 0) + int(u.get("reasoning_output_tokens") or 0)
-            self.usage["cache_read_input_tokens"] += int(u.get("cached_input_tokens") or 0)
-            self.usage["cache_creation_input_tokens"] += int(u.get("cache_write_input_tokens") or 0)
+            self.completed = True
             self.steps += 1
+            u = ev.get("usage") or {}
+            self.reported = _tokens(u)
+            self.account()
         elif t == "turn.failed":
-            msg = str((ev.get("error") or {}).get("message") or "Codex error")
-            self.errors.append(msg)
-            self._emit([{"type": "text", "text": f"API Error (codex): {msg[:1500]}"}], [])
+            self.completed = True
+            self._fail(_error_text(ev.get("error")) or self.notice or "Codex error")
+        elif t == "error":                                  # "Reconnecting... 2/5": said if the turn fails
+            self.notice = _error_text(ev.get("message") or ev.get("error")) or self.notice
 
-    def _emit(self, blocks: list[dict], results: list[dict]) -> None:
-        oc.emit({"type": "assistant", "message": {"model": self.model or "codex", "id": f"msg_{time.time_ns()}",
-                                                  "type": "message", "role": "assistant", "content": blocks,
-                                                  "usage": {}},
-                 "parent_tool_use_id": None, "session_id": self.tid})
+    def _todos(self, item: dict) -> None:
+        use = tool_use(item)
+        key = json.dumps(use["input"])
+        if key != self.todos:
+            self.todos = key
+            use["id"] = f"{use['id']}_{time.time_ns()}"
+            self._emit([use], [{"type": "tool_result", "tool_use_id": use["id"], "content": "Todos updated",
+                                "is_error": False}])
+
+    def _fail(self, msg: str) -> None:
+        self.errors.append(msg)
+        self._emit([{"type": "text", "text": f"API Error (codex): {msg[:1500]}"}], [])
+        if AUTH_ERROR.search(msg) and not self.model.startswith("openrouter/"):
+            mark_signed_out(msg)
+
+    def done(self) -> None:
+        self.account()
+        rc = self.proc.returncode if self.proc is not None else 0
+        if not self.errors and not self.interrupted:
+            said = adapter.stderr_error(self.stderr)
+            if rc and not (not self.started and self.thread and self.LOST.search(said)):   # (lost: see main)
+                # its own error line (`Error: ...`) first, else the last notice it printed (gave up retrying)
+                msg = said if adapter.ERROR_LINE.search(said) else (self.notice or said)
+                if msg:
+                    self._fail(msg)
+            elif not rc and not self.completed and self.notice:
+                self._fail(self.notice)
+        self._emit([], [])                                  # the answer held back, with the turn's last usage
+
+    def _emit(self, blocks: list[dict], results: list[dict], hold: bool = False) -> None:
+        """An assistant message (+ the tool results). The answer is held until the next one, so it carries the
+        context of the model call that wrote it (Codex says it after the item)."""
+        if blocks or results:
+            self.start()                                    # the init event comes first, always
+        if self.held is not None:
+            held, self.held = self.held, None
+            self.account()
+            held["message"]["usage"] = dict(self.ctx)
+            held["message"]["model"] = self.real_model or held["message"]["model"]
+            adapter.emit(held)
+        if not blocks and not results:
+            return
+        msg = {"type": "assistant", "message": {"model": self.real_model or ID, "id": f"msg_{time.time_ns()}",
+                                                "type": "message", "role": "assistant", "content": blocks,
+                                                "usage": dict(self.ctx)},
+               "parent_tool_use_id": None, "session_id": self.tid}
+        if hold:
+            self.held = msg
+            return
+        if blocks:
+            adapter.emit(msg)
         if results:
-            oc.emit({"type": "user", "message": {"role": "user", "content": results},
-                     "parent_tool_use_id": None, "session_id": self.tid})
+            adapter.emit({"type": "user", "message": {"role": "user", "content": results},
+                          "parent_tool_use_id": None, "session_id": self.tid})
 
 
-def init_event(tid: str, model: str, cwd: str, servers: set[str]) -> dict:
-    return {"type": "system", "subtype": "init", "cwd": cwd, "session_id": tid, "model": model or "codex",
-            "tools": [], "mcp_servers": [{"name": s, "status": "connected", "source": "harness"} for s in sorted(servers)],
-            "permissionMode": "bypassPermissions", "apiKeySource": "env", "engine": "codex",
-            "claude_code_version": f"codex-adapter {ADAPTER_VERSION} (Codex {PIN})"}
-
+# -- prices ----------------------------------------------------------------------------------------------------
 
 PRICES_URL = os.environ.get("MAXXING_CODEX_PRICES_URL") or "https://openrouter.ai/api/v1/models"   # tests: file://
 PRICES_MAX_AGE = 86400
@@ -360,182 +564,50 @@ def prices() -> dict[str, dict]:
 
 
 def cost_of(model: str, usage: dict, table: dict | None = None) -> float:
-    """A turn's cost at list prices (an estimate on a ChatGPT plan, which is paid by the month); 0 = unknown model."""
+    """Tokens (Claude Code's usage: fresh input, cached input, output) at list prices - an estimate on a ChatGPT plan,
+    which is paid by the month; 0 = unknown model."""
+    if not model:
+        return 0.0
     table = prices() if table is None else table
     name = model[len("openrouter/"):] if model.startswith("openrouter/") else model
     p = table.get(name) or table.get(f"openai/{name}")
     if not p:
         return 0.0
-    cached = int(usage.get("cache_read_input_tokens") or 0)
-    fresh = max(0, int(usage.get("input_tokens") or 0) - cached)       # Codex counts the cached tokens in its input
-    return round(fresh * p["prompt"] + cached * p["cache_read"] + int(usage.get("output_tokens") or 0) * p["completion"], 6)
+    return round(int(usage.get("input_tokens") or 0) * p["prompt"]
+                 + int(usage.get("cache_read_input_tokens") or 0) * p["cache_read"]
+                 + int(usage.get("output_tokens") or 0) * p["completion"], 6)
 
 
-def result_event(turn: Turn, t0: float, total: float = 0.0) -> dict:
-    """Claude Code's result; `total`: the cost of the process's turns so far, this one included (as Claude Code)."""
-    ok = not turn.errors and not turn.interrupted
-    r = {"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok,
-         "duration_ms": int((time.time() - t0) * 1000), "num_turns": turn.steps, "result": turn.text,
-         "stop_reason": "end_turn" if ok else None, "session_id": turn.tid, "total_cost_usd": round(total, 6),
-         "usage": dict(turn.usage),
-         "modelUsage": {turn.model or "codex": {"inputTokens": turn.usage["input_tokens"],
-                                                "outputTokens": turn.usage["output_tokens"],
-                                                "cacheReadInputTokens": turn.usage["cache_read_input_tokens"],
-                                                "cacheCreationInputTokens": turn.usage["cache_creation_input_tokens"],
-                                                "costUSD": turn.cost, "contextWindow": WINDOW}},
-         "permission_denials": [], "engine": "codex"}
-    if turn.errors:
-        r["errors"] = turn.errors
-    return r
-
-
-def main(argv: list[str]) -> int:
-    o = oc.parse(argv)
-    if "--version" in o["flags"] or "-v" in o["flags"]:
-        print(f"codex-adapter {ADAPTER_VERSION} (Codex {version() or 'not installed'})")
-        return 0
-    b = binary()
-    stream_in = o.get("--input-format") == "stream-json"
-    stream_out = o.get("--output-format") == "stream-json"
-    if not b:
-        err = "Codex is not installed: Settings -> Engine -> Codex -> Install (or `maxxing engines install codex`)."
-        sys.stderr.write(err + "\n")
-        if stream_out:
-            oc.emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": err,
-                     "errors": [err], "session_id": o.get("--session-id") or o.get("--resume") or ""})
-        return 1
-    threads = Threads()
-    cwd = os.getcwd()
-    tid = o.get("--resume") or o.get("-r") or o.get("--session-id") or f"oneshot-{time.time_ns()}"
-    known = threads.get(tid)
-    if (o.get("--resume") or o.get("-r")) and not (known or {}).get("thread"):
-        err = f"No conversation found with session ID: {tid}"
-        sys.stderr.write(err + "\n")
-        if stream_out:
-            oc.emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "",
-                     "errors": [err], "session_id": tid})
-        return 1
-    if o.get("--session-id") and (known or {}).get("thread"):
-        sys.stderr.write(f"Error: Session ID {tid} is already in use.\n")
-        return 1
-    model = model_of(o)
-    err = sandbox.prepare(o)
-    if err:
-        sys.stderr.write(err + "\n")
-        if stream_out:
-            oc.emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": err,
-                     "errors": [err], "session_id": tid})
-        return 1
-    servers = set(oc.servers_of(o, cwd, "codex"))
-    env = env_for(dict(os.environ))
-    thread = (known or {}).get("thread")
-    messages: list = []
-    cond = threading.Condition()
-    current: list[Turn] = []
-    eof = threading.Event()
-
-    def reader() -> None:
-        for line in sys.stdin:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(ev, dict) and ev.get("type") == "control_request":
-                if (ev.get("request") or {}).get("subtype") == "interrupt" and current:
-                    current[-1].interrupt()
-                oc.emit({"type": "control_response",
-                         "response": {"subtype": "success", "request_id": ev.get("request_id")}})
-                continue
-            text = oc._user_text(line)
-            if text is not None:
-                with cond:
-                    messages.append(text)
-                    cond.notify()
-        eof.set()
-        with cond:
-            cond.notify()
-
-    def stop(_sig, _frm) -> None:
-        for t in current:
-            t.interrupt()
-        sys.exit(143)
-    signal.signal(signal.SIGTERM, stop)
-
-    if stream_in and o["prompt"] is None:
-        threading.Thread(target=reader, daemon=True).start()
-    else:
-        messages.append(o["prompt"] if o["prompt"] is not None else
-                        (sys.stdin.read() if not sys.stdin.isatty() else ""))
-        eof.set()
-
-    rc = 0
-    total = 0.0
-    while True:
-        with cond:
-            while not messages and not eof.is_set():
-                cond.wait()
-            if not messages:
-                return rc
-            prompt = messages.pop(0)
-        t0 = time.time()
-        turn = Turn(o, tid, thread, model, prompt, cwd, servers)
-        current[:] = [turn]
-        if stream_out:
-            oc.emit(init_event(tid, model, cwd, servers))
-        turn.run(b, env)
-        thread = turn.thread or thread
-        if thread and not tid.startswith("oneshot-"):
-            threads.set(tid, thread=thread, cwd=cwd, model=model)
-        turn.cost = cost_of(model, turn.usage)
-        total += turn.cost
-        r = result_event(turn, t0, total)
-        if stream_out:
-            oc.emit(r)
-        elif o.get("--output-format") == "json":
-            print(json.dumps(r))
-        else:
-            print(turn.text)
-        rc = 0 if not r["is_error"] or turn.interrupted else 1
-        if not stream_in:
-            return rc
-
+# -- program ---------------------------------------------------------------------------------------------------
 
 def install(version: str = PIN) -> tuple[bool, str]:
     """Install the pinned Codex binary (npm, this platform's package only, no install scripts)."""
-    import shutil
-    npm = shutil.which("npm")
-    if not npm:
-        return False, "npm not found (Node.js is needed to download Codex)"
-    d = home() / "npm"
-    d.mkdir(parents=True, exist_ok=True)
-    plat, _ = _triple()
-    pkg = f"@openai/codex-{plat}@npm:@openai/codex@{version}-{plat}"
-    p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
-                        "--no-fund", pkg], capture_output=True, text=True, timeout=900)
-    if p.returncode or not binary():
-        return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
-    return True, version
+    system, arch = adapter.machine()
+    plat = f"{system}-{arch}"
+    return adapter.npm_install(sys.modules[__name__], f"@openai/codex-{plat}@npm:@openai/codex@{version}-{plat}",
+                               version)
 
 
 def version() -> str | None:
-    b = binary()
-    if not b:
-        return None
-    try:
-        out = subprocess.run([b, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    m = re.search(r"(\d+\.\d+\.\d+\S*)", out)
-    return m.group(1) if m else (out or None)
+    return adapter.version_of(binary())
 
 
 _models: dict = {"at": 0.0, "list": []}
 
 
-def models(max_age_s: float = 3600) -> list[str]:
-    """Codex's own models (`codex debug models`: its built-in catalogue, works offline), the listed ones."""
-    if _models["list"] and time.time() - _models["at"] < max_age_s:
+def catalogue(max_age_s: float = 86400) -> list[dict]:
+    """Codex's built-in model catalogue (`codex debug models`, works offline): [{slug, visibility, priority,
+    context_window}], kept a day in its folder (the adapter starts once per session)."""
+    if _models["list"] and time.time() - _models["at"] < min(max_age_s, 3600):
         return list(_models["list"])
+    f = home() / "models.json"
+    try:
+        hit = json.loads(f.read_text())
+        if hit.get("pin") == PIN and time.time() - float(hit.get("at") or 0) < max_age_s and hit.get("models"):
+            _models.update(at=time.time(), list=hit["models"])
+            return list(hit["models"])
+    except (OSError, ValueError):
+        pass
     b = binary()
     if not b:
         return []
@@ -545,39 +617,158 @@ def models(max_age_s: float = 3600) -> list[str]:
         data = json.loads(out or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
-    got = [str(m.get("slug")) for m in data.get("models") or []
-           if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"]
+    got = [{"slug": str(m["slug"]), "visibility": m.get("visibility"), "priority": m.get("priority"),
+            "context_window": m.get("context_window")}
+           for m in data.get("models") or [] if isinstance(m, dict) and m.get("slug")]
     if got:
         _models.update(at=time.time(), list=got)
+        try:
+            f.write_text(json.dumps({"at": time.time(), "pin": PIN, "models": got}))
+        except OSError:
+            pass
     return got
 
 
+def models(max_age_s: float = 3600) -> list[str]:
+    """Codex's own models, the listed ones, in its order."""
+    return [m["slug"] for m in catalogue() if m.get("visibility") == "list"]
+
+
+def default_model() -> str:
+    """The model Codex runs when none is given: the first of its catalogue (lowest `priority`)."""
+    listed = [m for m in catalogue() if m.get("visibility") == "list"]
+    try:
+        return min(listed, key=lambda m: float(m.get("priority") or 1e9))["slug"] if listed else ""
+    except (TypeError, ValueError):
+        return listed[0]["slug"]
+
+
+def context_window(model: str) -> int:
+    for m in catalogue():
+        if m["slug"] == model:
+            try:
+                return int(m.get("context_window") or 0) or WINDOW
+            except (TypeError, ValueError):
+                break
+    return WINDOW
+
+
+# -- sign-in ---------------------------------------------------------------------------------------------------
+
+def _auth_file() -> Path:
+    return codex_home() / "auth.json"
+
+
+def mark_signed_out(why: str) -> None:
+    """A turn was refused for the sign-in: Settings -> Engine says so until auth.json changes (a new sign-in)."""
+    try:
+        m = _auth_file().stat().st_mtime
+        (home() / "auth-error.json").write_text(json.dumps({"auth_mtime": m, "error": why[-400:], "at": time.time()}))
+    except OSError:
+        pass
+
+
+_status: dict = {"key": None, "ok": False}
+
+
 def signed_in() -> bool:
-    """Signed in to a ChatGPT plan or with an API key (`codex login`): its auth.json under CODEX_HOME."""
-    return (home() / "codex-home" / "auth.json").is_file()
+    """Signed in to a ChatGPT plan or with an API key: an auth.json holding a refresh token or a key, that `codex login
+    status` accepts, and no turn refused for the sign-in since it was written (checked again when it changes)."""
+    f = _auth_file()
+    try:
+        st = f.stat()
+        data = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return False
+    try:
+        bad = json.loads((home() / "auth-error.json").read_text())
+        if float(bad.get("auth_mtime") or 0) == st.st_mtime:
+            return False
+    except (OSError, ValueError):
+        pass
+    tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
+    if not (data.get("OPENAI_API_KEY") or tokens.get("refresh_token") or tokens.get("access_token")):
+        return False
+    key = (st.st_mtime, st.st_size)
+    if _status["key"] != key:
+        b = binary()
+        try:
+            ok = bool(b) and subprocess.run([b, "login", "status", *BASE_ARGS], capture_output=True, text=True,
+                                            timeout=20, env=env_for(dict(os.environ))).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        _status.update(key=key, ok=ok)
+    return bool(_status["ok"])
 
 
-def info(cfg: dict, keys: set[str]) -> dict:
+def info(cfg: dict, _keys: set[str] | None = None) -> dict:
     """Its state for the API: installed / pinned version, signed in (ChatGPT plan, OpenAI key) or its model going
     through a provider whose key is selected (OpenRouter), what is missing."""
     from maxxing import engines, providers
     installed = version()
-    model = engines.settings_of(cfg, "codex")["model"]
+    model = engines.settings_of(cfg, ID)["model"]
     via = engines.provider_of(model)
-    ok = (providers.connected(cfg, via) if via else (signed_in() or providers.connected(cfg, "openai")))
-    return {"installed": installed, "pinned": PIN, "signed_in": signed_in(),
+    signed = signed_in()
+    ok = providers.connected(cfg, via) if via else (signed or providers.connected(cfg, "openai"))
+    return {"installed": installed, "pinned": PIN, "signed_in": signed,
             "needs": [n for n, missing in (("install", not installed), ("signin" if not via else "key", not ok))
                       if missing]}
 
 
-def login_device(timeout: float = 900) -> subprocess.Popen:
+LOGIN_TIMEOUT_S = 900                 # Codex's code expires after 15 minutes
+
+
+def login_device(timeout: float = LOGIN_TIMEOUT_S) -> subprocess.Popen:
     """`codex login --device-auth` (ChatGPT plan on a server without a browser): the caller reads the URL and the code
-    from its output and waits for it to end."""
+    from its output and waits for it to end. Killed after `timeout` (`proc.mx_timed_out`), or by `login_cancel`."""
     b = binary()
     if not b:
         raise FileNotFoundError("Codex is not installed")
-    return subprocess.Popen([b, "login", "--device-auth"], env=env_for(dict(os.environ)), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    proc = subprocess.Popen([b, "login", "--device-auth", *BASE_ARGS], env=env_for(dict(os.environ)),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
+                            start_new_session=True)
+    proc.mx_timed_out = False                               # type: ignore[attr-defined]
+
+    def expire() -> None:
+        if proc.poll() is None:
+            proc.mx_timed_out = True                        # type: ignore[attr-defined]
+            login_cancel(proc)
+    t = threading.Timer(timeout, expire)
+    t.daemon = True
+    t.start()
+    return proc
+
+
+def login_cancel(proc: subprocess.Popen | None) -> None:
+    """Stop a sign-in that is waiting for its code (Cancel, a new attempt, the timeout)."""
+    if proc is not None and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+
+DEVICE_REFUSED = ("ChatGPT refused the sign-in by code. Turn on \"Device code authorization\" in ChatGPT -> Settings "
+                  "-> Security (on a Team, Enterprise or Edu workspace, an admin must also allow it for the "
+                  "workspace), then try again.")
+
+
+def login_error(output: str, rc: int | None, timed_out: bool = False) -> str:
+    """A failed `codex login --device-auth` -> what to tell the user ("" = it worked)."""
+    if rc == 0 and not timed_out:
+        return ""
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", output or "")
+    if timed_out:
+        return "The code was not entered in time (it expires after 15 minutes): start the sign-in again."
+    if re.search(r"device[ _-]?code.{0,80}(fail|not enabled|disabled|denied|forbidden|status [45]\d\d)|"
+                 r"(not enabled|disabled).{0,80}device[ _-]?code", text, re.I | re.S):
+        return DEVICE_REFUSED
+    said = adapter.stderr_error(text.splitlines())
+    return (said or f"codex login exited with code {rc}")[-400:]
+
+
+def main(argv: list[str]) -> int:
+    return adapter.main(argv, sys.modules[__name__])
 
 
 if __name__ == "__main__":

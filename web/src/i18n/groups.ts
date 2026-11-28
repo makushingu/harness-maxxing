@@ -21,6 +21,9 @@ export const GROUPS = {
   devices: ['devices'],
   // Engines (Settings -> Engine, its switch in Features, the engine of a new session)
   engines: ['engines', 'providers'],
+  // what the active engine cannot do, as the chat says it (greyed buttons, a favourite without its key): with the
+  // sessions page, a few lines
+  engoff: ['engoff'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications

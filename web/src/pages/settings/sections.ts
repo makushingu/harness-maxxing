@@ -12,11 +12,11 @@ export type SettingsSectionId =
   | 'templates' | 'import' | 'backup' | 'trash'
   | 'system' | 'updates' | 'about'
 
-type SettingsGroupId = 'general' | 'engine' | 'automate' | 'notify' | 'extensions' | 'workspace' | 'server'
+type SettingsGroupId = 'general' | 'ai' | 'automate' | 'notify' | 'extensions' | 'workspace' | 'server'
 
 export const SETTINGS_GROUPS: { id: SettingsGroupId; label: TKey }[] = [
   { id: 'general', label: 'settings.group.general' },
-  { id: 'engine', label: 'settings.group.engine' },
+  { id: 'ai', label: 'settings.group.ai' },
   { id: 'automate', label: 'settings.group.automate' },
   { id: 'notify', label: 'settings.group.notify' },
   { id: 'extensions', label: 'settings.group.extensions' },
@@ -31,15 +31,15 @@ export const SETTINGS_SECTIONS: { id: SettingsSectionId; group: SettingsGroupId;
   { id: 'security', group: 'general', label: 'settings.security', description: 'settings.security.desc', icon: Shield, keywords: 'password sign out 2fa two factor presentation privacy blur hide permission mode sandbox ask secrets protect' },
   { id: 'features', group: 'general', label: 'settings.features', description: 'settings.features.desc', icon: ToggleRight, keywords: 'features pages options agents tasks team mail email infra git devices tabs maxxing result line cost enable' },
   { id: 'voice', group: 'general', label: 'settings.voice', description: 'settings.voice.desc', icon: Mic, keywords: 'microphone speech transcription whisper dictation audio' },
-  { id: 'engine', group: 'engine', label: 'settings.engine', description: 'settings.engine.desc', icon: Cpu, keywords: 'engine engines claude claude code opencode codex model models favourites favorites small model switch token sign in coding agent cli moteur moteurs' },
-  { id: 'providers', group: 'engine', label: 'settings.providers', description: 'settings.providers.desc', icon: Wallet, keywords: 'providers provider openrouter anthropic openai chatgpt claude subscription api key credits models fournisseurs' },
-  { id: 'memory', group: 'engine', label: 'settings.memory', description: 'settings.memory.desc', icon: Brain, keywords: 'second brain memory.md clean compaction lines context compact idle smart resume' },
-  { id: 'skills', group: 'engine', label: 'settings.skills', description: 'settings.skills.desc', icon: Sparkles, keywords: 'skills skill.md recipes commands slash abilities' },
-  { id: 'mcp', group: 'engine', label: 'settings.mcp', description: 'settings.mcp.desc', icon: Plug, keywords: 'mcp servers tools connectors oauth model context protocol' },
-  { id: 'keys', group: 'engine', label: 'settings.keys', description: 'settings.keys.desc', icon: KeyRound, keywords: 'secrets vault env api keys' },
-  { id: 'browser', group: 'engine', label: 'nav.browser', description: 'browser.settingsDesc', icon: Globe, keywords: 'browser chromium harness browser web pages sign in login captcha profiles connections proxy tailscale phone exit navigateur' },
-  { id: 'devices', group: 'engine', label: 'nav.devices', description: 'devices.settingsDesc', icon: MonitorSmartphone, keywords: 'devices computer phone android mac windows linux harness link computer use screen remote control take over appareils' },
-  { id: 'usage', group: 'engine', label: 'settings.usage', description: 'settings.usage.desc', icon: BarChart3, keywords: 'stats usage quota tokens statistics plan limit cost' },
+  { id: 'engine', group: 'ai', label: 'settings.engine', description: 'settings.engine.desc', icon: Cpu, keywords: 'engine engines claude claude code opencode codex model models favourites favorites small model switch token sign in coding agent cli moteur moteurs' },
+  { id: 'providers', group: 'ai', label: 'settings.providers', description: 'settings.providers.desc', icon: Wallet, keywords: 'providers provider openrouter anthropic openai chatgpt claude subscription api key credits models fournisseurs' },
+  { id: 'memory', group: 'ai', label: 'settings.memory', description: 'settings.memory.desc', icon: Brain, keywords: 'second brain memory.md clean compaction lines context compact idle smart resume' },
+  { id: 'skills', group: 'ai', label: 'settings.skills', description: 'settings.skills.desc', icon: Sparkles, keywords: 'skills skill.md recipes commands slash abilities' },
+  { id: 'mcp', group: 'ai', label: 'settings.mcp', description: 'settings.mcp.desc', icon: Plug, keywords: 'mcp servers tools connectors oauth model context protocol' },
+  { id: 'keys', group: 'ai', label: 'settings.keys', description: 'settings.keys.desc', icon: KeyRound, keywords: 'secrets vault env api keys' },
+  { id: 'browser', group: 'ai', label: 'nav.browser', description: 'browser.settingsDesc', icon: Globe, keywords: 'browser chromium harness browser web pages sign in login captcha profiles connections proxy tailscale phone exit navigateur' },
+  { id: 'devices', group: 'ai', label: 'nav.devices', description: 'devices.settingsDesc', icon: MonitorSmartphone, keywords: 'devices computer phone android mac windows linux harness link computer use screen remote control take over appareils' },
+  { id: 'usage', group: 'ai', label: 'settings.usage', description: 'settings.usage.desc', icon: BarChart3, keywords: 'stats usage quota tokens statistics plan limit cost' },
   { id: 'crons', group: 'automate', label: 'nav.crons', description: 'crons.description', icon: Clock, keywords: 'cron jobs schedule scheduled tasks timer recurring once history run' },
   { id: 'webhooks', group: 'automate', label: 'nav.webhooks', description: 'settings.webhooks.desc', icon: Webhook, keywords: 'webhook webhooks url stripe shopify github zapier n8n make ifttt shortcut iphone tasker incoming data automation' },
   { id: 'events', group: 'automate', label: 'nav.events', description: 'settings.events.desc', icon: Zap, keywords: 'events when agent finished cron failed notification discord slack ntfy n8n forward trigger automation' },

@@ -44,19 +44,32 @@ class ProviderIn(BaseModel):
     key: str = Field("", max_length=120)
 
 
+def select_key(pid: str, name: str) -> dict:
+    """Select (or clear, "") the vault entry of a key provider - the API and `maxxing engines provider`.
+    ValueError(code, message): bad_provider (unknown or not a key provider), no_key (no such vault entry)."""
+    from .. import vault
+    p = providers.get(pid)
+    if not p or p["kind"] != "key":
+        raise ValueError("bad_provider", "Unknown key provider: " + pid + " ("
+                         + ", ".join(x["id"] for x in providers.PROVIDERS if x["kind"] == "key") + ")")
+    name = name.strip()
+    if name and vault.get(name) is None:
+        raise ValueError("no_key", f"No key named {name} in Settings -> Keys")
+    cur = dict(config.load_config().get("providers") or {})
+    cur[pid] = {**(cur.get(pid) or {}), "key": name}
+    config.update_config(providers=cur)
+    bus.invalidate("engines")
+    return p
+
+
 @router.put("/{pid}")
 async def put_provider(pid: str, body: ProviderIn):
     def run() -> dict:
-        from .. import vault
-        p = providers.get(pid)
-        if not p or p["kind"] != "key":
-            raise HTTPException(404, detail={"error": "bad_provider", "message": "Unknown key provider"})
-        name = body.key.strip()
-        if name and vault.get(name) is None:
-            raise HTTPException(400, detail={"error": "no_key", "message": f"No key named {name} in Settings -> Keys"})
-        cur = dict(config.load_config().get("providers") or {})
-        cur[pid] = {**(cur.get(pid) or {}), "key": name}
-        config.update_config(providers=cur)
-        bus.invalidate("engines")
+        try:
+            select_key(pid, body.key)
+        except ValueError as e:
+            code, msg = e.args
+            raise HTTPException(404 if code == "bad_provider" else 400, detail={"error": code, "message": msg}) \
+                from None
         return _state()
     return await asyncio.to_thread(run)

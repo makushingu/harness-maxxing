@@ -436,9 +436,10 @@ providers:[{id, label, kind:"subscription"|"key", connected:bool|null}], needs:[
 | GET | `/api/engines/{id}/catalog` | – | `{engine, groups:[{provider, label, connected:bool\|null, models:[{id, name, free}]}]}` - every model it could run, by provider (to pick favourites: OpenCode's catalogue; the engine's own list + the catalogues of its `via` providers) · `404 bad_engine` |
 | POST | `/api/engines/{id}/install` | – | same as GET, once the pinned version is installed (a download: minutes) · `400 bad_engine` (its module has no `install`: Claude Code updates itself), `409 busy`, `502 install_failed` |
 | POST | `/api/engines/codex/login` | – | `{state:"waiting"\|"done"\|"failed"\|"idle", url, code, error}` - starts `codex login --device-auth` (ChatGPT plan; one at a time, a second POST returns the running one), answers once the URL and the code are read (20 s at most) · `409 not_installed` |
-| GET | `/api/engines/codex/login` | – | the same object: `waiting` until the code is entered, then `done` (bus `engines`) or `failed` (`error`) |
+| GET | `/api/engines/codex/login` | – | the same object: `waiting` until the code is entered, then `done` (bus `engines`) or `failed` (`error`: what to do, e.g. turn on device code authorization in ChatGPT; the code expires after 15 min) |
+| DELETE | `/api/engines/codex/login` | – | the same object, `idle`: cancels a sign-in waiting for its code |
 
-Bus topic `engines` (also on a provider change). `/api/usage` gains `engine` (the active engine's id).
+Bus topic `engines` (also on a provider change). `/api/usage` gains `engine`: the active engine and what pays its default model, `{id, label, model, provider, provider_label, quota}` (`provider` `claude` = the Claude plan of the same payload; `openrouter` = `quota` `{used, limit, remaining}` in dollars of the selected key, `limit` / `remaining` null without a limit; another provider: `quota` null).
 
 ## Providers
 `maxxing/providers.py` + `api/providers.py`: who the models are paid to (a subscription its engine signs in to, or an

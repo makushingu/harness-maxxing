@@ -59,7 +59,7 @@ if __package__ in (None, ""):                       # path invocation
 from maxxing import approval_mcp, claude_auth, codediff, config, engines, mcp_auto, providers   # noqa: E402  (stdlib-only modules)
 from maxxing.sessions import clip, resume, spawn, store      # noqa: E402
 
-RESUME_LOST = re.compile(r"no conversation found|session .{0,80}not found|no such session|"
+RESUME_LOST = re.compile(r"no conversation found|no rollout found|session .{0,80}not found|no such session|"
                          r"invalid session|could not resume|failed to resume", re.I)
 SUMMARY_PROMPT = (
     "Summarize this conversation in at most 15 lines so that a NEW session (same folder, same "
@@ -561,7 +561,7 @@ class Runner:
             return b + mcp.args + approval + web + dev
         base = argv(mcp_plan)
         env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None)
-        for k, v in providers.engine_env(cfg, eng, model).items():   # the keys selected in Settings -> Providers
+        for k, v in providers.engine_env(cfg, eng, model, agent=bool(agent)).items():   # the keys selected in Settings -> Providers
             if v:
                 env[k] = v
             else:

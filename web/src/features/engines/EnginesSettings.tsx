@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router'
 import { Check, Download, Minus, Plus, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
 import { api } from '@/lib/api'
-import { useCodexLogin, useEngineCatalog, useEngines, useInstallEngine, useSaveEngines, useStartCodexLogin } from '@/lib/queries'
+import { useCancelCodexLogin, useCodexLogin, useEngineCatalog, useEngines, useInstallEngine, useSaveEngines, useStartCodexLogin } from '@/lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Engine, EngineImpact } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -36,20 +36,23 @@ export function EngineSettingsSection() {
           {active.settings.model && <span className="truncate font-mono text-xs text-muted-foreground">{active.settings.model}</span>}
         </div>
       </SettingsCard>
-      <Segmented
-        value={shown.id}
-        onChange={pick}
-        aria-label={t('engines.choose')}
-        options={st.engines.map((e) => ({
-          value: e.id,
-          label: (
-            <span className={cn('flex items-center gap-1.5', e.status === 'planned' && 'opacity-60')} data-testid={`engine-tab-${e.id}`}>
-              {e.label}
-              {e.id === st.active && <Check className="size-3.5 text-primary" aria-label={t('engines.isActive')} />}
-            </span>
-          ),
-        }))}
-      />
+      {/* the "Show me" of the engines (What's new) spotlights the tabs */}
+      <div data-tour="engines">
+        <Segmented
+          value={shown.id}
+          onChange={pick}
+          aria-label={t('engines.choose')}
+          options={st.engines.map((e) => ({
+            value: e.id,
+            label: (
+              <span className={cn('flex items-center gap-1.5', e.status === 'planned' && 'opacity-60')} data-testid={`engine-tab-${e.id}`}>
+                {e.label}
+                {e.id === st.active && <Check className="size-3.5 text-primary" aria-label={t('engines.isActive')} />}
+              </span>
+            ),
+          }))}
+        />
+      </div>
       <Panel key={shown.id} e={shown} active={active} />
       <Matrix />
     </SectionStack>
@@ -81,9 +84,9 @@ function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
     }
     setBusy(false)
     const refused: string[] = []
-    if (imp?.plan_sessions) refused.push(t('engines.switch.plan', { n: imp.plan_sessions }))
-    if (imp?.agents) refused.push(t('engines.switch.agents', { n: imp.agents }))
-    if (imp?.agents_boxed) refused.push(t('engines.switch.boxed', { n: imp.agents_boxed }))
+    if (imp?.plan_sessions) refused.push(t('engines.switch.plan', { count: imp.plan_sessions }))
+    if (imp?.agents) refused.push(t('engines.switch.agents', { count: imp.agents, engine: e.label }))
+    if (imp?.agents_boxed) refused.push(t('engines.switch.boxed', { count: imp.agents_boxed, engine: e.label }))
     if (imp?.modes.length) refused.push(t('engines.switch.modes', { modes: imp.modes.map((m) => tDyn(t, `engines.mode.${m}`, m)).join(', ') }))
     if (imp && !imp.aside) refused.push(t('engines.switch.aside'))
     const ok = await confirm({
@@ -91,6 +94,8 @@ function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
       description: (
         <span className="grid gap-2">
           <span>{t('engines.switch.desc', { engine: e.label, from: active.label })}</span>
+          {/* /impact failed: say it, an empty list would read as "nothing refused" */}
+          {!imp && <span className="text-warning">{t('engines.switch.unknown', { engine: e.label })}</span>}
           {refused.length > 0 && (
             <span className="grid gap-1">
               <span>{t('engines.switch.refused', { engine: e.label })}</span>
@@ -355,6 +360,7 @@ function Matrix() {
 function CodexSignIn({ e }: { e: Engine }) {
   const t = useT()
   const start = useStartCodexLogin()
+  const cancel = useCancelCodexLogin()
   const [asked, setAsked] = React.useState(false)
   const { data } = useCodexLogin(asked)
   const st = asked ? data || start.data : undefined
@@ -386,7 +392,15 @@ function CodexSignIn({ e }: { e: Engine }) {
           {t(e.signed_in ? 'engines.codex.again' : 'engines.codex.btn')}
         </Button>
       )}
-      {waiting && <Spinner />}
+      {waiting && (
+        <span className="flex items-center gap-2">
+          <Spinner />
+          <Button size="sm" variant="ghost" loading={cancel.isPending} data-testid="codex-login-cancel"
+            onClick={() => cancel.mutate(undefined, { onSuccess: () => setAsked(false) })}>
+            {t('common.cancel')}
+          </Button>
+        </span>
+      )}
     </SettingRow>
   )
 }

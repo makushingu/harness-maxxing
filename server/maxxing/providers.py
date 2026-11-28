@@ -67,15 +67,47 @@ def for_engine(engine: str) -> list[dict]:
     return [p for p in PROVIDERS if engine in p["engines"]]
 
 
-def engine_env(cfg: dict, engine: str, model: str = "") -> dict[str, str]:
-    """What a turn of `engine` adds to its environment: every selected key it may use, under the name it reads; and
-    for an engine with its own provider whose model goes through another one (Claude Code on `openrouter/...`), that
-    provider's compatible API in place of its own."""
+# the credentials an engine's CLI reads from its environment: a turn of another engine gets none of them but the key
+# selected for its model's provider (exposed vault entries and Claude Code's sign-in included: never taken by default)
+CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
+               "CODEX_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+               "GOOGLE_GENERATIVE_AI_API_KEY", "XAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
+               "MOONSHOT_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
+               "AWS_BEARER_TOKEN_BEDROCK", "OPENCODE_API_KEY")
+
+
+def needed(engine: str, model: str) -> set[str] | None:
+    """The key providers a turn of `engine` on `model` goes through (None = unknown: an engine of any provider
+    without a model chosen). Claude Code on its own: none (its sign-in); Codex on a bare id: OpenAI (its key, when
+    no ChatGPT sign-in)."""
+    from maxxing import engines
+    p = engines.provider_of(model)
+    if p:
+        return {p}
+    if engine == engines.DEFAULT:
+        return set()
+    if engines.caps(engine)["models"] == "provider":
+        return None
+    return {q["id"] for q in for_engine(engine)            # its vendor's own API (not a compatible one: OpenRouter)
+            if q["kind"] == "key" and not (q.get("anthropic") or q.get("openai"))}
+
+
+def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> dict[str, str]:
+    """What a turn of `engine` changes in its environment ("" = removed): the key selected for the provider its model
+    goes through, under the name the engine reads, and nothing else; for an engine with its own provider whose model
+    goes through another one (Claude Code on `openrouter/...`), that provider's compatible API in place of its own.
+    Another engine than Claude Code loses every other credential (CREDENTIALS: Claude Code's sign-in, keys exposed
+    from the vault or named by an agent). `agent`: a model of an unknown provider gets no key at all."""
     from maxxing import engines
     out: dict[str, str] = {}
+    need = needed(engine, model)
+    if need is None:
+        need = set() if agent else {p["id"] for p in for_engine(engine) if p["kind"] == "key"}
+    if engine != engines.DEFAULT:
+        out = {k: "" for k in CREDENTIALS}
     for p in for_engine(engine):
-        if p["kind"] == "key" and (v := key_value(cfg, p["id"])):
-            out[p["env"]] = v
+        if p["kind"] == "key" and p["id"] in need:
+            out[p["env"]] = key_value(cfg, p["id"])
     via = engines.provider_of(model) if engines.caps(engine)["models"] != "provider" else ""
     p = get(via) if via else None
     if engine == engines.DEFAULT and p and p.get("anthropic"):
@@ -86,6 +118,7 @@ def engine_env(cfg: dict, engine: str, model: str = "") -> dict[str, str]:
                     # Claude Code's own background calls (titles, summaries) ask for its small model by name
                     "ANTHROPIC_DEFAULT_HAIKU_MODEL": name, "ANTHROPIC_DEFAULT_SONNET_MODEL": name,
                     "ANTHROPIC_DEFAULT_OPUS_MODEL": name, "ANTHROPIC_SMALL_FAST_MODEL": name})
+        out.pop(p["env"], None)          # its key goes as ANTHROPIC_AUTH_TOKEN; the variable keeps what it had
     return out
 
 

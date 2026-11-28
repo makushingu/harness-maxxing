@@ -95,19 +95,13 @@ def _handler(a) -> int:
             return 2
         print(f"{engines.caps(a.engine)['label']}: {patch}")
         return 0
-    from . import providers, vault
-    p = providers.get(a.provider)
-    if not p or p["kind"] != "key":
-        print(f"unknown key provider: {a.provider} ({', '.join(x['id'] for x in providers.PROVIDERS if x['kind'] == 'key')})",
-              file=sys.stderr)
+    from .api.providers import select_key
+    try:
+        p = select_key(a.provider, a.key)
+    except ValueError as e:
+        print(e.args[-1], file=sys.stderr)
         return 2
-    if a.key and vault.get(a.key) is None:
-        print(f"no key named {a.key} in the vault (maxxing keys list)", file=sys.stderr)
-        return 2
-    cur = dict(config.load_config().get("providers") or {})
-    cur[a.provider] = {**(cur.get(a.provider) or {}), "key": a.key}
-    config.update_config(providers=cur)
-    print(f"{p['label']}: {a.key or 'no key'}")
+    print(f"{p['label']}: {a.key.strip() or 'no key'}")
     return 0
 
 

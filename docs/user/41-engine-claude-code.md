@@ -8,7 +8,7 @@ Anthropic's coding agent, the **default engine** and the reference: everything H
 
 ## Sign-in and providers
 
-- **Claude plan** (Pro, Max, Team): Settings -> Engine -> Claude Code -> sign in, or a token from `claude setup-token`.
+- **Claude subscription** (Pro, Max, Team): Settings -> Engine -> Claude Code -> sign in, or a token from `claude setup-token`.
 - **Anthropic API key**: the same panel.
 - **OpenRouter**: Claude Code can also run OpenRouter models (`openrouter/vendor/model`) with your OpenRouter key,
   chosen in Settings -> Providers. Such a model has its own thread of the conversation, which catches up like any
@@ -21,8 +21,8 @@ models included), shown in the chat's model menu. Effort levels: low to max.
 
 ## What works
 
-Everything: plan mode, Ask mode and approvals, Add to plan during a turn, side questions, steer, the Changes view,
-agents, Harness Browser, Devices, pictures attached to a message, the Claude plan limits in the sidebar.
+Everything: plan mode, the Ask me mode and approvals, Add to task during a turn, side questions, steer, the Changes view,
+agents, Harness Browser, Devices, pictures attached to a message, the Claude subscription limits in the sidebar.
 
 ## How Harness uses it
 
@@ -35,7 +35,7 @@ agents, Harness Browser, Devices, pictures attached to a message, the Claude pla
 
 ## Limits
 
-None on Harness's side. The Claude plan's own limits apply (shown in the sidebar); with an OpenRouter model, the
+None on Harness's side. The Claude subscription's own limits apply (shown in the sidebar); with an OpenRouter model, the
 model's own abilities (some use tools poorly).
 
 ## From a terminal

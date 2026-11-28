@@ -47,11 +47,15 @@ export const Composer = React.forwardRef<ComposerHandle, {
   steerPending?: boolean
   /** Add to task: the queued messages go into the running turn without interrupting it (read at Claude's next step). */
   onInject?: () => void
+  /** Why Add to task is greyed (the active engine cannot): the button stays, disabled, with this reason. */
+  injectOff?: string
   injecting?: boolean
   /** Edit: takes the queued messages back (server queue emptied) - they are put in the composer. */
   onTakeQueue?: () => Promise<{ text: string; attachments: string[] }[]>
   /** Side question: the waiting messages become a question Claude answers apart, without interrupting the turn. */
   onAsk?: () => void
+  /** Why the side question is greyed (the active engine cannot), as `injectOff`. */
+  askOff?: string
   asking?: boolean
   clearingQueue?: boolean
   /** `clientId`: the outbox id, sent with the message so that a reload mid-send can tell whether it arrived. */
@@ -74,7 +78,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
   /** The "@" menu (mentions.tsx): the id of the session it writes to (none: "@" is plain text). */
   mentionsFor?: string
 }>(function Composer(props, ref) {
-  const { colKey, draftKey, topicPath, running, disabledReason, queueCount = 0, queued = [], queueItems = NO_ITEMS, onClearQueue, clearingQueue, onSteer, steering, steerPending, onInject, injecting, onTakeQueue, onAsk, asking, onSend, onStop, stopping, toolbar, notice, placeholder, autoFocus, maxRows = 12 } = props
+  const { colKey, draftKey, topicPath, running, disabledReason, queueCount = 0, queued = [], queueItems = NO_ITEMS, onClearQueue, clearingQueue, onSteer, steering, steerPending, onInject, injectOff, injecting, onTakeQueue, onAsk, askOff, asking, onSend, onStop, stopping, toolbar, notice, placeholder, autoFocus, maxRows = 12 } = props
   const t = useT()
   const [text, setText] = React.useState(() => loadDraft(draftKey))
   const [quotes, setQuotes] = React.useState<string[]>(() => loadQuotes(draftKey))
@@ -678,6 +682,12 @@ export const Composer = React.forwardRef<ComposerHandle, {
               </li>
             ))}
             {extraQueued > 0 && <li className="text-xs font-normal text-muted-foreground">{t('sessions.queue.other', { count: extraQueued })}</li>}
+            {/* touch screens: no tooltip, the reason of the greyed buttons is written */}
+            {running && (askOff || injectOff) && (
+              <li className="text-xs font-normal text-muted-foreground pointer-fine:hidden">
+                {t('engoff.greyed', { what: [askOff && t('aside.ask'), injectOff && t('sessions.queue.inject')].filter(Boolean).join(', '), why: askOff || injectOff || '' })}
+              </li>
+            )}
           </ol>
           <span className="flex shrink-0 items-center gap-1.5">
             {onTakeQueue && (
@@ -687,18 +697,23 @@ export const Composer = React.forwardRef<ComposerHandle, {
                 </Button>
               </Tooltip>
             )}
-            {onAsk && running && (
-              <Tooltip content={t('aside.askTip')}>
-                <Button size="sm" variant="ghost" className={small} onClick={onAsk} loading={asking} disabled={steerPending}>
-                  <MessageCircleQuestion className="size-3.5" /> <span className="max-sm:sr-only">{t('aside.ask')}</span>
-                </Button>
+            {(onAsk || askOff) && running && (
+              <Tooltip content={askOff || t('aside.askTip')}>
+                {/* a disabled button gets no pointer events: the span carries the tooltip of a greyed one */}
+                <span className="inline-flex">
+                  <Button size="sm" variant="ghost" className={small} onClick={onAsk} loading={asking} disabled={steerPending || !onAsk}>
+                    <MessageCircleQuestion className="size-3.5" /> <span className="max-sm:sr-only">{t('aside.ask')}</span>
+                  </Button>
+                </span>
               </Tooltip>
             )}
-            {onInject && running && (
-              <Tooltip content={t('sessions.queue.injectTip')}>
-                <Button size="sm" variant="ghost" className={small} onClick={onInject} loading={injecting} disabled={steerPending}>
-                  <ListPlus className="size-3.5" /> <span className="max-sm:sr-only">{t('sessions.queue.inject')}</span>
-                </Button>
+            {(onInject || injectOff) && running && (
+              <Tooltip content={injectOff || t('sessions.queue.injectTip')}>
+                <span className="inline-flex">
+                  <Button size="sm" variant="ghost" className={small} onClick={onInject} loading={injecting} disabled={steerPending || !onInject}>
+                    <ListPlus className="size-3.5" /> <span className="max-sm:sr-only">{t('sessions.queue.inject')}</span>
+                  </Button>
+                </span>
               </Tooltip>
             )}
             {onSteer && running && (

@@ -340,6 +340,7 @@ def test_an_agent_runs_on_opencode_with_its_rules_and_inside_its_sandbox(client,
 
 
 FAKE_CODEX = Path(__file__).parent / "fake_codex.py"
+LUNA = 400 * 2e-6 + 800 * 2e-7 + 30 * 1e-5            # one fake Codex turn of gpt-6-luna at the fixture's prices
 
 
 @pytest.fixture
@@ -350,10 +351,31 @@ def cx(mx: dict, monkeypatch: pytest.MonkeyPatch) -> Path:
     (mx["tmp"] / "fake-codex").mkdir(exist_ok=True)
     monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-codex"))
     prices = mx["tmp"] / "prices.json"                   # OpenRouter's catalogue, offline
-    prices.write_text(json.dumps({"data": [{"id": "openai/gpt-6-luna", "pricing": {
-        "prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002"}}]}))
+    prices.write_text(json.dumps({"data": [
+        {"id": "openai/gpt-6-luna", "pricing": {"prompt": "0.000002", "completion": "0.00001",
+                                                "input_cache_read": "0.0000002"}},
+        {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "0.000004", "completion": "0.00002"}}]}))
     monkeypatch.setenv("MAXXING_CODEX_PRICES_URL", prices.as_uri())
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "PRICES_URL", prices.as_uri())
+    monkeypatch.setattr(codex, "_models", {"at": 0.0, "list": []})
+    monkeypatch.setattr(codex, "_status", {"key": None, "ok": False})
+    own = mx["tmp"] / "claude-home"                      # never the real Claude Code folder of this server
+    own.mkdir(exist_ok=True)
+    config.update_config(claude_dir=str(own))
     return mx["tmp"] / "fake-codex"
+
+
+def _openai(engine: str = "codex") -> None:
+    vault.put("MY_OPENAI", "sk-openai-test")
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine=engine)
+
+
+def _signals(d: Path) -> list[dict]:
+    try:
+        return [json.loads(x) for x in (d / "signals.jsonl").read_text().splitlines()]
+    except OSError:
+        return []
 
 
 def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, mx):
@@ -363,40 +385,213 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     vault.put("MY_OPENAI", "sk-openai-test")
     config.update_config(providers={"openai": {"key": "MY_OPENAI"}})
     assert client.put("/api/engines", json={"engine": "codex"}).status_code == 200
-    (mx["ws"] / topic / "memory.md").write_text("code word PEAR\n")
-    sk = mx["ws"] / topic / ".claude" / "skills" / "plum-skill"
+    tdir = mx["ws"] / topic
+    (tdir / "memory.md").write_text("code word PEAR\n" + "x" * 200_000 + "\n")   # > 128 KiB: never on argv
+    sk = tdir / ".claude" / "skills" / "plum-skill"
     sk.mkdir(parents=True)
     (sk / "SKILL.md").write_text("---\nname: plum-skill\ndescription: Picks plums.\n---\nSteps.\n")
     s = client.post("/api/sessions", json={"path": topic, "message": "TOOL please", "model": "gpt-6-luna"}).json()
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", done
     evs = all_events(client, s["id"])
-    assert any(e["type"] == "tool_use" and e["name"] == "Bash" for e in evs)
+    assert [e["name"] for e in evs if e["type"] == "tool_use"].count("Bash") == 1   # started, then its result
     assert any(e["type"] == "tool_use" and e["name"] == "Write" for e in evs)
+    assert any(e["type"] == "tool_use" and e["name"] == "TodoWrite" for e in evs)
     assert any("Fake Codex answer to:" in t for t in _texts(client, s["id"]))
     first = _calls(cx)[0]
     assert first["argv"][first["argv"].index("-m") + 1] == "gpt-6-luna" and "resume" not in first["argv"]
-    assert any(x.startswith("developer_instructions=") and "PEAR" in x for x in first["argv"])   # memory given
-    assert any("plum-skill: Picks plums." in x and "SKILL.md" in x for x in first["argv"])     # the topic's skills
+    assert "-p" in first["argv"] and not any("developer_instructions" in x for x in first["argv"])
+    dev = first["profile"]["developer_instructions"]                       # memory, skills: in its profile
+    assert "PEAR" in dev and "plum-skill: Picks plums." in dev and "SKILL.md" in dev
     assert first["env"]["CODEX_API_KEY"] == "sk-openai-test" and first["env"]["CODEX_HOME"].startswith(str(mx["state"]))
-    res = [e for e in evs if e["type"] == "result"]
-    assert res and res[-1].get("cost_usd", res[-1].get("total_cost_usd", 0)) > 0, res   # estimated at list prices
+    assert not list(Path(first["env"]["CODEX_HOME"]).glob("mx-*.config.toml"))   # removed with its process
+    assert 'cli_auth_credentials_store = "file"' in (Path(first["env"]["CODEX_HOME"]) / "config.toml").read_text()
+    assert done["cost_usd"] == pytest.approx(LUNA, abs=1e-4)              # estimated at list prices (API: 4 digits)
+    assert done["context_tokens"] == 1200 and done["context_window"] == 258_400  # the last call, cached included
     client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
-    _turns(client, s["id"], 2)
+    done = _turns(client, s["id"], 2)
     second = _calls(cx)[1]
     assert second["argv"][second["argv"].index("resume") + 1]            # the same Codex thread
+    assert done["cost_usd"] == pytest.approx(2 * LUNA, abs=1e-4)        # its own turn, not the thread's total again
     chat = client.get("/api/engines/models").json()
-    assert chat["engine"] == "codex" and [m["id"] for m in chat["models"]] == ["gpt-6.2-sol", "gpt-6-luna"]
-    s2 = client.post("/api/sessions", json={"path": topic, "message": "FAIL"}).json()
-    assert wait_idle(client, s2["id"])["state"] == "error"
+    assert chat["engine"] == "codex" and [m["id"] for m in chat["models"]] == ["gpt-6-luna", "gpt-6.2-sol"]
     assert _claude(mx) == []
+
+
+def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle", done
+    assert "-m" not in _calls(cx)[0]["argv"]                            # Codex's own default runs...
+    assert done["real_model"] == "gpt-6.2-sol"                          # ...named by its record, and priced
+    assert done["cost_usd"] == pytest.approx(400 * 4e-6 + 800 * 4e-6 + 30 * 2e-5)
+
+
+@pytest.mark.parametrize("word,said", [("FAIL", "429 Too Many Requests"), ("GIVEUP", "Reconnecting... 2/5"),
+                                       ("STDERR", "401 Unauthorized")])
+def test_codex_errors_say_what_codex_said(client, topic, cx, word, said):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": f"{word} now"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "error" and said in (done["error"] or ""), done
+    assert "exited with code" not in done["error"] and "WARNING" not in done["error"]
+
+
+def test_codex_retry_notices_do_not_fail_the_turn(client, topic, cx):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": "NOTICE"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle" and not done["error"], done
+
+
+def test_a_lost_codex_thread_starts_again_with_the_history(client, topic, cx, mx):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": "the code word is FIG"}).json()
+    wait_idle(client, s["id"])
+    shutil.rmtree(mx["state"] / "engines" / "codex" / "codex-home" / "sessions")   # Codex lost its record
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "still there?"})
+    done = _turns(client, s["id"], 2)
+    assert done["state"] == "idle", _notes(client, s["id"])
+    calls = _calls(cx)
+    assert "resume" in calls[1]["argv"] and "resume" not in calls[2]["argv"]   # refused, then a new thread
+    assert "FIG" in calls[2]["prompt"] and "still there?" in calls[2]["prompt"]
+    assert any("no longer available" in n for n in _notes(client, s["id"]))
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "and now"})
+    _turns(client, s["id"], 3)
+    assert "resume" in _calls(cx)[3]["argv"]                            # the new thread goes on
+
+
+def test_a_lost_opencode_session_starts_again_with_the_history(client, topic, oc, mx):
+    import sqlite3
+    _on()
+    s = client.post("/api/sessions", json={"path": topic, "message": "the code word is FIG"}).json()
+    wait_idle(client, s["id"])
+    db = mx["state"] / "engines" / "opencode" / "home" / "data" / "opencode" / "opencode.db"
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM session_v2")                     # `opencode run -s` would start an empty one
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "still there?"})
+    done = _turns(client, s["id"], 2)
+    assert done["state"] == "idle", _notes(client, s["id"])
+    second = _calls(oc)[1]
+    assert "-s" not in second["argv"] and "FIG" in second["prompt"]
+
+
+def test_opencode_errors_say_what_opencode_said(client, topic, oc):
+    _on()
+    s = client.post("/api/sessions", json={"path": topic, "message": "STDERR"}).json()
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "error" and "Unexpected error" in done["error"] and "INFO" not in done["error"]
+
+
+def _steer(client, topic, d: Path, n: int = 1) -> str:
+    s = client.post("/api/sessions", json={"path": topic, "message": "SLOW work"}).json()
+    wait_for(lambda: len(_calls(d)) == n)
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "change of plan"})
+    assert client.post(f"/api/sessions/{s['id']}/steer").json()["steered"]
+    wait_for(lambda: len(_calls(d)) == n + 1, timeout=30)
+    wait_idle(client, s["id"], timeout=30)
+    return s["id"]
+
+
+def test_steer_interrupts_codex_itself_and_resumes_its_thread(client, topic, cx):
+    _openai()
+    _steer(client, topic, cx)
+    calls, sig = _calls(cx), _signals(cx)
+    assert sig and sig[0]["signal"] == "INT"                            # Codex ended its turn: not killed
+    assert calls[1]["argv"][calls[1]["argv"].index("resume") + 1] == sig[0]["thread"]
+    assert "change of plan" in calls[1]["prompt"]
+
+
+@needs_bwrap
+def test_steer_reaches_codex_inside_the_sandbox(client, topic, cx, mx):
+    _openai()
+    config.update_config(permission_mode="sandbox")
+    _steer(client, topic, cx)
+    sig = _signals(cx)
+    assert sig and sig[0]["signal"] == "INT" and _calls(cx)[0]["box"]["state_hidden"]   # bubblewrap kept alive
+
+
+def test_stop_lets_codex_end_its_turn(client, topic, cx):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": "SLOW work"}).json()
+    wait_for(lambda: len(_calls(cx)) == 1)
+    client.post(f"/api/sessions/{s['id']}/stop")
+    wait_idle(client, s["id"], timeout=30)
+    assert [x["signal"] for x in _signals(cx)] == ["INT"]
+
+
+def _adapter(eng: str, mx: dict, cwd: Path, *args: str) -> tuple[int, list[dict]]:
+    """The adapter run by hand, as the runner would (stream-json out, the prompt as argument)."""
+    import os
+    import subprocess
+    import sys
+    p = subprocess.run([sys.executable, "-m", f"maxxing.engines.{eng}", "-p", "--output-format", "stream-json",
+                        "--verbose", "--strict-mcp-config", *args], cwd=cwd, capture_output=True, text=True,
+                       timeout=60, env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    return p.returncode, [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+
+
+@pytest.mark.parametrize("eng,model,budget", [("codex", "gpt-6-luna", "0.001"),
+                                              ("opencode", "openrouter/openrouter/free", "0.1")])
+def test_an_agents_budget_stops_the_turn(oc, cx, mx, eng, model, budget):
+    import time as _t
+    _key()
+    t0 = _t.time()
+    rc, evs = _adapter(eng, mx, mx["ws"], "--model", model, "--max-budget-usd", budget, "--session-id", "b-1", "SLOW")
+    res = [e for e in evs if e["type"] == "result"][-1]
+    assert res["subtype"] == "error_max_budget_usd" and rc == 1 and _t.time() - t0 < 20, res
+    assert res["total_cost_usd"] >= float(budget)
+
+
+def test_codex_result_counts_tokens_once_and_keeps_the_running_cost(cx, mx):
+    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--session-id", "t-1", "hi")
+    assert rc == 0
+    init = [i for i, e in enumerate(evs) if e["type"] == "system"]
+    assert init == [0]                                                    # init first, once
+    res = evs[-1]
+    assert res["usage"]["input_tokens"] == 400 and res["usage"]["cache_read_input_tokens"] == 800
+    assert res["usage"]["output_tokens"] == 30                            # reasoning is part of Codex's output
+    assert res["total_cost_usd"] == pytest.approx(LUNA)
+    answer = [e for e in evs if e["type"] == "assistant"][-1]["message"]
+    assert sum(answer["usage"][k] for k in ("input_tokens", "cache_read_input_tokens")) == 1200   # its context
+    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--resume", "t-1", "again")
+    assert evs[-1]["total_cost_usd"] == pytest.approx(2 * LUNA)             # the thread's total, kept across processes
+    assert evs[-1]["modelUsage"]["gpt-6-luna"]["costUSD"] == pytest.approx(2 * LUNA)
+    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--output-format", "json", "hi")
+    assert "--ephemeral" in _calls(cx)[-1]["argv"]
+    rc, evs = _adapter("codex", mx, mx["ws"], "--resume", "never-seen", "hi")
+    assert rc == 1 and [e["type"] for e in evs] == ["result"]               # no init: the runner starts again
+
+
+def test_codex_sign_in_by_code(cx, mx, monkeypatch):
+    from maxxing.engines import codex
+    assert not codex.signed_in()
+    for mode, timeout in (("refuse", 30), ("wait", 0.5)):
+        monkeypatch.setenv("FAKE_CODEX_LOGIN", mode)
+        p = codex.login_device(timeout=timeout)
+        out = p.stdout.read()
+        p.wait(10)
+        assert "ABCD-12345" in out
+        err = codex.login_error(out, p.returncode, p.mx_timed_out)
+        assert ("Device code authorization" in err) if mode == "refuse" else ("expires after 15 minutes" in err)
+    monkeypatch.setenv("FAKE_CODEX_LOGIN", "ok")
+    p = codex.login_device()
+    out = p.stdout.read()
+    assert p.wait(10) == 0 and codex.login_error(out, 0) == "" and codex.signed_in()
+    (codex.codex_home() / "auth.json").write_text("{}")                   # a file without a sign-in in it
+    assert not codex.signed_in()
+    p = codex.login_device()
+    p.stdout.read()
+    p.wait(10)
+    codex.mark_signed_out("401 Unauthorized: refresh token expired")      # a turn refused for the sign-in
+    assert not codex.signed_in()
 
 
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
-    vault.put("MY_OPENAI", "sk")
-    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex")
+    _openai()
     assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
     assert client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes.",
                                             "sandbox": False, "permission_mode": "bypass",
@@ -410,24 +605,24 @@ def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx
     done = wait_idle(client, run["session"]["id"])
     assert done["state"] == "idle", _notes(client, run["session"]["id"])
     c = _calls(cx)[-1]
-    assert 'web_search="disabled"' in c["argv"] and c["box"]["proxy"]          # no web: neither tool nor site
+    assert c["profile"]["web_search"] == "disabled" and c["box"]["proxy"]     # no web: neither tool nor site
 
 
 def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(client, topic, cx, mx):
+    import subprocess
     import time as _t
     from maxxing import mcp
     from maxxing.engines import mcp_bridge
     vault.put("MY_OPENAI", "sk")
-    own = mx["tmp"] / "claude-home"                      # never the real Claude Code folder of this server
-    own.mkdir()
-    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex", claude_dir=str(own))
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}}, engine="codex")
     cfgf = mcp._cfg_path()
     assert str(cfgf).startswith(str(mx["tmp"])) and str(config.claude_dir()).startswith(str(mx["tmp"]))
     cfgf.parent.mkdir(parents=True, exist_ok=True)
     cfgf.write_text(json.dumps({"mcpServers": {
         "ads": {"type": "http", "url": "https://ads.example.com/mcp"},
         "old": {"type": "http", "url": "https://old.example.com/mcp"},
-        "tool": {"command": "acme-mcp", "args": ["--fast"], "env": {"ACME_TOKEN": "${MY_OPENAI}"}}}}))
+        "tool": {"command": "acme-mcp", "args": ["--fast"], "env": {"API_KEY": "one"}},
+        "other": {"command": "other-mcp", "env": {"API_KEY": "two"}}}}))
     soon = (_t.time() + 3600) * 1000
     (config.claude_dir() / ".credentials.json").write_text(json.dumps({"mcpOAuth": {
         "ads|1": {"serverName": "ads", "serverUrl": "https://ads.example.com/mcp", "accessToken": "tok-ads",
@@ -437,11 +632,18 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
     assert wait_idle(client, s["id"])["state"] == "idle"
     c = _calls(cx)[-1]
-    argv = " ".join(c["argv"])
-    assert "mcp_servers.ads.url=" in argv and "mcp_servers.tool.command=" in argv and "mcp_servers.old" not in argv
-    assert "tok-ads" not in argv and "Bearer tok-ads" in c["mcp_env"].values()   # secrets in the environment only
-    assert "env_vars" in argv and "sk" not in c["argv"]                        # ${MY_OPENAI}: by its name only
-    assert "MCP server(s) old need to be connected again" in argv              # the session is told
+    srv = c["profile"]["mcp_servers"]
+    assert srv["ads"]["url"] == "https://ads.example.com/mcp" and "old" not in srv
+    assert "tok-ads" not in json.dumps(c["profile"]) and "Bearer tok-ads" in c["mcp_env"].values()   # env only
+    assert '"one"' not in json.dumps(c["profile"]) and "one" not in c["argv"]         # values: by name only
+    one, two = srv["tool"], srv["other"]
+    assert one["env_vars"] != two["env_vars"]                                         # both API_KEY, never mixed
+    assert {c["mcp_env"][one["env_vars"][0]], c["mcp_env"][two["env_vars"][0]]} == {"one", "two"}
+    env = {one["env_vars"][0]: c["mcp_env"][one["env_vars"][0]], "PATH": "/usr/bin:/bin"}
+    shown = subprocess.run([one["command"], *one["args"][:2], "env"], env=env, capture_output=True, text=True).stdout
+    assert "API_KEY=one" in shown                                                       # renamed back at its start
+    assert one["args"][2:] == ["acme-mcp", "--fast"]
+    assert "MCP server(s) old need to be connected again" in c["profile"]["developer_instructions"]
     assert "codex" in mcp_bridge.marks()["old"]
     assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]
 
@@ -449,7 +651,9 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
 def test_codex_cost_is_estimated_at_list_prices():
     from maxxing.engines import codex
     table = {"openai/gpt-6-luna": {"prompt": 2e-6, "completion": 1e-5, "cache_read": 2e-7}}
-    u = {"input_tokens": 1200, "cache_read_input_tokens": 800, "output_tokens": 40}
+    u = codex.claude_usage({"input_tokens": 1200, "cached_input_tokens": 800, "output_tokens": 40})
+    assert u == {"input_tokens": 400, "output_tokens": 40, "cache_read_input_tokens": 800,
+                 "cache_creation_input_tokens": 0}
     assert codex.cost_of("gpt-6-luna", u, table) == round(400 * 2e-6 + 800 * 2e-7 + 40 * 1e-5, 6)
-    assert codex.cost_of("openrouter/openai/gpt-6-luna", u, table) > 0
-    assert codex.cost_of("unknown", u, table) == 0.0
+    assert codex.cost_of("openai/gpt-6-luna", u, table) > 0                  # its OpenRouter id
+    assert codex.cost_of("unknown", u, table) == 0.0 and codex.cost_of("", u, table) == 0.0

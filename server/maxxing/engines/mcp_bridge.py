@@ -6,10 +6,13 @@ Claude Code reads them from its own config; another engine gets them from its ad
 server Claude Code would load in the folder (mcp_auto.candidates: user scope, then local and approved project ones).
 `${VAR}` / `${VAR:-default}` in their values are expanded from the turn's environment (the Keys vault).
 
+An agent's forbidden servers (`mcp__<server>` in --disallowedTools) are never given (sandbox.mcp_allowed).
+
 A server signed in by OAuth in Claude Code (its token in Claude Code's .credentials.json, `mcpOAuth`) gets that
-token as an `Authorization` header while it is valid. An expired one is not passed: the server is marked "to
-reconnect" for that engine (<state>/engines/mcp-auth.json, shown in Settings -> MCP; its Connect button signs in
-again through Claude Code, and every engine uses the new token), and the session is told in its instructions.
+token as an `Authorization` header while it is valid - only a token recorded for the same name AND the same URL.
+An expired one is not passed: the server is marked "to reconnect" for that engine (<state>/engines/mcp-auth.json,
+shown in Settings -> MCP; its Connect button signs in again through Claude Code, and every engine uses the new
+token), and the session is told in its instructions.
 """
 from __future__ import annotations
 
@@ -63,26 +66,34 @@ def marks() -> dict[str, dict[str, float]]:
 
 
 def _mark(engine: str, name: str, on: bool) -> None:
-    d = marks()
-    cur = d.get(name) or {}
-    if on == (engine in cur):
+    """Mark (or clear) a server to reconnect for an engine: read-modify-write under a machine-wide lock (two turns at
+    once), atomic write (unique temp file)."""
+    from maxxing import config
+    if on == (engine in (marks().get(name) or {})):
         return
-    if on:
-        cur[engine] = time.time()
-    else:
-        cur.pop(engine, None)
-    if cur:
-        d[name] = cur
-    else:
-        d.pop(name, None)
-    f = _marks_file()
     try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d))
-        os.replace(tmp, f)
+        with config.ProcessLock("mcp-auth"):
+            d = marks()
+            cur = d.get(name) or {}
+            if on:
+                cur[engine] = time.time()
+            else:
+                cur.pop(engine, None)
+            if cur:
+                d[name] = cur
+            else:
+                d.pop(name, None)
+            _marks_file().parent.mkdir(parents=True, exist_ok=True)
+            config.write_json(_marks_file(), d)
     except OSError:
         pass
+
+
+def _same_url(a, b) -> bool:
+    """The token's server is this one: same URL (a token without one is never handed to a server of that name)."""
+    if not isinstance(a, str) or not a or not isinstance(b, str):
+        return False
+    return a.rstrip("/") == b.rstrip("/")
 
 
 def servers(o: dict, cwd: str, engine: str) -> tuple[dict, list[str]]:
@@ -100,7 +111,8 @@ def servers(o: dict, cwd: str, engine: str) -> tuple[dict, list[str]]:
                 out.setdefault(s.name, s.cfg)
         except (OSError, ValueError, RecursionError, ImportError):
             pass
-    out = {n: _expand(s) for n, s in out.items()}
+    from maxxing.engines import sandbox
+    out = {n: _expand(s) for n, s in sandbox.mcp_allowed(o, out).items()}
     tokens = list(_tokens().values())
     stale: list[str] = []
     now = time.time() * 1000
@@ -108,7 +120,7 @@ def servers(o: dict, cwd: str, engine: str) -> tuple[dict, list[str]]:
         if not s.get("url") or any(k.lower() == "authorization" for k in (s.get("headers") or {})):
             continue
         t = next((t for t in tokens if isinstance(t, dict) and t.get("serverName") == name
-                  and (not t.get("serverUrl") or t.get("serverUrl") == s["url"])), None)
+                  and _same_url(t.get("serverUrl"), s["url"])), None)
         if not t:
             continue                                     # a server without sign-in
         if t.get("accessToken") and float(t.get("expiresAt") or 0) > now + 60_000:

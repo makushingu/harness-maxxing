@@ -754,12 +754,18 @@ ONE active engine for the whole of Harness (docs/dev/ENGINES.md):
 - `engines.module(id)`: the engine's module (`maxxing.engines.<id>`); every module has `info(cfg, keys)` (`installed`,
   `pinned`, `needs`) and `SETTINGS`; installed engines add `PIN`, `install()`, `version()`, `models()` (contract:
   docs/dev/ENGINES.md 5.1). `engines.claude_code`: Claude Code's (no adapter).
-- `engines.opencode` / `engines.codex`: the adapters (`main(argv)`, `Turn`, `install()`, `version()`, `binary()` -
-  `MAXXING_OPENCODE_BIN` / `MAXXING_CODEX_BIN` in tests -, `models()`, `PIN`); `codex.signed_in()`,
-  `codex.login_device()` (ChatGPT device sign-in, `CODEX_HOME` under `<state>/engines/codex`), `codex.prices()` /
-  `cost_of(model, usage)` (cost estimated at OpenRouter's list prices); `API_DOMAINS` of each (reachable from a walled
-  sandbox); `opencode.servers_of(o, cwd, engine)` / `translate(raw)` (MCP servers in OpenCode's format, also read by
-  Codex).
+- `engines.adapter`: the shared half of every adapter (docs/dev/ENGINES.md 5): `main(argv, module)` (arguments,
+  stdin reader, init / result events, the thread's running cost in `<state>/engines/<id>/threads.json`, a lost thread
+  answered `No conversation found with session ID` without an init, Stop), `Turn` (the engine's process through
+  `sandbox.popen`, its own group, `interrupt()` = the stop signal to the engine itself - found inside bubblewrap -, its
+  group killed after `GRACE_S`, `spend(cost)` = an agent's `--max-budget-usd`), `stderr_error`, `imported_files`,
+  `translate(raw)` / `servers_of(o, cwd, engine)` (MCP servers), `npm_install`, `version_of`.
+- `engines.opencode` / `engines.codex`: the adapters (`main(argv)`, `Turn`, `setup`, `install()`, `version()`,
+  `binary()` - `MAXXING_OPENCODE_BIN` / `MAXXING_CODEX_BIN` in tests -, `models()`, `PIN`); `opencode.thread_alive`;
+  `codex.signed_in()`, `codex.login_device(timeout)` / `login_cancel(proc)` / `login_error(output, rc, timed_out)`
+  (ChatGPT device sign-in, `CODEX_HOME` under `<state>/engines/codex`), `codex.Rollout` (tokens, model, context
+  window read from Codex's rollout file), `codex.prices()` / `cost_of(model, usage)` (cost estimated at OpenRouter's
+  list prices); `API_DOMAINS` of each (reachable from a walled sandbox).
 - `engines.sandbox`: Harness's own sandbox for `sandbox: "harness"` engines: `walls(o)` (the `--settings` sandbox
   block + forbidden tools), `tool_walls` / `unenforceable`, `prepare(o)`, `popen(argv, o, own, api, **kw)` (bubblewrap,
   CONNECT proxy `Proxy` + socat when the sites are limited), `host_allowed`, `available()`.
