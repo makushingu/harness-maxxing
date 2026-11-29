@@ -480,7 +480,8 @@ def _client() -> httpx.Client:
     global _http
     with _lock:
         if _http is None:
-            _http = httpx.Client(timeout=15, limits=httpx.Limits(max_connections=16))
+            _http = httpx.Client(timeout=15, follow_redirects=True,
+                                  limits=httpx.Limits(max_connections=16))
         return _http
 
 
@@ -507,10 +508,11 @@ def _gh(path: str, params: dict | None = None, tok: str | None = None) -> Any:
         raise GitError(429, "rate_limited", "GitHub rate limit reached - try again in a few minutes")
     if r.status_code in (403, 404):
         raise GitError(404, "not_found", "not found on GitHub (or no token has access)")
-    if r.status_code >= 400:
+    if r.status_code >= 300:                              # a redirect not followed is not the data asked for
         msg = ""
         try:
-            msg = r.json().get("message", "")
+            j = r.json()
+            msg = j.get("message", "") if isinstance(j, dict) else ""
         except ValueError:
             pass
         raise GitError(502, "github_error", f"GitHub {r.status_code}: {msg}"[:300])

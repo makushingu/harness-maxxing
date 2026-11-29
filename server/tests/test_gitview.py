@@ -100,6 +100,23 @@ def test_a_symlink_loop_is_not_found(client, org):
         assert r.status_code == 404 and r.json()["error"] == "not_found"
 
 
+def test_github_redirect_is_an_error_not_data(org, monkeypatch):
+    """A renamed repository answers 301: never read the redirect body as the repository."""
+    import httpx
+
+    class Fake:
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(301, json={"message": "Moved Permanently", "url": "https://api.github.com/repositories/1"},
+                                  request=httpx.Request("GET", url))
+    real = gitview._client
+    monkeypatch.setattr(gitview, "_client", lambda: Fake())
+    with pytest.raises(gitview.GitError) as e:
+        gitview._gh("/repos/o/old/pulls", tok="ghp_x")
+    assert e.value.status == 502 and e.value.code == "github_error"
+    monkeypatch.setattr(gitview, "_http", None)
+    assert real().follow_redirects is True               # the real client follows GitHub's redirects
+
+
 BOB = "github_pat_" + "B" * 30                      # a fine-grained token of a second account
 
 
