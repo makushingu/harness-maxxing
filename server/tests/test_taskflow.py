@@ -116,3 +116,20 @@ def test_a_task_linked_again_while_github_is_read_keeps_its_new_session(mx, monk
     taskflow.scan()
     t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
     assert t["session"] == "new" and t["status"] != "done" and not t.get("work"), t
+
+
+def test_a_delivery_written_during_a_round_is_not_undone(mx, monkeypatch):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "t1", "title": "x", "status": "doing", "session": "s1",
+                                           "created": 1, "updated": 1}))
+    board.save(data)
+
+    def follow(t):                                   # the copy is merged here while GitHub is read
+        taskflow.merged_here("s1", "b")
+        return {"branch": "b", "github": "acme/app", "pr": {"number": 7}, "checks": None, "merged": None}, False
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_follow", follow)
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}, t

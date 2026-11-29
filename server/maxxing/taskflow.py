@@ -130,6 +130,9 @@ def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
             # linked to another session while GitHub was read: what was read is the old session's work
             if not got or got[0] == t.get("work") or t.get("session") != got[2]:
                 continue
+            # delivered meanwhile (merged_here while GitHub was read): never back to an open pull request
+            if (t.get("work") or {}).get("merged") and not got[0].get("merged"):
+                continue
             t["work"], t["updated"], changed = got[0], time.time(), True
             if got[1] and t["status"] != "done":
                 t.update(status="done", done_at=time.time())
