@@ -202,3 +202,20 @@ def test_verify_reads_the_pull_request_again(client, monkeypatch):
     monkeypatch.setattr(gate, "status", lambda t: {"active": True})
     r = client.post("/api/code/gate/verify", json={"repo": "github:acme/app", "number": 3})
     assert r.status_code == 200 and seen == [True], (r.text, seen)
+
+
+def test_reviews_with_mixed_start_times_start_one_review_and_record_it(client, code, monkeypatch):
+    """A start time damaged by hand made the sort of _save fail after the review session began: one session
+    paid for each click, none recorded."""
+    from maxxing.sessions import service
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "gate": True})
+    sha = _git(folder, "rev-parse", "HEAD").strip()
+    gate._file(clone).write_text(json.dumps({"clone": str(clone), "rounds": {}, "reviews": {
+        "a" * 40: {"state": "accepted", "at": "x"}, "b" * 40: {"state": "accepted", "at": 1}}}))
+    made, real = [], service.create_session
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: made.append(1) or real(*a, **k))
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: "")
+    for _ in range(2):
+        client.post("/api/code/gate/review", json={"session": s["id"]})
+    assert len(made) == 1 and gate._load(clone)["reviews"][sha]["state"] == "running"

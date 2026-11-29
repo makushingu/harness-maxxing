@@ -75,8 +75,14 @@ def _load(clone: Path) -> dict:
             "rounds": {k: v for k, v in rounds.items() if isinstance(v, int) and not isinstance(v, bool)}}
 
 
+def _at(r: dict) -> float:
+    """When a review started; 0 for a value damaged by hand (a sort on mixed types fails after the session began)."""
+    at = r.get("at")
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+
+
 def _save(clone: Path, data: dict) -> None:
-    old = sorted(data["reviews"].items(), key=lambda kv: kv[1].get("at") or 0)[:-KEEP]
+    old = sorted(data["reviews"].items(), key=lambda kv: _at(kv[1]))[:-KEEP]
     for sha, _ in old:
         data["reviews"].pop(sha, None)
     config.write_json(_file(clone), data)
@@ -417,7 +423,7 @@ def scan() -> None:
                 mine = [(sha, r) for sha, r in data["reviews"].items() if r.get("branch") == branch]
                 if not mine or not 0 < int(rounds or 0) <= MAX_ROUNDS:
                     continue
-                sha, r = max(mine, key=lambda kv: kv[1].get("at") or 0)
+                sha, r = max(mine, key=lambda kv: _at(kv[1]))
                 author = store.read(r["author"]) if r.get("author") else None
                 if r.get("state") != "changes" or not r.get("sent") or not author or not worktrees.live(author) \
                         or (store.runner_alive(author["id"], author) and author.get("state") == "running"):
