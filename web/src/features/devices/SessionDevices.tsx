@@ -20,10 +20,11 @@ export function SessionDevicesBar({ session }: { session: Session | undefined })
 
 function Bar({ session }: { session: Session }) {
   const t = useT()
-  const { data } = useSessionDevices(session.id, session.state === 'running' || !!session.device_asks)
+  const live = session.state === 'running' || !!session.device_asks
+  const { data } = useSessionDevices(session.id, live)
   const answer = useAnswerDeviceAsk()
   const [win, setWin] = React.useState<{ id: string; name: string } | null>(null)
-  const asks = data?.asks || []
+  const asks = live ? data?.asks || [] : []          // a stopped query keeps its last answer: a request already handed back
   const using = session.state === 'running' ? data?.using || [] : []
   const fresh = asks.find((a) => !opened.has(a.id))
   React.useEffect(() => {
