@@ -2172,3 +2172,53 @@ def test_cli_takes_the_full_folder_as_its_help_says(mx, capsys):
     except SystemExit as e:
         rc = e.code
     assert rc not in (0, None)
+
+
+class _MuteWs:
+    """A browser socket that answers nothing unless told to (`answer`), and can fail on send."""
+
+    def __init__(self, fail_send: bool = False) -> None:
+        self.sent: list[dict] = []
+        self.fail_send = fail_send
+        self._in: asyncio.Queue = asyncio.Queue()
+
+    async def send(self, raw: str) -> None:
+        if self.fail_send:
+            raise ConnectionError("send failed")
+        self.sent.append(json.loads(raw))
+
+    def answer(self, m: dict) -> None:
+        self._in.put_nowait(json.dumps(m))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        return await self._in.get()
+
+    async def close(self) -> None:
+        pass
+
+
+def test_a_cdp_call_that_never_gets_its_answer_leaves_nothing_behind():
+    from maxxing.browser import relay
+
+    async def go():
+        cdp = relay.Cdp(_MuteWs())
+        for _ in range(100):
+            with pytest.raises(asyncio.TimeoutError):
+                await cdp.call("Page.enable", timeout=0.001)
+        t = asyncio.create_task(cdp.call("Page.enable"))
+        await asyncio.sleep(0.01)
+        t.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await t
+        bad = relay.Cdp(_MuteWs(fail_send=True))
+        with pytest.raises(ConnectionError):
+            await bad.call("Page.enable")
+        try:
+            assert len(cdp._wait) == 0 and len(bad._wait) == 0
+        finally:
+            await cdp.close()
+            await bad.close()
+    asyncio.run(go())

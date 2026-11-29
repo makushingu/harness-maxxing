@@ -211,9 +211,13 @@ class Cdp:
         if why:
             raise PermissionError(why)
         f = asyncio.get_running_loop().create_future()
-        self._wait[self._id] = f
-        await self.ws.send(raw)
-        m = await asyncio.wait_for(f, timeout)
+        cid = self._id
+        self._wait[cid] = f
+        try:
+            await self.ws.send(raw)
+            m = await asyncio.wait_for(f, timeout)
+        finally:
+            self._wait.pop(cid, None)          # a timeout, a cancel or a failed send: the socket may live for hours
         if "error" in m:
             raise RuntimeError(str((m["error"] or {}).get("message") or m["error"]))
         return m.get("result") or {}
