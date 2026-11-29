@@ -61,6 +61,8 @@ export type LogState = {
   hidden: Record<string, boolean>
   /** Background work (sub-agents, commands), by task id; tool items carry theirs too (`task`). */
   tasks: Record<string, Task>
+  /** The task of each tool, by tool_use id (task id): found at once, not by a walk over every task. */
+  taskOf: Record<string, string>
   /** A turn started and its `init` has not come yet: it tells whether the turn got a new Claude process. */
   turnOpen: boolean
   /** A turn of these events started in a new Claude process: what ran in the background before it was cut. */
@@ -89,6 +91,7 @@ const INITIAL: LogState = {
   orphans: {},
   hidden: {},
   tasks: {},
+  taskOf: {},
   turnOpen: false,
   cut: false,
 }
@@ -140,6 +143,8 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
   let ownHidden = false
   let tasks = st.tasks
   let ownTasks = false // copy st.tasks once, on the first change of this fold
+  let taskOf = st.taskOf
+  let ownTaskOf = false
   let { count, lastModel, lastUserAt, turnOpen, cut, headNew } = st
   const setTask = (tk: Task) => {
     if (!ownTasks) {
@@ -147,6 +152,13 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       ownTasks = true
     }
     tasks[tk.id] = tk
+    if (tk.tool_use_id && taskOf[tk.tool_use_id] !== tk.id) {
+      if (!ownTaskOf) {
+        taskOf = { ...taskOf }
+        ownTaskOf = true
+      }
+      taskOf[tk.tool_use_id] = tk.id
+    }
     const i = tk.tool_use_id ? toolIdx[tk.tool_use_id] : undefined
     const it = i != null ? items[i] : undefined
     if (it && it.kind === 'tool') items[i!] = { ...it, task: tk }
@@ -183,7 +195,7 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
           ownIdx = true
         }
         toolIdx[ev.id] = items.length
-        items.push({ kind: 'tool', key, use: ev, result: null, task: taskOfTool(tasks, ev.id) })
+        items.push({ kind: 'tool', key, use: ev, result: null, task: taskOfTool(tasks, taskOf, ev.id) })
         break
       case 'tool_result': {
         const i = toolIdx[ev.tool_use_id]
@@ -257,7 +269,7 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       }
     }
   }
-  return { ...st, items, toolIdx, orphans, hidden, tasks, count, lastModel, lastUserAt, next, turnOpen, cut, headNew }
+  return { ...st, items, toolIdx, orphans, hidden, tasks, taskOf, count, lastModel, lastUserAt, next, turnOpen, cut, headNew }
 }
 
 function mergeTask(cur: Task | undefined, ev: TaskEvent): Task {
@@ -269,9 +281,9 @@ function mergeTask(cur: Task | undefined, ev: TaskEvent): Task {
   return tk
 }
 
-function taskOfTool(tasks: Record<string, Task>, toolUseId: string): Task | undefined {
-  for (const tk of Object.values(tasks)) if (tk.tool_use_id === toolUseId) return tk
-  return undefined
+function taskOfTool(tasks: Record<string, Task>, taskOf: Record<string, string>, toolUseId: string): Task | undefined {
+  const id = taskOf[toolUseId]
+  return id != null ? tasks[id] : undefined
 }
 
 /** Tasks the thread shows (a live line, the bar above the composer): sub-agents, and commands sent to the
@@ -310,9 +322,11 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
       tasks[tk.id] = merged
     }
   }
+  const taskOf: Record<string, string> = {}
+  for (const tk of Object.values(tasks)) if (tk.tool_use_id && !(tk.tool_use_id in taskOf)) taskOf[tk.tool_use_id] = tk.id
   const relink = (it: Item): Item => {
     if (it.kind !== 'tool') return it
-    const tk = taskOfTool(tasks, it.use.id)
+    const tk = taskOfTool(tasks, taskOf, it.use.id)
     return tk && tk !== it.task ? { ...it, task: tk } : it
   }
   const head = older.items.map((it) => {
@@ -341,6 +355,7 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     orphans,
     hidden: { ...older.hidden, ...st.hidden },           // the newer hide events win
     tasks,
+    taskOf,
     cut: older.cut || newerTurn,
     headNew: older.headNew !== undefined ? older.headNew : st.headNew,
     batches: st.batches + 1,
