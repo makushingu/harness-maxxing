@@ -163,7 +163,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 const projectKey = (s: string) => norm(s).replace(/[-_\s]+/g, ' ').trim()
 
 function parseDue(word: string, today: string): string | undefined {
-  const w = norm(word)
+  const w = norm(word).replace(/['’]/g, '')   // ^aujourd'hui, also with the typographic apostrophe of macOS / iOS
   if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return !Number.isNaN(Date.parse(`${w}T00:00:00Z`)) && addDays(w, 0) === w ? w : undefined
   if (w === 'today' || w === 'aujourdhui' || w === 'auj') return today
   if (w === 'tomorrow' || w === 'tmr' || w === 'demain') return addDays(today, 1)
