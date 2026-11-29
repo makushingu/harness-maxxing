@@ -144,7 +144,8 @@ def _agent_refused(eid: str, a: dict, cfg: dict) -> str:
     if a.get("sandbox"):
         mode = agent_guard.mode(mode)
     return engines.unsupported(eid, mode=mode, agent=True, approvals=bool(a.get("approvals")),
-                               sandbox=bool(a.get("sandbox")), tools=(list(a.get("disallowed_tools") or []), []))
+                               sandbox=bool(a.get("sandbox")), tools=(list(a.get("disallowed_tools") or []), []),
+                               guard=bool(a.get("rules")))
 
 
 def _mode_refused(eid: str, m: str) -> str:

@@ -69,6 +69,10 @@ INPUT_FIELDS = {
 }
 WRITE_KINDS = ("write", "edit")                     # they change files: `paths` feeds the Changes view
 
+# How a driver applies a Policy (Engine.enforces): the keys it answers for and the values it may give.
+ENFORCE_KEYS = ("walled", "hidden", "read_only", "network", "deny", "allow", "guard", "budget")
+ENFORCE_VALUES = ("native", "walls", "helper", "none")
+
 STOP_REASONS = ("done", "error", "interrupted", "budget", "auth", "rate_limit", "resume_lost")
 COST_KINDS = ("reported", "estimated", "none")     # dollars said by the engine / computed from tokens / unknown
 TASK_STATES = ("running", "completed", "failed", "stopped")
@@ -319,6 +323,9 @@ class TurnSpec:
     add_dirs: list[str] = field(default_factory=list)    # folders besides cwd the file tools may work in
     compact_window: int | None = None    # tokens after which the engine may compact inside the turn
     stream: bool = True                  # the process stays open for more commands (steer, inject)
+    ephemeral: bool = False              # a short internal call (Engine.quick): no saved thread, nothing remembered
+    instructions: str = ""               # ephemeral: replaces the engine's own instructions (`system` adds to them)
+    only_kinds: list[str] | None = None  # ephemeral: the only kinds of tools the model is given ([] = none)
     policy: Policy = field(default_factory=Policy)
     env: dict = field(default_factory=dict)              # what Harness adds to the turn's environment (MAXXING_*,
     #                                      the session's own variables); the driver adds the engine's and the keys
@@ -402,6 +409,7 @@ class Engine:
 
     id = ""
     label = ""
+    plain_prompt = False     # the CLI can read the prompt as plain text when the process does not stay open (no steer)
 
     # -- a turn --
     def launch(self, spec: TurnSpec) -> LaunchPlan:
@@ -422,9 +430,57 @@ class Engine:
         """The answer to an `ask` event."""
         return cmd_answer(str(ask.get("id") or ""), allow, message, ask.get("input") if allow else None)
 
+    def quick(self, prompt: str, *, system: str = "", model: str = "", tools: Iterable[str] | None = (),
+              add_dirs: Iterable[str] = (), append_system: str = "", policy: "Policy | None" = None,
+              timeout: float = 90, cwd: str = "", env_extra: dict | None = None) -> dict:
+        """A short internal call (engines.quick): prompt in, text out, nothing saved.
+        -> {ok, text, cost, duration_ms, error} (+ `timeout` / `spawn_failed`: True).
+        The default runs an ephemeral turn through `launch` and reads its events: an engine gets it for free."""
+        import subprocess
+        spec = TurnSpec(session="quick", cwd=cwd, model=model, mode="bypass" if tools is None else "default",
+                        system=append_system, instructions=system, ephemeral=True, stream=False,
+                        only_kinds=None if tools is None else list(tools), add_dirs=[str(d) for d in add_dirs],
+                        mcp_strict=True, policy=policy or Policy(), env=dict(env_extra or {}))
+        out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": ""}
+        plan = self.launch(spec)
+        try:
+            r = subprocess.run(plan.argv, input=plan.first + self.encode_message(prompt), capture_output=True,
+                               text=True, timeout=timeout, cwd=plan.cwd, env=plan.env, start_new_session=True)
+        except subprocess.TimeoutExpired:
+            out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
+            return out
+        except (OSError, ValueError) as e:
+            out.update(error=f"{self.label} could not start: {e}"[:300], spawn_failed=True)
+            return out
+        stream, res, said = self.stream(), None, ""
+        for line in r.stdout.splitlines():
+            for e in stream.feed(line):
+                if e["type"] == "assistant" and not e.get("sub"):
+                    said = e["text"]
+                elif e["type"] == "result":
+                    res = e
+        res = res or {}
+        out.update(text=str(res.get("final_text") or said), cost=float(res.get("cost_usd") or 0),
+                   duration_ms=int(res.get("duration_ms") or 0), rc=r.returncode)
+        if r.returncode != 0 or not res.get("ok"):
+            out["error"] = ("; ".join(res.get("errors") or []) or (r.stderr or "").strip()[-300:]
+                            or f"{self.label} exited with code {r.returncode}")[:300]
+            return out
+        out["ok"] = True
+        return out
+
+    def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "", policy: "Policy | None" = None,
+                 env_extra: dict | None = None, keys: list[str] | None = None, path: str = "",
+                 timeout: float = 120) -> dict:
+        """A question asked on a copy of the thread, read-only, nothing saved (CAPS `aside`): same result as `quick`,
+        `cost` being the copy's running total. Only for an engine whose CAPS say `aside`."""
+        raise NotImplementedError
+
     def enforces(self) -> dict[str, str]:
-        """How each rule of a Policy is applied: {rule: "native" | "walls" | "none"} (docs/dev/ENGINES.md, Policy).
-        Checked by the contract tests: a rule nobody enforces must be refused by `engines.unsupported`."""
+        """How each rule of a Policy is applied: {key of ENFORCE_KEYS: value of ENFORCE_VALUES} (docs/dev/ENGINES.md,
+        Policy): the engine's own means (`native`), Harness's walls (`walls`, engines/sandbox.py), the helper program
+        (`helper`) or nobody (`none`). Checked by the contract tests: a rule nobody enforces must be refused by
+        `engines.unsupported` (`guard`) or be one that grants nothing (`allow` of an engine that never asks)."""
         return {}
 
     # -- threads --

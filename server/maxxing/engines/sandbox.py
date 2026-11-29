@@ -1,23 +1,24 @@
-"""Harness' own sandbox around an engine that has none (matrix `sandbox: "harness"`): the whole engine process runs in
-bubblewrap with the walls Claude Code's sandbox gets (agent_guard writes them in the `sandbox` block of --settings:
-denyRead / allowRead / allowWrite / denyWrite, network.allowedDomains), and an agent's forbidden tools become walls
-too, the same for every engine:
+"""Harness' own sandbox around an engine that has none (CAPS `sandbox: "harness"`): the whole engine process runs in
+bubblewrap with the walls of the turn's `Policy` (engines/contract.py: `walled`, `write`, `read_only`, `hidden`,
+`read`, `network`, `outside`), and an agent's forbidden tools become walls too, the same for every engine:
 
-  - writing forbidden (Write, Edit, MultiEdit, NotebookEdit)  -> every folder read only (but the engine's own)
-  - the web forbidden (WebFetch, WebSearch)                    -> no site but its model provider's API
-  - an MCP server forbidden (mcp__<server>, mcp__<server>__*)  -> that server is not given to the engine
+  - writing forbidden (rules `write` and `edit`)               -> every folder read only (but the engine's own)
+  - the web forbidden (rules `fetch` and `web_search`)         -> no site but its model provider's API
+  - an MCP server forbidden (`mcp(<server>)`, `mcp__<server>__*`) -> that server is not given to the engine
                                                                  (mcp_allowed, applied by mcp_bridge.servers)
-Any of them boxes the engine (walls() is not None), so the walls below always come with it.
+Any of them boxes the engine (walls_of() is not None), so the walls below always come with it.
 
-What a wall cannot express (Bash forbidden while writing is allowed, Read forbidden...) is left to the engine's own
-rules when it has them (OpenCode's permissions; matrix `tool_rules`), else the turn is refused (`unenforceable`).
+What a wall cannot express (a shell forbidden while writing is allowed, reading forbidden...) is left to the engine's
+own rules when it has them (OpenCode's permissions; CAPS `tool_rules`), else the turn is refused (`unenforceable`).
+An engine without rules of its own (`protect=True`) gets the files of "Protect the secrets" (`read(path)` deny rules)
+hidden instead; when nothing else boxes it, its walls are LIGHT: they hide those files and limit nothing else.
 
-The network of a limited sandbox goes through a small CONNECT proxy of the adapter (allow-list of host names) on a
+The network of a limited sandbox goes through a small CONNECT proxy of the helper (allow-list of host names) on a
 unix socket, exposed inside by socat on 127.0.0.1 (HTTPS_PROXY / HTTP_PROXY / ALL_PROXY), as in Claude Code's own
 sandbox; a sandbox without `network` keeps the server's network (a topic's sandbox: any public site).
 
-`maxxing` inside runs outside the walls, as a plain `maxxing …` does in Claude Code's sandbox (excludedCommands): every
-`maxxing` of the PATH is a client of a relay of the adapter (CliRelay), which runs the real command in the turn's unit,
+`maxxing` inside runs outside the walls (Policy.outside), as a plain `maxxing …` does in Claude Code's sandbox: every
+`maxxing` of the PATH is a client of a relay of the helper (CliRelay), which runs the real command in the turn's unit,
 where the agent guard checks it like any other.
 
 What keeps an engine running as root inside (no other user to drop to):
@@ -30,7 +31,7 @@ What keeps an engine running as root inside (no other user to drop to):
     crontabs, shell start files, Harness's code, state and extensions, Claude Code's settings).
 Inside, the engine runs with full access (nothing else asks): its own folders (sessions, sign-in) are writable, so its
 commands could read its sign-in - documented, the same for Claude Code's sign-in variables; its program stays read
-only. Stdlib only (the adapters run as `python -m`).
+only. Stdlib only (the helpers run as `python -m`).
 """
 from __future__ import annotations
 
@@ -43,10 +44,15 @@ import shutil
 import socket
 import tempfile
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-WEB_TOOLS = {"WebFetch", "WebSearch"}
+from maxxing.engines import rules as R
+
+WRITE_KINDS = ("write", "edit")                  # forbidden together: every folder read only
+WEB_KINDS = ("fetch", "web_search")              # forbidden together: no site
+PATH_KINDS = ("read", "write", "edit")           # the kinds a path pattern is written for
+HARMLESS = ("subagent", "todo", "skill", "plan", "ask_user", "other")    # nothing outside the engine: left to it
 PROXY_PORT = 3128
 PROXY_PORTS = {"CONNECT": {443}, "HTTP": {80}}   # what the proxy opens: HTTPS tunnels and plain HTTP, nothing else
 DENIED_MAX = 200                                 # host names kept for the error message
@@ -76,67 +82,70 @@ PERSIST = (
 SEAL_HOME = ("", ".config", ".local", ".local/share")   # home folders where a missing PERSIST entry is kept missing
 
 
-def _load(v) -> dict:
-    if isinstance(v, dict):
-        return v
-    if not v:
-        return {}
-    try:
-        return json.loads(v) if str(v).lstrip().startswith("{") else json.loads(Path(v).read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def _names(values) -> list[str]:
-    """Tool names of --tools / --disallowedTools values (a string or a list; `Bash(rm -rf:*)` stays one name)."""
-    vals = [values] if isinstance(values, str) else list(values or [])
-    return [x.strip() for v in vals for x in re.split(r"[,\s]+(?![^()]*\))", str(v)) if x.strip()]
-
-
-def tool_walls(disallowed=None, allowed=None) -> dict:
-    """An agent's forbidden tools (--disallowedTools) and its tool list (--tools: only those) as walls:
-    {no_write, no_web, mcp_off: [server], other: [tool the walls cannot express]}."""
-    deny = {n.split("(", 1)[0] for n in _names(disallowed)}
-    only = {n.split("(", 1)[0] for n in _names(allowed)}
-    limited = bool(only) or allowed == ""                    # --tools "": no tool at all
-    known = WRITE_TOOLS | WEB_TOOLS | {"Bash", "Read", "Glob", "Grep", "Task", "TodoWrite", "Skill"}
-
-    def off(t: str) -> bool:
-        return t in deny or (limited and t not in only)
-    out = {"no_write": all(off(t) for t in ("Write", "Edit")), "no_web": all(off(t) for t in WEB_TOOLS),
-           "mcp_off": sorted({n.split("__")[1] for n in deny if n.startswith("mcp__") and len(n.split("__")) >= 2}),
-           "other": []}
-    for t in sorted(t for t in known if off(t)):
-        if t in WRITE_TOOLS and out["no_write"] or t in WEB_TOOLS and out["no_web"]:
-            continue
-        if t == "Bash" and out["no_write"] and out["no_web"]:
-            continue                       # a shell that can neither write nor reach a site: reads, like Read/Grep
-        if t in ("TodoWrite", "Task", "Skill"):
-            continue                       # nothing outside the engine: harmless to leave
-        out["other"].append(t)
+def parsed(rules) -> list[tuple[str, str, str]]:
+    """Tool rules -> [(kind, pattern, name as written)]: `Bash(rm -rf:*)` is ("shell", "rm -rf:*", "Bash")."""
+    out = []
+    for r in rules or []:
+        kind, arg, _native = R.parse(str(r))
+        if kind:
+            out.append((kind, arg.strip(), str(r).strip().split("(", 1)[0]))
     return out
 
 
-def unenforceable(disallowed=None, allowed=None) -> list[str]:
+def tool_walls(deny=(), policy_deny=()) -> dict:
+    """An agent's forbidden tools (`deny`: TurnSpec.tools_off) and the Policy's deny rules as walls:
+    {no_write, no_web, mcp_off: [server], other: [rule the walls cannot express]}. The Policy's path rules
+    (`read(/x/**)`, `edit(/x)`) are not walls of this kind: they hide files (`protected`) or are the engine's own."""
+    mine, theirs = parsed(deny), parsed(policy_deny)
+    every = mine + theirs
+    whole = {k for k, a, _ in every if not a}                # kinds forbidden as a whole
+    out = {"no_write": set(WRITE_KINDS) <= whole, "no_web": set(WEB_KINDS) <= whole,
+           # a rule on one tool of a server forbids the server: a wall cannot tell its tools apart
+           "mcp_off": sorted({a.split("/", 1)[0] for k, a, _ in every if k == "mcp" and a}), "other": []}
+    for own, rs in ((True, mine), (False, theirs)):
+        for kind, arg, name in rs:
+            if kind == "mcp" or kind in HARMLESS:
+                continue
+            if not own and kind in PATH_KINDS and arg.startswith("/"):
+                continue                                     # hidden files / the engine's rules, not a wall
+            if kind in WRITE_KINDS and out["no_write"] or kind in WEB_KINDS and out["no_web"]:
+                continue
+            if kind == "shell" and out["no_write"] and out["no_web"]:
+                continue                       # a shell that can neither write nor reach a site: reads, like Read/Grep
+            if name not in out["other"]:
+                out["other"].append(name)
+    return out
+
+
+def unenforceable(deny=(), policy_deny=()) -> list[str]:
     """The forbidden tools that neither the walls nor a rule-less engine can enforce (the turn is refused)."""
-    return tool_walls(disallowed, allowed)["other"]
+    return tool_walls(deny, policy_deny)["other"]
 
 
-def walls(o: dict) -> dict | None:
-    """The walls of a turn from its parsed arguments (--settings sandbox block + forbidden tools), None = no sandbox.
+def light(hidden: list[str]) -> dict:
+    """Walls that only hide some files (an engine without tool rules and `protect_secrets` on): no other limit, as
+    for a session with full access - the files hidden, its `maxxing` and MCP servers outside (they need them)."""
+    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None, "deny_write": [],
+            "domains": None, "no_web_tool": False, "mcp_off": [], "outside": ["maxxing"]}
+
+
+def walls_of(spec, protect: bool = False) -> dict | None:
+    """The walls of a turn from its TurnSpec (the policy's `walled` shape + the forbidden tools), None = no sandbox.
     {deny_read, allow_read, write: [path] | None (None = everywhere it may write today but PERSIST: no filesystem
-     wall), deny_write, domains: [host] | None (None = the server's network), no_web_tool, mcp_off}"""
-    sb = (_load(o.get("--settings")).get("sandbox") or {})
-    tw = tool_walls(o.get("--disallowedTools"), o.get("--tools"))
-    on = bool(sb.get("enabled"))
-    if not on and not tw["no_write"] and not tw["no_web"] and not tw["mcp_off"]:
-        return None                    # a forbidden MCP server alone is a wall too: it must not be reached from Bash
-    fs = sb.get("filesystem") or {} if on else {}
-    w = {"deny_read": list(fs.get("denyRead") or []), "allow_read": list(fs.get("allowRead") or []),
-         "write": list(fs.get("allowWrite") or []) if on else None, "deny_write": list(fs.get("denyWrite") or []),
-         "domains": None, "no_web_tool": tw["no_web"], "mcp_off": tw["mcp_off"]}
-    if on and isinstance(sb.get("network"), dict):
-        w["domains"] = list(sb["network"].get("allowedDomains") or [])
+     wall), deny_write, domains: [host] | None (None = the server's network), no_web_tool, mcp_off, outside}.
+    `protect`: the engine has no rules to refuse a file with: the policy's `read(path)` deny rules hide it."""
+    p = spec.policy
+    tw = tool_walls(spec.tools_off, p.deny)
+    hide = protected(p) if protect else []
+    if not (p.walled or tw["no_write"] or tw["no_web"] or tw["mcp_off"]):
+        return light(hide) if hide and not available() else None   # (a forbidden MCP server alone is a wall too)
+    on = p.walled
+    w = {"deny_read": list(dict.fromkeys(list(p.hidden if on else []) + hide)),
+         "allow_read": list(p.read) if on else [], "write": list(p.write) if on else None,
+         "deny_write": list(p.read_only) if on else [], "domains": None, "no_web_tool": tw["no_web"],
+         "mcp_off": tw["mcp_off"], "outside": list(p.outside) if on else ["maxxing"]}
+    if on and p.network is not None:
+        w["domains"] = list(p.network)
     if tw["no_write"]:
         w["write"] = []
     if tw["no_web"]:
@@ -149,15 +158,25 @@ def _server_id(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", str(name))
 
 
-def mcp_forbidden(o: dict) -> set[str]:
-    """The MCP servers (as in tool names) an agent's --disallowedTools forbid: never given to the engine."""
-    return {_server_id(n) for n in tool_walls(o.get("--disallowedTools"), o.get("--tools"))["mcp_off"]}
+def mcp_forbidden(spec) -> set[str]:
+    """The MCP servers (as in tool names) the turn's rules forbid: never given to the engine."""
+    return {_server_id(n) for n in tool_walls(spec.tools_off, spec.policy.deny)["mcp_off"]}
 
 
-def mcp_allowed(o: dict, servers: dict) -> dict:
+def mcp_allowed(spec, servers: dict) -> dict:
     """`servers` ({name: config}) without the ones the turn's agent may not use (mcp_bridge.servers applies it)."""
-    off = mcp_forbidden(o)
+    off = mcp_forbidden(spec)
     return {n: s for n, s in servers.items() if _server_id(n) not in off} if off else dict(servers)
+
+
+@dataclass
+class Box:
+    """What a helper carries from its start to its engine's process: the walls (None = no sandbox), the relay of
+    its `maxxing` commands and local MCP servers (made before the engine's config, which points at it), the remote
+    MCP servers it reaches itself ({name: {type: remote, url}})."""
+    walls: dict | None = None
+    relay: "CliRelay | None" = None
+    mcp: dict = field(default_factory=dict)
 
 
 ARCHES = {"x86_64": (0xC000003E, 41), "amd64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198),
@@ -258,7 +277,7 @@ class Proxy:
 
 
 # `maxxing` run by the engine inside its walls goes out through this relay, like a plain `maxxing …` in Claude Code's
-# sandbox (excludedCommands): inside, every `maxxing` of the PATH is a small client (CLI_SHIM); outside, the adapter
+# sandbox (excludedCommands): inside, every `maxxing` of the PATH is a small client (CLI_SHIM); outside, the helper
 # (in the turn's unit, so the agent guard finds the turn by its cgroup, never by an environment the turn could change)
 # runs the real command and streams it back. Without it the command would run inside the walls, Harness's state read
 # only or hidden: nothing found, nothing written, and the agent guard misreading the turn. Frames both ways: one kind
@@ -373,9 +392,11 @@ class CliRelay:
     """Runs the `maxxing` commands of a sandboxed engine outside its walls (see CLI_SHIM): `cli` the real command,
     `env` and `cwd` the turn's (a folder that only exists inside, its own /tmp, falls back to the turn's)."""
 
-    def __init__(self, cli: str | None, env: dict[str, str], cwd: str, python: str, port: int = CLI_PORT):
+    def __init__(self, cli: str | None, env: dict[str, str], cwd: str, python: str, port: int = CLI_PORT,
+                 outside: bool = True):
         import secrets
         self.cli, self.env, self.cwd = cli, dict(env), cwd
+        self.outside = outside                               # Policy.outside names `maxxing`: its commands run here
         self.token = secrets.token_hex(32)
         self.dir = tempfile.mkdtemp(prefix="mx-cli-")
         self.path = os.path.join(self.dir, "cli.sock")
@@ -396,7 +417,7 @@ class CliRelay:
         """The turn's environment (the engine's, before its walls): its commands run with it, the first `maxxing` of
         its PATH is the one run."""
         self.env = dict(env)
-        self.cli = harness_cli(self.env)[0]
+        self.cli = harness_cli(self.env)[0] if self.outside else None
 
     def add_mcp(self, name: str, command: list[str], environment: dict[str, str] | None = None) -> list[str]:
         """A local MCP server run outside the walls, as Claude Code runs its own: -> the command the engine starts
@@ -518,7 +539,7 @@ def harness_cli(env: dict[str, str]) -> tuple[str | None, list[str]]:
     return (first or (venv if os.path.isfile(venv) else None)), paths
 
 
-# Run inside the sandbox by the adapter's own Python, after socat (when there is a proxy) and before the engine: no new
+# Run inside the sandbox by the helper's own Python, after socat (when there is a proxy) and before the engine: no new
 # privileges, then a seccomp filter (refuses socket(AF_UNIX) and io_uring_setup with EPERM, kills a foreign
 # syscall ABI), then exec. Self-contained: `python -I -S -c SECCOMP_EXEC engine args...`.
 SECCOMP_EXEC = r"""
@@ -627,23 +648,17 @@ def relay_port(w: dict) -> int:
     return CLI_PORT if w.get("domains") is not None and not w.get("light") else _free_port()
 
 
-def make_relay(o: dict, cwd: str) -> CliRelay | None:
-    """The relay of a walled turn (o["_relay"]), made before the engine's config so its MCP servers can be pointed at
-    it (`adapter.servers_of`); its command and environment come with `CliRelay.use_env`. None without walls."""
+def make_relay(box: Box, cwd: str) -> CliRelay | None:
+    """The relay of a walled turn (box.relay), made before the engine's config so its MCP servers can be pointed at
+    it (`helper.servers_of`); its command and environment come with `CliRelay.use_env`. None without walls."""
     import sys
-    w = o.get("_walls")
+    w = box.walls
     if w is None:
         return None
-    r = CliRelay(None, {}, cwd, os.path.realpath(sys.executable), relay_port(w))
-    o["_relay"] = r
+    r = CliRelay(None, {}, cwd, os.path.realpath(sys.executable), relay_port(w),
+                  "maxxing" in w.get("outside", ["maxxing"]))
+    box.relay = r
     return r
-
-
-def light(hidden: list[str]) -> dict:
-    """Walls that only hide some files (an engine without tool rules and `protect_secrets` on): no other limit, as
-    for a session with full access - the files hidden, its `maxxing` and MCP servers outside (they need them)."""
-    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None, "deny_write": [],
-            "domains": None, "no_web_tool": False, "mcp_off": []}
 
 
 def _hide(hidden: list[str]) -> list[str]:
@@ -742,9 +757,9 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
 
 
 def _own_relay(env: dict[str, str], cwd: str, py: str, w: dict, closers: list) -> CliRelay | None:
-    """A relay for this one process (no o["_relay"]: tests, a direct call), closed with it."""
+    """A relay for this one process (no box.relay: tests, a direct call), closed with it."""
     cli, _ = harness_cli(env)
-    if not cli:
+    if not cli or "maxxing" not in w.get("outside", ["maxxing"]):
         return None
     relay = CliRelay(cli, env, cwd, py, relay_port(w))
     closers.append(relay)
@@ -754,7 +769,7 @@ def _own_relay(env: dict[str, str], cwd: str, py: str, w: dict, closers: list) -
 def _relay_mounts(relay: CliRelay, turn_env: dict[str, str], hidden: list[str], env: dict[str, str]) -> list[str]:
     """Its folder (read only: the shim cannot be changed) and the shim over every `maxxing` of the PATH."""
     b = ["--ro-bind", relay.dir, relay.dir]
-    for p in harness_cli(turn_env)[1]:
+    for p in harness_cli(turn_env)[1] if relay.outside else []:
         if not _under(p, hidden):
             b += ["--ro-bind", relay.shim, p]
     env["MX_CLI_PORT"], env["MX_CLI_TOKEN"] = str(relay.port), relay.token
@@ -769,16 +784,16 @@ def _socat(links: list[tuple[int, str]]) -> str:
                            f'i=$((i+1)); sleep 0.05; done; ' for port, _ in links)
 
 
-def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
-    """subprocess.Popen of the engine, inside its walls when the turn has some (o["_walls"], set by `prepare`); the
+def popen(argv: list[str], box: Box, own: list[str], api: list[str], **kw):
+    """subprocess.Popen of the engine, inside its walls when the turn has some (box.walls, made by `prepare`); the
     network proxy and the relay of its `maxxing` commands close when the engine ends."""
     import subprocess
-    w = o.get("_walls")
+    w = box.walls
     if w is None:
         return subprocess.Popen(argv, **kw)
-    api = list(api) + mcp_hosts(o)                          # its remote MCP servers: reached by the engine itself
+    api = list(api) + mcp_hosts(box)                        # its remote MCP servers: reached by the engine itself
     argv, kw["env"], closers = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api,
-                                    o.get("_relay"))
+                                    box.relay)
     try:
         proc = subprocess.Popen(argv, **kw)
     except BaseException:
@@ -790,17 +805,18 @@ def popen(argv: list[str], o: dict, own: list[str], api: list[str], **kw):
     return proc
 
 
-def protected(o: dict) -> list[str]:
-    """The files of "Protect the secrets" (`Read(//path)` deny rules of --settings: spawn.protected_paths), for an
+def protected(policy) -> list[str]:
+    """The files of "Protect the secrets" (the policy's `read(path)` deny rules: spawn.protected_paths), for an
     engine that has no rules to refuse them with: hidden instead. ~/.ssh stays (git and ssh of its commands need
     it, as Claude Code's do); the vault, the secret files and Harness's own SSH key go."""
     home = os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))
     out: list[str] = []
-    for r in (_load(o.get("--settings")).get("permissions") or {}).get("deny") or []:
-        m = re.fullmatch(r"Read\(/(/.+)\)", str(r).strip())
-        if not m:
-            continue
-        p = m.group(1)[:-3] if m.group(1).endswith("/**") else m.group(1)
+    for r in policy.deny:
+        kind, arg, native = R.parse(str(r))
+        if kind != "read" or not arg.startswith("/") or (native and not arg.startswith("//")):
+            continue                     # (a rule in Claude Code's words: `//path` is absolute, `/path` is not)
+        p = arg[1:] if arg.startswith("//") else arg
+        p = p[:-3] if p.endswith("/**") else p
         if _under(os.path.realpath(p.split("*")[0]), [os.path.join(home, ".ssh")]):
             continue
         if p not in out:
@@ -808,14 +824,14 @@ def protected(o: dict) -> list[str]:
     return out
 
 
-def mcp_hosts(o: dict) -> list[str]:
-    """Host names of the turn's remote MCP servers (o["_mcp"], adapter.servers_of): Claude Code reaches them outside
+def mcp_hosts(box: Box) -> list[str]:
+    """Host names of the turn's remote MCP servers (box.mcp, helper.servers_of): Claude Code reaches them outside
     its sandbox, an engine from inside, through the proxy."""
     from urllib.parse import urlsplit
-    off = set((o.get("_walls") or {}).get("mcp_off") or [])
+    off = {_server_id(n) for n in (box.walls or {}).get("mcp_off") or []}
     out = []
-    for name, s in (o.get("_mcp") or {}).items():
-        if name in off or not isinstance(s, dict) or s.get("type") != "remote":
+    for name, s in box.mcp.items():
+        if _server_id(name) in off or not isinstance(s, dict) or s.get("type") != "remote":
             continue
         try:
             host = urlsplit(str(s.get("url") or "")).hostname
@@ -826,17 +842,18 @@ def mcp_hosts(o: dict) -> list[str]:
     return out
 
 
-def prepare(o: dict) -> str:
-    """Read the turn's walls into o["_walls"]; the error to answer when they cannot be built here ("" = fine)."""
-    o["_walls"] = walls(o)
-    if o["_walls"] is None:
-        return ""
+def prepare(spec, protect: bool = False) -> tuple[Box, str]:
+    """The turn's Box (walls from the spec's policy) and the error to answer when its walls cannot be built here
+    ("" = fine)."""
+    box = Box(walls=walls_of(spec, protect))
+    if box.walls is None:
+        return box, ""
     missing = available()
     if missing:
-        return ("The sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root (missing: "
-                + ", ".join(missing) + ").")
+        return box, ("The sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root (missing: "
+                     + ", ".join(missing) + ").")
     m = os.uname().machine.lower()
     if m not in ARCHES:
-        return (f"The sandbox cannot run on this processor ({m}): its filter of local sockets is written for x86-64"
-                " and ARM64 only, and Harness never runs a walled turn without it.")
-    return ""
+        return box, (f"The sandbox cannot run on this processor ({m}): its filter of local sockets is written for "
+                     "x86-64 and ARM64 only, and Harness never runs a walled turn without it.")
+    return box, ""

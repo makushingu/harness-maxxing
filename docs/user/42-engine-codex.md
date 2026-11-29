@@ -36,7 +36,8 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
   or a notification.
 - **An agent's forbidden tools**: writing, the web (its web search too) and MCP servers are enforced by the sandbox.
   Finer rules (a forbidden command, Bash forbidden while writing is allowed, Read forbidden) cannot be enforced on
-  Codex: such an agent is refused with the reason.
+  Codex: such an agent is refused with the reason, before its turn starts, as is an agent with its own rules (checked
+  before each tool call).
 - **Skills**: the list of your skills is in its instructions; it reads a skill when a task matches.
 - **MCP servers**: those of Settings -> MCP and Harness's own. In the sandbox, and whenever "Protect the secrets" is
   on, the local ones run outside Codex's walls, as Claude Code runs them, their secrets never in Codex's
@@ -53,7 +54,7 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
 ## Limits
 
 Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add
-to task, side questions, an agent's fine tool rules. Pictures attached to a message are given as file paths. No
+to task, side questions, an agent's fine tool rules and its own rules. Pictures attached to a message are given as file paths. No
 subscription limits in the sidebar.
 
 ## From a terminal

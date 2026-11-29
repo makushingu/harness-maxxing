@@ -1,7 +1,8 @@
 """Claude Code: the default engine and the reference of the engine protocol (docs/dev/ENGINES.md).
 
-Not an adapter: the runner starts `claude -p` itself (the protocol IS Claude Code's headless one, an adapter would
-only copy its stdin to its stdout). This module gives Claude Code the same shape as every other engine module, so
+Not a helper: the runner starts `claude -p` itself and its driver translates Claude Code's headless protocol in the
+runner's process (a helper would only copy its stdin to its stdout). This module gives Claude Code the same shape as
+every other engine module, so
 the registry, the API (`/api/engines`) and Settings -> Engine treat it like the others:
 
     info(cfg, keys) -> {installed, pinned, needs}              its state for the API (its settings: engines.settings_of)
@@ -630,6 +631,7 @@ class ClaudeStream(C.Stream):
 
 class Driver(C.Engine):
     id, label = ID, LABEL
+    plain_prompt = True                              # `claude -p` reads a text prompt on stdin when it is not streamed
 
     def stream(self) -> C.Stream:
         return ClaudeStream()
@@ -798,6 +800,11 @@ class Driver(C.Engine):
         return _json.dumps({"type": "control_response", "response": {
             "subtype": "success", "request_id": ask.get("id"), "response": r}}) + "\n"
 
+    def enforces(self) -> dict[str, str]:
+        """Claude Code applies everything itself: its sandbox, its permission rules, the agent's hook, its budget."""
+        return {"walled": "native", "hidden": "native", "read_only": "native", "network": "native", "deny": "native",
+                "allow": "native", "guard": "native", "budget": "native"}
+
     def start_failure(self, rc: int, stderr: str, errors: list[str]) -> str:
         text = stderr + " " + " ".join(str(e) for e in errors or [])
         if THREAD_EXISTS.search(stderr):
@@ -821,29 +828,3 @@ class Driver(C.Engine):
 
     def stopped_cost_saved(self, rc: int) -> bool:
         return rc == 143
-
-
-class Imitation(Driver):
-    """An engine whose helper still prints Claude Code's stream-json (until its own driver): the same lines, none
-    of Claude's account."""
-
-    def __init__(self, engine: str = "") -> None:
-        self.id = engine or ID
-
-    def release_thread(self, thread: str, env: dict) -> None:
-        pass
-
-    def loads_upper_memory(self, cwd: str) -> bool:
-        return False
-
-    def auth_error(self, text: str) -> str | None:
-        return None
-
-    def record_auth(self, ok: bool, error: str | None, expires_at=None) -> None:
-        pass
-
-    def record_limits(self, info) -> None:
-        pass
-
-    def stopped_cost_saved(self, rc: int) -> bool:
-        return False

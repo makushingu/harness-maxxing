@@ -106,10 +106,10 @@ Session = {
   sent_items: [{text, attachments: [path], source, voice?:[path], client_ids?}],  // sent but not in the log yet (held at the head while a summary runs first, or its turn starting; text cut at 4000 chars): the thread shows them as sent, also after a reload or in another window
   created, updated, turns, cost_usd,
   model: string,                      // chosen ("" = default)
-  effort: string,                     // `claude --effort` of the next turns: low|medium|high|xhigh|max, "" = Claude Code's default
+  effort: string,                     // reasoning effort of the next turns (the levels of the engine's `CAPS`: low|medium|high|xhigh|max), "" = the engine's default
   real_model: string|null,            // model that actually answered last turn (from the log)
   context_tokens: int|null,           // last turn input+cache tokens
-  context_window: int|null,           // context window of the model of the last turn (Claude Code `modelUsage[..].contextWindow`, e.g. 1000000); null = unknown
+  context_window: int|null,           // context window of the model of the last turn (`result.context_window`, e.g. 1000000); null = unknown
   archived: bool, favorite: bool, notify: bool, push: bool,
   source: "web"|"telegram"|"cron",
   cron: bool,                         // started by a scheduled job (not mirrored on Telegram)
@@ -153,7 +153,7 @@ Session = {
 | GET / POST | `/api/sessions/open` | POST `{open?:[id], close?:[id], order?:[id], tabs?:bool, front?:id}` | `{ids:[id]\|null, rev, tabs?, front?}` — the sessions open on screen, shared by every browser of the user (a column on a computer, a tab on a phone), with the Tabs / Zones mode and the session in front last chosen on one of them: ids in the order they were opened, `null` while no browser has shared its own; `rev` grows with each change (a browser ignores an answer older than the one it applied). POST opens, closes, then sorts by `order` (ids it does not name stay after); bus topic `open_sessions`. A deleted session leaves the list |
 | POST | `/api/uploads?path=<topic path>` | multipart `file` (multi) | `{files:[{path, name, size, mime}]}` saved in `<topic>/attachments/YYYY-MM/` · each file `413 too_large` over `upload_max_mb`, `507 disk_full` when it would leave less than `upload_min_free_mb` free on the destination disk (all or nothing: the files saved before it in the same request are removed); the whole request is capped at 10 files' worth (see Conventions) |
 
-`from`/`next`/`start`/`before` = byte offsets in the raw log (always line boundaries). Backward reads scan at
+`from`/`next`/`start`/`before` = byte offsets in the session's log (`<state>/sessions/<id>.log`, Harness events: always line boundaries; what the engine printed is in `<state>/engine-raw/<id>.log`, never served). Backward reads scan at
 most 64 MB per call (then `more_before` with the `start` reached; a single line longer than that is skipped). A `task` whose `task_started` line is before the
 page gets that line's `kind`/`background`/`description`/`agent_type` on its first event of the page (looked up at
 most 32 MB further back, found or not remembered per log file). The runner clips tool outputs before
@@ -190,7 +190,7 @@ previous night — open streams then receive `reset`. **Event** (normalised):
 {type:"tool_result", tool_use_id, text, is_error, at}   // text truncated to 20 kB
 {type:"init", model, cwd, engine, at, same?}        // engine: claude-code|opencode|codex; same: a turn of a Claude process that already ran one (its background tasks run on)
 {type:"result", ok, cost_usd, duration_ms, model, usage:{input,output,cache_read,cache_write}, at,
-         stop_reason?, cost_kind?, context_tokens?, context_window?, errors?}   // cost_usd = this turn only (the raw total_cost_usd is the thread's running total)
+         stop_reason?, cost_kind?, context_tokens?, context_window?, errors?}   // cost_usd = this turn only (Claude Code reports its thread's running total, the server keeps the difference; the other engines report the turn's cost)
                                                     // stop_reason: done|error|interrupted|budget|auth|rate_limit|resume_lost · cost_kind: reported (said by the
                                                     // engine) | estimated (from its tokens) | none (unknown) · context_* = the context of the last call · errors = short texts
 {type:"note", text, level:"info"|"warn"|"error", failed?:true, at}   // compact, handoff, resume fallback, stop…; failed: the turn's process ended on a failure
@@ -464,8 +464,8 @@ the reason (session `note` of kind `error`), the UI greys it. Config: `engines.<
 `<engine>@<provider>`), `engine_threads`, `thread_log_at`; the public `Session.engine` = the engine of its current thread.
 
 `Engine` = `{id, label, vendor, status:"ready"|"preview"|"planned", auth:["subscription"|"api_key"], resume, steer, inject,
-aside, plan_mode, approvals, modes:[permission modes], sandbox:"native"|"none", memory:"native"|"injected", skills, mcp,
-cost:"reported"|"tokens"|"none", quotas, effort:[levels], models:"default"|"provider", images, thinking, agents, tool_rules,
+aside, plan_mode, approvals, modes:[permission modes], sandbox:"native"|"harness"|"none", memory:"native"|"injected", skills, mcp,
+cost:"reported"|"estimated"|"tokens"|"none", quotas, effort:[levels], models:"default"|"provider", images, thinking, agents, tool_rules,
 oneshot, via:[provider], installed:version|true|null, pinned:version|null, installing, settings:{model, small_model, favorites:[model]},
 providers:[{id, label, kind:"subscription"|"key", connected:bool|null}], needs:["install"|"signin"|"key"|"planned"], ready, signed_in?}`
 (the capability matrix: what Harness does TODAY with each engine, `engines.CAPS`, + its state, its module's `info`).
@@ -673,13 +673,14 @@ Agent  = {path, project, topic, name (folder slug), display_name, description, a
           permission_mode, allowed_tools, disallowed_tools, telegram, approvals, trust_outside, keys, limits: Limits,
           triggers: [Trigger], sandbox: bool (false when missing: agents made before the sandbox; new ones: false, true with a mailbox or a feed trigger),
           domains: [host] (sandbox network allow list, "*.x" ok), writable: [folder of the topic, "." = all],
-          rules: [{tool: "Bash"|"Write"|"Edit"|"WebFetch"|"*", match, reason}], subagent: bool,
+          rules: [{tool: "shell"|"write"|"edit"|"fetch"|"*", match, reason}], subagent: bool,
           created, session_count, archived_count, running, unread}
 Status = {cost_today: number (USD, sessions of the agent today), runs_last_hour: int, last_run: AgentMessage|null
           (last result or skip), running_now: int, running_sessions: [{id, title, started}],
           thread_unread: int (results after the last `seen`), waiting: int (approval requests pending),
           alerts: int (its open, unread feed alerts other than requests: failed run, budget, runs/h, broken trigger)}
-Rule   = {tool: "Bash"|"Write"|"Edit"|"WebFetch"|"*", match: string, reason: string}
+Rule   = {tool: "shell"|"write"|"edit"|"fetch"|"*", match: string, reason: string}   # a kind of tool; the old names
+         (Bash, Write, Edit, WebFetch) are still accepted and saved as the kind; matching is by kind (engines/rules.py)
 Avatar = {color (outfit), skin, hair, hair_color, face, accessory}   each one of the names listed by GET /api/agents (unknown -> default)
 Limits = {usd_per_day: 2.0 (0 = none), runs_per_hour: 6 (0 = none), timeout_s: 1800, debounce_s: 60,
           approval_timeout_s: 1800}
@@ -779,8 +780,12 @@ Claude Code): every tool call that is not pre-allowed (`allowed_tools`) waits fo
 decided with `by: "telegram"`); the message is edited when the request ends, wherever it was answered.
 
 ```
-Approval { id: string (16 hex), session: string, agent_path: string, tool: string, input: object (clipped, secrets
-           redacted), summary: string ("Bash: git push"), at: number, expires: number,
+Approval { id: string (16 hex), session: string, agent_path: string, tool: string (the engine's own name),
+           tool_kind: string (shell|read|write|edit|search|fetch|web_search|mcp|subagent|todo|skill|plan|ask_user|other,
+           `kind` being taken by `agent_change`), input: object (clipped, secrets
+           redacted), summary: string ("Bash: git push"), always_rule: string (neutral tool rule such as `shell(git push)`,
+           `edit(/abs/file)`, `fetch(domain:x)`, `mcp(srv/tool)`; "" = not offered; the topic's `allowed_tools` keep accepting
+           Claude Code's syntax too), at: number, expires: number,
            status: "pending"|"allow"|"deny"|"timeout"|"expired", message: string, decided_at: number|null }
 ```
 

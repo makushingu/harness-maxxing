@@ -8,27 +8,47 @@ import subprocess
 
 import pytest
 
-from maxxing.engines import sandbox
+from maxxing.engines import contract as C
+from maxxing.engines import rules, sandbox
+
+
+def _spec(policy=None, tools_off=(), **kw):
+    """The turn as the walls see it: its policy and the tools forbidden to it."""
+    return C.TurnSpec(session="s", cwd="/w", policy=policy or C.Policy(), tools_off=list(tools_off), **kw)
 
 
 def test_forbidden_tools_become_walls_and_the_rest_is_named():
-    w = sandbox.tool_walls("Write,Edit,WebFetch,WebSearch,mcp__acme__send")
+    w = sandbox.tool_walls(["Write", "Edit", "WebFetch", "WebSearch", "mcp__acme__send"])
     assert w["no_write"] and w["no_web"] and w["mcp_off"] == ["acme"] and w["other"] == []
-    assert sandbox.tool_walls("Bash(rm -rf:*)")["other"] == ["Bash"]            # a fine rule: the engine's own rules
-    assert sandbox.tool_walls("WebFetch")["other"] == ["WebFetch"]              # WebSearch still allowed: not a wall
-    assert sandbox.tool_walls("Bash,Write,Edit,WebFetch,WebSearch")["other"] == []   # a shell that only reads
-    assert sandbox.tool_walls(None, "Read,Grep")["no_write"]                     # --tools: only those
-    assert sandbox.tool_walls(None, "")["no_web"]                                # --tools "": none at all
+    assert sandbox.tool_walls(["Bash(rm -rf:*)"])["other"] == ["Bash"]           # a fine rule: the engine's own rules
+    assert sandbox.tool_walls(["WebFetch"])["other"] == ["WebFetch"]             # WebSearch still allowed: not a wall
+    assert sandbox.tool_walls(["Bash", "Write", "Edit", "WebFetch", "WebSearch"])["other"] == []   # a shell that reads
+    assert sandbox.tool_walls([rules.rule("write"), rules.rule("edit")])["no_write"]               # neutral rules too
+    assert sandbox.tool_walls([rules.rule("fetch"), rules.rule("web_search")])["no_web"]
+    assert sandbox.tool_walls([rules.mcp("acme", "send")])["mcp_off"] == ["acme"]  # one tool: the server is off
+    assert sandbox.tool_walls(["Task", "TodoWrite", "Skill"])["other"] == []          # nothing outside the engine
+    assert sandbox.tool_walls(["Read"])["other"] == ["Read"]                          # not expressible by a wall
+    # the policy's path rules are files to hide or the engine's own rules: never "unenforceable"
+    paths = [rules.read("/srv/state/secrets.json"), rules.edit("/ws/**/.maxxing.json"), "Read(//x/y)"]
+    assert sandbox.unenforceable([], paths) == []
+    assert sandbox.unenforceable([rules.edit("/ws/x")], []) == ["edit"]              # an agent's own: refused
+    assert sandbox.unenforceable([], [rules.shell("rm:*")]) == ["shell"]
 
 
-def test_walls_read_the_sandbox_block_of_the_settings():
-    o = {"--settings": '{"sandbox": {"enabled": true, "filesystem": {"denyRead": ["/x"], "allowWrite": ["/w"]},'
-                       ' "network": {"allowedDomains": ["example.com"]}}}'}
-    w = sandbox.walls(o)
-    assert w["deny_read"] == ["/x"] and w["write"] == ["/w"] and w["domains"] == ["example.com"]
-    assert sandbox.walls({"--settings": '{"permissions": {}}'}) is None          # no sandbox, no forbidden tool
-    w = sandbox.walls({"--disallowedTools": "WebFetch,WebSearch"})
+def test_walls_read_the_policy_of_the_turn():
+    p = C.Policy(walled=True, hidden=["/x"], read=["/x/ok"], write=["/w"], read_only=["/w/lock"],
+                 network=["example.com"], outside=["maxxing"])
+    w = sandbox.walls_of(_spec(p))
+    assert w["deny_read"] == ["/x"] and w["allow_read"] == ["/x/ok"] and w["write"] == ["/w"]
+    assert w["deny_write"] == ["/w/lock"] and w["domains"] == ["example.com"] and w["outside"] == ["maxxing"]
+    assert sandbox.walls_of(_spec()) is None                                       # no sandbox, no forbidden tool
+    w = sandbox.walls_of(_spec(tools_off=["WebFetch", "WebSearch"]))               # a wall of its own
     assert w["write"] is None and w["domains"] == [] and w["no_web_tool"]
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"]), tools_off=["Write", "Edit"]))
+    assert w["write"] == [] and w["domains"] is None                                # writing forbidden: read only
+    w = sandbox.walls_of(_spec(C.Policy(deny=[rules.rule("write"), rules.rule("edit")])))   # the policy's own deny
+    assert w["write"] == []
+    assert sandbox.walls_of(_spec(C.Policy(walled=True, network=None)))["domains"] is None   # any site
 
 
 def test_host_allow_list():
@@ -59,17 +79,19 @@ def test_real_walls(tmp_path):
     w = {"deny_read": [str(secret)], "allow_read": [], "write": [str(topic)], "deny_write": [], "domains": None,
          "no_web_tool": False, "mcp_off": []}
     sh = f"touch {topic}/ok && echo wrote; touch {other}/no 2>/dev/null || echo ro; cat {secret}/k 2>/dev/null || echo hidden"
-    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, [], [], cwd=str(topic), stdout=subprocess.PIPE, text=True)
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), stdout=subprocess.PIPE,
+                      text=True)
     out = p.communicate(timeout=60)[0].split()
     assert out == ["wrote", "ro", "hidden"]
     assert (topic / "ok").exists() and not (other / "no").exists()
 
 
 def test_mcp_only_is_a_wall_and_mcp_is_never_unenforceable():
-    w = sandbox.walls({"--disallowedTools": "mcp__acme__send"})
+    w = sandbox.walls_of(_spec(tools_off=["mcp__acme__send"]))
     assert w is not None and w["mcp_off"] == ["acme"]
-    assert sandbox.unenforceable("mcp__acme,mcp__b__x") == []
-    assert sandbox.mcp_allowed({"--disallowedTools": ["mcp__a.b"]}, {"a.b": {}, "c": {}}) == {"c": {}}
+    assert sandbox.unenforceable(["mcp__acme", "mcp__b__x", rules.mcp("c")]) == []
+    assert sandbox.mcp_allowed(_spec(tools_off=["mcp__a_b"]), {"a.b": {}, "c": {}}) == {"c": {}}
+    assert sandbox.mcp_allowed(_spec(C.Policy(deny=[rules.mcp("c")])), {"a.b": {}, "c": {}}) == {"a.b": {}}
 
 
 def test_the_proxy_opens_only_https_and_plain_http_ports():
@@ -99,14 +121,15 @@ def test_persist_list_names_harness_folders(mx):
 
 
 def _box(w, sh, cwd, own=(), api=()):
-    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, list(own), list(api), cwd=str(cwd), stdout=subprocess.PIPE,
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), list(own), list(api), cwd=str(cwd),
+                      stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, text=True)
     return p.communicate(timeout=60)[0].split()
 
 
 def _w(**k):
     return {"deny_read": [], "allow_read": [], "write": None, "deny_write": [], "domains": None, "no_web_tool": False,
-            "mcp_off": [], **k}
+            "mcp_off": [], "outside": ["maxxing"], **k}
 
 
 ESCAPES = """
@@ -192,8 +215,8 @@ def test_maxxing_in_the_walls_runs_outside_through_the_relay(tmp_path, domains):
     sh = (f"touch {outside}/inside 2>/dev/null || echo ro; echo hello | maxxing agents cron 'a b'; echo code=$?; "
           f"env | grep -c MX_CLI_TOKEN")
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
-    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, [], [], cwd=str(topic), env=env, stdout=subprocess.PIPE,
-                      stderr=subprocess.STDOUT, text=True)
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), env=env,
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out = p.communicate(timeout=60)[0].splitlines()
     assert out[0] == "ro" and not (outside / "inside").exists()          # the walls stand for the engine itself...
     assert (outside / "ran").exists()                                    # ...but its `maxxing` ran outside them
@@ -249,7 +272,7 @@ def test_a_local_mcp_server_runs_outside_the_walls(tmp_path, domains):
     topic.mkdir()
     cmd, outside = _fake_mcp(tmp_path)
     w = _w(write=[str(topic)], domains=domains)
-    o = {"_walls": w}
+    o = sandbox.Box(walls=w)
     relay = sandbox.make_relay(o, str(topic))
     try:
         relay.use_env(dict(os.environ))
@@ -296,12 +319,14 @@ def test_light_walls_hide_the_secrets_and_nothing_else(tmp_path):
     (state / "secret-files" / "f").write_text("s")
     bin_dir, outside = _fake_cli(tmp_path)
     w = sandbox.light([str(state / "secrets.json"), str(state / "secret-files")])
+    assert sandbox.walls_of(_spec(C.Policy(deny=[rules.read(str(state / "secrets.json"))])), protect=True) == \
+        sandbox.light([str(state / "secrets.json")])                    # derived from the policy: the same walls
     sh = (f"cat {state}/secrets.json 2>/dev/null; ls {state}/secret-files | wc -l; touch {tmp_path}/free && echo wrote; "
           "python3 -c \"import socket; socket.socket(socket.AF_UNIX); print('unix-ok')\"; "
           "maxxing x >/dev/null 2>&1; echo cli=$?")
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
-    p = sandbox.popen(["bash", "-c", sh], {"_walls": w}, [], [], cwd=str(topic), env=env, stdout=subprocess.PIPE,
-                      stderr=subprocess.STDOUT, text=True)
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), env=env,
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out = p.communicate(timeout=60)[0].split()
     assert out == ["0", "wrote", "unix-ok", "cli=3"], out                   # cat: nothing; the CLI ran outside
     assert "v" not in "".join(out)
@@ -309,18 +334,43 @@ def test_light_walls_hide_the_secrets_and_nothing_else(tmp_path):
 
 
 def test_protected_files_come_from_the_deny_rules_but_ssh(monkeypatch, tmp_path):
-    import json
     monkeypatch.setenv("HOME", str(tmp_path))
-    rules = [f"Read(//{tmp_path}/state/secrets.json)", f"Edit(//{tmp_path}/state/secrets.json)",
-             f"Read(//{tmp_path}/state/secret-files/**)", f"Read(//{tmp_path}/.ssh/**)", "Read(./x)"]
-    o = {"--settings": json.dumps({"permissions": {"deny": rules}})}
-    assert sandbox.protected(o) == [f"/{tmp_path}/state/secrets.json", f"/{tmp_path}/state/secret-files"]
-    assert sandbox.protected({}) == []
+    deny = [rules.read(f"{tmp_path}/state/secrets.json"), rules.edit(f"{tmp_path}/state/secrets.json"),
+            rules.read(f"{tmp_path}/state/secret-files/**"), rules.read(f"{tmp_path}/.ssh/**"), "Read(./x)", "Read(/project/relative)",
+            f"Read(/{tmp_path}/state/hand-written)"]                      # rules written by hand in Claude Code's words
+    assert sandbox.protected(C.Policy(deny=deny)) == [f"{tmp_path}/state/secrets.json",
+                                                      f"{tmp_path}/state/secret-files",
+                                                      f"{tmp_path}/state/hand-written"]
+    assert sandbox.protected(C.Policy()) == []
+
+
+def test_the_walls_of_an_engine_without_rules_hide_the_protected_files_too():
+    p = C.Policy(walled=True, hidden=["/h"], deny=[rules.read("/srv/state/secrets.json")])
+    assert sandbox.walls_of(_spec(p), protect=True)["deny_read"] == ["/h", "/srv/state/secrets.json"]
+    assert sandbox.walls_of(_spec(p))["deny_read"] == ["/h"]                  # an engine with rules refuses them itself
+    w = sandbox.walls_of(_spec(C.Policy(deny=[rules.read("/srv/state/secrets.json")]), tools_off=["WebFetch", "WebSearch"]),
+                         protect=True)
+    assert w["deny_read"] == ["/srv/state/secrets.json"] and w["domains"] == [] and not w.get("light")
 
 
 def test_remote_mcp_hosts_are_let_through_the_proxy():
-    o = {"_mcp": {"a": {"type": "remote", "url": "https://mcp.example.com/sse"},
-                  "b": {"type": "local", "command": ["x"]},
-                  "c": {"type": "remote", "url": "https://off.example.com/mcp"}},
-         "_walls": {"mcp_off": ["c"]}}
-    assert sandbox.mcp_hosts(o) == ["mcp.example.com"]
+    box = sandbox.Box(walls={"mcp_off": ["c"]},
+                      mcp={"a": {"type": "remote", "url": "https://mcp.example.com/sse"},
+                           "b": {"type": "local", "command": ["x"]},
+                           "c": {"type": "remote", "url": "https://off.example.com/mcp"}})
+    assert sandbox.mcp_hosts(box) == ["mcp.example.com"]
+
+
+def test_walls_without_the_maxxing_command_outside_run_nothing_through_the_relay(tmp_path):
+    import sys
+    p = C.Policy(walled=True, write=[str(tmp_path)], outside=[])
+    w = sandbox.walls_of(_spec(p))
+    assert w["outside"] == []
+    box = sandbox.Box(walls=w)
+    r = sandbox.make_relay(box, str(tmp_path))
+    try:
+        bin_dir, _ = _fake_cli(tmp_path)
+        r.use_env({"PATH": f"{bin_dir}:/usr/bin"})
+        assert r.cli is None and not r.outside                        # `maxxing` is not on the list: no command runs
+    finally:
+        r.close()

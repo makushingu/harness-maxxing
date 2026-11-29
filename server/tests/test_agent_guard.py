@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from maxxing.engines import claude_code
 
 from conftest import wait_idle
@@ -86,6 +88,22 @@ def test_sandbox_missing_stops_the_turn(client, topic, mx, monkeypatch):
     wait_idle(client, run["session"]["id"])
     s = client.get(f"/api/sessions/{run['session']['id']}").json()
     assert "sandbox-setup" in (s.get("error") or "") and len(_calls()) == n       # Claude never started
+
+
+def test_rules_watch_a_kind_and_old_names_still_work(client, topic):
+    from maxxing import agent_guard, agents
+    old = agents.clean({"rules": [{"tool": "Bash", "match": "a"}, {"tool": "WebFetch", "match": "b"},
+                                  {"tool": "Write", "match": "c"}, {"tool": "Edit", "match": "d"}]})["rules"]
+    assert [r["tool"] for r in old] == ["shell", "fetch", "write", "edit"]            # saved as the kind
+    assert agents.clean({"rules": [{"tool": "shell", "match": "a"}, {"tool": "*", "match": "b"}]}, strict=True)["rules"][0]["tool"] == "shell"
+    with pytest.raises(agents.AgentError):
+        agents.clean({"rules": [{"tool": "Grep", "match": "a"}]}, strict=True)
+    for rules in ([{"tool": "Bash", "match": "x"}], [{"tool": "shell", "match": "x"}]):     # stored old / new: same
+        assert agent_guard.check_rules(rules, "Bash", {"command": "X"})
+        assert agent_guard.check_rules(rules, "run_shell", {"command": "X"}, kind="shell")    # another engine's tool
+        assert agent_guard.check_rules(rules, "Write", {"content": "x"}) is None
+        assert agent_guard.check_rules(rules, "run_shell", {"command": "X"}) is None          # unknown name, no kind
+    assert agent_guard.check_rules([{"tool": "Edit", "match": "x"}], "Write", {"content": "x"}) is None
 
 
 def test_rules_become_a_pretooluse_hook(client, topic, mx):

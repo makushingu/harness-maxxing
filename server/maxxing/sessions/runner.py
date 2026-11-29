@@ -524,7 +524,7 @@ class Runner:
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
-                                  tools=(list(agent.get("tools_off") or []), []))
+                                  tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard))
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
@@ -584,7 +584,8 @@ class Runner:
 
         def make_prompt(it: dict) -> str:
             t = (PLAN_PREFACE if plan else "") + build_prompt(it)
-            return self.driver.encode_message(t) if STREAM_INPUT else t   # stdin stays open (steer)
+            # stdin stays open (steer): a command; the old way (MAXXING_STREAM_INPUT=0): plain text where the CLI reads it
+            return t if self.driver.plain_prompt and not STREAM_INPUT else self.driver.encode_message(t)
         prompt = make_prompt(item)
         timeout_s = meta.get("timeout_s")
 
@@ -1098,8 +1099,9 @@ class Runner:
         def answer() -> None:
             if ctx:
                 try:
-                    r = approval_mcp.ask({"tool_name": ev.get("tool"), "input": ev.get("input") or {},
-                                          "tool_use_id": ev.get("tool_use_id")}, ctx=ctx)
+                    r = approval_mcp.ask({"tool_name": ev.get("tool"), "tool_kind": ev.get("kind"),
+                                          "input": ev.get("input") or {}, "tool_use_id": ev.get("tool_use_id")},
+                                         ctx=ctx)
                 except Exception as e:  # noqa: BLE001 - never leaves the engine waiting
                     r = {"behavior": "deny", "message": f"The request could not be asked: {e}"}
             else:

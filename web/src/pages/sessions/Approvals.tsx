@@ -11,7 +11,7 @@ import { tDyn, useT, type TFn } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Button, Input, Sensitive } from '@/components/ui'
 import { ToolInput, toolDiff } from './Items'
-import { toolIcon } from './util'
+import { claudeKind, mcpToolName, toolIcon } from './util'
 
 const AGENT_PATH = /^projects\/[^/]+\/topics\/[^/]+\/agents\/[^/]+$/
 
@@ -55,10 +55,11 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
   const decide = useDecideApproval()
   const [message, setMessage] = React.useState('')
   const [choice, setChoice] = React.useState<'allow' | 'deny' | 'always' | 'full' | null>(null)
-  const Icon = toolIcon(a.tool)
+  const kind = a.tool_kind ?? claudeKind(a.tool)
+  const Icon = toolIcon(a.tool, kind)
   const change = a.kind === 'agent_change'          // an agent's own safety settings: one line per change
-  const name = change ? t('approval.agentChange') : a.tool.startsWith('mcp__') ? a.tool.split('__').slice(2).join('__') || a.tool : a.tool
-  const diff = React.useMemo(() => toolDiff(a.tool, a.input, 0, true), [a.tool, a.input])
+  const name = change ? t('approval.agentChange') : kind === 'mcp' ? mcpToolName(a.tool) : a.tool
+  const diff = React.useMemo(() => toolDiff(a.tool, a.input, 0, true, kind), [a.tool, a.input, kind])
   const left = useSecondsLeft(a.expires)
   const send = (decision: 'allow' | 'deny', always = false, full = false) => {
     setChoice(full ? 'full' : always ? 'always' : decision)
@@ -87,7 +88,7 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
               ))}
             </ul>
           ) : (
-            <ToolInput name={a.tool} input={a.input} diff={diff} display={null} />
+            <ToolInput name={a.tool} kind={kind} input={a.input} diff={diff} display={null} />
           )}
         </Sensitive>
         {a.clipped && <p className="text-xs text-warning">{t('approval.clipped')}</p>}

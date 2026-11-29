@@ -1,12 +1,12 @@
-"""The MCP servers of Settings -> MCP for an engine that is not Claude Code. Stdlib only (the adapters run it).
+"""The MCP servers of a turn for an engine that is not Claude Code. Stdlib only (the helpers run it).
 
-Claude Code reads them from its own config; another engine gets them from its adapter, in Claude Code's format
-(then translated by the adapter): Harness's own servers (--mcp-config: the browser, the devices, and with
-`mcp_auto` the servers chosen for the turn), plus - when the turn is not restricted (--strict-mcp-config) - every
-server Claude Code would load in the folder (mcp_auto.candidates: user scope, then local and approved project ones).
-`${VAR}` / `${VAR:-default}` in their values are expanded from the turn's environment (the Keys vault).
+Harness's own servers come with the turn (`contract.mcp_servers(spec)`: the browser, the devices, and with `mcp_auto`
+the servers chosen for the turn); when the turn is not restricted (`spec.mcp_strict` False) every server of Settings
+-> MCP that Claude Code would load in the folder is added (mcp_auto.candidates: user scope, then local and approved
+project ones). `${VAR}` / `${VAR:-default}` in their values are expanded from the turn's environment (the Keys vault).
 
-An agent's forbidden servers (`mcp__<server>` in --disallowedTools) are never given (sandbox.mcp_allowed).
+An agent's forbidden servers (`mcp(<server>)` in `spec.tools_off` or the policy's deny rules) are never given
+(sandbox.mcp_allowed).
 
 A server signed in by OAuth in Claude Code (its token in Claude Code's .credentials.json, `mcpOAuth`) gets that
 token as an `Authorization` header while it is valid - only a token recorded for the same name AND the same URL.
@@ -33,13 +33,6 @@ def _expand(v):
     if isinstance(v, dict):
         return {k: _expand(x) for k, x in v.items()}
     return v
-
-
-def _load(v: str) -> dict:
-    try:
-        return json.loads(v) if v.lstrip().startswith("{") else json.loads(Path(v).read_text())
-    except (OSError, ValueError):
-        return {}
 
 
 def _tokens() -> dict:
@@ -96,14 +89,11 @@ def _same_url(a, b) -> bool:
     return a.rstrip("/") == b.rstrip("/")
 
 
-def servers(o: dict, cwd: str, engine: str) -> tuple[dict, list[str]]:
-    """({name: Claude Code config}, [server to reconnect]) for this turn of `engine`."""
-    out: dict = {}
-    for c in o.get("--mcp-config") or []:
-        for name, s in (_load(c).get("mcpServers") or {}).items():
-            if isinstance(s, dict):
-                out[name] = s
-    if "--strict-mcp-config" not in o.get("flags", set()):
+def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
+    """({name: {command, args?, env?} | {type, url, headers?}}, [server to reconnect]) for this turn of `engine`."""
+    from maxxing.engines import contract
+    out: dict = dict(contract.mcp_servers(spec))
+    if not spec.mcp_strict:
         try:
             from maxxing import mcp_auto
             users, folder = mcp_auto.candidates(cwd, mcp_auto._read_cfg())   # noqa: SLF001
@@ -112,7 +102,7 @@ def servers(o: dict, cwd: str, engine: str) -> tuple[dict, list[str]]:
         except (OSError, ValueError, RecursionError, ImportError):
             pass
     from maxxing.engines import sandbox
-    out = {n: _expand(s) for n, s in sandbox.mcp_allowed(o, out).items()}
+    out = {n: _expand(s) for n, s in sandbox.mcp_allowed(spec, out).items()}
     tokens = list(_tokens().values())
     stale: list[str] = []
     now = time.time() * 1000

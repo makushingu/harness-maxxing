@@ -6,7 +6,7 @@ A turn of an agent with `approvals: true` runs `claude -p --permission-mode defa
 --permission-prompt-tool mcp__maxxing-approval__approve`: when a tool is not pre-allowed, Claude Code calls our
 `approve` tool with {tool_name, input, tool_use_id} and waits. We write a pending request
 
-    <state>/approvals/<id>.json   {id, session, agent_path, tool, input (clipped), at, status: "pending", expires,
+    <state>/approvals/<id>.json   {id, session, agent_path, tool, tool_kind?, input (clipped), at, status: "pending", expires,
                                    clipped (true when the input shown is not all of it: Allow is refused)}
 
 and poll it every POLL_S until the server (maxxing.approvals, the user's Allow / Deny) sets `status` to "allow" or
@@ -33,6 +33,8 @@ from typing import Any
 
 SERVER_NAME = "maxxing-approval"
 TOOL_NAME = "approve"
+TOOL_KINDS = ("shell", "read", "write", "edit", "search", "fetch", "web_search", "mcp", "subagent", "todo", "skill", "plan",
+              "ask_user", "other")       # engines/contract.py (this file imports nothing of the package)
 PROMPT_TOOL = f"mcp__{SERVER_NAME}__{TOOL_NAME}"   # the --permission-prompt-tool value
 POLL_S = 0.5
 DEFAULT_TIMEOUT_S = 1800.0
@@ -178,6 +180,9 @@ def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
            "tool": tool, "input": clip(tool_input),
            "tool_use_id": _shown(str(args.get("tool_use_id") or "")[:200]), "at": now, "expires": now + timeout,
            "status": "pending"}
+    kind = args.get("tool_kind")                          # the kind of the tool (engines/contract.py), when the engine says it
+    if isinstance(kind, str) and kind in TOOL_KINDS:
+        req["tool_kind"] = kind
     if req["input"] != tool_input or tool != raw_tool:   # what Allow would run is not all shown: it can only be denied
         req["clipped"] = True
     f = folder / f"{rid}.json"

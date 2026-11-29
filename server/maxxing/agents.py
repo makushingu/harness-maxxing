@@ -110,7 +110,8 @@ CHAT_TEXT_MAX = 50000                          # ...of a message of the owner's 
 MAX_DEPTH = 3                                  # agent -> agent hops
 MAX_DOMAINS = 50
 MAX_RULES = 20
-RULE_TOOLS = ("Bash", "Write", "Edit", "WebFetch", "*")   # `rules`: the tool a rule watches (* = any tool)
+RULE_KINDS = ("shell", "write", "edit", "fetch", "*")     # `rules`: the kind of tool a rule watches (* = any tool)
+RULE_OLD_NAMES = {"Bash": "shell", "Write": "write", "Edit": "edit", "WebFetch": "fetch"}   # written before kinds: still read
 DOMAIN_RE = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}\Z")
 # a wildcard covers a site, never a whole extension: "*.com" or "*.co.uk" (or a host where anyone gets a name) would
 # open most of the internet to the agent's sandbox
@@ -398,7 +399,8 @@ def _clean_writable(v: Any, strict: bool = False) -> list[str]:
 
 def _clean_rules(v: Any, strict: bool = False) -> list[dict]:
     """Fixed rules checked before every tool call (a Claude Code PreToolUse hook): {tool, match, reason} refuses a
-    call of `tool` whose input contains `match` (case-insensitive)."""
+    call of a `tool` kind (shell, write, edit, fetch or *) whose input contains `match` (case-insensitive). The old
+    names (Bash, Write, Edit, WebFetch) are still read, and saved as the kind."""
     out: list[dict] = []
     for r in v if isinstance(v, list) else []:
         if not isinstance(r, dict):
@@ -408,9 +410,10 @@ def _clean_rules(v: Any, strict: bool = False) -> list[dict]:
         if strict and (_utf8(match) != match or _utf8(reason) != reason):
             raise AgentError(400, "bad_rule", "A rule cannot hold a lone surrogate character")
         match, reason = _utf8(match), _utf8(reason)
-        if tool not in RULE_TOOLS or not match:
+        tool = RULE_OLD_NAMES.get(tool, tool)
+        if tool not in RULE_KINDS or not match:
             if strict:
-                raise AgentError(400, "bad_rule", "A rule needs a tool (Bash, Write, Edit, WebFetch or *) and a text")
+                raise AgentError(400, "bad_rule", "A rule needs a tool (shell, write, edit, fetch or *) and a text")
             continue
         out.append({"tool": tool, "match": match, "reason": reason})
     return out[:MAX_RULES]

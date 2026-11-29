@@ -1,5 +1,6 @@
-"""Engines (maxxing/engines): ONE active engine for the whole of Harness - Claude Code by default, OpenCode through
-its adapter. No per-session engine, no hidden fallback; the engine that takes a session over reads what it missed."""
+"""Engines (maxxing/engines): ONE active engine for the whole of Harness - Claude Code by default, OpenCode and Codex
+through their helpers (engines/helper.py). No per-session engine, no hidden fallback; the engine that takes a session
+over reads what it missed. What every engine must do is in test_engine_conformance.py."""
 from __future__ import annotations
 
 import json
@@ -10,6 +11,7 @@ import shutil
 import pytest
 
 from maxxing import config, engines, providers, vault
+from maxxing.engines import contract
 
 from conftest import all_events, wait_for, wait_idle
 
@@ -55,6 +57,20 @@ def _notes(client, sid: str) -> list[str]:
     return [e["text"] for e in all_events(client, sid) if e["type"] == "note"]
 
 
+def _journal(sid: str) -> list[dict]:
+    """The lines of the session's journal, as written (what the API serves and the UI draws)."""
+    from maxxing.sessions import store
+    return [json.loads(x) for x in store.log_path(sid).read_text().splitlines() if x.strip()]
+
+
+def _only_harness_events(sid: str) -> list[dict]:
+    """A journal holds `mx_*` lines and valid v2 events, nothing in an engine's own format."""
+    lines = _journal(sid)
+    for e in lines:
+        assert str(e.get("type", "")).startswith("mx_") or (e.get("v") == contract.VERSION and not contract.check(e)), e
+    return lines
+
+
 def _turns(client, sid: str, n: int) -> dict:
     return wait_for(lambda: (x := client.get(f"/api/sessions/{sid}").json())["turns"] == n
                     and x["state"] in ("idle", "error") and x)
@@ -68,15 +84,23 @@ def test_claude_code_by_default_and_no_engine_per_session(client, topic, oc, mx)
     assert _calls(oc) == [] and _claude(mx)
 
 
-def test_an_opencode_session_runs_through_the_adapter_and_resumes_its_thread(client, topic, oc, mx):
+def test_an_opencode_session_runs_through_its_helper_and_resumes_its_thread(client, topic, oc, mx):
     _on()
     s = client.post("/api/sessions", json={"path": topic, "message": "TOOL please"}).json()
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", done
     assert done["engine"] == "opencode"
     evs = all_events(client, s["id"])
-    assert any(e["type"] == "tool_use" and e["name"] == "Write" and e["input"]["file_path"].endswith("fake.txt")
-               for e in evs)
+    use = next(e for e in evs if e["type"] == "tool_use")
+    assert use["name"] == "write" and use["kind"] == "write"                 # OpenCode's own name, what it does
+    assert use["input"]["file_path"].endswith("fake.txt") and use["paths"] == [use["input"]["file_path"]]
+    lines = _only_harness_events(s["id"])
+    assert {e["type"] for e in lines if not e["type"].startswith("mx_")} >= {"init", "usage", "tool_use",
+                                                                             "tool_result", "assistant", "result"}
+    res = [e for e in lines if e["type"] == "result"][-1]
+    assert res["cost_kind"] == "reported" and res["cost_usd"] == pytest.approx(0.003)   # this turn's, not a total
+    assert res["usage"] == {"input": 2000 + 2100, "output": 50 + 20 + 5, "cache_read": 6000 + 6100, "cache_write": 0}
+    assert res["model"]
     assert any(e["type"] == "tool_result" and "Wrote file" in e["text"] for e in evs)
     assert "Fake OpenCode answer to: TOOL please" in _texts(client, s["id"])
     assert done["cost_usd"] == pytest.approx(0.003)
@@ -90,7 +114,7 @@ def test_an_opencode_session_runs_through_the_adapter_and_resumes_its_thread(cli
     second = _calls(oc)[1]
     ses = second["argv"][second["argv"].index("-s") + 1]
     assert ses.startswith("ses_")                                # the same OpenCode session
-    assert done["cost_usd"] == pytest.approx(0.005)              # running total of the thread, like Claude Code
+    assert done["cost_usd"] == pytest.approx(0.005)              # the session's sum: each turn adds its own cost
     assert _claude(mx) == []                                     # nothing ran on Claude Code
 
 
@@ -301,6 +325,37 @@ def test_path_rules_are_written_the_way_opencode_matches_them(tmp_path):
     assert opencode.resources(ws, root) == [ws, "**/.maxxing.json", ".maxxing.json"]
 
 
+def test_opencode_permissions_come_from_the_rules_and_the_policy_of_the_turn(tmp_path, mx):
+    from maxxing.engines import helper, opencode, rules
+    spec = contract.TurnSpec(
+        session="s", cwd=str(tmp_path), only_kinds=["read"], add_dirs=["/data"],
+        tools_off=["WebFetch", "Bash(rm:*)", "mcp__acme__send", rules.rule("subagent"), "mcp__devices"],
+        policy=contract.Policy(deny=[rules.read("/srv/state/secrets.json"), rules.edit("/ws/**/.maxxing.json"),
+                                     rules.rule("ask_user")]))
+    rules_ = opencode.config_for(helper.Run(eng=opencode, spec=spec, cwd=str(tmp_path), tid="t",
+                                            model="a/b"))["permissions"]
+    deny = {(r["action"], r["resource"]) for r in rules_ if r["effect"] == "deny"}
+    assert {("shell", "*"), ("edit", "*"), ("glob", "*"), ("webfetch", "*"), ("subagent", "*")} <= deny   # only_kinds
+    assert ("shell", "rm *") in deny and ("acme_send", "*") in deny and ("devices_*", "*") in deny
+    assert ("question", "*") in deny                                          # the policy's whole-kind rule
+    assert ("read", "/srv/state/secrets.json") in deny and ("read", "*") not in deny
+    assert any(a == "edit" and r.endswith(".maxxing.json") for a, r in deny)
+    assert {"action": "external_directory", "resource": "/data/**", "effect": "allow"} in rules_
+    assert rules_.index({"action": "external_directory", "resource": "/data/**", "effect": "allow"}) < \
+        rules_.index({"action": "read", "resource": "/srv/state/secrets.json", "effect": "deny"})   # denied paths last
+
+
+def test_what_an_engine_cannot_enforce_is_refused_up_front():
+    from maxxing.engines import rules
+    for eid in ("opencode", "codex"):
+        assert "own rules" in engines.unsupported(eid, agent=True, guard=True)     # no hook before each tool call
+    assert engines.unsupported("claude-code", agent=True, guard=True) == ""
+    assert "forbidding shell" in engines.unsupported("codex", agent=True, tools=([], [rules.shell("rm:*")]))
+    assert engines.unsupported("codex", agent=True, tools=([], [rules.read("/srv/s.json"), rules.rule("write"),
+                                                                 rules.rule("edit")])) == ""       # walls
+    assert engines.unsupported("opencode", agent=True, tools=(["Bash(rm:*)"], [rules.shell("x")])) == ""   # its own
+
+
 def test_nothing_calls_claude_code_behind_the_active_engine():
     """Every call of a model goes through the active engine (engines.command / engines.quick). The only files that
     may start `claude` themselves are Claude Code's own: its sign-in test, its MCP settings, the doctor, the side
@@ -408,7 +463,7 @@ def _signals(d: Path) -> list[dict]:
         return []
 
 
-def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, mx):
+def test_codex_runs_through_its_helper_with_the_openai_key(client, topic, cx, mx):
     r = client.get("/api/engines").json()
     c = next(e for e in r["engines"] if e["id"] == "codex")
     assert c["installed"] == "0.172.0" and c["needs"] == ["signin"] and not c["ready"]
@@ -424,9 +479,14 @@ def test_codex_runs_through_its_adapter_with_the_openai_key(client, topic, cx, m
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", done
     evs = all_events(client, s["id"])
-    assert [e["name"] for e in evs if e["type"] == "tool_use"].count("Bash") == 1   # started, then its result
-    assert any(e["type"] == "tool_use" and e["name"] == "Write" for e in evs)
-    assert any(e["type"] == "tool_use" and e["name"] == "TodoWrite" for e in evs)
+    uses = {e["name"]: e for e in evs if e["type"] == "tool_use"}
+    assert [e["name"] for e in evs if e["type"] == "tool_use"].count("shell") == 1   # started, then its result
+    assert uses["shell"]["kind"] == "shell" and uses["shell"]["input"] == {"command": "echo hi > fake.txt"}
+    assert uses["apply_patch"]["kind"] == "edit" and uses["apply_patch"]["paths"][0].endswith("fake.txt")
+    assert uses["update_plan"]["kind"] == "todo" and uses["update_plan"]["input"]["todos"][0]["status"] in (
+        "pending", "completed")
+    res = [e for e in _only_harness_events(s["id"]) if e["type"] == "result"][-1]
+    assert res["cost_kind"] == "estimated" and res["cost_usd"] == pytest.approx(LUNA, abs=1e-4)
     assert any("Fake Codex answer to:" in t for t in _texts(client, s["id"]))
     first = _calls(cx)[0]
     assert first["argv"][first["argv"].index("-m") + 1] == "gpt-6-luna" and "resume" not in first["argv"]
@@ -551,47 +611,117 @@ def test_stop_lets_codex_end_its_turn(client, topic, cx):
     assert [x["signal"] for x in _signals(cx)] == ["INT"]
 
 
-def _adapter(eng: str, mx: dict, cwd: Path, *args: str) -> tuple[int, list[dict]]:
-    """The adapter run by hand, as the runner would (stream-json out, the prompt as argument)."""
+def _helper(eng: str, mx: dict, cwd: Path, *messages: str, thread: str = "t-1", fresh: bool = True, model: str = "",
+            budget: float | None = None, ephemeral: bool = False, policy: "contract.Policy | None" = None,
+            only_kinds: list | None = None, instructions: str = "", system: str = "") -> tuple[int, list[dict], str]:
+    """A helper run by hand, as the runner would: the start command, then one message per turn, then end of input.
+    -> (exit code, its events - every one checked by contract.check -, its stderr)."""
     import os
     import subprocess
     import sys
-    p = subprocess.run([sys.executable, "-m", f"maxxing.engines.{eng}", "-p", "--output-format", "stream-json",
-                        "--verbose", "--strict-mcp-config", *args], cwd=cwd, capture_output=True, text=True,
-                       timeout=60, env={**os.environ, "MAXXING_STATE": str(mx["state"])})
-    return p.returncode, [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    spec = contract.TurnSpec(session="s", cwd=str(cwd), thread=thread, fresh=fresh, model=model, budget_usd=budget,
+                             ephemeral=ephemeral, mcp_strict=True, policy=policy or contract.Policy(),
+                             only_kinds=only_kinds, instructions=instructions, system=system)
+    p = subprocess.run([sys.executable, "-m", f"maxxing.engines.{eng}"],
+                       input=contract.cmd_start(spec) + "".join(contract.cmd_message(m) for m in messages),
+                       cwd=cwd, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    evs = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    for e in evs:
+        assert contract.check(e) == "", e
+    return p.returncode, evs, p.stderr
 
 
-@pytest.mark.parametrize("eng,model,budget", [("codex", "gpt-6-luna", "0.001"),
-                                              ("opencode", "openrouter/openrouter/free", "0.1")])
+def _results(evs: list[dict]) -> list[dict]:
+    return [e for e in evs if e["type"] == "result"]
+
+
+@pytest.mark.parametrize("eng,model,budget", [("codex", "gpt-6-luna", 0.001),
+                                              ("opencode", "openrouter/openrouter/free", 0.1)])
 def test_an_agents_budget_stops_the_turn(oc, cx, mx, eng, model, budget):
     import time as _t
     _key()
     t0 = _t.time()
-    rc, evs = _adapter(eng, mx, mx["ws"], "--model", model, "--max-budget-usd", budget, "--session-id", "b-1", "SLOW")
-    res = [e for e in evs if e["type"] == "result"][-1]
-    assert res["subtype"] == "error_max_budget_usd" and rc == 1 and _t.time() - t0 < 20, res
-    assert res["total_cost_usd"] >= float(budget)
+    rc, evs, _ = _helper(eng, mx, mx["ws"], "SLOW", model=model, budget=budget)
+    res = _results(evs)[-1]
+    assert res["stop_reason"] == "budget" and not res["ok"] and rc == 1 and _t.time() - t0 < 20, res
+    assert res["cost_usd"] >= budget                                    # this turn's cost, past what was left
 
 
-def test_codex_result_counts_tokens_once_and_keeps_the_running_cost(cx, mx):
-    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--session-id", "t-1", "hi")
+def test_codex_result_counts_tokens_once_and_gives_this_turns_cost(cx, mx):
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", model="gpt-6-luna")
     assert rc == 0
-    init = [i for i, e in enumerate(evs) if e["type"] == "system"]
-    assert init == [0]                                                    # init first, once
+    assert [i for i, e in enumerate(evs) if e["type"] == "init"] == [0]     # init first, once
     res = evs[-1]
-    assert res["usage"]["input_tokens"] == 400 and res["usage"]["cache_read_input_tokens"] == 800
-    assert res["usage"]["output_tokens"] == 30                            # reasoning is part of Codex's output
-    assert res["total_cost_usd"] == pytest.approx(LUNA)
-    answer = [e for e in evs if e["type"] == "assistant"][-1]["message"]
-    assert sum(answer["usage"][k] for k in ("input_tokens", "cache_read_input_tokens")) == 1200   # its context
-    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--resume", "t-1", "again")
-    assert evs[-1]["total_cost_usd"] == pytest.approx(2 * LUNA)             # the thread's total, kept across processes
-    assert evs[-1]["modelUsage"]["gpt-6-luna"]["costUSD"] == pytest.approx(2 * LUNA)
-    rc, evs = _adapter("codex", mx, mx["ws"], "--model", "gpt-6-luna", "--output-format", "json", "hi")
-    assert "--ephemeral" in _calls(cx)[-1]["argv"]
-    rc, evs = _adapter("codex", mx, mx["ws"], "--resume", "never-seen", "hi")
-    assert rc == 1 and [e["type"] for e in evs] == ["result"]               # no init: the runner starts again
+    assert res["type"] == "result" and res["ok"] and res["stop_reason"] == "done" and res["cost_kind"] == "estimated"
+    assert res["usage"] == {"input": 400, "output": 30, "cache_read": 800, "cache_write": 0}   # reasoning is in output
+    assert res["cost_usd"] == pytest.approx(LUNA) and res["model"] == "gpt-6-luna" and res["context_window"] == 258_400
+    use = [e for e in evs if e["type"] == "usage"]
+    assert len(use) == 1 and use[0]["input"] + use[0]["cache_read"] == 1200   # its context: the last model call
+    assert evs.index(use[0]) < next(i for i, e in enumerate(evs) if e["type"] == "assistant")   # said before its content
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "again", model="gpt-6-luna", fresh=False)
+    assert _results(evs)[-1]["cost_usd"] == pytest.approx(LUNA)             # its own turn: no running total any more
+    assert "thread_cost_total" not in _results(evs)[-1]
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", "again", model="gpt-6-luna", thread="t-2")   # two turns, one process
+    assert [e["type"] for e in evs].count("init") == 2 and len(_results(evs)) == 2
+    assert "--ephemeral" not in _calls(cx)[-1]["argv"] and "resume" in _calls(cx)[-1]["argv"]
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", model="gpt-6-luna", ephemeral=True, thread="")
+    assert "--ephemeral" in _calls(cx)[-1]["argv"] and _results(evs)[-1]["ok"]
+    rc, evs, err = _helper("codex", mx, mx["ws"], "hi", fresh=False, thread="never-seen")
+    assert rc == 1 and evs == [] and "harness: thread lost" in err           # no init: the runner starts again
+    rc, evs, err = _helper("codex", mx, mx["ws"], "hi", thread="t-1")        # created by an earlier turn
+    assert rc == 1 and evs == [] and "harness: thread exists" in err
+
+
+def test_opencode_helper_reports_the_steps_and_this_turns_cost(oc, mx):
+    _key()
+    rc, evs, _ = _helper("opencode", mx, mx["ws"], "TOOL", "plain", model="openrouter/openrouter/free")
+    assert rc == 0
+    kinds = [e["type"] for e in evs]
+    assert kinds.index("usage") < kinds.index("tool_use") < kinds.index("tool_result")   # a call's usage comes first
+    first, second = _results(evs)
+    assert first["cost_usd"] == pytest.approx(0.003) and second["cost_usd"] == pytest.approx(0.002)
+    assert first["cost_kind"] == second["cost_kind"] == "reported" and first["usage"]["input"] == 2000 + 2100
+    assert _calls(oc)[1]["argv"][_calls(oc)[1]["argv"].index("-s") + 1].startswith("ses_")   # the same OpenCode thread
+    rc, evs, err = _helper("opencode", mx, mx["ws"], "hi", fresh=False, thread="never-seen")
+    assert rc == 1 and evs == [] and "harness: thread lost" in err
+    rc, evs, err = _helper("opencode", mx, mx["ws"], "hi", thread="t-1")
+    assert rc == 1 and evs == [] and "harness: thread exists" in err
+
+
+def test_a_helper_wants_its_start_command_first(oc, mx):
+    import os
+    import subprocess
+    import sys
+    p = subprocess.run([sys.executable, "-m", "maxxing.engines.opencode"], input=contract.cmd_message("hi"),
+                       capture_output=True, text=True, timeout=30, env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    assert p.returncode == 2 and "start command" in p.stderr and p.stdout == ""
+    p = subprocess.run([sys.executable, "-m", "maxxing.engines.codex", "--version"], capture_output=True, text=True,
+                       timeout=30, env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    assert p.returncode == 0 and "codex" in p.stdout
+
+
+def test_an_ephemeral_turn_is_given_what_it_asks_for_and_nothing_else(oc, cx, mx):
+    _key()
+    _openai()
+    rc, evs, _ = _helper("opencode", mx, mx["ws"], "hi", ephemeral=True, thread="", only_kinds=["read"],
+                         instructions="Answer in one word.", model="openrouter/openrouter/free")
+    c = _calls(oc)[-1]
+    assert _results(evs)[-1]["ok"] and not c["config"].get("mcp")
+    deny = {(r["action"], r["resource"]) for r in c["config"]["permissions"] if r["effect"] == "deny"}
+    assert ("shell", "*") in deny and ("edit", "*") in deny and ("websearch", "*") in deny and ("read", "*") not in deny
+    assert len(c["config"]["instructions"]) == 1 and not list((oc.parent / "state" / "engines" / "opencode" /
+                                                               "prompts").glob("oneshot-*"))   # left nothing behind
+    from maxxing.engines import helper, opencode
+    spec = contract.TurnSpec(session="s", cwd=str(mx["ws"]), ephemeral=True, instructions="Answer in one word.",
+                             system="Be brief.", only_kinds=[])
+    run = helper.Run(eng=opencode, spec=spec, cwd=spec.cwd, tid="oneshot-1", model="openrouter/x/y")
+    cfg = opencode.config_for(run)
+    assert [Path(f).read_text() for f in cfg["instructions"]] == ["Answer in one word.\n\nBe brief."]   # no memory, no skills
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", ephemeral=True, thread="", only_kinds=[],
+                         instructions="Answer in one word.", model="gpt-6-luna")
+    prof = _calls(cx)[-1]["profile"]
+    assert prof["developer_instructions"] == "Answer in one word." and prof["web_search"] == "disabled"
 
 
 def test_codex_sign_in_by_code(cx, mx, monkeypatch):
@@ -712,9 +842,8 @@ def test_codex_under_protect_the_secrets_cannot_read_them_but_its_maxxing_can(cl
 def test_codex_cost_is_estimated_at_list_prices():
     from maxxing.engines import codex
     table = {"openai/gpt-6-luna": {"prompt": 2e-6, "completion": 1e-5, "cache_read": 2e-7}}
-    u = codex.claude_usage({"input_tokens": 1200, "cached_input_tokens": 800, "output_tokens": 40})
-    assert u == {"input_tokens": 400, "output_tokens": 40, "cache_read_input_tokens": 800,
-                 "cache_creation_input_tokens": 0}
+    u = codex.token_usage({"input_tokens": 1200, "cached_input_tokens": 800, "output_tokens": 40})
+    assert u == {"input": 400, "output": 40, "cache_read": 800, "cache_write": 0}
     assert codex.cost_of("gpt-6-luna", u, table) == round(400 * 2e-6 + 800 * 2e-7 + 40 * 1e-5, 6)
     assert codex.cost_of("openai/gpt-6-luna", u, table) > 0                  # its OpenRouter id
     assert codex.cost_of("unknown", u, table) == 0.0 and codex.cost_of("", u, table) == 0.0

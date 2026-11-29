@@ -35,7 +35,8 @@ agents (with their forbidden tools), the Sandbox mode of a topic, sandboxed agen
   and the Harness Browser's "take over" work); remote ones are let through its allowed sites.
 - **Images and videos**: its generation tools are off (billed by the provider apart from the turn's cost).
 - **An agent's forbidden tools**: writing, the web and MCP servers by the sandbox, finer rules (a forbidden command)
-  by OpenCode's own permissions.
+  by OpenCode's own permissions. An agent with its own rules (checked before each tool call) is refused with the
+  reason.
 - **Skills**: the list of your skills is in its instructions.
 - **MCP servers**: those of Settings -> MCP and Harness's own; a sign-in done in Claude Code is reused.
 - **Cost**: in dollars, as the provider reports it.

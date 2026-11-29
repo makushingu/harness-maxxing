@@ -2681,7 +2681,7 @@ class Gateway:
                 d = await asyncio.to_thread(approvals.get, rid)
                 if d.get("clipped"):
                     return approvals.CLIPPED_NOTE[:190]
-                if not approvals.summary(str(d.get("tool") or ""), d.get("input"))[1]:
+                if not approvals.summary(str(d.get("tool") or ""), d.get("input"), approvals.tool_kind(d))[1]:
                     return _w("approval_cut")[:190]
             await asyncio.to_thread(approvals.decide, rid, decision, "", "telegram")
             approval_done(rid, decision)                   # edited here: with feed alerts approvals.py no longer does
@@ -3667,7 +3667,7 @@ def _approval_send_sync(d: dict) -> None:
     path = d.get("agent_path") or ""
     target = _agent_target(tok, chat, path)
     name = fmt.escape(_agent_display(path) if path else approvals.requester(d)[0])
-    what, whole = approvals.summary(str(d.get("tool") or ""), d.get("input"))
+    what, whole = approvals.summary(str(d.get("tool") or ""), d.get("input"), approvals.tool_kind(d))
     html = _w("approval_ask", name=name, what=fmt.escape(what))
     if not whole:                                  # part of it only: Allow from the request card, which shows it all
         html += "\n" + _w("approval_cut")

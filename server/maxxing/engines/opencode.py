@@ -1,25 +1,25 @@
-"""OpenCode adapter: runs a Harness turn with OpenCode (any model of any provider, with an API key).
+"""OpenCode helper: runs a Harness turn with OpenCode (any model of any provider, with an API key).
 
-    python -m maxxing.engines.opencode -p --output-format stream-json --input-format stream-json --verbose \
-        [--session-id ID | --resume ID] [--model provider/model] [--append-system-prompt TEXT] [--mcp-config F] ...
+    python -m maxxing.engines.opencode           (Harness's helper protocol: engines/helper.py)
 
-It takes the flags of `claude -p` that the runner passes (docs/dev/ENGINES.md, "The engine protocol"), reads the user
-messages on stdin (one stream-json line each, `control_request interrupt` cuts the running one short), runs each
-with `opencode run --standalone --format json` and prints Claude Code's stream-json events: `system/init`, one
-`assistant` message per model step (text, thinking, tool_use blocks, with the step's token usage), a `user` message
-with the tool results, then `result` (the thread's running cost, like Claude Code). Flags it has no use for are
-ignored (the capability matrix tells the UI what OpenCode cannot do).
+It reads the start command and the user messages on stdin (`cmd_start` with the TurnSpec, then one `cmd_message` per
+turn, `cmd_interrupt` cuts the running one short), runs each message with `opencode run --standalone --format json`
+and prints Harness events: `init`, per model step its `usage`, then the step's `assistant` / `thinking` / `tool_use` /
+`tool_result` events (a tool keeps OpenCode's own name and gets a `kind`), and one `result` with THIS turn's cost
+(OpenCode reports it: cost_kind `reported`). What OpenCode has no use for in the TurnSpec is ignored (CAPS tells the
+UI what OpenCode cannot do; `Driver.enforces` how it applies a Policy).
 
-Threads: Harness picks the id (`--session-id`); OpenCode gives its own (`ses_...`): the map and the thread's running
-cost are kept in <state>/engines/opencode/threads.json; a session OpenCode no longer has is reported lost before
-`opencode run -s` would silently start an empty one (`thread_alive`). OpenCode keeps its data (sessions, snapshots)
-in <state>/engines/opencode/home (XDG folders; HOME stays the real one, so `~/.claude/skills` is still found).
-Memory: OpenCode reads every CLAUDE.md from the folder up (it does not follow `@memory.md` imports): the adapter adds
-the imported files of the folder's own CLAUDE.md, and the text of `--append-system-prompt` (which carries the levels
-above), as `instructions`.
+Threads: Harness picks the id (`spec.thread`); OpenCode gives its own (`ses_...`): the map is kept in
+<state>/engines/opencode/threads.json; a session OpenCode no longer has is reported lost before `opencode run -s`
+would silently start an empty one (`thread_alive`). OpenCode keeps its data (sessions, snapshots) in
+<state>/engines/opencode/home (XDG folders; HOME stays the real one, so `~/.claude/skills` is still found).
+Memory: OpenCode reads every CLAUDE.md from the folder up (it does not follow `@memory.md` imports): the helper adds
+the imported files of the folder's own CLAUDE.md, and the turn's instructions (`spec.system`, which carries the levels
+above), as `instructions`. Its own permissions (OPENCODE_CONFIG_CONTENT) carry the tools forbidden to the turn and the
+files its Policy refuses (`permissions`), its MCP servers are those of the turn (helper.servers_of).
 
 The pinned OpenCode is installed by `maxxing engines install opencode` (npm, the platform package only). The shared
-half (arguments, main loop, process, interrupt, budget) is engines/adapter.py. Stdlib only.
+half (start command, message loop, process, interrupt, budget, the driver) is engines/helper.py. Stdlib only.
 """
 from __future__ import annotations
 
@@ -33,35 +33,37 @@ import sys
 import time
 from pathlib import Path
 
-from maxxing.engines import adapter, mcp_bridge, skills
+from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
 
 ID, LABEL = "opencode", "OpenCode"
-TOOL_RULES = True       # matrix `tool_rules`: its permissions refuse what Claude Code's rules refuse
+TOOL_RULES = True       # CAPS `tool_rules`: its permissions refuse what the turn's tool rules refuse
 FORWARDED_ENV = ("MAXXING_OPENCODE_BIN", "FAKE_OPENCODE_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
-ADAPTER_VERSION = "1"
+ADAPTER_VERSION = "2"
+COST_KIND = "reported"              # OpenCode says the dollars of each step
 DEFAULT_MODEL = "openrouter/openrouter/free"
 WINDOW = 128_000                    # context window reported when OpenCode does not say (most models: more)
 
-# OpenCode tool -> (Claude Code tool name, input field map). The UI draws Claude Code's tools (cards, diffs).
+# OpenCode tool -> (kind, input field map to the canonical names of contract.INPUT_FIELDS). The tool keeps its own name.
 TOOLS: dict[str, tuple[str, dict[str, str]]] = {
-    "shell": ("Bash", {"command": "command", "description": "description", "timeout": "timeout"}),
-    "bash": ("Bash", {"command": "command", "description": "description", "timeout": "timeout"}),
-    "read": ("Read", {"filePath": "file_path", "path": "file_path", "offset": "offset", "limit": "limit"}),
-    "write": ("Write", {"filePath": "file_path", "path": "file_path", "content": "content"}),
-    "edit": ("Edit", {"filePath": "file_path", "path": "file_path", "oldString": "old_string", "newString": "new_string",
-                      "replaceAll": "replace_all"}),
-    "glob": ("Glob", {"pattern": "pattern", "path": "path"}),
-    "grep": ("Grep", {"pattern": "pattern", "path": "path", "include": "glob"}),
-    "list": ("Glob", {"path": "path"}),
-    "webfetch": ("WebFetch", {"url": "url", "format": "format"}),
-    "websearch": ("WebSearch", {"query": "query"}),
-    "todowrite": ("TodoWrite", {"todos": "todos"}),
-    "task": ("Task", {"description": "description", "prompt": "prompt", "subagent_type": "subagent_type"}),
-    "subagent": ("Task", {"description": "description", "prompt": "prompt", "subagent_type": "subagent_type",
-                          "agent": "subagent_type"}),
-    "skill": ("Skill", {"name": "skill", "id": "skill"}),
+    "shell": ("shell", {"command": "command", "description": "description", "timeout": "timeout"}),
+    "bash": ("shell", {"command": "command", "description": "description", "timeout": "timeout"}),
+    "read": ("read", {"filePath": "file_path", "path": "file_path", "offset": "offset", "limit": "limit"}),
+    "write": ("write", {"filePath": "file_path", "path": "file_path", "content": "content"}),
+    "edit": ("edit", {"filePath": "file_path", "path": "file_path", "oldString": "old_string",
+                      "newString": "new_string", "replaceAll": "replace_all"}),
+    "glob": ("search", {"pattern": "pattern", "path": "path"}),
+    "grep": ("search", {"pattern": "pattern", "path": "path", "include": "glob"}),
+    "list": ("search", {"path": "path"}),
+    "webfetch": ("fetch", {"url": "url", "format": "format"}),
+    "websearch": ("web_search", {"query": "query"}),
+    "todowrite": ("todo", {"todos": "todos"}),
+    "task": ("subagent", {"description": "description", "prompt": "prompt", "subagent_type": "subagent_type"}),
+    "subagent": ("subagent", {"description": "description", "prompt": "prompt", "subagent_type": "subagent_type",
+                              "agent": "subagent_type"}),
+    "skill": ("skill", {"name": "skill", "id": "skill"}),
+    "question": ("ask_user", {}),
 }
 
 # -- paths -----------------------------------------------------------------------------------------------------
@@ -76,7 +78,7 @@ def home() -> Path:
 
 def platform_package() -> str:
     """The npm package holding the OpenCode binary for this machine (one of @opencode/cli's optional deps)."""
-    system, arch = adapter.machine()
+    system, arch = helper.machine()
     system = "windows" if system == "win32" else system
     name = f"cli-{system}-{arch}"
     if system == "linux" and arch == "x64":
@@ -118,7 +120,7 @@ def env_for(base: dict[str, str]) -> dict[str, str]:
 
 def thread_alive(ses: str) -> bool:
     """Whether OpenCode still has this session (2.x: `session_v2` of its database). `opencode run -s` with an unknown
-    id silently starts an empty session under that id: the adapter must ask first. Unsure (no table) = alive."""
+    id silently starts an empty session under that id: the helper must ask first. Unsure (no table) = alive."""
     db = home() / "home" / "data" / "opencode" / "opencode.db"
     if not db.is_file():
         return db.parent.is_dir()                        # its data wiped: gone; only the file renamed: unsure
@@ -129,9 +131,6 @@ def thread_alive(ses: str) -> bool:
         return True
 
 
-# -- arguments -------------------------------------------------------------------------------------------------
-
-RULE = re.compile(r"^(Read|Edit|Write)\((/?/.+)\)$")
 
 
 def project_root(cwd: str) -> str:
@@ -159,91 +158,77 @@ def resources(path: str, root: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def deny_rules(settings: str | None, cwd: str) -> list[dict]:
-    """Claude Code's `permissions.deny` path rules of --settings (`Read(//abs/path)`, `Edit(//…/.maxxing.json)`: the
-    server's secrets, a topic's own settings) -> OpenCode's permissions (`--auto` never approves an explicit deny).
-    Like Claude Code, they cover the file tools, not a shell command."""
+# -- permissions -----------------------------------------------------------------------------------------------
+
+# the tool kinds of the rules -> OpenCode v2 permission actions
+KIND_ACTIONS = {"read": ("read",), "write": ("edit",), "edit": ("edit",), "search": ("glob", "grep"),
+                "shell": ("shell",), "subagent": ("subagent",), "skill": ("skill",), "ask_user": ("question",),
+                "fetch": ("webfetch",), "web_search": ("websearch",)}
+ACTIONS = ("read", "edit", "glob", "grep", "shell", "subagent", "skill", "question", "webfetch", "websearch",
+           "generate_image", "external_directory", "execute")
+
+
+def _path_rule(kind: str, pattern: str) -> bool:
+    return kind in ("read", "write", "edit") and pattern.startswith("/")
+
+
+def deny_rules(rules: list[str], cwd: str) -> list[dict]:
+    """The path rules (`read(/abs/path)`, `edit(/ws/**/.maxxing.json)`: the server's secrets, a topic's own settings) ->
+    OpenCode's permissions (`--auto` never approves an explicit deny). They cover the file tools, not a shell command."""
     out: list[dict] = []
     root = project_root(cwd)
-    for r in ((adapter.load_json(settings).get("permissions") or {}).get("deny") or []):
-        m = RULE.match(str(r))
-        if not m:
+    for kind, pattern, _name in sandbox.parsed(rules):
+        if not _path_rule(kind, pattern):
             continue
-        path = m.group(2)[1:] if m.group(2).startswith("//") else m.group(2)
-        action = "read" if m.group(1) == "Read" else "edit"
+        path = pattern[1:] if pattern.startswith("//") else pattern
+        action = "read" if kind == "read" else "edit"
         out += [{"action": action, "resource": x, "effect": "deny"} for x in resources(path, root)]
     return out
 
 
-# Claude Code's tool names -> OpenCode v2 permission actions (`--tools` / `--disallowedTools` of the runner)
-ACTIONS = ("read", "edit", "glob", "grep", "shell", "subagent", "skill", "question", "webfetch", "websearch",
-           "generate_image", "external_directory", "execute")
-TOOL_ACTION = {"Read": "read", "LS": "read", "Write": "edit", "Edit": "edit", "MultiEdit": "edit",
-               "NotebookEdit": "edit", "Glob": "glob", "Grep": "grep", "Bash": "shell", "Task": "subagent",
-               "Agent": "subagent", "Skill": "skill", "WebFetch": "webfetch", "WebSearch": "websearch",
-               "AskUserQuestion": "question"}
-_TOOL = re.compile(r"^([A-Za-z_][\w-]*)(?:\((.*)\))?$")
-
-
-def _tool_rule(spec: str) -> tuple[str, str] | None:
-    """`Bash(git push:*)` -> ("shell", "git push *"); `mcp__srv__tool` -> ("srv_tool", "*"); unknown -> None."""
-    m = _TOOL.match(spec.strip())
-    if not m:
-        return None
-    name, pattern = m.group(1), (m.group(2) or "").strip()
-    if name.startswith("mcp__"):
-        parts = name.split("__")
-        action = "_".join(parts[1:]) if len(parts) > 2 else (parts[1] + "_*" if len(parts) == 2 else "")
-    else:
-        action = TOOL_ACTION.get(name, "")
-    if not action:
-        return None
-    if pattern.endswith(":*"):
-        pattern = pattern[:-2] + " *"
-    return action, pattern or "*"
-
-
-def _split(v) -> list[str]:
-    vals = v if isinstance(v, list) else [v]
-    return [x for val in vals if isinstance(val, str) for x in re.split(r"[,\s]+(?![^()]*\))", val) if x.strip()]
-
-
-def tool_rules(o: dict) -> list[dict]:
-    """`--tools` (the only tools the turn has; "" = none) and `--disallowedTools` -> OpenCode deny rules.
-    `--allowedTools` only pre-approves in Claude Code: OpenCode runs with --auto, nothing to add."""
+def tool_rules(spec) -> list[dict]:
+    """The tools the turn is not given (`spec.tools_off`, the policy's deny rules, and for an ephemeral turn every
+    kind but `spec.only_kinds`) -> OpenCode deny rules. Tool allowances need nothing: OpenCode runs with --auto."""
     out: list[dict] = []
-    if "--tools" in o:
-        keep = {r[0] for r in (_tool_rule(t) for t in _split(o.get("--tools") or "")) if r}
+    if spec.only_kinds is not None:
+        keep = {a for k in spec.only_kinds for a in KIND_ACTIONS.get(k, ())}
         out += [{"action": a, "resource": "*", "effect": "deny"} for a in ACTIONS if a not in keep]
-    for spec in _split(o.get("--disallowedTools") or o.get("--disallowed-tools") or ""):
-        r = _tool_rule(spec)
-        if r:
-            out.append({"action": r[0], "resource": r[1], "effect": "deny"})
+    for kind, pattern, _name in sandbox.parsed([*spec.tools_off, *spec.policy.deny]):
+        if _path_rule(kind, pattern):
+            continue                                         # deny_rules
+        if kind == "mcp":
+            srv, _, tool = pattern.partition("/")
+            if srv:
+                out.append({"action": f"{srv}_{tool}" if tool else f"{srv}_*", "resource": "*", "effect": "deny"})
+            continue
+        res = pattern[:-2] + " *" if pattern.endswith(":*") else pattern
+        out += [{"action": a, "resource": res or "*", "effect": "deny"} for a in KIND_ACTIONS.get(kind, ())]
     return out
 
 
-def config_for(o: dict, cwd: str, tid: str) -> dict:
+def config_for(run: "helper.Run") -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
-    instructions = adapter.imported_files(cwd)
-    servers = adapter.servers_of(o, cwd, ID)
-    extra = "\n\n".join(x for x in (o.get("--system-prompt"), o.get("--append-system-prompt"),
-                                     skills.catalogue(cwd), mcp_bridge.note(o.get("_mcp_stale") or [], "OpenCode"))
-                          if x)
+    spec, cwd = run.spec, run.cwd
+    eph = spec.ephemeral
+    instructions = [] if eph else helper.imported_files(cwd)
+    servers = helper.servers_of(run)
+    extra = "\n\n".join(x for x in (spec.instructions, spec.system, "" if eph else skills.catalogue(cwd),
+                                     "" if eph else mcp_bridge.note(run.stale, LABEL)) if x)
     if extra:
         d = home() / "prompts"
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
-        f = d / f"{adapter.safe_name(tid)}.md"
+        f = d / f"{helper.safe_name(run.tid)}.md"
         f.write_text(extra)
         instructions.append(str(f))
     # its own scheduler off: an automation lives in OpenCode's database, out of Harness's crons, budgets and guards,
     # and only fires while some OpenCode runs (Harness schedules with `maxxing cron` / `maxxing agents cron`)
     cfg: dict = {"instructions": instructions, "share": "disabled", "automations": False}
     extra_dirs = [{"action": "external_directory", "resource": f"{d.rstrip('/')}/**", "effect": "allow"}
-                  for d in (o.get("--add-dir") or []) if isinstance(d, str) and d.startswith("/")]
-    # the last rule that applies wins: the tools, then the folders added (--add-dir), the denied paths last
+                  for d in spec.add_dirs if isinstance(d, str) and d.startswith("/")]
+    # the last rule that applies wins: the tools, then the folders added (spec.add_dirs), the denied paths last
     # its image and video tools off (billed by the provider apart from the turn's cost; Claude Code has none either)
     deny = ([{"action": a, "resource": "*", "effect": "deny"} for a in ("generate_image", "generate_video")]
-            + tool_rules(o) + extra_dirs + deny_rules(o.get("--settings"), cwd))
+            + tool_rules(spec) + extra_dirs + deny_rules([*spec.tools_off, *spec.policy.deny], cwd))
     if deny:
         cfg["permissions"] = deny
     if servers:
@@ -251,55 +236,58 @@ def config_for(o: dict, cwd: str, tid: str) -> dict:
     return cfg
 
 
-def model_of(o: dict) -> str:
+def model_of(spec) -> str:
     """`provider/model` asked by Harness, else the engine's default model (Settings -> Engine). A Claude alias
     (haiku, sonnet, claude-…) is never an OpenCode model."""
-    m = (o.get("--model") or "").strip()
+    m = (spec.model or "").strip()
     if m and "/" in m:
         return m
     try:
         from maxxing import config
         return model_setting(config.load_config())
-    except Exception:  # noqa: BLE001 - the adapter must run even if the config cannot be read
+    except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
         return DEFAULT_MODEL
 
 
 # -- output ----------------------------------------------------------------------------------------------------
 
-def tool_block(part: dict, servers: set[str]) -> tuple[dict, dict]:
-    """An OpenCode tool part (completed or failed) -> Claude Code's tool_use block and its tool_result block."""
+def tool_events(part: dict, servers: set[str]) -> list[dict]:
+    """An OpenCode tool part (completed or failed) -> Harness's tool_use and tool_result events."""
     name = str(part.get("tool") or "tool")
     state = part.get("state") or {}
     raw = state.get("input") or {}
+    srv = ""
     if name in TOOLS:
-        cname, fields = TOOLS[name]
+        kind, fields = TOOLS[name]
         inp = {fields.get(k, k): v for k, v in raw.items()}
-        if cname == "TodoWrite":
-            inp["todos"] = [{"content": t.get("content", ""), "status": t.get("status", "pending"),
-                             "activeForm": t.get("content", "")} for t in inp.get("todos") or [] if isinstance(t, dict)]
+        if kind == "todo":
+            inp["todos"] = [{"content": t.get("content", ""), "status": t.get("status", "pending")}
+                            for t in inp.get("todos") or [] if isinstance(t, dict)]
     else:
-        srv = next((s for s in sorted(servers, key=len, reverse=True) if name.startswith(s + "_")), None)
-        cname, inp = (f"mcp__{srv}__{name[len(srv) + 1:]}" if srv else name), dict(raw)
+        srv = next((s for s in sorted(servers, key=len, reverse=True) if name.startswith(s + "_")), "")
+        kind, inp = ("mcp" if srv else "other"), dict(raw)
     uid = str(part.get("callID") or part.get("id") or f"call_{time.time_ns()}")
+    paths = [inp["file_path"]] if kind in contract.WRITE_KINDS and isinstance(inp.get("file_path"), str) else []
     out = state.get("output")
     if out is None:
         out = state.get("error") or ""
     if not isinstance(out, str):
         out = json.dumps(out)
-    return ({"type": "tool_use", "id": uid, "name": cname, "input": inp},
-            {"type": "tool_result", "tool_use_id": uid, "content": out, "is_error": state.get("status") == "error"})
+    use = contract.tool_use(uid, name, kind, inp, server=srv, paths=paths,
+                            summary_text=contract.short(f"{name[len(srv) + 1:]} ({srv})") if srv else "")
+    return [use, contract.ev("tool_result", tool_use_id=uid, text=contract.clip_text(out),
+                             is_error=state.get("status") == "error")]
 
 
-class Turn(adapter.Turn):
+class Turn(helper.Turn):
     """One user message run by `opencode run`; its events translated as they come."""
 
     STOP_SIGNAL = signal.SIGTERM                         # OpenCode saves the session and ends on SIGTERM
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.blocks: list[dict] = []
-        self.results: list[dict] = []
-        self.step_usage: dict = {}
+        self.servers = set(helper.servers_of(self.run))
+        self.step: list[dict] = []                       # the content of the model step running: after its `usage`
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "run", "--standalone", "--format", "json", "--thinking", "--auto", "-m", self.model]
@@ -314,68 +302,68 @@ class Turn(adapter.Turn):
         self.thread = self.thread or ev.get("sessionID")
         t, part = ev.get("type"), ev.get("part") or {}
         if t == "text" and (part.get("text") or "").strip():
-            self.blocks.append({"type": "text", "text": part["text"]})
+            self.step.append(contract.ev("assistant", text=part["text"]))
             self.text = part["text"]
         elif t == "reasoning" and (part.get("text") or "").strip():
-            self.blocks.append({"type": "thinking", "thinking": part["text"]})
+            self.step.append(contract.ev("thinking", text=part["text"]))
         elif t == "tool_use":
-            use, res = tool_block(part, self.servers)
-            self.blocks.append(use)
-            self.results.append(res)
-            self.flush()                                     # a tool's card shows as soon as it is done
+            self.step += tool_events(part, self.servers)
         elif t == "step_finish":
             tok = part.get("tokens") or {}
             cache = tok.get("cache") or {}
-            # OpenCode 2.x reports the reasoning apart from `output` (and prices both): added, as Claude Code counts it
-            self.step_usage = {"input_tokens": int(tok.get("input") or 0),
-                               "output_tokens": int(tok.get("output") or 0) + int(tok.get("reasoning") or 0),
-                               "cache_read_input_tokens": int(cache.get("read") or 0),
-                               "cache_creation_input_tokens": int(cache.get("write") or 0)}
-            for k, v in self.step_usage.items():
+            # OpenCode 2.x reports the reasoning apart from `output` (and prices both): added
+            u = contract.usage(tok.get("input"), int(tok.get("output") or 0) + int(tok.get("reasoning") or 0),
+                               cache.get("read"), cache.get("write"))
+            for k, v in u.items():
                 self.usage[k] += v
-            self.steps += 1
-            self.flush()
+            self.flush(contract.ev("usage", model=self.model, **u))
             self.spend(self.cost + float(part.get("cost") or 0))
         elif t == "error":
             e = ev.get("error") or {}
             msg = str(e.get("message") or (e.get("data") or {}).get("message") or e.get("name") or "OpenCode error")
             kind = str(e.get("type") or e.get("name") or "")
             self.errors.append(f"{kind}: {msg}" if kind else msg)
-            self.blocks.append({"type": "text", "text": f"API Error ({kind or 'opencode'}): {msg[:1500]}"})
+            self.step.append(contract.ev("assistant", text=f"API Error ({kind or 'opencode'}): {msg[:1500]}",
+                                         error=(kind or "opencode")[:60]))
             self.flush()
 
-    def flush(self) -> None:
-        """The blocks gathered so far as one assistant message (+ the tool results as one user message)."""
-        if self.blocks:
-            adapter.emit({"type": "assistant", "message": {"model": self.model, "id": f"msg_{time.time_ns()}",
-                                                           "type": "message", "role": "assistant",
-                                                           "content": self.blocks, "usage": dict(self.step_usage)},
-                          "parent_tool_use_id": None, "session_id": self.tid})
-        if self.results:
-            adapter.emit({"type": "user", "message": {"role": "user", "content": self.results},
-                          "parent_tool_use_id": None, "session_id": self.tid})
-        self.blocks, self.results = [], []
+    def flush(self, usage: dict | None = None) -> None:
+        """The step's events, its `usage` first (what follows it up to the next `usage` belongs to that call)."""
+        if usage is not None or self.step:
+            self.start()
+        if usage is not None:
+            helper.emit(usage)
+        for e in self.step:
+            helper.emit(e)
+        self.step = []
 
 
-def setup(o: dict, cwd: str, tid: str) -> tuple[dict[str, str], set[str]]:
-    """Per adapter process: OpenCode's config (instructions, permissions, MCP servers) and environment."""
-    cfg = config_for(o, cwd, tid)
+def setup(run: "helper.Run") -> dict[str, str]:
+    """Per helper process: OpenCode's environment, its config (instructions, permissions, MCP servers)."""
     env = env_for(dict(os.environ))
-    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)
-    env["PWD"] = cwd                                     # OpenCode takes its project from $PWD, not the real cwd
-    return env, set((cfg.get("mcp") or {}).get("servers") or {})
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config_for(run))
+    env["PWD"] = run.cwd                                 # OpenCode takes its project from $PWD, not the real cwd
+    return env
 
 
-def cleanup(tid: str) -> None:
-    if tid.startswith("oneshot-"):                       # a short call leaves nothing behind
-        (home() / "prompts" / f"{adapter.safe_name(tid)}.md").unlink(missing_ok=True)
+def cleanup(run: "helper.Run") -> None:
+    if run.spec.ephemeral:                               # a short call leaves nothing behind
+        (home() / "prompts" / f"{helper.safe_name(run.tid)}.md").unlink(missing_ok=True)
+
+
+class Driver(helper.HelperEngine):
+    id, label = ID, LABEL
+
+    def enforces(self) -> dict[str, str]:
+        """Its permissions refuse the denied tools and files itself (`native`); the rest is Harness's walls."""
+        return {**super().enforces(), "deny": "native"}
 
 
 # -- program -------------------------------------------------------------------------------------------------
 
 def install(version: str = PIN) -> tuple[bool, str]:
     """Install the pinned OpenCode binary (npm, this platform's package only, no install scripts)."""
-    return adapter.npm_install(sys.modules[__name__], f"{platform_package()}@{version}", version)
+    return helper.npm_install(sys.modules[__name__], f"{platform_package()}@{version}", version)
 
 
 # The key each provider reads (the vault entry of that name, exposed to sessions, is what OpenCode gets).
@@ -435,11 +423,11 @@ def info(cfg: dict, keys: set[str]) -> dict:
 
 
 def version() -> str | None:
-    return adapter.version_of(binary())
+    return helper.version_of(binary())
 
 
 def main(argv: list[str]) -> int:
-    return adapter.main(argv, sys.modules[__name__])
+    return helper.main(argv, sys.modules[__name__])
 
 
 if __name__ == "__main__":

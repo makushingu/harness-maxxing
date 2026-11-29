@@ -1,24 +1,24 @@
-"""Codex (OpenAI) engine: an adapter that speaks Claude Code's headless protocol to Harness and drives `codex exec`.
+"""Codex (OpenAI) engine: a helper that speaks Harness's protocol (engines/helper.py) and drives `codex exec`.
 
-    python -m maxxing.engines.codex -p --output-format stream-json --input-format stream-json --verbose \\
-        [--session-id ID | --resume ID] [--model M] [--append-system-prompt TEXT] [--mcp-config F] ...
+    python -m maxxing.engines.codex           (the start command and the messages come on stdin)
 
-The runner starts it like `claude -p` (engines.command); each user message on stdin runs one
-`codex exec --json` (`codex exec resume <thread>` from the second one), its JSONL events translated into Claude Code's
-stream-json (assistant / user messages, result). Harness's thread id is kept next to Codex's own thread id and the
-thread's running cost (<state>/engines/codex/threads.json), so `--resume` goes on in the same Codex thread. The shared
-half (arguments, main loop, process, interrupt) is engines/adapter.py.
+Each user message on stdin runs one `codex exec --json` (`codex exec resume <thread>` from the second one), its JSONL
+events translated into Harness events (`init`, `usage`, `assistant`, `thinking`, `tool_use` / `tool_result` with
+Codex's own tool names, one `result` with THIS turn's cost, estimated at list prices: cost_kind `estimated`). Harness's
+thread id is kept next to Codex's own thread id (<state>/engines/codex/threads.json), so a resumed session goes on in
+the same Codex thread. The shared half (start command, message loop, process, interrupt) is engines/helper.py.
 
 What it gives Codex, in a profile written for the process (`-p mx-<thread>`: `$CODEX_HOME/mx-<thread>.config.toml`,
 never on the command line):
-- memory: the folder's CLAUDE.md, the files it imports (`@memory.md`), `--append-system-prompt` (the levels above,
-  Harness's notes) and the skills catalogue as `developer_instructions` - Codex reads AGENTS.md only;
+- memory: the folder's CLAUDE.md, the files it imports (`@memory.md`), the turn's instructions (`spec.system`: the
+  levels above, Harness's notes) and the skills catalogue as `developer_instructions` - Codex reads AGENTS.md only;
 - MCP servers (engines/mcp_bridge.py) as `mcp_servers.<name>`, their secrets in Codex's environment only;
 - a model: its own (a bare id: the ChatGPT plan it is signed in to, or OPENAI_API_KEY) or `openrouter/...` (the
   OpenRouter key selected in Settings -> Providers, through its Responses API);
 - full access (`--dangerously-bypass-approvals-and-sandbox`) inside Harness's sandbox when the turn has walls.
 Its own data lives under <state>/engines/codex (CODEX_HOME), never ~/.codex. Tokens, the model that answered and its
 context window are read from Codex's own record of the thread (its rollout file), the cost estimated at list prices.
+Codex has no permission rules of its own: Harness's walls enforce what the turn's Policy refuses (`Driver.enforces`).
 
 Stdlib only.
 """
@@ -34,13 +34,14 @@ import threading
 import time
 from pathlib import Path
 
-from maxxing.engines import adapter, mcp_bridge, skills
+from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
-TOOL_RULES = False      # matrix `tool_rules`: no rules of its own, "Protect the secrets" hides the files (adapter.main)
+TOOL_RULES = False      # CAPS `tool_rules`: no rules of its own, "Protect the secrets" hides the files (sandbox.walls_of)
 FORWARDED_ENV = ("MAXXING_CODEX_BIN", "FAKE_CODEX_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
-ADAPTER_VERSION = "2"
+ADAPTER_VERSION = "3"
+COST_KIND = "estimated"              # Codex says tokens, not dollars: priced at list prices (none when unpriced)
 DEFAULT_MODEL = ""                   # "" = Codex's own default for the account (its catalogue's first model)
 WINDOW = 272_000                     # when neither Codex nor its catalogue says
 SETTINGS = ("engines.codex",)
@@ -82,7 +83,7 @@ def binary() -> str | None:
     explicit = os.environ.get("MAXXING_CODEX_BIN")
     if explicit:
         return explicit
-    system, arch = adapter.machine()
+    system, arch = helper.machine()
     rust = RUST.get((system, arch), "x86_64-unknown-linux-musl")
     b = home() / "npm" / "node_modules" / "@openai" / f"codex-{system}-{arch}" / "vendor" / rust / "bin" / "codex"
     return str(b) if b.is_file() else None
@@ -108,22 +109,26 @@ def env_for(base: dict[str, str]) -> dict[str, str]:
 
 # -- the profile of a process ----------------------------------------------------------------------------------
 
-def instructions(o: dict, cwd: str) -> str:
-    """What Claude Code would load and Codex does not: the folder's CLAUDE.md, its imports, the appended prompt."""
+def instructions(run: "helper.Run") -> str:
+    """What Claude Code would load and Codex does not: the folder's CLAUDE.md, its imports, the turn's instructions
+    (an ephemeral turn: only those, no memory, no skills)."""
+    spec, cwd = run.spec, run.cwd
     parts: list[str] = []
-    try:
-        parts.append((Path(cwd) / "CLAUDE.md").read_text(errors="replace"))
-    except OSError:
-        pass
-    for f in adapter.imported_files(cwd):
+    if not spec.ephemeral:
         try:
-            parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
+            parts.append((Path(cwd) / "CLAUDE.md").read_text(errors="replace"))
         except OSError:
             pass
-    parts += [x for x in (o.get("--system-prompt"), o.get("--append-system-prompt")) if x]
-    parts.append(skills.catalogue(cwd))                        # Harness's skills, read when a task matches
-    adapter.servers_of(o, cwd, ID)
-    parts.append(mcp_bridge.note(o.get("_mcp_stale") or [], LABEL))
+        for f in helper.imported_files(cwd):
+            try:
+                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
+            except OSError:
+                pass
+    parts += [x for x in (spec.instructions, spec.system) if x]
+    if not spec.ephemeral:
+        parts.append(skills.catalogue(cwd))                    # Harness's skills, read when a task matches
+        helper.servers_of(run)
+        parts.append(mcp_bridge.note(run.stale, LABEL))
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
@@ -139,24 +144,26 @@ def _key(*parts: str) -> str:
 _VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-def profile(o: dict, cwd: str, model: str) -> tuple[str, dict[str, str]]:
+def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
     """The TOML of this process's profile, and the secrets it names (put in Codex's environment, never in a file)."""
+    spec = run.spec
     lines = []
-    text = instructions(o, cwd)
+    text = instructions(run)
     if text:
         lines.append(f"developer_instructions = {_toml(text)}")
-    if (o.get("_walls") or {}).get("no_web_tool"):         # the web forbidden to an agent: its search tool too
+    web_off = bool((run.box.walls or {}).get("no_web_tool")) or (
+        spec.only_kinds is not None and not {"fetch", "web_search"} & set(spec.only_kinds))
+    if web_off:                                             # the web forbidden to the turn: its search tool too
         lines.append('web_search = "disabled"')
-    effort = o.get("--effort")
-    if effort in ("low", "medium", "high", "xhigh"):
-        lines.append(f"model_reasoning_effort = {_toml(effort)}")
+    if spec.effort in ("low", "medium", "high", "xhigh"):
+        lines.append(f"model_reasoning_effort = {_toml(spec.effort)}")
     if model.startswith("openrouter/"):                     # through OpenRouter's Responses API, its key selected
         lines += ['model_provider = "openrouter"', 'model_providers.openrouter.name = "OpenRouter"',
                   'model_providers.openrouter.base_url = "https://openrouter.ai/api/v1"',
                   'model_providers.openrouter.env_key = "OPENROUTER_API_KEY"',
                   'model_providers.openrouter.wire_api = "responses"']
     secrets: dict[str, str] = {}
-    for n, (name, s) in enumerate(adapter.servers_of(o, cwd, ID).items()):
+    for n, (name, s) in enumerate(helper.servers_of(run).items()):
         k = re.sub(r"[^A-Za-z0-9_-]", "_", name)
         if s.get("type") == "remote":
             lines.append(f"{_key('mcp_servers', k, 'url')} = {_toml(s['url'])}")
@@ -182,13 +189,13 @@ def profile(o: dict, cwd: str, model: str) -> tuple[str, dict[str, str]]:
 
 
 def profile_name(tid: str) -> str:
-    return "mx-" + adapter.safe_name(tid)
+    return "mx-" + helper.safe_name(tid)
 
 
-def setup(o: dict, cwd: str, tid: str) -> tuple[dict[str, str], set[str]]:
-    """Per adapter process: Codex's environment and the profile of this thread (removed when the process ends)."""
+def setup(run: "helper.Run") -> dict[str, str]:
+    """Per helper process: Codex's environment and the profile of this thread (removed when the process ends)."""
     env = env_for(dict(os.environ))
-    text, secrets = profile(o, cwd, model_of(o))
+    text, secrets = profile(run, model_of(run.spec))
     h = codex_home()
     now = time.time()
     for old in h.glob("mx-*.config.toml"):                 # left by a process that was killed
@@ -197,26 +204,25 @@ def setup(o: dict, cwd: str, tid: str) -> tuple[dict[str, str], set[str]]:
                 old.unlink()
         except OSError:
             pass
-    f = h / f"{profile_name(tid)}.config.toml"
+    f = h / f"{profile_name(run.tid)}.config.toml"
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
-    o["_profile"] = profile_name(tid)
-    return {**env, **secrets}, set(adapter.servers_of(o, cwd, ID))
+    return {**env, **secrets}
 
 
-def cleanup(tid: str) -> None:
-    (codex_home() / f"{profile_name(tid)}.config.toml").unlink(missing_ok=True)
+def cleanup(run: "helper.Run") -> None:
+    (codex_home() / f"{profile_name(run.tid)}.config.toml").unlink(missing_ok=True)
 
 
-def model_of(o: dict) -> str:
-    m = (o.get("--model") or "").strip()
+def model_of(spec) -> str:
+    m = (spec.model or "").strip()
     if m:
         return m
     try:
         from maxxing import config, engines
         return engines.settings_of(config.load_config(), ID)["model"]
-    except Exception:  # noqa: BLE001 - the adapter must run even if the config cannot be read
+    except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
         return DEFAULT_MODEL
 
 
@@ -231,12 +237,11 @@ def _tokens(u) -> dict:
     return {k: int(u.get(k) or 0) for k in _zero()}
 
 
-def claude_usage(u: dict) -> dict:
-    """Codex's TokenUsage -> Claude Code's usage. Codex's `input_tokens` holds the cached ones (not added again) and
+def token_usage(u: dict) -> dict:
+    """Codex's TokenUsage -> contract.usage. Codex's `input_tokens` holds the cached ones (not added again) and
     its `output_tokens` the reasoning ones (`reasoning_output_tokens` is a part of it)."""
     cached = min(u["cached_input_tokens"], u["input_tokens"])
-    return {"input_tokens": u["input_tokens"] - cached, "output_tokens": u["output_tokens"],
-            "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0}
+    return contract.usage(u["input_tokens"] - cached, u["output_tokens"], cached, 0)
 
 
 class Rollout:
@@ -248,6 +253,7 @@ class Rollout:
         self.model, self.window = "", 0
         self.total: dict | None = None
         self.last: dict | None = None
+        self.calls = 0                                     # `token_count` records seen: one per model call
         self.lock = threading.Lock()
 
     def poll(self) -> None:
@@ -282,6 +288,7 @@ class Rollout:
                         self.total = _tokens(tot)
                     if isinstance(info.get("last_token_usage"), dict):
                         self.last = _tokens(info["last_token_usage"])
+                        self.calls += 1
                     if info.get("model_context_window"):
                         self.window = int(info["model_context_window"])
 
@@ -305,55 +312,61 @@ def _error_text(e) -> str:
     return str(e or "")
 
 
+def _todos(item: dict) -> list[dict]:
+    return [{"content": str(x.get("text") or ""), "status": "completed" if x.get("completed") else "pending"}
+            for x in item.get("items") or [] if isinstance(x, dict)]
+
+
 def tool_use(item: dict) -> dict | None:
-    """A Codex item -> Claude Code's tool_use block (None: not a tool). A file change: see tool_blocks."""
-    t, uid = item.get("type"), str(item.get("id") or "")
+    """A Codex item -> Harness's tool_use event (None: not a tool). The tool keeps Codex's own name."""
+    t, uid = item.get("type"), str(item.get("id") or f"item_{time.time_ns()}")
     if t == "command_execution":
-        return {"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": str(item.get("command") or "")}}
+        return contract.tool_use(uid, "shell", "shell", {"command": str(item.get("command") or "")})
     if t == "mcp_tool_call":
-        return {"type": "tool_use", "id": uid, "name": f"mcp__{item.get('server')}__{item.get('tool')}",
-                "input": item.get("arguments") if isinstance(item.get("arguments"), dict) else {}}
+        srv, tool = str(item.get("server") or ""), str(item.get("tool") or "")
+        return contract.tool_use(uid, f"mcp__{srv}__{tool}", "mcp",
+                                 item.get("arguments") if isinstance(item.get("arguments"), dict) else {}, server=srv)
     if t == "web_search":
-        return {"type": "tool_use", "id": uid, "name": "WebSearch", "input": {"query": str(item.get("query") or "")}}
+        return contract.tool_use(uid, "web_search", "web_search", {"query": str(item.get("query") or "")})
     if t == "todo_list":
-        todos = [{"content": str(x.get("text") or ""), "status": "completed" if x.get("completed") else "pending",
-                  "activeForm": str(x.get("text") or "")} for x in item.get("items") or [] if isinstance(x, dict)]
-        return {"type": "tool_use", "id": uid, "name": "TodoWrite", "input": {"todos": todos}}
+        return contract.tool_use(uid, "update_plan", "todo", {"todos": _todos(item)})
+    if t == "file_change":                      # Codex's patch tool: it says which files, not what changed
+        changes = [c for c in item.get("changes") or [] if isinstance(c, dict)]
+        paths = [str(c.get("path") or "") for c in changes if c.get("path")]
+        inp = {"changes": [{"path": str(c.get("path") or ""), "kind": str(c.get("kind") or "update")} for c in changes]}
+        if paths:
+            inp["file_path"] = paths[0]
+        more = f" (+{len(paths) - 1} files)" if len(paths) > 1 else ""
+        return contract.tool_use(uid, "apply_patch", "edit", inp, paths=paths,
+                                 summary_text=contract.short(f"apply_patch {paths[0] if paths else ''}{more}").strip())
     return None
 
 
-def tool_blocks(item: dict) -> list[tuple[dict, dict]]:
-    """A completed Codex item -> Claude Code's (tool_use, tool_result) blocks (a file change: one per file)."""
-    t = item.get("type")
-    uid = str(item.get("id") or f"item_{time.time_ns()}")
-    item = {**item, "id": uid}
-    failed = item.get("status") in ("failed", "declined")
-    if t == "file_change":
-        out = []
-        for n, ch in enumerate(item.get("changes") or []):
-            kind = ch.get("kind")
-            i = f"{uid}_{n}"
-            out.append(({"type": "tool_use", "id": i, "name": "Write" if kind == "add" else "Edit",
-                         "input": {"file_path": str(ch.get("path") or "")}},
-                        {"type": "tool_result", "tool_use_id": i, "is_error": failed,
-                         "content": {"add": "Created file", "delete": "Deleted file"}.get(kind, "Updated file")}))
-        return out
+def tool_events(item: dict) -> list[dict]:
+    """A completed Codex item -> its tool_result event, with the tool_use before it when `opened` did not say it."""
     use = tool_use(item)
     if use is None:
         return []
+    t = item.get("type")
+    failed = item.get("status") in ("failed", "declined")
     if t == "command_execution":
-        content = str(item.get("aggregated_output") or "")
+        text = str(item.get("aggregated_output") or "")
         bad = failed or item.get("exit_code") not in (0, None)
     elif t == "mcp_tool_call":
         res = item.get("result") or {}
         c = res.get("content") if isinstance(res, dict) else res
-        content = _error_text(item["error"]) if item.get("error") else (c if isinstance(c, str) else json.dumps(c))
+        text = _error_text(item["error"]) if item.get("error") else (c if isinstance(c, str) else json.dumps(c))
         bad = bool(item.get("error")) or failed
     elif t == "web_search":
-        content, bad = f"Searched: {item.get('query') or ''}", failed
+        text, bad = f"Searched: {item.get('query') or ''}", failed
+    elif t == "file_change":
+        verbs = {"add": "Created", "delete": "Deleted"}
+        text = "\n".join(f"{verbs.get(c.get('kind'), 'Updated')} {c.get('path') or 'file'}"
+                         for c in item.get("changes") or [] if isinstance(c, dict)) or "Updated file"
+        bad = failed
     else:
-        content, bad = "Todos updated", False
-    return [(use, {"type": "tool_result", "tool_use_id": uid, "content": content, "is_error": bool(bad)})]
+        text, bad = "Todos updated", False
+    return [use, contract.ev("tool_result", tool_use_id=use["id"], text=contract.clip_text(text), is_error=bool(bad))]
 
 
 LIVE = ("command_execution", "mcp_tool_call", "web_search")   # shown as running from item.started
@@ -361,7 +374,7 @@ AUTH_ERROR = re.compile(r"refresh[_ ]token|invalid_grant|already used|revoked|to
                         r"not logged in|401 Unauthorized", re.I)
 
 
-class Turn(adapter.Turn):
+class Turn(helper.Turn):
     """One user message run by `codex exec --json`; its events translated as they come."""
 
     STOP_SIGNAL = signal.SIGINT                            # Codex records the turn as aborted, the thread stays
@@ -372,31 +385,31 @@ class Turn(adapter.Turn):
         self.real_model = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
         self.real_model = self.real_model or default_model()
         self.window = context_window(self.real_model)
-        self.held: dict | None = None                      # the last answer, sent with the usage that follows
+        self.held: list[dict] = []                         # the last answer, said with the usage that comes after it
         self.opened: set[str] = set()                      # tools shown as running (item.started)
         self.todos = ""
         self.notice = ""                                   # Codex's last top-level `error` (a retry notice...)
         self.completed = False
         self.reported: dict | None = None                  # turn.completed usage (when there is no rollout)
-        self.ctx: dict = {}
+        self.ctx: dict = contract.usage()                  # the last model call's tokens: the context
+        self.ncalls = 0                                    # model calls known / whose `usage` event was said
+        self.said_calls = 0
         self.record: Rollout | None = None
         self.before = _zero()
         self.acct = threading.Lock()
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "exec", "-C", self.cwd, "--json", "--skip-git-repo-check",
-             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, *FEATURES_OFF]
-        if self.o.get("_profile"):
-            b += ["-p", self.o["_profile"]]
+             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, *FEATURES_OFF, "-p", profile_name(self.run.tid)]
         name = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
         b += ["-m", name] if name else []
-        if self.tid.startswith("oneshot-"):                 # a short call (title, summary): no rollout kept
+        if self.spec.ephemeral:                             # a short call (title, summary): no rollout kept
             b.append("--ephemeral")
         if self.thread:
             return b + ["resume", self.thread, "-"]
         return b + ["-"]                                    # the message goes on stdin (it may start with "-")
 
-    def run(self, binary: str, env: dict[str, str]) -> None:
+    def run_cli(self, binary: str, env: dict[str, str]) -> None:
         if self.thread:
             self._watch(self.thread)
         stop = threading.Event()
@@ -406,13 +419,14 @@ class Turn(adapter.Turn):
                 self.account()
         threading.Thread(target=tick, daemon=True).start()
         try:
-            super().run(binary, env)
+            super().run_cli(binary, env)
         finally:
             stop.set()
 
     def _watch(self, thread: str) -> None:
         self.record = rollout(thread)
         self.before = dict(self.record.total or _zero())
+        self.said_calls = self.record.calls
 
     def account(self) -> None:
         """This turn's tokens, cost, model and context so far, from Codex's record (else what it reported)."""
@@ -426,49 +440,51 @@ class Turn(adapter.Turn):
                 tot, b = r.total, self.before
                 turn = ({k: tot[k] - b[k] for k in tot} if all(tot[k] >= b[k] for k in tot) else dict(tot))
                 if r.last:
-                    self.ctx = claude_usage(r.last)
+                    self.ctx = token_usage(r.last)
+                self.ncalls = r.calls
             elif self.reported is not None:
                 turn = self.reported
-                self.ctx = claude_usage(turn)
+                self.ctx = token_usage(turn)
+                self.ncalls = max(self.ncalls, self.said_calls + 1)
             else:
                 return
-            self.usage = claude_usage(turn)
+            self.usage = token_usage(turn)
             self.spend(cost_of(self.real_model, self.usage))
 
     def on(self, ev: dict) -> None:
         t = ev.get("type")
         if t == "thread.started":
             self.thread = self.thread or ev.get("thread_id")
-            if self.thread and self.record is None and not self.tid.startswith("oneshot-"):
+            if self.thread and self.record is None and not self.spec.ephemeral:
                 self._watch(self.thread)                    # a new thread: nothing before this turn
                 self.before = _zero()
+                self.said_calls = 0
         elif t in ("item.started", "item.updated"):
             item = ev.get("item") or {}
             if item.get("type") in LIVE and item.get("id") and str(item["id"]) not in self.opened:
                 self.opened.add(str(item["id"]))
-                self._emit([tool_use(item)], [])
+                self._put([tool_use(item)])
             elif item.get("type") == "todo_list":
-                self._todos(item)
+                self._todo(item)
         elif t == "item.completed":
             item = ev.get("item") or {}
             it = item.get("type")
             if it == "agent_message" and str(item.get("text") or "").strip():
                 self.text = item["text"]
-                self._emit([{"type": "text", "text": item["text"]}], [], hold=True)
+                self._put([contract.ev("assistant", text=item["text"])], hold=True)
             elif it == "reasoning" and str(item.get("text") or "").strip():
-                self._emit([{"type": "thinking", "thinking": item["text"]}], [])
+                self._put([contract.ev("thinking", text=item["text"])])
             elif it == "error":
                 self.notice = str(item.get("message") or self.notice)   # a notice (ignored settings, fallbacks)
             elif it == "todo_list":
-                self._todos(item)
+                self._todo(item)
             else:
-                pairs = tool_blocks(item)
-                uses = [u for u, _ in pairs if u["id"] not in self.opened]
-                if pairs:
-                    self._emit(uses, [r for _, r in pairs])
+                evs = tool_events(item)
+                if evs and evs[0]["id"] in self.opened:
+                    evs = evs[1:]                           # its tool_use was said when it started
+                self._put(evs)
         elif t == "turn.completed":
             self.completed = True
-            self.steps += 1
             u = ev.get("usage") or {}
             self.reported = _tokens(u)
             self.account()
@@ -478,18 +494,17 @@ class Turn(adapter.Turn):
         elif t == "error":                                  # "Reconnecting... 2/5": said if the turn fails
             self.notice = _error_text(ev.get("message") or ev.get("error")) or self.notice
 
-    def _todos(self, item: dict) -> None:
+    def _todo(self, item: dict) -> None:
         use = tool_use(item)
         key = json.dumps(use["input"])
         if key != self.todos:
             self.todos = key
             use["id"] = f"{use['id']}_{time.time_ns()}"
-            self._emit([use], [{"type": "tool_result", "tool_use_id": use["id"], "content": "Todos updated",
-                                "is_error": False}])
+            self._put([use, contract.ev("tool_result", tool_use_id=use["id"], text="Todos updated", is_error=False)])
 
     def _fail(self, msg: str) -> None:
         self.errors.append(msg)
-        self._emit([{"type": "text", "text": f"API Error (codex): {msg[:1500]}"}], [])
+        self._put([contract.ev("assistant", text=f"API Error (codex): {msg[:1500]}", error="codex")])
         if AUTH_ERROR.search(msg) and not self.model.startswith("openrouter/"):
             mark_signed_out(msg)
 
@@ -497,41 +512,38 @@ class Turn(adapter.Turn):
         self.account()
         rc = self.proc.returncode if self.proc is not None else 0
         if not self.errors and not self.interrupted:
-            said = adapter.stderr_error(self.stderr)
+            said = helper.stderr_error(self.stderr)
             if rc and not (not self.started and self.thread and self.LOST.search(said)):   # (lost: see main)
                 # its own error line (`Error: ...`) first, else the last notice it printed (gave up retrying)
-                msg = said if adapter.ERROR_LINE.search(said) else (self.notice or said)
+                msg = said if helper.ERROR_LINE.search(said) else (self.notice or said)
                 if msg:
                     self._fail(msg)
             elif not rc and not self.completed and self.notice:
                 self._fail(self.notice)
-        self._emit([], [])                                  # the answer held back, with the turn's last usage
+        self._put([])                                       # the answer held back, with the turn's last usage
 
-    def _emit(self, blocks: list[dict], results: list[dict], hold: bool = False) -> None:
-        """An assistant message (+ the tool results). The answer is held until the next one, so it carries the
-        context of the model call that wrote it (Codex says it after the item)."""
-        if blocks or results:
+    def _put(self, events: list[dict], hold: bool = False) -> None:
+        """Say events. The answer is held until the next ones, so its `usage` (Codex records the model call after the
+        item) comes first: a call's `usage` is said before its content."""
+        if events:
             self.start()                                    # the init event comes first, always
-        if self.held is not None:
-            held, self.held = self.held, None
-            self.account()
-            held["message"]["usage"] = dict(self.ctx)
-            held["message"]["model"] = self.real_model or held["message"]["model"]
-            adapter.emit(held)
-        if not blocks and not results:
-            return
-        msg = {"type": "assistant", "message": {"model": self.real_model or ID, "id": f"msg_{time.time_ns()}",
-                                                "type": "message", "role": "assistant", "content": blocks,
-                                                "usage": dict(self.ctx)},
-               "parent_tool_use_id": None, "session_id": self.tid}
+        if self.held:
+            held, self.held = self.held, []
+            self._say(held)
         if hold:
-            self.held = msg
+            self.held = events
+        else:
+            self._say(events)
+
+    def _say(self, events: list[dict]) -> None:
+        if not events:
             return
-        if blocks:
-            adapter.emit(msg)
-        if results:
-            adapter.emit({"type": "user", "message": {"role": "user", "content": results},
-                          "parent_tool_use_id": None, "session_id": self.tid})
+        self.account()
+        if self.ncalls > self.said_calls:                   # a model call Codex has recorded since the last one
+            self.said_calls = self.ncalls
+            helper.emit(contract.ev("usage", model=self.real_model or self.model, **self.ctx))
+        for e in events:
+            helper.emit(e)
 
 
 # -- prices ----------------------------------------------------------------------------------------------------
@@ -574,7 +586,7 @@ def prices() -> dict[str, dict]:
 
 
 def cost_of(model: str, usage: dict, table: dict | None = None) -> float:
-    """Tokens (Claude Code's usage: fresh input, cached input, output) at list prices - an estimate on a ChatGPT plan,
+    """Tokens (contract.usage: fresh input, cached input, output) at list prices - an estimate on a ChatGPT plan,
     which is paid by the month; 0 = unknown model."""
     if not model:
         return 0.0
@@ -583,23 +595,23 @@ def cost_of(model: str, usage: dict, table: dict | None = None) -> float:
     p = table.get(name) or table.get(f"openai/{name}")
     if not p:
         return 0.0
-    return round(int(usage.get("input_tokens") or 0) * p["prompt"]
-                 + int(usage.get("cache_read_input_tokens") or 0) * p["cache_read"]
-                 + int(usage.get("output_tokens") or 0) * p["completion"], 6)
+    return round(int(usage.get("input") or 0) * p["prompt"]
+                 + int(usage.get("cache_read") or 0) * p["cache_read"]
+                 + int(usage.get("output") or 0) * p["completion"], 6)
 
 
 # -- program ---------------------------------------------------------------------------------------------------
 
 def install(version: str = PIN) -> tuple[bool, str]:
     """Install the pinned Codex binary (npm, this platform's package only, no install scripts)."""
-    system, arch = adapter.machine()
+    system, arch = helper.machine()
     plat = f"{system}-{arch}"
-    return adapter.npm_install(sys.modules[__name__], f"@openai/codex-{plat}@npm:@openai/codex@{version}-{plat}",
+    return helper.npm_install(sys.modules[__name__], f"@openai/codex-{plat}@npm:@openai/codex@{version}-{plat}",
                                version)
 
 
 def version() -> str | None:
-    return adapter.version_of(binary())
+    return helper.version_of(binary())
 
 
 _models: dict = {"at": 0.0, "list": []}
@@ -607,7 +619,7 @@ _models: dict = {"at": 0.0, "list": []}
 
 def catalogue(max_age_s: float = 86400) -> list[dict]:
     """Codex's built-in model catalogue (`codex debug models`, works offline): [{slug, visibility, priority,
-    context_window}], kept a day in its folder (the adapter starts once per session)."""
+    context_window}], kept a day in its folder (the helper starts once per session)."""
     if _models["list"] and time.time() - _models["at"] < min(max_age_s, 3600):
         return list(_models["list"])
     f = home() / "models.json"
@@ -773,12 +785,21 @@ def login_error(output: str, rc: int | None, timed_out: bool = False) -> str:
     if re.search(r"device[ _-]?code.{0,80}(fail|not enabled|disabled|denied|forbidden|status [45]\d\d)|"
                  r"(not enabled|disabled).{0,80}device[ _-]?code", text, re.I | re.S):
         return DEVICE_REFUSED
-    said = adapter.stderr_error(text.splitlines())
+    said = helper.stderr_error(text.splitlines())
     return (said or f"codex login exited with code {rc}")[-400:]
 
 
+class Driver(helper.HelperEngine):
+    id, label = ID, LABEL
+
+    def enforces(self) -> dict[str, str]:
+        """No rules of its own: the paths of "Protect the secrets" are hidden by walls, what is forbidden as a whole
+        (writing, the web, an MCP server) is a wall too; the budget is the helper's."""
+        return super().enforces()
+
+
 def main(argv: list[str]) -> int:
-    return adapter.main(argv, sys.modules[__name__])
+    return helper.main(argv, sys.modules[__name__])
 
 
 if __name__ == "__main__":

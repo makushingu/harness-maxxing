@@ -5,11 +5,12 @@ agent, Jarvis, cron and Telegram message runs on it; switching it moves them all
 per-session engine and no hidden fallback: what the active engine cannot do (CAPS) is greyed in the UI and refused by
 the server with the reason, never run on another engine behind the user's back.
 
-How an engine plugs in (docs/dev/ENGINES.md): the runner always speaks the same headless protocol - the one of
-`claude -p --output-format stream-json --input-format stream-json` (flags, stdin user messages and control requests,
-stdout events, exit codes). Claude Code speaks it natively; every other engine is an ADAPTER, a small program that
-takes the same flags and stdin, drives its CLI and prints the same events (`python -m maxxing.engines.<id>`). The
-rest of Harness (journal, costs, the UI, Telegram) does not change.
+How an engine plugs in (docs/dev/ENGINES.md): outside this package no file knows the format of an engine. The runner
+gives a driver (`Engine`, engines/contract.py) a TurnSpec, starts the process the driver launches, writes the driver's
+commands to it and reads Harness events from its output (the driver's `Stream`). Claude Code's driver translates its
+CLI's own protocol in the runner's process; an engine whose CLI must be driven by a program of ours has a HELPER
+(engines/helper.py: `python -m maxxing.engines.<id>`), which speaks Harness's own protocol and whose driver is a
+`HelperEngine`. The rest of Harness (journal, costs, the UI, Telegram) reads Harness events only.
 
 Each engine keeps its own thread in a session (a Claude Code thread id means nothing to OpenCode); the engine that
 takes a session over reads what it missed from Harness's own history (runner `_catch_up`).
@@ -27,9 +28,9 @@ from pathlib import Path
 DEFAULT = "claude-code"
 
 # Capabilities - what Harness supports TODAY with each engine (not everything the CLI could do one day). Claude Code
-# has its row like the others and goes through the same code (active, command, caps): it is the reference of
-# the protocol, so it needs no adapter. An engine `planned` is not selectable: its values are the TARGET of its
-# adapter (shown greyed in Settings -> Engine), checked again when the adapter is written.
+# has its row like the others and goes through the same code (active, command, caps), with a driver of its own. An
+# engine `planned` is not selectable: its values are the TARGET of its driver (shown greyed in Settings -> Engine),
+# checked again when the driver is written.
 # Where each key is enforced: docs/dev/ENGINES.md section 3 (a key nobody reads is a promise: keep that table true).
 #   status        ready | preview (works, young) | planned (in the matrix, not usable yet)
 #   auth          how the engine signs in: subscription / api_key
@@ -42,7 +43,7 @@ DEFAULT = "claude-code"
 #   modes         permission modes of Settings -> Sessions that work (bypass, acceptEdits, default, plan, sandbox, ask)
 #   sandbox       walls around the turn: native (the engine's own, fed by Harness) | harness (Harness puts the
 #                 whole engine in bubblewrap: engines/sandbox.py - the default of a new engine) | none
-#   memory        CLAUDE.md + memory.md: native (read by the engine) | injected (given by the adapter)
+#   memory        CLAUDE.md + memory.md: native (read by the engine) | injected (given by its helper)
 #   skills        the workspace skills (SKILL.md) are offered to the model
 #   mcp           MCP servers of Harness (browser, devices, approvals, Settings -> MCP)
 #   cost          reported (dollars per turn) | estimated (its tokens at the list prices of OpenRouter's
@@ -109,11 +110,12 @@ def state(engine: str, *parts: str) -> Path:
 
 
 def command(engine: str) -> list[str]:
-    """argv[0..] that replaces `claude` for this engine (the adapter takes Claude Code's flags)."""
+    """The program of an engine: Claude Code's executable, or the helper of another engine (`python -m
+    maxxing.engines.<id>`, which speaks Harness's helper protocol; MAXXING_ENGINE_<ID>_CMD replaces it in tests)."""
     if engine == DEFAULT:
         from maxxing.engines import claude_code
         return [claude_code.claude_bin()]
-    explicit = os.environ.get(f"MAXXING_ENGINE_{engine.upper().replace('-', '_')}_CMD")   # tests: a fake adapter
+    explicit = os.environ.get(f"MAXXING_ENGINE_{engine.upper().replace('-', '_')}_CMD")   # tests: a fake helper
     if explicit:
         return explicit.split()
     return [sys.executable, "-m", f"maxxing.engines.{engine.replace('-', '_')}"]
@@ -240,9 +242,11 @@ def thread_engine(meta: dict) -> str:
 
 
 def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool = False, approvals: bool = False,
-                sandbox: bool = False, tools: tuple = ((), ())) -> str:
+                sandbox: bool = False, tools: tuple = ((), ()), guard: bool = False) -> str:
     """Why this turn cannot run on `engine` ("" = it can): the turn is refused with that reason, never moved to
-    another engine (the user changes the setting, or switches engine)."""
+    another engine (the user changes the setting, or switches engine).
+    `tools`: (the tool rules forbidden to the agent, the policy's deny rules): engines/rules.py. `guard`: the agent
+    has rules of its own to check before each tool call (Policy.guard)."""
     c = caps(engine)
     if plan and not c["plan_mode"]:
         return "plan mode"
@@ -258,6 +262,8 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
         if left:
             return "forbidding " + ", ".join(left) + " to an agent (only writing, the web and MCP servers can be"\
                 " forbidden on this engine)"
+    if guard and driver(engine).enforces().get("guard") == "none":
+        return "an agent's own rules (checked before each tool call)"
     walled = sandbox and c["sandbox"] == "harness" and mode in ("acceptEdits", "default")
     if mode and mode not in c["modes"] and not walled:
         return f"the permission mode {mode}"
@@ -294,12 +300,7 @@ def driver(engine: str):
     """The driver of an engine (engines/contract.py `Engine`): what the runner and the server talk to."""
     if engine not in _DRIVERS:
         mod = module(engine)
-        cls = getattr(mod, "Driver", None)
-        if cls is None:                               # until its own driver exists: it speaks Claude Code's protocol
-            from maxxing.engines import claude_code
-            _DRIVERS[engine] = claude_code.Imitation(engine)
-            return _DRIVERS[engine]
-        _DRIVERS[engine] = cls()
+        _DRIVERS[engine] = mod.Driver()               # every engine module has its Driver
     return _DRIVERS[engine]
 
 

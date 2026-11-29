@@ -94,6 +94,7 @@ messages waiting during a turn, and a favourite model whose provider has no key 
 | Plan mode, the Ask me mode, approvals | yes | no | no |
 | Sandbox mode, sandboxed agents | its own sandbox | Harness's sandbox | Harness's sandbox |
 | An agent's forbidden tools | all | writing, the web, MCP servers | all |
+| An agent's own rules (checked before each tool call) | yes | no | no |
 | Cost | in dollars | estimated in dollars | in dollars |
 | Subscription limits in the sidebar | Claude subscription | - | - (OpenRouter credits shown) |
 | Effort levels | yes | yes | no |
@@ -114,7 +115,9 @@ Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-
 - **An agent's forbidden tools.** Forbidding writing (Write and Edit), the web (WebFetch and WebSearch) or an MCP
   server is enforced by the sandbox, the same way on every engine: read-only folders, no site, the server not given.
   Finer rules (a forbidden shell command, Bash forbidden while writing is allowed) need the engine's own rules: Claude
-  Code and OpenCode have them, Codex refuses such an agent with the reason.
+  Code and OpenCode have them, Codex refuses such an agent with the reason, before the turn starts. The same goes for
+  a rule written by hand in the `claude_deny` setting that is not about a file, and for an agent's own rules (checked
+  before each tool call): Codex and OpenCode refuse them with the reason.
 - **Skills** are shared: the other engines get the list of your skills (Claude Code's folder and the `.claude/skills`
   of the topic and the folders above it) and read a skill when a task matches.
 - **MCP servers** of Settings -> MCP are shared. A server you signed in to in Claude Code gets that sign-in. If it has

@@ -33,6 +33,7 @@ from pathlib import Path
 
 from . import config
 from .engines import rules
+from .engines.rules import parse as parse_rule
 from .engines.contract import Policy
 
 log = logging.getLogger("maxxing.agent_guard")
@@ -640,11 +641,16 @@ def add_dirs(path: str, a: dict) -> list[str]:
 
 
 # ---- rules (PreToolUse hook) -----------------------------------------------------------------------
-def check_rules(rules: list[dict], tool: str, tool_input: object) -> str | None:
-    """The reason a tool call breaks one of the rules, else None."""
+def check_rules(rules: list[dict], tool: str, tool_input: object, kind: str | None = None) -> str | None:
+    """The reason a tool call breaks one of the rules, else None. A rule watches a kind of tool (`shell`, `write`,
+    `edit`, `fetch`, `*`; the names written before kinds - Bash, Write, Edit, WebFetch - count the same): the call's
+    `kind` when its engine says it, else the kind of its native name."""
+    from .agents import RULE_OLD_NAMES
     text = json.dumps(tool_input, ensure_ascii=False).lower() if tool_input is not None else ""
+    kind = kind or parse_rule(tool)[0]
     for r in rules:
-        if r.get("tool") in ("*", tool) and str(r.get("match") or "").lower() in text:
+        watched = str(r.get("tool"))
+        if RULE_OLD_NAMES.get(watched, watched) in ("*", kind) and str(r.get("match") or "").lower() in text:
             return r.get("reason") or f"Refused by a rule of this agent: {r['tool']} with {r['match']!r}"
     return None
 

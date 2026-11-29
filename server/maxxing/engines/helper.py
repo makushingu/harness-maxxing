@@ -1,0 +1,563 @@
+"""The shared half of every helper engine (docs/dev/ENGINES.md, "Adding another engine").
+
+A helper is a small program of ours that drives an engine's CLI once per user message and speaks Harness's own
+protocol (engines/contract.py), never another CLI's: `python -m maxxing.engines.<id>`.
+
+    stdin   JSON lines: {"cmd": "start", "spec": TurnSpec} first, then {"cmd": "message", "text"} (one message = one
+            turn of the CLI), {"cmd": "interrupt"} (stop the running step, keep the process and the thread: the next
+            message goes on), {"cmd": "answer", ...} (the answer to an `ask` event: neither engine asks today).
+            End of input = finish the running turn, then exit.
+    stdout  Harness events, one JSON line each (contract.ev / tool_use / result): per turn `init` when the CLI really
+            started, then assistant / thinking / tool_use / tool_result / usage / note, and exactly one `result`.
+    stderr  what the CLI said; before any event, a fixed marker line tells why the process cannot go on:
+            MARKER_LOST (the thread to go on with is gone) or MARKER_EXISTS (the new thread already exists), and the
+            exit code is not 0 - `HelperEngine.start_failure` reads them, the runner starts a new thread or goes on in
+            the existing one. SIGTERM = stop the running turn (its thread kept) and exit 143.
+    --version prints the helper's and the CLI's version.
+
+What is the same for every engine lives here: the start command, the thread map (`Threads`), the message loop (init /
+result events, a lost thread, Stop, the budget), the engine's process (the walls of engines/sandbox.py, its own
+process group, a reliable interrupt), the errors of its stderr, the memory files Claude Code would load, the MCP
+servers given, the npm install and the version, and the driver (`HelperEngine`: argv, environment, start command).
+
+An engine module (`engines/<id>.py`) gives `ID`, `LABEL`, `PIN`, `ADAPTER_VERSION`, `WINDOW`, `COST_KIND`,
+`API_DOMAINS`, `home()`, `binary()`, `version()`, `model_of(spec)`, `setup(run) -> env`, a `Turn` subclass (`argv`,
+`on`), `class Driver(HelperEngine)` (`id`, `label`, `enforces()`), and optionally `thread_alive(thread)`,
+`cleanup(run)`, `TOOL_RULES` (False: the engine has no rules of its own, the files of "Protect the secrets" are hidden
+by walls); its `main(argv)` is `helper.main(argv, module)`.
+
+Stdlib only (the runner imports the drivers; the helpers run without the server's dependencies).
+"""
+from __future__ import annotations
+
+import ctypes
+import fcntl
+import json
+import os
+import platform
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from maxxing.engines import contract, mcp_bridge, sandbox
+
+GRACE_S = 3.0                         # an interrupted engine has this long to end its turn before its group is killed
+MARKER_LOST = "harness: thread lost"          # stderr, before any event: the thread to go on with is gone
+MARKER_EXISTS = "harness: thread exists"      # stderr, before any event: the new thread already exists
+
+
+# -- driver -----------------------------------------------------------------------------------------------------
+
+class HelperEngine(contract.Engine):
+    """The driver of an engine run by a helper. A subclass gives `id`, `label` and what differs (`enforces`)."""
+
+    def launch(self, spec: contract.TurnSpec) -> contract.LaunchPlan:
+        """The helper's process: `engines.command(id)`, the start command as its first line, the environment of the
+        turn - the server's, the vault keys the turn may see, the session's own variables and the one key selected
+        for the provider of its model (providers.engine_env; "" removes: never Claude Code's own sign-in)."""
+        from maxxing import config, engines, providers
+        from maxxing.sessions import spawn
+        env = spawn.base_env()
+        env.update(spawn.vault_env(keys=spec.keys, path=spec.path))
+        env.update({str(k): str(v) for k, v in spec.env.items() if spawn.ENV_NAME_RE.match(str(k))})
+        for k, v in providers.engine_env(config.load_config(), self.id, spec.model, agent=spec.agent).items():
+            if v:
+                env[k] = v
+            else:
+                env.pop(k, None)
+        return contract.LaunchPlan(argv=list(engines.command(self.id)), env=env, cwd=spec.cwd,
+                                   first=contract.cmd_start(spec))
+
+    def start_failure(self, rc: int, stderr: str, errors: list[str]) -> str:
+        if MARKER_EXISTS in stderr:
+            return "thread_exists"
+        return "thread_lost" if MARKER_LOST in stderr else ""
+
+    def enforces(self) -> dict[str, str]:
+        """Walls for everything a Policy shapes (engines/sandbox.py), the helper for the budget; no guard, no
+        pre-approvals (these engines never ask). A subclass says where its own rules do better."""
+        return {"walled": "walls", "hidden": "walls", "read_only": "walls", "network": "walls", "deny": "walls",
+                "allow": "none", "guard": "none", "budget": "helper"}
+
+
+# -- the run ----------------------------------------------------------------------------------------------------
+
+@dataclass
+class Run:
+    """What a helper process derives from its start command and keeps for all its turns."""
+    eng: object                           # the engine module
+    spec: contract.TurnSpec
+    cwd: str
+    tid: str                              # Harness's thread (key of Threads); "oneshot-..." for an ephemeral turn
+    model: str
+    box: sandbox.Box = field(default_factory=sandbox.Box)
+    servers: dict | None = None           # the MCP servers the engine gets (servers_of)
+    stale: list = field(default_factory=list)    # servers to reconnect (mcp_bridge.note)
+
+
+# -- memory and MCP servers --------------------------------------------------------------------------------------
+
+IMPORT = re.compile(r"^@(\S+)\s*$", re.M)
+
+
+def imported_files(cwd: str) -> list[str]:
+    """The files the folder's CLAUDE.md imports (`@memory.md` lines): Claude Code reads them, other engines do not."""
+    out: list[str] = []
+    md = Path(cwd) / "CLAUDE.md"
+    try:
+        text = md.read_text(errors="replace")
+    except OSError:
+        return out
+    for rel in IMPORT.findall(text):
+        p = (md.parent / os.path.expanduser(rel)).resolve()
+        if p.is_file() and str(p) not in out:
+            out.append(str(p))
+    return out
+
+
+def translate(raw: dict) -> dict:
+    """The contract's server configs -> {name: {type: remote, url, headers} | {type: local, command: [..], environment}}
+    (OpenCode's own format, read by every helper)."""
+    out: dict = {}
+    for name, s in raw.items():
+        if not isinstance(s, dict):
+            continue
+        if s.get("url"):
+            out[name] = {"type": "remote", "url": s["url"], **({"headers": s["headers"]} if s.get("headers") else {})}
+        elif s.get("command"):
+            out[name] = {"type": "local", "command": [s["command"], *[str(x) for x in s.get("args") or []]],
+                         **({"environment": {k: str(v) for k, v in s["env"].items()}} if s.get("env") else {})}
+    return out
+
+
+def servers_of(run: Run) -> dict:
+    """The MCP servers given to the engine (engines/mcp_bridge.py: Harness's own, those of Settings -> MCP), minus
+    those an agent may not use, translated (`translate`). The ones to reconnect are kept in run.stale; the remote
+    ones in run.box.mcp (their hosts are let through the proxy). None for an ephemeral turn."""
+    if run.servers is None:
+        if run.spec.ephemeral:
+            run.servers = {}
+            return run.servers
+        raw, run.stale = mcp_bridge.servers(run.spec, run.cwd, run.eng.ID)
+        base = translate(raw)
+        run.box.mcp = base
+        out = dict(base)
+        relay = run.box.relay
+        if relay is not None:                 # walled: its local servers run outside, as Claude Code runs them
+            for name, s in list(out.items()):
+                if s.get("type") == "local" and s.get("command"):
+                    out[name] = {"type": "local", "command": relay.add_mcp(name, s["command"], s.get("environment"))}
+        run.servers = out
+    return run.servers
+
+
+# -- output ----------------------------------------------------------------------------------------------------
+
+EMIT = threading.Lock()
+
+
+def emit(ev: dict) -> None:
+    with EMIT:
+        sys.stdout.write(json.dumps(ev) + "\n")
+        sys.stdout.flush()
+
+
+# -- threads ---------------------------------------------------------------------------------------------------
+
+class Threads:
+    """Harness thread id -> {thread: the engine's own id, cwd, model, at}. Locked file, atomic writes (several
+    sessions run at once)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def _edit(self, fn):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                data = json.loads(self.path.read_text())
+            except (OSError, ValueError):
+                data = {}
+            out = fn(data)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data))
+            os.replace(tmp, self.path)
+            return out
+
+    def get(self, tid: str) -> dict:
+        try:
+            d = (json.loads(self.path.read_text()) or {}).get(tid) or {}
+        except (OSError, ValueError):
+            return {}
+        if d.get("ses") and not d.get("thread"):          # an older map of OpenCode: its key was `ses`
+            d["thread"] = d["ses"]
+        return d
+
+    def set(self, tid: str, **fields) -> None:
+        def fn(d: dict) -> None:
+            d[tid] = {**(d.get(tid) or {}), **fields, "at": time.time()}
+        self._edit(fn)
+
+    def drop(self, tid: str) -> None:
+        self._edit(lambda d: d.pop(tid, None))
+
+
+# -- the engine's process ----------------------------------------------------------------------------------------
+
+def _child() -> None:
+    """Its own process group (an interrupt reaches only it) that dies with the helper (SIGKILL by the runner)."""
+    os.setsid()
+    try:
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)   # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass
+
+
+def _descendants(pid: int) -> list[int]:
+    kids: dict[int, list[int]] = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            ppid = int(stat[stat.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(ppid, []).append(int(d))
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo += kids.get(p, [])
+    return out
+
+
+def engine_pids(proc: subprocess.Popen, binary: str) -> list[int]:
+    """The engine's own process: `proc` itself, or the one running `binary` inside the sandbox (bubblewrap, its
+    init, the seccomp step and socat are in between and must not be the ones signalled)."""
+    real = os.path.realpath(binary)
+    out = []
+    for p in _descendants(proc.pid):
+        try:
+            argv = Path(f"/proc/{p}/cmdline").read_bytes().split(b"\0")[:3]
+        except OSError:
+            continue
+        if any(a and os.path.realpath(a.decode(errors="replace")) == real for a in argv):
+            out.append(p)
+    return out[:1]
+
+
+ERROR_LINE = re.compile(r"\b(error|fatal|panicked|denied|refused|unauthorized|forbidden)\b", re.I)
+
+
+def stderr_error(lines: list[str]) -> str:
+    """What the engine said before failing: its error lines (`Error: ...`, `ERROR codex_core: ...`), else its last
+    lines without the warnings."""
+    lines = [ln.strip() for ln in lines if ln.strip() and not ln.strip().upper().startswith("WARN")]
+    keep = [ln for ln in lines if ERROR_LINE.search(ln)] or lines
+    return "\n".join(keep[-10:])[-2000:]
+
+
+class Turn:
+    """One user message run by the engine's CLI; its events translated as they come (`on`). A subclass gives
+    `argv(binary)` and `on(ev)`; `LOST` = what its CLI says on stderr when the thread to resume is gone."""
+
+    STOP_SIGNAL = signal.SIGINT
+    LOST: re.Pattern | None = None
+
+    def __init__(self, run: Run, thread: str | None, prompt: str):
+        self.run, self.spec, self.eng = run, run.spec, run.eng
+        self.thread, self.model, self.prompt, self.cwd = thread, run.model, prompt, run.cwd
+        self.real_model = ""                  # the model that answered, when the engine says
+        self.window = 0                       # its context window, when the engine says
+        self.text = ""                        # the last answer
+        self.cost = 0.0                       # this turn's
+        self.usage = contract.usage()         # this turn's tokens
+        self.errors: list[str] = []
+        self.stderr: list[str] = []
+        self.proc: subprocess.Popen | None = None
+        self.binary = ""
+        self.interrupted = False
+        self.budget = self.spec.budget_usd or None
+        self.over_budget = False
+        self.started = False                  # the engine printed something: the thread is there
+        self.lost = False                     # the engine said the thread to resume is gone
+
+    # what a subclass gives
+    def argv(self, binary: str) -> list[str]:
+        raise NotImplementedError
+
+    def on(self, ev: dict) -> None:
+        raise NotImplementedError
+
+    def done(self) -> None:
+        """After the engine ended (flush what is held, read final figures)."""
+
+    # the shared part
+    def start(self) -> None:
+        """The `init` event, once: the CLI really started (or failed after saying something)."""
+        if not self.started:
+            self.started = True
+            emit(contract.ev("init", model=self.real_model or self.model or self.eng.ID, cwd=self.cwd,
+                             engine=self.eng.ID))
+
+    def spend(self, cost: float) -> None:
+        """This turn's cost so far: past the agent's budget, the turn stops."""
+        self.cost = cost
+        if self.budget is not None and cost >= self.budget and not self.over_budget:
+            self.over_budget = True
+            self.interrupt()
+
+    def cost_kind(self) -> str:
+        """`reported` (dollars said by the engine), `estimated` (computed from tokens: none when the model is not
+        priced), per the engine's COST_KIND."""
+        kind = getattr(self.eng, "COST_KIND", "none")
+        return "none" if kind == "estimated" and not self.cost else kind
+
+    def result(self, started: float) -> dict:
+        """The turn's `result` event."""
+        ok = not self.errors and not self.interrupted
+        stop = ("done" if ok else "budget" if self.over_budget else "error" if self.errors else "interrupted")
+        kind = self.cost_kind()
+        return contract.result(ok, stop_reason=stop, cost_usd=self.cost if kind != "none" else None, cost_kind=kind,
+                               usage=dict(self.usage), model=self.real_model or self.model or self.eng.ID,
+                               duration_ms=int((time.time() - started) * 1000),
+                               context_window=self.window or getattr(self.eng, "WINDOW", 0), final_text=self.text,
+                               errors=self.errors)
+
+    def run_cli(self, binary: str, env: dict[str, str]) -> None:
+        if self.interrupted:                  # cut short before it started: nothing to run
+            return
+        self.binary = binary
+        self.proc = sandbox.popen(self.argv(binary), self.run.box, [str(self.eng.home())], self.eng.API_DOMAINS,
+                                  cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, preexec_fn=_child)
+        if self.interrupted:                  # the interrupt came while it was starting
+            self.interrupt()
+        try:
+            self.proc.stdin.write(self.prompt)
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        t = threading.Thread(target=lambda: self.stderr.extend(self.proc.stderr.readlines()), daemon=True)
+        t.start()
+        for line in self.proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(ev, dict):
+                self.start()
+                self.on(ev)
+        self.proc.wait()
+        t.join(2)
+        self.done()
+        rc = self.proc.returncode
+        if rc and not self.interrupted:
+            said = stderr_error(self.stderr)
+            if not self.started and self.thread and self.LOST and self.LOST.search(said):
+                self.lost = True
+                return
+            if not self.errors:
+                self.errors.append(said or f"{self.eng.LABEL} exited with code {rc}")
+
+    def interrupt(self) -> None:
+        """Cut the turn short: the stop signal to the engine itself (it ends its turn and keeps its thread), its whole
+        group killed if it is still there after GRACE_S."""
+        self.interrupted = True
+        p = self.proc
+        if p is None or p.poll() is not None:
+            return
+        pids = engine_pids(p, self.binary) if sys.platform.startswith("linux") else [p.pid]
+        try:
+            if pids:
+                for pid in pids:
+                    os.kill(pid, self.STOP_SIGNAL)
+            else:                             # not started yet inside its sandbox: nothing to keep
+                os.killpg(p.pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+        def hard() -> None:
+            time.sleep(GRACE_S)
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        threading.Thread(target=hard, daemon=True).start()
+
+
+# -- main ------------------------------------------------------------------------------------------------------
+
+def read_start() -> contract.TurnSpec | None:
+    """The first line of stdin: the start command (None when it is anything else)."""
+    try:
+        d = json.loads(sys.stdin.readline())
+        if isinstance(d, dict) and d.get("cmd") == "start" and isinstance(d.get("spec"), dict):
+            return contract.TurnSpec.from_json(d["spec"])
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return None
+
+
+def main(argv: list[str], eng) -> int:
+    """The helper of the engine module `eng` (docs/dev/ENGINES.md, "The helper protocol")."""
+    if "--version" in argv or "-v" in argv:
+        print(f"{eng.ID}-helper {eng.ADAPTER_VERSION} ({eng.LABEL} {eng.version() or 'not installed'})")
+        return 0
+    spec = read_start()
+    if spec is None:
+        sys.stderr.write("harness: the first line of the input must be the start command\n")
+        return 2
+    cwd = spec.cwd or os.getcwd()
+    tid = f"oneshot-{time.time_ns()}" if spec.ephemeral else spec.thread
+
+    def fail(err: str) -> int:
+        sys.stderr.write(err + "\n")
+        emit(contract.result(False, stop_reason="error", cost_kind="none", errors=[err]))
+        return 1
+
+    b = eng.binary()
+    if not b:
+        return fail(f"{eng.LABEL} is not installed: Settings -> Engine -> {eng.LABEL} -> Install "
+                    f"(or `maxxing engines install {eng.ID}`).")
+    threads = Threads(eng.home() / "threads.json")
+    thread = None
+    if not spec.ephemeral:
+        thread = threads.get(tid).get("thread")
+        alive = getattr(eng, "thread_alive", None)
+        if not spec.fresh and thread and alive and not alive(thread):
+            threads.drop(tid)                 # gone on the engine's side: Harness starts a new one and catches up
+            thread = None
+        if not spec.fresh and not thread:
+            sys.stderr.write(MARKER_LOST + f": {tid}\n")
+            return 1
+        if spec.fresh and thread:
+            sys.stderr.write(MARKER_EXISTS + f": {tid}\n")
+            return 1
+    run = Run(eng=eng, spec=spec, cwd=cwd, tid=tid, model=eng.model_of(spec))
+    run.box, err = sandbox.prepare(spec, protect=not getattr(eng, "TOOL_RULES", True))
+    if err:
+        return fail(err)
+    relay = sandbox.make_relay(run.box, cwd)  # before its config: its MCP servers are pointed at it
+    env = eng.setup(run)
+    if relay is not None:
+        relay.use_env(env)
+        import atexit
+        atexit.register(relay.close)
+    messages: list = []
+    cond = threading.Condition()
+    current: list[Turn] = []
+    eof, stopping = threading.Event(), threading.Event()
+
+    def reader() -> None:
+        for line in sys.stdin:
+            try:
+                cmd = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(cmd, dict):
+                continue
+            if cmd.get("cmd") == "interrupt":
+                if current:
+                    current[-1].interrupt()
+            elif cmd.get("cmd") == "message" and isinstance(cmd.get("text"), str):
+                with cond:
+                    messages.append(cmd["text"])
+                    cond.notify()
+        eof.set()
+        with cond:
+            cond.notify()
+
+    def stop(_sig, _frm) -> None:             # Stop: the running turn ends (its thread kept), then we exit
+        stopping.set()
+        running = [t for t in current if t.proc is not None and t.proc.poll() is None]
+        if not running:
+            raise SystemExit(143)
+        for t in running:
+            t.interrupt()
+        threading.Timer(GRACE_S + 1, lambda: os._exit(143)).start()
+    signal.signal(signal.SIGTERM, stop)
+    threading.Thread(target=reader, daemon=True).start()
+
+    rc = 0
+    try:
+        while True:
+            with cond:
+                while not messages and not eof.is_set():
+                    cond.wait()
+                if not messages:
+                    return rc
+                prompt = messages.pop(0)
+            t0 = time.time()
+            turn = eng.Turn(run, thread, prompt)
+            current[:] = [turn]
+            turn.run_cli(b, env)
+            if turn.lost:                     # the engine lost the thread: said by the marker, no init printed
+                threads.drop(tid)
+                sys.stderr.write(MARKER_LOST + f": {tid}\n")
+                return 1
+            turn.start()                      # an engine that failed before printing anything: init, then result
+            thread = turn.thread or thread
+            if thread and not spec.ephemeral:
+                threads.set(tid, thread=thread, cwd=cwd, model=turn.real_model or run.model)
+            r = turn.result(t0)
+            emit(r)
+            rc = 0 if r["ok"] or (turn.interrupted and not turn.over_budget) else 1
+            if stopping.is_set():
+                return 143
+            if not spec.stream:
+                return rc
+    finally:
+        cleanup = getattr(eng, "cleanup", None)
+        if cleanup:
+            cleanup(run)
+
+
+# -- install ---------------------------------------------------------------------------------------------------
+
+def machine() -> tuple[str, str]:
+    """(system, arch) as npm names them: linux / darwin / win32, x64 / arm64."""
+    system = {"Linux": "linux", "Darwin": "darwin", "Windows": "win32"}.get(platform.system(), "linux")
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64",
+            "arm64": "arm64"}.get(platform.machine().lower(), "x64")
+    return system, arch
+
+
+def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
+    """Install one npm package (the engine's binary for this platform) under <home>/npm, no install scripts."""
+    import shutil
+    npm = shutil.which("npm")
+    if not npm:
+        return False, f"npm not found (Node.js is needed to download {eng.LABEL})"
+    d = eng.home() / "npm"
+    d.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
+                        "--no-fund", pkg], capture_output=True, text=True, timeout=900)
+    if p.returncode or not eng.binary():
+        return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
+    return True, version
+
+
+def version_of(binary: str | None) -> str | None:
+    """`<binary> --version` -> its x.y.z."""
+    if not binary:
+        return None
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"(\d+\.\d+\.\d+\S*)", out)
+    return m.group(1) if m else (out or None)
+
+
+def safe_name(tid: str) -> str:
+    """A thread id as a file name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", tid)[:80]

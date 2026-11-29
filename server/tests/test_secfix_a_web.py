@@ -68,7 +68,7 @@ def test_an_approval_shows_the_whole_file_and_says_replace_all():
     items = _src("pages", "sessions", "Items.tsx")
     diff = _fn(items, "export function toolDiff(")
     assert "(whole ? lines : lines.slice(0, 200))" in diff
-    assert "toolDiff(a.tool, a.input, 0, true)" in _src("pages", "sessions", "Approvals.tsx")
+    assert "toolDiff(a.tool, a.input, 0, true, kind)" in _src("pages", "sessions", "Approvals.tsx")
     tool = _fn(items, "export function ToolInput(")
     assert "input.replace_all === true" in tool and "e?.replace_all === true" in tool
     assert "{diff && everywhere && <p" in tool and "t('sessions.diff.all')" in tool

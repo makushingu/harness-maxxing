@@ -445,7 +445,8 @@ page and its settings.
 
 **Rules** (settings -> **Rules**, 20 at most) are fixed refusals checked before every action: "refuse **Bash** when it
 contains `sendmail` - write a draft instead". Claude receives the reason and adapts. They hold in every mode, sandbox
-or not (a Claude Code hook).
+or not (a Claude Code hook). A rule watches a kind of action (command, write, edit, web fetch, or any); rules saved
+under the older tool names (`Bash`, `Write`, `Edit`, `WebFetch`) keep working and are saved as the kind.
 
 ### Approvals
 

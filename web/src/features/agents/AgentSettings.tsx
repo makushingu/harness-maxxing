@@ -477,7 +477,15 @@ export function ListEditor({ value, onChange, placeholder, empty, error, testid 
   )
 }
 
-const RULE_TOOLS: AgentRuleTool[] = ['Bash', 'Write', 'Edit', 'WebFetch', '*']
+// A rule watches a kind of tool; the labels are the tool names the user knows. A rule saved with an old name shows as its kind.
+const RULE_TOOLS: { value: AgentRuleTool; label: string }[] = [
+  { value: 'shell', label: 'Bash' },
+  { value: 'write', label: 'Write' },
+  { value: 'edit', label: 'Edit' },
+  { value: 'fetch', label: 'WebFetch' },
+  { value: '*', label: '' },
+]
+const OLD_RULE_TOOL: Record<string, AgentRuleTool> = { Bash: 'shell', Write: 'write', Edit: 'edit', WebFetch: 'fetch' }
 const MAX_RULES = 20
 
 /** "Refuse <tool> when it contains <text> - reason shown to Claude" (saved with the other settings). */
@@ -492,11 +500,11 @@ function RulesEditor({ value, onChange, error }: { value: AgentRule[]; onChange:
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span>{t('agents.rules.refuse')}</span>
             <Select
-              value={r.tool}
+              value={OLD_RULE_TOOL[r.tool] ?? r.tool}
               onValueChange={(v) => set(i, { tool: v as AgentRuleTool })}
               className="h-8 w-32"
               aria-label={t('agents.rules.tool')}
-              options={RULE_TOOLS.map((x) => ({ value: x, label: x === '*' ? t('agents.rules.anyTool') : x }))}
+              options={RULE_TOOLS.map((x) => ({ value: x.value, label: x.value === '*' ? t('agents.rules.anyTool') : x.label }))}
             />
             <span>{t('agents.rules.contains')}</span>
             <Input value={r.match} onChange={(e) => set(i, { match: e.target.value })} placeholder={t('agents.rules.matchPlaceholder')} className="h-8 min-w-40 flex-1 font-mono text-[13px]" aria-label={t('agents.rules.match')} />
@@ -509,7 +517,7 @@ function RulesEditor({ value, onChange, error }: { value: AgentRule[]; onChange:
       ))}
       {error && <p className="text-xs text-destructive">{error}</p>}
       <div>
-        <Button type="button" size="sm" variant="outline" disabled={value.length >= MAX_RULES} onClick={() => onChange([...value, { tool: 'Bash', match: '', reason: '' }])} data-testid="agent-rule-add">
+        <Button type="button" size="sm" variant="outline" disabled={value.length >= MAX_RULES} onClick={() => onChange([...value, { tool: 'shell', match: '', reason: '' }])} data-testid="agent-rule-add">
           <Plus /> {t('agents.rules.add')}
         </Button>
       </div>

@@ -174,7 +174,15 @@ def claude_home(mx, monkeypatch):
     return own
 
 
-def test_an_oauth_token_goes_only_to_the_server_of_its_url(claude_home):
+def _spec(mx, servers: dict, **kw):
+    """A turn whose MCP servers are given by Harness (a file, as the runner writes them), nothing else."""
+    from maxxing.engines import contract
+    f = mx["tmp"] / f"mcp-{len(list(mx['tmp'].glob('mcp-*.json')))}.json"
+    f.write_text(json.dumps({"mcpServers": servers}))
+    return contract.TurnSpec(session="s", cwd="/", mcp_configs=[str(f)], mcp_strict=True, **kw)
+
+
+def test_an_oauth_token_goes_only_to_the_server_of_its_url(claude_home, mx):
     from maxxing.engines import mcp_bridge
     soon = (time.time() + 3600) * 1000
     (claude_home / ".credentials.json").write_text(json.dumps({"mcpOAuth": {
@@ -186,20 +194,20 @@ def test_an_oauth_token_goes_only_to_the_server_of_its_url(claude_home):
     cfg = {"mcpServers": {"ads": {"type": "http", "url": "https://ads.example.com/mcp"},
                           "crm": {"type": "http", "url": "https://crm.example.com/mcp"},
                           "docs": {"type": "http", "url": "https://docs.example.com/mcp"}}}
-    out, stale = mcp_bridge.servers({"--mcp-config": [json.dumps(cfg)], "flags": {"--strict-mcp-config"}}, "/", "codex")
+    out, stale = mcp_bridge.servers(_spec(mx, cfg["mcpServers"]), "/", "codex")
     assert "headers" not in out["ads"] and "headers" not in out["crm"] and stale == []
     assert out["docs"]["headers"]["Authorization"] == "Bearer good"
 
 
-def test_forbidden_mcp_servers_are_never_given(claude_home):
-    from maxxing.engines import mcp_bridge, sandbox
-    cfg = {"mcpServers": {"acme": {"command": "acme-mcp"}, "harness-devices": {"command": "d"},
-                          "notes": {"command": "n"}}}
-    o = {"--mcp-config": [json.dumps(cfg)], "flags": {"--strict-mcp-config"},
-         "--disallowedTools": "mcp__acme__send,mcp__harness-devices"}
-    out, _ = mcp_bridge.servers(o, "/", "codex")
+def test_forbidden_mcp_servers_are_never_given(claude_home, mx):
+    from maxxing.engines import mcp_bridge, rules, sandbox
+    servers = {"acme": {"command": "acme-mcp"}, "harness-devices": {"command": "d"}, "notes": {"command": "n"},
+               "crm": {"command": "c"}}
+    spec = _spec(mx, servers, tools_off=["mcp__acme__send", "mcp__harness-devices"])
+    spec.policy.deny = [rules.mcp("crm")]                          # forbidden by the policy: the same
+    out, _ = mcp_bridge.servers(spec, "/", "codex")
     assert set(out) == {"notes"}
-    w = sandbox.walls({"--disallowedTools": "mcp__acme"})     # alone, still a wall (the engine is boxed)
+    w = sandbox.walls_of(_spec(mx, servers, tools_off=["mcp__acme"]))   # alone, still a wall (the engine is boxed)
     assert w is not None and w["mcp_off"] == ["acme"] and w["write"] is None and w["domains"] is None
 
 
@@ -215,3 +223,24 @@ def test_marks_survive_turns_writing_at_once(mx):
     assert not [p for p in mcp_bridge._marks_file().parent.iterdir() if p.suffix == ".tmp"]   # noqa: SLF001
     mcp_bridge._mark("codex", "s0", False)                    # noqa: SLF001
     assert "s0" not in mcp_bridge.marks()
+
+
+def test_a_helper_engine_gets_only_the_key_of_its_models_provider_in_its_environment(mx, monkeypatch):
+    """The process of a helper (HelperEngine.launch): the server's environment and the turn's own variables, Claude
+    Code's sign-in and every key of another provider removed, the one key selected for the model's provider given."""
+    from maxxing.engines import contract
+    for k, v in BASE.items():
+        monkeypatch.setenv(k, v)
+    cfg = _keys(mx, openrouter=("MY_OR", "sk-or"))
+    assert cfg
+    spec = contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t", model="openrouter/acme/coder",
+                             env={"MAXXING_SESSION": "s", "MY_TURN_VAR": "1", "bad name": "x"})
+    for eid in ("opencode", "codex"):
+        plan = engines.driver(eid).launch(spec)
+        env = plan.env
+        assert env["OPENROUTER_API_KEY"] == "sk-or" and env["MAXXING_SESSION"] == "s" and env["MY_TURN_VAR"] == "1"
+        assert env["MY_SCRIPT_KEY"] == "kept" and "bad name" not in env
+        for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY"):
+            assert k not in env, (eid, k)
+        assert json.loads(plan.first)["cmd"] == "start" and plan.cwd == str(mx["ws"])
+        assert plan.argv[-2:] == ["-m", f"maxxing.engines.{eid}"] or plan.argv[-1].endswith(f"{eid}.py")
