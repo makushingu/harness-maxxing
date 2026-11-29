@@ -121,6 +121,30 @@ def test_restore_a_file_then_undo(repo):
     assert (repo / "a.txt").read_text() == "broken\n"
 
 
+def test_paths_are_file_names_not_patterns(repo):
+    """app/[id]/page.tsx is a Next.js file, not a glob that also matches app/d/page.tsx."""
+    for d in ("app/[id]", "app/d"):
+        (repo / d).mkdir(parents=True)
+        (repo / d / "page.tsx").write_text("v1\n")
+    (repo / "a1.txt").write_text("x\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "pages")
+    pre = codediff.snapshot(repo)
+    for d in ("app/[id]", "app/d"):
+        (repo / d / "page.tsx").write_text("v2\n")
+    (repo / "keep.log").write_text("mine\n")
+    res = codediff.restore(repo, pre, ["app/[id]/page.tsx"])
+    assert res["restored"] == ["app/[id]/page.tsx"] and res["removed"] == []
+    assert (repo / "app/d/page.tsx").read_text() == "v2\n"           # the other page keeps its work
+    (repo / "*.log").write_text("star\n")
+    res = codediff.restore(repo, pre, ["*.log"])
+    assert res["removed"] == ["*.log"] and (repo / "keep.log").exists()
+    (repo / "a[1].txt").write_text("y\n")
+    (repo / "a1.txt").write_text("changed\n")
+    codediff.commit(repo, "one file", ["a[1].txt"])
+    assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["a[1].txt"]
+
+
 def test_restore_everything_removes_new_files(repo):
     pre = codediff.snapshot(repo)
     (repo / "made.txt").write_text("x\n")
