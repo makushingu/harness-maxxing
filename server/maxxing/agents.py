@@ -581,7 +581,7 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
 
 def _model(v: Any, strict: bool) -> str:
     m = str(v or "").strip()
-    if re.fullmatch(r"[A-Za-z0-9._\[\]:-]{0,80}", m):
+    if not m or config.MODEL_RE.fullmatch(m):        # the same names as Settings -> Claude
         return m
     if strict:
         raise AgentError(400, "bad_model", "Unknown model name")

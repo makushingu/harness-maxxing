@@ -191,3 +191,17 @@ def test_the_memory_above_is_read_in_part_and_never_through_a_link_outside(clien
     (acme / "memory.md").unlink()
     (acme / "memory.md").symlink_to(outside)
     assert "SECRET_OUTSIDE_WORKSPACE" not in spawn.upper_memory(str(blog), str(root))
+
+
+def test_agent_model_names_match_the_server_setting():
+    """An agent takes the model names Settings -> Claude takes (Vertex `@`, Bedrock `/`), and refuses the same ones."""
+    import pytest
+    from maxxing.api.claude import MODEL_RE
+    for m in ("claude-sonnet-4-5@20250929", "arn:aws:bedrock:x/claude", "opus[1m]", "sonnet"):
+        assert MODEL_RE.fullmatch(m) and agents._model(m, True) == m
+    assert agents._model("", True) == "" and agents._model(None, True) == ""
+    for bad in ("son\x00net", "a b", "x" * 101):
+        assert not MODEL_RE.fullmatch(bad)
+        with pytest.raises(agents.AgentError):
+            agents._model(bad, True)
+        assert agents._model(bad, False) == ""

@@ -33,6 +33,9 @@ CODE = Path(__file__).resolve().parent.parent.parent      # repo root (…/serve
 WEB_DIST = Path(os.environ.get("MAXXING_WEB_DIST") or CODE / "web" / "dist")   # override: dev builds
 DOCS_DIR = CODE / "docs" / "user"
 SKILLS_DIR = CODE / "skills"
+# A Claude model name as Claude Code takes it (alias, id, Bedrock / Vertex forms: `us.anthropic.…`, `…@20250929`,
+# `[1m]`): the one check of every model field (settings, agents).
+MODEL_RE = re.compile(r"[A-Za-z0-9._:\[\]/@-]{1,100}")
 TEMPLATES_DIR = CODE / "templates"
 
 # Names tzdata ships that are not zones: `localtime` is a link to /etc/localtime, so `timedatectl set-timezone
