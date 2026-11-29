@@ -13,8 +13,8 @@ def test_create_tree_and_files(client, mx):
     r = client.post("/api/workspace/projects", json={"name": "acme", "description": "Acme shop"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p == {"name": "acme", "path": "projects/acme", "description": "Acme shop", "emoji": "", "topics": [],
-                 "session_count": 0}
+    assert p == {"name": "acme", "path": "projects/acme", "description": "Acme shop", "emoji": "", "color": "",
+                 "topics": [], "session_count": 0}
     t = client.post("/api/workspace/projects/acme/topics", json={"name": "blog", "description": "Posts"}).json()
     assert t["path"] == "projects/acme/topics/blog"
     assert t["telegram_thread"] is None and t["running"] == 0 and t["unread"] == 0
@@ -153,6 +153,56 @@ def test_project_emoji(client, mx):
     assert client.patch("/api/workspace/projects/store", json={"emoji": ""}).json()["emoji"] == ""
     assert not (workspace.project_dir("store") / ".maxxing.json").exists()
     assert gateway.session_label({"path": "projects/store/topics/blog", "title": "Launch plan"}) == "store/blog · Launch plan"
+
+
+def test_project_color(client, mx):
+    client.post("/api/workspace/projects", json={"name": "shop"})
+    client.post("/api/workspace/projects/shop/topics", json={"name": "blog"})
+    p = client.patch("/api/workspace/projects/shop", json={"color": "150/0.16"}).json()
+    assert p["color"] == "150/0.16"
+    assert client.get("/api/workspace/tree").json()["projects"][0]["color"] == "150/0.16"
+    meta = json.loads((workspace.project_dir("shop") / ".maxxing.json").read_text())
+    assert meta == {"color": "150/0.16"}
+    # the canonical form is stored
+    assert client.patch("/api/workspace/projects/shop", json={"color": " 007/0.100 "}).json()["color"] == "7/0.1"
+    assert client.patch("/api/workspace/projects/shop", json={"color": "359/0.4"}).json()["color"] == "359/0.4"
+    assert client.patch("/api/workspace/projects/shop", json={"color": "0/0"}).json()["color"] == "0/0"
+    # other fields leave it as it is
+    assert client.patch("/api/workspace/projects/shop", json={"emoji": "🛒"}).json()["color"] == "0/0"
+    # stored with the project folder: kept by a rename
+    p = client.patch("/api/workspace/projects/shop", json={"name": "store"}).json()
+    assert p["color"] == "0/0" and p["emoji"] == "🛒"
+    assert client.patch("/api/workspace/projects/store", json={"color": ""}).json()["color"] == ""
+    assert "color" not in json.loads((workspace.project_dir("store") / ".maxxing.json").read_text())
+
+
+@pytest.mark.parametrize("bad", ["red", "#ff0000", "360/0.1", "150/0.5", "150/1", "150/0.1234", "-1/0.1", "1.5/0.1",
+                                 "150/.1", "150/0.", "150", "150/0.1/2", "1000/0.1", "150 / 0.1",
+                                 "oklch(0.6 0.1 150)", "150/0.1; x"])
+def test_project_color_is_validated(client, mx, bad):
+    client.post("/api/workspace/projects", json={"name": "shop"})
+    client.patch("/api/workspace/projects/shop", json={"color": "25/0.16"})
+    r = client.patch("/api/workspace/projects/shop", json={"color": bad})
+    assert r.status_code == 400 and r.json()["error"] == "bad_color"
+    assert client.get("/api/workspace/tree").json()["projects"][0]["color"] == "25/0.16"     # unchanged
+
+
+def test_a_bad_color_changes_nothing_else(client, mx):
+    client.post("/api/workspace/projects", json={"name": "shop"})
+    r = client.patch("/api/workspace/projects/shop", json={"name": "store", "emoji": "🛒", "color": "bad"})
+    assert r.status_code == 400
+    p = client.get("/api/workspace/tree").json()["projects"][0]
+    assert p["name"] == "shop" and p["emoji"] == "" and p["color"] == ""
+
+
+def test_project_color_read_from_a_hand_edited_file(client, mx):
+    client.post("/api/workspace/projects", json={"name": "shop"})
+    meta = workspace.project_dir("shop") / ".maxxing.json"
+    for stored, shown in (({"color": "<b>x</b>"}, ""), ({"color": 150}, ""), ({"color": "400/0.1"}, ""),
+                          ({"color": "40/0.10"}, "40/0.1")):
+        config.write_json(meta, stored)
+        workspace._forget(meta)
+        assert client.get("/api/workspace/tree").json()["projects"][0]["color"] == shown
 
 
 def test_a_name_or_path_ending_with_a_newline_is_refused(client, mx, topic):

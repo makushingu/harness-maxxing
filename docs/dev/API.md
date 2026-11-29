@@ -80,7 +80,7 @@ at startup and at most every 6 h; a background timeout/network error does not ma
 ## Workspace
 | GET | `/api/workspace/tree` | – | `{root, projects:[Project]}` |
 | POST | `/api/workspace/projects` | `{name, description?}` | `Project` (creates folder, CLAUDE.md, memory.md; a description that is not valid UTF-8 → `400 bad_description`, nothing created; same check on topics and PATCH) |
-| PATCH | `/api/workspace/projects/{project}` | `{name?, description?, emoji?}` | `Project` (rename moves the folder and remaps sessions; `emoji` = one emoji, `""` removes it, else `400 bad_emoji`; stored in `projects/<p>/.maxxing.json`) |
+| PATCH | `/api/workspace/projects/{project}` | `{name?, description?, emoji?, color?}` | `Project` (rename moves the folder and remaps sessions; `emoji` = one emoji, `""` removes it, else `400 bad_emoji`; `color` = `"<hue>/<chroma>"` in OKLCH, hue an integer 0-359, chroma 0-0.4 with 3 decimals at most (`"150/0.16"`), stored in its canonical form (`"007/0.100"` -> `"7/0.1"`), `""` removes it, else `400 bad_color` and nothing of the request is changed; both stored in `projects/<p>/.maxxing.json`) |
 | PUT | `/api/workspace/order` | `{names: [project]}` | `{projects}` (tree order, stored in `projects/.order.json`; unlisted projects follow A-Z) |
 | PUT | `/api/workspace/projects/{project}/order` | `{names: [topic]}` | `{topics}` (stored in `projects/<p>/.maxxing.json`) · `404` |
 | PUT | `/api/workspace/projects/{project}/topics/{topic}/sessions-order` | `{names: [session id]}` | `{sessions}` (only ids of this topic's sessions are kept; stored in the topic's `.maxxing.json`; unlisted sessions come first, by activity) · `404` |
@@ -89,7 +89,7 @@ at startup and at most every 6 h; a background timeout/network error does not ma
 | PATCH / DELETE | `/api/workspace/projects/{project}/topics/{topic}` | `{name?, description?, permission_mode?}` | `Topic` · `permission_mode` ∈ `bypass` \| `acceptEdits` \| `default` \| `""` (the global setting), else `400 bad_permission_mode`; stored in `topics/<t>/.maxxing.json` |
 
 ```
-Project = {name, path, description, topics:[Topic], session_count}
+Project = {name, path, description, emoji ("" when none), color ("hue/chroma", "" when none or not understood), topics:[Topic], session_count}
 Topic   = {name, project, path, description, permission_mode:""|"bypass"|"acceptEdits"|"default", session_count, archived_count:int, running:int, unread:int, errors:int (the unread ones whose last turn failed: red counter), telegram_thread:int|null, agents:[Agent]}
 ```
 `Topic.agents` = the agents of the topic (`[]` when none, see [Agents](#agents)); a session `path` may be an agent path

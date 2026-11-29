@@ -584,12 +584,42 @@ def set_project_emoji(project: str, emoji: str) -> None:
     _set_folder_meta(project_dir(project), "emoji", emoji)
 
 
+# The color of a project in the sessions sidebar: "<hue>/<chroma>" in OKLCH (hue 0-359, chroma 0-0.4, three decimals
+# at most); the lightness comes from the theme, so one value reads well in light and dark.
+_COLOR_RE = re.compile(r"(\d{1,3})/(0(?:\.\d{1,3})?)")
+COLOR_MAX_CHROMA = 0.4
+
+
+def _parse_color(value: object) -> str | None:
+    """The canonical form of a valid color ("150/0.16", "7/0"), None when invalid."""
+    m = _COLOR_RE.fullmatch(value) if isinstance(value, str) else None
+    if not m or int(m.group(1)) > 359 or float(m.group(2)) > COLOR_MAX_CHROMA:
+        return None
+    return f"{int(m.group(1))}/{float(m.group(2)):g}"
+
+
+def project_color(project: str) -> str:
+    """The color the user chose for a project ("hue/chroma" in OKLCH, "" when none or not understood)."""
+    return _parse_color(_meta(project).get("color")) or ""
+
+
+def check_color(value: str) -> str:
+    """A color to store: "" (no color) or "hue/chroma", hue an integer 0-359, chroma 0-0.4 (3 decimals at most)."""
+    v = (value or "").strip()
+    if not v:
+        return ""
+    color = _parse_color(v)
+    if color is None:
+        raise WorkspaceError(400, "bad_color", "Use hue/chroma: a hue 0-359 and a chroma 0-0.4, e.g. 150/0.16")
+    return color
+
+
 def _project_obj(name: str, stats: dict, threads: dict) -> dict:
     topics = [_topic_obj(name, t, stats, threads) for t in topic_names(name)]
     own = stats.get(topic_path(name), {}).get("sessions", 0)
     count = own + sum(t["session_count"] + sum(a["session_count"] for a in t["agents"]) for t in topics)
     return {"name": name, "path": topic_path(name), "description": read_description(project_dir(name)),
-            "emoji": project_emoji(name), "topics": topics, "session_count": count}
+            "emoji": project_emoji(name), "color": project_color(name), "topics": topics, "session_count": count}
 
 
 def _threads() -> dict:
@@ -661,7 +691,7 @@ def create_topic(project: str, name: str, description: str = "") -> dict:
 
 
 def update_project(project: str, name: str | None = None, description: str | None = None,
-                   emoji: str | None = None) -> dict:
+                   emoji: str | None = None, color: str | None = None) -> dict:
     d = project_dir(check_slug(project))
     if not d.is_dir():
         raise WorkspaceError(404, "not_found", f"Project {project!r} not found")
@@ -671,9 +701,12 @@ def update_project(project: str, name: str | None = None, description: str | Non
         from . import jarvis
         if new == jarvis.PROJECT:
             raise WorkspaceError(409, "reserved", f"{new!r} is kept for Jarvis (Settings -> Features): pick another name")
+    color = check_color(color) if color is not None else None     # refused before anything changes
     sessions = _check_rename(topic_path(project), topic_path(new))
     if emoji is not None:
         set_project_emoji(project, check_emoji(emoji))
+    if color is not None:
+        _set_folder_meta(project_dir(project), "color", color)
     if new != project:
         _rename(topic_path(project), topic_path(new), sessions)
         try:

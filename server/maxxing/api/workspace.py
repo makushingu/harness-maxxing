@@ -32,6 +32,7 @@ class TopicPatchIn(PatchIn):
 
 class ProjectPatchIn(PatchIn):
     emoji: str | None = None     # "" removes it
+    color: str | None = None     # "hue/chroma" (OKLCH), "" removes it
 
 
 async def _call(fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
@@ -75,7 +76,7 @@ async def create_project(body: CreateIn):
 
 @router.patch("/projects/{project}")
 async def patch_project(project: str, body: ProjectPatchIn):
-    return await _call(workspace.update_project, project, body.name, body.description, body.emoji)
+    return await _call(workspace.update_project, project, body.name, body.description, body.emoji, body.color)
 
 
 @router.delete("/projects/{project}")
