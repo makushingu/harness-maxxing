@@ -103,6 +103,7 @@ def clear_cache() -> None:
     with _lock:
         _cache.clear()
         _graphs.clear()
+        _summaries.clear()
         _access.clear()
 
 
@@ -320,6 +321,7 @@ def _refs(deco: str) -> list[dict]:
 
 GRAPH_CACHE_MAX = 32
 _graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs fingerprint) -> commits (newest used last)
+_summaries: dict[tuple, tuple[float, dict]] = {}   # same keys -> (when, summary): the changed files, for CACHE_S
 
 
 def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = None) -> dict:
@@ -367,7 +369,18 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
                 while len(_graphs) > GRAPH_CACHE_MAX:
                     del _graphs[next(iter(_graphs))]
     truncated = len(commits) > limit
-    s = summary(repo)
+    with _lock:
+        hit = _summaries.get(key) if key else None
+    if hit and time.time() - hit[0] < CACHE_S:     # same refs and HEAD: only the uncommitted files may be older
+        s = hit[1]
+    else:
+        s = summary(repo)
+        if key:
+            with _lock:
+                _summaries.pop(key, None)
+                _summaries[key] = (time.time(), s)
+                while len(_summaries) > GRAPH_CACHE_MAX:
+                    del _summaries[next(iter(_summaries))]
     return {"repo": {**s, "kind": "local", "id": str(repo)}, "commits": commits[:limit], "truncated": truncated}
 
 

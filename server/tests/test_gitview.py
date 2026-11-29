@@ -432,6 +432,18 @@ def test_github_name_needs_github_com_itself():
         assert gitview.github_name(remote) == name, remote
 
 
+def test_a_cached_graph_does_not_read_the_repository_again(repo, monkeypatch):
+    path = str(config.files_root() / "sites" / "acme")
+    first = gitview.graph(path)
+    calls: list[str] = []
+    real = gitview._git
+    monkeypatch.setattr(gitview, "_git", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    assert gitview.graph(path) == first
+    assert "status" not in calls and "log" not in calls, calls
+    _git(repo, "commit", "-qam", "one more")                     # new refs: read again
+    assert gitview.graph(path)["repo"]["last_subject"] == "one more"
+
+
 def test_graph_of_a_branch_named_like_a_file(repo):
     (repo / "main").write_text("a file named like the branch")
     _git(repo, "add", "main")
