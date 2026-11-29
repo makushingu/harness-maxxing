@@ -586,3 +586,15 @@ def test_a_cached_summary_follows_a_new_remote_url(repo):
     assert gitview.graph(str(repo))["repo"]["github"] == "acme/site"
     _git(repo, "remote", "set-url", "origin", "https://github.com/acme/new-site.git")    # no ref moves
     assert gitview.graph(str(repo))["repo"]["github"] == "acme/new-site"
+
+
+def test_a_graph_of_many_branches_does_not_ask_git_for_each_one(repo, monkeypatch):
+    names = [f"b{i}" for i in range(20)]
+    for b in names:
+        _git(repo, "branch", b)
+    first = gitview.graph(str(repo), branches=names + ["v1", "nope"])
+    calls: list[str] = []
+    real = gitview._git
+    monkeypatch.setattr(gitview, "_git", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    assert gitview.graph(str(repo), branches=names + ["v1", "nope"]) == first
+    assert len(calls) <= 8, calls                # the tag and the unknown name still ask git

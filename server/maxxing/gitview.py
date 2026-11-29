@@ -356,13 +356,30 @@ def _stamps(repo: Path) -> tuple:
 def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = None) -> dict:
     repo = resolve(path)
     limit = max(1, min(MAX_LIMIT, int(limit or DEFAULT_LIMIT)))
+    # Same refs (and HEAD) as last time: same graph. The refs list is one cheap call; the log is the walk.
+    try:
+        prints = _git(repo, "for-each-ref", "--format=%(HEAD)%(objectname) %(refname)")
+    except GitError:
+        prints = None
     if branches:
+        # a branch or remote branch is found in the refs list; anything else (a tag, a sha, HEAD~2) asks git
+        known = set()
+        for ln in (prints or "").splitlines():
+            name = ln.rpartition(" ")[2]
+            for pre in ("refs/heads/", "refs/remotes/"):
+                if name.startswith(pre):
+                    known.add(name[len(pre):])
         refs = []
         for b in branches[:MAX_BRANCHES]:
             b = b.strip()
             if not b or b.startswith("-") or ".." in b or "\0" in b:
                 continue
             for cand in (b, f"origin/{b}"):
+                if cand in known:
+                    refs.append(cand)
+                    continue
+                if cand != b and prints is not None:    # origin/<b> is a remote branch or nothing
+                    continue
                 try:
                     _git(repo, "rev-parse", "--verify", "--quiet", cand + "^{commit}")
                     refs.append(cand)
@@ -380,11 +397,6 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
             sel.append("HEAD")
     except GitError:
         pass
-    # Same refs (and HEAD) as last time: same graph. The refs list is one cheap call; the log is the walk.
-    try:
-        prints = _git(repo, "for-each-ref", "--format=%(HEAD)%(objectname) %(refname)")
-    except GitError:
-        prints = None
     stamps = _stamps(repo)
     key = ((str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
            if prints is not None else None)
