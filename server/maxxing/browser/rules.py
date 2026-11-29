@@ -77,10 +77,15 @@ def puny(host: str) -> str:
 
 
 # ---- hosts -------------------------------------------------------------------------------------------------------
+def _as_read(host: str) -> str:
+    """A host as a browser reads it: full-width characters and ideographic dots folded, no final dot."""
+    h = unicodedata.normalize("NFKC", host or "").replace("。", ".")
+    return h.strip().strip("[]").rstrip(".").lower()
+
+
 def local_host(host: str) -> bool:
     """A host of this server or of a local network, as a browser would read it (127.1, 2130706433, 0x7f.1...)."""
-    h = unicodedata.normalize("NFKC", host or "").replace("。", ".")
-    h = h.strip().strip("[]").rstrip(".").lower()
+    h = _as_read(host)
     if not h:
         return True
     if not h.isascii() and ":" not in h:
@@ -181,7 +186,7 @@ def page_refusal(url: object, sites: list[str] | None = None) -> str | None:
     # `http:host/`, `http:/host/`, `http:///host/`: a browser finds a host where urlsplit sees none
     if not re.match(r"^[a-z]+://[^/]", raw, re.I) or not host or local_host(host):
         return LOCAL_PAGE
-    if parse_ip(host.strip("[]")) is not None:
+    if parse_ip(_as_read(host)) is not None:        # 8.8.8.8., ８.８.８.８ and 8.8.8.8。 are that address too
         return "Open sites by their name, not by an IP address."
     if sites is not None and not site_allowed(host, sites):
         return (f"{host} is not one of this agent's domains ({', '.join(sites) or 'none yet'}): in its sandbox, its "

@@ -37,6 +37,13 @@ def test_pages_that_can_never_be_opened():
         assert rules.page_refusal(url, None) is None, url
 
 
+def test_a_public_address_written_another_way_is_still_an_address():
+    from maxxing.browser import rules
+    for url in ("https://8.8.8.8./", "https://\uff18.\uff18.\uff18.\uff18/", "https://8.8.8.8\u3002/",
+                "https://1.1.1.1\uff0e/", "https://\uff11\uff13\uff14\uff17\uff14\uff14\uff10\uff17\uff12/"):
+        assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
+
+
 def test_a_list_of_domains_allows_only_its_sites_and_their_subdomains():
     from maxxing.browser import rules
     sites = [rules.clean_site(x) for x in ["Example.com", "https://shop.acme.io/path", "*.blog.dev"]]
