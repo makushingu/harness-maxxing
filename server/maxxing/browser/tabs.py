@@ -38,9 +38,10 @@ class Tabs:
         try:
             import json
             d = json.loads(self.file().read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):   # RecursionError: a file nested too deep
             return
-        for t in (d.get("tabs") or [])[-MAX_ASLEEP:] if isinstance(d, dict) else []:
+        tabs = d.get("tabs") if isinstance(d, dict) else None
+        for t in tabs[-MAX_ASLEEP:] if isinstance(tabs, list) else []:
             if isinstance(t, dict) and t.get("key") and str(t.get("url") or "").startswith(("http://", "https://")):
                 self.items[str(t["key"])] = {**_clean(t), "asleep": True, "target": None}
 

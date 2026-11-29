@@ -411,6 +411,29 @@ def test_switching_on_does_not_start_the_night_pass_at_once(client):
     assert st["armed"] and st["last_dream"] == jarvis._day(now) and st["last_brief"] == jarvis._day(now)
 
 
+def test_a_brief_refused_as_busy_is_tried_again_in_its_own_conversation(client, monkeypatch):
+    """The brief opens its new conversation before its agent says busy: the retry must not take that conversation
+    for the owner talking and mark the day done."""
+    _on(client)
+    client.post("/api/jarvis/open")
+    client.put("/api/jarvis/settings", json={"dream": ""})
+    from maxxing import agents, crons
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda *a, **kw: fired.append(1) or {"reason": "busy"})
+    now = datetime.now(crons.tz()).replace(hour=23, minute=0).timestamp()
+    st = jarvis._read_state()
+    st.update(since=now - 86400, armed=now - 86400)
+    jarvis._write_state(st)
+    assert jarvis.tick(now) == "brief" and len(fired) == 1
+    st = jarvis._read_state()
+    assert st["brief_retry"] == 1 and st["last_brief"] == "" and st["brief_retry_at"] > time.time()
+    st["brief_retry_at"] = now + jarvis.BRIEF_RETRY_S             # the retry, on the clock of this test
+    st["since"] = now                                             # the brief's new conversation began at its time
+    jarvis._write_state(st)
+    assert jarvis.tick(now + jarvis.BRIEF_RETRY_S - 1) == ""          # not before its time
+    assert jarvis.tick(now + jarvis.BRIEF_RETRY_S + 1) == "brief" and len(fired) == 2
+
+
 def test_a_failed_brief_is_tried_again_then_reported(client, monkeypatch):
     _on(client)
     from maxxing import feed

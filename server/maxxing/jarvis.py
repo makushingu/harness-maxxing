@@ -891,7 +891,8 @@ def tick(now: float | None = None) -> str:
         if _due(s["dream"], st.get("last_dream"), now):
             return "dream" if dream(now, force=False) else "quiet"
         if _due(s["brief"], st.get("last_brief"), now) and now >= float(st.get("brief_retry_at") or 0):
-            if _opened_after_brief(st, s["brief"], now):
+            # a retry: the conversation opened after the brief's time is the brief's own, not the owner talking
+            if not st.get("brief_retry") and _opened_after_brief(st, s["brief"], now):
                 st["last_brief"] = _day(now)    # the owner just started talking today
                 _write_state(st)
                 return ""

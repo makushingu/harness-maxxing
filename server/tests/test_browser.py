@@ -877,6 +877,17 @@ def test_a_new_page_belongs_to_who_asked(mx):
     assert Tabs("other").file() != t2.file()
 
 
+@pytest.mark.parametrize("content", ['{"tabs": 5}', '{"tabs": {"a": 1}}', '{"tabs": true}', "[" * 100000])
+def test_a_damaged_tabs_file_does_not_stop_the_browser(mx, content):
+    from maxxing import browser
+    from maxxing.browser.tabs import Tabs
+    t = Tabs("main")
+    browser.tabs_dir().mkdir(parents=True, exist_ok=True)
+    t.file().write_text(content)
+    t.load()
+    assert t.items == {}
+
+
 def test_a_turn_sees_only_the_tabs_of_its_own_browser(mx):
     """The relay between a turn's tools and Chromium hides the other navigators' tabs: their events are dropped, an
     auto-attach to one is detached at once (its messages dropped), they are not listed, commands naming them are
@@ -2051,6 +2062,63 @@ def test_a_dialog_answer_that_fails_leaves_the_dialog_to_answer():
         w.cdp.fail = RuntimeError("No dialog is showing")                 # closed meanwhile: forgotten
         await w._answer_dialog(w.nav_of("t1"), {"accept": True})
         assert "t1" not in w.dialogs
+    asyncio.run(run())
+
+
+def test_a_page_enable_that_fails_is_attached_again_next_time():
+    """Page.enable times out: the page is not kept half attached (no dialogs, no file chooser) for ever."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        def __init__(self):
+            self.calls, self.n = [], 0
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            self.calls.append(method)
+            if method == "Target.attachToTarget":
+                self.n += 1
+                return {"sessionId": f"S{self.n}"}
+            if method == "Page.enable" and self.calls.count("Page.enable") == 1:
+                raise asyncio.TimeoutError()
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        with pytest.raises(asyncio.TimeoutError):
+            await w._session("T")
+        assert "T" not in w.sessions and "Target.detachFromTarget" in w.cdp.calls
+        assert await w._session("T") == "S2" and w.sessions == {"T": "S2"}
+        assert w.cdp.calls.count("Page.enable") == 2
+    asyncio.run(run())
+
+
+def test_a_page_closed_while_it_is_attached_leaves_no_session():
+    from maxxing.browser import live
+
+    class FakeCdp:
+        def __init__(self):
+            self.calls, self.go = [], asyncio.Event()
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            self.calls.append(method)
+            if method == "Target.attachToTarget":
+                await self.go.wait()
+                return {"sessionId": "S1"}
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        w.pages["T"] = {"url": "https://a.example.com/", "title": "", "at": 1.0}
+        job = asyncio.ensure_future(w._session("T"))
+        await asyncio.sleep(0)
+        await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T"}})
+        w.cdp.go.set()
+        with pytest.raises(RuntimeError):
+            await job
+        assert w.sessions == {} and "Target.detachFromTarget" in w.cdp.calls and "Page.enable" not in w.cdp.calls
+        assert not w._gone_attaching
     asyncio.run(run())
 
 

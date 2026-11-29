@@ -290,7 +290,7 @@ def resolve(path: str) -> Path:
     try:
         p = p.resolve()
         root = _root().resolve()
-    except OSError:
+    except (OSError, RuntimeError):                       # RuntimeError: a symlink loop (Python < 3.13)
         raise GitError(404, "not_found", f"no repository at {path}") from None
     if p != root and root not in p.parents:
         raise GitError(403, "outside_root", f"{path} is outside the files root ({root})")
@@ -482,7 +482,8 @@ def _client() -> httpx.Client:
     global _http
     with _lock:
         if _http is None:
-            _http = httpx.Client(timeout=15, limits=httpx.Limits(max_connections=16))
+            _http = httpx.Client(timeout=15, follow_redirects=True,
+                                  limits=httpx.Limits(max_connections=16))
         return _http
 
 
@@ -509,10 +510,11 @@ def _gh(path: str, params: dict | None = None, tok: str | None = None) -> Any:
         raise GitError(429, "rate_limited", "GitHub rate limit reached - try again in a few minutes")
     if r.status_code in (403, 404):
         raise GitError(404, "not_found", "not found on GitHub (or no token has access)")
-    if r.status_code >= 400:
+    if r.status_code >= 300:                              # a redirect not followed is not the data asked for
         msg = ""
         try:
-            msg = r.json().get("message", "")
+            j = r.json()
+            msg = j.get("message", "") if isinstance(j, dict) else ""
         except ValueError:
             pass
         raise GitError(502, "github_error", f"GitHub {r.status_code}: {msg}"[:300])
