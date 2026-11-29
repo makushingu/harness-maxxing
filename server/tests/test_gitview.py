@@ -572,3 +572,11 @@ def test_a_filter_added_after_the_first_listing_never_runs(repo, tmp_path):
     gitview.clear_cache()
     assert not gitview.summary(repo).get("error")
     assert not flag.exists()
+
+
+def test_a_cached_graph_is_read_again_after_an_unshallow(repo):
+    clone = config.files_root() / "sites" / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-tags", f"file://{repo}", str(clone)], check=True, capture_output=True)
+    assert len(gitview.graph(str(clone))["commits"]) == 1
+    _git(clone, "fetch", "-q", "--unshallow")                    # older commits, same refs
+    assert len(gitview.graph(str(clone))["commits"]) == 4

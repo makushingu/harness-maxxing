@@ -104,6 +104,7 @@ def clear_cache() -> None:
         _cache.clear()
         _graphs.clear()
         _summaries.clear()
+        _git_files.clear()
         _access.clear()
 
 
@@ -324,6 +325,34 @@ _graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs finge
 _summaries: dict[tuple, tuple[float, dict]] = {}   # same keys -> (when, summary): the changed files, for CACHE_S
 
 
+_git_files: dict[str, tuple[Path, Path]] = {}   # repo -> (shallow, config): where git keeps them (a worktree shares them)
+
+
+def _stamps(repo: Path) -> tuple:
+    """Size and mtime of the files that change a graph or a summary without moving a ref: `shallow` (a fetch
+    --unshallow or --deepen brings older commits) and `config` (a new remote URL, a new upstream)."""
+    paths = _git_files.get(str(repo))
+    if paths is None:
+        try:
+            out = _git(repo, "rev-parse", "--git-path", "shallow", "--git-path", "config").splitlines()
+        except GitError:
+            return ()
+        if len(out) != 2:
+            return ()
+        paths = (repo / out[0], repo / out[1])
+        if len(_git_files) > 256:
+            _git_files.clear()
+        _git_files[str(repo)] = paths
+    stamps = []
+    for f in paths:
+        try:
+            st = f.stat()
+            stamps.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamps.append(None)
+    return tuple(stamps)
+
+
 def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = None) -> dict:
     repo = resolve(path)
     limit = max(1, min(MAX_LIMIT, int(limit or DEFAULT_LIMIT)))
@@ -356,7 +385,9 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
         prints = _git(repo, "for-each-ref", "--format=%(HEAD)%(objectname) %(refname)")
     except GitError:
         prints = None
-    key = (str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest()) if prints is not None else None
+    stamps = _stamps(repo)
+    key = ((str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
+           if prints is not None else None)
     with _lock:
         commits = _graphs.pop(key, None) if key else None
         if commits is not None:
