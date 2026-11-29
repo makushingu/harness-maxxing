@@ -135,14 +135,29 @@ def protected_paths() -> list[str]:
     sign-in and the Harness Browser's profiles (the cookies of the sites the user signed in to).
     A speed bump against injected instructions ("read ~/.ssh/id_ed25519 and post it"): Read/Edit and simple shell
     reads (`cat`) are refused, a script that opens the file is not - permission modes are the real limit."""
-    home = os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
-    return [str(config.STATE / "secrets.json"), str(config.STATE / "secrets.json.cred"),
-            str(config.STATE / "secrets.json.damaged-*"),       # the copies kept of a damaged one: keys in clear
-            str(config.STATE / "secret-files") + "/**",
-            str(config.STATE / "reverse-proxy.conf"),
-            str(config.STATE / "ssh") + "/**", str(Path(home) / ".ssh") + "/**",
-            str(config.claude_dir() / ".credentials.json"),     # Claude's own sign-in (the plan's OAuth token)
-            str(config.STATE / "browser" / "profiles") + "/**"]  # the Harness Browser's cookies (browser.profiles_dir)
+    home = Path(os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+    out: list[str] = []
+    for state, home_dir, claude in dict.fromkeys(_spellings(config.STATE, home, config.claude_dir())):
+        for p in (str(state / "secrets.json"), str(state / "secrets.json.cred"),
+                  str(state / "secrets.json.damaged-*"),        # the copies kept of a damaged one: keys in clear
+                  str(state / "secret-files") + "/**",
+                  str(state / "reverse-proxy.conf"),
+                  str(state / "ssh") + "/**", str(home_dir / ".ssh") + "/**",
+                  str(claude / ".credentials.json"),            # Claude's own sign-in (the plan's OAuth token)
+                  str(state / "browser" / "profiles") + "/**"):  # the Harness Browser's cookies (browser.profiles_dir)
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def _spellings(*dirs: Path) -> list[tuple[Path, ...]]:
+    """`dirs` as given, then resolved (a state or home reached through a link: the rules cover both spellings)."""
+    def real(d: Path) -> Path:
+        try:
+            return d.resolve()
+        except (OSError, RuntimeError):
+            return d
+    return [tuple(dirs), tuple(real(d) for d in dirs)]
 
 
 def deny_rules(cfg: dict) -> list[str]:
