@@ -3,7 +3,7 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning.
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.0.0-alpha.178 - 2026-11-29
 
 New:
 - **Agents, Space view: the whole page is space, and the station builds itself.** The station now fills the whole page under its header (no frame, no margin) as far down as it goes, and opening the Office plays a short intro: each office opens, its agents beam in one by one, their desks form under them, then their name plates light up (about 2 seconds for a big station). Jarvis and Team arrive the same way: Jarvis's conversation, then its Work panel and cards; Team's chats one after the other, then the open chat. The header of the Office also stays on top however far it scrolls.

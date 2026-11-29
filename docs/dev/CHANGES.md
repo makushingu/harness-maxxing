@@ -5,7 +5,7 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## Unreleased
+## 2.0.0-alpha.178 - 2026-11-29
 
 - Gate review of an untrusted PR: `gate.Target.untrusted` (head repo other than the base repo, missing, or `author_association` not in `gitview.OWN_ROLES`, from `pr_target`); `start_review` passes `worktree.untrusted` -> `service.create_session` -> `worktrees.create(untrusted=)`, the same rule as `pr.fork` / `pr.outside` (no `_copy_env`, no `_copy_included`, no prepare), and skips `run_verify` for it. Tests: test_gate (`pr_target` roles, `start_review` both ways, untrusted copy without a PR).
 - Agents Space view: `Page` takes `backdrop` (class + style on the body, edge to edge); `AgentsOverview` passes `useSpaceBackdrop()` in Space and `className="min-h-fit"` on every view (the page was the pane's height: background and sticky header stopped after one screen). `OfficeFuture` intro: `--fx-bay` / `--fx-ag` delays (`INTRO`, capped), classes `mx-space-bay|ray|beam|desk|plate` (globals.css), dropped after `INTRO.end` (2.4 s) so calm `mx-wait` desks and off-screen bays never stay invisible; `Wall` / `Floor` split out of `Bay`. Page arrivals: `useEnter(ready, ms)` + `enter(on, delay, side)` in `lib/presence.ts` (`.mx-enter`, `.mx-enter-side`, every visit, unlike `useListIntro`) on `/jarvis` (conversation, Work panel, board cards) and `/team` (chat rows and friends of the page list, then the chat; the Team bubble keeps `rise`).
