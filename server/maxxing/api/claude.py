@@ -217,7 +217,7 @@ async def test():
     return await asyncio.to_thread(run_test)
 
 
-MODEL_RE = re.compile(r"[A-Za-z0-9._:\[\]/@-]{1,100}")
+MODEL_RE = config.MODEL_RE
 
 
 class SettingsIn(BaseModel):

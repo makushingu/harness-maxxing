@@ -325,7 +325,8 @@ Store API keys and tokens your projects need (for example `OPENAI_API_KEY`, `SHO
   its topics, also the ones created later. Nothing ticked means every topic, as before. A limited key is not
   given to a session at the workspace root nor to a shell job without a topic, and the list shows "2 topics"
   next to it. From the terminal: `maxxing keys set NAME --topics projects/shop,projects/blog/topics/seo`
-  (`--topics ""` for every topic again). Agents are not concerned: each one has its own list of keys. It decides
+  (`--topics ""` for every topic again). An agent gets only the keys of its own list, and a limited key
+  only when the agent's topic is among the ticked ones. It decides
   what a session receives at its start; a session with full access can still run `maxxing keys get`, so combine
   it with the sandbox mode for the topics you do not trust;
 - some names are reserved (system variables, variables that make shells, Node, Python or git load

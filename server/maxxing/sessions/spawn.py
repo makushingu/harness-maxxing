@@ -11,6 +11,7 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -75,12 +76,13 @@ def claude_bin() -> str:
     return shutil.which("claude", path=base_env()["PATH"]) or "claude"
 
 
-def _named_vault(names: list[str]) -> dict[str, str]:
-    """The vault entries `names` (an agent's keys), exposed or not."""
+def _named_vault(names: list[str], path: str | None = "") -> dict[str, str]:
+    """The vault entries `names` (an agent's keys), exposed or not, that the topic `path` may get: a key limited to
+    some topics is not given to an agent of another one, even when its agent.json lists it."""
     from .. import vault
     out = {}
     for n in names:
-        v = vault.get(n) if ENV_NAME_RE.match(n) and not vault.is_reserved(n) else None
+        v = vault.get_in_scope(n, path) if ENV_NAME_RE.match(n) and not vault.is_reserved(n) else None
         if v is not None and "\0" not in v:
             out[n] = v
     return out
@@ -89,13 +91,14 @@ def _named_vault(names: list[str]) -> dict[str, str]:
 def auth_env(secrets: dict | None = None, keys: list[str] | None = None, path: str | None = "") -> dict[str, str]:
     """Claude credentials stored in secrets.json + the user's vault entries flagged `expose` that the topic `path`
     may get ("" = the workspace root: only the keys not limited to topics).
-    keys: only these vault entries instead (an agent's turn sees the keys of its agent.json, nothing else)."""
+    keys: only these vault entries instead (an agent's turn sees the keys of its agent.json that its topic may get,
+    nothing else)."""
     s = secrets if secrets is not None else config.load_secrets()
     if keys is None:
         from .. import vault, vault_files
         out = {**vault.exposed_env(path), **vault_files.exposed_files_env(path)}     # a file: its path
     else:
-        out = _named_vault(keys)
+        out = _named_vault(keys, path)
     if s.get("claude_oauth_token"):
         out["CLAUDE_CODE_OAUTH_TOKEN"] = str(s["claude_oauth_token"])
     if s.get("anthropic_api_key"):
@@ -128,15 +131,33 @@ def compact_window(cfg: dict) -> int | None:
 
 def protected_paths() -> list[str]:
     """Files Claude's tools must not read or edit when `protect_secrets` is on: the server's secrets (the vault's files
-    too) and SSH keys (the user's, and the Harness key that opens his other servers: infra/connect.py).
+    too), SSH keys (the user's, and the Harness key that opens his other servers: infra/connect.py), Claude Code's
+    sign-in and the Harness Browser's profiles (the cookies of the sites the user signed in to).
     A speed bump against injected instructions ("read ~/.ssh/id_ed25519 and post it"): Read/Edit and simple shell
     reads (`cat`) are refused, a script that opens the file is not - permission modes are the real limit."""
-    home = os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
-    return [str(config.STATE / "secrets.json"), str(config.STATE / "secrets.json.cred"),
-            str(config.STATE / "secrets.json.damaged-*"),       # the copies kept of a damaged one: keys in clear
-            str(config.STATE / "secret-files") + "/**",
-            str(config.STATE / "reverse-proxy.conf"),
-            str(config.STATE / "ssh") + "/**", str(Path(home) / ".ssh") + "/**"]
+    home = Path(os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+    out: list[str] = []
+    for state, home_dir, claude in dict.fromkeys(_spellings(config.STATE, home, config.claude_dir())):
+        for p in (str(state / "secrets.json"), str(state / "secrets.json.cred"),
+                  str(state / "secrets.json.damaged-*"),        # the copies kept of a damaged one: keys in clear
+                  str(state / "secret-files") + "/**",
+                  str(state / "reverse-proxy.conf"),
+                  str(state / "ssh") + "/**", str(home_dir / ".ssh") + "/**",
+                  str(claude / ".credentials.json"),            # Claude's own sign-in (the plan's OAuth token)
+                  str(state / "browser" / "profiles") + "/**"):  # the Harness Browser's cookies (browser.profiles_dir)
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def _spellings(*dirs: Path) -> list[tuple[Path, ...]]:
+    """`dirs` as given, then resolved (a state or home reached through a link: the rules cover both spellings)."""
+    def real(d: Path) -> Path:
+        try:
+            return d.resolve()
+        except (OSError, RuntimeError):
+            return d
+    return [tuple(dirs), tuple(real(d) for d in dirs)]
 
 
 def deny_rules(cfg: dict) -> list[str]:
@@ -177,6 +198,7 @@ UPPER_MEMORY = ("The CLAUDE.md files above this folder import their memory (`@me
                 "those imports in this turn, so here is what they hold, with the same standing as these CLAUDE.md "
                 "files (as written when this turn started):")
 UPPER_MEMORY_MAX = 12_000       # characters of one level's memory.md (the memory skill keeps them far shorter)
+CLAUDE_MD_HEAD = 256 * 1024     # bytes of a level's CLAUDE.md searched for its `@memory.md` import
 
 
 def _includes_approved(cwd: Path) -> bool:
@@ -200,14 +222,23 @@ def _has_facts(text: str) -> bool:
     return any(ln.strip() and not ln.startswith("#") and ln not in blank for ln in body.splitlines())
 
 
+def _head(f: Path, size: int) -> str:
+    """The first `size` bytes of `f` as text (a huge file is never read whole); "" when it is not a regular file (a
+    FIFO would block the turn forever: opened without waiting, then checked)."""
+    fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""
+        return fh.read(size).decode("utf-8", errors="replace")
+
+
 def _read_head(f: Path, top: Path, size: int) -> str:
     """The first `size` bytes of `f` as text; "" when it resolves outside `top` (a link to a file elsewhere never goes
     into the prompt)."""
     real = f.resolve()
     if top not in real.parents:
         return ""
-    with open(real, "rb") as fh:
-        return fh.read(size).decode("utf-8", errors="replace")
+    return _head(real, size)
 
 
 def upper_memory(cwd: str, root: str) -> str:
@@ -218,18 +249,18 @@ def upper_memory(cwd: str, root: str) -> str:
         here, top = Path(cwd).resolve(), Path(root or "/").resolve()
         if top == Path("/") or here == top or top not in here.parents or _includes_approved(here):
             return ""
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: a link loop (Python 3.12)
         return ""
     out, d = [], here.parent
     while True:
         try:
-            if "@memory.md" in (d / "CLAUDE.md").read_text(encoding="utf-8", errors="replace"):
+            if "@memory.md" in _head(d / "CLAUDE.md", CLAUDE_MD_HEAD):
                 text = _read_head(d / "memory.md", top, UPPER_MEMORY_MAX * 4).strip()
                 if len(text) > UPPER_MEMORY_MAX:
                     text = text[:UPPER_MEMORY_MAX] + "\n[... cut: read the file]"
                 if _has_facts(text):
                     out.append(f"Contents of {d / 'memory.md'}:\n\n{text}")
-        except OSError:
+        except (OSError, RuntimeError):
             pass
         if d == top:
             break
