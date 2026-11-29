@@ -140,10 +140,15 @@ def test_a_damaged_entry_of_the_gate_state_is_dropped(client, code):
     client.put("/api/code/verify", json={"repo": str(folder), "gate": True})
     branch = s["worktree"]["branch"]
     for junk in ({"reviews": {"abc": "oops"}, "rounds": {}}, {"reviews": {}, "rounds": {branch: "x"}},
-                 {"reviews": {}, "rounds": {branch: True}}):
+                 {"reviews": {}, "rounds": {branch: True}}, {"reviews": {"abc": {"session": ["x"]}}, "rounds": {}},
+                 {"reviews": {"abc": {"comments": 5}}, "rounds": {}},
+                 {"reviews": {"abc": {"state": "running", "at": "yesterday"}}, "rounds": {}}):
         gate._file(clone).write_text(json.dumps({"clone": str(clone), **junk}))
         r = client.get("/api/code/gate", params={"session": s["id"]})
         assert r.status_code == 200 and r.json()["review"]["rounds"] == 0, r.text[:200]
+        for route in ("/api/code/gate/verify", f"/api/sessions/{s['id']}/copy/merge"):
+            r = client.post(route, json={"session": s["id"]} if "gate" in route else {})
+            assert r.status_code < 500, (route, junk, r.text[:200])
 
 
 def test_a_copy_whose_base_moved_since_the_review_is_held(client, code):

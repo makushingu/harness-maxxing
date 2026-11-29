@@ -65,13 +65,27 @@ def _file(clone: Path) -> Path:
     return config.state_dir("gate") / (hashlib.sha1(str(clone).encode()).hexdigest()[:16] + ".json")
 
 
+def _sound(r: object) -> bool:
+    """A review entry whose fields have the types the gate reads (session, state, branch: text; at: a number;
+    comments: a list of objects)."""
+    if not isinstance(r, dict):
+        return False
+    if any(r.get(k) is not None and not isinstance(r[k], str) for k in ("session", "state", "branch")):
+        return False
+    at = r.get("at")
+    if at is not None and (isinstance(at, bool) or not isinstance(at, (int, float))):
+        return False
+    c = r.get("comments")
+    return c is None or (isinstance(c, list) and all(isinstance(x, dict) for x in c))
+
+
 def _load(clone: Path) -> dict:
     d = config.read_json(_file(clone), {})
     d = d if isinstance(d, dict) else {}
     reviews = d.get("reviews") if isinstance(d.get("reviews"), dict) else {}
     rounds = d.get("rounds") if isinstance(d.get("rounds"), dict) else {}
     # an entry damaged by hand is dropped: one bad value never takes every route of the gate down
-    return {"clone": str(clone), "reviews": {k: v for k, v in reviews.items() if isinstance(v, dict)},
+    return {"clone": str(clone), "reviews": {k: v for k, v in reviews.items() if _sound(v)},
             "rounds": {k: v for k, v in rounds.items() if isinstance(v, int) and not isinstance(v, bool)}}
 
 
