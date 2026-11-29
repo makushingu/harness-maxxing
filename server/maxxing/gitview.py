@@ -1058,6 +1058,7 @@ _ANSI = re.compile(
     r"|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?"           # never past a line end: one unended string
     r"|\x1b[PX^_][^\x1b\n]*(?:\x1b\\)?"                   # must not hide the ##[error] lines after it
     r"|\x1b[ -/]*[0-~]?"
+    r"|\x9b[0-?]*[ -/]*[@-~]"                             # CSI in its 8-bit form, with its parameters
     r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
 )
 
@@ -1097,18 +1098,19 @@ def check_log(full: str, job: int) -> dict:
                     continue
                 if r.status_code >= 400 and r.status_code != 416:
                     raise GitError(502, "github_error", f"GitHub {r.status_code}")
-                buf, read, until = bytearray(), 0, time.monotonic() + LOG_DEADLINE
+                buf, read, until, cut = bytearray(), 0, time.monotonic() + LOG_DEADLINE, False
                 for chunk in r.iter_bytes() if r.status_code != 416 else ():
                     buf += chunk
                     read += len(chunk)
                     if len(buf) > 2 * LOG_READ:
                         del buf[:-LOG_READ]
                     if read >= LOG_DOWNLOAD_MAX or time.monotonic() > until:
-                        buf[:0] = b"[... the log was cut ...]\n"
+                        cut = True                       # what is kept is not the end of the log: say so
                         break
         except httpx.HTTPError as e:
             raise GitError(502, "github_unreachable", f"GitHub unreachable: {type(e).__name__}") from None
-        return {"log": log_tail(bytes(buf[-LOG_READ:]).decode("utf-8", "replace"))}
+        log = log_tail(bytes(buf[-LOG_READ:]).decode("utf-8", "replace"))
+        return {"log": "[... the log was cut ...]\n" + log if cut else log}
     raise GitError(404, "no_log", "no log for this check (expired, or the token may not read Actions)")
 
 
