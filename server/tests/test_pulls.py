@@ -481,3 +481,9 @@ def test_log_tail_strips_every_terminal_control():
     out = gitview.log_tail(raw)
     assert out == "red click  ab31m\tok\n##[error]boom", repr(out)
     assert gitview.log_tail("x\x1b") == "x"
+
+
+@pytest.mark.parametrize("start", ["\x1b]0;title", "\x1bPq", "\x1b_x"])
+def test_an_unended_terminal_string_does_not_hide_the_error(start):
+    out = gitview.log_tail(f"step 1 {start}\nstep 2\n##[error]boom\n")
+    assert out.endswith("step 2\n##[error]boom"), repr(out)
