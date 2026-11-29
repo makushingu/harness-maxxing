@@ -696,7 +696,7 @@ export function MediaView({ path, kind, version, className }: { path: string; ki
   return (
     <div className={cn('flex min-h-40 flex-1 items-center justify-center p-4 [container-type:size] md:p-6', className)}>
       <Sensitive placeholder={<div className="aspect-video w-full max-w-3xl rounded-lg bg-muted" aria-label={t('presentation.hidden')} />}>
-        <MediaPlayer key={path} path={path} kind={kind} version={version} onError={fail} />
+        <MediaPlayer key={path} path={path} kind={kind} version={version} onError={fail} preloadAll />
       </Sensitive>
     </div>
   )
