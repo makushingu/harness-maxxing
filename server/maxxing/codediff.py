@@ -335,9 +335,11 @@ def commits(repo: Path, base_branch: str | None = None, limit: int = 100, everyt
 
 def _safe_paths(repo: Path, paths: list[str]) -> list[str]:
     out = []
+    root = repo.resolve()
     for p in paths:
-        q = (repo / p).resolve()
-        if p.startswith("/") or ".." in Path(p).parts or (q != repo.resolve() and repo.resolve() not in q.parents):
+        # the folders resolved, not the name itself: a link of the repository pointing outside it is still its file
+        q = (repo / p).parent.resolve() / (repo / p).name
+        if p.startswith("/") or ".." in Path(p).parts or (q != root and root not in q.parents):
             raise GitError(400, "bad_path", f"not a file of this repository: {p}")
         out.append(p)
     return out

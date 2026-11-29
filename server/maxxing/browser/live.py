@@ -100,7 +100,7 @@ class Watcher:
         self.sleeping: set[str] = set()             # targetIds closed to sleep (their tab stays)
         self.tab_page: dict[str, str] = {}          # "tab" targetId -> the page it holds (Puppeteer attaches to tabs)
         self.tab_sessions: dict[str, str] = {}      # our session on a tab target -> its targetId
-        self._tab_ev: dict[str, asyncio.Event] = {}
+        self._tab_ev: dict[str, list] = {}         # tab targetId -> [its Event, how many page_of wait on it]
         self._lock = asyncio.Lock()
         self.sized: dict[int, tuple[int, int]] = {}   # windowId -> the size it was given
         self.extra: tuple[int, int] = (0, 0)          # window size - page size (headless still counts a toolbar)
@@ -165,9 +165,15 @@ class Watcher:
         """The page a tab target holds (waits a little for a new tab)."""
         if tab in self.tab_page or wait <= 0:
             return self.tab_page.get(tab)
-        ev = self._tab_ev.setdefault(tab, asyncio.Event())
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(ev.wait(), wait)
+        w = self._tab_ev.setdefault(tab, [asyncio.Event(), 0])
+        w[1] += 1
+        try:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(w[0].wait(), wait)
+        finally:
+            w[1] -= 1
+            if w[1] <= 0 and self._tab_ev.get(tab) is w:   # a tab never attached (closed first) leaves nothing
+                del self._tab_ev[tab]
         return self.tab_page.get(tab)
 
     async def stop(self) -> None:
@@ -240,14 +246,17 @@ class Watcher:
                 self.tab_page[tab] = str(info.get("targetId") or "")
                 if self.registry is not None:
                     self.registry.resolve(info)
-                ev = self._tab_ev.pop(tab, None)
-                if ev:
-                    ev.set()
+                w = self._tab_ev.pop(tab, None)
+                if w:
+                    w[0].set()
         elif method == "Target.detachedFromTarget":
             sid = p.get("sessionId")
             tab = self.tab_sessions.pop(str(sid or ""), None)
             if tab:
                 self.tab_page.pop(tab, None)
+                w = self._tab_ev.pop(tab, None)          # the tab is gone: its waiters need not wait longer
+                if w:
+                    w[0].set()
             for k, v in list(self.sessions.items()):
                 if v == sid:
                     self.sessions.pop(k, None)
@@ -284,8 +293,14 @@ class Watcher:
         t = self._attaching.get(tid)
         if t is None:
             t = self._attaching[tid] = asyncio.ensure_future(self._attach(tid))
-            t.add_done_callback(lambda f, tid=tid: self._attaching.get(tid) is f and self._attaching.pop(tid))
+            t.add_done_callback(lambda f, tid=tid: self._attached(tid, f))
         return await asyncio.shield(t)
+
+    def _attached(self, tid: str, f: asyncio.Future) -> None:
+        if self._attaching.get(tid) is f:
+            self._attaching.pop(tid)
+            # a close seen while it was failing (Page.enable, its detach) says nothing about the next attach
+            self._gone_attaching.discard(tid)
 
     async def _attach(self, tid: str) -> str:
         assert self.cdp

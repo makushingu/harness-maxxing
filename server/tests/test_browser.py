@@ -37,6 +37,13 @@ def test_pages_that_can_never_be_opened():
         assert rules.page_refusal(url, None) is None, url
 
 
+def test_a_public_address_written_another_way_is_still_an_address():
+    from maxxing.browser import rules
+    for url in ("https://8.8.8.8./", "https://\uff18.\uff18.\uff18.\uff18/", "https://8.8.8.8\u3002/",
+                "https://1.1.1.1\uff0e/", "https://\uff11\uff13\uff14\uff17\uff14\uff14\uff10\uff17\uff12/"):
+        assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
+
+
 def test_a_list_of_domains_allows_only_its_sites_and_their_subdomains():
     from maxxing.browser import rules
     sites = [rules.clean_site(x) for x in ["Example.com", "https://shop.acme.io/path", "*.blog.dev"]]
@@ -58,7 +65,9 @@ def test_devtools_commands_that_are_refused():
                 {"id": 4, "method": "Page.navigate", "params": {"url": "file:///etc/shadow"}},
                 {"id": 5, "method": "Target.createTarget", "params": {"url": "http://127.0.0.1:8787/"}},
                 {"id": 6, "method": "Extensions.loadUnpacked", "params": {"path": "/tmp"}},
-                {"id": 7, "method": "Input.dispatchDragEvent", "params": {"data": {"files": ["/x"]}}}):
+                {"id": 7, "method": "Input.dispatchDragEvent", "params": {"data": {"files": ["/x"]}}},
+                {"id": 10, "method": "Page.navigate", "params": "x"},          # answered, the relay goes on
+                {"id": 11, "method": "Target.createTarget", "params": ["https://example.org/"]}):
         fwd, err = relay.filter_command(json.dumps(cmd), None)
         assert fwd is None and json.loads(err)["id"] == cmd["id"], cmd
     fwd, err = relay.filter_command(json.dumps({"id": 8, "method": "Page.navigate",
@@ -746,6 +755,10 @@ def test_a_run_stopped_at_another_site_offers_to_add_it(client, topic, mx):
     assert rules.off_domains("https://www.example.com/", ["example.com"]) is None        # allowed
     assert rules.off_domains("http://127.0.0.1/", ["example.com"]) is None               # never: not a domain to add
     assert rules.off_domains("file:///etc/passwd", ["example.com"]) is None
+    for url in ("https://evil.com\u3002/", "https://\uff45vil.com/", "https://EVIL.com./"):   # proposed as it is added
+        site = rules.off_domains(url, ["example.com"])
+        assert site == rules.clean_site(site) == "evil.com", url
+        assert rules.page_refusal(url, ["example.com", site]) is None, url
     # read as Chromium reads it: the host proposed is the one refused, never the one after a backslash
     assert rules.off_domains("https://good.org\\@evil.com/", ["x.com"]) == "good.org"
     assert rules.off_domains("https://ev\til.com/", ["x.com"]) == "evil.com"
@@ -2241,3 +2254,71 @@ def test_the_answer_to_a_fire_and_forget_command_is_not_an_event():
         await cdp.close()
     asyncio.run(go())
     assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
+
+
+def test_a_cdp_message_that_is_not_an_object_does_not_stop_the_reader():
+    from maxxing.browser import relay
+    seen: list[dict] = []
+
+    async def go():
+        ws = _MuteWs()
+        cdp = relay.Cdp(ws, seen.append)
+        ws._in.put_nowait('"invalid"')                 # JSON, a string holding "id"
+        ws._in.put_nowait("[1, 2]")
+        ws.answer({"method": "Page.frameNavigated", "params": {}})
+        await asyncio.sleep(0.05)
+        try:
+            assert not cdp.closed
+        finally:
+            await cdp.close()
+    asyncio.run(go())
+    assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
+
+
+def test_a_page_gone_while_a_failed_attach_detaches_can_be_attached_again():
+    from maxxing.browser import live
+
+    async def run():
+        w = live.Watcher(None, "")
+
+        class FakeCdp:
+            ok = False
+
+            async def call(self, method, params=None, session=None, timeout=30.0):
+                if method == "Target.attachToTarget":
+                    return {"sessionId": "S2" if self.ok else "S1"}
+                if method == "Page.enable" and not self.ok:
+                    raise RuntimeError("Target closed")
+                if method == "Target.detachFromTarget" and not self.ok:   # it moved to chrome:// meanwhile
+                    await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T"}})
+                return {}
+
+            async def send_nowait(self, *a, **k):
+                pass
+
+        w.cdp = FakeCdp()
+        w.pages["T"] = {"url": "https://a.example.com/", "title": "", "at": 1.0}
+        with pytest.raises(RuntimeError):
+            await w._session("T")
+        await asyncio.sleep(0)
+        w.pages["T"] = {"url": "https://b.example.com/", "title": "", "at": 2.0}   # back on a web page
+        w.cdp.ok = True
+        assert await w._session("T") == "S2" and not w._gone_attaching
+    asyncio.run(run())
+
+
+def test_tabs_never_attached_leave_no_waiting_event():
+    from maxxing.browser import live
+
+    async def run():
+        w = live.Watcher(None, "")
+        for i in range(50):
+            assert await w.page_of(f"TAB{i}", 0.001) is None
+        late = asyncio.ensure_future(w.page_of("TABX", 2.0))       # attached while it waits: found
+        await asyncio.sleep(0)
+        w.tab_sessions["S"] = "TABX"
+        await w._event({"method": "Target.attachedToTarget", "sessionId": "S",
+                        "params": {"sessionId": "P", "targetInfo": {"type": "page", "targetId": "PX"}}})
+        assert await late == "PX"
+        assert w._tab_ev == {}
+    asyncio.run(run())

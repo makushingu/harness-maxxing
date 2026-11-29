@@ -188,6 +188,20 @@ def test_paths_outside_the_repo_are_refused(repo):
         codediff.restore(repo, "HEAD", ["../../etc/passwd"])
 
 
+def test_a_link_pointing_outside_the_repo_is_still_its_file(repo, tmp_path):
+    os.symlink(tmp_path, repo / "lnk")
+    pre = codediff.snapshot(repo)
+    codediff.commit(repo, "add link", ["lnk"])
+    assert _git(repo, "ls-files", "lnk").strip() == "lnk"
+    os.remove(repo / "lnk")
+    os.symlink(tmp_path / "other", repo / "lnk")
+    codediff.restore(repo, "HEAD", ["lnk"])
+    assert os.readlink(repo / "lnk") == str(tmp_path) and tmp_path.exists()
+    (repo / "out").symlink_to(tmp_path)
+    with pytest.raises(GitError):                    # a file behind a link to a folder outside stays refused
+        codediff.restore(repo, pre, ["out/x"])
+
+
 def test_commit_and_push_to_a_new_branch(repo, tmp_path):
     bare = tmp_path / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
