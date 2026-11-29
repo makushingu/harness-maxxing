@@ -841,8 +841,8 @@ v2). Off unless `devices_feature`. Modules:
   hands back (`decide_device` from the live view, `decide` from a card or the feed button `devask:<id>`), `ASK_WAIT_S`
   (600 s) or the turn is gone (`alive()`: the HTTP client still there and `turns.turn_alive`). Feed event + a line in
   an agent's thread.
-- `turns`: `<state>/devices/turns/<sid>.json` {owner, path, token} + `.mcp.json` (`mcp_args`, called by
-  `runner.devices_args`; removed by `runner.devices_done`, stale ones by `clear_turns` at startup).
+- `turns`: `<state>/devices/turns/<sid>.json` {owner, path, token} + `.mcp.json` (`mcp_config`, called by
+  `runner.devices_config`; removed by `runner.devices_done`, stale ones by `clear_turns` at startup).
 Visibility (`devices.visible(path)`): confirmed, `in_scope` (`*`, `project:<name>`, `agent:<path>`) and, for an agent
 folder, `agent_allows` (in its agent.json `devices`; a free agent also when the scope names it). `devices` is in
 `agents.SECURITY_FIELDS`: the manager asks to add one, removing one applies at once. `agent_guard.check_cli` refuses
@@ -867,7 +867,7 @@ there get the tools (makes the project's profile). `agent_profile(path, block, s
 already read (`navs.agents_on(s)`: Settings -> Browser reads each agent once).
 Sites: any public site for every turn and the person, except a sandboxed agent's run (its owner's conversation is not
 sandboxed): `agent_sites(owner)` = its `domains` (`rules.clean_site`; `[]` = nothing, an unreadable agent too; None =
-any public site), read once when the turn starts (runner `browser_args` -> `turns/<sid>.json` `sites`,
+any public site), read once when the turn starts (runner `browser_config` -> `turns/<sid>.json` `sites`,
 `turns.sites_of`, `Turn.sites`), checked on a tool's `url` (`Pool.call`), on every DevTools command that opens a page
 (the `/cdp` relay of its turn) and after each tool call (`Pool._keep_to`: a tab of its navigator outside them goes
 back to `about:blank`, Claude is told). A page refused for the list only (`rules.off_domains`) -> `domains.blocked`:

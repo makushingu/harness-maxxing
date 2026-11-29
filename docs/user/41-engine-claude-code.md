@@ -19,6 +19,9 @@ Anthropic's coding agent, the **default engine** and the reference: everything H
 The default model (Sonnet, Opus, Haiku...), a small model for titles and summaries, and your favourites (OpenRouter
 models included), shown in the chat's model menu. Effort levels: low to max.
 
+**Sub-agents model**: the model of the sub-agents Claude starts to split up the work (the Agent tool). Sonnet by
+default; "Same as the session" brings the old behaviour back. An agent can have its own (its settings -> Essentials).
+
 ## What works
 
 Everything: plan mode, the Ask me mode and approvals, Add to task during a turn, side questions, steer, the Changes view,
