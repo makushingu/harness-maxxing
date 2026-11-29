@@ -243,7 +243,7 @@ def _exclude(holder: Path, folder: Path) -> None:
 # ---- creating ------------------------------------------------------------------------------------------------
 
 def create(topic_path: str, repo: str, base: str | None, title: str, sid: str, *, pr: dict | None = None,
-           prepare: str | None = None, copy_env: bool | None = None) -> dict:
+           prepare: str | None = None, copy_env: bool | None = None, untrusted: bool = False) -> dict:
     """A new copy of `repo` for session `sid`, on a new branch from `base` (default: the default base, else the
     current branch). `pr` = {number, ref, fork} to work on a pull request's branch instead."""
     _need_enabled()
@@ -261,7 +261,7 @@ def create(topic_path: str, repo: str, base: str | None, title: str, sid: str, *
         wt["pr"] = {k: pr.get(k) for k in ("number", "url", "fork", "full") if pr.get(k) is not None}
     # a pull request from a fork or from someone outside the repository: its code is read before anything of it
     # runs, so no prepare command (`npm ci` runs its scripts) and none of the clone's ignored files (.env...)
-    untrusted = bool(pr and (pr.get("fork") or pr.get("outside")))
+    untrusted = bool(untrusted or (pr and (pr.get("fork") or pr.get("outside"))))
     try:
         if not untrusted and (copy_env if copy_env is not None else p["copy_env"]):
             wt["env_copied"] = _copy_env(r, folder)

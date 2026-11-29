@@ -49,6 +49,7 @@ class Target:
     full: str | None = None         # owner/name and number of the pull request; None: a copy merged here
     number: int | None = None
     author: dict | None = None      # the session whose copy is on that branch
+    untrusted: bool = False         # a pull request from a fork or from someone outside the repository
 
 
 # ---- on / off, state ------------------------------------------------------------------------------------------
@@ -156,8 +157,11 @@ def pr_target(full: str, number: int, fresh: bool = False) -> Target | None:
     n = gitview._number(number)
     p = _gh(("pull", full.lower(), n), lambda: gitview._gh_repo(full, f"/repos/{full}/pulls/{n}"), fresh)
     head = p.get("head") or {}
+    head_repo = (head.get("repo") or {}).get("full_name") or ""
+    untrusted = (not head_repo or head_repo.lower() != full.lower()
+                 or (p.get("author_association") or "") not in gitview.OWN_ROLES)
     return Target(clone, head.get("sha") or "", head.get("ref") or "", (p.get("base") or {}).get("ref") or "",
-                  full, int(p.get("number") or number), _author(clone, head.get("ref") or ""))
+                  full, int(p.get("number") or number), _author(clone, head.get("ref") or ""), untrusted)
 
 
 def copy_target(meta: dict) -> Target | None:
@@ -312,14 +316,16 @@ def start_review(t: Target, again: bool = False) -> dict:
         try:
             # its own copy, on a branch of its own at the commit to merge: the author's copy keeps the branch
             s = service.create_session(topic, message=_prompt(t), title=title[:120], source="web", plan_mode=True,
-                                       model=model, worktree={"repo": str(t.clone), "base": t.sha})
+                                       model=model, worktree={"repo": str(t.clone), "base": t.sha,
+                                                                          "untrusted": t.untrusted})
         except SessionError as e:
             raise GitError(e.status, e.code, e.message) from None
         data["reviews"][t.sha] = {"state": "running", "session": s["id"], "model": model,
                                   "author_model": author_model, "author": a.get("id"), "branch": t.branch,
                                   "full": t.full, "number": t.number, "at": time.time(), "again": again}
         _save(t.clone, data)
-    if _verified(t)["state"] == "missing":
+    # the code of a stranger is read before anything of it runs: its verification waits for a click (Verify)
+    if not t.untrusted and _verified(t)["state"] == "missing":
         try:
             run_verify(t)
         except GitError:

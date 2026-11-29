@@ -232,3 +232,48 @@ def test_reviews_with_mixed_start_times_start_one_review_and_record_it(client, c
     for _ in range(2):
         client.post("/api/code/gate/review", json={"session": s["id"]})
     assert len(made) == 1 and gate._load(clone)["reviews"][sha]["state"] == "running"
+
+
+def _pull(head_repo, role):
+    return {"number": 7, "head": {"sha": "c" * 40, "ref": "fix", "repo": {"full_name": head_repo}},
+            "base": {"ref": "main"}, "author_association": role}
+
+
+def test_a_pull_request_from_a_fork_or_a_stranger_is_untrusted(client, code, monkeypatch):
+    _, clone = code
+    monkeypatch.setattr(gitview, "local_repos", lambda: [{"path": str(clone), "github": "acme/app"}])
+    monkeypatch.setattr(gate, "active", lambda c: True)
+    for head_repo, role, want in [("acme/app", "OWNER", False), ("acme/app", "MEMBER", False),
+                                  ("eve/app", "OWNER", True), ("acme/app", "CONTRIBUTOR", True),
+                                  ("acme/app", "NONE", True), ("", "OWNER", True)]:
+        monkeypatch.setattr(gate, "_gh", lambda key, fn, fresh, p=_pull(head_repo, role): p)
+        assert gate.pr_target("acme/app", 7).untrusted is want, (head_repo, role)
+
+
+def test_the_review_of_a_strangers_pull_request_runs_nothing_of_it(client, code, monkeypatch):
+    """The review's copy is on the PR's commit: no .env, no prepare command, no verification before a click."""
+    from maxxing.api import code as code_api
+    from maxxing.sessions import service
+    topic, clone = code
+    sha = _git(clone, "rev-parse", "HEAD").strip()
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true", "gate": True})
+    made, ran = [], []
+    monkeypatch.setattr(code_api, "_topic_of", lambda c: topic)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: made.append(k["worktree"]) or {"id": "r1"})
+    monkeypatch.setattr(gate, "run_verify", lambda t: ran.append(t.sha))
+    gate.start_review(gate.Target(clone, sha, "fix", "main", "acme/app", 7, None, untrusted=True))
+    assert made[-1]["untrusted"] is True and ran == []
+    gate._file(clone).unlink(missing_ok=True)
+    gate.start_review(gate.Target(clone, sha, "fix", "main", "acme/app", 8, None))
+    assert made[-1]["untrusted"] is False and ran == [sha]             # its own pull requests: checked by itself
+
+
+def test_an_untrusted_copy_without_a_pr_runs_nothing(client, code, mx):
+    from maxxing.sessions import service
+    topic, clone = code
+    (clone / ".env").write_text("SECRET=1\n")
+    base = _git(clone, "rev-parse", "HEAD").strip()
+    s = service.create_session(topic, title="Review", worktree={
+        "repo": str(clone), "base": base, "untrusted": True, "prepare": "echo ran > ran.txt", "copy_env": True})
+    wt = store.read(s["id"])["worktree"]
+    assert not (Path(wt["path"]) / ".env").exists() and "env_copied" not in wt and "prepare" not in wt
