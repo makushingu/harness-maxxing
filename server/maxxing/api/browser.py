@@ -18,7 +18,7 @@ Signed in:
   GET  /api/browser/profiles/{pid}/picture?nav=&w=     a small JPEG of a navigator's tab (204: not running)
   POST /api/browser/profiles/{pid}/files?nav=          the files for the page of that navigator asking for some
   POST /api/browser/profiles/{pid}/tabs/{key}/show            show it (wakes an asleep tab)    DELETE: close it
-  POST /api/browser/exits                     {name, type, url?, user?, secret?, node?, login_server?} a new exit
+  POST /api/browser/exits                     {name, type, url?, user?, secret?, node?, login_server?, device?} a new exit
   PUT  /api/browser/exits/{eid}               change it (secret: into the vault)    DELETE: delete it
   POST /api/browser/exits/{eid}/test          address seen, country, operator, kind, delay, speed ("direct" too)
   GET  /api/browser/exits/{eid}/tailscale     its Tailscale: signed in?, sign-in address, devices offered as exit
@@ -382,12 +382,13 @@ async def close_tab(pid: str, key: str) -> dict:
 # ---- exits -------------------------------------------------------------------------------------------------------
 class ExitIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
-    type: Optional[Literal["proxy", "tailscale", "wireguard"]] = None
+    type: Optional[Literal["proxy", "tailscale", "wireguard", "device"]] = None
     url: Optional[str] = Field(default=None, max_length=500)
     user: Optional[str] = Field(default=None, max_length=200)
     secret: Optional[str] = Field(default=None, max_length=16000)
     node: Optional[str] = Field(default=None, max_length=200)
     login_server: Optional[str] = Field(default=None, max_length=300)
+    device: Optional[str] = Field(default=None, max_length=40)
 
 
 @router.post("/exits", dependencies=AUTH)

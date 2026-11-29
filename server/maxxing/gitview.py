@@ -105,6 +105,8 @@ def clear_cache() -> None:
     with _lock:
         _cache.clear()
         _graphs.clear()
+        _summaries.clear()
+        _git_files.clear()
         _access.clear()
 
 
@@ -290,7 +292,7 @@ def resolve(path: str) -> Path:
     try:
         p = p.resolve()
         root = _root().resolve()
-    except OSError:
+    except (OSError, RuntimeError):                       # RuntimeError: a symlink loop (Python < 3.13)
         raise GitError(404, "not_found", f"no repository at {path}") from None
     if p != root and root not in p.parents:
         raise GitError(403, "outside_root", f"{path} is outside the files root ({root})")
@@ -322,18 +324,64 @@ def _refs(deco: str) -> list[dict]:
 
 GRAPH_CACHE_MAX = 32
 _graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs fingerprint) -> commits (newest used last)
+_summaries: dict[tuple, tuple[float, dict]] = {}   # same keys + config -> (when, summary): the changed files, for CACHE_S
+
+
+_git_files: dict[str, tuple[Path, Path]] = {}   # repo -> (shallow, config): where git keeps them (a worktree shares them)
+
+
+def _stamps(repo: Path) -> tuple:
+    """Size and mtime of the files that change a graph or a summary without moving a ref: `shallow` (a fetch
+    --unshallow or --deepen brings older commits) and `config` (a new remote URL, a new upstream)."""
+    paths = _git_files.get(str(repo))
+    if paths is None:
+        try:
+            out = _git(repo, "rev-parse", "--git-path", "shallow", "--git-path", "config").splitlines()
+        except GitError:
+            return ()
+        if len(out) != 2:
+            return ()
+        paths = (repo / out[0], repo / out[1])
+        if len(_git_files) > 256:
+            _git_files.clear()
+        _git_files[str(repo)] = paths
+    stamps = []
+    for f in paths:
+        try:
+            st = f.stat()
+            stamps.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamps.append(None)
+    return tuple(stamps)
 
 
 def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = None) -> dict:
     repo = resolve(path)
     limit = max(1, min(MAX_LIMIT, int(limit or DEFAULT_LIMIT)))
+    # Same refs (and HEAD) as last time: same graph. The refs list is one cheap call; the log is the walk.
+    try:
+        prints = _git(repo, "for-each-ref", "--format=%(HEAD)%(objectname) %(refname)")
+    except GitError:
+        prints = None
     if branches:
+        # a branch or remote branch is found in the refs list; anything else (a tag, a sha, HEAD~2) asks git
+        known = set()
+        for ln in (prints or "").splitlines():
+            name = ln.rpartition(" ")[2]
+            for pre in ("refs/heads/", "refs/remotes/"):
+                if name.startswith(pre):
+                    known.add(name[len(pre):])
         refs = []
         for b in branches[:MAX_BRANCHES]:
             b = b.strip()
             if not b or b.startswith("-") or ".." in b or "\0" in b:
                 continue
             for cand in (b, f"origin/{b}"):
+                if cand in known:
+                    refs.append(cand)
+                    continue
+                if cand != b and prints is not None:    # origin/<b> is a remote branch or nothing
+                    continue
                 try:
                     _git(repo, "rev-parse", "--verify", "--quiet", cand + "^{commit}")
                     refs.append(cand)
@@ -351,12 +399,9 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
             sel.append("HEAD")
     except GitError:
         pass
-    # Same refs (and HEAD) as last time: same graph. The refs list is one cheap call; the log is the walk.
-    try:
-        prints = _git(repo, "for-each-ref", "--format=%(HEAD)%(objectname) %(refname)")
-    except GitError:
-        prints = None
-    key = (str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest()) if prints is not None else None
+    stamps = _stamps(repo)
+    key = ((str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
+           if prints is not None else None)
     with _lock:
         commits = _graphs.pop(key, None) if key else None
         if commits is not None:
@@ -369,7 +414,19 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
                 while len(_graphs) > GRAPH_CACHE_MAX:
                     del _graphs[next(iter(_graphs))]
     truncated = len(commits) > limit
-    s = summary(repo)
+    skey = key and (*key, stamps[1:])                # the remote URL and the upstream live in the config
+    with _lock:
+        hit = _summaries.get(skey) if skey else None
+    if hit and time.time() - hit[0] < CACHE_S:     # same refs, HEAD and config: only the uncommitted files may be older
+        s = hit[1]
+    else:
+        s = summary(repo)
+        if skey and not s.get("error"):
+            with _lock:
+                _summaries.pop(skey, None)
+                _summaries[skey] = (time.time(), s)
+                while len(_summaries) > GRAPH_CACHE_MAX:
+                    del _summaries[next(iter(_summaries))]
     return {"repo": {**s, "kind": "local", "id": str(repo)}, "commits": commits[:limit], "truncated": truncated}
 
 
@@ -482,7 +539,8 @@ def _client() -> httpx.Client:
     global _http
     with _lock:
         if _http is None:
-            _http = httpx.Client(timeout=15, limits=httpx.Limits(max_connections=16))
+            _http = httpx.Client(timeout=15, follow_redirects=True,
+                                  limits=httpx.Limits(max_connections=16))
         return _http
 
 
@@ -509,10 +567,11 @@ def _gh(path: str, params: dict | None = None, tok: str | None = None) -> Any:
         raise GitError(429, "rate_limited", "GitHub rate limit reached - try again in a few minutes")
     if r.status_code in (403, 404):
         raise GitError(404, "not_found", "not found on GitHub (or no token has access)")
-    if r.status_code >= 400:
+    if r.status_code >= 300:                              # a redirect not followed is not the data asked for
         msg = ""
         try:
-            msg = r.json().get("message", "")
+            j = r.json()
+            msg = j.get("message", "") if isinstance(j, dict) else ""
         except ValueError:
             pass
         raise GitError(502, "github_error", f"GitHub {r.status_code}: {msg}"[:300])
@@ -1053,9 +1112,10 @@ _LOG_STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ", r
 # left (tab and newline kept)
 _ANSI = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]"
-    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?"
-    r"|\x1b[PX^_][^\x1b]*(?:\x1b\\)?"
+    r"|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?"           # never past a line end: one unended string
+    r"|\x1b[PX^_][^\x1b\n]*(?:\x1b\\)?"                   # must not hide the ##[error] lines after it
     r"|\x1b[ -/]*[0-~]?"
+    r"|\x9b[0-?]*[ -/]*[@-~]"                             # CSI in its 8-bit form, with its parameters
     r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
 )
 
@@ -1095,18 +1155,19 @@ def check_log(full: str, job: int) -> dict:
                     continue
                 if r.status_code >= 400 and r.status_code != 416:
                     raise GitError(502, "github_error", f"GitHub {r.status_code}")
-                buf, read, until = bytearray(), 0, time.monotonic() + LOG_DEADLINE
+                buf, read, until, cut = bytearray(), 0, time.monotonic() + LOG_DEADLINE, False
                 for chunk in r.iter_bytes() if r.status_code != 416 else ():
                     buf += chunk
                     read += len(chunk)
                     if len(buf) > 2 * LOG_READ:
                         del buf[:-LOG_READ]
                     if read >= LOG_DOWNLOAD_MAX or time.monotonic() > until:
-                        buf[:0] = b"[... the log was cut ...]\n"
+                        cut = True                       # what is kept is not the end of the log: say so
                         break
         except httpx.HTTPError as e:
             raise GitError(502, "github_unreachable", f"GitHub unreachable: {type(e).__name__}") from None
-        return {"log": log_tail(bytes(buf[-LOG_READ:]).decode("utf-8", "replace"))}
+        log = log_tail(bytes(buf[-LOG_READ:]).decode("utf-8", "replace"))
+        return {"log": "[... the log was cut ...]\n" + log if cut else log}
     raise GitError(404, "no_log", "no log for this check (expired, or the token may not read Actions)")
 
 
@@ -1141,7 +1202,7 @@ def _failed_log(full: str, job: int) -> str:
 
 def _line(text) -> str:
     """A name of a check (written by whoever wrote the workflow) on one line: outside the frame, it never starts one."""
-    return _CONTROL.sub(" ", str(text or ""))
+    return _CONTROL.sub(" ", str(text or "")).replace("<", "\u2039")   # nor opens or closes a <check-log> frame
 
 
 def failed_brief(full: str, sha: str, checks: list[dict] | None = None) -> str:
@@ -1163,7 +1224,7 @@ def failed_brief(full: str, sha: str, checks: list[dict] | None = None) -> str:
         if log:
             room -= len(log)
             log = _CLOSE_LOG.sub(r"<\\/check-log", log)            # any case or spacing: the frame is never closed
-            head += f"\n<check-log name={json.dumps(c['name'])}>\n{log}\n</check-log>"
+            head += f"\n<check-log name={json.dumps(_line(c['name']))}>\n{log}\n</check-log>"
         parts.append(head)
     if len(bad) > BRIEF_CHECKS:
         parts.append(f"- and {len(bad) - BRIEF_CHECKS} more failed check(s)")

@@ -116,3 +116,43 @@ def test_a_task_linked_again_while_github_is_read_keeps_its_new_session(mx, monk
     taskflow.scan()
     t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
     assert t["session"] == "new" and t["status"] != "done" and not t.get("work"), t
+
+
+def test_a_delivery_written_during_a_round_is_not_undone(mx, monkeypatch):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "t1", "title": "x", "status": "doing", "session": "s1",
+                                           "created": 1, "updated": 1}))
+    board.save(data)
+
+    def follow(t):                                   # the copy is merged here while GitHub is read
+        taskflow.merged_here("s1", "b")
+        return {"branch": "b", "github": "acme/app", "pr": {"number": 7}, "checks": None, "merged": None}, False
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_follow", follow)
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}, t
+
+
+def test_starting_a_done_task_again_moves_it_back_to_doing(client, code):
+    tid, s, clone = _started(client, code)
+    assert client.patch(f"/api/tasks/{tid}", json={"status": "done"}).status_code == 200
+    s2 = _new(client, code[0], clone)
+    wait_idle(client, s2["id"])
+    r = client.post(f"/api/tasks/{tid}/session", json={"session": s2["id"]})
+    assert r.status_code == 200 and r.json()["session"] == s2["id"] and r.json()["work"] is None
+    assert r.json()["status"] == "doing" and r.json()["done_at"] is None
+
+
+def test_a_hand_edited_merged_that_is_not_an_object_does_not_stop_the_follow(client, code):
+    import json
+    from maxxing.api import tasks as board
+    tid, s, _ = _started(client, code)
+    data = json.loads(board.tasks_path().read_text())
+    for t in data["tasks"]:
+        if t["id"] == tid:
+            t["work"] = {"branch": "b", "merged": True}
+    board.tasks_path().write_text(json.dumps(data))
+    task = next(t for t in client.get("/api/tasks").json()["tasks"] if t["id"] == tid)
+    assert taskflow._follow(task) is None                  # delivered: nothing more to read, no AttributeError

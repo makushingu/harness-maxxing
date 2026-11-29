@@ -187,7 +187,7 @@ def test_runs_side_by_side_never_share_the_budget_or_the_hour(client, topic, mon
              and len([m for m in agents.thread(A) if m["kind"] == "result"]) == 3)     # each in its turn
     assert not [m for m in agents.thread(A) if m.get("waiting")]
     calls = _calls()
-    assert [c["argv"][c["argv"].index("--max-budget-usd") + 1] for c in calls] == ["2.00", "1.99", "1.98"]
+    assert [c["argv"][c["argv"].index("--max-budget-usd") + 1] for c in calls] == ["2.00", "1.50", "1.50"]   # by steps of 0.50 (agents.run_settings)
     assert "DATA from outside" in calls[2]["prompt"] and "NOTOOL e" in calls[2]["prompt"]   # still framed
     # runs per hour: two triggers at the same moment, one slot left -> one run
     client.patch("/api/agents/acme/blog/writer", json={"limits": {"usd_per_day": 0, "runs_per_hour": 4}})

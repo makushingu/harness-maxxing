@@ -35,6 +35,16 @@ class ProtocolTest {
         assertNull(Protocol.parse("[1,2]"))
     }
 
+    @Test fun dropsHostileFramesInsteadOfCrashing() {
+        // Nested so deep that a recursive parser overflows the stack: dropped, not fatal.
+        val deep = """{"t":"shot","x":""" + "[".repeat(200_000) + "]".repeat(200_000) + "}"
+        assertNull(Protocol.parse(deep))
+        val big = """{"t":"shot","pad":"""" + "a".repeat(Protocol.MAX_FRAME_CHARS) + "\"}"
+        assertNull(Protocol.parse(big))
+        // An unknown field such as "secret" is accepted.
+        assertEquals("input", Protocol.parse("""{"t":"input","id":1,"a":"type","text":"x","secret":true}""")!!.t)
+    }
+
     @Test fun keysAreCombosSeparatedBySpacesOrAList() {
         assertEquals(listOf("enter"), Protocol.parse("""{"t":"input","a":"key","keys":"enter"}""")!!.keys())
         assertEquals(listOf("ctrl+a", "delete"), Protocol.parse("""{"t":"input","a":"key","keys":" ctrl+a  delete "}""")!!.keys())
@@ -64,7 +74,7 @@ class ProtocolTest {
         assertEquals("android", h.getString("kind"))
         assertEquals("arm64-v8a", h.getString("arch"))
         assertEquals("Pixel 7", h.getString("name"))
-        assertEquals(listOf("screen", "input", "tree", "apps"), h.getJSONArray("caps").let { a -> (0 until a.length()).map { a.getString(it) } })
+        assertEquals(listOf("screen", "input", "tree", "apps", "relay"), h.getJSONArray("caps").let { a -> (0 until a.length()).map { a.getString(it) } })
         val s = h.getJSONObject("screen")
         assertEquals(1080, s.getInt("w")); assertEquals(2400, s.getInt("h")); assertEquals(2.625, s.getDouble("scale"), 0.0)
         assertFalse(h.has("note"))
@@ -81,7 +91,7 @@ class ProtocolTest {
         val b = JSONObject(Protocol.pairBody("AB12CD34", "Pixel 7", "x86_64", "1.0.0"))
         assertEquals("AB12CD34", b.getString("code"))
         assertEquals("android", b.getString("os"))
-        assertEquals(4, b.getJSONArray("caps").length())
+        assertEquals(5, b.getJSONArray("caps").length())
         assertEquals(Protocol.PairResult("d_1", "tok"), Protocol.parsePairReply("""{"device_id":"d_1","token":"tok"}"""))
         assertNull(Protocol.parsePairReply("""{"device_id":"d_1"}"""))
         assertNull(Protocol.parsePairReply("<html>"))

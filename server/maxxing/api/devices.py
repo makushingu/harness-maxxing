@@ -294,33 +294,72 @@ async def device_ws(ws: WebSocket):
         return
     await ws.accept()
     try:
+        early: list[tuple[str, str]] = []
         if not dev.get("confirmed"):
-            dev = await _wait_confirmation(ws, dev["id"])
+            dev = await _wait_confirmation(ws, dev["id"], early)
             if dev is None:
                 return
-        await hub().serve(ws, dev)
+        await hub().serve(ws, dev, [raw for _, raw in early])
     except WebSocketDisconnect:
         pass
     except Exception:  # noqa: BLE001
         log.exception("device connection")
 
 
-async def _wait_confirmation(ws: WebSocket, device_id: str) -> dict | None:
+WAIT_FRAME_MAX = 8192                    # an app waiting for the OK only says hello: a bigger frame closes it
+WAIT_POLL_S = 1.0
+_waiting: dict[str, WebSocket] = {}      # device id -> its one socket waiting for the OK (a newer one replaces it)
+
+
+async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[str, str]]) -> dict | None:
     """Hold a device not accepted yet (nothing is asked of it): it goes on once the user says yes; on no, or after
-    15 min, it is told to forget this server. Its terminal says it waits for the user's OK."""
-    dev = await asyncio.to_thread(store.get, device_id)
-    mode = "control" if (dev or {}).get("mode") == "control" else "view"
-    await ws.send_text(json.dumps({"t": "access", "ok": False, "mode": mode}))
-    while True:
+    15 min, it is told to forget this server. Its terminal says it waits for the user's OK. One socket per device
+    waits (an older one is closed); its frames are read and dropped, but its latest hello / paused are kept in `early`."""
+    old = _waiting.get(device_id)
+    _waiting[device_id] = ws
+    if old is not None and old is not ws:
+        with contextlib.suppress(Exception):
+            await old.close(code=4000)
+    try:
         dev = await asyncio.to_thread(store.get, device_id)
-        if dev is not None and dev.get("confirmed"):
-            return dev
-        if dev is None:
-            with contextlib.suppress(Exception):
-                await ws.send_text('{"t":"unpair"}')
-                await ws.close(code=4001)
-            return None
-        await asyncio.sleep(1)
+        mode = "control" if (dev or {}).get("mode") == "control" else "view"
+        await ws.send_text(json.dumps({"t": "access", "ok": False, "mode": mode}))
+        loop = asyncio.get_running_loop()
+        due = loop.time()
+        while True:
+            if _waiting.get(device_id) is not ws:            # replaced by a newer connection of the same device
+                return None
+            if loop.time() >= due:
+                dev = await asyncio.to_thread(store.get, device_id)
+                if dev is not None and dev.get("confirmed"):
+                    return dev
+                if dev is None:
+                    with contextlib.suppress(Exception):
+                        await ws.send_text('{"t":"unpair"}')
+                        await ws.close(code=4001)
+                    return None
+                due = loop.time() + WAIT_POLL_S
+            try:
+                m = await asyncio.wait_for(ws.receive(), max(0.01, due - loop.time()))
+            except asyncio.TimeoutError:
+                continue
+            if m.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect(m.get("code") or 1000)
+            raw = m.get("text")
+            size = len(raw) if isinstance(raw, str) else len(m.get("bytes") or b"")
+            if size > WAIT_FRAME_MAX:
+                with contextlib.suppress(Exception):
+                    await ws.close(code=1009)
+                return None
+            try:
+                t = json.loads(raw).get("t") if isinstance(raw, str) else None
+            except (ValueError, RecursionError, AttributeError):
+                t = None
+            if t in ("hello", "paused"):                      # the newest of each, handled once accepted
+                early[:] = [x for x in early if x[0] != t] + [(t, raw)]
+    finally:
+        if _waiting.get(device_id) is ws:
+            _waiting.pop(device_id, None)
 
 
 # ---- signed in: the live view ------------------------------------------------------------------------------------------

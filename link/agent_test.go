@@ -232,10 +232,10 @@ func TestProtocol(t *testing.T) {
 	c := fs.next(t)
 	hello := c.recv(t)
 	if hello["t"] != "hello" || hello["v"] != version || hello["kind"] != "desktop" ||
-		fmt.Sprint(hello["caps"]) != "[screen input apps]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
+		fmt.Sprint(hello["caps"]) != "[screen input apps relay]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
 		t.Fatalf("hello %v", hello)
 	}
-	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != "[screen input apps]" || pb["os"] == "" {
+	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != "[screen input apps relay]" || pb["os"] == "" {
 		t.Fatalf("pair body %v", pb)
 	}
 	cfg, err := loadConfig(dir)
@@ -362,7 +362,7 @@ func TestProtocol(t *testing.T) {
 	closeOnce(c.done)
 	c = fs.next(t)
 	h2 := c.recv(t)
-	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
+	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
 		t.Fatalf("hello after reconnect %v", h2)
 	}
 
@@ -423,5 +423,97 @@ func TestBusyQueue(t *testing.T) {
 	}
 	if a.handle(request{T: "unpair"}) != true {
 		t.Fatal("unpair")
+	}
+}
+
+func TestStaleRequests(t *testing.T) {
+	now := time.Now()
+	c1, c2 := &websocket.Conn{}, &websocket.Conn{}
+	if why := stale(queued{conn: c1, at: now}, c1, now); why != "" {
+		t.Fatalf("fresh request dropped: %s", why)
+	}
+	if stale(queued{conn: c1, at: now}, c2, now) == "" || stale(queued{conn: c1, at: now}, nil, now) == "" ||
+		stale(queued{at: now}, nil, now) == "" {
+		t.Fatal("request of a dead connection kept")
+	}
+	if stale(queued{conn: c1, at: now.Add(-maxWaitReq - time.Second)}, c1, now) == "" {
+		t.Fatal("old request kept")
+	}
+
+	// queued without a connection (it died): the worker never runs it
+	be := newFakeBackend()
+	a := newAgent(&Config{}, be, testLog)
+	one := 1.0
+	a.handle(request{T: "input", ID: json.RawMessage("1"), A: "click", X: &one, Y: &one})
+	ctx, cancel := context.WithCancel(context.Background())
+	go a.worker(ctx)
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	if got := be.take(); len(got) != 0 || len(a.reqs) != 0 {
+		t.Fatalf("stale input run: %v", got)
+	}
+}
+
+func TestViewOnly(t *testing.T) {
+	fs := newFakeServer(t)
+	be := newFakeBackend()
+	dir := filepath.Join(t.TempDir(), "cfg")
+	startAgent(t, dir, &Trailer{Server: fs.URL, Code: "GOOD"}, be)
+	c := fs.next(t)
+	c.recv(t) // hello
+	click := func() map[string]any {
+		return c.call(t, map[string]any{"t": "input", "a": "click", "x": 1, "y": 1})
+	}
+	if m := click(); m["t"] != "ok" { // no access frame yet: as before
+		t.Fatalf("click before access: %v", m)
+	}
+	c.send(t, map[string]any{"t": "access", "ok": true, "mode": "view"})
+	be.take()
+	if m := click(); m["code"] != "view_only" {
+		t.Fatalf("click in view only: %v", m)
+	}
+	if m := c.call(t, map[string]any{"t": "open", "app": "Firefox"}); m["code"] != "view_only" {
+		t.Fatalf("open in view only: %v", m)
+	}
+	if m := c.call(t, map[string]any{"t": "shot", "max_w": 64}); m["t"] != "ok" {
+		t.Fatalf("shot in view only: %v", m)
+	}
+	if got := be.take(); len(got) != 0 {
+		t.Fatalf("acted in view only: %v", got)
+	}
+	c.send(t, map[string]any{"t": "access", "ok": true, "mode": "control"})
+	if m := click(); m["t"] != "ok" {
+		t.Fatalf("click in control: %v", m)
+	}
+}
+
+func TestReplacePairing(t *testing.T) {
+	fs := newFakeServer(t)
+	dir := filepath.Join(t.TempDir(), "cfg")
+	saved := &Config{Server: "http://127.0.0.1:1", DeviceID: "old", Token: "old", PairedCode: "OLD"}
+	say := func(lineKind, string) {}
+	tr := &Trailer{Server: fs.URL, Code: "GOOD"}
+	if !replaceOK(runOpts{}, nil, tr, say) || !replaceOK(runOpts{}, &Config{Server: fs.URL}, tr, say) {
+		t.Fatal("first pairing / same server must not ask")
+	}
+	asked := ""
+	yes := func(q string) bool { asked = q; return true }
+	no := func(string) bool { return false }
+	if replaceOK(runOpts{}, saved, tr, say) || replaceOK(runOpts{confirm: no}, saved, tr, say) {
+		t.Fatal("another server replaced without a yes")
+	}
+	if !replaceOK(runOpts{confirm: yes}, saved, tr, say) || !strings.Contains(asked, hostOf(fs.URL)) {
+		t.Fatalf("yes not honoured, asked %q", asked)
+	}
+
+	// no terminal: the saved pairing stays, nothing is sent to the other server
+	saveConfig(dir, saved)
+	startAgent(t, dir, tr, newFakeBackend())
+	time.Sleep(300 * time.Millisecond)
+	if fs.pairBody.Load() != nil {
+		t.Fatal("paired with another server without asking")
+	}
+	if cfg, _ := loadConfig(dir); cfg == nil || cfg.Token != "old" {
+		t.Fatalf("saved pairing replaced: %+v", cfg)
 	}
 }

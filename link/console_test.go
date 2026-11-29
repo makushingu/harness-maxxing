@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestDescribe(t *testing.T) {
 		"Double-click at 1,2 (right button)": {T: "input", A: "click", X: f(1), Y: f(2), Double: true, Button: "right"},
 		"Drag from 1,2 to 3,4":               {T: "input", A: "drag", X: f(1), Y: f(2), X2: f(3), Y2: f(4)},
 		"Scroll up":                          {T: "input", A: "scroll", DY: -3},
-		`Type "chien"`:                       {T: "input", A: "type", Text: "chien"},
+		"Type 5 characters":                  {T: "input", A: "type", Text: "chien"},
 		`Press "cmd+l"`:                      {T: "input", A: "key", Keys: "cmd+l"},
 		`Open app "Firefox"`:                 {T: "open", App: "Firefox"},
 	}
@@ -24,8 +25,8 @@ func TestDescribe(t *testing.T) {
 			t.Errorf("describe(%+v) = %q, want %q", r, got, want)
 		}
 	}
-	long := describe(request{T: "input", A: "type", Text: strings.Repeat("é", 100) + "\nx"})
-	if !strings.HasSuffix(long, `…"`) || strings.Contains(long, "\n") || len([]rune(long)) != shownText+8 {
+	long := describe(request{T: "open", App: strings.Repeat("é", 100) + "\nx"})
+	if !strings.HasSuffix(long, `…"`) || strings.Contains(long, "\n") || len([]rune(long)) != shownText+12 {
 		t.Errorf("long text: %q", long)
 	}
 }
@@ -61,5 +62,24 @@ func TestAccessLine(t *testing.T) {
 		if _, got := accessLine(c.before, c.now); !strings.HasPrefix(got, c.want) {
 			t.Errorf("accessLine(%q, %q) = %q", c.before, c.now, got)
 		}
+	}
+}
+
+func TestNoEscapes(t *testing.T) {
+	if got := clean("a\x1b[2Jb\u009b31mc\x07\td\ne\x7f\x9b"); got != "a[2Jb31mc d\ne\ufffd" {
+		t.Fatalf("clean: %q", got)
+	}
+	var out bytes.Buffer
+	var file []string
+	c := newConsole(&out, func(f string, a ...any) { file = append(file, fmt.Sprintf(f, a...)) })
+	c.emit(lActionFail, "Open app: no app \x1b]0;evil\x07 here")
+	if strings.ContainsAny(out.String()+file[0], "\x1b\x07") {
+		t.Fatalf("escape printed: %q %q", out.String(), file)
+	}
+	if s := shortErr(errors.New("x\x1b[31my\u009b")); s != "x[31my" {
+		t.Fatalf("shortErr: %q", s)
+	}
+	if s := describe(request{T: "input", A: "type", Text: "my secret password", Secret: true}); s != "Type 18 characters" {
+		t.Fatalf("typed text shown: %q", s)
 	}
 }

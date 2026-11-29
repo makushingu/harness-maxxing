@@ -22,6 +22,22 @@ export function useListIntro(id: string, ready: boolean): boolean {
   }, [id, ready, intro])
   return intro
 }
+/** A page's arrival (Jarvis, Team): true from the mount until `ms` after `ready`, every time the page opens (not only
+ *  the first, unlike useListIntro); then the classes go, so later changes do not replay it. */
+export function useEnter(ready = true, ms = 1400): boolean {
+  const [on, setOn] = React.useState(true)
+  React.useEffect(() => {
+    if (!ready) return
+    const h = setTimeout(() => setOn(false), ms)
+    return () => clearTimeout(h)
+  }, [ready, ms])
+  return on
+}
+/** Class and style of a block of a page's arrival: it rises softly into place after `delay` ms (`side`: it slides in
+ *  from the right, a side panel); `{}` once the arrival is over. */
+export const enter = (on: boolean, delay = 0, side = false): { className?: string; style?: React.CSSProperties } =>
+  on ? { className: side ? 'mx-enter-side' : 'mx-enter', style: { '--fx': `${delay}ms` } as React.CSSProperties } : {}
+
 /** Class and style of row `i` of a list during its intro (`.mx-rise`, 28 ms apart, --i capped at 10); `{}` after. */
 export const rise = (intro: boolean, i: number): { className?: string; style?: React.CSSProperties } =>
   intro ? { className: 'mx-rise', style: { '--i': Math.min(i, 10) } as React.CSSProperties } : {}

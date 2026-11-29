@@ -575,6 +575,10 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             "subagent": bool(d.get("subagent")), "mail": _clean_mail(d.get("mail"), strict),
             # chat_model: the model of the owner's conversation ("" = `model`)
             "chat_model": chat_model,
+            # subagent_model: the model of the sub-agents its turns start (Task tool, .claude/agents/*.md without a
+            # `model:` line); "" = the server's setting (runner.subagent_model). A cheaper one cuts most of the cost of
+            # agents that delegate their searches.
+            "subagent_model": _model(d.get("subagent_model"), strict),
             "browser": _clean_browser(d.get("browser"), strict),
             "devices": _clean_devices(d.get("devices"), strict),
             "limits": limits, "triggers": triggers,
@@ -584,7 +588,7 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
 
 def _model(v: Any, strict: bool) -> str:
     m = str(v or "").strip()
-    if re.fullmatch(r"[A-Za-z0-9._\[\]:-]{0,80}", m):
+    if not m or config.MODEL_RE.fullmatch(m):        # the same names as Settings -> Claude
         return m
     if strict:
         raise AgentError(400, "bad_model", "Unknown model name")
@@ -761,9 +765,13 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
             st = _read_state(path)
             left = max(a["limits"]["usd_per_day"] - day_cost(path, cold=bool(session)) - _held(st, but=session),
                        0.01)
-            if session:
+            if session:                         # the run holds all that is left (no other run starts on it)
                 _hold(path, st, session, left)
-        tools["budget_usd"] = round(left, 2)
+            # the cap the engine gets is rounded down to a step of the budget: it stays the same from one run to the
+            # next (a kept process is reused only while its turn is asked the same way), at most a step less
+            step = max(0.5, a["limits"]["usd_per_day"] / 20)
+            cap = math.floor(left / step + 1e-9) * step if left >= step else left
+        tools["budget_usd"] = round(cap, 2)
     from . import agent_guard
     tools["add_dirs"] = agent_guard.add_dirs(path, a)
     if manager and not outside and not group:
@@ -774,6 +782,7 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
         note = MANAGER_NOTE.format(box=MANAGER_BOX if box else MANAGER_FREE, path=path)
         return {"model": a["chat_model"] or a["model"], "permission_mode": a["permission_mode"], **tools,
                 "sandbox": False, "policy": policy, "approvals": False, "approvals_forced": False, "manager": True,
+                "subagent_model": a["subagent_model"],
                 "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"],
                 # its change requests answered since its last turn (said once, whatever box the owner typed in)
                 "system_note": "\n\n".join(x for x in (note, schedule_zone_note(),
@@ -782,6 +791,8 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
     return {"model": a["model"], "permission_mode": a["permission_mode"], **tools,
             "sandbox": a["sandbox"], "policy": agent_guard.policy(path, a, approvals=a["approvals"] or forced),
             "approvals": a["approvals"] or forced, "approvals_forced": forced and not a["approvals"],
+            "outside_forced": forced,               # started by outside text: no tool is pre-allowed (browser, devices)
+            "subagent_model": a["subagent_model"],
             "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"], "system_note": OWNER_NOTE}
 
 
@@ -1145,7 +1156,7 @@ def public(path: str, stats: dict | None = None) -> dict:
             "description": workspace.read_description(folder(path)), **{k: a[k] for k in (
                 "avatar", "enabled", "model", "permission_mode", "allowed_tools", "disallowed_tools", "telegram",
                 "silent", "approvals", "trust_outside", "keys", "sandbox", "domains", "writable", "rules", "subagent",
-                "chat_model", "mail", "browser", "devices", "limits", "triggers", "created")}, "broken": bool(a.get("broken")),
+                "chat_model", "subagent_model", "mail", "browser", "devices", "limits", "triggers", "created")}, "broken": bool(a.get("broken")),
             "session_count": st.get("sessions", 0), "archived_count": st.get("archived", 0),
             "running": st.get("running", 0), "unread": 0 if a["silent"] else st.get("unread", 0)}
 

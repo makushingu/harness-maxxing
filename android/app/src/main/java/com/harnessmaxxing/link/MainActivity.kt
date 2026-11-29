@@ -133,10 +133,11 @@ class MainActivity : AppCompatActivity() {
         button.isEnabled = false
         button.setText(R.string.pairing)
         Thread {
-            if (config.paired) {
-                stopService(Intent(this, LinkService::class.java))
-                config.forget()
-            }
+            // The current pairing is replaced only once the new one succeeded (Pairing.pair saves it):
+            // a hostile link confirmed by mistake must not unpair the phone. The link to the old
+            // server stops meanwhile and comes back when the new pairing fails.
+            val wasPaired = config.paired
+            if (wasPaired) stopService(Intent(this, LinkService::class.java))
             val r = Pairing.pair(applicationContext, server, code)
             runOnUiThread {
                 pairing = false
@@ -147,12 +148,15 @@ class MainActivity : AppCompatActivity() {
                         LinkService.start(this)
                         getString(R.string.pair_ok)
                     }
-                    is Pairing.Result.Failed -> when (r.reason) {
-                        Pairing.Reason.BAD_SERVER -> getString(R.string.pair_bad_server)
-                        Pairing.Reason.BAD_CODE -> getString(R.string.pair_bad_code)
-                        Pairing.Reason.EXPIRED -> getString(R.string.pair_expired)
-                        Pairing.Reason.NETWORK -> getString(R.string.pair_network, r.detail)
-                        Pairing.Reason.SERVER -> getString(R.string.pair_server, r.detail)
+                    is Pairing.Result.Failed -> {
+                        if (wasPaired && config.paired) LinkService.start(this)
+                        when (r.reason) {
+                            Pairing.Reason.BAD_SERVER -> getString(R.string.pair_bad_server)
+                            Pairing.Reason.BAD_CODE -> getString(R.string.pair_bad_code)
+                            Pairing.Reason.EXPIRED -> getString(R.string.pair_expired)
+                            Pairing.Reason.NETWORK -> getString(R.string.pair_network, r.detail)
+                            Pairing.Reason.SERVER -> getString(R.string.pair_server, r.detail)
+                        }
                     }
                 }
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()

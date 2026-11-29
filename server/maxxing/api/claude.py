@@ -162,6 +162,7 @@ async def status():
     return {"installed": bool(await asyncio.to_thread(_resolved_bin)), "version": version,
             "auth": await asyncio.to_thread(auth_status),
             "default_model": cfg.get("default_model") or "",
+            "subagent_model": cfg.get("subagent_model") or "",
             "permission_mode": cfg.get("permission_mode") or "bypass",
             "auto_compact_tokens": config.int_setting(cfg, "auto_compact_tokens"),
             "idle_compact_tokens": config.int_setting(cfg, "idle_compact_tokens"),
@@ -217,11 +218,12 @@ async def test():
     return await asyncio.to_thread(run_test)
 
 
-MODEL_RE = re.compile(r"[A-Za-z0-9._:\[\]/@-]{1,100}")
+MODEL_RE = config.MODEL_RE
 
 
 class SettingsIn(BaseModel):
     default_model: str | None = None
+    subagent_model: str | None = None
     permission_mode: str | None = None
     auto_compact_tokens: int | None = Field(None, ge=0, le=2_000_000)
     idle_compact_tokens: int | None = Field(None, ge=0, le=2_000_000)
@@ -242,6 +244,12 @@ async def settings(body: SettingsIn):
             raise HTTPException(400, detail={"error": "invalid",
                                              "message": "default_model: a model id such as claude-opus-5-5"})
         changes["default_model"] = model
+    if body.subagent_model is not None:
+        sub = body.subagent_model.strip()
+        if sub and not MODEL_RE.fullmatch(sub):
+            raise HTTPException(400, detail={"error": "invalid",
+                                             "message": "subagent_model: a model id or alias such as sonnet"})
+        changes["subagent_model"] = sub
     if body.permission_mode is not None:
         if body.permission_mode not in PERMISSION_MODES:
             raise HTTPException(400, detail={"error": "invalid",

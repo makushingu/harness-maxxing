@@ -36,6 +36,11 @@ _SAFE_W = tuple(a for k, v in zip(SAFE_GIT[::2], SAFE_GIT[1::2]) if not v.starts
                 for a in (k, v))
 
 
+# a path chosen in the view is a file name, never a pattern: app/[id]/page.tsx must not match app/d/page.tsx
+# (only on the commands given such paths: some, check-ignore for one, refuse it)
+_LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
+
+
 def _env(extra: dict | None = None) -> dict:
     return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_PAGER": "cat", "GIT_EXTERNAL_DIFF": "",
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_SOURCE": EMPTY_TREE, **(extra or {})}
@@ -177,8 +182,10 @@ def _summary(repo: Path, pre: str, post: str, approx: bool, files: list[dict]) -
 
 def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[dict]:
     """Files changed between two tree-ish: [{path, old, status, add, del, binary}]."""
-    st = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--name-status", "-z", a, b, "--", *(paths or []))
-    ns = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--numstat", "-z", a, b, "--", *(paths or []))
+    st = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--name-status", "-z", a, b, "--", *(paths or []),
+                env=_LITERAL)
+    ns = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--numstat", "-z", a, b, "--", *(paths or []),
+              env=_LITERAL)
     counts: dict[str, tuple[int, int, bool]] = {}
     parts = ns.split("\0")
     i = 0
@@ -225,7 +232,7 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 def diff(repo: Path, a: str, b: str, path: str, old: str | None = None, full: bool = False) -> dict:
     """One file's diff between two tree-ish, as hunks of lines [{t: ' '|'+'|'-', o, n, s}]."""
     raw = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", a, b, "--",
-               *([old] if old and old != path else []), path)
+               *([old] if old and old != path else []), path, env=_LITERAL)
     return {"path": path, **parse_patch(raw, full)}
 
 
@@ -328,9 +335,11 @@ def commits(repo: Path, base_branch: str | None = None, limit: int = 100, everyt
 
 def _safe_paths(repo: Path, paths: list[str]) -> list[str]:
     out = []
+    root = repo.resolve()
     for p in paths:
-        q = (repo / p).resolve()
-        if p.startswith("/") or ".." in Path(p).parts or (q != repo.resolve() and repo.resolve() not in q.parents):
+        # the folders resolved, not the name itself: a link of the repository pointing outside it is still its file
+        q = (repo / p).parent.resolve() / (repo / p).name
+        if p.startswith("/") or ".." in Path(p).parts or (q != root and root not in q.parents):
             raise GitError(400, "bad_path", f"not a file of this repository: {p}")
         out.append(p)
     return out
@@ -372,7 +381,7 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
                 restored.append(f["path"])
             back.append(disk.get(restored[-1], restored[-1]))
     if back:
-        _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, timeout=WRITE_TIMEOUT)
+        _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, env=_LITERAL, timeout=WRITE_TIMEOUT)
     return {"undo": undo, "restored": restored, "removed": removed}
 
 
@@ -382,8 +391,9 @@ def commit(repo: Path, message: str, paths: list[str] | None = None) -> dict:
         raise GitError(400, "no_message", "a commit message is needed")
     if paths:
         safe = _safe_paths(repo, paths)
-        _git(repo, "add", "-A", "--", *safe, write=True, timeout=WRITE_TIMEOUT)
-        _git(repo, "commit", "-m", message, "--only", "--", *safe, write=True, timeout=WRITE_TIMEOUT)   # not what else is staged
+        _git(repo, "add", "-A", "--", *safe, write=True, env=_LITERAL, timeout=WRITE_TIMEOUT)
+        _git(repo, "commit", "-m", message, "--only", "--", *safe, write=True, env=_LITERAL,
+             timeout=WRITE_TIMEOUT)   # not what else is staged
     else:
         _git(repo, "add", "-A", write=True, timeout=WRITE_TIMEOUT)
         _git(repo, "commit", "-m", message, write=True, timeout=WRITE_TIMEOUT)

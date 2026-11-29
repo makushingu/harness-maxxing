@@ -104,7 +104,7 @@ LEAKS: list[tuple[str, re.Pattern[bytes]]] = [(k, re.compile(p.encode())) for k,
 ]]
 
 # Config keys restored from a backup (paths, network and Telegram ids are server-specific).
-RESTORABLE_CONFIG = ("timezone", "language", "default_model", "permission_mode", "dashboard", "extensions",
+RESTORABLE_CONFIG = ("timezone", "language", "default_model", "subagent_model", "permission_mode", "dashboard", "extensions",
                      "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "engine", "engines", "providers", "maxxing_mode", "sidebar_order", "nav_badges_hidden",
                      "daily_budget_usd")
 # Settings a restore on a server already in use leaves as they are: they decide what Claude may do and spend.
@@ -1103,13 +1103,16 @@ def _strip_hooks(rel: str, data: bytes) -> tuple[bytes, object]:
         return data, None
     try:
         d = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):        # nested too deep: unreadable, never stops the restore
         d = None
     if not isinstance(d, dict):
         return b"{}\n", data.decode(errors="replace")               # unreadable: not restored, kept aside
     held = {k: d.pop(k) for k in HELD_SETTINGS if k in d}
     if held:
-        return (json.dumps(d, indent=2) + "\n").encode(), {"settings": held}
+        try:
+            return (json.dumps(d, indent=2) + "\n").encode(), {"settings": held}
+        except (ValueError, RecursionError):
+            return b"{}\n", data.decode(errors="replace")
     return data, None
 
 

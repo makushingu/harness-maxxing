@@ -5,9 +5,11 @@ Harness Link lets Claude sessions on a Harness Maxxing server see and use a devi
 websocket** to the server; nothing listens on the network.
 
 **The boundary.** The app only takes screenshots, moves / clicks the pointer, presses keys, types text, lists the
-installed apps and opens one of them. It never runs a shell command, never reads or writes files for the server,
-never opens a URL, never starts a program that is not in its own app list. This holds even against a compromised
-server: there is simply no message for anything else.
+installed apps and opens one of them, and carries TCP connections of the Harness Browser to addresses of the public
+internet (`tcp`, below). It never runs a shell command, never reads or writes files for the server, never opens a URL,
+never starts a program that is not in its own app list, never connects to a private address (the house's network, the
+device itself) nor to port 25. This holds even against a compromised server: the app checks it itself, and there is
+simply no message for anything else.
 
 ## Pairing
 Desktop: the server appends a trailer to the generic binary it serves:
@@ -21,14 +23,17 @@ The app reads its own executable's tail at start (`tools/stamp` does the same as
 -> 200 `{"device_id", "token"}` | 4xx `{"error", "message"}` (`bad_code`, `expired`; 4xx = final, network / 5xx
 errors are retried 6 times).
 The app saves `{"server", "device_id", "token", "paired_code"}` (desktop: `config.json`, mode 0600, in the config
-dir) and never uses the code again. A trailer with another code or server than the saved one pairs again
-(a new download = a new pairing).
+dir) and never uses the code again. A trailer with another code than the saved one pairs again (a new download =
+a new pairing). Desktop (after 0.1.1): a trailer (or `pair`) naming **another server** than the saved one replaces the
+pairing only after a `Pair this computer with <host>? [y/N]` in the terminal; without a terminal the saved pairing
+is kept (and the app says why). The first pairing needs no question.
 
 ## Channel
 `GET {server}/api/devices/ws` upgraded to a websocket, header `Authorization: Bearer <token>`.
 401/403 -> token revoked: delete the config, stop (desktop exit code 3, with a message).
 Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 % jitter), forever (reset after
-30 s connected). Websocket ping every 30 s. Frames are JSON text, at most 16 MB each way.
+30 s connected). Websocket ping every 30 s. Frames are JSON text (and binary for `tcp`), at most 16 MB each way. Desktop (after 0.1.1) offers
+`permessage-deflate` (no context takeover); the server may accept it or not, both work.
 `id` (any JSON value) is chosen by the server and echoed in the reply.
 
 ### device -> server
@@ -37,7 +42,8 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     "caps":["screen","input","apps"],"screen":{"w":2560,"h":1440,"scale":1},"note":"..."}`
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
-  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only). Missing = requests of that kind fail.
+  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
+    always there, it needs no screen nor permission). Missing = requests of that kind fail.
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
   - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off
@@ -48,6 +54,8 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
 
 ### server -> device; reply `{"t":"ok","id",...}` or `{"t":"err","id","code","message"}`
 Requests are run one at a time, in order (input never interleaves). At most 16 may wait; more -> `busy`.
+Desktop (after 0.1.1): a request is run only on the connection it came on: those still waiting when it drops are dropped,
+never run on the next one (the server retries them); one that waited more than 20 s -> `failed`, not run.
 
 - `{"t":"shot","id","max_w":1280,"quality":70}` ->
   `{"t":"ok","id","jpeg":"<base64>","w":1280,"h":720,"sw_screen":2560,"sh_screen":1440}`.
@@ -67,7 +75,8 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
     down, `dx` > 0 = right; `x`,`y` optional (pointer moved there first). Android: one notch = about a tenth of
     the screen.
   - `type`: `text` (UTF-8, at most 20000 bytes; `\n` = Enter, `\t` = Tab), typed as is, whatever the keyboard
-    layout.
+    layout. Optional `"secret":true`: the text is a secret (desktop: accepted and ignored, its live log and log
+    file only ever show the number of characters typed, never the text).
   - `key`: `keys` = a combo `"ctrl+s"`, `"cmd+space"`, `"alt+tab"`, `"shift+f10"`, `"enter"`, or several separated
     by spaces (`"ctrl+a delete"`, at most 32). Names (case-insensitive): modifiers `ctrl`, `shift`, `alt`
     (`option`), `cmd` (`command`, `win`, `super`, `meta`: Command on macOS, Windows / Super key elsewhere); keys
@@ -85,14 +94,37 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
 - `{"t":"tree","id"}` -> Android: `{"t":"ok","id","nodes":[{"id","role","text","desc","b":[x,y,w,h],"click",
   "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`.
   Desktop: `unsupported` in this version.
+- `{"t":"tcp","id","c":n,"ip":"203.0.113.7","port":443}` -> `ok` once connected (`relay`): a connection of the
+  Harness Browser going out through this device (a browser exit). `c` (1 to 2^32-1, chosen by the server) numbers it in
+  the binary frames; `ip` is always an address (the server resolved and checked the name), never a name. Refused
+  (`refused`) unless the address is on the public internet (not private, loopback, link-local, CGNAT 100.64/10,
+  multicast, reserved, documentation, ULA, 6to4 / Teredo / NAT64 prefixes; IPv6 only in `2000::/3`), is not an
+  address of the device's own interfaces nor of their on-link networks (the house's IPv6 /64), and the port is not
+  25; also refused while the device is not accepted (`access` not ok: the desktop app). `busy` above 128 at once;
+  `failed` when the connection fails (10 s). The server refuses first, and also the device's own public addresses:
+  where its websockets come from, and where it goes out (before the first connection of each websocket, the server
+  asks the device itself for `http://1.1.1.1/cdn-cgi/trace` and its IPv6 twin: the house's router), IPv6 by /56. Not in the queue of the requests above: answered at once, in
+  parallel. Android paused -> `paused`, and pausing ends the open ones (`end` sent). An access taken back
+  (`access` not ok) ends them on the desktop.
+  **Binary frames** (both ways): 1 byte op (`0` data, `1` end, `2` ack) + `c` uint32 big-endian + the bytes (data: at
+  most 32 KB per frame; ack: uint32 big-endian, the size of one data frame now handed to the site / the browser).
+  Flow control: each side keeps at most 1 MB and 128 data frames of a connection not acked yet, and acks every data
+  frame once delivered; a full window with no ack for 5 min ends the connection. `end` either way closes it: the
+  device's when the site closed or failed, the server's when the browser is done (or when an open timed out: a late
+  `ok` is then ignored). Bytes for an unknown `c` are ignored. A connection with no byte either way for 10 min is
+  closed; one whose peer ignores the window (256 frames waiting) is cut. The channel going down ends them all, and a
+  connection's bytes only ever go on the websocket it was opened on.
 - `{"t":"state","busy":bool,"by":"claude"|"human"}` (no reply): Android shows it; desktop only logs it.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
   the app sends its hello again. Sent on connect when a screen was chosen, and when it changes.
 - `{"t":"watch","on":bool}` (no reply): the live view opened / closed in Harness Maxxing. Its pictures are `shot`
-  requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture.
+  requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture (`live` is
+honoured on `shot` only: any other request is always shown).
 - `{"t":"access","ok":bool,"mode":"view"|"control"}` (no reply): sent on connect and whenever it changes. `ok:false`:
   waiting for the person's OK in Harness Maxxing; then `ok:true` once accepted, and again when the mode changes.
-  The desktop live log says it ("Waiting for your OK", "Accepted (Control)", "Now View only").
+  The desktop live log says it ("Waiting for your OK", "Accepted (Control)", "Now View only"). Desktop also
+  (after 0.1.1) refuses `input`, `open`, `tap_node`, `set_text` with `view_only` after an `access` that is not `ok:true` +
+  `control` (the server refuses them first; before any `access` frame, everything is allowed as before).
 - `{"t":"unpair"}` (no reply): delete the config, stop (exit code 0).
 - Any other `t` with an `id` -> `unsupported`; without an `id` -> ignored.
 
@@ -107,8 +139,10 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
 | `locked` | Android: screen locked |
 | `blocked` | Windows refused the input (locked screen, window of an administrator app) |
 | `not_found` | `open`: no such app |
+| `view_only` | desktop and Android: an acting request while the last `access` said View only or not accepted |
 | `busy` | too many requests waiting |
 | `paused` | Android: paused by the user |
+| `refused` | `tcp`: not an address of the public internet, or port 25 |
 | `failed` | anything else (message says what) |
 
 ## Files (desktop)

@@ -206,7 +206,7 @@ it starts folded on screens narrower than 1600 px so the conversation keeps its 
   and only when they apply: whether it asks you first, the keys it gets.
 - **What it remembers**: the start of its `memory.md`; **See / edit** opens it.
 - **Settings**, in four sections (the chips on top jump to them): **Essentials** (on, silent, its look, the model, the
-  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets);
+  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the **Model of its sub-agents** (the searches it hands off with the Task tool or a `.claude/agents` file without a `model:` line; a cheaper model such as Sonnet or Haiku costs much less for the same work; empty = the server setting, Settings -> Claude -> **Sub-agents model**, Sonnet by default), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets);
   **E-mail** (shown once it has a mailbox, or with **Give it a mailbox**); **Advanced**, folded (permission mode,
   outside events, callable from the topic's sessions, allowed and forbidden tools, rules, the other limits, export as
   a Claude Code file, grouped under Permissions, Tools and rules, Limits and export). Delete is at the bottom.
@@ -266,10 +266,10 @@ hop: longer loops (A starts B which starts A) stop after 3 hops, like `maxxing a
 | Limit | Default | |
 |---|---|---|
 | **On / off** | on | an agent switched off starts for nothing (its schedule runs are skipped) |
-| **Daily budget** | 2 USD | once today's sessions of the agent cost that much, it waits until tomorrow (the day of your time zone in Settings); a turn that reaches it is stopped in the middle (Claude Code `--max-budget-usd`); a run holds what is left of the day until it ends, so a schedule meanwhile is skipped (feed events, runs asked by hand and work handed by another agent wait for it) (0 = no budget; 0.01 USD at least otherwise, 1000 at most) |
+| **Daily budget** | 2 USD | once today's sessions of the agent cost that much, it waits until tomorrow (the day of your time zone in Settings); a turn that reaches it is stopped in the middle (Claude Code `--max-budget-usd`, what is left rounded down to a twentieth of the budget, 0.50 USD at least, so the next turn can reuse the same Claude); a run holds what is left of the day until it ends, so a schedule meanwhile is skipped (feed events, runs asked by hand and work handed by another agent wait for it) (0 = no budget; 0.01 USD at least otherwise, 1000 at most) |
 | **Runs per hour** | 6 | more starts by its triggers and scripts in the same hour are refused (0 = no limit, 120 at most); your own messages (agent page, Telegram) never count. A negative value or one above the maximum is refused when you save |
 | **New conversation after** | 6 h | after this long without a message, your next one starts a new conversation (0 = never, 720 at most) |
-| **Time limit** | 30 min | a run is stopped after this |
+| **Time limit** | 30 min | a run is stopped after this; shortly before (15 % of the limit, at least 1 min) it is told to save its work and answer, so a long run ends with something instead of being cut and paid for nothing |
 | **Grouping delay** | 60 s | events closer than this go into one run |
 
 A run that was refused is never retried: it is written in Activity with its reason. Agents handing work to each other

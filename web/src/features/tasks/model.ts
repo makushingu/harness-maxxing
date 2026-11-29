@@ -136,7 +136,8 @@ export function sorter(key: SortKey): (a: Task, b: Task) => number {
 
 /** Order value for a card dropped between `prev` and `next` (either may be missing). */
 export function orderBetween(prev?: number, next?: number): number {
-  if (prev != null && next != null) return prev === next ? prev + 0.0005 : (prev + next) / 2
+  // equal neighbours (tasks written without an order): stay level with them, the server renumbers (prev_id / next_id)
+  if (prev != null && next != null) return prev === next ? prev : (prev + next) / 2
   if (prev != null) return prev + 1
   if (next != null) return next - 1
   return 1
@@ -163,7 +164,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 const projectKey = (s: string) => norm(s).replace(/[-_\s]+/g, ' ').trim()
 
 function parseDue(word: string, today: string): string | undefined {
-  const w = norm(word)
+  const w = norm(word).replace(/['’]/g, '')   // ^aujourd'hui, also with the typographic apostrophe of macOS / iOS
   if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return !Number.isNaN(Date.parse(`${w}T00:00:00Z`)) && addDays(w, 0) === w ? w : undefined
   if (w === 'today' || w === 'aujourdhui' || w === 'auj') return today
   if (w === 'tomorrow' || w === 'tmr' || w === 'demain') return addDays(today, 1)

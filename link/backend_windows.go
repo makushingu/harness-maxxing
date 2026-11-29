@@ -71,6 +71,7 @@ type winBackend struct {
 	logf func(string, ...any)
 	mu   sync.Mutex
 	want atomic.Int32 // the screen chosen in Harness (-1: the primary one)
+	buf  *image.RGBA  // last capture, reused while the size stays the same (under mu)
 }
 
 func newBackend(dir string, logf func(string, ...any)) backend {
@@ -219,7 +220,12 @@ func (b *winBackend) Capture() (image.Image, error) {
 	}
 	bi := bitmapInfo{Header: bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}}
 	bi.Header.Size = uint32(unsafe.Sizeof(bi.Header))
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	// one 16 MB buffer per screen size instead of one per shot: the image is only used by the
+	// caller until its next Capture (the worker runs shots one at a time, doShot encodes before returning)
+	if b.buf == nil || b.buf.Rect.Dx() != w || b.buf.Rect.Dy() != h {
+		b.buf = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	img := b.buf
 	n, _, _ := pGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&bi)), 0)
 	if int(n) != h {
 		return nil, &opError{"failed", "GetDIBits failed"}

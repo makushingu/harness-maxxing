@@ -40,7 +40,7 @@ def _edit(change) -> bool:
 
 
 def link(tid: str, sid: str) -> dict:
-    """The session that does the task. A task not started yet moves to "doing"."""
+    """The session that does the task. A task not started yet, or done and started again, moves to "doing"."""
     from .sessions import store
     if not store.read(sid):
         raise GitError(404, "no_session", "no such session")
@@ -51,8 +51,9 @@ def link(tid: str, sid: str) -> dict:
         if t is None:
             return False
         t.update(session=sid, work=None, updated=time.time())
-        if t["status"] == "todo":
+        if t["status"] in ("todo", "done"):           # "Start again" on a done task: it is worked on again
             t["status"] = "doing"
+            t["done_at"] = None
         found.update(t)
         return True
     _edit(change)
@@ -108,7 +109,8 @@ def _follow(task: dict) -> tuple[dict, bool] | None:
         return None
     old = task.get("work") if isinstance(task.get("work"), dict) else None
     if old and old.get("merged"):                    # delivered: only the copy may still be there
-        _tidy(meta, (old["merged"] or {}).get("sha"))
+        merged = old["merged"]                       # an object, unless tasks.json was edited by hand
+        _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
         return None
     try:
         work = _read(meta)
@@ -129,6 +131,9 @@ def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
             got = found.get(t["id"])
             # linked to another session while GitHub was read: what was read is the old session's work
             if not got or got[0] == t.get("work") or t.get("session") != got[2]:
+                continue
+            # delivered meanwhile (merged_here while GitHub was read): never back to an open pull request
+            if (t.get("work") or {}).get("merged") and not got[0].get("merged"):
                 continue
             t["work"], t["updated"], changed = got[0], time.time(), True
             if got[1] and t["status"] != "done":

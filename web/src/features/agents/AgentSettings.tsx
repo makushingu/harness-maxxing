@@ -26,11 +26,12 @@ import { KeyChecks, LimitsFields, ModelSelect, PermissionSelect, useDeleteAgentA
 const toolsText = (l: string[]) => l.join('\n')
 const toolsList = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)
 
-type Draft = { model: string; chatModel: string; permission: '' | PermissionMode; allowed: string; disallowed: string; limits: AgentLimits; rules: AgentRule[] }
+type Draft = { model: string; chatModel: string; subModel: string; permission: '' | PermissionMode; allowed: string; disallowed: string; limits: AgentLimits; rules: AgentRule[] }
 const draftOf = (a: AgentDetail): Draft => ({
   rules: (a.rules || []).map((r) => ({ ...r, reason: r.reason || '' })),
   model: a.model,
   chatModel: a.chat_model || '',
+  subModel: a.subagent_model || '',
   permission: a.permission_mode,
   allowed: toolsText(a.allowed_tools),
   disallowed: toolsText(a.disallowed_tools),
@@ -162,6 +163,7 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
         path: a.path,
         model: d.model,
         chat_model: d.chatModel,
+        subagent_model: d.subModel,
         permission_mode: d.permission,
         allowed_tools: toolsList(d.allowed),
         disallowed_tools: toolsList(d.disallowed),
@@ -213,7 +215,11 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             </FormField>
             {/* the model of our conversation, when the agent (or the owner) set one apart: empty = the one above */}
             <FormField label={t('agents.field.chatModel')} hint={t('agents.settings.sec.chatModelDesc')}>
-              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
+              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.subModelServer')} />
+            </FormField>
+            {/* the model of the sub-agents its turns start (searches it delegates): empty = the same as Model */}
+            <FormField label={t('agents.field.subModel')} hint={t('agents.settings.sec.subModelDesc')}>
+              <ModelSelect id="ag-sub-model" value={d.subModel} onChange={(v) => set('subModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
             </FormField>
             <LimitsFields value={d.limits} onChange={(l) => set('limits', l)} part="budget" />
           </div>

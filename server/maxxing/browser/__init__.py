@@ -10,7 +10,7 @@ global ones (sleep, asks, downloads) plus
   shown), with the exit of `main`. More profiles may be added by hand. A profile only runs while someone
   uses it (`max_active_profiles` at once).
 - **exits**: where a profile's traffic leaves (exits.py): `direct` (this server's address, always there), a rented
-  `proxy`, a phone / box over `tailscale`, a `wireguard` box. An exit that is down makes its profiles wait, never fall
+  `proxy`, a phone / box over `tailscale`, a `wireguard` box, a `device` running Harness Link. An exit that is down makes its profiles wait, never fall
   back to the server's address (unless the profile says `on_exit_down: vps`).
 
 Who may use it: a `browser` block {enabled?} in the .maxxing.json of a project or a topic and {enabled?, profile?} in
@@ -52,7 +52,7 @@ SHARED_PROJECTS = ("projects/general", "projects/system")   # use `main` ("Gener
 SESSIONS_DEFAULT = True     # a project / topic that says nothing: its sessions have the browser (an agent: off)
 PROJECT_RE = re.compile(r"projects/[^/\s]{1,80}")
 EXIT_DOWN = ("wait", "vps")
-EXIT_TYPES = ("proxy", "tailscale", "wireguard")
+EXIT_TYPES = ("proxy", "tailscale", "wireguard", "device")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}\Z")
 MAX_PROFILES = 40
 MAX_EXITS = 10

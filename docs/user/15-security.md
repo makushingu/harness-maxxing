@@ -71,7 +71,8 @@ follow: do not feed it untrusted content with the bypass mode on. Topics and job
 forwarded messages are the ones to put in a stricter mode.
 
 **Protect the secrets** (Settings -> Engine, on by default) makes Claude's tools refuse to read or edit
-`secrets.json`, `~/.ssh` and the Harness SSH key of your other servers in every mode. It is a speed bump, not a wall: a script written on purpose to open the
+`secrets.json`, `~/.ssh`, the Harness SSH key of your other servers, Claude Code's sign-in
+(`~/.claude/.credentials.json`) and the Harness Browser's profiles (the cookies of the sites you signed in to) in every mode. It is a speed bump, not a wall: a script written on purpose to open the
 file still can. On Codex, which has no such rules, the vault, the secret files and the Harness SSH key are hidden
 from it instead (its `maxxing` commands still reach them); `~/.ssh` stays readable there so that git and ssh work.
 

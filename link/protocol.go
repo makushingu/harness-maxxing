@@ -29,6 +29,8 @@ type request struct {
 	On bool `json:"on"`
 	// shot: a picture of the live view (not one of Claude's), not shown in the live log
 	Live bool `json:"live"`
+	// input type / set_text: the text is a secret (optional; the live log only ever shows its length anyway)
+	Secret bool `json:"secret"`
 
 	// shot
 	MaxW    int       `json:"max_w"`
@@ -53,6 +55,11 @@ type request struct {
 
 	// open
 	App string `json:"app"`
+
+	// tcp: a connection of the Harness Browser through this device (relay.go)
+	C    uint32 `json:"c"`
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
 
 	// state
 	Busy *bool  `json:"busy"`
@@ -95,7 +102,7 @@ func (a *agent) serve(r request) map[string]any {
 		return m
 	}
 	d := ""
-	if !r.Live {
+	if !r.Live || r.T != "shot" { // "live" only hides the pictures of the live view, never an action
 		d = describe(r)
 	}
 	if d != "" && r.T == "input" && r.A == "type" && secureInput() {
@@ -108,18 +115,20 @@ func (a *agent) serve(r request) map[string]any {
 		return done(kv...)
 	}
 	var err error
-	switch r.T {
-	case "shot":
+	switch t := r.T; {
+	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
+		err = &opError{"view_only", "this computer is View only (or not accepted yet) in Harness Maxxing: Claude can look, not act"}
+	case t == "shot":
 		var s *shotResult
 		if s, err = doShot(a.be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
 			return ok("jpeg", base64.StdEncoding.EncodeToString(s.JPEG), "w", s.W, "h", s.H,
 				"sw_screen", s.SW, "sh_screen", s.SH)
 		}
-	case "input":
+	case t == "input":
 		if err = doInput(a.be, r); err == nil {
 			return ok()
 		}
-	case "apps":
+	case t == "apps":
 		var l []app
 		if l, err = listApps(a.be); err == nil {
 			out := make([]map[string]string, 0, len(l))
@@ -128,11 +137,11 @@ func (a *agent) serve(r request) map[string]any {
 			}
 			return ok("apps", out)
 		}
-	case "open":
+	case t == "open":
 		if err = openApp(a.be, r.App); err == nil {
 			return ok()
 		}
-	case "tree", "tap_node", "set_text":
+	case t == "tree", t == "tap_node", t == "set_text":
 		err = &opError{"unsupported", "the element tree is not available on computers in this version: use screenshots"}
 	default:
 		err = &opError{"unsupported", "unknown request"}
@@ -224,8 +233,30 @@ func downscale(img image.Image, maxW int) image.Image {
 	maxW = max(maxW, 16)
 	nh := max(int(math.Round(float64(h)*float64(maxW)/float64(w))), 1)
 	dst := image.NewRGBA(image.Rect(0, 0, maxW, nh))
-	draw.BiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	if src, ok := img.(*image.RGBA); ok && w == 2*maxW && h == 2*nh {
+		halve(dst, src) // Retina / 200 % screens: exact and ~6x faster than BiLinear
+		return dst
+	}
+	// ApproxBiLinear: ~4x faster than BiLinear, still readable text at these sizes
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
 	return dst
+}
+
+// halve writes into dst (half the size of src) the average of each 2x2 block of src.
+func halve(dst, src *image.RGBA) {
+	b := src.Bounds()
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	for y := 0; y < h; y++ {
+		r0 := src.PixOffset(b.Min.X, b.Min.Y+2*y)
+		r1 := r0 + src.Stride
+		d := dst.Pix[y*dst.Stride : y*dst.Stride+4*w]
+		for x := 0; x < 4*w; x += 4 {
+			a, c := r0+2*x, r1+2*x
+			for k := 0; k < 4; k++ {
+				d[x+k] = uint8((uint(src.Pix[a+k]) + uint(src.Pix[a+4+k]) + uint(src.Pix[c+k]) + uint(src.Pix[c+4+k]) + 2) >> 2)
+			}
+		}
+	}
 }
 
 // ---- input ----
@@ -485,5 +516,5 @@ func openApp(be backend, want string) error {
 			return be.Launch(x)
 		}
 	}
-	return &opError{"not_found", "no app " + want + " on this computer (see apps)"}
+	return &opError{"not_found", fmt.Sprintf("no app %q on this computer (see apps)", want)}
 }

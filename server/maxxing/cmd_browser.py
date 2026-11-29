@@ -28,8 +28,8 @@ agent's only its domains (`maxxing agents set PATH domains='["example.com"]'`).
 """
 from __future__ import annotations
 
-import contextlib
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -88,9 +88,12 @@ def _path(raw: str) -> str:
     from . import agents, browser, config
     p = raw.strip()
     if p.startswith("/"):                                  # the full folder: its path in the workspace
-        ws = config.workspace().resolve()
-        with contextlib.suppress(ValueError):
-            p = Path(p).resolve().relative_to(ws).as_posix()
+        # lexical, not resolve(): a topic whose folder is a symlink keeps its workspace path (owner_of refuses '..')
+        full, ws = Path(os.path.normpath(p)), config.workspace()
+        base = next((b for b in (Path(os.path.normpath(ws)), ws.resolve()) if full.is_relative_to(b)), None)
+        if base is None:                                   # /tmp/x is not the topic tmp/x of the workspace
+            raise SystemExit(f"Not in the workspace ({ws}): {raw}")
+        p = full.relative_to(base).as_posix()
     p = p.strip("/")
     if not p.startswith("projects/"):
         parts = p.split("/")

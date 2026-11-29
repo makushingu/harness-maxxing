@@ -18,7 +18,8 @@ session's queue turn after turn, then exits:
   5. if the engine lost the thread of the session (purged transcript), starts a new one in
      the same session (`mx_note` warns the user) - the displayed history is kept;
   6. writes an `mx_done` line; compact / handoff items post-process the summary;
-  7. when the queue is empty: state idle (or error if the last turn failed), exit.
+  7. when the queue is empty: state idle (or error if the last turn failed), exit - after a conversation turn, first
+     keeps its Claude WARM_IDLE_S (5 min) for the next message (`_wait_warm`, meta `warm_until`).
 
 SIGTERM aborts the CURRENT turn only (the server clears the queue before signalling), so a
 message sent right after "stop" is still processed. SIGUSR1 (steer) also ends the current turn but
@@ -71,6 +72,14 @@ IDLE_COMPACT_MIN = 20_000                              # a lower non-zero idle t
 SEED_HANDOFF = ("Context carried over from session '{title}' (automatic summary):\n\n{summary}\n\n"
                 "Read it; we continue from there.")
 STDERR_TAIL = 4000
+# A turn with a time limit (`timeout_s`: an agent's run, a scheduled job) is told TIME_WARN_LEAD before it is killed,
+# so it saves its work and answers instead of being cut with nothing to show (a lost run is paid in full). The lead:
+# 15 % of the limit, at least 60 s; never for limits under TIME_WARN_MIN_S.
+TIME_WARN_SHARE = 0.15
+TIME_WARN_LEAD_MIN = float(os.environ.get("MAXXING_TIME_WARN_LEAD_MIN") or 60)
+TIME_WARN_MIN_S = float(os.environ.get("MAXXING_TIME_WARN_MIN_S") or 240)
+TIME_WARN = ("[Harness] About {m} min left before this run is stopped (time limit). Stop starting new work: save what "
+             "you have (files, memory), then give your answer now - what is done, what is left.")
 CGROUP_FS = Path("/sys/fs/cgroup")
 OOM_ERROR = ("The engine was killed by the kernel: the turn ran out of memory (a command used too much RAM; "
              "`journalctl -k | grep -i oom` shows which).")
@@ -92,6 +101,18 @@ LATENCY_KEPT = 20                                     # per session: seconds to 
 MAX_CODE_REPOS = 8                                     # repositories a session keeps photographing (most recent)
 
 
+def subagent_model(agent: dict, cfg: dict, model: str) -> str:
+    """The model of a turn's sub-agents: the agent's own setting, else the server's (`subagent_model`, Sonnet by
+    default), except for a Haiku turn (its sub-agents stay on Claude Code's default, never dearer). "" = not set."""
+    own = str(agent.get("subagent_model") or "").strip()
+    if own:
+        return own if config.MODEL_RE.fullmatch(own) else ""
+    if "haiku" in (model or "").lower():
+        return ""
+    v = str(cfg.get("subagent_model") or "").strip()
+    return v if config.MODEL_RE.fullmatch(v) else ""      # config.json edited by hand or restored: never a NUL
+
+
 @dataclass
 class Attempt:
     """Outcome of one `claude` process."""
@@ -111,6 +132,8 @@ class Attempt:
     prev_est: float = 0.0                     # cost of lost turns of the thread already estimated (agent_cost)
     stopped: bool = False
     timed_out: bool = False
+    warn_due: bool = False                             # the time limit is near: tell Claude once (TIME_WARN)
+    warned: bool = False
     held: list[str] = field(default_factory=list)   # lines held back while a resume may fail
     t0: float = 0.0                                    # claude process started
     start_s: float | None = None                       # -> its first event (Claude Code ready)
@@ -119,6 +142,7 @@ class Attempt:
     mcp_used: set[str] = field(default_factory=set)    # MCP servers (tool form) whose tools were called
     connectors: list[str] | None = None                # claude.ai connectors listed by the init event
     handover: bool = False                             # ended by a steer: the process lives on for the next item
+    warm: bool = False                                 # the turn is over, Claude is kept for the next message
     touched: set[str] = field(default_factory=set)     # files written by Edit / Write / NotebookEdit (Changes view)
 
 
@@ -250,6 +274,9 @@ class Runner:
         self.proc_launch: tuple | None = None          # what self.proc was started with (args, cwd, env)
         self.proc_core: tuple | None = None            # the same, without what mcp_auto chose
         self.proc_plan: mcp_auto.Plan | None = None    # the MCP servers it was given
+        self.warm_turn = False                         # this turn may keep its process for the next message
+        self.warm_proc = False                         # self.proc is kept for the next message (_wait_warm)
+        self.proc_tokens: dict = {}                    # the browser / devices tokens of this turn (kept process)
 
     # ---- signals -------------------------------------------------------------------------
     def on_sigterm(self, *_: object) -> None:
@@ -319,6 +346,10 @@ class Runner:
         try:
             while True:
                 item = self._pop(failed)                # also sets self.current / self.turn_id
+                if item is _WARM:
+                    _make_room(self.sid)               # at most WARM_MAX kept Claude on the server
+                    item = self._wait_warm()
+                    _warm_file(self.sid).unlink(missing_ok=True)
                 if item is None:
                     break
                 failed = self.turn(item)
@@ -330,6 +361,7 @@ class Runner:
         finally:
             self.keep_proc = False
             self._end_proc()
+            _warm_file(self.sid).unlink(missing_ok=True)
             os.close(fd)
         return 0
 
@@ -369,17 +401,54 @@ class Runner:
             q = m.get("queue") or []
             m["updated"] = time.time()
             if not q:
+                warm = self.warm_proc and not failed and self.proc is not None and self.proc.alive()
                 m["pid"], m["state"] = None, ("error" if failed else "idle")
+                m.pop("warm_until", None)
+                if warm:                               # idle for everyone, the runner and its Claude wait
+                    m["warm_until"] = time.time() + WARM_IDLE_S
+                    m.pop("runner_caps", None)
+                    m.pop("turn_id", None)
+                    m.pop("turn_refs", None)
+                    return _WARM
                 m.pop("runner_caps", None)
                 m.pop("turn_id", None)
                 m.pop("turn_refs", None)
                 return None
             return self._take(m, q, config.session_config(config.load_config(), m.get("path")), time.time())
 
+    def _wait_warm(self) -> dict | None:
+        """Claude kept between two messages (WARM_IDLE_S): the next one is written to the same process - no start,
+        its MCP servers already connected. The session is idle meanwhile (meta `warm_until`); _enqueue queues the
+        message without starting a runner and this loop takes it from the meta (no signal, so no stale pid). Ends
+        at the deadline, when Claude is gone, the session deleted or archived, or the server short of memory."""
+        end = time.monotonic() + WARM_IDLE_S
+        while True:
+            self.stop_flag.wait(WARM_POLL_S)
+            m = store.read(self.sid)
+            pr = self.proc
+            done = m is None or m.get("archived") or not m.get("warm_until") or pr is None or not pr.alive() \
+                or self.stop_flag.is_set() or time.monotonic() >= end or _low_memory()
+            if m is not None and not m.get("queue") and not done:
+                continue
+            try:
+                with store.edit(self.sid) as m:
+                    q = m.get("queue") or []
+                    if q:                              # a message (even at the deadline: it is here, it runs)
+                        m["spawned_at"], m["updated"] = None, time.time()
+                        return self._take(m, q, config.session_config(config.load_config(), m.get("path")),
+                                          time.time())
+                    if not done:
+                        continue
+                    m.pop("warm_until", None)
+                    return None
+            except KeyError:                           # deleted
+                return None
+
     def _take(self, m: dict, q: list, cfg: dict, now: float) -> dict:
         """Pop the queue head (under the session lock), with the summary turn first when the return is worth it."""
         window = store.window_for(m, cfg)              # thresholds follow the model: 300k is out of reach on 200k
         smart = resume.candidate(m, q[0], cfg, now, window)
+        m.pop("warm_until", None)
         item = q.pop(0)
         item.pop("held", None)
         item.pop("inject", None)                       # an inject that missed its turn: a normal message
@@ -429,6 +498,7 @@ class Runner:
             with store.edit(self.sid) as m:
                 m["pid"], m["spawned_at"], m["state"] = None, None, "error"
                 m["error"], m["updated"] = f"runner: {e}"[:300], time.time()
+                m.pop("warm_until", None)
         except Exception:
             pass
 
@@ -539,8 +609,15 @@ class Runner:
         mcp_plan = mcp_auto.plan(self.sid, cfg, meta, cwd, item.get("text") or "")   # MCP servers this turn needs
         copy = _copy_note(meta, cwd)
         free = list(agent.get("tools_free") or [])      # tools that never ask in this turn
-        web = browser_config(self.sid, str(meta.get("path") or ""), agent, free) if not plan else ""
-        dev = devices_config(self.sid, str(meta.get("path") or ""), agent, free) if not plan else ""
+        # a process kept from the previous turn (steer, warm) still sends the tokens it was given: the same ones
+        kept = self.proc_tokens if handed and self.proc is not None and self.proc.alive() else {}
+        web = browser_config(self.sid, str(meta.get("path") or ""), agent, free, kept.get("web")) if not plan else ""
+        # the owner's computer or phone: pre-allowed only where everything is (bypass) or for an agent's own runs
+        # (the owner gave it the device); a stricter topic mode asks or refuses as it does for commands
+        strict = mode != "bypass" and (not agent or bool(agent.get("manager")))
+        dev = devices_config(self.sid, str(meta.get("path") or ""), agent, free, kept.get("dev"), ask=strict) \
+            if not plan else ""
+        self.proc_tokens = _turn_tokens(self.sid, web, dev)
         # the levels above: given with the turn unless the engine reads them itself
         memory = spawn.upper_memory(cwd, cfg.get("workspace") or "", self.driver.loads_upper_memory(cwd))
         if not agent and (mode == "default" or box):    # the topic's "Always allow" rules
@@ -573,7 +650,8 @@ class Runner:
                 mcp_configs=[f for f in (*mcp.files, approval, web, dev) if f], mcp_strict=mcp.strict,
                 approval_tool=approval_mcp.PROMPT_TOOL if approval else "",
                 tools_free=free, tools_off=list(agent.get("tools_off") or []), budget_usd=agent.get("budget_usd"),
-                add_dirs=list(agent.get("add_dirs") or []), compact_window=max(config.int_setting(cfg, "auto_compact_tokens"), 0) or None,
+                add_dirs=list(agent.get("add_dirs") or []),
+                subagent_model=subagent_model(agent, cfg, model), compact_window=max(config.int_setting(cfg, "auto_compact_tokens"), 0) or None,
                 stream=STREAM_INPUT, policy=policy, env=env, keys=agent.get("keys") if agent else None,
                 agent=bool(agent))
         spec = spec_of(mcp_plan)
@@ -587,6 +665,8 @@ class Runner:
             # stdin stays open (steer): a command; the old way (MAXXING_STREAM_INPUT=0): plain text where the CLI reads it
             return t if self.driver.plain_prompt and not STREAM_INPUT else self.driver.encode_message(t)
         prompt = make_prompt(item)
+        self.warm_turn = WARM_IDLE_S > 0 and STREAM_INPUT and kind == "user" and not store.unattended(meta) \
+            and not meta.get("archived") and (item.get("source") or "web") != "system"
         timeout_s = meta.get("timeout_s")
 
         def same(sp: C.TurnSpec) -> str:               # what a process was started with, its thread aside
@@ -601,11 +681,11 @@ class Runner:
                                                        # the process lacks: it stays, its background tasks too
             else:
                 handed = False                         # Plan mode, model, permissions or MCP changed: a new process
-                if live.alive() and self.proc_core == core:
+                if live.alive() and live.tasks and self.proc_core == core:
                     self.note(f"This message needs the MCP server {', '.join(lacks)}, which was not loaded: "
                               f"{engines.caps(eng)['label']} was started again and its background tasks were "
                               "stopped.", "warn")
-                elif live.alive():
+                elif live.alive() and live.tasks:     # (a kept process with nothing running: nothing to say)
                     self.note("The settings of this session changed: its background tasks were stopped.", "warn")
         if live is not None and (item.get("steer") or handed) and live.stream and not live.stdin.closed \
                 and live.alive() and not fresh:        # the steered (or next) message joins the running process
@@ -621,6 +701,7 @@ class Runner:
         a.fresh = fresh
         if a.handover:
             self.keep_proc = True
+        self.warm_proc = a.warm
         if fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover \
                 and self._start_failure(a) == "thread_exists":
             # the thread was created by an earlier turn killed before Harness recorded it: go on in it
@@ -672,7 +753,7 @@ class Runner:
         if plan and err is None and not a.stopped:
             store.update(self.sid, plan_ready=True)
         self._post(item, a, err)
-        if a.handover:                                 # the steered message runs next, in the same process
+        if a.handover and not a.warm:                  # the steered message runs next, in the same process
             return err
         self._mcp_after(item, a, err, cfg, meta, mcp_plan, plan)
         if not plan:
@@ -924,7 +1005,8 @@ class Runner:
     def _read(self, pr: _Proc, a: Attempt, timeout_s: object, hold: bool) -> Attempt:
         """Claude's output into the log until the process ends - or until a steer hands it over (a.handover)."""
         p = pr.p
-        timer = None
+        timer = warn = None
+        lead = 0.0
         looked = 0.0                                   # last look at the queue while only background tasks ran
         if timeout_s:
             def on_timeout() -> None:
@@ -934,6 +1016,13 @@ class Runner:
             timer = threading.Timer(float(timeout_s), on_timeout)
             timer.daemon = True
             timer.start()
+            lead = max(TIME_WARN_LEAD_MIN, float(timeout_s) * TIME_WARN_SHARE)
+            if pr.stream and float(timeout_s) >= TIME_WARN_MIN_S:
+                def on_warn() -> None:
+                    a.warn_due = True
+                warn = threading.Timer(float(timeout_s) - lead, on_warn)
+                warn.daemon = True
+                warn.start()
         try:
             for raw in pr.lines:
                 line = raw.strip()
@@ -958,8 +1047,19 @@ class Runner:
                     return a                       # (stderr: reported once, when the process ends)
                 if self.inject_pending and (a.saw_init or not hold):   # (a resume that may still fail: wait)
                     self._inject_step(pr)
+                if a.warn_due and not a.warned:
+                    self._time_warn(pr, a, lead)
                 settled = pr.settle()
                 if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
+                    # not after a time warning: Claude may not have read it yet, its answer would be taken for the
+                    # answer to the next message
+                    if self.warm_turn and not a.warned and pr.alive() and not self.stop_flag.is_set():
+                        for h in a.held:               # the turn is over: Claude waits for the next message
+                            self._write_line(h)
+                        a.held = []
+                        a.handover = a.warm = True
+                        a.rc = 0
+                        return a
                     pr.stdin.close()                   # the turn is over: Claude exits (as with a text prompt)
                 elif pr.stream and pr.turn_done and not pr.stdin.closed and pr.alive() \
                         and not self.stop_flag.is_set() and time.monotonic() - looked >= 1.0:
@@ -972,8 +1072,9 @@ class Runner:
                         a.handover, a.rc = True, 0
                         return a
         finally:
-            if timer:
-                timer.cancel()
+            for t in (timer, warn):
+                if t:
+                    t.cancel()
         a.rc = p.wait()
         if a.rc in (-9, 137) and pr.oom_before is not None:
             a.oom = (_oom_kills() or 0) > pr.oom_before
@@ -986,6 +1087,14 @@ class Runner:
                 self.proc = None
         self._release(pr)
         return a
+
+    def _time_warn(self, pr: _Proc, a: Attempt, lead: float) -> None:
+        """The time limit is near: one message into the running turn (in the reading thread, which closes stdin)."""
+        a.warned = True
+        mins = max(1, round(lead / 60))
+        if pr.stream and not pr.turn_done and not pr.stdin.closed and pr.alive() and not self.stop_flag.is_set() \
+                and not self.steer_pending and pr.stdin.send(self.driver.encode_message(TIME_WARN.format(m=mins))):
+            self.note(f"About {mins} min left before the time limit: the turn was asked to wrap up.")
 
     def _queued(self) -> bool:
         q = (store.read(self.sid) or {}).get("queue") or []
@@ -1498,7 +1607,7 @@ BROWSER_NOTE = ("The Harness Browser is available (mcp__maxxing-browser__* tools
                 "its exit is offline, stop using it and say so.")
 
 
-def browser_config(sid: str, path: str, agent: dict, free: list[str]) -> str:
+def browser_config(sid: str, path: str, agent: dict, free: list[str], token: str | None = None) -> str:
     """The Harness Browser for this turn (maxxing/browser): the MCP config file of its tools + ask_human, and its
     tools added to `free` (they are what the owner turned on) unless the turn asks before everything (outside text).
     "" when the browser is off for this folder. Never raises."""
@@ -1510,10 +1619,10 @@ def browser_config(sid: str, path: str, agent: dict, free: list[str]) -> str:
         from maxxing.browser import turns
         # a sandboxed run: only its domains (read once here); the owner's conversation and sessions: any public site
         sites = browser.agent_sites(on[0]) if agent.get("sandbox") else None
-        f = turns.mcp_config(sid, on[0], on[1]["id"], on[2], sites)
+        f = turns.mcp_config(sid, on[0], on[1]["id"], on[2], sites, token)
     except Exception:  # noqa: BLE001 - a turn must never fail because of the browser
         return ""
-    if not agent.get("approvals_forced"):
+    if not (agent.get("approvals_forced") or agent.get("outside_forced")):   # outside text: its approvals apply
         free.append(rules.mcp(browser.MCP_NAME))
     return f
 
@@ -1529,7 +1638,11 @@ DEVICES_NOTE = ("The person's own devices are available (mcp__harness-devices__*
                 "More in the skill maxxing-devices.")
 
 
-def devices_config(sid: str, path: str, agent: dict, free: list[str]) -> str:
+DEVICES_LOOK_TOOLS = ("devices", "screenshot", "zoom", "ui_tree", "apps", "screen", "wait", "ask_human")
+
+
+def devices_config(sid: str, path: str, agent: dict, free: list[str], token: str | None = None,
+                   ask: bool = False) -> str:
     """The person's devices for this turn (maxxing/devices): the MCP config file of their tools, and the tools added
     to `free` (what the owner turned on) unless the turn asks before everything (outside text). "" when the feature
     is off or no device is visible from this folder. Never raises."""
@@ -1538,10 +1651,14 @@ def devices_config(sid: str, path: str, agent: dict, free: list[str]) -> str:
         if not devices.visible(path):
             return ""
         from maxxing.devices import turns
-        f = turns.mcp_config(sid, path)
+        f = turns.mcp_config(sid, path, token)
     except Exception:  # noqa: BLE001 - a turn must never fail because of the devices
         return ""
-    if not agent.get("approvals_forced"):
+    if agent.get("approvals_forced") or agent.get("outside_forced"):   # outside text: every tool asks
+        return f
+    if ask:                            # a stricter topic mode: only what looks is pre-allowed, acting asks / is refused
+        free.extend(rules.mcp(devices.MCP_NAME, t) for t in DEVICES_LOOK_TOOLS)
+    else:
         free.append(rules.mcp(devices.MCP_NAME))
     return f
 
@@ -1552,6 +1669,21 @@ def devices_done(sid: str) -> None:
         turns.end_turn(sid)
     except Exception:  # noqa: BLE001
         pass
+
+
+def _turn_tokens(sid: str, web: str, dev: str) -> dict:
+    """The browser and devices tokens this turn's files hold (what its claude process's MCP servers send)."""
+    out: dict = {}
+    try:
+        if web:
+            from maxxing.browser import turns as bt
+            out["web"] = (bt.read_turn(sid) or {}).get("token")
+        if dev:
+            from maxxing.devices import turns as dt
+            out["dev"] = (dt.read_turn(sid) or {}).get("token")
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def browser_done(sid: str) -> None:
@@ -1665,6 +1797,62 @@ TASK_SETTLE_S = float(os.environ.get("MAXXING_TASK_SETTLE_S") or 8)   # see _Pro
 SUB_STORED = ("usage", "tool_use")                   # what a sub-agent did that the journal keeps (cost of a lost
                                                      # turn, the trace); never served to the UI
 TASK_OVER = ("completed", "failed", "stopped")       # contract.TASK_STATES but "running"
+# A conversation keeps its Claude this long after a turn (no start, MCP servers connected for the next message);
+# 0 = off. It ends sooner when the server's available memory falls under WARM_MIN_FREE (share of the total).
+WARM_IDLE_S = float(os.environ.get("MAXXING_WARM_IDLE_S") or 300)
+WARM_MIN_FREE = float(os.environ.get("MAXXING_WARM_MIN_FREE") or 0.2)
+WARM_MAX = int(os.environ.get("MAXXING_WARM_MAX") or 3)   # kept Claude on the server: the oldest one gives way
+WARM_POLL_S = 0.25
+_WARM: dict = {}                       # _pop: the queue is empty but Claude is kept (sentinel, never a queue item)
+
+
+def _warm_file(sid: str) -> Path:
+    """<state>/sessions-warm/<sid>: the sessions keeping their Claude (a small folder, never every meta read)."""
+    return store.sessions_dir().parent / "sessions-warm" / sid
+
+
+def _make_room(sid: str) -> None:
+    """This session starts keeping its Claude: the ones kept longest end (their `warm_until` removed: their wait
+    sees it) so that WARM_MAX stay at most. A file whose session keeps nothing any more is removed."""
+    try:
+        f = _warm_file(sid)
+        f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        f.touch()
+        others = []
+        for g in f.parent.iterdir():
+            if g.name == sid:
+                continue
+            m = store.read(g.name) if store.is_valid_id(g.name) else None
+            if not m or not m.get("warm_until") or not store.runner_alive(g.name, m):
+                g.unlink(missing_ok=True)
+                continue
+            try:
+                others.append((float(m["warm_until"]), g.name))
+            except (TypeError, ValueError):
+                g.unlink(missing_ok=True)
+        others.sort()
+        for _, other in others[:max(0, len(others) - (WARM_MAX - 1))]:
+            try:
+                with store.edit(other) as m:
+                    if not m.get("queue"):             # a message is being taken: that one runs
+                        m.pop("warm_until", None)
+            except KeyError:
+                pass
+    except OSError:
+        pass
+
+
+def _low_memory() -> bool:
+    """The server is short of memory: a kept Claude (and its MCP servers) gives it back."""
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                info[k] = int(v.split()[0])
+        return info["MemAvailable"] < WARM_MIN_FREE * info["MemTotal"]
+    except (OSError, KeyError, ValueError, IndexError):
+        return False
 
 
 def _lines_until_exit(p: subprocess.Popen) -> Iterator[str]:

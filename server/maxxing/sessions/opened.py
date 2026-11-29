@@ -58,8 +58,8 @@ def _next_rev(rev: int) -> int:
     runs) reads as rev 0, but the browsers still hold the old rev."""
     f = _file()
     new = max(rev, _high.get(str(f), 0)) + 1
-    if not rev and f.exists():                        # damaged: the old rev is unknown, a clock value passes it
-        new = max(new, int(time.time() * 1000))
+    if not rev and (f.exists() or str(f) not in _high):   # damaged, or removed while the server was off (first write
+        new = max(new, int(time.time() * 1000))          # of this process): the old rev is unknown, a clock value passes it
     _high[str(f)] = new
     return new
 

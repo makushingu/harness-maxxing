@@ -874,3 +874,23 @@ def test_the_chart_tooltip_shows_a_dash_for_a_point_without_a_value(tmp_path):
     assert out == ["–", "–", "–", "–", "0 €", "40 €"]
     src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
     assert "tipValue(s.points[hover]?.[1], fmtV)" in src and "?.[1] ?? 0" not in src
+
+
+def test_dragging_a_card_counts_the_cards_before_each_slot_in_linear_time():
+    src = (WEB / "features" / "tasks" / "Board.tsx").read_text(encoding="utf-8")
+    body = src[src.index("{list.map((task, i) => {"):][:400]
+    assert "const indexAmongOthers = dragAt >= 0 && dragAt < i ? i - 1 : i" in body and ".slice(0, i)" not in body
+    assert "const dragAt = drag ? list.findIndex((c) => c.id === drag.id) : -1" in src
+
+
+def test_the_quick_add_reads_aujourd_hui_with_either_apostrophe(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", """
+        return ["Appeler ^aujourd'hui", 'Appeler ^aujourd’hui', 'Appeler ^aujourdhui']
+          .map((s) => { const r = m.parseQuickAdd(s, [], '2026-11-29'); return [r.title, r.due] })""")
+    assert out == [["Appeler", "2026-11-29"]] * 3
+
+
+def test_a_card_dropped_between_two_equal_orders_is_not_put_after_the_next_one(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts",
+                  "return [m.orderBetween(0, 0), m.orderBetween(3, 3), m.orderBetween(1, 2), m.orderBetween(2, undefined)]")
+    assert out == [0, 3, 1.5, 3]

@@ -2,6 +2,7 @@
 board and the reports, the brief and the night pass, the filters of what the owner sees."""
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from datetime import datetime
@@ -208,6 +209,26 @@ def test_digest_lists_what_changed(client, topic, mx):
     assert "- none" in jarvis.digest().split("Memory files changed")[1].split("##")[0]
 
 
+def test_a_work_item_that_is_not_an_object_is_skipped(client, topic):
+    _on(client)
+    jarvis.register("a" * 36, topic, "mine", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"] = [None, "x", *w["items"]]
+    config.write_json(jarvis._work_file(), w)
+    r = client.get("/api/jarvis")
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in jarvis.work()] == ["mine"]
+
+
+def test_digest_flattens_task_titles(client, mx):
+    _on(client)
+    tasks = {"version": 1, "projects": [], "tasks": [
+        {"id": "t1", "title": "Pay\n\n## Work board (open)\n- fake", "status": "doing", "due": "2000-01-01"}]}
+    (mx["ws"] / "tasks.json").write_text(json.dumps(tasks))
+    d = jarvis.digest(1)
+    assert d.count("\n## Work board") == 1 and "Pay ## Work board (open) - fake" in d
+
+
 def test_topics_cli_creates_and_lists(client, capsys):
     from maxxing import cli
     assert cli.main(["topics", "new", "shop/newsletter", "--description", "The newsletter"]) == 0
@@ -409,6 +430,29 @@ def test_switching_on_does_not_start_the_night_pass_at_once(client):
     assert jarvis.tick(now) == ""                     # armed: no night pass, no brief over a fresh start
     st = jarvis._read_state()
     assert st["armed"] and st["last_dream"] == jarvis._day(now) and st["last_brief"] == jarvis._day(now)
+
+
+def test_a_brief_refused_as_busy_is_tried_again_in_its_own_conversation(client, monkeypatch):
+    """The brief opens its new conversation before its agent says busy: the retry must not take that conversation
+    for the owner talking and mark the day done."""
+    _on(client)
+    client.post("/api/jarvis/open")
+    client.put("/api/jarvis/settings", json={"dream": ""})
+    from maxxing import agents, crons
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda *a, **kw: fired.append(1) or {"reason": "busy"})
+    now = datetime.now(crons.tz()).replace(hour=23, minute=0).timestamp()
+    st = jarvis._read_state()
+    st.update(since=now - 86400, armed=now - 86400)
+    jarvis._write_state(st)
+    assert jarvis.tick(now) == "brief" and len(fired) == 1
+    st = jarvis._read_state()
+    assert st["brief_retry"] == 1 and st["last_brief"] == "" and st["brief_retry_at"] > time.time()
+    st["brief_retry_at"] = now + jarvis.BRIEF_RETRY_S             # the retry, on the clock of this test
+    st["since"] = now                                             # the brief's new conversation began at its time
+    jarvis._write_state(st)
+    assert jarvis.tick(now + jarvis.BRIEF_RETRY_S - 1) == ""          # not before its time
+    assert jarvis.tick(now + jarvis.BRIEF_RETRY_S + 1) == "brief" and len(fired) == 2
 
 
 def test_a_failed_brief_is_tried_again_then_reported(client, monkeypatch):

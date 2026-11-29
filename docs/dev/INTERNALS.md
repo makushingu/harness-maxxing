@@ -818,6 +818,21 @@ v2). Off unless `devices_feature`. Modules:
   Claude's use (`used_by`: the session line) and sends `state {busy, by}` when it changes; `_tick` (3 s) clears
   "Claude is using it" after `CLAUDE_BUSY_S` and unpairs a connected device removed from elsewhere (the CLI).
   `watch()` / `unwatch()`: the live pictures (`_pictures`, ~3/s, only while someone watches).
+  `open_tcp(device, ip, port)` -> `relay.Stream` (a browser exit; `Conn.streams`, binary frames handled by `_on_bytes`,
+  all ended by `_gone`); `public()` adds `relay {open, at}`.
+- `relay`: a device as an exit of the Harness Browser. `Socks` = a loopback SOCKS5 (user = device id, password =
+  `token`, made at start, never stored) started on the server's loop at first use (`ensure_sync()` from a thread,
+  again on a new loop); CONNECT to an IPv4/IPv6 address only, `public_ip()` + port 25 refused before the device (which
+  checks again: `link/relay.go`, `Relay.kt`), whole handshake under `HANDSHAKE_TIMEOUT`; `open_tcp` also refuses a
+  device not accepted or paused, and any address of `Hub.seen[device]` (`saw()`: the websockets' public addresses and
+  the egress learned by `learn_egress` through the device, `/cdn-cgi/trace` of `EGRESS_PROBES`, once per `Conn`
+  before its first connection, retried after `EGRESS_RETRY` when nothing was learned; `same_network`: IPv4 exact,
+  IPv6 /56); `open_raw` is the open without those checks; a failed / timed-out open sends `end` (`_end_quietly`). `Stream`: frames `>BI` op/c + bytes, `CHUNK` 32 KB; flow
+  control by acks (`OP_ACK`, `ack(c, n)`): `write` waits while `WINDOW` 1 MB / `WINDOW_FRAMES` 128 are unacked
+  (`ACK_WAIT` 300 s -> ConnectionError), `consumed(n)` acks each device frame after the proxy's `drain`; `PENDING_MAX` 16 MB
+  unread from the device = cut (a device ignoring the window). `close()` also ends the reader. `browser/exits.py` type `device`: `device_down(e)` (feature off, removed, not
+  accepted, offline, no `relay` cap, paused) -> `ExitDown`, else `Upstream(socks5, 127.0.0.1, port, id, token)`;
+  never cached (`UPSTREAM_KEEP`), its state changes at once.
 - `tools`: `TOOLS` (MCP specs) and `call(turn, sid, name, args, alive)`: the device is looked up among
   `devices.visible(turn.path)` on every call (access changes apply at once); `view` mode allows `VIEW_TOOLS` only;
   coordinates are in the space of the last picture Claude got (`hub.shots`, else the screen scaled to 1280 wide) and

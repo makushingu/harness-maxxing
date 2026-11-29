@@ -10,7 +10,8 @@
 //   resumes there, with a "From start" chip until Play;
 // - keys when focused: Space/K play, ←/→ ±5 s, J/L ±10 s, ↑/↓ volume, M mute, F fullscreen, 0-9 jump, </> speed
 //   (on the volume slider the arrows move the volume);
-// `preload="metadata"`: nothing but the header is downloaded before Play (Range requests on /raw).
+// `preload="metadata"`: nothing but the header is downloaded before Play (Range requests on /raw); `preloadAll` (the
+//   file preview) downloads at once (`preload="auto"`) and makes the lighter copy of a heavy video (preloadCopy.ts).
 // - video quality (videoQuality.ts): Auto / Original / lighter copies made by the server; switching keeps the time.
 // - the source is frozen once playback started: a newer version of the file shows "File changed - Reload" instead of
 //   switching under the viewer, and Auto changes source only when paused (or at once when the original fails or
@@ -36,6 +37,7 @@ import { canDecode, gifLike, rateOf, shortSide, shownSize, useVideoQuality, vide
 import { addNetSample, netSpeed } from './netSpeed'
 import { clearMediaPos, mediaPosKey, readPrefs, resumePos, savePrefs, setMediaPos } from './mediaMemory'
 import { releaseAudio, takeAudio } from './sharedAudio'
+import { usePreloadCopy } from './preloadCopy'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]
 
@@ -135,7 +137,7 @@ function useMediaEvents(el: HTMLMediaElement | null, handlers: MediaHandlers) {
 /** `onOpen` (audio): the name opens the file viewer - the player shown inline in a conversation. `keepAlive`
  *  (audio): playback goes on when the player unmounts (see sharedAudio.ts). `within` (audio): a folder the file must
  *  really be in (an agent's answer: ItemCtx.scope), else the server refuses it. */
-export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, within, className }: { path: string; kind: 'video' | 'audio'; version?: number | null; onError?: () => void; onOpen?: () => void; keepAlive?: boolean; within?: string | null; className?: string }) {
+export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, within, className, preloadAll }: { path: string; kind: 'video' | 'audio'; version?: number | null; onError?: () => void; onOpen?: () => void; keepAlive?: boolean; within?: string | null; className?: string; preloadAll?: boolean }) {
   const t = useT()
   const media = React.useRef<HTMLMediaElement | null>(null)
   const [el, setEl] = React.useState<HTMLMediaElement | null>(null)
@@ -178,6 +180,7 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
   const origBad = decodable === false || origFailed
   // Auto makes its copy once the video is played, not for a video only opened to have a look.
   const vq = useVideoQuality(path, video, version, started, !origBad, net, cap)
+  usePreloadCopy(path, vq.info, video && !!preloadAll)
   const gif = video && gifLike(info)
   React.useEffect(() => {
     if (gif) setIdle(true) // a GIF-like clip: controls only on hover / tap
@@ -908,7 +911,7 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
         </div>
         {(lost || changed || resumeChip != null) && <div className="flex flex-wrap gap-1.5">{chips}</div>}
         {controls}
-        {!shared && <audio ref={setMediaEl} key={path} src={src} preload="metadata" className="hidden" />}
+        {!shared && <audio ref={setMediaEl} key={path} src={src} preload={preloadAll ? 'auto' : 'metadata'} className="hidden" />}
       </div>
     )
 
@@ -939,7 +942,7 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
         key={path}
         src={src}
         poster={poster}
-        preload={gif ? 'auto' : 'metadata'}
+        preload={gif || preloadAll ? 'auto' : 'metadata'}
         playsInline
         onPointerDown={(e) => (controlsAtDown.current = { shown: showControls, touch: e.pointerType !== 'mouse' })}
         onClick={() => {

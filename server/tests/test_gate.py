@@ -140,10 +140,23 @@ def test_a_damaged_entry_of_the_gate_state_is_dropped(client, code):
     client.put("/api/code/verify", json={"repo": str(folder), "gate": True})
     branch = s["worktree"]["branch"]
     for junk in ({"reviews": {"abc": "oops"}, "rounds": {}}, {"reviews": {}, "rounds": {branch: "x"}},
-                 {"reviews": {}, "rounds": {branch: True}}):
+                 {"reviews": {}, "rounds": {branch: True}}, {"reviews": {"abc": {"session": ["x"]}}, "rounds": {}},
+                 {"reviews": {"abc": {"comments": 5}}, "rounds": {}},
+                 {"reviews": {"abc": {"state": "running", "at": "yesterday"}}, "rounds": {}}):
         gate._file(clone).write_text(json.dumps({"clone": str(clone), **junk}))
         r = client.get("/api/code/gate", params={"session": s["id"]})
         assert r.status_code == 200 and r.json()["review"]["rounds"] == 0, r.text[:200]
+        for route in ("/api/code/gate/verify", f"/api/sessions/{s['id']}/copy/merge"):
+            r = client.post(route, json={"session": s["id"]} if "gate" in route else {})
+            assert r.status_code < 500, (route, junk, r.text[:200])
+
+
+def test_a_review_whose_text_fields_are_not_text_is_dropped():
+    base = {"state": "changes", "branch": "f", "at": 1.0}
+    assert gate._sound({**base, "summary": "ok", "author": "s1", "full": "o/r", "number": 3, "model": "m"})
+    for bad in ({"summary": {"x": 1}}, {"author": ["x"]}, {"author": 5}, {"model": 1}, {"full": 7},
+                {"number": [1]}, {"number": True}, {"number": "3"}):
+        assert not gate._sound({**base, **bad}), bad
 
 
 def test_a_copy_whose_base_moved_since_the_review_is_held(client, code):
@@ -192,3 +205,75 @@ def test_gate_and_verify_of_a_wrong_type_take_their_defaults(client, code):
     worktrees._prefs_file().write_text(json.dumps({str(clone): {"gate": "false", "verify": {"a": 1}}}))
     p = worktrees.prefs(clone)
     assert p["gate"] is False and p["verify"] == "", p
+
+
+def test_verify_reads_the_pull_request_again(client, monkeypatch):
+    """Right after a push, the check runs on the new head, not on the one cached a few seconds ago."""
+    seen = []
+    monkeypatch.setattr(gate, "pr_target", lambda full, number, fresh=False: seen.append(fresh) or "t")
+    monkeypatch.setattr(gate, "run_verify", lambda t: None)
+    monkeypatch.setattr(gate, "status", lambda t: {"active": True})
+    r = client.post("/api/code/gate/verify", json={"repo": "github:acme/app", "number": 3})
+    assert r.status_code == 200 and seen == [True], (r.text, seen)
+
+
+def test_reviews_with_mixed_start_times_start_one_review_and_record_it(client, code, monkeypatch):
+    """A start time damaged by hand made the sort of _save fail after the review session began: one session
+    paid for each click, none recorded."""
+    from maxxing.sessions import service
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "gate": True})
+    sha = _git(folder, "rev-parse", "HEAD").strip()
+    gate._file(clone).write_text(json.dumps({"clone": str(clone), "rounds": {}, "reviews": {
+        "a" * 40: {"state": "accepted", "at": "x"}, "b" * 40: {"state": "accepted", "at": 1}}}))
+    made, real = [], service.create_session
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: made.append(1) or real(*a, **k))
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: "")
+    for _ in range(2):
+        client.post("/api/code/gate/review", json={"session": s["id"]})
+    assert len(made) == 1 and gate._load(clone)["reviews"][sha]["state"] == "running"
+
+
+def _pull(head_repo, role):
+    return {"number": 7, "head": {"sha": "c" * 40, "ref": "fix", "repo": {"full_name": head_repo}},
+            "base": {"ref": "main"}, "author_association": role}
+
+
+def test_a_pull_request_from_a_fork_or_a_stranger_is_untrusted(client, code, monkeypatch):
+    _, clone = code
+    monkeypatch.setattr(gitview, "local_repos", lambda: [{"path": str(clone), "github": "acme/app"}])
+    monkeypatch.setattr(gate, "active", lambda c: True)
+    for head_repo, role, want in [("acme/app", "OWNER", False), ("acme/app", "MEMBER", False),
+                                  ("eve/app", "OWNER", True), ("acme/app", "CONTRIBUTOR", True),
+                                  ("acme/app", "NONE", True), ("", "OWNER", True)]:
+        monkeypatch.setattr(gate, "_gh", lambda key, fn, fresh, p=_pull(head_repo, role): p)
+        assert gate.pr_target("acme/app", 7).untrusted is want, (head_repo, role)
+
+
+def test_the_review_of_a_strangers_pull_request_runs_nothing_of_it(client, code, monkeypatch):
+    """The review's copy is on the PR's commit: no .env, no prepare command, no verification before a click."""
+    from maxxing.api import code as code_api
+    from maxxing.sessions import service
+    topic, clone = code
+    sha = _git(clone, "rev-parse", "HEAD").strip()
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true", "gate": True})
+    made, ran = [], []
+    monkeypatch.setattr(code_api, "_topic_of", lambda c: topic)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: made.append(k["worktree"]) or {"id": "r1"})
+    monkeypatch.setattr(gate, "run_verify", lambda t: ran.append(t.sha))
+    gate.start_review(gate.Target(clone, sha, "fix", "main", "acme/app", 7, None, untrusted=True))
+    assert made[-1]["untrusted"] is True and ran == []
+    gate._file(clone).unlink(missing_ok=True)
+    gate.start_review(gate.Target(clone, sha, "fix", "main", "acme/app", 8, None))
+    assert made[-1]["untrusted"] is False and ran == [sha]             # its own pull requests: checked by itself
+
+
+def test_an_untrusted_copy_without_a_pr_runs_nothing(client, code, mx):
+    from maxxing.sessions import service
+    topic, clone = code
+    (clone / ".env").write_text("SECRET=1\n")
+    base = _git(clone, "rev-parse", "HEAD").strip()
+    s = service.create_session(topic, title="Review", worktree={
+        "repo": str(clone), "base": base, "untrusted": True, "prepare": "echo ran > ran.txt", "copy_env": True})
+    wt = store.read(s["id"])["worktree"]
+    assert not (Path(wt["path"]) / ".env").exists() and "env_copied" not in wt and "prepare" not in wt

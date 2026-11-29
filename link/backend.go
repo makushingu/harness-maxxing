@@ -9,6 +9,7 @@ const (
 	capScreen = "screen"
 	capInput  = "input"
 	capApps   = "apps"
+	capRelay  = "relay"
 )
 
 type screenInfo struct {
@@ -66,14 +67,14 @@ func (i backendInfo) capsList() []string {
 			l = append(l, c)
 		}
 	}
-	return l
+	return append(l, capRelay) // a browser exit needs no screen nor permission
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);
 // key names are the normalized ones of keys.go. It never starts anything but a listed app.
 type backend interface {
 	Info() backendInfo
-	Capture() (image.Image, error)
+	Capture() (image.Image, error) // valid until the next Capture (Windows reuses its buffer)
 	Move(x, y int) error
 	Button(button string, down bool, clicks int) error // clicks: 1, or 2 for the second click of a double click
 	Scroll(dx, dy int) error                           // wheel notches, dy > 0 = down, dx > 0 = right

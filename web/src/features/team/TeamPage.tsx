@@ -5,6 +5,8 @@
 // second-level sidebar (PageList; touch: the left drawer, like every page with a list). An open chat's header is the
 // page's header (its name, presence, Summarize, ⋯, then New chat).
 import * as React from 'react'
+import { cn } from '@/lib/utils'
+import { enter, useEnter } from '@/lib/presence'
 import { useNavigate, useSearchParams } from 'react-router'
 import { MessageCircleMore, MessagesSquare, PictureInPicture2, SquarePen } from 'lucide-react'
 import { useTeam } from '@/lib/queries'
@@ -37,6 +39,7 @@ export default function TeamPage() {
   // A chat that is not in the loaded list (left, deleted, an old link): the page keeps its header, title and menu
   const known = !chatId || !team || team.chats.some((c) => c.id === chatId)
   const unread = unreadOf(team)
+  const main = enter(useEnter(!!team), 120)
   const [query, setQuery] = React.useState('')
   const [newOpen, setNewOpen] = React.useState(false)
   const [addOpen, setAddOpen] = React.useState(false)
@@ -79,9 +82,12 @@ export default function TeamPage() {
             <TeamSide team={team} active={chatId} onOpen={open} query={query} />
           </PageList>
           {chatId ? (
-            <ChatView key={chatId} team={team} chatId={chatId} leading={compact ? <TouchListButton /> : undefined} headerExtra={chatActions(chatId)} />
+            // the arrival: the conversation rises in after the first rows of the list (once per visit, not per chat)
+            <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', main.className)} style={main.style}>
+              <ChatView key={chatId} team={team} chatId={chatId} leading={compact ? <TouchListButton /> : undefined} headerExtra={chatActions(chatId)} />
+            </div>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center justify-center p-6">
+            <div className={cn('flex min-w-0 flex-1 items-center justify-center p-6', main.className)} style={main.style}>
               <EmptyState
                 icon={MessageCircleMore}
                 title={team?.chats.length ? t('team.pick') : t('team.empty')}

@@ -669,6 +669,8 @@ class Driver(C.Engine):
         window = compact_window_env(spec.compact_window)
         if window:
             env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", str(window))
+        if spec.subagent_model:                         # (a `model:` line of an agent file still wins)
+            env["CLAUDE_CODE_SUBAGENT_MODEL"] = spec.subagent_model
         return C.LaunchPlan(argv=b, env=env, cwd=spec.cwd)
 
     def _env(self, model: str, extra: dict | None, mode: str = "default", keys=None, path: str | None = "",

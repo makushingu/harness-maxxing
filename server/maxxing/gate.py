@@ -49,6 +49,7 @@ class Target:
     full: str | None = None         # owner/name and number of the pull request; None: a copy merged here
     number: int | None = None
     author: dict | None = None      # the session whose copy is on that branch
+    untrusted: bool = False         # a pull request from a fork or from someone outside the repository
 
 
 # ---- on / off, state ------------------------------------------------------------------------------------------
@@ -65,18 +66,42 @@ def _file(clone: Path) -> Path:
     return config.state_dir("gate") / (hashlib.sha1(str(clone).encode()).hexdigest()[:16] + ".json")
 
 
+def _sound(r: object) -> bool:
+    """A review entry whose fields have the types the gate reads (session, state, branch, summary, model, author,
+    full: text; number: a whole number; at: a number; comments: a list of objects)."""
+    if not isinstance(r, dict):
+        return False
+    if any(r.get(k) is not None and not isinstance(r[k], str)
+           for k in ("session", "state", "branch", "summary", "model", "author", "full")):
+        return False
+    n = r.get("number")
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int)):
+        return False
+    at = r.get("at")
+    if at is not None and (isinstance(at, bool) or not isinstance(at, (int, float))):
+        return False
+    c = r.get("comments")
+    return c is None or (isinstance(c, list) and all(isinstance(x, dict) for x in c))
+
+
 def _load(clone: Path) -> dict:
     d = config.read_json(_file(clone), {})
     d = d if isinstance(d, dict) else {}
     reviews = d.get("reviews") if isinstance(d.get("reviews"), dict) else {}
     rounds = d.get("rounds") if isinstance(d.get("rounds"), dict) else {}
     # an entry damaged by hand is dropped: one bad value never takes every route of the gate down
-    return {"clone": str(clone), "reviews": {k: v for k, v in reviews.items() if isinstance(v, dict)},
+    return {"clone": str(clone), "reviews": {k: v for k, v in reviews.items() if _sound(v)},
             "rounds": {k: v for k, v in rounds.items() if isinstance(v, int) and not isinstance(v, bool)}}
 
 
+def _at(r: dict) -> float:
+    """When a review started; 0 for a value damaged by hand (a sort on mixed types fails after the session began)."""
+    at = r.get("at")
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+
+
 def _save(clone: Path, data: dict) -> None:
-    old = sorted(data["reviews"].items(), key=lambda kv: kv[1].get("at") or 0)[:-KEEP]
+    old = sorted(data["reviews"].items(), key=lambda kv: _at(kv[1]))[:-KEEP]
     for sha, _ in old:
         data["reviews"].pop(sha, None)
     config.write_json(_file(clone), data)
@@ -132,8 +157,11 @@ def pr_target(full: str, number: int, fresh: bool = False) -> Target | None:
     n = gitview._number(number)
     p = _gh(("pull", full.lower(), n), lambda: gitview._gh_repo(full, f"/repos/{full}/pulls/{n}"), fresh)
     head = p.get("head") or {}
+    head_repo = (head.get("repo") or {}).get("full_name") or ""
+    untrusted = (not head_repo or head_repo.lower() != full.lower()
+                 or (p.get("author_association") or "") not in gitview.OWN_ROLES)
     return Target(clone, head.get("sha") or "", head.get("ref") or "", (p.get("base") or {}).get("ref") or "",
-                  full, int(p.get("number") or number), _author(clone, head.get("ref") or ""))
+                  full, int(p.get("number") or number), _author(clone, head.get("ref") or ""), untrusted)
 
 
 def copy_target(meta: dict) -> Target | None:
@@ -288,14 +316,16 @@ def start_review(t: Target, again: bool = False) -> dict:
         try:
             # its own copy, on a branch of its own at the commit to merge: the author's copy keeps the branch
             s = service.create_session(topic, message=_prompt(t), title=title[:120], source="web", plan_mode=True,
-                                       model=model, worktree={"repo": str(t.clone), "base": t.sha})
+                                       model=model, worktree={"repo": str(t.clone), "base": t.sha,
+                                                                          "untrusted": t.untrusted})
         except SessionError as e:
             raise GitError(e.status, e.code, e.message) from None
         data["reviews"][t.sha] = {"state": "running", "session": s["id"], "model": model,
                                   "author_model": author_model, "author": a.get("id"), "branch": t.branch,
                                   "full": t.full, "number": t.number, "at": time.time(), "again": again}
         _save(t.clone, data)
-    if _verified(t)["state"] == "missing":
+    # the code of a stranger is read before anything of it runs: its verification waits for a click (Verify)
+    if not t.untrusted and _verified(t)["state"] == "missing":
         try:
             run_verify(t)
         except GitError:
@@ -407,7 +437,7 @@ def scan() -> None:
                 mine = [(sha, r) for sha, r in data["reviews"].items() if r.get("branch") == branch]
                 if not mine or not 0 < int(rounds or 0) <= MAX_ROUNDS:
                     continue
-                sha, r = max(mine, key=lambda kv: kv[1].get("at") or 0)
+                sha, r = max(mine, key=lambda kv: _at(kv[1]))
                 author = store.read(r["author"]) if r.get("author") else None
                 if r.get("state") != "changes" or not r.get("sent") or not author or not worktrees.live(author) \
                         or (store.runner_alive(author["id"], author) and author.get("state") == "running"):

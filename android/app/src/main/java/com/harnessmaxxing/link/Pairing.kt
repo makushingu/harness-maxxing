@@ -18,7 +18,10 @@ object Pairing {
     enum class Reason { BAD_SERVER, BAD_CODE, EXPIRED, NETWORK, SERVER }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+        // A redirect would send the pairing code and the device name to another host: a 3xx is a failure.
+        .followRedirects(false).followSslRedirects(false)
+        .build()
 
     fun pair(context: Context, rawServer: String, rawCode: String): Result {
         val server = try {

@@ -346,10 +346,12 @@ def _enqueue(sid: str, item: dict, *, reset_cron: bool = False) -> bool:
             m.pop("jarvis_archived", None)    # archived by Jarvis once its work was done: followed up
         busy = m.get("state") == "running" and store.runner_alive(sid, m)
         held = not busy and _handoff_held(m)     # runner._handoff puts the seed first and starts it
+        # a runner keeping its Claude after the last turn (runner._wait_warm) takes the message from the queue
+        warm = not busy and not held and (_num(m.get("warm_until")) or 0) > time.time() and store.runner_alive(sid, m)
         if not busy and not held:                # pid=None: a dead runner's pid is never signalled (it may be reused)
             m.update(state="running", spawned_at=time.time(), error=None, pid=None)
         busy = busy or held
-    if not busy:
+    if not busy and not warm:
         _spawn(sid)
     bus.invalidate("sessions", "workspace")
     return busy
@@ -412,7 +414,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
         try:
             meta["worktree"] = worktrees.create(p, str(worktree.get("repo") or ""), worktree.get("base"),
                                                 given or meta["title"], meta["id"], pr=worktree.get("pr"),
-                                                prepare=worktree.get("prepare"), copy_env=worktree.get("copy_env"))
+                                                prepare=worktree.get("prepare"), copy_env=worktree.get("copy_env"),
+                                                untrusted=bool(worktree.get("untrusted")))
         except GitError as e:
             raise SessionError(e.status, e.code, e.message) from None
     if automatic and not has_text:

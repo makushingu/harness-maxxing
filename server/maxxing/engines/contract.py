@@ -322,6 +322,7 @@ class TurnSpec:
     budget_usd: float | None = None      # the turn stops past it (stop_reason "budget")
     add_dirs: list[str] = field(default_factory=list)    # folders besides cwd the file tools may work in
     compact_window: int | None = None    # tokens after which the engine may compact inside the turn
+    subagent_model: str = ""             # the model of the turn's sub-agents ("" = the engine's default)
     stream: bool = True                  # the process stays open for more commands (steer, inject)
     ephemeral: bool = False              # a short internal call (Engine.quick): no saved thread, nothing remembered
     instructions: str = ""               # ephemeral: replaces the engine's own instructions (`system` adds to them)

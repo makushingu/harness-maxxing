@@ -1,5 +1,5 @@
 // What a pixel view of the Office needs (Space OfficeFuture.tsx, and any other one later): the room of a
-// project (its colour, emoji, grid of cells, where the free desk creates), an agent's desk (its status, open on click /
+// project (its colour, emoji, grid of cells, what its "+" creates), an agent's desk (its status, open on click /
 // Enter, drag and drop through layout.tsx) and the selection cursor. Each view only draws.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
@@ -19,14 +19,14 @@ export const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeA
 /** How many desk columns a room gets for `n` cells (2-5, growing with the room); fewer on a phone. */
 export const colsFor = (n: number, phone: boolean) => Math.min(phone ? 3 : 5, Math.max(2, Math.ceil(Math.sqrt(n * 1.8))))
 
-/** A project's room: its colour (hex), emoji, the grid (agents + the free desk, completed by `fillers`), the drag and
- *  drop of the whole room and what the free desk opens (a new agent in the topic most of its agents live in). */
+/** A project's room: its colour (hex), emoji, the grid (its agents, completed by `fillers`), the drag and drop of the
+ *  whole room and what its "+" opens (a new agent in the topic most of its agents live in). */
 export function useRoom(project: string, agents: Agent[], index: number, layout: AgentsLayoutApi, phone: boolean, onStart: (s: CreateStart) => void) {
   const dnd = useReorder({ kind: 'project', id: project, project, index }, (p) => layout.moveProject(p, project))
   const { data: ws } = useWorkspace()
   const emoji = ws?.projects.find((x) => x.name === project)?.emoji || ''
   const color = OUTFIT[layout.colorOf(project)]
-  const cells = agents.length + 1
+  const cells = agents.length
   const cols = colsFor(cells, phone)
   const fillers = (cols - (cells % cols)) % cols
   const topic = React.useMemo(() => {

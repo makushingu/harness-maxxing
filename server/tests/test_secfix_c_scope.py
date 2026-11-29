@@ -106,7 +106,17 @@ def test_spawn_env_takes_the_path_and_agents_keep_their_list(mx):
     assert claude_code.claude_env(path=T)["BLOG_KEY"] == "b"
     assert "BLOG_KEY" not in claude_code.claude_env(path="projects/acme/topics/shop")
     assert "BLOG_KEY" not in claude_code.claude_env(keys=[], path=T)                 # an agent: its own list only
-    assert claude_code.claude_env(keys=["BLOG_KEY"], path="projects/zzz/topics/a/agents/b")["BLOG_KEY"] == "b"
+    assert claude_code.claude_env(keys=["BLOG_KEY"], path=T + "/agents/b")["BLOG_KEY"] == "b"
+
+
+def test_agent_keys_respect_topic_scope(mx):
+    """An agent's list of keys does not bypass the topics a key is limited to."""
+    vault.put("STRIPE", "sk_live_A", expose=True, topics=["projects/a"])
+    vault.put("OPEN_KEY", "o", expose=False)
+    env = spawn.vault_env(keys=["STRIPE", "OPEN_KEY"], path="projects/b/topics/t")
+    assert env == {"OPEN_KEY": "o"}
+    assert spawn.vault_env(keys=["STRIPE"], path="projects/a/topics/t/agents/x") == {"STRIPE": "sk_live_A"}
+    assert "STRIPE" not in spawn.vault_env(keys=["STRIPE"])          # the workspace root: no topic
 
 
 def test_api_accepts_and_returns_topics(client):

@@ -90,7 +90,7 @@ connection** offers four ways:
 | **My phone (Tailscale)** (recommended) | your phone's 4G, or your home connection | an iPhone, an Android phone or a computer that stays on, a free Tailscale account |
 | **Rented proxy** | an address in the country you choose | a residential or ISP proxy from a provider: its address (`socks5://` or `http://`), a user, a password |
 | **WireGuard** | your home connection, or the VPN's | a WireGuard configuration file from your router (Fritz!Box, OpenWrt...) or a VPN |
-| **My computer** | the computer you work on | soon |
+| **One of my devices (Harness Link)** | your home connection, or the phone's 4G | a computer or an Android phone already connected in **Settings -> Devices**, with Harness Link running |
 
 Then pick it at the top of a profile's page (**Connection**). One connection can serve several profiles.
 
@@ -108,6 +108,17 @@ Then pick it at the top of a profile's page (**Connection**). One connection can
 4. **Choose the device** the pages go out by.
 
 **Advanced: Headscale** takes your own Headscale server instead of Tailscale's. **Sign out of Tailscale** unlinks it.
+
+**One of my devices**: choose the computer or Android phone in the list (the devices of **Settings -> Devices**). Its
+Harness Link carries the pages' connections in the background, over the websocket it already keeps open: nothing else
+to install, no account. The device's screen, mouse and keyboard are not used, so you keep working on it, and a device in
+**View only** can carry the pages too (it gives Claude no access to the screen). It must be on and running Harness Link
+(a Terminal with `harness-link` on a computer, the app on a phone); offline, the pages wait for it like any other
+connection. Harness Link itself refuses your home network, any private address and mail (port 25), whatever the
+server asks. While pages go through a device, its line in **Settings -> Devices** says **Browser exit**. The speed is
+your home connection's upload (or the 4G's); fibre is fine. Devices must be on (**Settings -> Features -> Devices**),
+and the device needs Harness Link 0.1.2 or later (an older one is said plainly: install it again from Settings ->
+Devices).
 
 **Rented proxy** and **WireGuard**: a form (address and user, or the configuration to paste). The password and the
 WireGuard file go to **Settings -> Keys** (`BROWSER_EXIT_<ID>`), never into the settings. WireGuard needs a small tool

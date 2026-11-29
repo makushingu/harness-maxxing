@@ -46,6 +46,7 @@ export type ClaudeStatus = {
   /** `ok` reflects the last REAL call (turn / test / background check); `checked_at` null = not verified yet. */
   auth: { ok: boolean; method: ClaudeAuthMethod; detail: string | null; checked_at?: number | null; error?: string | null }
   default_model: string
+  subagent_model: string
   permission_mode: PermissionMode
   /** A turn ending above this context (tokens) is followed by an automatic compaction; 0 = off. */
   auto_compact_tokens: number
@@ -73,7 +74,7 @@ type ClaudeAutoUpdate = {
 export type ClaudeAuthBody = { kind: 'oauth_token' | 'api_key'; value: string }
 export type ClaudeAuthResult = { ok: boolean; error?: string }
 export type ClaudeTestResult = { ok: boolean; model: string; ms: number; error?: string }
-export type ClaudeSettingsBody = { default_model?: string; permission_mode?: PermissionMode; auto_compact_tokens?: number; idle_compact_tokens?: number; idle_compact_after_s?: number; smart_resume_tokens?: number; protect_secrets?: boolean; short_titles?: boolean; short_titles_model?: boolean; claude_auto_update?: boolean }
+export type ClaudeSettingsBody = { default_model?: string; subagent_model?: string; permission_mode?: PermissionMode; auto_compact_tokens?: number; idle_compact_tokens?: number; idle_compact_after_s?: number; smart_resume_tokens?: number; protect_secrets?: boolean; short_titles?: boolean; short_titles_model?: boolean; claude_auto_update?: boolean }
 
 /* ---------------------------------------------------------------- Workspace */
 export type Topic = {
@@ -163,6 +164,7 @@ export type Agent = {
   subagent: boolean
   /** the model of the owner's conversation ('' = `model`) */
   chat_model?: string
+  subagent_model?: string
   limits: AgentLimits
   triggers: AgentTrigger[]
   /** mailboxes of the E-mail page it may use (none by default) */
@@ -330,6 +332,7 @@ export type AgentInput = {
   rules?: AgentRule[]
   subagent?: boolean
   chat_model?: string
+  subagent_model?: string
   limits?: Partial<AgentLimits>
   triggers?: AgentTriggerInput[]
   mail?: MailGrantInput[]
@@ -836,6 +839,8 @@ export type Device = {
   claude: boolean
   used_by: { session: string; owner: string; at: number } | null
   watched: boolean
+  /** connections of the Harness Browser going out through it now, and the last one (a browser exit) */
+  relay?: { open: number; at: number | null } | null
   hello: { v: string; os: string; arch: string; caps: string[]; screen: { w: number; h: number; scale?: number } | null; note: string; screens?: DeviceScreen[]; display?: number | null } | null
   /** the screen chosen (index in hello.screens), -1 / absent = the main one */
   display?: number
@@ -1612,7 +1617,7 @@ type BrowserProfileRow = BrowserProfile & {
   /** agents whose browser is on and runs on it */
   agents: number
 }
-export type BrowserExitKind = 'proxy' | 'tailscale' | 'wireguard'
+export type BrowserExitKind = 'proxy' | 'tailscale' | 'wireguard' | 'device'
 /** What the sites see through an exit (ip-api.com through it), its delay and speed. */
 export type BrowserExitTest = {
   ok: boolean
@@ -1637,6 +1642,8 @@ export type BrowserExit = {
   user?: string
   node?: string
   login_server?: string
+  /** device exit: the id of the device (Settings -> Devices) */
+  device?: string
   state: 'up' | 'down' | 'unknown'
   since: number | null
   error: string

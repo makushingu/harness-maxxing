@@ -265,7 +265,8 @@ def record(o: dict, prompt: str, images: int = 0, continued: bool = False) -> No
                                                                    "ANTHROPIC_API_KEY", "MX_TEST_VAR", "MAXXING_PORT",
                                                                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
                                                                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                                                   "MAXXING_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")},
+                                                                   "MAXXING_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+                                                                   "CLAUDE_CODE_SUBAGENT_MODEL")},
                             "at": time.time(), **({"continued": True} if continued else {})}) + "\n")
 
 

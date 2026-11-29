@@ -9,7 +9,7 @@ import { useLang, useT, type TKey } from '@/i18n'
 import { useCloseJarvisWork, useJarvis, useJarvisBrief, useJarvisDream, useJarvisSettings, useNewJarvisConversation, useOpenJarvis } from '@/lib/queries'
 import type { JarvisSettings, JarvisWork } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { useListIntro } from '@/lib/presence'
+import { enter, useEnter } from '@/lib/presence'
 import { fmtRelative } from '@/lib/format'
 import { Button, EmptyState, Input, Select, Skeleton, StatusDot, Tooltip } from '@/components/ui'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -62,6 +62,10 @@ function JarvisView() {
     if (st?.on && !st.session && !opening && !open.isError) openMutate()
   }, [st?.on, st?.session, opening, open.isError, openMutate])
   const col = React.useMemo<Col>(() => ({ key: `jarvis:${sid}`, kind: 'session', id: sid }), [sid])
+  // the arrival, every time the page opens: the conversation rises in, then the Work panel slides in, then its cards
+  const fx = useEnter(!!sid)
+  const conv = enter(fx, 0)
+  const side = enter(fx, 100, true)
 
   if (isLoading) return <Skeleton className="m-6 h-40" />
   if (!st?.on)
@@ -119,17 +123,17 @@ function JarvisView() {
         }
       />
       <div className="flex min-h-0 flex-1" style={{ '--safe-top': '0px' } as React.CSSProperties}>
-        <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', board && 'max-lg:hidden')}>
+        <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', board && 'max-lg:hidden', conv.className)} style={conv.style}>
           {sid ? <SessionColumn key={sid} col={col} sid={sid} index={0} count={1} variant="solo" own ownPlaceholder={t('jarvis.placeholder')} /> : <Skeleton className="m-6 h-40" />}
         </div>
         <aside
           ref={aside}
-          className={cn('relative flex min-h-0 shrink-0 flex-col border-l max-lg:!w-full max-lg:border-l-0', !board && 'max-lg:hidden', !workOpen && 'lg:hidden')}
-          style={{ width: workW }}
+          className={cn('relative flex min-h-0 shrink-0 flex-col border-l max-lg:!w-full max-lg:border-l-0', !board && 'max-lg:hidden', !workOpen && 'lg:hidden', side.className)}
+          style={{ width: workW, ...side.style }}
           data-testid="jarvis-board"
         >
           <ResizeEdge side={aside} edge="left" min={WORK_W.min} max={WORK_W.max} onWidth={saveWorkW} className="max-lg:hidden" />
-          <Board work={st.work} onHide={toggleWork} />
+          <Board work={st.work} onHide={toggleWork} fx={fx} />
         </aside>
       </div>
     </div>
@@ -139,11 +143,12 @@ function JarvisView() {
 /* ---------------------------------------------------------------- the work board */
 type Group = { key: string; title: TKey; items: JarvisWork[] }
 
-function Board({ work, onHide }: { work: JarvisWork[]; onHide: () => void }) {
+function Board({ work, onHide, fx }: { work: JarvisWork[]; onHide: () => void; fx: boolean }) {
   const t = useT()
   const [closed, setClosed] = React.useState(false)
-  // first visit: the groups rise in, staggered (as the Sessions tree)
-  const intro = useListIntro('jarvis', true)
+  // the page's arrival: after the panel, each group title then its cards rise in, one after the other (capped)
+  let n = 0
+  const next = () => enter(fx, 180 + Math.min(n++, 10) * 40)
   const groups: Group[] = [
     { key: 'asks', title: 'jarvis.board.asks', items: work.filter((w) => w.state === 'replied' && w.question) },
     { key: 'running', title: 'jarvis.board.running', items: work.filter((w) => w.state === 'running') },
@@ -167,17 +172,21 @@ function Board({ work, onHide }: { work: JarvisWork[]; onHide: () => void }) {
           </Button>
         </Tooltip>
       </div>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-3', intro && 'mx-rise-kids')}>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
         {empty && !closed && <p className="px-1 py-6 text-center text-[13px] text-muted-foreground">{t('jarvis.board.empty')}</p>}
         {groups
           .filter((g) => g.items.length)
           .map((g) => (
             <section key={g.key} className="space-y-2">
-              <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {t(g.title)} · {g.items.length}
-              </h3>
+              <Enter fx={next()}>
+                <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {t(g.title)} · {g.items.length}
+                </h3>
+              </Enter>
               {g.items.map((w) => (
-                <WorkCard key={w.id} w={w} />
+                <Enter key={w.id} fx={next()}>
+                  <WorkCard w={w} />
+                </Enter>
               ))}
             </section>
           ))}
@@ -190,6 +199,15 @@ function Board({ work, onHide }: { work: JarvisWork[]; onHide: () => void }) {
           </section>
         )}
       </div>
+    </div>
+  )
+}
+
+/** A block of the board's arrival (`enter`); a plain block after it. */
+function Enter({ fx, children }: { fx: { className?: string; style?: React.CSSProperties }; children: React.ReactNode }) {
+  return (
+    <div className={fx.className} style={fx.style}>
+      {children}
     </div>
   )
 }

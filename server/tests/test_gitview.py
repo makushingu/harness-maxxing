@@ -90,6 +90,33 @@ def test_paths_are_confined(client, org, repo, tmp_path_factory):
     assert r.status_code == 404 and r.json()["error"] == "not_a_repo"
 
 
+
+def test_a_symlink_loop_is_not_found(client, org):
+    root = config.files_root()
+    (root / "a").symlink_to(root / "b")
+    (root / "b").symlink_to(root / "a")
+    for route in ("/api/git/graph", "/api/git/commit"):
+        r = client.get(route, params={"repo": str(root / "a" / "x"), "sha": "abc1234"})
+        assert r.status_code == 404 and r.json()["error"] == "not_found"
+
+
+def test_github_redirect_is_an_error_not_data(org, monkeypatch):
+    """A renamed repository answers 301: never read the redirect body as the repository."""
+    import httpx
+
+    class Fake:
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(301, json={"message": "Moved Permanently", "url": "https://api.github.com/repositories/1"},
+                                  request=httpx.Request("GET", url))
+    real = gitview._client
+    monkeypatch.setattr(gitview, "_client", lambda: Fake())
+    with pytest.raises(gitview.GitError) as e:
+        gitview._gh("/repos/o/old/pulls", tok="ghp_x")
+    assert e.value.status == 502 and e.value.code == "github_error"
+    monkeypatch.setattr(gitview, "_http", None)
+    assert real().follow_redirects is True               # the real client follows GitHub's redirects
+
+
 BOB = "github_pat_" + "B" * 30                      # a fine-grained token of a second account
 
 
@@ -405,6 +432,18 @@ def test_github_name_needs_github_com_itself():
         assert gitview.github_name(remote) == name, remote
 
 
+def test_a_cached_graph_does_not_read_the_repository_again(repo, monkeypatch):
+    path = str(config.files_root() / "sites" / "acme")
+    first = gitview.graph(path)
+    calls: list[str] = []
+    real = gitview._git
+    monkeypatch.setattr(gitview, "_git", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    assert gitview.graph(path) == first
+    assert "status" not in calls and "log" not in calls, calls
+    _git(repo, "commit", "-qam", "one more")                     # new refs: read again
+    assert gitview.graph(path)["repo"]["last_subject"] == "one more"
+
+
 def test_graph_of_a_branch_named_like_a_file(repo):
     (repo / "main").write_text("a file named like the branch")
     _git(repo, "add", "main")
@@ -533,3 +572,29 @@ def test_a_filter_added_after_the_first_listing_never_runs(repo, tmp_path):
     gitview.clear_cache()
     assert not gitview.summary(repo).get("error")
     assert not flag.exists()
+
+
+def test_a_cached_graph_is_read_again_after_an_unshallow(repo):
+    clone = config.files_root() / "sites" / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-tags", f"file://{repo}", str(clone)], check=True, capture_output=True)
+    assert len(gitview.graph(str(clone))["commits"]) == 1
+    _git(clone, "fetch", "-q", "--unshallow")                    # older commits, same refs
+    assert len(gitview.graph(str(clone))["commits"]) == 4
+
+
+def test_a_cached_summary_follows_a_new_remote_url(repo):
+    assert gitview.graph(str(repo))["repo"]["github"] == "acme/site"
+    _git(repo, "remote", "set-url", "origin", "https://github.com/acme/new-site.git")    # no ref moves
+    assert gitview.graph(str(repo))["repo"]["github"] == "acme/new-site"
+
+
+def test_a_graph_of_many_branches_does_not_ask_git_for_each_one(repo, monkeypatch):
+    names = [f"b{i}" for i in range(20)]
+    for b in names:
+        _git(repo, "branch", b)
+    first = gitview.graph(str(repo), branches=names + ["v1", "nope"])
+    calls: list[str] = []
+    real = gitview._git
+    monkeypatch.setattr(gitview, "_git", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    assert gitview.graph(str(repo), branches=names + ["v1", "nope"]) == first
+    assert len(calls) <= 8, calls                # the tag and the unknown name still ask git

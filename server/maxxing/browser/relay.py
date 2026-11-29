@@ -28,9 +28,13 @@ def filter_command(raw: str | bytes, sites: list[str] | None) -> tuple[str | Non
     """(what to send to the browser, or None) and (the error answer for the client, or None)."""
     why, cmd = rules.check_command(raw)
     if why is None and cmd and cmd.get("method") in OPENS_PAGE:
-        url = (cmd.get("params") or {}).get("url")
-        if isinstance(url, str) and url:
-            why = rules.page_refusal(url, sites)
+        params = cmd.get("params")
+        if params is not None and not isinstance(params, dict):
+            why = "params must be an object"                    # answered, not a crash of the whole relay
+        else:
+            url = (params or {}).get("url")
+            if isinstance(url, str) and url:
+                why = rules.page_refusal(url, sites)
     if why is not None:
         return None, rules.refusal(cmd, why)
     return (raw.decode() if isinstance(raw, bytes) else raw), None
@@ -174,11 +178,13 @@ class Cdp:
                     m = json.loads(raw)
                 except ValueError:
                     continue
+                if not isinstance(m, dict):                      # "id" in a string would be true, .get would not
+                    continue
                 f = self._wait.pop(m.get("id"), None) if "id" in m else None
                 if f is not None:
                     if not f.done():
                         f.set_result(m)
-                elif self.on_event is not None:
+                elif self.on_event is not None and "method" in m:   # an answer to a send_nowait is not an event
                     self._events.put_nowait(m)
         except ConnectionClosed:
             pass
@@ -211,9 +217,13 @@ class Cdp:
         if why:
             raise PermissionError(why)
         f = asyncio.get_running_loop().create_future()
-        self._wait[self._id] = f
-        await self.ws.send(raw)
-        m = await asyncio.wait_for(f, timeout)
+        cid = self._id
+        self._wait[cid] = f
+        try:
+            await self.ws.send(raw)
+            m = await asyncio.wait_for(f, timeout)
+        finally:
+            self._wait.pop(cid, None)          # a timeout, a cancel or a failed send: the socket may live for hours
         if "error" in m:
             raise RuntimeError(str((m["error"] or {}).get("message") or m["error"]))
         return m.get("result") or {}
