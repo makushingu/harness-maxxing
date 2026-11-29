@@ -888,3 +888,9 @@ def test_the_quick_add_reads_aujourd_hui_with_either_apostrophe(tmp_path):
         return ["Appeler ^aujourd'hui", 'Appeler ^aujourd’hui', 'Appeler ^aujourdhui']
           .map((s) => { const r = m.parseQuickAdd(s, [], '2026-11-29'); return [r.title, r.due] })""")
     assert out == [["Appeler", "2026-11-29"]] * 3
+
+
+def test_a_card_dropped_between_two_equal_orders_is_not_put_after_the_next_one(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts",
+                  "return [m.orderBetween(0, 0), m.orderBetween(3, 3), m.orderBetween(1, 2), m.orderBetween(2, undefined)]")
+    assert out == [0, 3, 1.5, 3]
