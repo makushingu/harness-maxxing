@@ -113,7 +113,7 @@ export type AgentTriggerInput = Partial<AgentTrigger>
 type AgentThreadKind = 'note' | 'run' | 'result' | 'skip' | 'approval'
 export type AgentMessage = { id: string; at: number; kind: AgentThreadKind; text: string; trigger?: string; source?: string; session?: string; ok?: boolean; cost?: number; reason?: string; /** run: the thread message it answers (its session went on) */ reply_to?: string; /** approval / its note: the request id */ approval?: string; /** note of an approval: allow, deny, timeout, expired */ status?: string; /** run: the files sent with it (absolute paths) */ attachments?: string[]; /** run: typed by the owner (page, Telegram) */ owner?: boolean; /** run: it started a new conversation */ chat?: 'new'; /** result: the tools its turn used (the last 40), how many in all, its model and duration */ tools?: AgentStep[]; tools_total?: number; model?: string; duration_ms?: number; /** note of a change: the files changed */ files?: string[]; /** its text was cut: its whole length */ cut?: number; /** run of the owner: waits for the run that holds the budget */ waiting?: boolean; /** run of the owner: a voice message sent directly (its recording; `text` = its transcript once heard) */ voice?: string[]; /** its voice message could not be transcribed */ voice_error?: string }
 /** A tool a turn of an agent used, as kept in its thread. */
-type AgentStep = { name: string; summary: string; error?: boolean }
+type AgentStep = { name: string; summary: string; error?: boolean; /** What the tool does (ToolKind), and its MCP server: absent on runs stored before engines. */ kind?: ToolKind; server?: string }
 export type AgentRuleTool = 'Bash' | 'Write' | 'Edit' | 'WebFetch' | '*'
 /** "Refuse <tool> when it contains <match>", `reason` shown to Claude. */
 export type AgentRule = { tool: AgentRuleTool; match: string; reason: string }
@@ -454,6 +454,10 @@ export type SearchResult = { results: SearchHit[]; took_ms: number }
 type Upload = { path: string; name: string; size: number; mime: string }
 export type UploadResult = { files: Upload[] }
 
+/** What a tool does, whatever its engine calls it (server/maxxing/engines/contract.py TOOL_KINDS). */
+export type ToolKind = 'shell' | 'read' | 'write' | 'edit' | 'search' | 'fetch' | 'web_search' | 'mcp' | 'subagent' | 'todo' | 'skill' | 'plan' | 'ask_user' | 'other'
+type StopReason = 'done' | 'error' | 'interrupted' | 'budget' | 'auth' | 'rate_limit' | 'resume_lost'
+
 type Usage = { input: number; output: number; cache_read: number; cache_write: number }
 export type SessionEvent =
   | { type: 'user'; text: string; attachments: string[]; at: number; source: SessionSource; /** Audio of a voice message sent directly. */ voice?: string[]; /** The web pages' ids of the message(s) it carries (SendMessageBody.client_id). */ client_ids?: string[]; /** Added to a running turn (Add to task): read at Claude's next step. */ injected?: boolean; /** Not typed by the owner (another session, an agent, a job, Harness): shown as a folded card (MessageCard). */ from?: MessageFrom; /** The part of the text for the owner when the rest is instructions for Claude. */ shown?: string; /** The @ it names (composer menu): drawn as chips. */ mentions?: SentMention[] }
@@ -461,10 +465,10 @@ export type SessionEvent =
   | { type: 'voice_text'; text: string; error: string | null; stopped?: boolean; at: number }
   | { type: 'assistant'; text: string; at: number; /** Written by Claude Code in place of an answer, the API refused the call: why (rate_limit, server_error…). */ error?: string }
   | { type: 'thinking'; text: string; at: number }
-  | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number }
+  | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number; /** What the tool does; `name` is the engine's own label. */ kind: ToolKind; /** kind mcp: the MCP server. */ server?: string; /** kind write / edit: the files written. */ paths?: string[] }
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
-  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean }
-  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number }
+  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The engine that runs the turn (claude-code, opencode, codex). */ engine?: string }
+  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; context_tokens?: number; context_window?: number; errors?: string[] }
   | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
   | ChangesEvent

@@ -98,14 +98,21 @@ def test_connectors_come_from_the_init_event_and_mcp_list():
     assert list(mcp.parse_list(out)) == ["Facebook-ads"]
 
 
-def test_one_append_system_prompt_flag_carries_both_texts():
+def test_one_append_system_prompt_flag_carries_both_texts(mx, monkeypatch):
     """Claude Code keeps only the LAST --append-system-prompt: the agents rule and the MCP hint share one."""
+    from maxxing import config
+    from maxxing.engines import claude_code, contract as C
     from maxxing.sessions import spawn
-    both = spawn.agents_args({}, "HINT")
-    assert both[0] == "--append-system-prompt" and len(both) == 2
-    assert both[1].startswith(spawn.FOREGROUND_AGENTS) and both[1].endswith("HINT")
-    assert spawn.agents_args({"background_agents": True}, "HINT") == ["--append-system-prompt", spawn.RECALL + "\n\nHINT"]
-    assert spawn.agents_args({"background_agents": True}) == ["--append-system-prompt", spawn.RECALL]
+    real = config.load_config
+
+    def flags(cfg, system):
+        monkeypatch.setattr(config, "load_config", lambda: {**real(), **cfg})
+        a = claude_code.Driver().launch(C.TurnSpec(session="s", cwd="/tmp", thread="t", system=system)).argv
+        return [a[i + 1] for i, x in enumerate(a) if x == "--append-system-prompt"]
+    both = flags({}, spawn.RECALL + "\n\nHINT")
+    assert len(both) == 1 and both[0].startswith(claude_code.FOREGROUND_AGENTS) and both[0].endswith("HINT")
+    assert flags({"background_agents": True}, spawn.RECALL + "\n\nHINT") == [spawn.RECALL + "\n\nHINT"]
+    assert flags({"background_agents": True}, spawn.RECALL) == [spawn.RECALL]
 
 
 def test_usage_is_kept_60_days(mx):
@@ -193,7 +200,7 @@ def test_continuations_stop_after_two_in_a_row(mx, servers, topic):
     store.create(m)
     sid = m["id"]
     r = runner.Runner(sid)
-    plan = mcp_auto.Plan(["--strict-mcp-config"], "", ["blog-db"])
+    plan = mcp_auto.Plan(["/tmp/blog-db.json"], "", ["blog-db"])
     for streak, expect in ((0, 1), (1, 1), (2, 0)):
         store.update(sid, mcp_loaded=[], queue=[])
         meta = store.read(sid)
@@ -224,7 +231,7 @@ def test_the_file_is_rewritten_only_when_it_changes(mx, servers, topic):
     config.update_config(mcp_auto=True)
     meta = {"path": topic}
     p1 = mcp_auto.plan("s1", config.load_config(), meta, servers, "hi")
-    f = Path(p1.args[-1])
+    f = Path(p1.files[-1])
     before = f.stat().st_mtime_ns
     time.sleep(0.02)
     mcp_auto.plan("s1", config.load_config(), meta, servers, "hi")
@@ -305,7 +312,7 @@ def test_a_server_name_with_a_lone_surrogate_still_writes_the_plan(mx, servers, 
     f.write_text(json.dumps(d))
     p = mcp_auto.plan("s1", config.load_config(), {"path": topic}, servers, "hi")
     assert sorted(p.loaded) == ["blog-db", "db\ud800"]
-    folder = Path(p.args[-1]).parent
+    folder = Path(p.files[-1]).parent
     assert [x.name for x in folder.iterdir() if x.name.endswith(".tmp")] == []
 
 
@@ -353,7 +360,7 @@ def test_local_scope_server_wins_over_a_user_server_of_the_same_name(mx, servers
     d["mcpServers"]["blog-db"] = {"type": "http", "url": "https://mcp.example.com/other-blog"}
     f.write_text(json.dumps(d))
     p = mcp_auto.plan("s1", config.load_config(), {"path": topic}, servers, "check the blog-db please")
-    assert json.loads(Path(p.args[-1]).read_text())["mcpServers"]["blog-db"] == {"type": "stdio", "command": "blog-db-mcp"}
+    assert json.loads(Path(p.files[-1]).read_text())["mcpServers"]["blog-db"] == {"type": "stdio", "command": "blog-db-mcp"}
     assert "mcp.example.com" not in p.hint                       # the hidden user server is not offered either
 
 

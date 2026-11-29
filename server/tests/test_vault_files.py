@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxxing import backup, cli, config, vault, vault_files
+from maxxing.engines import claude_code
 from maxxing.sessions import spawn
 
 BLOB = bytes(range(256)) * 4 + b"\x00\xff"          # binary, a null byte inside: a keystore is not text
@@ -179,10 +180,10 @@ def test_exposed_env_is_the_path_never_the_content(mx):
     vault.put("TEXT_KEY", "text-value", expose=True)
     path = str(mx["state"] / "secret-files" / "SA_JSON")
     assert vault_files.exposed_files_env() == {"SA_JSON": path}
-    env = spawn.auth_env()
+    env = spawn.vault_env()
     assert env["SA_JSON"] == path and env["TEXT_KEY"] == "text-value" and "PRIVATE_FILE" not in env
     assert "TOP-SECRET-BYTES" not in json.dumps(env)
-    assert "SA_JSON" not in spawn.auth_env(keys=["TEXT_KEY"])             # an agent's turn: text keys it lists only
+    assert "SA_JSON" not in spawn.vault_env(keys=["TEXT_KEY"])             # an agent's turn: text keys it lists only
     (mx["state"] / "secret-files" / "SA_JSON").unlink()                    # file gone: nothing exported, no error
     assert vault_files.exposed_files_env() == {}
 
@@ -225,7 +226,7 @@ def test_a_failed_metadata_save_on_delete_keeps_the_file(mx, monkeypatch):
 
 
 def test_protect_secrets_denies_the_folder(mx):
-    rules = spawn.deny_rules({"protect_secrets": True})
+    rules = claude_code.policy_settings(spawn.base_policy({"protect_secrets": True}))["permissions"]["deny"]
     assert f"Read(/{mx['state']}/secret-files/**)" in rules and f"Edit(/{mx['state']}/secret-files/**)" in rules
 
 

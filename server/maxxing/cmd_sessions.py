@@ -71,7 +71,7 @@ def _mb(n: int) -> str:
 def _token_report(a) -> int:
     import json
     from pathlib import Path
-    from .sessions import tokenreport
+    from .engines import claude_tokenreport as tokenreport
     r = tokenreport.report(Path.home() / ".claude" / "projects", a.days)
     print(json.dumps(r, indent=2) if a.json else tokenreport.render(r))
     return 0

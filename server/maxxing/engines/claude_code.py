@@ -43,6 +43,171 @@ from maxxing.engines import contract as C   # noqa: E402
 
 ID, LABEL = "claude-code", "Claude Code"
 
+# ---- the process: executable, environment, flags that belong to Claude Code only ----------------------------------
+TUNING_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "MAX_THINKING_TOKENS", "CLAUDE_CODE_PROMPT_CACHE_TTL",
+              "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "CLAUDE_CODE_SUBAGENT_EFFORT", "FORCE_PROMPT_CACHING_5M",
+              "ENABLE_PROMPT_CACHING_1H", "DISABLE_PROMPT_CACHING", "ENABLE_TOOL_SEARCH",
+              "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "BASH_MAX_OUTPUT_LENGTH",
+              "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")  # never secrets: shown in `ps`
+# What the runner unit receives besides the generic names (engines.forwarded_env)
+FORWARDED_ENV = ("MAXXING_CLAUDE_BIN", "FAKE_CLAUDE_DIR") + TUNING_ENV
+# Characters of a Bash command's output Claude keeps (Claude Code's own default is 30 000): every byte stays in the
+# conversation and is re-sent on each later call; the end of a longer output is cut, Claude sees it was cut.
+BASH_OUTPUT_MAX = 15000
+# Claude Code's own compaction inside a turn (between tool calls): it starts about 43k tokens below the window it is
+# given (measured with a 100k window: compacted at ~57k), so the window is the session threshold + this margin - a
+# long turn is summarized near `auto_compact_tokens` too, instead of growing up to ~1M.
+COMPACT_WINDOW_MARGIN = 45000
+COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX = 100000, 1000000     # the range Claude Code accepts
+# `claude_quiet_start`: no update check, telemetry or feature-flag fetch at start - measured 0.87 -> 0.52 s to the
+# first event, and ~900 fewer prompt tokens per call; the 1-hour prompt cache of subscriptions is unchanged.
+QUIET_START_ENV = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
+
+
+def claude_bin() -> str:
+    """Claude executable: MAXXING_CLAUDE_BIN, else `claude` resolved on the fixed PATH."""
+    import shutil
+    from maxxing.sessions import spawn
+    explicit = _os.environ.get("MAXXING_CLAUDE_BIN")
+    if explicit:
+        return explicit
+    return shutil.which("claude", path=spawn.base_env()["PATH"]) or "claude"
+
+
+def config_env(env: dict | None = None) -> dict[str, str]:
+    """`CLAUDE_CONFIG_DIR` when Harness has Claude Code's folder of its own (config `claude_dir`), else nothing."""
+    from maxxing import config
+    own = config.load_config().get("claude_dir")
+    if env is not None and own:
+        env["CLAUDE_CONFIG_DIR"] = own
+    return {"CLAUDE_CONFIG_DIR": own} if own else {}
+
+
+def credentials_env(secrets: dict | None = None) -> dict[str, str]:
+    """The Claude credentials stored in secrets.json (Settings -> Keys / sign-in with a token)."""
+    from maxxing import config
+    s = secrets if secrets is not None else config.load_secrets()
+    out = {}
+    if s.get("claude_oauth_token"):
+        out["CLAUDE_CODE_OAUTH_TOKEN"] = str(s["claude_oauth_token"])
+    if s.get("anthropic_api_key"):
+        out["ANTHROPIC_API_KEY"] = str(s["anthropic_api_key"])
+    return out
+
+
+def account_env(secrets: dict | None = None) -> dict[str, str]:
+    """Claude's own folder and credentials: what a script calling `claude -p` needs besides the generic environment."""
+    return {**config_env(), **credentials_env(secrets)}
+
+
+def permission_args(mode: str) -> tuple[list[str], dict[str, str]]:
+    """CLI flags + env for a permission mode (bypass | sandbox | acceptEdits | default | ask). `ask` = default + the
+    approval tool (runner.approval_config): what is not pre-allowed waits for the user's Allow / Deny instead of being
+    refused. `sandbox` = acceptEdits + Claude Code's sandbox around the topic (agent_guard.topic_policy) + the
+    approval tool for what leaves it."""
+    if mode in ("acceptEdits", "sandbox"):
+        return ["--permission-mode", "acceptEdits"], {}
+    if mode in ("default", "ask"):
+        return ["--permission-mode", "default"], {}
+    if mode == "plan":                                       # read-only: explore, then propose a plan
+        return ["--permission-mode", "plan"], {}
+    env = {"IS_SANDBOX": "1"} if _os.geteuid() == 0 else {}  # bypass refuses root otherwise
+    return ["--dangerously-skip-permissions"], env
+
+
+# Claude Code sends subagents to the background by default: the turn ends, then waits for a notification to carry on
+# (slower, and in Harness 91 % of the agents went there). Unless `background_agents` is on, each turn asks for
+# foreground agents - several in one message still run in parallel - and keeps background ones for when the user
+# asks for them.
+FOREGROUND_AGENTS = ("Subagents (Agent tool): run them in the foreground, always passing run_in_background: false, "
+                     "unless the user explicitly asks for a background agent. To run several at once, put several "
+                     "Agent calls in the same message: they run in parallel and their results come back in this turn.")
+
+
+def compact_window_env(limit: int | None) -> int | None:
+    """CLAUDE_CODE_AUTO_COMPACT_WINDOW for a session's `auto_compact_tokens` (None: automatic compaction is off)."""
+    if not limit or limit <= 0:
+        return None
+    return max(COMPACT_WINDOW_MIN, min(COMPACT_WINDOW_MAX, max(limit, 100000) + COMPACT_WINDOW_MARGIN))
+
+
+def settings_args(settings: dict) -> list[str]:
+    """`--settings` for a turn of Claude Code (policy_settings). One flag only."""
+    text = _json.dumps(settings, separators=(",", ":"))
+    if len(text.encode()) <= SETTINGS_INLINE_MAX:
+        return ["--settings", text]
+    return ["--settings", str(_settings_file(text))]
+
+
+# one argument of a command line is at most 128 KiB (MAX_ARG_STRLEN): a larger `--settings` (an agent's sandbox in a
+# home folder of thousands of entries) goes in a file, named by its content (the same turn settings, the same file)
+SETTINGS_INLINE_MAX = 64 * 1024
+
+
+def _settings_file(text: str):
+    import hashlib
+    import threading
+    import time
+    from pathlib import Path
+    from maxxing import config
+    d = config.state_dir("settings")
+    p = d / f"{hashlib.sha256(text.encode()).hexdigest()[:32]}.json"
+    if not p.exists():
+        now = time.time()
+        for old in d.glob("*.json"):                # a week unused: gone (a running turn read its file at start)
+            try:
+                if now - old.stat().st_mtime > 7 * 86400:
+                    old.unlink()
+            except OSError:
+                pass
+        tmp = d / f".{p.name}.{_os.getpid()}.{threading.get_ident()}"
+        fd = _os.open(tmp, _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
+        with _os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        _os.replace(tmp, p)
+    else:
+        _os.utime(p)
+    return p
+
+
+def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys: list[str] | None = None,
+               path: str | None = "") -> dict[str, str]:
+    """The environment of a `claude` process. `path`: the topic of the turn, for the vault keys limited to some topics
+    (spawn.vault_env)."""
+    from maxxing import config
+    from maxxing.sessions import spawn
+    env = spawn.base_env()
+    config_env(env)
+    cfg = config.load_config()
+    env.setdefault("BASH_MAX_OUTPUT_LENGTH", str(BASH_OUTPUT_MAX))
+    if cfg.get("claude_quiet_start", True):
+        env.setdefault(QUIET_START_ENV, "1")
+    env.update(spawn.vault_env(keys=keys, path=path))
+    env.update(credentials_env())
+    env.update(permission_args(permission_mode)[1])
+    env.update({str(k): str(v) for k, v in (extra or {}).items() if spawn.ENV_NAME_RE.match(str(k))})
+    return env
+
+
+def project_slug(cwd) -> str:
+    """The folder name Claude Code gives a working directory under ~/.claude/projects/."""
+    return _re.sub(r"[^A-Za-z0-9-]", "-", str(cwd))
+
+
+def includes_approved(cwd) -> bool:
+    """Has the user approved, in this folder, the CLAUDE.md imports from outside it? (`.claude.json`)"""
+    from pathlib import Path
+    from maxxing.sessions import spawn
+    env = spawn.base_env()
+    config_env(env)
+    own = env.get("CLAUDE_CONFIG_DIR")
+    try:
+        f = Path(own) / ".claude.json" if own else Path(env.get("HOME") or Path.home()) / ".claude.json"
+        d = _json.loads(f.read_text(encoding="utf-8"))
+        return bool(d["projects"][str(cwd)].get("hasClaudeMdExternalIncludesApproved"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
 # Claude Code's tools -> what they do (contract.TOOL_KINDS). A tool not listed is "other" (`mcp__*`: "mcp").
 TOOL_KIND = {
     "Bash": "shell", "BashOutput": "shell", "KillShell": "shell", "KillBash": "shell",
@@ -320,6 +485,131 @@ def legacy_events(ev: dict) -> list[dict]:
     return [e for e in translate(ev) if e["type"] in C.SERVED and not e.get("sub")]
 
 
+# ---- policy and tool rules -> Claude Code's own (`--settings`, `--allowedTools`) ------------------------------------
+KIND_TOOLS = {"shell": ("Bash",), "read": ("Read",), "write": ("Write",), "edit": ("Edit",), "search": ("Grep", "Glob"),
+              "fetch": ("WebFetch",), "web_search": ("WebSearch",), "subagent": ("Agent",), "todo": ("TodoWrite",),
+              "skill": ("Skill",), "plan": ("ExitPlanMode",), "ask_user": ("AskUserQuestion",)}
+
+
+def native_rules(rule: str) -> list[str]:
+    """A tool rule (engines/rules.py) in Claude Code's syntax. A path pattern is absolute there with a second
+    slash (`Read(//etc/passwd)`); a rule already in Claude Code's words is given as it is."""
+    from maxxing.engines import rules
+    kind, arg, native = rules.parse(rule)
+    if native or not kind:
+        return [rule] if rule else []
+    if kind == "mcp":
+        srv, _, tool = arg.partition("/")
+        return [f"mcp__{srv}__{tool}" if tool else f"mcp__{srv}"] if srv else []
+    if kind in ("read", "write", "edit") and arg.startswith("/"):
+        arg = "/" + arg
+    return [f"{t}({arg})" if arg else t for t in KIND_TOOLS.get(kind, ())]
+
+
+def _native_all(rules_: list[str]) -> list[str]:
+    out: list[str] = []
+    for r in rules_ or []:
+        out += [x for x in native_rules(r) if x not in out]
+    return out
+
+
+def policy_settings(p: C.Policy) -> dict:
+    """A Policy as Claude Code's settings object (`--settings`): its sandbox, its permission rules, the hook that
+    checks an agent's own rules before each tool call."""
+    s: dict = {}
+    if p.walled:
+        s["sandbox"] = {"enabled": True, "allowUnsandboxedCommands": bool(p.retry_outside), "failIfUnavailable": True,
+                        "autoAllowBashIfSandboxed": bool(p.auto_shell),
+                        "excludedCommands": [f"{c}:*" for c in p.outside],
+                        "filesystem": {"denyRead": list(p.hidden), "allowRead": list(p.read),
+                                       "allowWrite": list(p.write), "denyWrite": list(p.read_only)}}
+        if p.network is not None:
+            s["sandbox"]["network"] = {"allowedDomains": list(p.network)}
+    s["permissions"] = {"deny": _native_all(p.deny)}
+    if p.allow:
+        s["permissions"]["allow"] = _native_all(p.allow)
+    if p.guard:
+        from maxxing import agent_guard
+        s["hooks"] = {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
+                                                                 "command": agent_guard.hook_command(p.guard)}]}]}
+    return s
+
+
+# ---- threads and the CLI's own files --------------------------------------------------------------------------------
+CLAIM_MAX = 64 * 1024                                 # bytes of a claim file read (a few hundred in practice)
+
+
+def free_stale_claim(csid: str, env: dict) -> int:
+    """Claude Code records each running conversation in <config>/sessions/<pid>.json and refuses `--resume` of a thread
+    that file claims ("Session ID ... is already in use"), even when that process is gone: a turn killed with the
+    server (reboot, OOM, a stray kill) then made every later message of the session fail. Removes the claims on this
+    thread left by a process that no longer runs (same pid reused by another process: also stale)."""
+    import sys
+    from pathlib import Path
+    root = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions"
+    n = 0
+    for p in root.glob("*.json"):
+        if not p.stem.isdigit() or p.is_symlink() or not p.is_file():
+            continue                                    # a FIFO or a link there would hang or lead the turn elsewhere
+        try:
+            with p.open("rb") as f:
+                claim = _json.loads(f.read(CLAIM_MAX + 1))
+        except (OSError, ValueError):
+            continue                                    # unreadable, or over CLAIM_MAX (cut: not JSON)
+        if not isinstance(claim, dict) or claim.get("sessionId") != csid:
+            continue
+        try:
+            start = Path(f"/proc/{p.stem}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        except (OSError, IndexError):
+            start = None                                # no such process
+        if start is None and sys.platform == "darwin":  # no /proc: only "is it running" is known there
+            try:
+                _os.kill(int(p.stem), 0)
+                continue
+            except (OSError, ValueError):
+                pass
+        if start is not None and str(claim.get("procStart") or start) == start:
+            continue                                    # still running: really in use
+        p.unlink(missing_ok=True)
+        n += 1
+    return n
+
+
+UPDATE_LOCK = ".claude-update.lock"     # maxxing.claude_update holds it (exclusive) while it updates Claude Code
+UPDATE_WAIT_S = 420
+
+
+def in_use(note=None) -> int | None:
+    """A shared flock on <state>/.claude-update.lock (fd, closed by the caller), waiting for an update in progress
+    (at most UPDATE_WAIT_S, said in the session through `note`): an automatic update never replaces the files of a
+    running Claude. None when there is no state dir: the turn runs anyway."""
+    import fcntl
+    import time
+    from maxxing import config
+    try:
+        fd = _os.open(config.STATE / UPDATE_LOCK, _os.O_RDWR | _os.O_CREAT, 0o600)
+    except OSError:
+        return None
+    end = time.time() + UPDATE_WAIT_S
+    told = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.time() >= end:
+                if note:
+                    note("The Claude Code update is still running: this turn starts anyway.", "warn")
+                return fd                              # a stuck update must not stop the turns
+            if not told and note:
+                told = True
+                note(f"Claude Code is being updated: this turn starts as soon as it is done "
+                     f"(at most {UPDATE_WAIT_S // 60} min).")
+            time.sleep(0.5)
+        except OSError:
+            return fd
+
+
 class ClaudeStream(C.Stream):
     def __init__(self) -> None:
         self.seen: set[str] = set()
@@ -343,6 +633,155 @@ class Driver(C.Engine):
 
     def stream(self) -> C.Stream:
         return ClaudeStream()
+
+    def launch(self, spec: C.TurnSpec) -> C.LaunchPlan:
+        """`claude -p` for this turn: stream-json out (and in, when the process stays open), the policy as
+        `--settings`, the thread as `--session-id` (new) or `--resume`."""
+        from maxxing import config, engines, providers
+        cfg = config.load_config()
+        b = [*engines.command(self.id), "-p", "--output-format", "stream-json", "--verbose"]
+        b += permission_args(spec.mode)[0] + settings_args(policy_settings(spec.policy))
+        # one flag only: Claude Code keeps the last of several
+        b += ["--append-system-prompt", "\n\n".join(
+            x for x in ("" if cfg.get("background_agents") else FOREGROUND_AGENTS, spec.system) if x)]
+        if spec.subagents:
+            b += ["--agents", _json.dumps(spec.subagents, separators=(",", ":"), ensure_ascii=False)]
+        b += ["--model", providers.cli_model(self.id, spec.model)] if spec.model else []
+        b += ["--effort", spec.effort] if spec.effort else []
+        if spec.tools_free:
+            b += ["--allowedTools", ",".join(_native_all(spec.tools_free))]
+        if spec.tools_off:
+            b += ["--disallowedTools", ",".join(_native_all(spec.tools_off))]
+        if spec.budget_usd is not None:                  # Claude Code stops the turn itself once it is spent
+            b += ["--max-budget-usd", f"{spec.budget_usd:.2f}"]
+        for d in spec.add_dirs:
+            b += ["--add-dir", d]
+        b += ["--strict-mcp-config"] if spec.mcp_strict else []
+        for f in spec.mcp_configs:
+            b += ["--mcp-config", f]
+        b += ["--permission-prompt-tool", spec.approval_tool] if spec.approval_tool else []
+        b += ["--input-format", "stream-json"] if spec.stream else []
+        b += ["--session-id", spec.thread] if spec.fresh else ["--resume", spec.thread]
+        env = self._env(spec.model, spec.env, spec.mode, spec.keys, spec.path, spec.agent)
+        env.update({k: str(v) for k, v in spec.env.items() if k.startswith("MAXXING_")})
+        window = compact_window_env(spec.compact_window)
+        if window:
+            env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", str(window))
+        return C.LaunchPlan(argv=b, env=env, cwd=spec.cwd)
+
+    def _env(self, model: str, extra: dict | None, mode: str = "default", keys=None, path: str | None = "",
+             agent: bool = False) -> dict:
+        from maxxing import config, providers
+        env = claude_env(extra, mode, keys, path=path)
+        for k, v in providers.engine_env(config.load_config(), self.id, model, agent=agent).items():
+            if v:                                        # the keys selected in Settings -> Providers
+                env[k] = v
+            else:
+                env.pop(k, None)                         # Claude Code on OpenRouter: never its own credentials
+        return env
+
+    def _oneshot(self, cmd: list[str], prompt: str, cwd: str, env: dict, timeout: float) -> dict:
+        """`claude -p --output-format json` -> {ok, text, cost (the total it reports), duration_ms, error, rc}."""
+        import subprocess
+        out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": ""}
+        try:
+            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env,
+                               start_new_session=True)
+        except subprocess.TimeoutExpired:
+            out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
+            return out
+        except (OSError, ValueError) as e:
+            out.update(error=f"{self.label} could not start: {e}"[:300], spawn_failed=True)
+            return out
+        try:
+            data = _json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):                   # an unexpected last line: no answer, not a crash
+            data = {}
+        try:
+            cost = float(data.get("total_cost_usd") or 0)
+            ms = float(data.get("duration_ms") or 0)
+        except (TypeError, ValueError):
+            cost, ms = 0.0, 0.0
+        out.update(text=str(data.get("result") or ""), cost=cost if _math.isfinite(cost) else 0.0,
+                   duration_ms=int(ms) if _math.isfinite(ms) else 0, rc=r.returncode)
+        if r.returncode != 0 or data.get("is_error") or not data:
+            errs = data.get("errors") if isinstance(data.get("errors"), list) else []
+            out["error"] = ("; ".join(map(str, errs)) or (r.stderr or "").strip()[-300:]
+                            or f"{self.label} exited with code {r.returncode}")[:300]
+            return out
+        out["ok"] = True
+        return out
+
+    def quick(self, prompt: str, *, system: str = "", model: str = "", tools=(), add_dirs=(), append_system: str = "",
+              policy: C.Policy | None = None, timeout: float = 90, cwd: str = "", env_extra: dict | None = None) -> dict:
+        from maxxing import engines, providers
+        cmd = [*engines.command(self.id), "-p", "--output-format", "json", "--no-session-persistence",
+               "--strict-mcp-config", "--disable-slash-commands"]
+        cmd += ["--model", providers.cli_model(self.id, model)] if model else []
+        if tools is not None:
+            names = ",".join(t for k in tools for t in KIND_TOOLS.get(k, ()))
+            cmd += ["--tools", names] + (["--allowedTools", names] if names else [])
+        cmd += ["--system-prompt", system] if system else []
+        for d in add_dirs:
+            cmd += ["--add-dir", str(d)]
+        cmd += settings_args(policy_settings(policy)) if policy is not None else []
+        cmd += ["--append-system-prompt", append_system] if append_system else []
+        return self._oneshot(cmd, prompt, cwd, self._env(model, env_extra), timeout)
+
+    def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "", policy: C.Policy | None = None,
+                 env_extra: dict | None = None, keys=None, path: str = "", timeout: float = 120) -> dict:
+        """A question asked on a copy of the thread, read-only, nothing saved (CAPS `aside`). `cost` is the copy's
+        running total: it starts from the thread's."""
+        from maxxing import engines, providers
+        cmd = [*engines.command(self.id), "-p", "--output-format", "json", *permission_args("plan")[0],
+               "--resume", thread, "--fork-session", "--no-session-persistence",
+               *settings_args(policy_settings(policy or C.Policy()))]
+        cmd += ["--model", providers.cli_model(self.id, model)] if model else []
+        return self._oneshot(cmd, question, cwd, self._env(model, env_extra, "plan", keys, path), timeout)
+
+    def release_thread(self, thread: str, env: dict) -> None:
+        free_stale_claim(thread, env)
+
+    def loads_upper_memory(self, cwd: str) -> bool:
+        return includes_approved(cwd)
+
+    def copy_thread(self, thread: str, src_cwd: str, dst_cwd: str) -> bool:
+        """An agent's run continued as a session of the topic: its transcript copied where the topic's sessions look
+        (False: nothing to resume)."""
+        import shutil
+        from maxxing import config
+        projects = config.claude_dir() / "projects"
+        src = projects / project_slug(src_cwd) / f"{thread}.jsonl"
+        dst = projects / project_slug(dst_cwd) / f"{thread}.jsonl"
+        if not src.is_file():
+            return False
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+        return True
+
+    def move_thread(self, thread: str, old_cwd: str, new_cwd: str) -> None:
+        """Claude Code keeps a session under ~/.claude/projects/<slug of its cwd>/: follow the new cwd so `--resume`
+        keeps working."""
+        import logging
+        import shutil
+        from pathlib import Path
+        from maxxing import config
+        projects = config.claude_dir() / "projects"
+        src = projects / project_slug(old_cwd) / f"{thread}.jsonl"
+        if not src.is_file():
+            return
+        dst = projects / project_slug(new_cwd) / f"{thread}.jsonl"
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+        except OSError:
+            logging.getLogger("maxxing.sessions.service").warning("could not move transcript %s", src)
+
+    def hold(self, note=None) -> int | None:
+        return in_use(note)
 
     def encode_message(self, text: str) -> str:
         return _json.dumps({"type": "user", "message": {"role": "user",
@@ -387,6 +826,15 @@ class Driver(C.Engine):
 class Imitation(Driver):
     """An engine whose helper still prints Claude Code's stream-json (until its own driver): the same lines, none
     of Claude's account."""
+
+    def __init__(self, engine: str = "") -> None:
+        self.id = engine or ID
+
+    def release_thread(self, thread: str, env: dict) -> None:
+        pass
+
+    def loads_upper_memory(self, cwd: str) -> bool:
+        return False
 
     def auth_error(self, text: str) -> str | None:
         return None

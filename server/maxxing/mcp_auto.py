@@ -254,10 +254,15 @@ def _word_re(word: str) -> re.Pattern:
 
 @dataclass
 class Plan:
-    args: list[str]                             # --strict-mcp-config --mcp-config <file>, or [] (load everything)
+    files: list[str]                            # the MCP config file of the servers chosen, or [] (load everything)
     hint: str                                   # system prompt paragraph: the servers left out ("" = none)
     loaded: list[str]                           # names given to the turn (strict only)
     asked: list[str] = field(default_factory=list)   # servers named by the message or by `maxxing mcp load`
+
+    @property
+    def strict(self) -> bool:
+        """Only `files` (and Harness's own servers) are given to the turn."""
+        return bool(self.files)
 
 
 NO_PLAN = Plan([], "", [])
@@ -310,14 +315,14 @@ def _plan(sid: str, meta: dict, cwd: str, text: str) -> Plan:
         finally:
             tmp.unlink(missing_ok=True)
     hint = HINT.format(items=_hint_items(left)) if left else ""
-    return Plan(["--strict-mcp-config", "--mcp-config", str(f)], hint, [s.name for s in chosen], asked)
+    return Plan([str(f)], hint, [s.name for s in chosen], asked)
 
 
 def missing(live: Plan, new: Plan) -> list[str]:
     """The servers `new` was asked for by name that a Claude process started with `live` does not have. The rest of
     what differs between two plans (what the topic used since, a server added to Claude Code) is no reason to
     replace a running process: a new one stops its background tasks (runner.py)."""
-    if not live.args:                           # nothing was restricted: it has them all
+    if not live.strict:                         # nothing was restricted: it has them all
         return []
     have = {norm(n) for n in live.loaded}
     return [n for n in new.asked if norm(n) not in have]

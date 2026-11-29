@@ -16,7 +16,7 @@ import time
 
 from .. import config
 from . import spawn, store
-from maxxing.engines.claude_code import THREAD_LOST as RESUME_LOST
+from maxxing import engines
 from .runner import Runner
 from .service import SessionError, _require
 
@@ -84,41 +84,23 @@ def _run(m: dict, csid: str, cwd: str, cfg: dict, question: str, first: bool = F
     menv = m.get("env") or {}
     agent = agents.run_settings(m.get("path") or "", menv.get("MAXXING_AGENT_OUTSIDE") == "1",
                                 group=str(menv.get("MAXXING_AGENT_GROUP") or ""), manager=agents.manager_turn(m))
-    walls = dict(agent.get("settings") or {})
-    if "permissions" in walls:                          # its deny rules only: a question pre-allows nothing
-        walls["permissions"] = {"deny": list(walls["permissions"].get("deny") or [])}
-    args = [spawn.claude_bin(), "-p", "--output-format", "json", *spawn.permission_args("plan")[0],
-            "--resume", csid, "--fork-session", "--no-session-persistence",
-            *spawn.settings_args(cfg, walls)] + (["--model", model] if model else [])
-    env = spawn.claude_env(menv, "plan", agent.get("keys") if agent else None, path=str(m.get("path") or ""))
+    walls = spawn.base_policy(cfg).merged(agent.get("policy"))
+    walls.allow = []                                    # its deny rules only: a question pre-allows nothing
     t0 = time.time()
-    try:
-        p = subprocess.run(args, input=ASK_PREFACE + question, capture_output=True, text=True, cwd=cwd, env=env,
-                           timeout=ASK_TIMEOUT_S, start_new_session=True)
-    except subprocess.TimeoutExpired:
-        raise SessionError(504, "timeout", f"No answer after {ASK_TIMEOUT_S} s.") from None
-    except OSError as e:
-        raise SessionError(500, "spawn_failed", f"Claude could not start: {e}") from None
-    try:
-        res = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
-    except ValueError:
-        res = {}
-    if not isinstance(res, dict):                       # an unexpected last line: no answer, not a crash
-        res = {}
-    answer = str(res.get("result") or "").strip()
-    if p.returncode != 0 or res.get("is_error") or not answer:
-        detail = answer or (p.stderr or "").strip()[-300:] or f"exit code {p.returncode}"
-        if first and RESUME_LOST.search(detail):        # the first turn has not written its thread yet
+    res = engines.driver(engines.thread_engine(m)).fork_ask(
+        csid, ASK_PREFACE + question, cwd=cwd, model=model, policy=walls, env_extra=menv,
+        keys=agent.get("keys") if agent else None, path=str(m.get("path") or ""), timeout=ASK_TIMEOUT_S)
+    if res.get("timeout"):
+        raise SessionError(504, "timeout", f"No answer after {ASK_TIMEOUT_S} s.")
+    if res.get("spawn_failed"):
+        raise SessionError(500, "spawn_failed", res["error"])
+    answer = res["text"].strip()
+    if not res["ok"] or not answer:
+        detail = answer or res["error"] or f"exit code {res.get('rc')}"
+        if first and engines.driver(engines.thread_engine(m)).start_failure(1, detail, []) == "thread_lost":
             raise SessionError(409, "no_thread", "This session is only starting: ask again in a few seconds.")
         raise SessionError(502, "ask_failed", f"The side question failed: {detail}")
     # the fork starts from the thread's running total: only the increase is this question's cost
-    try:
-        total = float(res.get("total_cost_usd") or 0)
-    except (TypeError, ValueError):
-        total = 0.0
-    cost = store.turn_cost(total if math.isfinite(total) else 0.0, store.thread_prev_cost(m, csid),
-                           store.thread_estimated(m, csid))
-    ms = res.get("duration_ms")
-    if not (isinstance(ms, (int, float)) and math.isfinite(ms) and ms):
-        ms = (time.time() - t0) * 1000
+    cost = store.turn_cost(res["cost"], store.thread_prev_cost(m, csid), store.thread_estimated(m, csid))
+    ms = res["duration_ms"] or (time.time() - t0) * 1000
     return {"answer": answer, "cost_usd": round(cost, 4), "duration_ms": int(ms)}

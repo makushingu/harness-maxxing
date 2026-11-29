@@ -327,7 +327,7 @@ function conversation(s, d) {
   ev.push({ type: 'init', model, cwd, at: at() })
   ev.push({ type: 'thinking', text: 'The user wants me to work in this topic. I should first read the topic memory to understand the conventions, then look at the existing files before changing anything.', at: at() })
   const r1 = tid()
-  ev.push({ type: 'tool_use', id: r1, name: 'Read', input: { file_path: `${cwd}/memory.md` }, summary: `Read ${s.path}/memory.md`, at: at() })
+  ev.push({ type: 'tool_use', id: r1, name: 'Read', kind: 'read', input: { file_path: `${cwd}/memory.md` }, summary: `Read ${s.path}/memory.md`, at: at() })
   ev.push({ type: 'tool_result', tool_use_id: r1, text: `# ${s.path.split('/').pop()} — memory\n\n## Conventions\n- Write in plain English, short paragraphs.\n- Keep a changelog of decisions below.\n\n## Decisions\n- 2026-09-30: use the shared style guide in ../../CLAUDE.md`, is_error: false, at: at() })
   const b1 = tid()
   const cmd = isOps ? 'df -h / && du -sh /var/log/journal /var/lib/docker 2>/dev/null' : isSite ? 'npm run build 2>&1 | tail -5' : 'ls -la'
@@ -336,22 +336,22 @@ function conversation(s, d) {
     : isSite
       ? '> acme-website@1.4.0 build\n> astro build\n\n 12 page(s) built in 3.41s\n Complete!'
       : 'total 48\ndrwxr-xr-x 6 root root 4096 Oct 11 08:12 .\ndrwxr-xr-x 5 root root 4096 Sep 02 10:40 ..\n-rw-r--r-- 1 root root  412 Sep 02 10:40 CLAUDE.md\n-rw-r--r-- 1 root root 1893 Oct 10 18:02 memory.md\ndrwxr-xr-x 2 root root 4096 Oct 11 08:12 drafts\ndrwxr-xr-x 2 root root 4096 Oct 09 14:55 images'
-  ev.push({ type: 'tool_use', id: b1, name: 'Bash', input: { command: cmd, description: 'Inspect the current state' }, summary: `Bash: ${cmd}`, at: at() })
+  ev.push({ type: 'tool_use', id: b1, name: 'Bash', kind: 'shell', input: { command: cmd, description: 'Inspect the current state' }, summary: `Bash: ${cmd}`, at: at() })
   ev.push({ type: 'tool_result', tool_use_id: b1, text: out, is_error: false, at: at() })
 
   if (s.state === 'running') {
     ev.push({ type: 'assistant', text: d.last, at: at() })
     const g = tid()
-    ev.push({ type: 'tool_use', id: g, name: 'Grep', input: { pattern: 'checkout', path: `${cwd}/drafts` }, summary: 'Grep "checkout" in drafts/', at: at() })
+    ev.push({ type: 'tool_use', id: g, name: 'Grep', kind: 'search', input: { pattern: 'checkout', path: `${cwd}/drafts` }, summary: 'Grep "checkout" in drafts/', at: at() })
     ev.push({ type: 'tool_result', tool_use_id: g, text: 'drafts/2026-09-cart-abandonment.md:14: …a slow checkout is the first reason…\ndrafts/2026-10-payment-methods.md:3: …one-page checkout…', is_error: false, at: at() })
     const w = tid()
-    ev.push({ type: 'tool_use', id: w, name: 'Write', input: { file_path: `${cwd}/drafts/2026-10-speed-up-checkout.md`, content: '# 5 ways to speed up checkout\n…' }, summary: 'Write drafts/2026-10-speed-up-checkout.md', at: at() })
+    ev.push({ type: 'tool_use', id: w, name: 'Write', kind: 'write', input: { file_path: `${cwd}/drafts/2026-10-speed-up-checkout.md`, content: '# 5 ways to speed up checkout\n…' }, summary: 'Write drafts/2026-10-speed-up-checkout.md', at: at() })
     if (s.title.includes('checkout')) {
       // a sub-agent at work (its progress ticks while the session runs: MOCK_AGENT_ACTIVITY below)
       ev.push({ type: 'tool_result', tool_use_id: w, text: 'File created successfully.', is_error: false, at: at() })
       const a = tid()
       const desc = 'Check the numbers in section 2'
-      ev.push({ type: 'tool_use', id: a, name: 'Agent', input: { description: desc, subagent_type: 'general-purpose', prompt: 'Verify every statistic quoted in section 2 of the draft against its source.' }, summary: `Agent: ${desc}`, at: at() })
+      ev.push({ type: 'tool_use', id: a, name: 'Agent', kind: 'subagent', input: { description: desc, subagent_type: 'general-purpose', prompt: 'Verify every statistic quoted in section 2 of the draft against its source.' }, summary: `Agent: ${desc}`, at: at() })
       const started = now() - 47
       ev.push({ type: 'task', id: `task_${a}`, tool_use_id: a, at: started, state: 'running', kind: 'agent', description: desc, agent_type: 'general-purpose', activity: 'WebFetch baymard.com/lists/cart-abandonment-rate', last_tool: 'WebFetch', tools: 6, tokens: 18400 })
       s.mockAgent = { id: `task_${a}`, tool_use_id: a, desc, n: 0 }
@@ -367,7 +367,7 @@ function conversation(s, d) {
     ev.push({ type: 'user', text: 'Great, thanks. Can you also update the topic memory with what we decided?', attachments: [], at: at(), source: s.source })
     ev.push({ type: 'init', model, cwd, at: at() })
     const e1 = tid()
-    ev.push({ type: 'tool_use', id: e1, name: 'Edit', input: { file_path: `${cwd}/memory.md`, old_string: '## Decisions', new_string: `## Decisions\n- 2026-10-11: ${s.title}` }, summary: `Edit ${s.path}/memory.md`, at: at() })
+    ev.push({ type: 'tool_use', id: e1, name: 'Edit', kind: 'edit', input: { file_path: `${cwd}/memory.md`, old_string: '## Decisions', new_string: `## Decisions\n- 2026-10-11: ${s.title}` }, summary: `Edit ${s.path}/memory.md`, at: at() })
     ev.push({ type: 'tool_result', tool_use_id: e1, text: 'The file has been updated successfully.', is_error: false, at: at() })
     if (s.state === 'error') {
       // a turn the API refused, as the server writes it: the line of Claude Code, the failed result, the process's end
@@ -733,7 +733,7 @@ function startTurn(s, text, attachments = [], cid = '') {
   bus('sessions', 'workspace')
   const tu = `toolu_${crypto.randomBytes(6).toString('hex')}`
   later(s, 700 * k, () => addEvents(s, { type: 'thinking', text: `Let me look at the files in this topic before answering: "${text.slice(0, 80)}"`, at: now() }))
-  later(s, 1500 * k, () => addEvents(s, { type: 'tool_use', id: tu, name: 'Bash', input: { command: 'ls -la', description: 'List topic files' }, summary: 'Bash: ls -la', at: now() }))
+  later(s, 1500 * k, () => addEvents(s, { type: 'tool_use', id: tu, name: 'Bash', kind: 'shell', input: { command: 'ls -la', description: 'List topic files' }, summary: 'Bash: ls -la', at: now() }))
   later(s, 2200 * k, () => addEvents(s, { type: 'tool_result', tool_use_id: tu, text: 'total 24\n-rw-r--r-- 1 root root  412 CLAUDE.md\n-rw-r--r-- 1 root root 1893 memory.md\ndrwxr-xr-x 2 root root 4096 drafts', is_error: false, at: now() }))
   later(s, 3400 * k, () => {
     const answer = `Sure. Here is what I found for **“${text.slice(0, 60)}”**:\n\n- The topic contains a \`CLAUDE.md\`, a \`memory.md\` and a \`drafts/\` folder.\n- Nothing needed to change yet.\n\n\`\`\`bash\nls -la ${s.path}\n\`\`\`\n\nTell me if you want me to go further.`

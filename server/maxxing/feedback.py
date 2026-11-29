@@ -39,7 +39,7 @@ _MAGIC = {"image/png": b"\x89PNG", "image/jpeg": b"\xff\xd8\xff", "image/webp": 
 FORCED_NOTE = "\n\n[Sent anyway: the sender's own Harness had answered this message]"
 
 CHECK_TIMEOUT_S = 90
-CHECK_TOOLS = "Read,Grep,Glob"     # read-only: the check looks things up, it changes nothing
+CHECK_TOOLS = ("read", "search")     # read-only: the check looks things up, it changes nothing
 MAX_ANSWER = 6000
 MAX_PROMPT = 4000
 ENTERPRISE_URL = "https://harness-maxxing.com/#enterprise"
@@ -250,7 +250,7 @@ def _ask(kind: str, message: str, topics: list[dict]) -> str | None:
     text = "\n".join(lines).encode("utf-8", "replace").decode("utf-8")
     from . import engines
     r = engines.quick(text, small=False, tools=CHECK_TOOLS, add_dirs=[str(docs)], timeout=CHECK_TIMEOUT_S, cwd=cwd,
-                      extra=[*spawn.settings_args(cfg), "--append-system-prompt", system])
+                      guarded=True, append_system=system)
     if not r["ok"]:
         log.info("feedback check failed: %s", r["error"])
         return None

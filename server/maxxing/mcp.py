@@ -66,8 +66,8 @@ class McpError(Exception):
 # ---- reading ---------------------------------------------------------------------------------
 def _cfg_path() -> Path:
     """Same file as the turns: inside Harness' own Claude Code folder (CLAUDE_CONFIG_DIR) when set, else ~/.claude.json."""
-    from .sessions import spawn
-    env = spawn.claude_env()
+    from .engines import claude_code
+    env = claude_code.claude_env()
     own = env.get("CLAUDE_CONFIG_DIR")
     return Path(own) / ".claude.json" if own else Path(env["HOME"]) / ".claude.json"
 
@@ -371,13 +371,13 @@ def servers() -> list[dict]:
 
 # ---- the CLI -----------------------------------------------------------------------------------
 def _env() -> dict[str, str]:
-    from .sessions import spawn
-    return spawn.claude_env()
+    from .engines import claude_code
+    return claude_code.claude_env()
 
 
 def _bin() -> str:
-    from .sessions import spawn
-    return spawn.claude_bin()
+    from .engines import claude_code
+    return claude_code.claude_bin()
 
 
 def _cwd(folder: str | None) -> str:

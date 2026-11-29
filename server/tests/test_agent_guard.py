@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from maxxing.engines import claude_code
+
 from conftest import wait_idle
 from test_agents import A, _calls, _create as _create_any, _on, _run
 
@@ -412,7 +414,7 @@ def test_writable_topic_never_opens_the_topics_permission_file(client, topic, mx
     t = root / "projects/acme/topics/blog"
     (t / "README.md").write_text("hi")
     a = agents.load(A)
-    fs = agent_guard.settings(A, a)["sandbox"]["filesystem"]
+    fs = claude_code.policy_settings(agent_guard.policy(A, a))["sandbox"]["filesystem"]
     assert str(t / ".maxxing.json") not in fs["denyWrite"]                 # missing: no placeholder mounted
     (t / ".maxxing.json").write_text('{"permission_mode": "ask"}')
     run = _run("NOTOOL hi")
@@ -423,7 +425,7 @@ def test_writable_topic_never_opens_the_topics_permission_file(client, topic, mx
     assert f"Edit(/{t}/.maxxing.json)" in s["permissions"]["deny"]          # Write / Edit (--add-dir)
     assert f"{t}/README.md" in fs["allowWrite"]                             # the rest of the topic stays writable
     # named on its own: allowWrite may list it, denyWrite wins
-    fs = agent_guard.settings(A, {**a, "writable": [".maxxing.json"]})["sandbox"]["filesystem"]
+    fs = claude_code.policy_settings(agent_guard.policy(A, {**a, "writable": [".maxxing.json"]}))["sandbox"]["filesystem"]
     assert str(t / ".maxxing.json") in fs["denyWrite"]
 
 
@@ -436,8 +438,8 @@ def test_topic_mcp_json_write_is_denied_even_when_the_file_does_not_exist(client
     _create(client, writable=["."])
     t = Path(client.get("/api/workspace/tree").json()["root"]) / "projects/acme/topics/blog"
     assert not (t / ".mcp.json").exists()
-    assert f"Edit(/{t}/.mcp.json)" in agent_guard.topic_edit_denied(A)
-    s = agent_guard.settings(A, agents.load(A))
+    assert f"edit({t}/.mcp.json)" in agent_guard.topic_edit_denied(A)
+    s = claude_code.policy_settings(agent_guard.policy(A, agents.load(A)))
     assert f"Edit(/{t}/.mcp.json)" in s["permissions"]["deny"]
     assert str(t / ".mcp.json") not in s["sandbox"]["filesystem"]["denyWrite"]   # missing: no placeholder mounted
 
@@ -459,7 +461,7 @@ def test_writable_links_never_lead_outside_the_topic(client, topic, mx, tmp_path
     assert str(out) not in w and f"{t}/site" in w
     a = {**agents.load(A), "sandbox": True, "writable": ["cfg", "www", "cfg/sub"]}
     assert agent_guard.writable_dirs(A, a) == [f"{t}/site"]
-    s = agent_guard.settings(A, a)
+    s = claude_code.policy_settings(agent_guard.policy(A, a))
     assert str(out) not in s["sandbox"]["filesystem"]["allowWrite"]
     assert str(out) not in agent_guard.add_dirs(A, a)
     g = cmd_mail.Guard(A)                                        # the stored agent: writable ["."]
@@ -586,16 +588,19 @@ def test_a_link_in_a_loop_in_the_home_folder_is_hidden(monkeypatch, tmp_path):
 
 
 def test_a_huge_sandbox_goes_in_a_file(mx):
+    from maxxing import config
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
     deny = [f"/home/me/entry-{i:05}" for i in range(4000)]          # thousands of entries in the home folder
-    extra = {"sandbox": {"enabled": True, "filesystem": {"denyRead": deny}}}
-    args = spawn.settings_args({}, extra)
+    base = claude_code.policy_settings(spawn.base_policy(config.load_config()))
+    settings = {**base, "sandbox": {"enabled": True, "filesystem": {"denyRead": deny}}}
+    args = claude_code.settings_args(settings)
     assert args[0] == "--settings" and all(len(a.encode()) < 128 * 1024 for a in args)
     s = json.loads(Path(args[1]).read_text())
     assert s["sandbox"]["filesystem"]["denyRead"] == deny and s["permissions"]["deny"]
     assert oct(Path(args[1]).stat().st_mode & 0o777) == "0o600"
-    assert spawn.settings_args({}, extra) == args                   # the same settings: the same file
-    small = spawn.settings_args({}, {"sandbox": {"enabled": True}})
+    assert claude_code.settings_args(settings) == args              # the same settings: the same file
+    small = claude_code.settings_args({**base, "sandbox": {"enabled": True}})
     assert json.loads(small[1])["sandbox"] == {"enabled": True}      # small ones stay inline
 
 
@@ -617,7 +622,7 @@ def test_a_link_to_the_topic_s_own_files_never_makes_them_writable(client, topic
     w = agent_guard.writable_dirs(A, a)
     assert f"{t}/site" in w                                       # negative case: an ordinary folder stays
     assert not [x for x in w if x in (f"{t}/memory.md", f"{t}/CLAUDE.md", f"{t}/.claude")], w
-    allow = agent_guard.settings(A, a)["sandbox"]["filesystem"]["allowWrite"]
+    allow = claude_code.policy_settings(agent_guard.policy(A, a))["sandbox"]["filesystem"]["allowWrite"]
     assert str(t / "memory.md") not in allow and str(t / "CLAUDE.md") not in allow
     assert agent_guard.writable_dirs(A, {**a, "writable": ["notes", "role"]}) == []
 

@@ -8,7 +8,8 @@ import time
 
 from maxxing import claude_update as cu
 from maxxing import config
-from maxxing.sessions import runner, service, store
+from maxxing.engines import claude_code
+from maxxing.sessions import service, store
 from conftest import wait_for
 
 
@@ -49,12 +50,12 @@ def test_turn_started_during_an_update_waits_for_it(mx, client, topic):
 
 
 def test_turn_never_waits_longer_than_the_update_limit(mx, monkeypatch):
-    monkeypatch.setattr(runner, "UPDATE_WAIT_S", 1)
+    monkeypatch.setattr(claude_code, "UPDATE_WAIT_S", 1)
     fd = cu._exclusive()
     notes = []
     try:
         t = time.monotonic()
-        mine = runner._claude_in_use(lambda text, level="info": notes.append((level, text)))
+        mine = claude_code.in_use(lambda text, level="info": notes.append((level, text)))
         assert mine is not None and 0.9 <= time.monotonic() - t < 5
         os.close(mine)
     finally:
@@ -65,7 +66,7 @@ def test_turn_never_waits_longer_than_the_update_limit(mx, monkeypatch):
 def test_free_lock_costs_a_turn_nothing(mx):
     notes = []
     t = time.monotonic()
-    fd = runner._claude_in_use(lambda *a, **k: notes.append(a))
+    fd = claude_code.in_use(lambda *a, **k: notes.append(a))
     assert fd is not None and time.monotonic() - t < 0.5 and notes == []
     assert cu._exclusive() is None                                             # a running Claude holds the update
     os.close(fd)

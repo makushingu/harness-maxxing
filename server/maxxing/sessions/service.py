@@ -1433,23 +1433,11 @@ def models() -> list[dict]:
 
 
 # ---- workspace hooks -----------------------------------------------------------------------
-def _claude_slug(cwd: Path) -> str:
-    return re.sub(r"[^A-Za-z0-9-]", "-", str(cwd))
-
-
 def _move_transcript(csid: str, old_cwd: Path, new_cwd: Path) -> None:
-    """Claude Code keeps a session under ~/.claude/projects/<slug of its cwd>/: follow the new cwd so
-    `--resume` keeps working (best effort; the runner falls back to a new thread)."""
-    projects = config.claude_dir() / "projects"
-    src = projects / _claude_slug(old_cwd) / f"{csid}.jsonl"
-    if not src.is_file():
-        return
-    dst = projects / _claude_slug(new_cwd) / f"{csid}.jsonl"
-    try:
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
-    except OSError:
-        log.warning("could not move transcript %s", src)
+    """The thread of a session follows its new folder, so the engine can resume it (best effort; the runner falls
+    back to a new thread)."""
+    from ..engines import driver
+    driver("claude-code").move_thread(csid, str(old_cwd), str(new_cwd))
 
 
 def move_session(sid: str, path: str, meta: dict | None = None) -> None:
@@ -1485,8 +1473,8 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
 
 
 def remap_paths(old: str, new: str, sessions: list[dict]) -> None:
-    """After a folder rename: rewrite session paths and move Claude transcripts so `--resume`
-    keeps working from the new cwd (best effort; the runner falls back to a new thread)."""
+    """After a folder rename: rewrite session paths and move the engine's threads so
+    they keep working from the new cwd (best effort; the runner falls back to a new thread)."""
     root = workspace.root()
     for s in sessions:
         sp = s["path"]

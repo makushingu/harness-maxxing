@@ -731,12 +731,13 @@ def manager_turn(meta: dict | None) -> bool:
 
 def run_settings(path: str, outside: bool = False, session: str | None = None, group: str = "",
                  manager: bool = False) -> dict:
-    """{model, permission_mode, args, sandbox, settings, approvals, approval_timeout_s, keys, system_note} of a turn
-    in an agent folder ({} elsewhere). args = extra claude flags (tool lists, `--max-budget-usd` = what is left of the
-    daily budget). outside: the session was started by text from outside (a webhook, a feed event, another agent,
+    """{model, permission_mode, tools_free, tools_off, budget_usd, add_dirs, sandbox, policy, approvals,
+    approval_timeout_s, keys, system_note} of a turn in an agent folder ({} elsewhere): what the runner puts in the
+    turn's TurnSpec (engines/contract.py). tools_free / tools_off: its tool lists; budget_usd: what is left of the
+    daily budget; policy: its walls and rules (agent_guard.policy). outside: the session was started by text from outside (a webhook, a feed event, another agent,
     `run --data`: MAXXING_AGENT_OUTSIDE, set by fire), which may carry injected orders; it always asks before risky
     tools unless the agent trusts outside events (`trust_outside`). keys: the only vault entries its turns see.
-    system_note: goes into the turn's one `--append-system-prompt` (spawn.agents_args). session: the session whose
+    system_note: goes into the turn's added instructions (TurnSpec.system). session: the session whose
     turn starts now - the budget cap it gets is held for it until the turn ends, so turns running side by side never
     get the same money twice. group: the agent group whose session this is (MAXXING_AGENT_GROUP, agent_rooms.py): its
     shared folder is writable, a hand-over is outside text unless the group trusts its members."""
@@ -748,38 +749,35 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
         if agent_rooms.is_member(group, path):
             a = {**a, "writable": list(a["writable"]) + agent_rooms.turn_writable(group)}
             outside = outside or bool(session and agent_rooms.turn_outside(group, session))
-    args: list[str] = []
     forced = outside and not a["trust_outside"]
     # pre-allowed tools never ask: in a turn started by outside text they would skip the approvals it gets
-    if a["allowed_tools"] and not forced:
-        args += ["--allowedTools", ",".join(a["allowed_tools"])]
-    if a["disallowed_tools"]:
-        args += ["--disallowedTools", ",".join(a["disallowed_tools"])]
-    if a["limits"]["usd_per_day"]:                  # Claude Code stops the turn itself once the day's budget is spent
+    tools: dict = {"tools_free": list(a["allowed_tools"]) if not forced else [],
+                   "tools_off": list(a["disallowed_tools"]), "budget_usd": None}
+    if a["limits"]["usd_per_day"]:                  # the engine stops the turn itself once the day's budget is spent
         with _lock:
             st = _read_state(path)
             left = max(a["limits"]["usd_per_day"] - day_cost(path, cold=bool(session)) - _held(st, but=session),
                        0.01)
             if session:
                 _hold(path, st, session, left)
-        args += ["--max-budget-usd", f"{left:.2f}"]
+        tools["budget_usd"] = round(left, 2)
     from . import agent_guard
-    args += agent_guard.add_dirs(path, a)
+    tools["add_dirs"] = agent_guard.add_dirs(path, a)
     if manager and not outside and not group:
         # the manager: the owner asked for it, so no sandbox and no approvals (its runs keep both); a safety change
         # still waits for the owner (agent_change), its keys stay its own, and `maxxing` limits it to itself
         box = a["sandbox"]
-        settings = agent_guard.chat_settings(path, a) if box else agent_guard.settings(path, a, chat=True)
+        policy = agent_guard.chat_policy(path, a) if box else agent_guard.policy(path, a, chat=True)
         note = MANAGER_NOTE.format(box=MANAGER_BOX if box else MANAGER_FREE, path=path)
-        return {"model": a["chat_model"] or a["model"], "permission_mode": a["permission_mode"], "args": args,
-                "sandbox": False, "settings": settings, "approvals": False, "approvals_forced": False, "manager": True,
+        return {"model": a["chat_model"] or a["model"], "permission_mode": a["permission_mode"], **tools,
+                "sandbox": False, "policy": policy, "approvals": False, "approvals_forced": False, "manager": True,
                 "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"],
                 # its change requests answered since its last turn (said once, whatever box the owner typed in)
                 "system_note": "\n\n".join(x for x in (note, schedule_zone_note(),
                                                         "" if _has_role(path) else MANAGER_NEW,
                                                         _take_chat_notes(path)) if x)}
-    return {"model": a["model"], "permission_mode": a["permission_mode"], "args": args,
-            "sandbox": a["sandbox"], "settings": agent_guard.settings(path, a, approvals=a["approvals"] or forced),
+    return {"model": a["model"], "permission_mode": a["permission_mode"], **tools,
+            "sandbox": a["sandbox"], "policy": agent_guard.policy(path, a, approvals=a["approvals"] or forced),
             "approvals": a["approvals"] or forced, "approvals_forced": forced and not a["approvals"],
             "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"], "system_note": OWNER_NOTE}
 
@@ -1123,13 +1121,8 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
     with suppress(OSError):
         shutil.copyfile(store.log_path(sid), store.log_path(meta["id"]))
     root = config.workspace()
-    projects = config.claude_dir() / "projects"
-    t_src = projects / service._claude_slug(root / path) / f"{csid}.jsonl"
-    t_dst = projects / service._claude_slug(root / topic_of(path)) / f"{csid}.jsonl"
-    if t_src.is_file() and not t_dst.exists():
-        t_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(t_src, t_dst)
-    elif not t_src.is_file():
+    from .engines import driver
+    if not driver("claude-code").copy_thread(csid, str(root / path), str(root / topic_of(path))):
         meta["fresh"] = True                         # nothing to resume: the history is shown, Claude starts anew
         meta["csid"] = meta["id"]
     store.create(meta)

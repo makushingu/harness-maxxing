@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from maxxing.engines import claude_code, contract as C
 from maxxing.sessions import runner as runner_mod, service, store
 
 
@@ -91,10 +92,16 @@ def test_claude_killed_by_the_oom_killer_says_so(mx, monkeypatch, tmp_path):
     meta = store.new_meta("", "oom")
     store.create(meta)
     r = runner_mod.Runner(meta["id"])
-    a = r.attempt([str(fake)], "hi", str(tmp_path), {"PATH": "/usr/bin:/bin"}, None, False)
+    spec = C.TurnSpec(session=meta["id"], cwd=str(tmp_path), thread=meta["id"], policy=C.Policy())
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
+    a = r.attempt(spec, "hi", None, False)
     assert a.rc == -9
     err = r._record(a, {"text": "hi"})
     assert "out of memory" in err and store.read(meta["id"])["error"] == err
     # killed without a new OOM kill (a stop, kill -9 by hand): the plain exit code
-    a = r.attempt(["sh", "-c", "kill -9 $$"], "hi", str(tmp_path), {"PATH": "/usr/bin:/bin"}, None, False)
+    plain = tmp_path / "plain-claude.sh"
+    plain.write_text("#!/bin/sh\nkill -9 $$\n")
+    plain.chmod(0o755)
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(plain))
+    a = r.attempt(spec, "hi", None, False)
     assert r._record(a, {"text": "hi"}) == "Claude Code exited with code -9"

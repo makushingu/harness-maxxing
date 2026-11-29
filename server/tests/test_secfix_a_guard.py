@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from maxxing.engines import claude_code
+
 from conftest import wait_idle
 from test_agents import A, _create, _on, _run
 
@@ -24,11 +26,11 @@ def test_an_agent_without_sandbox_never_edits_its_own_settings(client, topic, mx
     _on(client)
     _create(client, sandbox=False, permission_mode="acceptEdits")
     root = mx["ws"]
-    deny = agent_guard.settings(A, agents.load(A))["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.policy(A, agents.load(A)))["permissions"]["deny"]
     assert f"Edit(/{root}/{A}/agent.json)" in deny and f"Edit(/{root}/{A}/CLAUDE.md)" in deny
     assert f"Edit(/{root}/{A}/.claude/**)" in deny
     agents.update(A, {"writable": ["."]})
-    deny = agent_guard.settings(A, agents.load(A))["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.policy(A, agents.load(A)))["permissions"]["deny"]
     assert len(deny) == len(set(deny)) and f"Edit(/{root}/{TOPIC}/CLAUDE.md)" in deny
 
 
@@ -169,7 +171,7 @@ def test_a_side_question_in_an_agent_session_keeps_the_agents_walls(client, topi
     fake = tmp_path / "claude"
     fake.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {seen}\ncat >/dev/null\necho '{{\"result\": \"hi\"}}'\n")
     fake.chmod(0o755)
-    monkeypatch.setattr(spawn, "claude_bin", lambda: str(fake))
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
 
     def settings() -> dict:
         argv = seen.read_text().splitlines()

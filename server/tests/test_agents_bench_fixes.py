@@ -104,7 +104,11 @@ def test_light_templates_run_on_the_small_model():
 
 
 def test_a_turn_gets_the_memory_of_the_levels_above(client, topic, tmp_path, monkeypatch):
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
+
+    def upper(cwd, root):                        # the runner asks the driver whether the engine loads them itself
+        return spawn.upper_memory(str(cwd), str(root), claude_code.Driver().loads_upper_memory(str(cwd)))
     _on(client)
     _create(client)
     root = Path(client.get("/api/workspace/tree").json()["root"])
@@ -115,7 +119,7 @@ def test_a_turn_gets_the_memory_of_the_levels_above(client, topic, tmp_path, mon
         if "@memory.md" not in (d / "CLAUDE.md").read_text():
             (d / "CLAUDE.md").write_text("# Level\n\n@memory.md\n")
     blog = root / "projects/acme/topics/blog"
-    note = spawn.upper_memory(str(blog), str(root))
+    note = upper(str(blog), str(root))
     assert note.startswith(spawn.UPPER_MEMORY) and "MEM-TOPIC" not in note       # its own: Claude Code loads it
     assert note.index("MEM-GLOBAL") < note.index("MEM-PROJECT")
     assert f"Contents of {root / 'projects/acme/memory.md'}:" in note
@@ -127,9 +131,9 @@ def test_a_turn_gets_the_memory_of_the_levels_above(client, topic, tmp_path, mon
     assert said.index("MEM-GLOBAL") < said.index("MEM-PROJECT") < said.index("MEM-TOPIC")
     # a level that does not import its memory, no workspace, a folder outside it, the imports approved by hand
     (root / "projects/acme/CLAUDE.md").write_text("# Project acme\n")
-    assert "MEM-PROJECT" not in spawn.upper_memory(str(blog), str(root))
-    assert spawn.upper_memory(str(blog), "") == "" and spawn.upper_memory(str(tmp_path), str(root)) == ""
-    assert spawn.upper_memory(str(root), str(root)) == ""
+    assert "MEM-PROJECT" not in upper(str(blog), str(root))
+    assert upper(str(blog), "") == "" and upper(str(tmp_path), str(root)) == ""
+    assert upper(str(root), str(root)) == ""
     blank = (Path(__file__).resolve().parents[2] / "templates/workspace/memory.md").read_text()
     assert not spawn._has_facts(blank) and not spawn._has_facts("# Project acme - memory\n\n")   # nobody wrote in it
     assert spawn._has_facts(blank + "- 2026-11-14: a fact\n")
@@ -138,7 +142,7 @@ def test_a_turn_gets_the_memory_of_the_levels_above(client, topic, tmp_path, mon
     (home / ".claude.json").write_text(json.dumps({"projects": {str(blog): {"hasClaudeMdExternalIncludesApproved": True}}}))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("HOME", str(home))
-    assert spawn.upper_memory(str(blog), str(root)) == ""
+    assert upper(str(blog), str(root)) == ""
 
 
 def test_switching_the_distro_profile_off_is_never_half_done(tmp_path, monkeypatch):

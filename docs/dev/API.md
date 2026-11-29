@@ -170,15 +170,32 @@ previous night — open streams then receive `reset`. **Event** (normalised):
   // from?: {kind: session|agent|cron|feed|mail|group|manual|cli|github|system, title?, path?, session?,
   //         reports?:[{id, outcome: done|asks|failed}]} - not typed by the owner (shown as a card); shown?: the part
   //         of the text meant for the owner (the rest is instructions for Claude)
+  // client_ids?:[str] - the web pages' ids of the message(s) it carries (a reload checks them) ·
+  // injected?:true - added to a running turn (POST /inject), not the start of a turn ·
+  // mentions?:[{kind: jarvis|session|agent|team, ref, label, group?, avatar?}] - the @ of the composer (drawn as chips)
 {type:"voice_text", text, error:str|null, stopped?:true, at}   // transcript of the voice message just above (error: not transcribed, nothing sent to Claude)
-{type:"assistant", text, at}                       // markdown
+{type:"assistant", text, error?, at}                // markdown; error = the API refused the call (short code: rate_limit, server_error…)
 {type:"thinking", text, at}
-{type:"tool_use", id, name, input, input_lines?, summary, at}     // summary = one-line human string ("Read src/app.py", "Bash: ls -la")
+{type:"tool_use", id, name, kind, server?, paths?, input, input_lines?, summary, at}   // summary = one-line human string ("Read src/app.py", "Bash: ls -la")
+                                                    // name = the engine's own tool name (a label, nothing else: Claude Code `Bash`, OpenCode `bash`…);
+                                                    // kind = what it does, one of shell|read|write|edit|search|fetch|web_search|mcp|subagent|todo|
+                                                    // skill|plan|ask_user|other: the UI draws by kind, on every event (the server translates old sessions);
+                                                    // server = the MCP server (kind mcp); paths = the files written (kinds write / edit);
+                                                    // input, whatever the engine, for the kinds: shell {command, description?, run_in_background?} ·
+                                                    // read {file_path, offset?, limit?} · write {file_path, content} · edit {file_path, old_string,
+                                                    // new_string} or {file_path, edits:[{old_string,new_string}]} · search {pattern, path?} ·
+                                                    // fetch {url, prompt?} · web_search {query} · subagent {description, prompt, subagent_type?} ·
+                                                    // todo {todos:[{content, status: pending|in_progress|completed}]} · skill {skill}; other kinds: as given
                                                     // input text fields over 20,000 chars are clipped; input_lines = {field: real line count} of the clipped top-level ones
 {type:"tool_result", tool_use_id, text, is_error, at}   // text truncated to 20 kB
-{type:"init", model, cwd, at, same?}        // same: a turn of a Claude process that already ran one (its background tasks run on)
-{type:"result", ok, cost_usd, duration_ms, model, usage:{input,output,cache_read,cache_write}, at}   // cost_usd = this turn only (the raw total_cost_usd is the thread's running total)
-{type:"note", text, level:"info"|"warn"|"error", at}   // compact, handoff, resume fallback, stop…
+{type:"init", model, cwd, engine, at, same?}        // engine: claude-code|opencode|codex; same: a turn of a Claude process that already ran one (its background tasks run on)
+{type:"result", ok, cost_usd, duration_ms, model, usage:{input,output,cache_read,cache_write}, at,
+         stop_reason?, cost_kind?, context_tokens?, context_window?, errors?}   // cost_usd = this turn only (the raw total_cost_usd is the thread's running total)
+                                                    // stop_reason: done|error|interrupted|budget|auth|rate_limit|resume_lost · cost_kind: reported (said by the
+                                                    // engine) | estimated (from its tokens) | none (unknown) · context_* = the context of the last call · errors = short texts
+{type:"note", text, level:"info"|"warn"|"error", failed?:true, at}   // compact, handoff, resume fallback, stop…; failed: the turn's process ended on a failure
+{type:"changes", n, repos:[{root, name, branch, approx, add, del, files, more}], at}   // what turn n changed in git repositories (Changes view);
+                                                    // files = [{path, old, status, add, del, binary}] (the first ones; more = how many are left out)
 {type:"hide", ref, hidden, at}                      // ref = `at` of a user event: hidden (true) or shown again{type:"task", id, tool_use_id?, at, state?, kind?, background?, description?, agent_type?, activity?, last_tool?, tokens?, tools?, duration_ms?, summary?}
                                                     // background work of Claude Code (task_started / _progress / _updated / _notification):
                                                     // a partial update, merged on `id`; `tool_use_id` = the Agent / Bash call that started it.
@@ -687,8 +704,8 @@ create <p>/<t>/<a> | show | cron | webhook | watch | export <agent> | import <fi
 
 ## Sandbox, rules, subagents (agent_guard.py, agent_format.py)
 
-A turn in an agent folder gets one `--settings` (spawn.settings_args merges the server deny rules with
-`agent_guard.settings`): with `sandbox`, `sandbox: {enabled, allowUnsandboxedCommands: false, failIfUnavailable: true,
+A turn in an agent folder gets one `--settings` (`claude_code.policy_settings` of the server's base policy merged with
+`agent_guard.policy`): with `sandbox`, `sandbox: {enabled, allowUnsandboxedCommands: false, failIfUnavailable: true,
 autoAllowBashIfSandboxed: true, excludedCommands: ["maxxing:*"], filesystem: {denyRead: secret_paths(), allowWrite:
 [agent folder, writable...]}, network: {allowedDomains: domains}}` + `permissions.deny` Read/Edit on the same secret
 paths (the sandbox covers shell commands only) + `permissions.allow` `Bash(maxxing:*)` (an excluded command still needs a

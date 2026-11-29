@@ -109,3 +109,134 @@ def test_the_drivers_commands_of_claude_code():
     assert d.start_failure(1, "No conversation found with session ID: x", []) == "thread_lost"
     assert d.start_failure(1, "Error: Session ID abc is already in use.", []) == "thread_exists"
     assert d.start_failure(1, "boom", []) == ""
+
+
+# ---- tool rules ------------------------------------------------------------------------------------------------
+def test_rules_parse_neutral_and_native_rules():
+    from maxxing.engines import rules
+    assert rules.parse("shell(git push:*)") == ("shell", "git push:*", False)
+    assert rules.parse("web_search") == ("web_search", "", False)
+    assert rules.parse("mcp(github)") == ("mcp", "github", False)
+    assert rules.parse("Bash(npm test:*)") == ("shell", "npm test:*", True)             # native: its kind is known
+    assert rules.parse("Grep") == ("search", "", True)
+    assert rules.parse("mcp__github__create_issue") == ("mcp", "github/create_issue", True)
+    assert rules.parse("mcp__github") == ("mcp", "github", True)
+    assert rules.parse("Unheard(x)") == ("other", "x", True)
+    assert rules.parse("not a rule!") == ("", "", False) and rules.parse("") == ("", "", False)
+    assert rules.mcp_servers(["mcp(a)", "mcp__b", "mcp(c/tool)", "shell"]) == {"a", "b"}
+    assert rules.kinds(["shell", "read(/x/**)", "edit"]) == {"shell", "edit"}
+
+
+def test_claude_code_writes_every_kind_of_rule_in_its_own_words():
+    n = claude_code.native_rules
+    assert n("shell(git push:*)") == ["Bash(git push:*)"] and n("shell") == ["Bash"]
+    assert n("read(/etc/passwd)") == ["Read(//etc/passwd)"]                        # an absolute path gets a second slash
+    assert n("edit(/srv/site/**)") == ["Edit(//srv/site/**)"] and n("write(/a/b)") == ["Write(//a/b)"]
+    assert n("edit(relative/**)") == ["Edit(relative/**)"]                         # not absolute: as it is
+    assert n("search") == ["Grep", "Glob"] and n("search(src/**)") == ["Grep(src/**)", "Glob(src/**)"]
+    assert n("fetch(domain:example.com)") == ["WebFetch(domain:example.com)"] and n("web_search") == ["WebSearch"]
+    assert n("subagent") == ["Agent"] and n("todo") == ["TodoWrite"] and n("ask_user") == ["AskUserQuestion"]
+    assert n("mcp(github)") == ["mcp__github"] and n("mcp(github/create_issue)") == ["mcp__github__create_issue"]
+    assert n("mcp()") == []
+    for native in ("Bash(rm -rf /*)", "Read(//etc/**)", "mcp__srv__tool", "Agent", "WebFetch(domain:a.b)"):
+        assert n(native) == [native]                                              # a rule in its own words: untouched
+    assert n("") == []
+    assert claude_code._native_all(["shell", "search", "shell", "Grep"]) == ["Bash", "Grep", "Glob"]
+
+
+def test_a_policy_merges_rules_and_the_walls_of_the_one_on_top():
+    base = C.Policy(deny=["edit(/a/**)", "read(/s)"], allow=["shell(ls:*)"], guard="a/b")
+    walls = C.Policy(deny=["read(/s)", "shell(rm:*)"], walled=True, write=["/w"], hidden=["/home"], read=["/home/bin"],
+                     network=["example.com"], retry_outside=True, auto_shell=False, outside=["maxxing"])
+    out = base.merged(walls)
+    assert out.deny == ["edit(/a/**)", "read(/s)", "shell(rm:*)"] and out.allow == ["shell(ls:*)"] and out.guard == "a/b"
+    assert out.walled and out.write == ["/w"] and out.hidden == ["/home"] and out.network == ["example.com"]
+    assert out.retry_outside and not out.auto_shell and out.outside == ["maxxing"]
+    assert base.deny == ["edit(/a/**)", "read(/s)"] and not base.walled          # nobody is changed in place
+    plain = C.Policy(deny=["web_search"]).merged(base)
+    assert not plain.walled and plain.deny == ["web_search", "edit(/a/**)", "read(/s)"]   # no walls on top: none
+    assert base.merged(None) is base
+    assert C.Policy.from_json(walls.to_json()) == walls and C.Policy.from_json(None) == C.Policy()
+
+
+def test_policy_settings_of_a_walled_policy_is_claude_codes_settings_object(monkeypatch):
+    from maxxing import agent_guard
+    monkeypatch.setattr(agent_guard, "hook_command", lambda agent: f"hook {agent}")
+    p = C.Policy(deny=["edit(/ws/infra.json)", "read(/srv/secrets.json)", "Bash(rm:*)"], allow=["mcp(maxxing-browser)"],
+                 guard="projects/a/agents/b", walled=True, write=["/w", "/w2"], read_only=["/w/.git"],
+                 hidden=["/home/me"], read=["/home/me/.local/bin"], network=["example.com", "*.example.org"],
+                 retry_outside=True, auto_shell=False, outside=["maxxing", "git push"])
+    assert claude_code.policy_settings(p) == {
+        "sandbox": {"enabled": True, "allowUnsandboxedCommands": True, "failIfUnavailable": True,
+                    "autoAllowBashIfSandboxed": False, "excludedCommands": ["maxxing:*", "git push:*"],
+                    "filesystem": {"denyRead": ["/home/me"], "allowRead": ["/home/me/.local/bin"],
+                                   "allowWrite": ["/w", "/w2"], "denyWrite": ["/w/.git"]},
+                    "network": {"allowedDomains": ["example.com", "*.example.org"]}},
+        "permissions": {"deny": ["Edit(//ws/infra.json)", "Read(//srv/secrets.json)", "Bash(rm:*)"],
+                        "allow": ["mcp__maxxing-browser"]},
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
+                                                             "command": "hook projects/a/agents/b"}]}]}}
+    bare = claude_code.policy_settings(C.Policy())
+    assert bare == {"permissions": {"deny": []}}                                  # no walls, no hook, no allow list
+    open_net = claude_code.policy_settings(C.Policy(walled=True))
+    assert "network" not in open_net["sandbox"] and open_net["sandbox"]["allowUnsandboxedCommands"] is False
+
+
+# ---- the command line of a turn --------------------------------------------------------------------------------------
+def _flag(argv, name):
+    return [argv[i + 1] for i, a in enumerate(argv) if a == name]
+
+
+def test_a_fresh_turn_of_claude_code_is_one_stream_json_command(mx, monkeypatch):
+    from maxxing import config
+    monkeypatch.setattr(config, "load_config", lambda: {**config.DEFAULT_CONFIG, "background_agents": False})
+    spec = C.TurnSpec(session="s1", cwd="/w", path="projects/a/topics/b", thread="11111111-1111-1111-1111-111111111111",
+                      model="sonnet", effort="high", mode="acceptEdits", system="NOTE", env={"MAXXING_SESSION": "s1",
+                                                                                              "OTHER": "no"},
+                      policy=C.Policy(deny=["read(/s)"]))
+    plan = claude_code.Driver().launch(spec)
+    a = plan.argv
+    assert a[1:5] == ["-p", "--output-format", "stream-json", "--verbose"] and plan.cwd == "/w"
+    assert _flag(a, "--permission-mode") == ["acceptEdits"] and "--dangerously-skip-permissions" not in a
+    assert json.loads(_flag(a, "--settings")[0]) == {"permissions": {"deny": ["Read(//s)"]}}
+    (note,) = _flag(a, "--append-system-prompt")
+    assert note.startswith(claude_code.FOREGROUND_AGENTS) and note.endswith("NOTE")
+    assert _flag(a, "--model") == ["sonnet"] and _flag(a, "--effort") == ["high"]
+    assert _flag(a, "--input-format") == ["stream-json"]
+    assert _flag(a, "--session-id") == ["11111111-1111-1111-1111-111111111111"] and "--resume" not in a
+    for absent in ("--allowedTools", "--disallowedTools", "--max-budget-usd", "--add-dir", "--strict-mcp-config",
+                   "--mcp-config", "--permission-prompt-tool", "--agents"):
+        assert absent not in a
+    assert plan.env["MAXXING_SESSION"] == "s1" and plan.env["OTHER"] == "no"      # the spec's env is added
+    assert plan.env["BASH_MAX_OUTPUT_LENGTH"] == str(claude_code.BASH_OUTPUT_MAX)
+
+
+def test_a_resumed_turn_with_everything_asked_for(mx, monkeypatch):
+    from maxxing import config
+    monkeypatch.setattr(config, "load_config", lambda: {**config.DEFAULT_CONFIG, "background_agents": True})
+    spec = C.TurnSpec(session="s1", cwd="/w", thread="t-1", fresh=False, mode="bypass", system="NOTE", stream=False,
+                      subagents={"helper": {"description": "d", "prompt": "p"}},
+                      mcp_configs=["/f/one.json", "/f/two.json"], mcp_strict=True, approval_tool="mcp__srv__ask",
+                      tools_free=["mcp(maxxing-browser)", "Read"], tools_off=["shell", "mcp(github/delete)"],
+                      budget_usd=1.5, add_dirs=["/extra", "/extra2"], compact_window=300000)
+    plan = claude_code.Driver().launch(spec)
+    a = plan.argv
+    assert _flag(a, "--resume") == ["t-1"] and "--session-id" not in a
+    assert "--dangerously-skip-permissions" in a and "--permission-mode" not in a
+    assert "--input-format" not in a                                            # nothing more comes through stdin
+    assert _flag(a, "--append-system-prompt") == ["NOTE"]                       # background_agents: no foreground rule
+    assert json.loads(_flag(a, "--agents")[0]) == {"helper": {"description": "d", "prompt": "p"}}
+    assert _flag(a, "--allowedTools") == ["mcp__maxxing-browser,Read"]          # one flag only
+    assert _flag(a, "--disallowedTools") == ["Bash,mcp__github__delete"]
+    assert _flag(a, "--max-budget-usd") == ["1.50"] and _flag(a, "--add-dir") == ["/extra", "/extra2"]
+    assert "--strict-mcp-config" in a and _flag(a, "--mcp-config") == ["/f/one.json", "/f/two.json"]
+    assert a.index("--strict-mcp-config") < a.index("--mcp-config")
+    assert _flag(a, "--permission-prompt-tool") == ["mcp__srv__ask"]
+    assert plan.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == str(300000 + claude_code.COMPACT_WINDOW_MARGIN)
+
+
+def test_no_window_no_compaction_variable(mx, monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", raising=False)
+    plan = claude_code.Driver().launch(C.TurnSpec(session="s", cwd="/w", thread="t"))
+    assert "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in plan.env
+    assert claude_code.compact_window_env(None) is None and claude_code.compact_window_env(-5) is None

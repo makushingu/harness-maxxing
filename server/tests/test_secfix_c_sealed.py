@@ -192,6 +192,7 @@ def test_encrypt_refuses_a_damaged_clear_file(creds, capsys):
 
 
 def test_encrypt_warns_about_a_clear_copy_of_a_damaged_store(creds, capsys):
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
     config.secrets_path().write_text("{not json")
     config.set_secret("telegram_token", "123:abc")             # repaired: the damaged file is kept as a copy
@@ -201,7 +202,7 @@ def test_encrypt_warns_about_a_clear_copy_of_a_damaged_store(creds, capsys):
     assert keys("encrypt") == 0
     out = capsys.readouterr().out
     assert str(copy) in out and "still in clear" in out
-    rules = spawn.deny_rules({"protect_secrets": True})
+    rules = claude_code.policy_settings(spawn.base_policy({"protect_secrets": True}))["permissions"]["deny"]
     assert f"Read(/{config.STATE / 'secrets.json.damaged-*'})" in rules
 
 

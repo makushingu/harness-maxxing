@@ -37,6 +37,7 @@ from maxxing.engines import adapter, mcp_bridge, skills
 
 ID, LABEL = "opencode", "OpenCode"
 TOOL_RULES = True       # matrix `tool_rules`: its permissions refuse what Claude Code's rules refuse
+FORWARDED_ENV = ("MAXXING_OPENCODE_BIN", "FAKE_OPENCODE_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
 ADAPTER_VERSION = "1"

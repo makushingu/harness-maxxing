@@ -111,8 +111,8 @@ def state(engine: str, *parts: str) -> Path:
 def command(engine: str) -> list[str]:
     """argv[0..] that replaces `claude` for this engine (the adapter takes Claude Code's flags)."""
     if engine == DEFAULT:
-        from maxxing.sessions import spawn
-        return [spawn.claude_bin()]
+        from maxxing.engines import claude_code
+        return [claude_code.claude_bin()]
     explicit = os.environ.get(f"MAXXING_ENGINE_{engine.upper().replace('-', '_')}_CMD")   # tests: a fake adapter
     if explicit:
         return explicit.split()
@@ -264,6 +264,17 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
     return ""
 
 
+def forwarded_env() -> tuple[str, ...]:
+    """The environment names of the engines (their binary, their test doubles) the runner unit must receive: each
+    engine module declares its own (`FORWARDED_ENV`)."""
+    out: list[str] = []
+    for e in ORDER:
+        mod = module(e)
+        out += [n for n in getattr(mod, "FORWARDED_ENV", ()) if n not in out]
+    out += [k for k in os.environ if k.startswith("MAXXING_ENGINE_") and k.endswith("_CMD") and k not in out]
+    return tuple(out)
+
+
 def module(engine: str):
     """The module of an engine (`maxxing.engines.<id>`: `info(cfg, keys)`, optional `install()`, `models()`), None for
     an engine without one yet (planned). Same shape for every engine, Claude Code included (engines/claude_code.py)."""
@@ -286,7 +297,8 @@ def driver(engine: str):
         cls = getattr(mod, "Driver", None)
         if cls is None:                               # until its own driver exists: it speaks Claude Code's protocol
             from maxxing.engines import claude_code
-            cls = claude_code.Imitation
+            _DRIVERS[engine] = claude_code.Imitation(engine)
+            return _DRIVERS[engine]
         _DRIVERS[engine] = cls()
     return _DRIVERS[engine]
 
@@ -298,66 +310,33 @@ def runner_caps(engine: str) -> list[str]:
 
 
 def quick(prompt: str, *, system: str = "", model: str = "", small: bool = True, timeout: float = 90,
-          cwd: str | None = None, tools: str | None = "", add_dirs: tuple | list = (), extra: tuple | list = (),
-          env_extra: dict | None = None) -> dict:
+          cwd: str | None = None, tools: tuple | list | None = (), add_dirs: tuple | list = (),
+          append_system: str = "", guarded: bool = False, env_extra: dict | None = None) -> dict:
     """A short internal call on the active engine (titles, summaries, Team, commit messages, proposals): prompt in,
     text out, no saved thread, no MCP server. `model` "" = the engine's small model (`small`) or its default;
     a Claude alias given to another engine becomes that engine's small / default model (resolve_model).
-    `tools`: "" none (default), "Read,Grep,Glob" only those, None the engine's usual set.
-    -> {ok, text, cost, error, engine, model}. Same protocol for every engine (`-p --output-format json`)."""
-    import json as _json
-    import subprocess
+    `tools`: the kinds of tools it may use (contract.TOOL_KINDS) - () none (default), ("read", "search") only
+    those, None the engine's usual set. `system` replaces the engine's instructions, `append_system` adds to them.
+    `guarded`: under Harness's base policy (the secrets stay unread).
+    -> {ok, text, cost, duration_ms, error, engine, model} (+ `timeout` / `spawn_failed`: True)."""
     from maxxing import config, providers
-    from maxxing.sessions import spawn
     cfg = config.load_config()
     eng = active(cfg)
     m = resolve_model(eng, model, cfg, small=small and not model)
     if eng == DEFAULT and not provider_of(m) and _claude_id(m or "default"):
         m = _through_provider(cfg, m, small) or m
-    out = {"ok": False, "text": "", "cost": 0.0, "error": "", "engine": eng, "model": m}
+    out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": "", "engine": eng, "model": m}
     if why := providers.missing_for(cfg, eng, m):
         out["error"] = why
         return out
-    cmd = [*command(eng), "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
-           "--disable-slash-commands"]
-    cmd += ["--model", providers.cli_model(eng, m)] if m else []
-    if tools is not None:
-        cmd += ["--tools", tools] + (["--allowedTools", tools] if tools else [])
-    cmd += ["--system-prompt", system] if system else []
-    for d in add_dirs:
-        cmd += ["--add-dir", str(d)]
-    cmd += list(extra)
-    env = spawn.claude_env(env_extra, "default")
-    for k, v in providers.engine_env(cfg, eng, m).items():
-        if v:
-            env[k] = v
-        else:
-            env.pop(k, None)
+    policy = None
+    if guarded:
+        from maxxing.sessions import spawn
+        policy = spawn.base_policy(cfg)
     text = prompt.encode("utf-8", "replace").decode("utf-8")   # a lone surrogate cannot be written to the pipe
-    try:
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=timeout,
-                           cwd=cwd or str(config.state_dir("quick")), env=env)
-    except subprocess.TimeoutExpired:
-        out.update(error=f"No answer from {caps(eng)['label']} after {int(timeout)} s", timeout=True)
-        return out
-    except (OSError, ValueError) as e:
-        out.update(error=f"{caps(eng)['label']} could not start: {e}"[:300], spawn_failed=True)
-        return out
-    try:
-        data = _json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except ValueError:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    out["cost"] = float(data.get("total_cost_usd") or 0)
-    out["text"] = str(data.get("result") or "")
-    out["raw"] = data
-    if r.returncode != 0 or data.get("is_error") or not data:
-        errs = data.get("errors") if isinstance(data.get("errors"), list) else []
-        out["error"] = ("; ".join(map(str, errs)) or (r.stderr or "").strip()[-300:]
-                        or f"{caps(eng)['label']} exited with code {r.returncode}")[:300]
-        return out
-    out["ok"] = True
+    out.update(driver(eng).quick(text, system=system, model=m, tools=tools, add_dirs=list(add_dirs),
+                                 append_system=append_system, policy=policy, timeout=timeout,
+                                 cwd=cwd or str(config.state_dir("quick")), env_extra=env_extra))
     return out
 
 

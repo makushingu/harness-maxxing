@@ -1183,9 +1183,11 @@ def _job_env(job: dict) -> dict[str, str]:
     vault keys flagged `expose` (a key limited to topics: only when the job's `topic_path` is one of them)."""
     topic = str(job.get("topic_path") or "")
     try:
+        from .engines import claude_code
         from .sessions import spawn
         env = spawn.base_env()
-        env.update(spawn.auth_env(path=topic))
+        env.update(spawn.vault_env(path=topic))
+        env.update(claude_code.account_env())
     except Exception:
         env = dict(os.environ)
         try:

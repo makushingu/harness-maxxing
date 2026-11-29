@@ -3,19 +3,20 @@
 // language of the session); without one, the first command of the line is recognised (`bashAction`). What the call
 // really runs stays on screen next to it (the command, the path, the pattern) and in full when the card opens.
 import type { TKey, TFn } from '@/i18n'
+import type { ToolKind } from '@/lib/types'
 
 type T = TFn
 type Input = Record<string, unknown>
 
 /** What a call does, for the grouping of read-only calls ("Explored 4 files · 2 searches"). */
-type ToolKind = 'read' | 'search' | 'list' | 'look' | 'other'
+type GroupKind = 'read' | 'search' | 'list' | 'look' | 'other'
 
 type ToolLabel = {
   /** The sentence shown in front ("Runs the tests"). */
   title: string
   /** What it runs, shown after it in monospace (command, path, pattern…); '' = nothing more. */
   detail: string
-  kind: ToolKind
+  kind: GroupKind
   /** A command that deletes or rewrites things for good: its command always shows, with a badge. */
   danger: boolean
 }
@@ -79,7 +80,7 @@ const firstArg = (args: string[]) => {
 }
 
 /** A Bash line without a sentence -> [i18n key, its values, kind], or null (the raw command is shown). */
-function bashAction(command: string): [string, Record<string, string>, ToolKind] | null {
+function bashAction(command: string): [string, Record<string, string>, GroupKind] | null {
   const w = mainCommand(command)
   if (!w.length) return null
   const cmd = base(w[0])
@@ -259,13 +260,15 @@ function bashAction(command: string): [string, Record<string, string>, ToolKind]
 }
 
 /** The title and detail of a tool call. `rel` shortens a path for display (relative to the topic). */
-export function toolLabel(name: string, input: Input, tr: T, rel: (path: string) => string): ToolLabel {
+export function toolLabel(name: string, kind: ToolKind, input: Input, tr: T, rel: (path: string) => string): ToolLabel {
   const t = (key: string, vars?: Record<string, string | number>) => tr(key as TKey, vars)
   const g = (k: string) => str(input[k])
-  const label = (title: string, detail = '', kind: ToolKind = 'other', danger = false): ToolLabel => ({ title: title || name, detail, kind, danger })
+  const label = (title: string, detail = '', kind: GroupKind = 'other', danger = false): ToolLabel => ({ title: title || name, detail, kind, danger })
   const where = (p: string) => (p ? t('tl.in', { where: rel(p) }) : '')
-  switch (name) {
-    case 'Bash': {
+  switch (kind) {
+    case 'shell': {
+      if (name === 'BashOutput') return label(t('tl.bashOutput'))
+      if (name === 'KillShell' || name === 'KillBash') return label(t('tl.killShell'))
       const cmd = one(g('command'), 400)
       const danger = isDangerous(g('command'))
       const action = bashAction(g('command'))
@@ -274,44 +277,36 @@ export function toolLabel(name: string, input: Input, tr: T, rel: (path: string)
       if (action) return label(t(action[0], action[1]), cmd, danger ? 'other' : action[2], danger)
       return label(t('tl.bash.run'), cmd, 'other', danger)
     }
-    case 'BashOutput':
-      return label(t('tl.bashOutput'))
-    case 'KillShell':
-    case 'KillBash':
-      return label(t('tl.killShell'))
-    case 'Read':
-    case 'NotebookRead':
+    case 'read':
       return label(t('tl.read'), rel(g('file_path') || g('notebook_path')), 'read')
-    case 'Write':
+    case 'write':
       return label(t('tl.write'), rel(g('file_path')))
-    case 'Edit':
-    case 'MultiEdit':
-    case 'NotebookEdit':
+    case 'edit':
       return label(t('tl.edit'), rel(g('file_path') || g('notebook_path')))
-    case 'Grep':
+    case 'search':
+      if (isListing(name)) return label(t('tl.bash.list'), rel(g('path')), 'list')
+      if (/^glob$/i.test(name)) return label(t('tl.glob'), `${g('pattern')}${g('path') ? ` ${where(g('path'))}` : ''}`, 'search')
       return label(t('tl.grep', { what: one(g('pattern'), 60) }), where(g('path')) || g('glob'), 'search')
-    case 'Glob':
-      return label(t('tl.glob'), `${g('pattern')}${g('path') ? ` ${where(g('path'))}` : ''}`, 'search')
-    case 'LS':
-      return label(t('tl.bash.list'), rel(g('path')), 'list')
-    case 'WebFetch':
+    case 'fetch':
       return label(t('tl.webFetch'), g('url'))
-    case 'WebSearch':
+    case 'web_search':
       return label(t('tl.webSearch'), g('query'))
-    case 'Task':
-    case 'Agent':
+    case 'subagent':
       return label(g('description') || t('tl.agent'), g('subagent_type'))
-    case 'TodoWrite': {
+    case 'todo': {
       const n = Array.isArray(input.todos) ? input.todos.length : 0
       return label(t('tl.todos', { count: n }))
     }
-    case 'Skill':
+    case 'skill':
       return label(t('tl.skill'), g('skill') || g('name'))
-    case 'ToolSearch':
-      return label(t('tl.toolSearch'), g('query'))
+    case 'other':
+      if (name === 'ToolSearch') return label(t('tl.toolSearch'), g('query'))
   }
   return { title: '', detail: '', kind: 'other', danger: false } // the card keeps its name and summary
 }
+
+/** A search tool that lists a folder (`LS`) rather than looks for something. */
+const isListing = (name: string) => /^(ls|list)$/i.test(name)
 
 /** Options that make a read-only command write or run something (`find -delete`, `sort -o`, `rg --pre`, `git -c`). */
 const UNSAFE_OPT = /^(-delete|-exec\S*|-ok\S*|-fprint\S*|-fls|--output\S*|--pre\S*)$/
@@ -327,16 +322,15 @@ const UNSAFE_BY_CMD: Record<string, RegExp> = {
 /** The kind of a call without its texts (grouping in the thread). A group is folded, so a Bash line joins one only
  *  when EVERY command in it only reads: no pipe into another program, no `$(…)`, no second line, no background job,
  *  no redirection into a file, no option that writes or runs something. Anything unsure is 'other' (shown alone). */
-export function toolKind(name: string, input: Input): ToolKind {
-  if (name === 'Read' || name === 'NotebookRead') return 'read'
-  if (name === 'Grep' || name === 'Glob') return 'search'
-  if (name === 'LS') return 'list'
-  if (name !== 'Bash') return 'other'
-  const cmd = str(input.command)
+export function toolKind(name: string, kind: ToolKind, input: Input): GroupKind {
+  if (kind === 'read') return 'read'
+  if (kind === 'search') return isListing(name) ? 'list' : 'search'
+  if (kind !== 'shell' || typeof input.command !== 'string') return 'other'
+  const cmd = input.command
   if (cmd.length > PARSE_MAX || /[\n\r`]|\$\(|<\(|>\(/.test(cmd) || isDangerous(cmd)) return 'other'
   const plain = cmd.replace(/\d*>>?\s*\/dev\/null/g, '').replace(/\d*>&\d/g, '')
   if (/>|\btee\b/.test(plain) || /(^|[^&])&([^&]|$)/.test(plain)) return 'other' // writes a file, or runs in the background
-  let kind: ToolKind | null = null
+  let found: GroupKind | null = null
   for (const seg of plain.split(/&&|\|\||;|\|/)) {
     const words = seg.trim().split(/\s+/).filter(Boolean)
     if (!words.length) continue
@@ -346,7 +340,7 @@ export function toolKind(name: string, input: Input): ToolKind {
     if (words[0] === 'uniq' && words.slice(1).filter((w) => !w.startsWith('-')).length > 1) return 'other' // uniq IN OUT writes OUT
     const k = bashAction(seg)?.[2]
     if (!k || k === 'other') return 'other'
-    kind ??= k
+    found ??= k
   }
-  return kind ?? 'other'
+  return found ?? 'other'
 }

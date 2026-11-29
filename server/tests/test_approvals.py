@@ -9,6 +9,8 @@ import threading
 import time
 from pathlib import Path
 
+from maxxing.engines import claude_code
+
 import pytest
 
 from conftest import wait_for, wait_idle
@@ -600,8 +602,9 @@ def test_mode_ask_is_accepted_everywhere(client, topic):
     assert client.put("/api/claude/settings", json={"permission_mode": "ask"}).status_code == 200
     assert client.put("/api/claude/settings", json={"permission_mode": "nope"}).status_code == 400
     assert client.patch("/api/workspace/projects/acme/topics/blog", json={"permission_mode": "ask"}).status_code == 200
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
-    assert spawn.permission_args("ask") == (["--permission-mode", "default"], {})
+    assert claude_code.permission_args("ask") == (["--permission-mode", "default"], {})
 
 
 def test_a_lone_surrogate_in_a_request_keeps_the_list_working_and_can_only_be_denied(client, mx):
@@ -667,7 +670,7 @@ def test_a_topic_in_mode_sandbox_runs_in_claude_codes_sandbox_and_full_access_le
 def test_a_sandboxed_topic_session_cannot_edit_anything_in_its_agents_folder(client, topic, mx):
     from maxxing import agent_guard, config
     folder = config.workspace() / topic
-    deny = agent_guard.topic_settings(topic)["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.topic_policy(topic))["permissions"]["deny"]
     assert f"Edit(/{folder}/agents/**)" in deny      # an agent's .claude/settings.json (hooks), .mcp.json, CLAUDE.md
     assert f"Edit(/{folder}/.maxxing.json)" in deny and f"Edit(/{folder}/.claude/settings.json)" in deny
 
@@ -734,7 +737,7 @@ def test_the_feed_buttons_of_a_request_that_is_gone_end_the_event(client, mx):
 
 def test_a_sandboxed_topic_never_runs_a_path_taking_command_outside_without_asking(topic):
     from maxxing import agent_guard
-    allow = agent_guard.topic_settings(topic)["permissions"]["allow"]
+    allow = claude_code.policy_settings(agent_guard.topic_policy(topic))["permissions"]["allow"]
     assert "Bash(maxxing tasks:*)" in allow
     assert not any(r.startswith(("Bash(maxxing pdf", "Bash(maxxing video")) for r in allow)
 
@@ -742,7 +745,7 @@ def test_a_sandboxed_topic_never_runs_a_path_taking_command_outside_without_aski
 def test_a_sandboxed_separate_copy_cannot_change_its_own_claude_settings(topic, tmp_path):
     from maxxing import agent_guard
     copy = str(tmp_path / "copy")
-    st = agent_guard.topic_settings(topic, copy)
+    st = claude_code.policy_settings(agent_guard.topic_policy(topic, copy))
     assert copy in st["sandbox"]["filesystem"]["allowWrite"]
     deny_write = st["sandbox"]["filesystem"]["denyWrite"]
     assert {f"{copy}/.claude/settings.json", f"{copy}/.mcp.json", f"{copy}/.maxxing.json"} <= set(deny_write)

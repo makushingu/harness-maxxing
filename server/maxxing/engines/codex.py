@@ -38,6 +38,7 @@ from maxxing.engines import adapter, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
 TOOL_RULES = False      # matrix `tool_rules`: no rules of its own, "Protect the secrets" hides the files (adapter.main)
+FORWARDED_ENV = ("MAXXING_CODEX_BIN", "FAKE_CODEX_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "2"
 DEFAULT_MODEL = ""                   # "" = Codex's own default for the account (its catalogue's first model)

@@ -95,7 +95,7 @@ Python modules call each other only through these functions. Keep signatures sta
   `store.edit` only if the title is still `current` (the provisional one), then `bus.invalidate("sessions")`.
 - `ask_claude(message) -> str | None` - `claude -p --output-format json --model haiku --tools ""
   --no-session-persistence --strict-mcp-config --system-prompt …`, stdin = first 1000 chars, cwd
-  `<state>/claude-titles`, env `spawn.claude_env(None, "default")`, timeout 30 s; answer through `clean()`.
+  `<state>/claude-titles`, env `claude_code.claude_env(None, "default")`, timeout 30 s; answer through `clean()`.
 - `heuristic(message) -> str` - first sentence, leading FR/EN filler removed, cut at 40 chars on a word.
 - `provisional(message) -> str` - first 60 chars (+ "…"): the instant title, and the title when the switch is off.
 - `pending(sid) -> bool` - a short title is being made (between `schedule` and the end of its thread) or meta
@@ -362,9 +362,9 @@ call it), only the API and the page are cut.
 - **maxxing.agent_guard** (imports stay light: the runner reads it): `available(fresh)` -> `{ok, missing}` (bwrap,
   socat, the AppArmor profile `/etc/apparmor.d/bwrap-maxxing` when `kernel.apparmor_restrict_unprivileged_userns=1`;
   cached), `setup()` (root: apt `bubblewrap socat` + the profile; `maxxing agents sandbox-setup`), `secret_paths()`,
-  `mode(requested)` (bypass -> acceptEdits for a sandboxed turn), `settings(path, a)` (the `sandbox` block +
+  `mode(requested)` (bypass -> acceptEdits for a sandboxed turn), `policy(path, a)` (a `Policy`, which `claude_code.policy_settings` writes as: the `sandbox` block +
   `permissions.deny` on secrets + `allow Bash(maxxing:*)` / `WebFetch(domain:..)` + `hooks.PreToolUse` when `rules`),
-  `add_dirs`, `merge(base, extra)` (`spawn.settings_args`: over 64 KiB, the JSON goes in
+  `add_dirs`, `Policy.merged` (`claude_code.settings_args`: over 64 KiB, the JSON goes in
   `STATE/settings/<sha256>.json`, 0600, a week unused then removed: one argument is at most 128 KiB), `check_rules` / `hook(path)` (`python -m
   maxxing.agent_guard hook <agent path>`, deny + reason), `sandboxed_turn()` (cgroup `maxxing-<sid8>.service` of a
   sandboxed agent session), `locked_paths(path)` (`denyWrite` + `Edit` deny: the agent's `agent.json`, `CLAUDE.md`,
@@ -720,7 +720,7 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 Claude Code owns the data: user scope = `mcpServers` of `.claude.json` (in `CLAUDE_CONFIG_DIR` when Harness has its
 own Claude folder, else `~/.claude.json`), local scope = `projects[<abs folder>].mcpServers` (= one topic),
 project scope = `<folder>/.mcp.json` (read; remove edits the file). Writes go through the official CLI
-(`claude mcp add-json -s user|local`, `remove`) run with the turn environment (`spawn.claude_env()`) and the topic
+(`claude mcp add-json -s user|local`, `remove`) run with the turn environment (`claude_code.claude_env()`) and the topic
 folder as cwd; `.claude.json` is edited directly only for what the CLI cannot do (`on_workspace_change`: a renamed
 project/topic moves its `projects` keys; removing a server of a deleted folder) and to put back the literal
 secrets that `_add_json` leaves out of the `add-json` argument (visible in `ps`): the CLI gets `_redacted(cfg)`, then the

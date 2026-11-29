@@ -222,6 +222,7 @@ def test_the_end_of_a_turn_keeps_the_hold_of_the_next_queued_turn(client, topic,
 
 
 def test_an_agent_turn_has_one_system_note_with_the_owner_note_and_the_subagents_rule(client, topic):
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
     _on(client)
     _create(client)
@@ -230,7 +231,7 @@ def test_an_agent_turn_has_one_system_note_with_the_owner_note_and_the_subagents
     argv = _calls()[-1]["argv"]
     assert argv.count("--append-system-prompt") == 1        # Claude Code keeps only the last of several
     note = argv[argv.index("--append-system-prompt") + 1]
-    assert spawn.FOREGROUND_AGENTS in note and agents.OWNER_NOTE in note
+    assert claude_code.FOREGROUND_AGENTS in note and agents.OWNER_NOTE in note
 
 
 def test_a_failed_turn_never_reports_the_answer_of_the_turn_before(client, topic):

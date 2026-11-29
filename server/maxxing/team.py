@@ -670,14 +670,13 @@ def summarize(cid: str, ids: list[str] | None = None, since: float | None = None
             raise TeamError(504, "timeout", f"No summary after {SUMMARY_TIMEOUT_S} s")
         if r.get("spawn_failed"):
             raise TeamError(500, "spawn_failed", r["error"])
-        data = r.get("raw") or {}
         out = r["text"].strip()
         if not r["ok"] or not out:
             raise TeamError(502, "summary_failed", out or r["error"])
         return _post_mine(cid, out, kind="summary",
                           summary={"from": part[0]["at"], "to": part[-1]["at"], "count": len(part),
-                                   "cost_usd": round(float(data.get("total_cost_usd") or 0), 4),
-                                   "duration_ms": int(data.get("duration_ms") or (time.time() - t0) * 1000)})
+                                   "cost_usd": round(float(r.get("cost") or 0), 4),
+                                   "duration_ms": int(r.get("duration_ms") or (time.time() - t0) * 1000)})
     finally:
         _summarizing.discard(cid)
 

@@ -7,7 +7,7 @@ when it is newer than the installed one and nothing runs (no session turn runnin
 question, the last turn ended more than IDLE_AFTER_S ago), that exact version is installed the way Claude Code was
 installed (`claude install <v>` for the native installer, `npm install -g` in the same prefix for npm; another
 install is left alone). The update holds <state>/.claude-update.lock exclusively: a turn holds it shared while its
-Claude runs (sessions/runner.py), so an update never starts under a running Claude and a turn starting meanwhile
+Claude runs (engines/claude_code.py `in_use`), so an update never starts under a running Claude and a turn starting meanwhile
 waits for it. A version that does not start after the update is rolled back to the previous one.
 
 State: <state>/claude-update.json = {checked_at, latest, installed, last: {from, to, at, ok, error} | null,
@@ -131,9 +131,9 @@ def run_update(version: str) -> tuple[bool, str]:
 
 def _exclusive() -> int | None:
     """The update lock, exclusive, without waiting: None while a turn's Claude holds it (shared)."""
-    from .sessions import runner
+    from .engines import claude_code
     try:
-        fd = os.open(config.STATE / runner.UPDATE_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(config.STATE / claude_code.UPDATE_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:
         return None
     try:

@@ -190,16 +190,16 @@ plan mode, agents, sandboxed / approval agents, permission modes in use) for the
 ### 3.3 Internal one-shot calls: `engines.quick`
 
 Titles, summaries, Team, commit messages, the guide, memory review, feedback call `engines.quick(prompt, system=,
-model=, small=, tools=, add_dirs=, extra=)` -> `{ok, text, cost, error, engine, model, raw}`: the active engine, its
+model=, small=, tools=, add_dirs=, append_system=, guarded=)` -> `{ok, text, cost, duration_ms, error, engine, model}`: the active engine, its
 small model by default (a Claude alias given to another engine becomes its small / default model,
 `resolve_model`), the provider env. `tests/test_engines.py::test_nothing_calls_claude_code_behind_the_active_engine`
-fails when a new file calls `spawn.claude_bin()` itself; the allowed list is Claude Code's own (sign-in test, MCP
+fails when a new file calls `claude_code.claude_bin()` itself; the allowed list is Claude Code's own (sign-in test, MCP
 settings, doctor, side question, voice mode).
 
 ### 3.4 Why Claude Code has no adapter
 The protocol IS Claude Code's: an adapter for it would only copy its stdin to its stdout, add a process per turn and
 a place for bugs. Its row in `CAPS`, its module `engines/claude_code.py` (the same functions as every engine module,
-without `main`), `command("claude-code")` (= `spawn.claude_bin()`) and the same checks make it an engine like the
+without `main`), `command("claude-code")` (= `claude_code.claude_bin()`) and the same checks make it an engine like the
 others; `tests/fake_claude.py` is the reference every adapter is compared with.
 
 | Key | Values |

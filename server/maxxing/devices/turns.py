@@ -89,8 +89,8 @@ def clear_turns() -> None:
             f.unlink(missing_ok=True)
 
 
-def mcp_args(sid: str, path: str) -> list[str]:
-    """`--mcp-config <file>` giving the turn the device tools (devices_mcp.py, stdio)."""
+def mcp_config(sid: str, path: str) -> str:
+    """The MCP config file (0600) giving the turn the device tools (devices_mcp.py, stdio)."""
     from .. import devices_mcp
     token = write_turn(sid, path)
     env = {"MAXXING_DEVICES_URL": f"http://{config.local_host()}:{config.local_port()}/api/devices/mcp/{sid}",
@@ -99,4 +99,4 @@ def mcp_args(sid: str, path: str) -> list[str]:
             "args": ["-I", str(Path(devices_mcp.__file__).resolve())], "env": env}
     f = turn_file(sid).with_suffix(".mcp.json")
     config.write_json(f, {"mcpServers": {MCP_NAME: spec}}, mode=0o600)
-    return ["--mcp-config", str(f)]
+    return str(f)

@@ -16,7 +16,7 @@ import {
   SquareTerminal,
   Wrench,
 } from 'lucide-react'
-import type { Agent, ClaudeModel, Session, Topic, WorkspaceTree } from '@/lib/types'
+import type { Agent, ClaudeModel, Session, ToolKind, Topic, WorkspaceTree } from '@/lib/types'
 import { AGENT_PATH_RE, agentRunRoute } from '@/lib/queries/agents'
 
 /** Fallback context window when the server does not know it yet (no turn reported it). */
@@ -52,21 +52,55 @@ export function modelLabel(id: string | null | undefined, models?: ClaudeModel[]
   return id
 }
 
-export function toolIcon(name: string): LucideIcon {
-  if (name === 'Bash' || name === 'BashOutput' || name === 'KillShell') return SquareTerminal
-  if (name === 'Read' || name === 'NotebookRead') return FileText
-  if (name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') return FilePen
-  if (name === 'Write') return FilePlus2
-  if (name === 'Grep') return Search
-  if (name === 'Glob' || name === 'LS') return FolderSearch
-  if (name === 'WebFetch' || name === 'WebSearch') return Globe
-  if (name === 'Task' || name === 'Agent') return Bot
-  if (name === 'TodoWrite') return ListTodo
-  if (name === 'Skill') return Sparkles
-  if (name.startsWith('mcp__')) return Plug
-  if (/code|notebook/i.test(name)) return FileCode2
+/** What a tool of Claude Code does, by its name: for what only carries a name (an approval, a step stored before
+ *  engines). Every `tool_use` event has its own `kind`, said by the server. */
+export function claudeKind(name: string): ToolKind {
+  if (name.startsWith('mcp__')) return 'mcp'
+  if (/^(Bash|BashOutput|KillShell|KillBash)$/.test(name)) return 'shell'
+  if (name === 'Read' || name === 'NotebookRead') return 'read'
+  if (name === 'Write') return 'write'
+  if (name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') return 'edit'
+  if (name === 'Grep' || name === 'Glob' || name === 'LS') return 'search'
+  if (name === 'WebFetch') return 'fetch'
+  if (name === 'WebSearch') return 'web_search'
+  if (name === 'Task' || name === 'Agent') return 'subagent'
+  if (name === 'TodoWrite') return 'todo'
+  if (name === 'Skill') return 'skill'
+  if (name === 'ExitPlanMode' || name === 'EnterPlanMode') return 'plan'
+  if (name === 'AskUserQuestion') return 'ask_user'
+  return 'other'
+}
+
+/** The kind of a tool call, 'other' when the event has none. */
+export const kindOf = (use: { kind?: ToolKind }): ToolKind => use.kind ?? 'other'
+
+/** The icon of a tool: by its kind (the name only tells a search from a listing, or says more for an unknown tool). */
+export function toolIcon(name: string, kind: ToolKind = claudeKind(name)): LucideIcon {
+  switch (kind) {
+    case 'shell': return SquareTerminal
+    case 'read': return FileText
+    case 'edit': return FilePen
+    case 'write': return FilePlus2
+    case 'search': return /^(glob|ls|list|find)$/i.test(name) ? FolderSearch : Search
+    case 'fetch':
+    case 'web_search': return Globe
+    case 'subagent': return Bot
+    case 'todo': return ListTodo
+    case 'skill': return Sparkles
+    case 'mcp': return Plug
+    case 'other': return /code|notebook/i.test(name) ? FileCode2 : Wrench
+  }
   return Wrench
 }
+
+/** The tool part of an MCP tool's name: `mcp__acme__list`, `acme__list`, `acme_list` or `acme.list` -> `list`. */
+export function mcpToolName(name: string, server?: string): string {
+  if (server) for (const p of [`mcp__${server}__`, `${server}__`, `${server}_`, `${server}.`]) if (name.startsWith(p) && name.length > p.length) return name.slice(p.length)
+  return name.startsWith('mcp__') ? name.split('__').slice(2).join('__') || name : name
+}
+
+/** The label of a tool: the engine's own name, an MCP tool without its server. */
+export const toolName = (name: string, kind: ToolKind, server?: string): string => (kind === 'mcp' ? mcpToolName(name, server) : name)
 
 /** An agent path (projects/<p>/topics/<t>/agents/<a>) -> [project, topic, agent], else null. */
 export function parseAgentPath(path: string | null | undefined): [string, string, string] | null {

@@ -53,6 +53,20 @@ EVENT_TYPES = STORED + TRANSIENT
 # rules (Policy.deny_tools, "Always allow", an agent's tool lists) are written by kind.
 TOOL_KINDS = ("shell", "read", "write", "edit", "search", "fetch", "web_search", "mcp", "subagent", "todo", "skill",
               "plan", "ask_user", "other")
+# The `input` of a tool_use: for these kinds the driver gives the fields below, whatever its engine calls them (the
+# UI, the approvals and the summaries read them by these names); other fields, and other kinds, pass as they are.
+INPUT_FIELDS = {
+    "shell": ("command", "description", "run_in_background"),
+    "read": ("file_path", "offset", "limit"),
+    "write": ("file_path", "content"),
+    "edit": ("file_path", "old_string", "new_string", "edits"),     # edits: [{old_string, new_string}] for several
+    "search": ("pattern", "path"),
+    "fetch": ("url", "prompt"),
+    "web_search": ("query",),
+    "subagent": ("description", "prompt", "subagent_type"),
+    "todo": ("todos",),                                               # [{content, status: pending|in_progress|completed}]
+    "skill": ("skill",),
+}
 WRITE_KINDS = ("write", "edit")                     # they change files: `paths` feeds the Changes view
 
 STOP_REASONS = ("done", "error", "interrupted", "budget", "auth", "rate_limit", "resume_lost")
@@ -237,30 +251,37 @@ def loads(line: str) -> dict | None:
 # ---- policy ------------------------------------------------------------------------------------------------------
 @dataclass
 class Policy:
-    """What a turn may do, in Harness's words. Made by Harness (the topic's sandbox, an agent's settings, "Protect the
-    secrets"); each driver says how it enforces every rule (`Engine.enforces`): by the engine's own means ("native")
-    or inside Harness's walls ("walls", engines/sandbox.py).
+    """What a turn may do, in Harness's words. Made by Harness (agent_guard.py: the topic's sandbox, an agent's
+    settings, "Protect the secrets"); each driver says how it enforces every field (`Engine.enforces`): by the
+    engine's own means ("native") or inside Harness's walls ("walls", engines/sandbox.py).
 
-    Paths are absolute; a path ending in `/**` covers a folder, `*` matches inside a name."""
-    walled: bool = False                 # the turn runs inside walls (a sandbox): the lists below are its limits.
-    #                                      False: only `hidden`, `no_edit`, `deny_tools`, `deny_mcp` apply.
-    write: list[str] = field(default_factory=list)       # folders the turn may write in (walled)
+    Paths are absolute; a path ending in `/**` covers a folder, `*` matches inside a name. Tool rules: engines/rules.py."""
+    deny: list[str] = field(default_factory=list)        # tool rules never allowed, whatever the permission mode
+    allow: list[str] = field(default_factory=list)       # tool rules that pass without asking
+    guard: str = ""                      # the agent whose own rules (agent.json `rules`) are checked before each call
+    walled: bool = False                 # the turn's commands run inside walls; the fields below are their shape
+    write: list[str] = field(default_factory=list)       # folders written to
     read_only: list[str] = field(default_factory=list)   # inside `write`, never written
-    hidden: list[str] = field(default_factory=list)      # never read (secrets, other topics)
-    read: list[str] = field(default_factory=list)        # inside `hidden`, readable all the same
-    no_edit: list[str] = field(default_factory=list)     # never edited by a tool, walled or not (folder settings)
+    hidden: list[str] = field(default_factory=list)      # never read (secrets, the home folder, other topics)
+    read: list[str] = field(default_factory=list)        # inside `hidden`, read all the same (tools, runtimes)
     network: list[str] | None = None     # None = any site; a list = only these hosts (`*.example.com` allowed)
-    local_ports: bool = False            # may listen on local ports (a dev server)
-    unix_sockets: list[str] = field(default_factory=list)   # sockets it may reach (the browser's, the devices')
-    deny_tools: list[str] = field(default_factory=list)  # tool rules (engines/rules.py) never allowed
-    allow_tools: list[str] = field(default_factory=list)  # tool rules allowed without asking
-    only_tools: list[str] | None = None  # when set: the only tools the model is given
-    deny_mcp: list[str] = field(default_factory=list)    # MCP servers the turn never gets
-    approvals: bool = False              # what is not pre-allowed is asked to the owner (Allow / Deny)
-    approval_timeout_s: int = 0
-    outside: list[str] = field(default_factory=list)     # commands that run outside the walls (`maxxing`: the relay)
-    native: dict = field(default_factory=dict)           # {engine id: settings in that engine's own format}: what
-    #                                      only that engine understands (hooks of Claude Code) - read by its driver only
+    retry_outside: bool = False          # what cannot work inside is tried again outside, after asking the owner
+    auto_shell: bool = True              # a command that runs inside the walls is not asked
+    outside: list[str] = field(default_factory=list)     # commands that always run outside the walls (`maxxing`)
+
+    def merged(self, other: "Policy | None") -> "Policy":
+        """This policy with `other` on top: tool rules add up, `other`'s walls (when it has some) and guard win."""
+        if other is None:
+            return self
+        out = Policy(**asdict(self))
+        out.deny = self.deny + [r for r in other.deny if r not in self.deny]
+        out.allow = self.allow + [r for r in other.allow if r not in self.allow]
+        out.guard = other.guard or self.guard
+        if other.walled:
+            for k in ("walled", "write", "read_only", "hidden", "read", "network", "retry_outside", "auto_shell",
+                      "outside"):
+                setattr(out, k, getattr(other, k))
+        return out
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -277,24 +298,32 @@ class TurnSpec:
     """One turn, as Harness asks for it. No field holds a flag of any CLI: the driver translates (`Engine.launch`)."""
     session: str                         # Harness's session id
     cwd: str
-    thread: str = ""                     # the engine's thread in this session ("" = the driver names it)
+    path: str = ""                       # the session's folder in the workspace (projects/<p>/topics/<t>[/agents/<a>])
+    thread: str = ""                     # the engine's thread in this session
     fresh: bool = True                   # start that thread (False: go on in it)
     model: str = ""                      # "" = the engine's default; `provider/model` when through a provider
     effort: str = ""                     # one of the engine's CAPS["effort"], "" = its default
     mode: str = "bypass"                 # bypass | acceptEdits | default | plan
     system: str = ""                     # instructions added to the engine's own (Harness notes, upper memory)
     subagents: dict = field(default_factory=dict)        # {name: {description, prompt, tools?, model?}}
-    mcp: dict = field(default_factory=dict)              # {name: server} every MCP server of the turn (neutral form:
-    #                                      {command, args?, env?} or {url, headers?, transport?})
-    mcp_strict: bool = True              # only `mcp` (False: the engine's own configured servers too)
-    approval_tool: str = ""              # `server/tool` the engine calls before a tool that is not pre-allowed
+    mcp_configs: list[str] = field(default_factory=list)  # files (0600) of the turn's MCP servers, each
+    #                                      {"mcpServers": {name: {command, args?, env?} | {type, url, headers?}}}:
+    #                                      read them with `mcp_servers(spec)`
+    mcp_strict: bool = False             # only those servers (False: the ones the user configured for the engine too)
+    approval_tool: str = ""              # the MCP tool (`mcp__server__tool`) the engine calls before a tool that is
+    #                                      not pre-allowed ("" = the turn does not ask)
+    tools_free: list[str] = field(default_factory=list)  # tool rules that never ask in this turn (an agent's list,
+    #                                      Harness's own MCP servers); the policy's `allow` rules come on top
+    tools_off: list[str] = field(default_factory=list)   # tool rules the model is not given at all (an agent's list)
     budget_usd: float | None = None      # the turn stops past it (stop_reason "budget")
-    add_dirs: list[str] = field(default_factory=list)    # folders besides cwd the tools may work in
+    add_dirs: list[str] = field(default_factory=list)    # folders besides cwd the file tools may work in
     compact_window: int | None = None    # tokens after which the engine may compact inside the turn
     stream: bool = True                  # the process stays open for more commands (steer, inject)
     policy: Policy = field(default_factory=Policy)
-    env: dict = field(default_factory=dict)              # the turn's environment (keys of the vault, MAXXING_*)
-    oneshot: bool = False                # a short internal call: no saved thread, no MCP, text out (Engine.quick)
+    env: dict = field(default_factory=dict)              # what Harness adds to the turn's environment (MAXXING_*,
+    #                                      the session's own variables); the driver adds the engine's and the keys
+    keys: list[str] | None = None        # the only vault keys the turn sees (an agent's); None = the topic's
+    agent: bool = False                  # an agent's turn (its model may only use a key chosen for its provider)
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -304,6 +333,21 @@ class TurnSpec:
         d = dict(d)
         d["policy"] = Policy.from_json(d.get("policy"))
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+def mcp_servers(spec: TurnSpec) -> dict:
+    """{name: server} of every MCP server Harness gives the turn (`spec.mcp_configs`), a later file winning."""
+    out: dict = {}
+    for f in spec.mcp_configs:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        servers = d.get("mcpServers") if isinstance(d, dict) else None
+        if isinstance(servers, dict):
+            out.update({str(k): v for k, v in servers.items() if isinstance(v, dict)})
+    return out
 
 
 @dataclass
@@ -397,6 +441,17 @@ class Engine:
 
     def release_thread(self, thread: str, env: dict) -> None:
         """Before going on in a thread: free what a killed process left on it."""
+
+    def hold(self, note=None) -> int | None:
+        """Called before a process of the engine starts: a file descriptor Harness keeps until the process ends
+        (a shared lock against an update of the CLI running meanwhile), None when there is nothing to hold.
+        `note(text, level)` tells the session why it waits."""
+        return None
+
+    def loads_upper_memory(self, cwd: str) -> bool:
+        """Does the engine read the memory.md imported by the CLAUDE.md files above `cwd` by itself? False: Harness
+        puts their text in the turn's instructions (spawn.upper_memory)."""
+        return False
 
     def move_thread(self, thread: str, old_cwd: str, new_cwd: str) -> None:
         """The session moved to another folder."""

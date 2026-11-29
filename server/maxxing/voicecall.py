@@ -505,7 +505,7 @@ class LocalCall:
     that talks with the user and decides when the session works."""
 
     def __init__(self, sid: str, model: str, voice_id: str | None, speed: float = 1.0, ui_language: str | None = None):
-        from .sessions import spawn
+        from .engines import claude_code
         self.id = uuid.uuid4().hex[:12]
         self.sid, self.voice_id, self.speed = sid, voice_id, speed
         self.lock = threading.Lock()                       # one exchange with the voice at a time
@@ -518,13 +518,13 @@ class LocalCall:
         self.pending: list[tuple[str, str]] = []           # (the voice's question before, what the user said)
         self.turns = 0
         self._phrases: dict[tuple[str, str], dict] = {}
-        cmd = [spawn.claude_bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        cmd = [claude_code.claude_bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages", "--model", model, "--tools", "",
                "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
                "--system-prompt", PROMPT + PROMPT_LOCAL]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True, bufsize=1, cwd=config.state_dir("claude-titles"),
-                                     env=spawn.claude_env(None, "default"))
+                                     env=claude_code.claude_env(None, "default"))
         self.lines: queue.Queue[str | None] = queue.Queue()
         self.open_turn = False
         threading.Thread(target=self._read, daemon=True, name=f"voicecall-{self.id}").start()

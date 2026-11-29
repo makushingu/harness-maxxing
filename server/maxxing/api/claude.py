@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from .. import claude_auth, claude_models, claude_update, config
 from ..security import require_auth
+from ..engines import claude_code
 from ..sessions import service, spawn
 
 router = APIRouter(prefix="/api/claude", tags=["claude"], dependencies=[Depends(require_auth)])
@@ -29,7 +30,7 @@ _version_cache: dict[str, tuple[float, str | None]] = {}
 
 # ---- detection -----------------------------------------------------------------------------
 def _resolved_bin() -> str | None:
-    b = spawn.claude_bin()
+    b = claude_code.claude_bin()
     if os.path.isabs(b):
         return b if os.access(b, os.X_OK) else None
     return shutil.which(b, path=spawn.base_env()["PATH"])
@@ -73,7 +74,7 @@ def run_test(model: str = TEST_MODEL, source: str = "test", timeout_s: int = TES
     try:
         r = subprocess.run([b, "-p", "--output-format", "json", "--model", model], input=TEST_PROMPT,
                            capture_output=True, text=True, timeout=timeout_s, cwd=cwd,
-                           env=spawn.claude_env(None, "default"))
+                           env=claude_code.claude_env(None, "default"))
     except subprocess.TimeoutExpired:
         out.update(ms=int((time.time() - t0) * 1000), error=f"No answer within {timeout_s} s")
         return _remember(out, source)

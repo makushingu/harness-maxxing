@@ -215,7 +215,7 @@ def import_md(topic_path: str, text: str, name: str | None = None) -> dict:
 
 # ---- the agents of a topic as subagents of its sessions --------------------------------------------
 def subagents(topic_path: str) -> dict:
-    """{name: {description, prompt, tools?, model?}} for `--agents`: the agents of this topic with `subagent` on.
+    """{name: {description, prompt, tools?, model?}} (TurnSpec.subagents): the agents of this topic with `subagent` on.
     A subagent runs inside the session that calls it (its permissions, its budget), not as a run of the agent."""
     m = re.fullmatch(r"projects/([a-z0-9][a-z0-9-]{0,47})/topics/([a-z0-9][a-z0-9-]{0,47})", (topic_path or "").strip("/"))
     if not m:
@@ -236,8 +236,3 @@ def subagents(topic_path: str) -> dict:
                              "fact), as a short dated bullet; never a log of the task: most tasks add nothing."}
         out[n] = {**d, **{k: a[f] for k, f in (("tools", "allowed_tools"), ("model", "model")) if a[f]}}
     return out
-
-
-def subagents_args(topic_path: str) -> list[str]:
-    s = subagents(topic_path)
-    return ["--agents", json.dumps(s, separators=(",", ":"), ensure_ascii=False)] if s else []

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from maxxing import config
+from maxxing.engines import claude_code
 from maxxing.sessions import spawn
 
 
@@ -68,10 +69,10 @@ def test_direct_and_systemd_preserve_the_same_tuning(monkeypatch, tmp_path):
 
 def test_bash_output_is_capped_unless_tuned(monkeypatch):
     monkeypatch.delenv("BASH_MAX_OUTPUT_LENGTH", raising=False)
-    assert spawn.claude_env()["BASH_MAX_OUTPUT_LENGTH"] == str(spawn.BASH_OUTPUT_MAX)
+    assert claude_code.claude_env()["BASH_MAX_OUTPUT_LENGTH"] == str(claude_code.BASH_OUTPUT_MAX)
     monkeypatch.setenv("BASH_MAX_OUTPUT_LENGTH", "30000")
-    assert spawn.claude_env()["BASH_MAX_OUTPUT_LENGTH"] == "30000"
-    assert spawn.claude_env({"BASH_MAX_OUTPUT_LENGTH": "5000"})["BASH_MAX_OUTPUT_LENGTH"] == "5000"
+    assert claude_code.claude_env()["BASH_MAX_OUTPUT_LENGTH"] == "30000"
+    assert claude_code.claude_env({"BASH_MAX_OUTPUT_LENGTH": "5000"})["BASH_MAX_OUTPUT_LENGTH"] == "5000"
 
 
 def test_unit_still_stopping_is_awaited_by_polling(monkeypatch):
@@ -108,21 +109,26 @@ def test_unit_still_stopping_is_awaited_by_polling(monkeypatch):
     assert unit.startswith("maxxing-12345678-") and len(calls) == 3
 
 
+def window(cfg):
+    """What the runner puts in TurnSpec.compact_window, as the Claude driver turns it into the env value."""
+    return claude_code.compact_window_env(max(config.int_setting(cfg, "auto_compact_tokens"), 0) or None)
+
+
 def test_compact_window_follows_the_session_threshold():
-    m = spawn.COMPACT_WINDOW_MARGIN
-    assert spawn.compact_window({"auto_compact_tokens": 0}) is None
-    assert spawn.compact_window({"auto_compact_tokens": 400000}) == 400000 + m
-    assert spawn.compact_window({"auto_compact_tokens": 50000}) == 100000 + m          # raised like the runner does
-    assert spawn.compact_window({"auto_compact_tokens": 2000000}) == spawn.COMPACT_WINDOW_MAX
-    default = spawn.compact_window({"auto_compact_tokens": config.DEFAULT_CONFIG["auto_compact_tokens"]})
+    m = claude_code.COMPACT_WINDOW_MARGIN
+    assert window({"auto_compact_tokens": 0}) is None
+    assert window({"auto_compact_tokens": 400000}) == 400000 + m
+    assert window({"auto_compact_tokens": 50000}) == 100000 + m          # raised like the runner does
+    assert window({"auto_compact_tokens": 2000000}) == claude_code.COMPACT_WINDOW_MAX
+    default = window({"auto_compact_tokens": config.DEFAULT_CONFIG["auto_compact_tokens"]})
     for bad in ("300k", float("inf"), [1]):                                            # hand-edited config.json
-        assert spawn.compact_window({"auto_compact_tokens": bad}) == default           # the default, not a crash
+        assert window({"auto_compact_tokens": bad}) == default           # the default, not a crash
 
 
 def test_user_tuning_wins_over_our_defaults(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "700000")
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "0")
-    env = spawn.claude_env()
+    env = claude_code.claude_env()
     assert env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "700000" and env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "0"
 
 
@@ -153,8 +159,15 @@ def test_default_memory_cap():
     assert config.DEFAULT_CONFIG["unit_memory_max"] == "75%"
 
 
-def test_turns_ask_for_foreground_agents_unless_background_agents_is_on():
-    args = spawn.agents_args({})
-    assert args[0] == "--append-system-prompt" and "run_in_background: false" in args[1]
-    assert spawn.agents_args({"background_agents": False}) == args
-    assert spawn.agents_args({"background_agents": True}) == ["--append-system-prompt", spawn.RECALL]
+def test_turns_ask_for_foreground_agents_unless_background_agents_is_on(monkeypatch):
+    from maxxing.engines import contract as C
+    real = config.load_config
+
+    def argv(cfg):
+        monkeypatch.setattr(config, "load_config", lambda: {**real(), **cfg})
+        a = claude_code.Driver().launch(C.TurnSpec(session="s", cwd="/tmp", thread="t", system=spawn.RECALL)).argv
+        assert a.count("--append-system-prompt") == 1
+        return a[a.index("--append-system-prompt") + 1]
+    assert argv({}).startswith(claude_code.FOREGROUND_AGENTS) and "run_in_background: false" in argv({})
+    assert argv({"background_agents": False}) == argv({})
+    assert argv({"background_agents": True}) == spawn.RECALL

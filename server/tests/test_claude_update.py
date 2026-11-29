@@ -65,9 +65,9 @@ def test_version_that_does_not_start_is_rolled_back(fake):
 def test_running_claude_holds_the_update(fake):
     """A turn's runner holds the lock shared while its claude runs: no update under it."""
     import os
-    from maxxing.sessions import runner
+    from maxxing.engines import claude_code
     _session(finished_ago=3600)
-    fd = runner._claude_in_use()
+    fd = claude_code.in_use()
     try:
         assert cu.tick() == "busy" and fake["calls"] == 0
     finally:

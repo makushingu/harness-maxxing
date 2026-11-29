@@ -307,7 +307,7 @@ def test_nothing_calls_claude_code_behind_the_active_engine():
     question (Claude Code only, refused on another engine) and the voice mode (its own setting)."""
     root = Path(__file__).parent.parent / "maxxing"
     allowed = {"api/claude.py", "cmd_core.py", "engines/__init__.py", "mcp.py", "sessions/aside.py",
-               "sessions/spawn.py", "voicecall.py"}
+               "engines/claude_code.py", "voicecall.py"}
     users = {str(p.relative_to(root)) for p in root.rglob("*.py") if "claude_bin()" in p.read_text()}
     assert users <= allowed, users - allowed
 

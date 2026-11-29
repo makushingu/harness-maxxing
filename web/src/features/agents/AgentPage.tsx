@@ -24,7 +24,7 @@ import {
   agentRoute, useAgent, useAgentSandbox, useAgentSeen, useAgentTemplates, useAgentThread, fetchAgentThreadBefore, useCrons, useFileContent, useNewAgentChat, usePatchAgent, useRunAgent, useStopSession, useWorkspace, useWriteFile,
   uploadAttachment, useCompactSession, usePatchSession, useSession,
 } from '@/lib/queries'
-import type { AgentDetail, AgentMessage, Approval, Cron, Effort } from '@/lib/types'
+import type { AgentDetail, AgentMessage, Approval, Cron, Effort, ToolKind } from '@/lib/types'
 import { fmtDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/stores/media'
@@ -33,7 +33,7 @@ import {
 } from '@/components/ui'
 import { CompactGauge, ModelPicker } from '@/pages/sessions/Widgets'
 import { PageHeader } from '@/components/shell/Page'
-import { absTopicDir, filesUrl, fmtCost, modelLabel, relPaths, toolIcon, type PathBases } from '@/pages/sessions/util'
+import { absTopicDir, claudeKind, filesUrl, fmtCost, kindOf, mcpToolName, modelLabel, relPaths, toolIcon, type PathBases } from '@/pages/sessions/util'
 import { AgentMenuButton } from './AgentMenu'
 import { AgentAvatarIcon } from './Avatar'
 import { AgentTriggers } from './AgentTriggers'
@@ -618,14 +618,16 @@ function TriggerCard({ m, crons }: { m: AgentMessage; crons: Cron[] }) {
   )
 }
 
-type Step = { name: string; summary: string; state: 'ok' | 'error' | 'running' }
+type Step = { name: string; kind: ToolKind; server?: string; summary: string; state: 'ok' | 'error' | 'running' }
+/** The name of a step: an MCP tool keeps its server ("acme__list"). */
+const stepName = (s: Step) => (s.kind === 'mcp' ? `${s.server ? `${s.server}__` : ''}${mcpToolName(s.name, s.server)}` : s.name)
 
 /** The folders the paths of the steps are shown relative to: the agent's folder ("memory.md"), then the workspace. */
 const StepBases = React.createContext<PathBases>({ topicDir: null, wsRoot: null })
 
 /** One step of a turn, as a tool line of a session (its details are in the run). */
 function StepRow({ s }: { s: Step }) {
-  const Icon = toolIcon(s.name)
+  const Icon = toolIcon(s.name, s.kind)
   const bases = React.useContext(StepBases)
   // the server's summary starts with the tool's name ("Bash: ls", "Read /x"): the name is already said
   const full = s.summary.startsWith(s.name) ? s.summary.slice(s.name.length).replace(/^[:\s]+/, '') : s.summary
@@ -633,7 +635,7 @@ function StepRow({ s }: { s: Step }) {
   return (
     <div className={cn('flex h-8 min-w-0 items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px]', s.state === 'error' && 'border-destructive/40')} data-testid="agent-step">
       <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="shrink-0 font-medium">{s.name.replace(/^mcp__/, '')}</span>
+      <span className="shrink-0 font-medium">{stepName(s)}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground" title={shown !== full ? full : undefined}>
         <Sensitive>{shown}</Sensitive>
       </span>
@@ -652,7 +654,7 @@ function StepRow({ s }: { s: Step }) {
 function StepsFold({ steps, total }: { steps: Step[]; total: number }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
-  const names = [...new Set(steps.map((s) => s.name.replace(/^mcp__/, '')))].join(' · ')
+  const names = [...new Set(steps.map(stepName))].join(' · ')
   return (
     <div className="min-w-0 overflow-hidden rounded-lg border bg-card text-[13px]" data-testid="agent-steps">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 w-full min-w-0 items-center gap-2 px-2.5 text-left hover:bg-muted max-md:h-10">
@@ -693,7 +695,7 @@ function changedText(t: TFn, files?: string[]): string {
 }
 
 /** It wrote to its memory during the turn (memory.md, edited or written, without an error). */
-const wroteMemory = (steps: Step[]) => steps.some((s) => /^(Edit|MultiEdit|Write)$/.test(s.name) && s.state === 'ok' && /(^|[\s/])memory\.md\b/.test(s.summary))
+const wroteMemory = (steps: Step[]) => steps.some((s) => (s.kind === 'edit' || s.kind === 'write') && s.state === 'ok' && /(^|[\s/])memory\.md\b/.test(s.summary))
 
 /** "Sonnet 5.5 · 20 s · $0.15" under an answer, as in a session. */
 function ResultLine({ model, ms, cost }: { model?: string; ms?: number; cost?: number }) {
@@ -734,7 +736,7 @@ function AgentTurn({ m, agent: a, chat, onReply }: { m: AgentMessage; agent: Age
   const { onContextMenu, touch, menu } = useMessageMenu({ text: m.text, copy: true })
   const failed = m.ok === false
   const { folded, toggle } = useFold(m.text, !chat) // a run's report folds, an answer never does
-  const steps: Step[] = (m.tools || []).map((s) => ({ name: s.name, summary: s.summary, state: s.error ? 'error' : 'ok' }))
+  const steps: Step[] = (m.tools || []).map((s) => ({ name: s.name, kind: s.kind ?? claudeKind(s.name), server: s.server, summary: s.summary, state: s.error ? 'error' : 'ok' }))
   const total = Math.max(m.tools_total || 0, steps.length)
   return (
     <AgentBubble
@@ -803,7 +805,7 @@ function LiveTurn({ agent: a, sid, chat, onWrite }: { agent: AgentDetail; sid: s
     const steps: Step[] = []
     let text = ''
     for (const it of log.items.slice(from)) {
-      if (it.kind === 'tool') steps.push({ name: it.use.name, summary: it.use.summary || '', state: !it.result ? 'running' : it.result.is_error ? 'error' : 'ok' })
+      if (it.kind === 'tool') steps.push({ name: it.use.name, kind: kindOf(it.use), server: it.use.server, summary: it.use.summary || '', state: !it.result ? 'running' : it.result.is_error ? 'error' : 'ok' })
       else if (it.kind === 'assistant') text = it.ev.text || ''
     }
     return { steps, text }
