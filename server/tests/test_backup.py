@@ -688,6 +688,14 @@ def test_restore_skips_a_name_too_long_for_the_file_system(ws, mx_state):
     assert backup._apply({long: b"x"})["files"] == 0      # also when it gets past _extract
 
 
+def test_deep_claude_settings_never_stop_a_restore(ws, mx_state):
+    """A .claude/settings.json nested too deep is kept aside as unreadable: the rest of the restore goes on."""
+    deep = b"[" * 200000 + b"]" * 200000
+    r = backup._apply({".claude/settings.json": deep, "memory.md": b"- fact\n"}, hold=True)
+    assert (ws / "memory.md").read_text() == "- fact\n" and r["files"] >= 1
+    assert backup._strip_hooks(".claude/settings.json", deep)[0] == b"{}\n"
+
+
 def test_two_restores_in_the_same_second_keep_both_copies(ws, mx_state, monkeypatch):
     monkeypatch.setattr(backup.time, "strftime", lambda *_: "20260101-000000")
     _in_use()
