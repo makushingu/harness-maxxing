@@ -288,7 +288,7 @@ def resolve(path: str) -> Path:
     try:
         p = p.resolve()
         root = _root().resolve()
-    except OSError:
+    except (OSError, RuntimeError):                       # RuntimeError: a symlink loop (Python < 3.13)
         raise GitError(404, "not_found", f"no repository at {path}") from None
     if p != root and root not in p.parents:
         raise GitError(403, "outside_root", f"{path} is outside the files root ({root})")

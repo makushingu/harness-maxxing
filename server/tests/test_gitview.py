@@ -90,6 +90,16 @@ def test_paths_are_confined(client, org, repo, tmp_path_factory):
     assert r.status_code == 404 and r.json()["error"] == "not_a_repo"
 
 
+
+def test_a_symlink_loop_is_not_found(client, org):
+    root = config.files_root()
+    (root / "a").symlink_to(root / "b")
+    (root / "b").symlink_to(root / "a")
+    for route in ("/api/git/graph", "/api/git/commit"):
+        r = client.get(route, params={"repo": str(root / "a" / "x"), "sha": "abc1234"})
+        assert r.status_code == 404 and r.json()["error"] == "not_found"
+
+
 BOB = "github_pat_" + "B" * 30                      # a fine-grained token of a second account
 
 
