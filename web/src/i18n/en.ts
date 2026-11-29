@@ -3839,7 +3839,6 @@ export const en = {
   'agents.office.future': 'Space',
   'agents.office.custom': 'Create my custom view',
   'agents.office.customPrompt': "Create a new display of the overview of the Agents page with the skill maxxing-extension: an extension that declares \"agents_view\" in its manifest and draws its agents-view.html. It gets the agents in maxxing.data / maxxing.onData (projects in my order with their colour, each agent with its status, its new results, its pixel character as SVG and its route; maxxing.navigate(route) opens it) and can read /api/agents and /api/agents/layout with maxxing.app(). First ask me what style I want, then make it work in light and dark and on a phone, and tell me how to pick it in the view menu.\n\nWhat I want: ",
-  'agents.office.freeDesk': 'Free desk',
   'agents.layout.menu': 'Options of {project}',
   'agents.layout.up': 'Move up',
   'agents.layout.down': 'Move down',

@@ -3790,7 +3790,6 @@ export const ja: Record<keyof typeof en, string> = {
   "agents.office.future": "Space",
   "agents.office.custom": "カスタムビューを作成",
   "agents.office.customPrompt": "スキル maxxing-extension を使って、エージェントページの概要の新しい表示を作成してください。マニフェストで \"agents_view\" を宣言し、agents-view.html を描画する拡張機能です。この拡張機能は maxxing.data / maxxing.onData でエージェントを受け取ります（プロジェクトは私の並び順で色付き、各エージェントには状態、新しい結果、SVG のピクセルキャラクター、ルートが含まれます。maxxing.navigate(route) でそのルートを開きます）。また maxxing.app() で /api/agents と /api/agents/layout を読み取れます。まず私が望むスタイルを質問し、そのあとライトモードとダークモードの両方、そしてスマートフォンでも動作するようにして、ビューのメニューでの選び方を教えてください。\n\n希望する内容：",
-  "agents.office.freeDesk": "フリーデスク",
   "agents.layout.menu": "{project} のオプション",
   "agents.layout.up": "上へ移動",
   "agents.layout.down": "下へ移動",

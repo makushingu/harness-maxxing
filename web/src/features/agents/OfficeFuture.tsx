@@ -1,9 +1,10 @@
 // The Space view of the Office (AgentsOverview, picked in its view menu): a pixel-art space station. One bay per project
 // (edges in the project colour; its wall a window on space with a holographic sign: emoji, name, count, "..." menu),
-// one hover-console per agent (pod chair, character, holographic screen telling the state, LEDs), a free console ("+",
-// a new agent), the last row completed by fillers. Shared logic in office.tsx (click / Enter opens, drag and drop and the
+// one hover-console per agent (pod chair, character, holographic screen telling the state, LEDs), a "+" on the sign
+// (a new agent in that project), the last row completed by fillers. Shared logic in office.tsx (click / Enter opens, drag and drop and the
 // project menu through layout.tsx). Animations stop under prefers-reduced-motion (globals.css).
 import * as React from 'react'
+import { Plus } from 'lucide-react'
 import { useT } from '@/i18n'
 import type { Agent } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -70,6 +71,25 @@ function useAway(ref: React.RefObject<HTMLElement | null>) {
   return away
 }
 
+/** How many consoles a row fit in the office's width (a bay: 2 px border, 12 px floor padding each side). */
+function useFit(root: React.RefObject<HTMLDivElement | null>, s: number) {
+  const [fit, setFit] = React.useState(Infinity)
+  React.useEffect(() => {
+    const el = root.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const cs = getComputedStyle(el)
+      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      setFit(Math.max(1, Math.floor((inner - 28 + GAP * s) / (W * s + GAP * s))))
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    measure()
+    return () => ro.disconnect()
+  }, [root, s])
+  return fit
+}
+
 export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup[]; layout: AgentsLayoutApi; onStart: (s: CreateStart) => void }) {
   const phone = useMediaQuery('(max-width: 639px)')
   const s = phone ? 3 : 4
@@ -77,6 +97,7 @@ export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup
   // Every loop of every LED, glow and hologram fires an `animationiteration` event that bubbles up to React's root
   // listener (a hundred a second on a full office): stop them here, nothing in the office listens to them.
   const root = React.useRef<HTMLDivElement>(null)
+  const fit = useFit(root, s)
   React.useEffect(() => {
     const el = root.current
     const stop = (e: Event) => e.stopPropagation()
@@ -91,7 +112,7 @@ export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup
       data-testid="agents-office-future"
     >
       {groups.map(({ project: p, agents: list }, i) => (
-        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} />
+        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} fit={fit} />
       ))}
     </div>
   )
@@ -109,18 +130,17 @@ export function OfficeRoom({ project, agents, focus, layout }: { project: string
   )
 }
 
-function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean }) {
+function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, fit = Infinity }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean; fit?: number }) {
   const t = useT()
   const ref = React.useRef<HTMLElement>(null)
   const away = useAway(ref)
   const mask = useMask()
   const room = useRoom(project, agents, index, layout, phone, onStart)
   const { dnd, emoji, color: c, create } = room
-  // The preview (a `focus` given) keeps its rows short: the free desk only where the last row has room for it.
-  const previewCols = colsFor(agents.length, true)
-  const free = focus === undefined || agents.length % previewCols !== 0
-  const cols = focus === undefined ? room.cols : previewCols
-  const fillers = focus === undefined ? room.fillers : free ? (cols - ((agents.length + 1) % cols)) % cols : 0
+  // The preview (a `focus` given) keeps its rows short: at most 3 consoles a row.
+  // never wider than the office: a narrow page (a conversation open beside it) gets fewer consoles a row
+  const cols = focus === undefined ? Math.min(room.cols, fit) : colsFor(agents.length, true)
+  const fillers = (cols - (agents.length % cols)) % cols
   const wallH = 15 * s
   const style = {
     '--bay': c,
@@ -175,6 +195,35 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm }:
         <span className="relative pt-[calc(var(--s)*2)]" aria-hidden>
           <Leds s={s} color={c} seed={hash(project)} />
         </span>
+        {focus === undefined && (
+          // a new agent in this project: a small sign of the same make as the project's, top right
+          <span
+            className="relative mt-[calc(var(--s)*2)] -mr-1 flex h-7 shrink-0 items-center border px-1 backdrop-blur-[1px]"
+            style={{
+              borderColor: c,
+              color: `color-mix(in oklab, ${c} 35%, white)`,
+              backgroundColor: `color-mix(in oklab, ${c} 16%, rgba(6,9,20,0.78))`,
+              boxShadow: `0 0 10px color-mix(in oklab, ${c} 40%, transparent), inset 0 0 8px color-mix(in oklab, ${c} 25%, transparent)`,
+            }}
+          >
+            <Tooltip content={t('agents.new')}>
+              <button
+                type="button"
+                draggable={false}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  create()
+                }}
+                className='relative grid size-5 shrink-0 place-items-center rounded-md text-current outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-ring before:absolute before:-inset-1.5 before:content-[""] pointer-coarse:before:-inset-2.5'
+                aria-label={t('agents.new')}
+                data-testid="office-new-agent"
+              >
+                <Plus className="size-4" />
+              </button>
+            </Tooltip>
+          </span>
+        )}
       </div>
       {/* The floor: dark metal plates with a grid of the project colour; consoles in rows, then the fillers. */}
       <div
@@ -190,7 +239,6 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm }:
         {agents.map((a, i) => (
           <Console key={a.path} agent={a} index={i} layout={layout} s={s} color={c} active={a.path === focus} calm={calm} />
         ))}
-        {free && <FreeConsole s={s} color={c} label={t('agents.office.freeDesk')} onClick={create} />}
         {Array.from({ length: fillers }, (_, i) => (
           <Filler key={i} kind={(hash(project) + i) % 3} s={s} color={c} />
         ))}
@@ -275,30 +323,6 @@ function Console({ agent: a, index, layout, s, color, active, calm }: { agent: A
 }
 
 /** The free console at the end of a bay: a new agent in this project. */
-function FreeConsole({ s, color, label, onClick }: { s: number; color: string; label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={label} className="group/desk relative grid cursor-pointer justify-items-center outline-none" data-testid="office-free-desk">
-      <Cursor className="border-[#5ee7ff] drop-shadow-[0_0_4px_#5ee7ff]" />
-      <div className="relative opacity-75 transition-opacity group-hover/desk:opacity-100 group-focus-visible/desk:opacity-100" style={{ width: W * s, height: H * s }}>
-        <PodChair s={s} color={color} off />
-        <ConsoleFront s={s} color={color} screen="free" decor={-1} />
-        {/* a hologram of "+" where the character would sit */}
-        <span
-          className="mx-future-holo absolute grid place-items-center border border-dashed font-mono font-bold"
-          style={{
-            left: 6 * s, top: 5 * s, width: 9 * s, height: 9 * s, fontSize: 6 * s, lineHeight: 1, color: HOLO.free, borderColor: HOLO.free,
-            backgroundColor: 'rgba(94,231,255,0.12)', textShadow: `0 0 6px ${HOLO.free}`, boxShadow: '0 0 10px rgba(94,231,255,0.35)',
-          }}
-          aria-hidden
-        >
-          +
-        </span>
-      </div>
-      <Plate color={color} dashed>{label}</Plate>
-    </button>
-  )
-}
-
 /** The name plate under a console: dark glass with a neon edge of the project colour. */
 function Plate({ children, color, dot, dim, dashed }: { children: React.ReactNode; color: string; dot?: React.ReactNode; dim?: boolean; dashed?: boolean }) {
   return (

@@ -3790,7 +3790,6 @@ export const de: Record<keyof typeof en, string> = {
   "agents.office.future": "Space",
   "agents.office.custom": "Eigene Ansicht erstellen",
   "agents.office.customPrompt": "Erstelle mit dem Skill maxxing-extension eine neue Darstellung der Übersicht auf der Agents-Seite: eine Erweiterung, die \"agents_view\" in ihrem Manifest deklariert und ihre agents-view.html zeichnet. Sie erhält die Agents in maxxing.data / maxxing.onData (die Projekte in meiner Reihenfolge mit ihrer Farbe, jeden Agent mit seinem Status, seinen neuen Ergebnissen, seiner Pixelfigur als SVG und seiner Route; maxxing.navigate(route) öffnet sie) und kann /api/agents und /api/agents/layout mit maxxing.app() lesen. Frag mich zuerst, welchen Stil ich möchte, sorge dann dafür, dass sie hell und dunkel sowie auf dem Smartphone funktioniert, und sag mir, wie ich sie im Ansichtsmenü auswähle.\n\nWas ich möchte: ",
-  "agents.office.freeDesk": "Freier Schreibtisch",
   "agents.layout.menu": "Optionen von {project}",
   "agents.layout.up": "Nach oben",
   "agents.layout.down": "Nach unten",

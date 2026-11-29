@@ -3790,7 +3790,6 @@ export const es: Record<keyof typeof en, string> = {
   "agents.office.future": "Space",
   "agents.office.custom": "Crear mi vista personalizada",
   "agents.office.customPrompt": "Crea una nueva vista de la visión general de la página Agentes con el skill maxxing-extension: una extensión que declare \"agents_view\" en su manifiesto y dibuje su agents-view.html. Recibe los agentes en maxxing.data / maxxing.onData (los proyectos en mi orden con su color, cada agente con su estado, sus nuevos resultados, su personaje pixel en SVG y su ruta; maxxing.navigate(route) la abre) y puede leer /api/agents y /api/agents/layout con maxxing.app(). Pregúntame primero qué estilo quiero, luego haz que funcione en claro y en oscuro y en móvil, y dime cómo elegirla en el menú de vistas.\n\nLo que quiero: ",
-  "agents.office.freeDesk": "Escritorio libre",
   "agents.layout.menu": "Opciones de {project}",
   "agents.layout.up": "Subir",
   "agents.layout.down": "Bajar",

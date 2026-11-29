@@ -3790,7 +3790,6 @@ export const zh: Record<keyof typeof en, string> = {
   "agents.office.future": "Space",
   "agents.office.custom": "创建我的自定义视图",
   "agents.office.customPrompt": "使用技能 maxxing-extension 为智能体页面的总览创建一种新的显示方式：一个在清单中声明 \"agents_view\" 并绘制其 agents-view.html 的扩展。它通过 maxxing.data / maxxing.onData 接收智能体（项目按我的顺序排列并带有颜色，每个智能体包含其状态、新结果、SVG 像素角色及其路由；maxxing.navigate(route) 可打开该路由），并可通过 maxxing.app() 读取 /api/agents 和 /api/agents/layout。请先问我想要什么风格，然后让它在浅色、深色模式和手机上都能正常运行，并告诉我如何在视图菜单中选择它。\n\n我想要的：",
-  "agents.office.freeDesk": "自由办公桌",
   "agents.layout.menu": "{project} 的选项",
   "agents.layout.up": "上移",
   "agents.layout.down": "下移",
