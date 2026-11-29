@@ -109,7 +109,8 @@ def _follow(task: dict) -> tuple[dict, bool] | None:
         return None
     old = task.get("work") if isinstance(task.get("work"), dict) else None
     if old and old.get("merged"):                    # delivered: only the copy may still be there
-        _tidy(meta, (old["merged"] or {}).get("sha"))
+        merged = old["merged"]                       # an object, unless tasks.json was edited by hand
+        _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
         return None
     try:
         work = _read(meta)

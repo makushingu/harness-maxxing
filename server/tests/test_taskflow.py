@@ -144,3 +144,15 @@ def test_starting_a_done_task_again_moves_it_back_to_doing(client, code):
     assert r.status_code == 200 and r.json()["session"] == s2["id"] and r.json()["work"] is None
     assert r.json()["status"] == "doing" and r.json()["done_at"] is None
 
+
+def test_a_hand_edited_merged_that_is_not_an_object_does_not_stop_the_follow(client, code):
+    import json
+    from maxxing.api import tasks as board
+    tid, s, _ = _started(client, code)
+    data = json.loads(board.tasks_path().read_text())
+    for t in data["tasks"]:
+        if t["id"] == tid:
+            t["work"] = {"branch": "b", "merged": True}
+    board.tasks_path().write_text(json.dumps(data))
+    task = next(t for t in client.get("/api/tasks").json()["tasks"] if t["id"] == tid)
+    assert taskflow._follow(task) is None                  # delivered: nothing more to read, no AttributeError
