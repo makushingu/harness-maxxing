@@ -152,11 +152,16 @@ def address(text: object, engine: str = "google") -> str:
     return SEARCH_ENGINES.get(engine, SEARCH) + quote_plus(t)
 
 
+def _as_browser(url: object) -> str:
+    """`url` read the way Chromium reads it: tabs and line breaks dropped, backslashes taken for slashes."""
+    return re.sub(r"[\t\n\r]", "", str(url)).strip().replace("\\", "/")
+
+
 def page_refusal(url: object, sites: list[str] | None = None) -> str | None:
     """Why `url` cannot be opened (None = it can). sites: a sandboxed agent's domains, None = any public site."""
     if url is None:
         return None
-    raw = re.sub(r"[\t\n\r]", "", str(url)).strip().replace("\\", "/")
+    raw = _as_browser(url)
     low = raw.lower()
     if low in _rules()["about_pages"]:
         return None
@@ -190,7 +195,7 @@ def off_domains(url: object, sites: list[str]) -> str | None:
     if page_refusal(url, None) is not None:
         return None
     try:
-        host = (urlsplit(str(url).strip()).hostname or "").lower().rstrip(".")
+        host = (urlsplit(_as_browser(url)).hostname or "").lower().rstrip(".")   # the host page_refusal judged
     except ValueError:
         return None
     return host if host and not site_allowed(host, sites) else None

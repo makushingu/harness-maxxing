@@ -746,6 +746,9 @@ def test_a_run_stopped_at_another_site_offers_to_add_it(client, topic, mx):
     assert rules.off_domains("https://www.example.com/", ["example.com"]) is None        # allowed
     assert rules.off_domains("http://127.0.0.1/", ["example.com"]) is None               # never: not a domain to add
     assert rules.off_domains("file:///etc/passwd", ["example.com"]) is None
+    # read as Chromium reads it: the host proposed is the one refused, never the one after a backslash
+    assert rules.off_domains("https://good.org\\@evil.com/", ["x.com"]) == "good.org"
+    assert rules.off_domains("https://ev\til.com/", ["x.com"]) == "evil.com"
     assert domains.blocked(f"session:x", "https://example.org/", None) is None            # a session: free
     assert domains.blocked(f"agent:{A}", "https://example.org/a", ["example.com"]) == "example.org"
     domains.blocked(f"agent:{A}", "https://example.org/b", ["example.com"])                # once a day
@@ -2172,3 +2175,69 @@ def test_cli_takes_the_full_folder_as_its_help_says(mx, capsys):
     except SystemExit as e:
         rc = e.code
     assert rc not in (0, None)
+
+
+class _MuteWs:
+    """A browser socket that answers nothing unless told to (`answer`), and can fail on send."""
+
+    def __init__(self, fail_send: bool = False) -> None:
+        self.sent: list[dict] = []
+        self.fail_send = fail_send
+        self._in: asyncio.Queue = asyncio.Queue()
+
+    async def send(self, raw: str) -> None:
+        if self.fail_send:
+            raise ConnectionError("send failed")
+        self.sent.append(json.loads(raw))
+
+    def answer(self, m: dict) -> None:
+        self._in.put_nowait(json.dumps(m))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        return await self._in.get()
+
+    async def close(self) -> None:
+        pass
+
+
+def test_a_cdp_call_that_never_gets_its_answer_leaves_nothing_behind():
+    from maxxing.browser import relay
+
+    async def go():
+        cdp = relay.Cdp(_MuteWs())
+        for _ in range(100):
+            with pytest.raises(asyncio.TimeoutError):
+                await cdp.call("Page.enable", timeout=0.001)
+        t = asyncio.create_task(cdp.call("Page.enable"))
+        await asyncio.sleep(0.01)
+        t.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await t
+        bad = relay.Cdp(_MuteWs(fail_send=True))
+        with pytest.raises(ConnectionError):
+            await bad.call("Page.enable")
+        try:
+            assert len(cdp._wait) == 0 and len(bad._wait) == 0
+        finally:
+            await cdp.close()
+            await bad.close()
+    asyncio.run(go())
+
+
+def test_the_answer_to_a_fire_and_forget_command_is_not_an_event():
+    from maxxing.browser import relay
+    seen: list[dict] = []
+
+    async def go():
+        ws = _MuteWs()
+        cdp = relay.Cdp(ws, seen.append)
+        await cdp.send_nowait("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1})
+        ws.answer({"id": ws.sent[-1]["id"], "result": {}})
+        ws.answer({"method": "Page.frameNavigated", "params": {}})
+        await asyncio.sleep(0.05)
+        await cdp.close()
+    asyncio.run(go())
+    assert [m.get("method") for m in seen] == ["Page.frameNavigated"]

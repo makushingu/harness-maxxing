@@ -178,7 +178,7 @@ class Cdp:
                 if f is not None:
                     if not f.done():
                         f.set_result(m)
-                elif self.on_event is not None:
+                elif self.on_event is not None and "method" in m:   # an answer to a send_nowait is not an event
                     self._events.put_nowait(m)
         except ConnectionClosed:
             pass
@@ -211,9 +211,13 @@ class Cdp:
         if why:
             raise PermissionError(why)
         f = asyncio.get_running_loop().create_future()
-        self._wait[self._id] = f
-        await self.ws.send(raw)
-        m = await asyncio.wait_for(f, timeout)
+        cid = self._id
+        self._wait[cid] = f
+        try:
+            await self.ws.send(raw)
+            m = await asyncio.wait_for(f, timeout)
+        finally:
+            self._wait.pop(cid, None)          # a timeout, a cancel or a failed send: the socket may live for hours
         if "error" in m:
             raise RuntimeError(str((m["error"] or {}).get("message") or m["error"]))
         return m.get("result") or {}
