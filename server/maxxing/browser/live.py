@@ -284,8 +284,14 @@ class Watcher:
         t = self._attaching.get(tid)
         if t is None:
             t = self._attaching[tid] = asyncio.ensure_future(self._attach(tid))
-            t.add_done_callback(lambda f, tid=tid: self._attaching.get(tid) is f and self._attaching.pop(tid))
+            t.add_done_callback(lambda f, tid=tid: self._attached(tid, f))
         return await asyncio.shield(t)
+
+    def _attached(self, tid: str, f: asyncio.Future) -> None:
+        if self._attaching.get(tid) is f:
+            self._attaching.pop(tid)
+            # a close seen while it was failing (Page.enable, its detach) says nothing about the next attach
+            self._gone_attaching.discard(tid)
 
     async def _attach(self, tid: str) -> str:
         assert self.cdp

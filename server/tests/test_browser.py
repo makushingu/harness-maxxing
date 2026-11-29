@@ -2273,3 +2273,35 @@ def test_a_cdp_message_that_is_not_an_object_does_not_stop_the_reader():
             await cdp.close()
     asyncio.run(go())
     assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
+
+
+def test_a_page_gone_while_a_failed_attach_detaches_can_be_attached_again():
+    from maxxing.browser import live
+
+    async def run():
+        w = live.Watcher(None, "")
+
+        class FakeCdp:
+            ok = False
+
+            async def call(self, method, params=None, session=None, timeout=30.0):
+                if method == "Target.attachToTarget":
+                    return {"sessionId": "S2" if self.ok else "S1"}
+                if method == "Page.enable" and not self.ok:
+                    raise RuntimeError("Target closed")
+                if method == "Target.detachFromTarget" and not self.ok:   # it moved to chrome:// meanwhile
+                    await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T"}})
+                return {}
+
+            async def send_nowait(self, *a, **k):
+                pass
+
+        w.cdp = FakeCdp()
+        w.pages["T"] = {"url": "https://a.example.com/", "title": "", "at": 1.0}
+        with pytest.raises(RuntimeError):
+            await w._session("T")
+        await asyncio.sleep(0)
+        w.pages["T"] = {"url": "https://b.example.com/", "title": "", "at": 2.0}   # back on a web page
+        w.cdp.ok = True
+        assert await w._session("T") == "S2" and not w._gone_attaching
+    asyncio.run(run())
