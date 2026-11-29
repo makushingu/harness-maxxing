@@ -1158,7 +1158,7 @@ def _failed_log(full: str, job: int) -> str:
 
 def _line(text) -> str:
     """A name of a check (written by whoever wrote the workflow) on one line: outside the frame, it never starts one."""
-    return _CONTROL.sub(" ", str(text or ""))
+    return _CONTROL.sub(" ", str(text or "")).replace("<", "\u2039")   # nor opens or closes a <check-log> frame
 
 
 def failed_brief(full: str, sha: str, checks: list[dict] | None = None) -> str:
@@ -1180,7 +1180,7 @@ def failed_brief(full: str, sha: str, checks: list[dict] | None = None) -> str:
         if log:
             room -= len(log)
             log = _CLOSE_LOG.sub(r"<\\/check-log", log)            # any case or spacing: the frame is never closed
-            head += f"\n<check-log name={json.dumps(c['name'])}>\n{log}\n</check-log>"
+            head += f"\n<check-log name={json.dumps(_line(c['name']))}>\n{log}\n</check-log>"
         parts.append(head)
     if len(bad) > BRIEF_CHECKS:
         parts.append(f"- and {len(bad) - BRIEF_CHECKS} more failed check(s)")
