@@ -89,6 +89,11 @@ Sessions of an allowed project see the device. An **agent** also needs the devic
 page -> **Devices**). Off is the default, and turning a device on for an agent waits for your OK, like the agent's
 other rights. Turning one off applies at once.
 
+The topic's permission mode applies too. In **Bypass** (the default) Claude uses an allowed device without asking. In
+**Ask** (and the sandbox mode) each click, key or app it opens waits for your **Allow** / **Deny**; in **Accept edits**
+and **Default** Claude may only look. A turn started by an outside event (an e-mail, a webhook) never uses your device
+without asking, whatever its agent's settings.
+
 On the device itself you can stop Claude at any time: Ctrl+C in the Harness Link window of a computer, **Pause** on a
 phone. Removing a device (**Remove**) disconnects it, and Harness Link there forgets your server and stops.
 
@@ -122,4 +127,5 @@ mode ID view|control | screen ID N|main | access ID --all|--project NAME|--agent
   computer that sleeps or a phone that locks is offline.
 - On a Linux Wayland desktop Claude cannot see the screen yet: choose an X11 session at login.
 - Claude sees what is on the screen: it cannot read a window hidden behind another one.
-- One person at a time: while you have the device, Claude waits, and the other way round.
+- One person at a time: while you have the device, Claude waits, and the other way round. One session at a time too:
+  while a session acts on a device, another one waits about 15 seconds after its last action.

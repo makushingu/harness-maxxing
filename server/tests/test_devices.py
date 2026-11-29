@@ -851,7 +851,7 @@ def test_a_strange_answer_from_a_device_is_an_error_not_a_crash(monkeypatch):
 
     class H:
         def __init__(self, ans): self.ans = ans
-        async def request(self, did, msg): return self.ans
+        async def request(self, did, msg, **kw): return self.ans
 
     for ans in ({"jpeg": "x", "w": "abc", "h": 5}, {"jpeg": "x", "w": float("inf"), "h": 5}, {"jpeg": "x", "w": 10**400, "h": 5}):
         monkeypatch.setattr(tools, "hub", lambda ans=ans: H(ans))

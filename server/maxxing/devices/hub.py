@@ -26,6 +26,10 @@ CLAUDE_BUSY_S = 15.0                 # Claude's last action this long ago: the d
 LIVE_FPS = 3.0
 LIVE_MAX_W = 1280
 LIVE_QUALITY = 55
+LIVE_YIELD_S = 1.0                   # a request of Claude this recent (or still running): no live picture in between
+HELLO_WRITE_S = 1.0                  # a device's hello is written to devices.json at most once a second, when it changed
+MAX_SCREENS = 16                     # screen numbers 0..15 (store.update refuses others)
+NOTE_MAX = 200
 TIMEOUTS = {"shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0, "apps": 20.0, "open": 20.0}
 
 
@@ -58,13 +62,17 @@ class Conn:
         self.hello: dict = {}
         self.paused = False
         self.since = time.time()
-        self._ids = 0
         self.wait: dict[int, asyncio.Future] = {}
         self.lock = asyncio.Lock()
         self.busy: tuple[bool, str] = (False, "")
         self.access: tuple[bool, str] | None = None   # (accepted, mode) last told to the app
         self.display: int | None = None               # the screen last asked of the app
         self.watched = False                          # the app was told someone watches the live view
+        self.stored: dict | None = None               # the hello fields last written to devices.json
+        self.stored_at = 0.0                          # monotonic
+        self.unstored: dict | None = None             # newer fields waiting for HELLO_WRITE_S
+        self.flush: asyncio.Task | None = None
+        self.resized = False                          # a picture showed a new screen size: Claude is told with it
 
 
 class Hub:
@@ -76,6 +84,9 @@ class Hub:
         self.shots: dict[str, tuple[int, int]] = {}           # device -> (w, h) of the last picture Claude got
         self.viewers: dict[str, dict[int, Callable[[Any], None]]] = {}
         self._frames: dict[str, asyncio.Task] = {}
+        self._rid = 0                                         # request ids: one counter for every connection, never reused
+        self.claude_busy: dict[str, int] = {}                 # device -> Claude's requests running now
+        self.claude_done: dict[str, float] = {}               # device -> monotonic end of Claude's latest request
         self._ticker: asyncio.Task | None = None
 
     # ---- state ----
@@ -102,7 +113,8 @@ class Hub:
                           if c else None)}
 
     # ---- the app's connection ----
-    async def serve(self, ws: Any, dev: dict) -> None:
+    async def serve(self, ws: Any, dev: dict, early: list[str] | None = None) -> None:
+        """`early`: frames the app sent while it waited for the person's OK (its hello), handled first."""
         old = self.conns.get(dev["id"])
         if old is not None:                            # a reconnect: the old socket is dead or a duplicate
             await self._close(old, 4000)
@@ -114,11 +126,15 @@ class Hub:
             await self._state(c)
             await self._access(c, dev)
             await self._watch(c)
+            pending = list(early or [])
             while True:
-                try:
-                    raw = await ws.receive_text()
-                except KeyError:                       # a binary frame: not part of the protocol
-                    continue
+                if pending:
+                    raw = pending.pop(0)
+                else:
+                    try:
+                        raw = await ws.receive_text()
+                    except KeyError:                   # a binary frame: not part of the protocol
+                        continue
                 if len(raw) > MAX_FRAME:
                     continue
                 try:
@@ -142,18 +158,17 @@ class Hub:
                       if finite(scr.get(k))} or None
             caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:10] if isinstance(x, str)]
             screens = []
-            for x in (msg.get("screens") or [])[:16] if isinstance(msg.get("screens"), list) else []:
-                if isinstance(x, dict) and isinstance(x.get("i"), int):
+            for x in (msg.get("screens") or [])[:MAX_SCREENS] if isinstance(msg.get("screens"), list) else []:
+                if isinstance(x, dict) and isinstance(x.get("i"), int) and not isinstance(x.get("i"), bool) \
+                        and 0 <= x["i"] < MAX_SCREENS:
                     screens.append({"i": x["i"], "name": store._text(x.get("name"), 64),
                                     "w": x.get("w") if isinstance(x.get("w"), int) else 0,
                                     "h": x.get("h") if isinstance(x.get("h"), int) else 0, "main": bool(x.get("main"))})
             c.hello = {"v": store._text(msg.get("v"), 32), "os": store._text(msg.get("os"), 16),
                        "arch": store._text(msg.get("arch"), 16), "name": store._text(msg.get("name"), 64),
-                       "caps": caps, "screen": screen, "note": store._text(msg.get("note"), 1000),
+                       "caps": caps, "screen": screen, "note": store._text(msg.get("note"), NOTE_MAX),
                        "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None}
-            await asyncio.to_thread(store.touch, c.id, version=c.hello["v"], arch=c.hello["arch"], caps=caps,
-                                    screen=screen, note=c.hello["note"], screens=screens)
-            _invalidate()
+            await self.store_hello(c)
         elif t == "paused":
             c.paused = bool(msg.get("on"))
             _invalidate()
@@ -161,6 +176,40 @@ class Hub:
             fut = c.wait.get(msg.get("id")) if isinstance(msg.get("id"), int) else None
             if fut and not fut.done():
                 fut.set_result(msg)
+
+    async def store_hello(self, c: Conn) -> None:
+        """What the hello says, into devices.json + the UI told: only when it changed, at most once per HELLO_WRITE_S
+        (a flood of hellos costs no write; the latest one is written when the delay is over)."""
+        h = c.hello
+        fields = {"version": h.get("v"), "arch": h.get("arch"), "caps": h.get("caps"), "screen": h.get("screen"),
+                  "note": h.get("note"), "screens": h.get("screens")}
+        if fields == c.stored:
+            c.unstored = None
+            return
+        c.unstored = fields
+        if c.flush is not None and not c.flush.done():
+            return                                     # already due: it writes the newest fields
+        wait = HELLO_WRITE_S - (time.monotonic() - c.stored_at)
+        if wait > 0:
+            c.flush = asyncio.get_running_loop().create_task(self._flush_later(c, wait))
+            return
+        await self._write_hello(c)
+
+    async def _flush_later(self, c: Conn, wait: float) -> None:
+        await asyncio.sleep(wait)
+        await self._write_hello(c)
+
+    async def _write_hello(self, c: Conn) -> None:
+        fields, c.unstored = c.unstored, None
+        if fields is None or fields == c.stored:
+            return
+        c.stored, c.stored_at = fields, time.monotonic()
+        try:
+            await asyncio.to_thread(store.touch, c.id, **fields)
+        except Exception:  # noqa: BLE001 - an unreadable file: the next change writes again
+            c.stored = None
+            log.exception("device %s: hello not recorded", c.id)
+        _invalidate()
 
     def _gone(self, c: Conn) -> None:
         self.conns.pop(c.id, None)
@@ -194,17 +243,20 @@ class Hub:
         async with c.lock:
             await c.ws.send_text(json.dumps(msg))
 
-    async def request(self, device_id: str, msg: dict, timeout: float | None = None) -> dict:
-        """Send a request, wait for its answer. Offline / DeviceError / asyncio.TimeoutError."""
+    async def request(self, device_id: str, msg: dict, timeout: float | None = None, claude: bool = False) -> dict:
+        """Send a request, wait for its answer. Offline / DeviceError / asyncio.TimeoutError. `claude`: one of Claude's
+        (the live view leaves the device to it while it runs and LIVE_YIELD_S after)."""
         c = self.conns.get(device_id)
         if c is None:
             raise Offline()
         if c.paused:
             raise DeviceError("paused", "paused on the device")
-        c._ids += 1
-        rid = c._ids
+        self._rid += 1                                 # unique across connections: a late answer of an old socket
+        rid = self._rid                                # (the app's queue outlives it) never completes a new request
         fut = asyncio.get_running_loop().create_future()
         c.wait[rid] = fut
+        if claude:
+            self.claude_busy[device_id] = self.claude_busy.get(device_id, 0) + 1
         try:
             try:
                 await self.send(c, {**msg, "id": rid})
@@ -213,6 +265,13 @@ class Hub:
             r = await asyncio.wait_for(fut, timeout or TIMEOUTS.get(str(msg.get("t")), 20.0))
         finally:
             c.wait.pop(rid, None)
+            if claude:
+                n = self.claude_busy.get(device_id, 1) - 1
+                if n > 0:
+                    self.claude_busy[device_id] = n
+                else:
+                    self.claude_busy.pop(device_id, None)
+                self.claude_done[device_id] = time.monotonic()
         if r.get("t") == "err":
             raise DeviceError(str(r.get("code") or "error")[:40], store._text(r.get("message"), 1000))
         return r
@@ -259,12 +318,21 @@ class Hub:
         if c is not None:
             await self._access(c, await asyncio.to_thread(store.get, device_id))
 
-    async def claude_acted(self, device_id: str, session: str = "", owner: str = "") -> None:
+    def other_session(self, device_id: str, session: str) -> dict | None:
+        """Another session acted on this device less than CLAUDE_BUSY_S ago: {session, owner, at}."""
+        u = self.used_by.get(device_id)
+        if u and u.get("session") != session and time.time() - float(u.get("at") or 0) < CLAUDE_BUSY_S:
+            return u
+        return None
+
+    async def claude_acted(self, device_id: str, session: str = "", owner: str = "", acting: bool = True) -> None:
+        """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it."""
         now = time.time()
         fresh = now - self.claude_at.get(device_id, 0) >= CLAUDE_BUSY_S or \
             (self.used_by.get(device_id) or {}).get("session") != session
         self.claude_at[device_id] = now
-        self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
+        if acting or not self.other_session(device_id, session):
+            self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
         c = self.conns.get(device_id)
         if c is not None:
             await self._state(c)
@@ -345,6 +413,9 @@ class Hub:
         import base64
         while self.viewers.get(device_id):
             t0 = time.monotonic()
+            if self.claude_busy.get(device_id) or t0 - self.claude_done.get(device_id, -1e9) < LIVE_YIELD_S:
+                await asyncio.sleep(0.1)               # Claude is using the device's one queue: its turn first
+                continue
             try:
                 r = await self.request(device_id, {"t": "shot", "max_w": LIVE_MAX_W, "quality": LIVE_QUALITY,
                                                    "live": True})

@@ -559,7 +559,11 @@ class Runner:
         # a process kept from the previous turn (steer, warm) still sends the tokens it was given: the same ones
         kept = self.proc_tokens if handed and self.proc is not None and self.proc.alive() else {}
         web = browser_args(self.sid, str(meta.get("path") or ""), agent, kept.get("web")) if not plan else []
-        dev = devices_args(self.sid, str(meta.get("path") or ""), agent, web, kept.get("dev")) if not plan else []
+        # the owner's computer or phone: pre-allowed only where everything is (bypass) or for an agent's own runs
+        # (the owner gave it the device); a stricter topic mode asks or refuses as it does for commands
+        strict = mode != "bypass" and (not agent or bool(agent.get("manager")))
+        dev = devices_args(self.sid, str(meta.get("path") or ""), agent, web, kept.get("dev"), ask=strict) \
+            if not plan else []
         self.proc_tokens = _turn_tokens(self.sid, web, dev)
         memory = spawn.upper_memory(cwd, cfg.get("workspace") or "")   # the levels above: never loaded otherwise
         allow = workspace_allowed(meta.get("path") or "") if not agent and (mode == "default" or box) else []
@@ -1470,7 +1474,7 @@ def browser_args(sid: str, path: str, agent: dict, token: str | None = None) -> 
         args = turns.mcp_args(sid, on[0], on[1]["id"], on[2], sites, token)
     except Exception:  # noqa: BLE001 - a turn must never fail because of the browser
         return []
-    if agent.get("approvals_forced"):
+    if agent.get("approvals_forced") or agent.get("outside_forced"):   # outside text: its approvals apply
         return args
     tool = f"mcp__{browser.MCP_NAME}"
     extra = list(agent.get("args") or [])
@@ -1493,8 +1497,11 @@ DEVICES_NOTE = ("The person's own devices are available (mcp__harness-devices__*
                 "More in the skill maxxing-devices.")
 
 
+DEVICES_LOOK_TOOLS = ("devices", "screenshot", "zoom", "ui_tree", "apps", "screen", "wait", "ask_human")
+
+
 def devices_args(sid: str, path: str, agent: dict, others: list[str] | None = None,
-                 token: str | None = None) -> list[str]:
+                 token: str | None = None, ask: bool = False) -> list[str]:
     """The person's devices for this turn (maxxing/devices): `--mcp-config <file>` with their tools, and the tools
     pre-allowed (what the owner turned on) unless the turn asks before everything (outside text). [] when the feature
     is off or no device is visible from this folder. Never raises. Merges --allowedTools into agent["args"] or into
@@ -1507,9 +1514,11 @@ def devices_args(sid: str, path: str, agent: dict, others: list[str] | None = No
         args = turns.mcp_args(sid, path, token)
     except Exception:  # noqa: BLE001 - a turn must never fail because of the devices
         return []
-    if agent.get("approvals_forced"):
+    if agent.get("approvals_forced") or agent.get("outside_forced"):   # outside text: every tool asks
         return args
     tool = f"mcp__{devices.MCP_NAME}"
+    if ask:                            # a stricter topic mode: only what looks is pre-allowed, acting asks / is refused
+        tool = ",".join(f"{tool}__{t}" for t in DEVICES_LOOK_TOOLS)
     extra = list(agent.get("args") or [])
     if "--allowedTools" in extra:
         i = extra.index("--allowedTools") + 1
