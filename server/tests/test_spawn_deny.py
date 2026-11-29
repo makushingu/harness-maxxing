@@ -15,3 +15,8 @@ def test_deny_covers_claude_credentials(monkeypatch, tmp_path):
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert _denied(str(config.claude_dir() / ".credentials.json"))
     assert not any(".credentials.json" in r for r in spawn.deny_rules({"protect_secrets": False}))
+
+
+def test_deny_covers_browser_profiles():
+    from maxxing import browser
+    assert _denied(str(browser.profiles_dir()) + "/**")

@@ -72,7 +72,7 @@ forwarded messages are the ones to put in a stricter mode.
 
 **Protect the secrets** (Settings -> Claude, on by default) makes Claude's tools refuse to read or edit
 `secrets.json`, `~/.ssh`, the Harness SSH key of your other servers and Claude Code's sign-in
-(`~/.claude/.credentials.json`) in every mode. It is a speed bump, not a wall: a script written on purpose to open the
+(`~/.claude/.credentials.json`) and the Harness Browser's profiles (the cookies of the sites you signed in to) in every mode. It is a speed bump, not a wall: a script written on purpose to open the
 file still can.
 
 ## Who can reach the UI
