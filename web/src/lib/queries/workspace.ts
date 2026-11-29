@@ -26,6 +26,15 @@ export function usePatchProject() {
     invalidate: [...inv, qk.sessions.all],
   })
 }
+/** The sidebar color of a project ("hue/chroma", "" removes it): shown at once, only the workspace tree is fetched again. */
+export function useSetProjectColor() {
+  return useMut(({ project, color }: { project: string; color: string }) => api.patch<Project>(`/api/workspace/projects/${seg(project)}`, { color }), {
+    invalidate: [qk.workspace],
+    optimistic: ({ project, color }) => [
+      { key: qk.workspace, update: (d?: WorkspaceTree) => d && { ...d, projects: d.projects.map((p) => (p.name === project ? { ...p, color } : p)) } },
+    ],
+  })
+}
 export function useDeleteProject() {
   return useMut((project: string) => api.del<Ok>(`/api/workspace/projects/${seg(project)}`), { invalidate: inv })
 }

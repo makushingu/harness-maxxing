@@ -130,6 +130,14 @@ all, archives or deletes them; the Delete key deletes them, Escape lets them go.
 confirm button has the focus: Enter confirms, Escape cancels, the arrows go from one button to the other.
 
 - **Project emoji**: the **…** menu of a project -> *Set an emoji…* (a list of common ones, or type / paste any emoji). It shows before the project in the list and labels, and its Telegram threads (`🛒 acme/blog · Launch plan`). It is saved with the project folder (kept by renames, the trash and the backup).
+- **Project color**: the **…** menu of a project -> *Color…* (a palette of 30 colors plus a custom one, or 60 colors;
+  *Random* picks one far from the other projects' colors; *No color* removes it). The project, its topics, its
+  sessions and its archives take a shade of it in the list, from the strongest to the palest, and its sessions in
+  **Favorites** too. It is saved with the project folder, like the emoji. How it shows is chosen in Settings ->
+  Appearance -> **Project colors**, for this browser: on or off, one of 9 styles (5 clean ones, *Gradient glass* by
+  default, and 4 bolder ones), the palette of the *Color…* menu, the intensity, colored favorites, pale archives, the
+  color of each project (*Color all automatically*, *Remove all*) and a live preview. The colors follow the theme
+  (Solid or Glass, light or dark, the accent).
 - **Favorites**: add a session with its **…** menu (or a right-click) -> **Add to favorites**; same menu to
   remove it. A star marks favorite sessions. Favorites are saved on the server: the same on your computer,
   your phone and the installed app, and a continued session (*cont.*) stays a favorite.

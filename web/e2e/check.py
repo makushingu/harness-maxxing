@@ -777,6 +777,35 @@ def j_merge_gate(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_project_color(r: Run) -> None:
+    """A project gets a color from its menu (Color...): the sidebar shows it, the server keeps it, and the style picked in
+    Settings -> Appearance -> Project colors survives a reload."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    r.go(pg, "/sessions")
+    row = pg.locator("[data-testid=tree-project]", has_text="acme").first
+    row.click(button="right")
+    pg.locator("[data-testid=project-color]").click()
+    dialog = pg.locator("[data-testid=project-color-dialog]")
+    dialog.locator("button[aria-pressed]").first.click()
+    dialog.wait_for(state="detached")
+    group = pg.locator("[role=treeitem][data-pc-group]", has=pg.locator("[data-testid=tree-project]", has_text="acme"))
+    group.first.wait_for()
+    saved = [p.get("color") for p in r.mock.call("GET", "/api/workspace/tree")["projects"] if p["name"] == "acme"]
+    if saved != ["0/0.16"]:
+        raise Failure(f"the server kept {saved} instead of the color clicked (0/0.16)")
+    r.go(pg, "/settings/appearance")
+    card = pg.locator("[data-testid=project-colors]")
+    card.wait_for()
+    card.locator("button[aria-pressed]", has_text=text_of("en", "pcolor.style.B") or "Card + edge").click()
+    pg.reload()
+    r.settle(pg)
+    style = pg.evaluate("() => document.documentElement.dataset.pcStyle")
+    if style != "B":
+        raise Failure(f"the style of the project colors is {style!r} after a reload, not 'B'")
+    r.healthy(pg)
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -785,7 +814,7 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
-    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "sign-out": j_sign_out,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "project-color": j_project_color, "sign-out": j_sign_out,
 }
 
 
