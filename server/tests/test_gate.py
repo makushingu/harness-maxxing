@@ -151,6 +151,14 @@ def test_a_damaged_entry_of_the_gate_state_is_dropped(client, code):
             assert r.status_code < 500, (route, junk, r.text[:200])
 
 
+def test_a_review_whose_text_fields_are_not_text_is_dropped():
+    base = {"state": "changes", "branch": "f", "at": 1.0}
+    assert gate._sound({**base, "summary": "ok", "author": "s1", "full": "o/r", "number": 3, "model": "m"})
+    for bad in ({"summary": {"x": 1}}, {"author": ["x"]}, {"author": 5}, {"model": 1}, {"full": 7},
+                {"number": [1]}, {"number": True}, {"number": "3"}):
+        assert not gate._sound({**base, **bad}), bad
+
+
 def test_a_copy_whose_base_moved_since_the_review_is_held(client, code):
     s, folder, clone = _copy(client, code)
     client.put("/api/code/verify", json={"repo": str(folder), "command": "test -f x.txt", "gate": True})

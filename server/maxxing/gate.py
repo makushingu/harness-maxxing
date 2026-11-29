@@ -66,11 +66,15 @@ def _file(clone: Path) -> Path:
 
 
 def _sound(r: object) -> bool:
-    """A review entry whose fields have the types the gate reads (session, state, branch: text; at: a number;
-    comments: a list of objects)."""
+    """A review entry whose fields have the types the gate reads (session, state, branch, summary, model, author,
+    full: text; number: a whole number; at: a number; comments: a list of objects)."""
     if not isinstance(r, dict):
         return False
-    if any(r.get(k) is not None and not isinstance(r[k], str) for k in ("session", "state", "branch")):
+    if any(r.get(k) is not None and not isinstance(r[k], str)
+           for k in ("session", "state", "branch", "summary", "model", "author", "full")):
+        return False
+    n = r.get("number")
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int)):
         return False
     at = r.get("at")
     if at is not None and (isinstance(at, bool) or not isinstance(at, (int, float))):
