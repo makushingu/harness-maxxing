@@ -64,3 +64,14 @@ def test_a_run_is_told_before_its_time_limit(client, topic, mx, monkeypatch):
     text = " ".join(e["text"] for e in all_events(client, s["id"]) if e["type"] == "assistant")
     assert "Read mid-turn: [Harness] About 1 min left" in text and "give your answer now" in text
     assert "Turn stopped after" not in str(store.read(s["id"]))
+
+
+def test_a_bad_sub_agents_model_in_the_config_is_ignored_not_a_failed_turn():
+    """config.json edited by hand or restored from a backup: a value Settings -> Claude refuses is not passed on."""
+    from maxxing.sessions import runner
+    assert runner.subagent_model({}, {"subagent_model": "son\x00net"}, "") == ""
+    assert runner.subagent_model({}, {"subagent_model": "a b"}, "") == ""
+    assert runner.subagent_model({"subagent_model": "op\nus"}, {}, "") == ""
+    assert runner.subagent_model({}, {"subagent_model": "claude-sonnet-4-5@20250929"}, "") == "claude-sonnet-4-5@20250929"
+    assert runner.subagent_model({}, {"subagent_model": "sonnet"}, "claude-haiku-4-5") == ""
+    assert runner.subagent_model({"subagent_model": "opus"}, {}, "haiku") == "opus"

@@ -102,10 +102,11 @@ def subagent_model(agent: dict, cfg: dict, model: str) -> str:
     default), except for a Haiku turn (its sub-agents stay on Claude Code's default, never dearer). "" = not set."""
     own = str(agent.get("subagent_model") or "").strip()
     if own:
-        return own
+        return own if config.MODEL_RE.fullmatch(own) else ""
     if "haiku" in (model or "").lower():
         return ""
-    return str(cfg.get("subagent_model") or "").strip()
+    v = str(cfg.get("subagent_model") or "").strip()
+    return v if config.MODEL_RE.fullmatch(v) else ""      # config.json edited by hand or restored: never a NUL
 
 
 @dataclass
