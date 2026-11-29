@@ -32,3 +32,25 @@ def test_huge_claude_md_is_not_read_whole(tmp_path, monkeypatch):
     tracemalloc.stop()
     assert "MEM-PROJECT" in out and "MEM-GLOBAL" in out
     assert peak < 5_000_000, f"peak {peak / 1e6:.0f} MB for a 60 MB CLAUDE.md"
+
+
+def _returns(fn, s=5.0):
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("v", fn()), daemon=True)
+    t.start()
+    t.join(s)
+    assert not t.is_alive(), "upper_memory blocked"
+    return out["v"]
+
+
+def test_fifo_memory_does_not_hang(tmp_path, monkeypatch):
+    root, topic = _tree(tmp_path, monkeypatch)
+    os.mkfifo(root / "projects/acme/memory.md")
+    assert "MEM-GLOBAL" in _returns(lambda: spawn.upper_memory(str(topic), str(root)))
+
+
+def test_fifo_claude_md_does_not_hang(tmp_path, monkeypatch):
+    root, topic = _tree(tmp_path, monkeypatch)
+    (root / "projects/acme/CLAUDE.md").unlink()
+    os.mkfifo(root / "projects/acme/CLAUDE.md")
+    assert "MEM-GLOBAL" in _returns(lambda: spawn.upper_memory(str(topic), str(root)))

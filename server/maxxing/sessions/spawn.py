@@ -11,6 +11,7 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -204,8 +205,12 @@ def _has_facts(text: str) -> bool:
 
 
 def _head(f: Path, size: int) -> str:
-    """The first `size` bytes of `f` as text (a huge file is never read whole)."""
-    with open(f, "rb") as fh:
+    """The first `size` bytes of `f` as text (a huge file is never read whole); "" when it is not a regular file (a
+    FIFO would block the turn forever: opened without waiting, then checked)."""
+    fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""
         return fh.read(size).decode("utf-8", errors="replace")
 
 
