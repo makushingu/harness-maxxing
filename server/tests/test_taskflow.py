@@ -133,3 +133,14 @@ def test_a_delivery_written_during_a_round_is_not_undone(mx, monkeypatch):
     taskflow.scan()
     t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
     assert t["status"] == "done" and t["work"]["merged"] == {"local": True}, t
+
+
+def test_starting_a_done_task_again_moves_it_back_to_doing(client, code):
+    tid, s, clone = _started(client, code)
+    assert client.patch(f"/api/tasks/{tid}", json={"status": "done"}).status_code == 200
+    s2 = _new(client, code[0], clone)
+    wait_idle(client, s2["id"])
+    r = client.post(f"/api/tasks/{tid}/session", json={"session": s2["id"]})
+    assert r.status_code == 200 and r.json()["session"] == s2["id"] and r.json()["work"] is None
+    assert r.json()["status"] == "doing" and r.json()["done_at"] is None
+

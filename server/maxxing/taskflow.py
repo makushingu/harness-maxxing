@@ -40,7 +40,7 @@ def _edit(change) -> bool:
 
 
 def link(tid: str, sid: str) -> dict:
-    """The session that does the task. A task not started yet moves to "doing"."""
+    """The session that does the task. A task not started yet, or done and started again, moves to "doing"."""
     from .sessions import store
     if not store.read(sid):
         raise GitError(404, "no_session", "no such session")
@@ -51,8 +51,9 @@ def link(tid: str, sid: str) -> dict:
         if t is None:
             return False
         t.update(session=sid, work=None, updated=time.time())
-        if t["status"] == "todo":
+        if t["status"] in ("todo", "done"):           # "Start again" on a done task: it is worked on again
             t["status"] = "doing"
+            t["done_at"] = None
         found.update(t)
         return True
     _edit(change)
