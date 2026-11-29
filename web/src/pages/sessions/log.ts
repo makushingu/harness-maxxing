@@ -343,6 +343,38 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     if (it.kind === 'init' && it.ev.model === older.lastModel) tail = tail.filter((_, i) => i !== firstInit)
   }
   tail = tail.map((it) => (it.kind === 'tool' && it.task && tasks[it.task.id] !== it.task ? { ...it, task: tasks[it.task.id] } : it))
+  // A turn cut in two by the page limit is joined as fold joins it in one page.
+  const end = head[head.length - 1]
+  const first = tail[0]
+  if (end && first) {
+    if (first.kind === 'changes') {
+      // its turn's result is on the older page: the changes go there, and its message offers the revert
+      let placed = false
+      for (let i = head.length - 1; i >= 0; i--) {
+        const it = head[i]
+        if (it.kind === 'result' && !placed) {
+          head[i] = { ...it, changes: first.ev }
+          placed = true
+        } else if (it.kind === 'user') {
+          head[i] = { ...it, changed: first.ev.n }
+          break
+        }
+      }
+      if (placed) tail = tail.slice(1)
+    }
+    // the newer page placed the changes on its first result, whose message is on the older page
+    for (const it of tail) {
+      if (it.kind === 'user') break
+      if (it.kind !== 'result' || !it.changes) continue
+      for (let i = head.length - 1; i >= 0; i--) {
+        const u = head[i]
+        if (u.kind !== 'user') continue
+        head[i] = { ...u, changed: it.changes.n }
+        break
+      }
+      break
+    }
+  }
   const items = [...head, ...tail]
   const toolIdx: Record<string, number> = {}
   items.forEach((it, i) => {
