@@ -877,6 +877,17 @@ def test_a_new_page_belongs_to_who_asked(mx):
     assert Tabs("other").file() != t2.file()
 
 
+@pytest.mark.parametrize("content", ['{"tabs": 5}', '{"tabs": {"a": 1}}', '{"tabs": true}', "[" * 100000])
+def test_a_damaged_tabs_file_does_not_stop_the_browser(mx, content):
+    from maxxing import browser
+    from maxxing.browser.tabs import Tabs
+    t = Tabs("main")
+    browser.tabs_dir().mkdir(parents=True, exist_ok=True)
+    t.file().write_text(content)
+    t.load()
+    assert t.items == {}
+
+
 def test_a_turn_sees_only_the_tabs_of_its_own_browser(mx):
     """The relay between a turn's tools and Chromium hides the other navigators' tabs: their events are dropped, an
     auto-attach to one is detached at once (its messages dropped), they are not listed, commands naming them are
