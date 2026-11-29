@@ -874,3 +874,10 @@ def test_the_chart_tooltip_shows_a_dash_for_a_point_without_a_value(tmp_path):
     assert out == ["–", "–", "–", "–", "0 €", "40 €"]
     src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
     assert "tipValue(s.points[hover]?.[1], fmtV)" in src and "?.[1] ?? 0" not in src
+
+
+def test_dragging_a_card_counts_the_cards_before_each_slot_in_linear_time():
+    src = (WEB / "features" / "tasks" / "Board.tsx").read_text(encoding="utf-8")
+    body = src[src.index("{list.map((task, i) => {"):][:400]
+    assert "const indexAmongOthers = dragAt >= 0 && dragAt < i ? i - 1 : i" in body and ".slice(0, i)" not in body
+    assert "const dragAt = drag ? list.findIndex((c) => c.id === drag.id) : -1" in src

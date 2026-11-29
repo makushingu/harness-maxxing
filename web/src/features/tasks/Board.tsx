@@ -276,6 +276,7 @@ export function TaskBoard({ columns, projects, today, layout = 'grid', hideProje
           const limit = col.page ? Math.max(limits[col.id] ?? col.page, target?.col === col.id ? target.index + 1 : 0) : Infinity
           const list = all.slice(0, limit)
           const hidden = all.length - list.length
+          const dragAt = drag ? list.findIndex((c) => c.id === drag.id) : -1   // once per render, not per card
           return (
             <section
               key={col.id}
@@ -304,7 +305,7 @@ export function TaskBoard({ columns, projects, today, layout = 'grid', hideProje
               >
                 {list.map((task, i) => {
                   const isDragged = drag?.id === task.id
-                  const indexAmongOthers = drag ? list.slice(0, i).filter((c) => c.id !== drag.id).length : i
+                  const indexAmongOthers = dragAt >= 0 && dragAt < i ? i - 1 : i
                   return (
                     <React.Fragment key={task.id}>
                       {target && target.col === col.id && target.index === indexAmongOthers && !isDragged && <DropSlot h={drag!.h} />}
