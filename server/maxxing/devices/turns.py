@@ -35,8 +35,9 @@ def owner_of(path: str) -> str:
     return f"agent:{p}" if agents.is_agent_path(p) else f"session:{p}"
 
 
-def write_turn(sid: str, path: str) -> str:
-    token = secrets.token_urlsafe(32)
+def write_turn(sid: str, path: str, token: str | None = None) -> str:
+    """`token`: the one a claude process kept from the previous turn was given (its MCP server still sends it)."""
+    token = token or secrets.token_urlsafe(32)
     turns_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     config.write_json(turn_file(sid), {"owner": owner_of(path), "path": (path or "").strip("/"), "token": token,
                                        "at": time.time()}, mode=0o600)
@@ -89,10 +90,10 @@ def clear_turns() -> None:
             f.unlink(missing_ok=True)
 
 
-def mcp_args(sid: str, path: str) -> list[str]:
+def mcp_args(sid: str, path: str, token: str | None = None) -> list[str]:
     """`--mcp-config <file>` giving the turn the device tools (devices_mcp.py, stdio)."""
     from .. import devices_mcp
-    token = write_turn(sid, path)
+    token = write_turn(sid, path, token)
     env = {"MAXXING_DEVICES_URL": f"http://{config.local_host()}:{config.local_port()}/api/devices/mcp/{sid}",
            "MAXXING_DEVICES_TOKEN": token, "MAXXING_SESSION": sid}
     spec = {"type": "stdio", "command": sys.executable,

@@ -28,8 +28,10 @@ def turn_file(sid: str) -> Path:
     return browser.turns_dir() / f"{sid}.json"
 
 
-def write_turn(sid: str, owner: str, profile: str = browser.MAIN, sites: list[str] | None = None) -> str:
-    token = secrets.token_urlsafe(32)
+def write_turn(sid: str, owner: str, profile: str = browser.MAIN, sites: list[str] | None = None,
+               token: str | None = None) -> str:
+    """`token`: the one a claude process kept from the previous turn was given (its MCP server still sends it)."""
+    token = token or secrets.token_urlsafe(32)
     browser.turns_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     config.write_json(turn_file(sid), {"owner": owner, "profile": profile, "token": token, "at": time.time(),
                                        "sites": sites}, mode=0o600)
@@ -94,10 +96,11 @@ def clear_turns() -> None:
             f.unlink(missing_ok=True)
 
 
-def mcp_args(sid: str, owner: str, profile: str, settings: dict, sites: list[str] | None = None) -> list[str]:
+def mcp_args(sid: str, owner: str, profile: str, settings: dict, sites: list[str] | None = None,
+             token: str | None = None) -> list[str]:
     """`--mcp-config <file>` giving the turn the browser tools + ask_human (browser_mcp.py, stdio)."""
     from .. import browser_mcp
-    token = write_turn(sid, owner, profile, sites)
+    token = write_turn(sid, owner, profile, sites, token)
     wait = int(settings.get("wait_min") or 30) * 60 if settings.get("ask", True) else 0
     env = {"MAXXING_BROWSER_URL": f"http://{config.local_host()}:{config.local_port()}/api/browser/mcp/{sid}",
            "MAXXING_BROWSER_TOKEN": token, "MAXXING_SESSION": sid, "MAXXING_BROWSER_OWNER": owner,

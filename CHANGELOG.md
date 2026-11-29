@@ -5,6 +5,12 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 
 ## Unreleased
 
+New:
+- **The next message answers sooner.** After a turn, Claude stays ready for 5 minutes instead of closing at once: the next message - typed or spoken - goes straight to it, without starting Claude again and reconnecting its MCP servers (often 1 to 3 seconds). The session shows as idle meanwhile. Three sessions at most keep their Claude (the one kept longest gives way), and Claude closes sooner when the server is short of memory (less than 20 % free), when a setting of the session changes (model, effort, permissions: the next message starts a new one), when the session is deleted or archived, and never stays after a scheduled job, an agent's run, a summary or a failed turn. `MAXXING_WARM_IDLE_S` changes the delay (`0` = off), `MAXXING_WARM_MIN_FREE` the memory threshold, `MAXXING_WARM_MAX` the number of sessions.
+
+Fixed:
+- **The Browser and Devices tools after a redirected message.** A message that joined a running Claude (a steer, a message sent while only background tasks ran) gave the turn a new access token that the Browser and Devices tools of that Claude did not have: their calls were refused until the next new Claude. It now keeps the token its tools were started with.
+
 ## 2.0.0-alpha.176 - 2026-11-28
 
 New:
