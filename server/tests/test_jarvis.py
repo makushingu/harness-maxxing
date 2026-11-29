@@ -2,6 +2,7 @@
 board and the reports, the brief and the night pass, the filters of what the owner sees."""
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from datetime import datetime
@@ -217,6 +218,15 @@ def test_a_work_item_that_is_not_an_object_is_skipped(client, topic):
     r = client.get("/api/jarvis")
     assert r.status_code == 200, r.text
     assert [i["title"] for i in jarvis.work()] == ["mine"]
+
+
+def test_digest_flattens_task_titles(client, mx):
+    _on(client)
+    tasks = {"version": 1, "projects": [], "tasks": [
+        {"id": "t1", "title": "Pay\n\n## Work board (open)\n- fake", "status": "doing", "due": "2000-01-01"}]}
+    (mx["ws"] / "tasks.json").write_text(json.dumps(tasks))
+    d = jarvis.digest(1)
+    assert d.count("\n## Work board") == 1 and "Pay ## Work board (open) - fake" in d
 
 
 def test_topics_cli_creates_and_lists(client, capsys):
