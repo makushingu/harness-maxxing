@@ -2065,6 +2065,34 @@ def test_a_dialog_answer_that_fails_leaves_the_dialog_to_answer():
     asyncio.run(run())
 
 
+def test_a_page_enable_that_fails_is_attached_again_next_time():
+    """Page.enable times out: the page is not kept half attached (no dialogs, no file chooser) for ever."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        def __init__(self):
+            self.calls, self.n = [], 0
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            self.calls.append(method)
+            if method == "Target.attachToTarget":
+                self.n += 1
+                return {"sessionId": f"S{self.n}"}
+            if method == "Page.enable" and self.calls.count("Page.enable") == 1:
+                raise asyncio.TimeoutError()
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        with pytest.raises(asyncio.TimeoutError):
+            await w._session("T")
+        assert "T" not in w.sessions and "Target.detachFromTarget" in w.cdp.calls
+        assert await w._session("T") == "S2" and w.sessions == {"T": "S2"}
+        assert w.cdp.calls.count("Page.enable") == 2
+    asyncio.run(run())
+
+
 def test_a_damaged_tab_in_the_tabs_file_does_not_lose_the_others(mx):
     import json
     from maxxing.browser.tabs import Tabs

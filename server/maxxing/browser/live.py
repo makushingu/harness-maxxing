@@ -287,8 +287,15 @@ class Watcher:
     async def _attach(self, tid: str) -> str:
         assert self.cdp
         s = (await self.cdp.call("Target.attachToTarget", {"targetId": tid, "flatten": True}))["sessionId"]
-        self.sessions[tid] = s
-        await self.cdp.call("Page.enable", session=s)
+        self.sessions[tid] = s                         # before Page.enable: its first events find their page
+        try:
+            await self.cdp.call("Page.enable", session=s)
+        except Exception:                              # half attached (no dialogs, no file chooser): the next call retries
+            if self.sessions.get(tid) == s:
+                self.sessions.pop(tid)
+            with contextlib.suppress(Exception):
+                await self.cdp.call("Target.detachFromTarget", {"sessionId": s}, timeout=5)
+            raise
         with contextlib.suppress(Exception):           # a file input clicked by the person: we hand it the files
             await self.cdp.call("Page.setInterceptFileChooserDialog", {"enabled": True}, session=s)
         return s
