@@ -753,7 +753,7 @@ async def gate_verify(body: GateIn):
     from .. import gate
 
     def run():
-        t = _gate_target(body.repo, body.number, body.session)
+        t = _gate_target(body.repo, body.number, body.session, fresh=True)   # just pushed: the new head
         if t is None:
             raise GitError(409, "gate_off", "this repository does not hold its merges")
         gate.run_verify(t)

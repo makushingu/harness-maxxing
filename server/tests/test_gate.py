@@ -192,3 +192,13 @@ def test_gate_and_verify_of_a_wrong_type_take_their_defaults(client, code):
     worktrees._prefs_file().write_text(json.dumps({str(clone): {"gate": "false", "verify": {"a": 1}}}))
     p = worktrees.prefs(clone)
     assert p["gate"] is False and p["verify"] == "", p
+
+
+def test_verify_reads_the_pull_request_again(client, monkeypatch):
+    """Right after a push, the check runs on the new head, not on the one cached a few seconds ago."""
+    seen = []
+    monkeypatch.setattr(gate, "pr_target", lambda full, number, fresh=False: seen.append(fresh) or "t")
+    monkeypatch.setattr(gate, "run_verify", lambda t: None)
+    monkeypatch.setattr(gate, "status", lambda t: {"active": True})
+    r = client.post("/api/code/gate/verify", json={"repo": "github:acme/app", "number": 3})
+    assert r.status_code == 200 and seen == [True], (r.text, seen)
