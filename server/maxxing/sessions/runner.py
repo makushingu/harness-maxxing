@@ -74,6 +74,14 @@ IDLE_COMPACT_MIN = 20_000                              # a lower non-zero idle t
 SEED_HANDOFF = ("Context carried over from session '{title}' (automatic summary):\n\n{summary}\n\n"
                 "Read it; we continue from there.")
 STDERR_TAIL = 4000
+# A turn with a time limit (`timeout_s`: an agent's run, a scheduled job) is told TIME_WARN_LEAD before it is killed,
+# so it saves its work and answers instead of being cut with nothing to show (a lost run is paid in full). The lead:
+# 15 % of the limit, at least 60 s; never for limits under TIME_WARN_MIN_S.
+TIME_WARN_SHARE = 0.15
+TIME_WARN_LEAD_MIN = float(os.environ.get("MAXXING_TIME_WARN_LEAD_MIN") or 60)
+TIME_WARN_MIN_S = float(os.environ.get("MAXXING_TIME_WARN_MIN_S") or 240)
+TIME_WARN = ("[Harness] About {m} min left before this run is stopped (time limit). Stop starting new work: save what "
+             "you have (files, memory), then give your answer now - what is done, what is left.")
 CGROUP_FS = Path("/sys/fs/cgroup")
 OOM_ERROR = ("Claude was killed by the kernel: the turn ran out of memory (a command used too much RAM; "
              "`journalctl -k | grep -i oom` shows which).")
@@ -108,6 +116,8 @@ class Attempt:
     prev_est: float = 0.0                     # cost of lost turns of the thread already estimated (agent_cost)
     stopped: bool = False
     timed_out: bool = False
+    warn_due: bool = False                             # the time limit is near: tell Claude once (TIME_WARN)
+    warned: bool = False
     held: list[str] = field(default_factory=list)   # lines held back while a resume may fail
     t0: float = 0.0                                    # claude process started
     start_s: float | None = None                       # -> its first event (Claude Code ready)
@@ -589,6 +599,8 @@ class Runner:
         env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None,
                                path=str(meta.get("path") or ""))
         env["MAXXING_SESSION"] = self.sid               # `maxxing mcp load` run by the turn finds its session
+        if agent.get("subagent_model"):                 # an agent's sub-agents on their own model (a `model:` line of
+            env["CLAUDE_CODE_SUBAGENT_MODEL"] = agent["subagent_model"]   # a .claude/agents file still wins)
         window = spawn.compact_window(cfg)              # the session's own threshold (Jarvis), else the server's
         if window:
             env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(window)
@@ -898,7 +910,8 @@ class Runner:
     def _read(self, pr: _Proc, a: Attempt, timeout_s: object, hold: bool) -> Attempt:
         """Claude's output into the log until the process ends - or until a steer hands it over (a.handover)."""
         p = pr.p
-        timer = None
+        timer = warn = None
+        lead = 0.0
         looked = 0.0                                   # last look at the queue while only background tasks ran
         if timeout_s:
             def on_timeout() -> None:
@@ -908,6 +921,13 @@ class Runner:
             timer = threading.Timer(float(timeout_s), on_timeout)
             timer.daemon = True
             timer.start()
+            lead = max(TIME_WARN_LEAD_MIN, float(timeout_s) * TIME_WARN_SHARE)
+            if pr.stream and float(timeout_s) >= TIME_WARN_MIN_S:
+                def on_warn() -> None:
+                    a.warn_due = True
+                warn = threading.Timer(float(timeout_s) - lead, on_warn)
+                warn.daemon = True
+                warn.start()
         try:
             for raw in pr.lines:
                 line = raw.strip()
@@ -954,6 +974,8 @@ class Runner:
                     return a                       # (stderr: reported once, when the process ends)
                 if self.inject_pending and (a.saw_init or not hold):   # (a resume that may still fail: wait)
                     self._inject_step(pr)
+                if a.warn_due and not a.warned:
+                    self._time_warn(pr, a, lead)
                 settled = pr.settle()
                 if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
                     if self.warm_turn and pr.alive() and not self.stop_flag.is_set():
@@ -977,8 +999,9 @@ class Runner:
                         a.handover, a.rc = True, 0
                         return a
         finally:
-            if timer:
-                timer.cancel()
+            for t in (timer, warn):
+                if t:
+                    t.cancel()
         a.rc = p.wait()
         if a.rc in (-9, 137) and pr.oom_before is not None:
             a.oom = (_oom_kills() or 0) > pr.oom_before
@@ -991,6 +1014,13 @@ class Runner:
                 self.proc = None
         self._release(pr)
         return a
+
+    def _time_warn(self, pr: _Proc, a: Attempt, lead: float) -> None:
+        """The time limit is near: one message into the running turn (in the reading thread, which closes stdin)."""
+        a.warned = True
+        if pr.stream and not pr.turn_done and not pr.stdin.closed and pr.alive() and not self.stop_flag.is_set() \
+                and not self.steer_pending and pr.stdin.send(user_message(TIME_WARN.format(m=max(1, round(lead / 60))))):
+            self.note(f"About {max(1, round(lead / 60))} min left before the time limit: Claude was asked to wrap up.")
 
     def _queued(self) -> bool:
         q = (store.read(self.sid) or {}).get("queue") or []

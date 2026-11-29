@@ -163,6 +163,7 @@ export type Agent = {
   subagent: boolean
   /** the model of the owner's conversation ('' = `model`) */
   chat_model?: string
+  subagent_model?: string
   limits: AgentLimits
   triggers: AgentTrigger[]
   /** mailboxes of the E-mail page it may use (none by default) */
@@ -330,6 +331,7 @@ export type AgentInput = {
   rules?: AgentRule[]
   subagent?: boolean
   chat_model?: string
+  subagent_model?: string
   limits?: Partial<AgentLimits>
   triggers?: AgentTriggerInput[]
   mail?: MailGrantInput[]
