@@ -65,7 +65,9 @@ def test_devtools_commands_that_are_refused():
                 {"id": 4, "method": "Page.navigate", "params": {"url": "file:///etc/shadow"}},
                 {"id": 5, "method": "Target.createTarget", "params": {"url": "http://127.0.0.1:8787/"}},
                 {"id": 6, "method": "Extensions.loadUnpacked", "params": {"path": "/tmp"}},
-                {"id": 7, "method": "Input.dispatchDragEvent", "params": {"data": {"files": ["/x"]}}}):
+                {"id": 7, "method": "Input.dispatchDragEvent", "params": {"data": {"files": ["/x"]}}},
+                {"id": 10, "method": "Page.navigate", "params": "x"},          # answered, the relay goes on
+                {"id": 11, "method": "Target.createTarget", "params": ["https://example.org/"]}):
         fwd, err = relay.filter_command(json.dumps(cmd), None)
         assert fwd is None and json.loads(err)["id"] == cmd["id"], cmd
     fwd, err = relay.filter_command(json.dumps({"id": 8, "method": "Page.navigate",

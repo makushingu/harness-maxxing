@@ -28,9 +28,13 @@ def filter_command(raw: str | bytes, sites: list[str] | None) -> tuple[str | Non
     """(what to send to the browser, or None) and (the error answer for the client, or None)."""
     why, cmd = rules.check_command(raw)
     if why is None and cmd and cmd.get("method") in OPENS_PAGE:
-        url = (cmd.get("params") or {}).get("url")
-        if isinstance(url, str) and url:
-            why = rules.page_refusal(url, sites)
+        params = cmd.get("params")
+        if params is not None and not isinstance(params, dict):
+            why = "params must be an object"                    # answered, not a crash of the whole relay
+        else:
+            url = (params or {}).get("url")
+            if isinstance(url, str) and url:
+                why = rules.page_refusal(url, sites)
     if why is not None:
         return None, rules.refusal(cmd, why)
     return (raw.decode() if isinstance(raw, bytes) else raw), None
