@@ -322,7 +322,7 @@ def _refs(deco: str) -> list[dict]:
 
 GRAPH_CACHE_MAX = 32
 _graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs fingerprint) -> commits (newest used last)
-_summaries: dict[tuple, tuple[float, dict]] = {}   # same keys -> (when, summary): the changed files, for CACHE_S
+_summaries: dict[tuple, tuple[float, dict]] = {}   # same keys + config -> (when, summary): the changed files, for CACHE_S
 
 
 _git_files: dict[str, tuple[Path, Path]] = {}   # repo -> (shallow, config): where git keeps them (a worktree shares them)
@@ -400,16 +400,17 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
                 while len(_graphs) > GRAPH_CACHE_MAX:
                     del _graphs[next(iter(_graphs))]
     truncated = len(commits) > limit
+    skey = key and (*key, stamps[1:])                # the remote URL and the upstream live in the config
     with _lock:
-        hit = _summaries.get(key) if key else None
-    if hit and time.time() - hit[0] < CACHE_S:     # same refs and HEAD: only the uncommitted files may be older
+        hit = _summaries.get(skey) if skey else None
+    if hit and time.time() - hit[0] < CACHE_S:     # same refs, HEAD and config: only the uncommitted files may be older
         s = hit[1]
     else:
         s = summary(repo)
-        if key:
+        if skey and not s.get("error"):
             with _lock:
-                _summaries.pop(key, None)
-                _summaries[key] = (time.time(), s)
+                _summaries.pop(skey, None)
+                _summaries[skey] = (time.time(), s)
                 while len(_summaries) > GRAPH_CACHE_MAX:
                     del _summaries[next(iter(_summaries))]
     return {"repo": {**s, "kind": "local", "id": str(repo)}, "commits": commits[:limit], "truncated": truncated}

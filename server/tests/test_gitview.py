@@ -580,3 +580,9 @@ def test_a_cached_graph_is_read_again_after_an_unshallow(repo):
     assert len(gitview.graph(str(clone))["commits"]) == 1
     _git(clone, "fetch", "-q", "--unshallow")                    # older commits, same refs
     assert len(gitview.graph(str(clone))["commits"]) == 4
+
+
+def test_a_cached_summary_follows_a_new_remote_url(repo):
+    assert gitview.graph(str(repo))["repo"]["github"] == "acme/site"
+    _git(repo, "remote", "set-url", "origin", "https://github.com/acme/new-site.git")    # no ref moves
+    assert gitview.graph(str(repo))["repo"]["github"] == "acme/new-site"
