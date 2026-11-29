@@ -48,7 +48,7 @@ def clean_site(raw: object) -> str | None:
     if s.startswith("*."):
         s = s[2:]
     try:
-        s = puny(s)
+        s = puny(s).rstrip(".")                           # evil.com。 is evil.com. once in punycode
     except UnicodeError:
         return None
     if not SITE_RE.match(s) or len(s) > 253 or s in TOO_WIDE or local_host(s):
@@ -58,7 +58,7 @@ def clean_site(raw: object) -> str | None:
 
 def site_allowed(host: str, sites: list[str]) -> bool:
     try:
-        h = puny((host or "").lower().rstrip("."))      # www.bücher.de as typed, xn--bcher-kva.de as stored
+        h = puny((host or "").lower().rstrip(".")).rstrip(".")   # www.bücher.de as typed, xn--bcher-kva.de stored
     except UnicodeError:
         return False
     return any(h == s or h.endswith("." + s) for s in sites)
@@ -203,7 +203,8 @@ def off_domains(url: object, sites: list[str]) -> str | None:
         host = (urlsplit(_as_browser(url)).hostname or "").lower().rstrip(".")   # the host page_refusal judged
     except ValueError:
         return None
-    return host if host and not site_allowed(host, sites) else None
+    site = clean_site(host)                            # as the owner's list stores it: "Add this domain" takes it
+    return site if site and not site_allowed(site, sites) else None
 
 
 # ---- DevTools commands ---------------------------------------------------------------------------------------------

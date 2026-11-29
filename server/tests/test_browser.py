@@ -753,6 +753,10 @@ def test_a_run_stopped_at_another_site_offers_to_add_it(client, topic, mx):
     assert rules.off_domains("https://www.example.com/", ["example.com"]) is None        # allowed
     assert rules.off_domains("http://127.0.0.1/", ["example.com"]) is None               # never: not a domain to add
     assert rules.off_domains("file:///etc/passwd", ["example.com"]) is None
+    for url in ("https://evil.com\u3002/", "https://\uff45vil.com/", "https://EVIL.com./"):   # proposed as it is added
+        site = rules.off_domains(url, ["example.com"])
+        assert site == rules.clean_site(site) == "evil.com", url
+        assert rules.page_refusal(url, ["example.com", site]) is None, url
     # read as Chromium reads it: the host proposed is the one refused, never the one after a backslash
     assert rules.off_domains("https://good.org\\@evil.com/", ["x.com"]) == "good.org"
     assert rules.off_domains("https://ev\til.com/", ["x.com"]) == "evil.com"
