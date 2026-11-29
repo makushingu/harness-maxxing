@@ -2222,3 +2222,19 @@ def test_a_cdp_call_that_never_gets_its_answer_leaves_nothing_behind():
             await cdp.close()
             await bad.close()
     asyncio.run(go())
+
+
+def test_the_answer_to_a_fire_and_forget_command_is_not_an_event():
+    from maxxing.browser import relay
+    seen: list[dict] = []
+
+    async def go():
+        ws = _MuteWs()
+        cdp = relay.Cdp(ws, seen.append)
+        await cdp.send_nowait("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1})
+        ws.answer({"id": ws.sent[-1]["id"], "result": {}})
+        ws.answer({"method": "Page.frameNavigated", "params": {}})
+        await asyncio.sleep(0.05)
+        await cdp.close()
+    asyncio.run(go())
+    assert [m.get("method") for m in seen] == ["Page.frameNavigated"]

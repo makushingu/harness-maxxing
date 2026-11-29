@@ -178,7 +178,7 @@ class Cdp:
                 if f is not None:
                     if not f.done():
                         f.set_result(m)
-                elif self.on_event is not None:
+                elif self.on_event is not None and "method" in m:   # an answer to a send_nowait is not an event
                     self._events.put_nowait(m)
         except ConnectionClosed:
             pass
