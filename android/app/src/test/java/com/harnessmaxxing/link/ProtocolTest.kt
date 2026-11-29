@@ -35,6 +35,16 @@ class ProtocolTest {
         assertNull(Protocol.parse("[1,2]"))
     }
 
+    @Test fun dropsHostileFramesInsteadOfCrashing() {
+        // Nested so deep that a recursive parser overflows the stack: dropped, not fatal.
+        val deep = """{"t":"shot","x":""" + "[".repeat(200_000) + "]".repeat(200_000) + "}"
+        assertNull(Protocol.parse(deep))
+        val big = """{"t":"shot","pad":"""" + "a".repeat(Protocol.MAX_FRAME_CHARS) + "\"}"
+        assertNull(Protocol.parse(big))
+        // An unknown field such as "secret" is accepted.
+        assertEquals("input", Protocol.parse("""{"t":"input","id":1,"a":"type","text":"x","secret":true}""")!!.t)
+    }
+
     @Test fun keysAreCombosSeparatedBySpacesOrAList() {
         assertEquals(listOf("enter"), Protocol.parse("""{"t":"input","a":"key","keys":"enter"}""")!!.keys())
         assertEquals(listOf("ctrl+a", "delete"), Protocol.parse("""{"t":"input","a":"key","keys":" ctrl+a  delete "}""")!!.keys())

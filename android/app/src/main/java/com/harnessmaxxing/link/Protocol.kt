@@ -21,6 +21,7 @@ object Protocol {
         const val NOT_FOUND = "not_found"       // `open`: no such app
         const val BUSY = "busy"                 // more than 16 requests waiting
         const val PAUSED = "paused"             // the person pressed Pause on the phone
+        const val DENIED = "view_only"          // the server said "view only" (access frame): no acting request
         const val FAILED = "failed"             // anything else (the message says what)
     }
 
@@ -117,12 +118,23 @@ object Protocol {
         fun obj(key: String): JSONObject? = raw.optJSONObject(key)
     }
 
-    /** Parse a text frame; null when it is not a JSON object with a `t`. */
-    fun parse(text: String): Frame? = try {
-        val o = JSONObject(text)
-        val t = o.optString("t", "")
-        if (t.isEmpty()) null else Frame(t, if (o.has("id") && !o.isNull("id")) o.get("id") else null, o)
-    } catch (_: Exception) {
-        null
+    /** Largest text frame the app accepts from the server (16 MB); bigger ones close the socket. */
+    const val MAX_FRAME_CHARS = 16 * 1024 * 1024
+
+    /**
+     * Parse a text frame; null when it is not a JSON object with a `t`, is over [MAX_FRAME_CHARS],
+     * or is nested so deep that org.json overflows the stack (a hostile server must not crash the app).
+     */
+    fun parse(text: String): Frame? {
+        if (text.length > MAX_FRAME_CHARS) return null
+        return try {
+            val o = JSONObject(text)
+            val t = o.optString("t", "")
+            if (t.isEmpty()) null else Frame(t, if (o.has("id") && !o.isNull("id")) o.get("id") else null, o)
+        } catch (_: Exception) {
+            null
+        } catch (_: StackOverflowError) {
+            null
+        }
     }
 }

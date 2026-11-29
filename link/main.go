@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -105,8 +106,12 @@ func realMain(args []string) int {
 	defer be.Close()
 	con := stdoutConsole(logf)
 	con.header()
-	code := runAgent(ctx, runOpts{dir: dir, trailer: tr, logf: logf, say: con.emit, be: be,
-		install: os.Getenv("HARNESS_LINK_NO_INSTALL") != "1"})
+	o := runOpts{dir: dir, trailer: tr, logf: logf, say: con.emit, be: be,
+		install: os.Getenv("HARNESS_LINK_NO_INSTALL") != "1"}
+	if stdinIsTerminal() {
+		o.confirm = askYes
+	}
+	code := runAgent(ctx, o)
 	if ctx.Err() != nil {
 		con.emit(lErr, "Stopped: Claude can no longer use this computer. Type harness-link to start again.")
 	}
@@ -120,6 +125,42 @@ type runOpts struct {
 	say     func(lineKind, string) // live log (defaults to logf)
 	be      backend
 	install bool // copy the app to its install path, remove the login entry of older versions (off in tests)
+	// confirm asks the person before replacing a pairing with another server (nil: no terminal, never replace)
+	confirm func(question string) bool
+}
+
+// stdinIsTerminal: someone can answer a question typed in this window.
+func stdinIsTerminal() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// askYes prints a [y/N] question and reads the answer (anything but y / yes = no).
+func askYes(q string) bool {
+	cliOutput(q + " [y/N] ")
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes"
+}
+
+// replaceOK says whether a pairing with tr may replace the saved one: a new code for the same server, yes
+// (a new download); another server only if the person says so in the terminal.
+func replaceOK(o runOpts, cfg *Config, tr *Trailer, say func(lineKind, string)) bool {
+	if cfg == nil || cfg.Server == tr.Server {
+		return true
+	}
+	host, old := hostOf(tr.Server), hostOf(cfg.Server)
+	if o.confirm == nil {
+		say(lWarn, "This download pairs with "+host+", but this computer is paired with "+old+
+			": keeping "+old+" (run it in a terminal to choose)")
+		return false
+	}
+	say(lWarn, "This computer is paired with "+old+"; this download would pair it with "+host+" instead")
+	if !o.confirm("Pair this computer with " + clean(host) + "?") {
+		say(lInfo, "Keeping the pairing with "+old)
+		return false
+	}
+	return true
 }
 
 func runAgent(ctx context.Context, o runOpts) int {
@@ -134,7 +175,9 @@ func runAgent(ctx context.Context, o runOpts) int {
 		logf("saved config ignored: %v", err)
 		cfg = nil
 	}
-	if tr := o.trailer; tr != nil && (cfg == nil || cfg.PairedCode != tr.Code || cfg.Server != tr.Server) {
+	if tr := o.trailer; tr != nil && (cfg == nil || cfg.PairedCode != tr.Code || cfg.Server != tr.Server) &&
+		replaceOK(o, cfg, tr, say) {
+		say(lInfo, "Pairing with "+hostOf(tr.Server)+"...")
 		nc, err := pairWithRetry(ctx, tr, o.be.Info().capsList(), logf)
 		switch {
 		case err == nil:
@@ -191,9 +234,9 @@ func pairFailText(err error) string {
 		case "bad_code", "expired":
 			return "This pairing code was already used or has expired. Add the device again from Harness Maxxing (Settings > Devices)."
 		}
-		return "Pairing refused by Harness Maxxing: " + pe.Error()
+		return "Pairing refused by Harness Maxxing: " + shortErr(pe) // the server's text: no control characters
 	}
-	return "Cannot reach Harness Maxxing to pair this computer: " + err.Error()
+	return "Cannot reach Harness Maxxing to pair this computer: " + shortErr(err)
 }
 
 func statusText(dir string) string {

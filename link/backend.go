@@ -73,7 +73,7 @@ func (i backendInfo) capsList() []string {
 // key names are the normalized ones of keys.go. It never starts anything but a listed app.
 type backend interface {
 	Info() backendInfo
-	Capture() (image.Image, error)
+	Capture() (image.Image, error) // valid until the next Capture (Windows reuses its buffer)
 	Move(x, y int) error
 	Button(button string, down bool, clicks int) error // clicks: 1, or 2 for the second click of a double click
 	Scroll(dx, dy int) error                           // wheel notches, dy > 0 = down, dx > 0 = right

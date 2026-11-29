@@ -83,8 +83,23 @@ func kindStyle(k lineKind) (symbol, color string) {
 	return "·", cGray
 }
 
+// clean removes the control characters of a text for the terminal and the log file (C0 but the line breaks,
+// DEL, C1: no escape sequence from the server or a window title can reach the terminal).
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return ' '
+		}
+		if (r < ' ' && r != '\n') || (r >= 0x7f && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // emit prints one line of the given kind.
 func (c *console) emit(k lineKind, msg string) {
+	msg = clean(msg)
 	if c.file != nil {
 		c.file("%s", msg)
 	}
@@ -174,7 +189,7 @@ func (c *console) header() {
 	fmt.Fprintln(c.out)
 }
 
-const shownText = 80 // characters of typed text shown in the live log
+const shownText = 80 // characters of an app name or a key combo shown in the live log
 
 // shortText quotes s for the live log, cut to n characters, control characters shown as spaces.
 func shortText(s string, n int) string {
@@ -185,7 +200,7 @@ func shortText(s string, n int) string {
 			b.WriteString("…")
 			break
 		}
-		if r < ' ' || r == 0x7f || r == utf8.RuneError {
+		if r < ' ' || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError {
 			r = ' '
 		}
 		b.WriteRune(r)
@@ -245,8 +260,8 @@ func describe(r request) string {
 				return "Scroll " + dir + " at " + at()
 			}
 			return "Scroll " + dir
-		case "type":
-			return "Type " + shortText(r.Text, shownText)
+		case "type": // never the text itself (passwords, messages): it would stay in the log file
+			return fmt.Sprintf("Type %d characters", utf8.RuneCountInString(r.Text))
 		case "key":
 			return "Press " + shortText(r.Keys, shownText)
 		}
@@ -274,7 +289,7 @@ func shortErr(err error) string {
 	if err == nil {
 		return "stopped"
 	}
-	s := strings.Join(strings.Fields(err.Error()), " ")
+	s := strings.Join(strings.Fields(clean(err.Error())), " ")
 	if utf8.RuneCountInString(s) > 300 {
 		s = string([]rune(s)[:300]) + "…"
 	}

@@ -128,3 +128,28 @@ func TestDesktopApps(t *testing.T) {
 		t.Fatalf("apps %v", got)
 	}
 }
+
+func TestHalve(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 40, 32))
+	for i := range src.Pix {
+		src.Pix[i] = uint8(i * 7)
+	}
+	sub := src.SubImage(image.Rect(2, 0, 34, 32)).(*image.RGBA) // a zoom: not at 0,0
+	out := downscale(sub, 16).(*image.RGBA)
+	if out.Bounds().Dx() != 16 || out.Bounds().Dy() != 16 {
+		t.Fatalf("size %v", out.Bounds())
+	}
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			for k := 0; k < 4; k++ {
+				sum := 0
+				for _, p := range [][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+					sum += int(src.Pix[src.PixOffset(2+2*x+p[0], 2*y+p[1])+k])
+				}
+				if got := int(out.Pix[out.PixOffset(x, y)+k]); got != (sum+2)/4 {
+					t.Fatalf("pixel %d,%d[%d] = %d, want %d", x, y, k, got, (sum+2)/4)
+				}
+			}
+		}
+	}
+}

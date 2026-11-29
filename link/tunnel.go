@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -25,12 +26,16 @@ const (
 	maxQueue = 16       // requests waiting for the worker; more = "busy"
 )
 
+// acting are the requests that change something on the computer: refused while the server says View only.
+var acting = map[string]bool{"input": true, "open": true, "tap_node": true, "set_text": true}
+
 var (
 	pingEvery   = 30 * time.Second
 	pingTimeout = 20 * time.Second
 	writeWait   = 30 * time.Second
 	dialWait    = 20 * time.Second
 	stableAfter = 30 * time.Second
+	maxWaitReq  = 20 * time.Second // a request waiting longer was given up by the server (15-20 s): not run
 	backoffBase = time.Second
 	backoffMax  = 60 * time.Second
 
@@ -145,21 +150,44 @@ type agent struct {
 	logf func(string, ...any)
 	say  func(lineKind, string) // live log in the terminal (defaults to logf)
 
-	online  bool   // the live log tells only the changes of the connection
-	busyBy  string // who has the device, from the last "state" frame
-	access  string // "" (not told yet), "wait", "view" or "control", from the last "access" frame
-	watched bool   // someone watches the live view, from the last "watch" frame
+	online  bool        // the live log tells only the changes of the connection
+	busyBy  string      // who has the device, from the last "state" frame
+	access  string      // "" (not told yet), "wait", "view" or "control", from the last "access" frame
+	watched bool        // someone watches the live view, from the last "watch" frame
+	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
 
 	connMu    sync.Mutex
 	conn      *websocket.Conn
 	lastHello string
 
-	reqs chan request
+	reqs chan queued
+}
+
+// queued is a request waiting for the worker, with the connection it came on: it is run only if that
+// connection is still the current one (after a reconnect the server already gave up on it and may retry it).
+type queued struct {
+	r    request
+	conn *websocket.Conn
+	at   time.Time
+}
+
+// stale says why a queued request must not run ("" = run it).
+func stale(q queued, cur *websocket.Conn, now time.Time) string {
+	switch {
+	case q.conn == nil || q.conn != cur:
+		return "its connection is gone"
+	case now.Sub(q.at) > maxWaitReq:
+		return "waited too long"
+	}
+	return ""
 }
 
 func newAgent(cfg *Config, be backend, logf func(string, ...any)) *agent {
-	return &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan request, maxQueue)}
+	return &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan queued, maxQueue)}
 }
+
+// viewOnly: the server said View only or not accepted yet (no "access" frame yet: allowed, as before).
+func (a *agent) viewOnly() bool { return a.noAct.Load() }
 
 // deviceName is the name shown in Harness (the host name).
 func deviceName() string {
@@ -252,6 +280,9 @@ func (a *agent) session(ctx context.Context) (err error) {
 	conn, resp, err := websocket.Dial(dctx, a.cfg.Server+"/api/devices/ws", &websocket.DialOptions{
 		HTTPClient: serverClient(0),
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + a.cfg.Token}},
+		// permessage-deflate if the server agrees (uvicorn does by default), plain frames otherwise;
+		// no context takeover: no 32 KB window kept per direction between frames
+		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
 	cancel()
 	if err != nil {
@@ -400,6 +431,7 @@ func (a *agent) handle(r request) bool {
 			}
 		}
 		a.logf("access: %s", now)
+		a.noAct.Store(now != "control")
 		if now != a.access {
 			a.say(accessLine(a.access, now))
 			a.access = now
@@ -427,7 +459,7 @@ func (a *agent) handle(r request) bool {
 			return false
 		}
 		select {
-		case a.reqs <- r:
+		case a.reqs <- queued{r: r, conn: a.current(), at: time.Now()}:
 		default:
 			a.send(errReply(r.ID, &opError{"busy", "too many requests waiting"}))
 		}
@@ -446,13 +478,21 @@ func (a *agent) worker(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case r := <-a.reqs:
+		case q := <-a.reqs:
+			r := q.r
+			if why := stale(q, a.current(), time.Now()); why != "" {
+				a.logf("%s %s dropped, not run: %s", r.T, r.A, why) // never an input after its connection died
+				if q.conn != nil && q.conn == a.current() {
+					_ = a.write(q.conn, errReply(r.ID, &opError{"failed", "request waited too long on the device"}))
+				}
+				continue
+			}
 			var reply map[string]any
 			safely(a.logf, "request "+r.T, func() { reply = a.serve(r) })
 			if reply == nil {
 				reply = errReply(r.ID, &opError{"failed", "internal error"})
 			}
-			if err := a.send(reply); err != nil {
+			if err := a.write(q.conn, reply); err != nil { // on its own connection only
 				a.logf("reply to %s lost: %v", r.T, err)
 			}
 		}

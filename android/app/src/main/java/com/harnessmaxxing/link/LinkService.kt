@@ -21,6 +21,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -39,6 +40,18 @@ class LinkService : Service() {
         .pingInterval(30, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        // A redirect would send the device token to another host.
+        .followRedirects(false).followSslRedirects(false)
+        // OkHttp always offers permessage-deflate and inflates a message without any size limit.
+        // Not offering it keeps the server's frames uncompressed (no compression bomb); onMessage
+        // still closes the socket on a message over Protocol.MAX_FRAME_CHARS.
+        .addInterceptor { chain ->
+            val req = chain.request()
+            chain.proceed(
+                if (req.header("Sec-WebSocket-Extensions") == null) req
+                else req.newBuilder().removeHeader("Sec-WebSocket-Extensions").build()
+            )
+        }
         .build()
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var loopThread: HandlerThread
@@ -46,7 +59,9 @@ class LinkService : Service() {
     private val backoff = Backoff()
 
     private var ws: WebSocket? = null
-    private var generation = 0
+    @Volatile private var generation = 0
+    /** `(generation, may act)` from the last `access` frame of that connection; null = not told yet. */
+    @Volatile private var access: Pair<Int, Boolean>? = null
     private var stopped = false
     private var connectedAt = 0L
     private var lastHello: String? = null
@@ -138,16 +153,42 @@ class LinkService : Service() {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (gen != generation) return
-                val f = Protocol.parse(text) ?: return
-                // Run one at a time, in order; at most 16 waiting.
-                if (f.id != null && f.t in COMMANDS && waiting.get() >= MAX_WAITING) {
-                    webSocket.send(Protocol.err(f.id, Protocol.Err.BUSY, "Too many requests waiting"))
+                if (text.length > Protocol.MAX_FRAME_CHARS) {
+                    Log.w(TAG, "message of ${text.length} chars from the server: closing the socket")
+                    webSocket.close(1009, "message too big")
                     return
                 }
+                val f = Protocol.parse(text) ?: return
+                // Frames without a reply are handled here, so a full queue never drops them.
+                when (f.t) {
+                    "access" -> {
+                        access = gen to (f.bool("ok") && f.str("mode") != "view")
+                        return
+                    }
+                    "state" -> {
+                        LinkState.setBusy(if (f.bool("busy")) f.str("by") ?: "claude" else null)
+                        return
+                    }
+                    "unpair" -> {
+                        loop.post { if (gen == generation) { config.forget(); shutdown("revoked") } }
+                        return
+                    }
+                }
+                // Run one at a time, in order; at most 16 waiting, whatever the frame.
+                if (waiting.get() >= MAX_WAITING) {
+                    if (f.id != null) webSocket.send(Protocol.err(f.id, Protocol.Err.BUSY, "Too many requests waiting"))
+                    return
+                }
+                val queuedAt = SystemClock.elapsedRealtime()
                 waiting.incrementAndGet()
                 worker.execute {
-                    try { handle(webSocket, gen, f) } finally { waiting.decrementAndGet() }
+                    try { handle(webSocket, gen, queuedAt, f) } finally { waiting.decrementAndGet() }
                 }
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                // The protocol has no binary frames: ignored, but a huge one closes the socket too.
+                if (gen == generation && bytes.size > Protocol.MAX_FRAME_CHARS) webSocket.close(1009, "message too big")
             }
 
             fun closed(webSocket: WebSocket, code: Int) {
@@ -173,6 +214,7 @@ class LinkService : Service() {
     }
 
     private fun onDown(revoked: Boolean, why: String) {
+        generation++ // requests still queued from this connection are skipped (see handle)
         ws = null
         loop.removeCallbacks(helloCheck)
         // The backoff starts over only after a connection that lasted 30 s.
@@ -232,13 +274,22 @@ class LinkService : Service() {
 
     // ---- commands ------------------------------------------------------------------------
 
-    private fun handle(socket: WebSocket, gen: Int, f: Protocol.Frame) {
+    private fun handle(socket: WebSocket, gen: Int, queuedAt: Long, f: Protocol.Frame) {
+        // Queued on a connection that dropped: the server gave up on it (and may retry on the new
+        // one), so running it now could click twice.
+        if (gen != generation) return
+        if (SystemClock.elapsedRealtime() - queuedAt > STALE_MS) {
+            if (f.id != null) socket.send(Protocol.err(f.id, Protocol.Err.BUSY, "The request waited over 20 s in the queue: not run"))
+            return
+        }
         val reply: String? = try {
-            run(f)
+            run(f, gen)
         } catch (e: CmdError) {
             Protocol.err(f.id, e.code, e.message ?: e.code)
         } catch (e: Exception) {
-            Log.w(TAG, "command ${f.t} failed", e)
+            // Never the text of a type / set_text request in the log: only the exception class.
+            if (f.t == "set_text" || f.t == "input") Log.w(TAG, "command ${f.t} failed: ${e.javaClass.simpleName}")
+            else Log.w(TAG, "command ${f.t} failed", e)
             Protocol.err(f.id, Protocol.Err.FAILED, "${e.javaClass.simpleName}: ${e.message ?: ""}".trim())
         }
         if (reply != null && gen == generation) socket.send(reply)
@@ -248,21 +299,16 @@ class LinkService : Service() {
         ?: throw CmdError(Protocol.Err.PERMISSION, "The accessibility service of Harness Link is off: the person must turn it on in the app")
 
     /** Returns the reply frame, or null for messages without a reply. */
-    private fun run(f: Protocol.Frame): String? {
-        when (f.t) {
-            "state" -> {
-                LinkState.setBusy(if (f.bool("busy")) f.str("by") ?: "claude" else null)
-                return null
-            }
-            "unpair" -> {
-                loop.post { config.forget(); shutdown("revoked") }
-                return null
-            }
-        }
+    private fun run(f: Protocol.Frame, gen: Int): String? {
         if (f.t !in COMMANDS) {
             return if (f.id != null) Protocol.err(f.id, Protocol.Err.UNSUPPORTED, "Unknown command: ${f.t}") else null
         }
         if (config.paused) throw CmdError(Protocol.Err.PAUSED, "The person paused Harness Link on the phone")
+        // Defence in depth: the server checks the access too. Before any access frame: allowed.
+        val a = access
+        if (f.t in ACTING && a != null && a.first == gen && !a.second) {
+            throw CmdError(Protocol.Err.DENIED, "This phone is \"view only\" in Harness Maxxing: it can be looked at, not used")
+        }
         val extra: JSONObject? = when (f.t) {
             "shot" -> svc().shot(f.int("max_w"), f.int("quality"), f.obj("crop"), f.int("sw"), f.int("sh"))
             "input" -> { svc().input(f); null }
@@ -376,6 +422,10 @@ class LinkService : Service() {
         const val ACTION_ACCESSIBILITY_CHANGED = "com.harnessmaxxing.link.ACCESSIBILITY"
         private const val MAX_WAITING = 16
         private val COMMANDS = setOf("shot", "input", "tree", "tap_node", "set_text", "apps", "open")
+        /** Commands that act on the phone: refused while the server says "view only". */
+        private val ACTING = setOf("input", "tap_node", "set_text", "open")
+        /** A request still waiting after this long is not run (the server timed out: 15-20 s). */
+        private const val STALE_MS = 20_000L
 
         fun start(context: Context, action: String? = null) {
             val i = Intent(context, LinkService::class.java)

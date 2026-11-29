@@ -21,14 +21,17 @@ The app reads its own executable's tail at start (`tools/stamp` does the same as
 -> 200 `{"device_id", "token"}` | 4xx `{"error", "message"}` (`bad_code`, `expired`; 4xx = final, network / 5xx
 errors are retried 6 times).
 The app saves `{"server", "device_id", "token", "paired_code"}` (desktop: `config.json`, mode 0600, in the config
-dir) and never uses the code again. A trailer with another code or server than the saved one pairs again
-(a new download = a new pairing).
+dir) and never uses the code again. A trailer with another code than the saved one pairs again (a new download =
+a new pairing). Desktop (after 0.1.1): a trailer (or `pair`) naming **another server** than the saved one replaces the
+pairing only after a `Pair this computer with <host>? [y/N]` in the terminal; without a terminal the saved pairing
+is kept (and the app says why). The first pairing needs no question.
 
 ## Channel
 `GET {server}/api/devices/ws` upgraded to a websocket, header `Authorization: Bearer <token>`.
 401/403 -> token revoked: delete the config, stop (desktop exit code 3, with a message).
 Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 % jitter), forever (reset after
-30 s connected). Websocket ping every 30 s. Frames are JSON text, at most 16 MB each way.
+30 s connected). Websocket ping every 30 s. Frames are JSON text, at most 16 MB each way. Desktop (after 0.1.1) offers
+`permessage-deflate` (no context takeover); the server may accept it or not, both work.
 `id` (any JSON value) is chosen by the server and echoed in the reply.
 
 ### device -> server
@@ -48,6 +51,8 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
 
 ### server -> device; reply `{"t":"ok","id",...}` or `{"t":"err","id","code","message"}`
 Requests are run one at a time, in order (input never interleaves). At most 16 may wait; more -> `busy`.
+Desktop (after 0.1.1): a request is run only on the connection it came on: those still waiting when it drops are dropped,
+never run on the next one (the server retries them); one that waited more than 20 s -> `failed`, not run.
 
 - `{"t":"shot","id","max_w":1280,"quality":70}` ->
   `{"t":"ok","id","jpeg":"<base64>","w":1280,"h":720,"sw_screen":2560,"sh_screen":1440}`.
@@ -67,7 +72,8 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
     down, `dx` > 0 = right; `x`,`y` optional (pointer moved there first). Android: one notch = about a tenth of
     the screen.
   - `type`: `text` (UTF-8, at most 20000 bytes; `\n` = Enter, `\t` = Tab), typed as is, whatever the keyboard
-    layout.
+    layout. Optional `"secret":true`: the text is a secret (desktop: accepted and ignored, its live log and log
+    file only ever show the number of characters typed, never the text).
   - `key`: `keys` = a combo `"ctrl+s"`, `"cmd+space"`, `"alt+tab"`, `"shift+f10"`, `"enter"`, or several separated
     by spaces (`"ctrl+a delete"`, at most 32). Names (case-insensitive): modifiers `ctrl`, `shift`, `alt`
     (`option`), `cmd` (`command`, `win`, `super`, `meta`: Command on macOS, Windows / Super key elsewhere); keys
@@ -89,10 +95,13 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
   the app sends its hello again. Sent on connect when a screen was chosen, and when it changes.
 - `{"t":"watch","on":bool}` (no reply): the live view opened / closed in Harness Maxxing. Its pictures are `shot`
-  requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture.
+  requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture (`live` is
+honoured on `shot` only: any other request is always shown).
 - `{"t":"access","ok":bool,"mode":"view"|"control"}` (no reply): sent on connect and whenever it changes. `ok:false`:
   waiting for the person's OK in Harness Maxxing; then `ok:true` once accepted, and again when the mode changes.
-  The desktop live log says it ("Waiting for your OK", "Accepted (Control)", "Now View only").
+  The desktop live log says it ("Waiting for your OK", "Accepted (Control)", "Now View only"). Desktop also
+  (after 0.1.1) refuses `input`, `open`, `tap_node`, `set_text` with `view_only` after an `access` that is not `ok:true` +
+  `control` (the server refuses them first; before any `access` frame, everything is allowed as before).
 - `{"t":"unpair"}` (no reply): delete the config, stop (exit code 0).
 - Any other `t` with an `id` -> `unsupported`; without an `id` -> ignored.
 
@@ -107,6 +116,7 @@ Requests are run one at a time, in order (input never interleaves). At most 16 m
 | `locked` | Android: screen locked |
 | `blocked` | Windows refused the input (locked screen, window of an administrator app) |
 | `not_found` | `open`: no such app |
+| `view_only` | desktop and Android: an acting request while the last `access` said View only or not accepted |
 | `busy` | too many requests waiting |
 | `paused` | Android: paused by the user |
 | `failed` | anything else (message says what) |
