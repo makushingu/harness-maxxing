@@ -6,6 +6,7 @@ import os
 import time
 
 from maxxing import cli
+from maxxing.engines import contract as C
 from maxxing.sessions import clip, service, store
 
 from conftest import all_events, wait_idle
@@ -44,16 +45,24 @@ def test_runner_clips_tool_outputs(client, topic):
     s = wait_idle(client, s["id"])
     assert s["state"] == "idle" and s["error"] is None
     size = store.log_size(s["id"])
-    assert size < 200_000, size                        # 3 MB + 500 kB + 100 kB never reach the log
+    assert size < 200_000, size                        # 3 MB + 500 kB + 100 kB never reach the journal
     raw = [json.loads(x) for x in store.log_path(s["id"]).read_text().splitlines()]
     assert all("tool_use_result" not in ev for ev in raw)
-    big = [b for ev in raw if ev.get("type") == "user"
-           for b in (ev.get("message") or {}).get("content") or [] if b.get("mx_clipped")]
-    assert {b["mx_clipped"] for b in big if isinstance(b["content"], str)} == {3_000_000}
+    assert all(ev.get("v") == 2 for ev in raw if not ev["type"].startswith("mx_"))     # Harness events, not raw lines
+    stored = [ev for ev in raw if ev["type"] == "tool_result" and isinstance(ev.get("text"), str)]
+    big = [ev for ev in stored if ev["text"].startswith("xxx")]
+    assert len(big) == 1 and len(big[0]["text"]) < C.TOOL_RESULT_MAX + 200 and "3000000 characters" in big[0]["text"]
+    # what the engine printed is kept apart (debugging), clipped by the same rules
+    rawlog = store.raw_log_path(s["id"])
+    assert rawlog.exists() and rawlog.stat().st_size < 200_000, rawlog.stat().st_size
+    printed = [json.loads(x) for x in rawlog.read_text().splitlines()]
+    clipped = [b for ev in printed if ev.get("type") == "user"
+               for b in (ev.get("message") or {}).get("content") or [] if b.get("mx_clipped")]
+    assert {b["mx_clipped"] for b in clipped if isinstance(b["content"], str)} == {3_000_000}
     evs = all_events(client, s["id"])
     results = [e for e in evs if e["type"] == "tool_result"]
     huge = next(r for r in results if r["text"].startswith("xxx"))
-    assert len(huge["text"]) < clip.RESULT_MAX + 200 and "3,000,000 characters" in huge["text"]
+    assert len(huge["text"]) < C.TOOL_RESULT_MAX + 200 and "3000000 characters" in huge["text"]
     assert any(r["text"] == "[image]" for r in results)
     write = next(e for e in evs if e["type"] == "tool_use" and e["name"] == "Write")
     assert len(write["input"]["content"]) < clip.INPUT_MAX + 200 and "100,000" in write["input"]["content"]
@@ -121,10 +130,17 @@ def test_runner_slims_init_and_drops_thinking_tokens(client, topic):
     s = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()
     s = wait_idle(client, s["id"])
     raw = [json.loads(x) for x in store.log_path(s["id"]).read_text().splitlines()]
-    assert not any(ev.get("subtype") == "thinking_tokens" for ev in raw)
-    init = next(ev for ev in raw if ev.get("subtype") == "init")
-    assert "tools" not in init and init["model"] and init["cwd"] and init["session_id"] and init["permissionMode"]
+    assert not any(ev.get("subtype") == "thinking_tokens" or ev["type"] == "system" for ev in raw)
+    init = next(ev for ev in raw if ev["type"] == "init")           # the big tools / skills / slash_commands lists: gone
+    assert init["v"] == 2 and init["model"] and init["cwd"] and init["engine"]
+    assert set(init) <= {"v", "type", "model", "cwd", "engine", "same", "at"}
+    assert len(store.log_path(s["id"]).read_text()) < 20_000
     assert any(e["type"] == "init" and e["model"] for e in all_events(client, s["id"]))
+    # the engine's raw lines are kept apart: thinking_tokens dropped (a small init is kept as it came)
+    printed = [json.loads(x) for x in store.raw_log_path(s["id"]).read_text().splitlines()]
+    assert not any(ev.get("subtype") == "thinking_tokens" for ev in printed)
+    pinit = next(ev for ev in printed if ev.get("subtype") == "init")
+    assert pinit["model"] and pinit["cwd"] and pinit["session_id"] and pinit["permissionMode"]
 
 
 def test_compact_logs_slims_existing_system_lines(client, topic):
@@ -280,15 +296,24 @@ def test_log_lines_with_fields_of_the_wrong_type_are_skipped():
 
 def test_log_lines_with_huge_numbers_or_deep_nesting_are_skipped():
     """1e999 is valid JSON (it reads as inf) and a deeply nested array cannot be read without a RecursionError:
-    such a line is skipped like any other odd line, the session stays readable."""
+    such a line is skipped (or, for a number, reads as 0) like any other odd line, the session stays readable and
+    what is served is valid JSON. Both formats: Claude's raw lines (old journals) and Harness events (`v: 2`)."""
     from maxxing.sessions.normalize import normalize_lines
+    deep = "[" * 100_000 + "]" * 100_000
     odd = ['{"type":"result","duration_ms":1e999}',
            '{"type":"result","usage":{"input_tokens":1e999}}',
            '{"type":"system","subtype":"task_progress","task_id":"t","usage":{"total_tokens":1e999}}',
-           "[" * 100_000 + "]" * 100_000,
-           '{"type":"mx_user","text":"x","attachments":' + "[" * 100_000 + "]" * 100_000 + '}']
+           '{"v":2,"type":"usage","input":1e999}',
+           '{"v":2,"type":"tool_use","id":"a","name":"X","kind":"other","input":{"a":' + deep + "}}",
+           '{"v":2,"type":"assistant","text":' + deep + "}",
+           deep,
+           '{"type":"mx_user","text":"x","attachments":' + deep + '}']
     out = normalize_lines(odd + [json.dumps({"type": "mx_user", "text": "still here"})])
-    assert [e["text"] for e in out] == ["still here"]
+    json.dumps(out, allow_nan=False)                                 # nothing that cannot be sent as JSON
+    assert out[-1]["type"] == "user" and out[-1]["text"] == "still here"
+    assert not any(e["type"] in ("tool_use", "assistant") for e in out)   # the nested lines gave nothing
+    assert all(e["type"] in ("result", "user") for e in out)              # old results read as 0, never inf
+    assert all(e["duration_ms"] == 0 and e["usage"]["input"] == 0 for e in out if e["type"] == "result")
 
 
 def test_non_finite_times_and_costs_render_as_json():

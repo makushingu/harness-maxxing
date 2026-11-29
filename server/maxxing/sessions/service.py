@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import bus, claude_models, config, voice, workspace
-from . import clip, normalize, opened, spawn, store, titles, voicejobs, wake
+from . import clip, journal, normalize, opened, spawn, store, titles, voicejobs, wake
 from .runner import SUMMARY_PROMPT  # noqa: F401  (also used by the runner's automatic compaction)
 
 log = logging.getLogger("maxxing.sessions")
@@ -55,7 +55,10 @@ def _check_model(model: str | None) -> str:
     return model
 
 
+# an old journal (raw `modelUsage`) / a result of the contract (`"windows": {model: tokens}`)
 _WINDOW_RE = re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*\{[^{}]*?"contextWindow"\s*:\s*(\d+)')
+_WINDOWS_RE = re.compile(rb'"windows"\s*:\s*\{([^{}]*)\}')
+_WINDOWS_ITEM_RE = re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*(\d+)')
 
 
 class SessionError(Exception):
@@ -236,22 +239,11 @@ def _context_window(m: dict) -> int | None:
     cw = m.get("context_window")
     if cw or not m.get("turns") or m["id"] in _no_window or m.get("state") == "running":
         return cw or None
+    ev = journal.last(m["id"], "result", tail=256 * 1024)
     found = None
-    try:
-        size = store.log_size(m["id"])
-        lines, _ = read_raw(m["id"], max(0, size - 256 * 1024), 256 * 1024 + 1)
-        for line in reversed(lines):
-            if '"result"' in line and '"modelUsage"' in line:
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(ev, dict) and ev.get("type") == "result":
-                    store.record_windows(ev)
-                    found = store.context_window_of(ev, m.get("real_model"))
-                    break
-    except OSError:
-        pass
+    if ev:
+        store.record_windows(ev.get("windows"))
+        found = store.context_window_of(ev, m.get("real_model"))
     if not found:
         _no_window.add(m["id"])
         return None
@@ -1419,13 +1411,15 @@ def models() -> list[dict]:
                     f.seek(max(done, st.st_size - 300_000))
                     tail = f.read()
                 ids = ids | {m.decode() for m in _MODEL_RE.findall(tail)}
-                windows.update({k.decode(): {"contextWindow": int(v)} for k, v in _WINDOW_RE.findall(tail)})
+                windows.update({k.decode(): int(v) for k, v in _WINDOW_RE.findall(tail)})
+                for body in _WINDOWS_RE.findall(tail):
+                    windows.update({k.decode(): int(v) for k, v in _WINDOWS_ITEM_RE.findall(body)})
                 _models_seen[sid] = (st.st_ino, st.st_size, ids)
             seen |= ids
         except OSError:
             pass
     if windows:
-        store.record_windows({"modelUsage": windows})     # windows of models seen before this field existed
+        store.record_windows(windows)     # windows of models seen before this field existed
     fam = {"opus": 0, "sonnet": 1, "haiku": 2, "fable": 3}
 
     def key(mid: str) -> tuple:

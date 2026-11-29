@@ -75,6 +75,16 @@ def meta_path(sid: str) -> Path:
     return _path(sid, ".json")
 
 
+def raw_log_path(sid: str) -> Path:
+    """What the engine printed, as it printed it (kept a few days: `engine_raw_log_days`; debugging only, the
+    journal never needs it). Its own folder: the sessions folder is listed often."""
+    if not is_valid_id(sid):
+        raise KeyError(sid)
+    d = config.STATE / "engine-raw"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d / f"{sid}.log"
+
+
 def log_path(sid: str) -> Path:
     return _path(sid, ".log")
 
@@ -242,11 +252,12 @@ def day_of(when: float) -> str:
 
 
 def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "claude-code") -> None:
-    """Add one `result` (raw usage + cost) to the meta counters. `tokens` is only kept up to date
+    """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
     once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
     {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine)."""
     u = usage if isinstance(usage, dict) else {}
-    total = sum(int(u.get(src) or 0) for _, src in TOKEN_KEYS)
+    u = {k: int(u.get(k) or 0) for k, _ in TOKEN_KEYS}
+    total = sum(u.values())
     eu = m.get("engine_usage") if isinstance(m.get("engine_usage"), dict) else {}
     e = eu.get(engine) if isinstance(eu.get(engine), dict) else {}
     eu[engine] = {"tokens": int(e.get("tokens") or 0) + total, "cost": round(float(e.get("cost") or 0) + float(cost or 0), 6)}
@@ -254,7 +265,7 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
     if isinstance(m.get("tokens"), dict):
         tk = m["tokens"]
         for k, src in TOKEN_KEYS:
-            tk[k] = int(tk.get(k) or 0) + int(u.get(src) or 0)
+            tk[k] = int(tk.get(k) or 0) + u[k]
     days = m.get("days") if isinstance(m.get("days"), dict) else {}
     day = day_of(when)
     d = days.get(day) if isinstance(days.get(day), dict) else {"tokens": 0, "cost": 0.0}
@@ -263,14 +274,11 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
 
 
 def context_window_of(result: dict, real_model: str | None = None) -> int | None:
-    """Context window (tokens) of the main model of a raw Claude `result` (modelUsage[..].contextWindow)."""
-    mu = result.get("modelUsage") if isinstance(result.get("modelUsage"), dict) else {}
-    entries = {k: v for k, v in mu.items() if isinstance(v, dict)}
-    if not entries:
-        return None
-    entry = entries.get(real_model or "") or max(entries.values(), key=lambda v: float(v.get("costUSD") or 0))
+    """Context window (tokens) of the main model of a turn's `result` event (its `windows` {model: tokens}, else its
+    `context_window`)."""
+    wins = result.get("windows") if isinstance(result.get("windows"), dict) else {}
     try:
-        cw = int(entry.get("contextWindow") or 0)
+        cw = int(wins.get(real_model or "") or result.get("context_window") or 0)
     except (TypeError, ValueError):
         return None
     return cw if cw > 0 else None
@@ -304,11 +312,15 @@ def window_for(m: dict, cfg: dict) -> int | None:
         return None
 
 
-def record_windows(result: dict) -> None:
-    """Remember modelUsage[..].contextWindow of a raw result (each model, including sub-agents)."""
-    mu = result.get("modelUsage") if isinstance(result.get("modelUsage"), dict) else {}
-    seen = {k: int(v.get("contextWindow") or 0) for k, v in mu.items() if isinstance(v, dict)}
-    seen = {k: v for k, v in seen.items() if v > 0}
+def record_windows(windows: dict | None) -> None:
+    """Remember the context window an engine reported for each model ({model: tokens}, sub-agents' included)."""
+    seen = {}
+    for k, v in (windows if isinstance(windows, dict) else {}).items():
+        try:
+            if int(v or 0) > 0:
+                seen[str(k)] = int(v)
+        except (TypeError, ValueError):
+            pass
     if not seen:
         return
     cur = known_windows()
@@ -378,7 +390,33 @@ def remove(sid: str) -> None:
             (config.STATE / "mcp-auto" / "sessions" / f"{sid}.json").unlink()
         except OSError:
             pass
+        try:
+            raw_log_path(sid).unlink()
+        except OSError:
+            pass
     _ids["ids"] = _ids["ids"] - {sid}
+
+
+RAW_LOG_MAX = 64 * 1024 * 1024     # bytes of one raw log: a session that prints more starts it again
+
+
+def prune_raw_logs(days: int, now: float | None = None) -> int:
+    """Removes the raw logs (raw_log_path) not written for `days` days (0: all of them) and the ones over
+    RAW_LOG_MAX -> how many."""
+    now, n = now or time.time(), 0
+    try:
+        files = list((config.STATE / "engine-raw").glob("*.log"))
+    except OSError:
+        return 0
+    for f in files:
+        try:
+            st = f.stat()
+            if days <= 0 or now - st.st_mtime > days * 86400 or st.st_size > RAW_LOG_MAX:
+                f.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n
 
 
 PRUNE_IDLE_S = 3600.0          # a lock file is removed only once its session has been idle this long

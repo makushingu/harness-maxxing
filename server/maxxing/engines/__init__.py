@@ -276,6 +276,21 @@ def module(engine: str):
         return None
 
 
+_DRIVERS: dict = {}
+
+
+def driver(engine: str):
+    """The driver of an engine (engines/contract.py `Engine`): what the runner and the server talk to."""
+    if engine not in _DRIVERS:
+        mod = module(engine)
+        cls = getattr(mod, "Driver", None)
+        if cls is None:                               # until its own driver exists: it speaks Claude Code's protocol
+            from maxxing.engines import claude_code
+            cls = claude_code.Imitation
+        _DRIVERS[engine] = cls()
+    return _DRIVERS[engine]
+
+
 def runner_caps(engine: str) -> list[str]:
     """What the runner tells the server it may signal for this turn (service.steer / service.inject)."""
     c = caps(engine)

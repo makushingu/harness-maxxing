@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from maxxing.engines import claude_code
 from maxxing.sessions import runner as runner_mod
 
 from conftest import all_events, wait_for, wait_idle
@@ -23,7 +24,7 @@ def _raw(mx, sid: str) -> list[dict]:
 
 
 def _bg_started(mx, sid: str) -> bool:
-    return any(e.get("subtype") == "task_started" for e in _raw(mx, sid))
+    return any(e["type"] == "task" and e.get("state") == "running" and "kind" in e for e in _raw(mx, sid))
 
 
 def test_steer_keeps_the_background_task_and_continues_in_the_same_process(client, topic, mx, monkeypatch):
@@ -163,7 +164,7 @@ def test_a_message_after_a_settings_change_starts_a_new_process(client, topic, m
 
 def _own_turn_started_another(mx, sid: str) -> bool:
     raw = _raw(mx, sid)
-    return any(e.get("subtype") == "task_started" and e.get("task_id") == "bg_two" for e in raw) \
+    return any(e["type"] == "task" and e.get("id") == "bg_two" and "kind" in e for e in raw) \
         and sum(1 for e in raw if e["type"] == "result") == 2
 
 
@@ -204,6 +205,12 @@ def test_the_process_ends_once_its_last_task_ended_and_claude_said_so(client, to
     assert any("Background task one finished" in e["text"] for e in all_events(client, sid) if e["type"] == "assistant")
 
 
+def _track(pr: runner_mod._Proc, raw: dict) -> None:
+    """Claude's own line, as the driver hands it to the runner: translated into Harness events."""
+    for e in claude_code.translate(raw, set()):
+        pr.track(e)
+
+
 def _proc() -> runner_mod._Proc:
     return runner_mod._Proc(p=None, stdin=None, lines=iter(()), err_chunks=[], t_err=None)   # type: ignore[arg-type]
 
@@ -215,22 +222,22 @@ def test_the_result_of_a_turn_claude_started_itself_is_not_the_answer_to_the_pro
     pr = _proc()
     pr.sent()
     for ev in (init, own):                               # a task the previous process left, told at the resume
-        pr.track(ev)
+        _track(pr, ev)
     assert pr.turn_done is False and pr.settle() is False
-    pr.track(init)
-    pr.track({"type": "result"})
+    _track(pr, init)
+    _track(pr, {"type": "result"})
     assert pr.turn_done is True and pr.owed is False
     time.sleep(0.25)
     assert pr.settle() is True
     # no prompt waiting: Claude's own turn ends like any turn, the input closes once nothing else can start
-    pr.track(init)
-    pr.track(own)
+    _track(pr, init)
+    _track(pr, own)
     assert pr.turn_done is True and pr.settle() is False
     time.sleep(0.25)
     assert pr.settle() is True
     # the prompt was read inside Claude's own turn (no turn of its own follows): over after the wait, never stuck
     pr.sent()
-    pr.track(own)
+    _track(pr, own)
     assert pr.turn_done is False
     time.sleep(0.25)
     assert pr.settle() is True and pr.turn_done is True and pr.owed is False
@@ -240,12 +247,12 @@ def test_the_input_stays_open_a_moment_after_a_background_task_ended(monkeypatch
     monkeypatch.setattr(runner_mod, "TASK_SETTLE_S", 0.2)
     pr = _proc()
     pr.sent()
-    pr.track({"type": "system", "subtype": "task_started", "task_id": "t1", "is_backgrounded": True})
-    pr.track({"type": "result"})
+    _track(pr, {"type": "system", "subtype": "task_started", "task_id": "t1", "is_backgrounded": True})
+    _track(pr, {"type": "result"})
     time.sleep(0.25)
     assert pr.turn_done and pr.tasks == {"t1"} and pr.settle() is True
-    pr.track({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
+    _track(pr, {"type": "system", "subtype": "background_tasks_changed", "tasks": []})
     assert not pr.tasks and pr.settle() is False        # Claude is about to start a turn by itself
-    pr.track({"type": "system", "subtype": "task_notification", "task_id": "other"})   # not one of its tasks
+    _track(pr, {"type": "system", "subtype": "task_notification", "task_id": "other"})   # not one of its tasks
     time.sleep(0.25)
     assert pr.settle() is True

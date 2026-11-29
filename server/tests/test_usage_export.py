@@ -21,7 +21,7 @@ def _session(path: str, title: str, tokens: int, cost: float, at: float = 1_700_
     m = store.new_meta(path, title)
     store.create(m)
     with store.edit(m["id"]) as cur:
-        store.add_usage(cur, {"input_tokens": tokens, "output_tokens": 0}, cost, at)
+        store.add_usage(cur, {"input": tokens, "output": 0}, cost, at)
         cur["cost_usd"], cur["turns"] = cost, 1
     return m["id"]
 

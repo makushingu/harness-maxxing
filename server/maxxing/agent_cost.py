@@ -6,7 +6,7 @@ those tokens. Measured on this product's own agents: an hourly agent that waited
 (`sleep 598`, polling loops) until its 55 min timeout spent ~125 $ of tokens in 34 such turns, all counted 0 $,
 and its 100 $ budget never stopped it.
 
-`charge_unbilled(sid)` reads the assistant messages of the ended turn in the raw log (sub-agents included, each
+`charge_unbilled(sid)` reads the calls to the model of the ended turn in the journal (sub-agents included, each
 message once), prices their usage (`PRICES`, list prices per million tokens) and adds it to the session meta like a
 `result` would (cost_usd, tokens, days): the budget, the agent page and Stats then count it. `estimated_usd` in
 the meta keeps what was estimated. Done once per turn (the `mx_done` line is remembered). Claude Code still saves
@@ -15,9 +15,10 @@ is kept in `thread_cost.estimated` and taken off that next turn (store.turn_cost
 """
 from __future__ import annotations
 
-import json
 import logging
 import time
+
+from .sessions import journal
 
 log = logging.getLogger("maxxing.agent_cost")
 
@@ -38,7 +39,7 @@ PRICES: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
     ("sonnet", (3.0, 15.0, 0.3, 3.75)),
     ("", (5.0, 25.0, 0.5, 6.25)),
 )
-USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+USAGE_KEYS = ("input", "output", "cache_read", "cache_write")      # the contract's (engines/contract.py)
 
 
 def price(model: str) -> tuple[float, float, float, float]:
@@ -51,51 +52,34 @@ def cost_of(usage: dict, model: str) -> float:
     return sum(int(usage.get(k) or 0) * p[i] for i, k in enumerate(USAGE_KEYS)) / 1e6
 
 
-def _field(raw: str, key: str):
-    try:
-        return json.loads(raw).get(key)
-    except (ValueError, RecursionError, AttributeError):
-        return None
-
-
 def last_turn(lines, at: float | None = None) -> tuple[dict | None, dict, float]:
-    """The ended turn of a raw log (its lines after the last `mx_user`, or after the one sent at `at` - meta
+    """The ended turn of a journal (its lines after the last `mx_user`, or after the one sent at `at` - meta
     last_turn.at - when a message queued meanwhile already started) -> (its `mx_done` line, None unless the turn
-    ended without a `result` - its timeout, a crash - and was not stopped by the owner; its usage summed over every
-    assistant message; its estimated cost)."""
-    msgs: dict[str, tuple[dict, str]] = {}
-    done, result, n, mine = None, False, 0, False
-    for raw in lines:
-        if '"mx_user"' in raw[:40]:
-            if '"injected"' in raw and _field(raw, "injected") is True:
+    ended without a `result` - its timeout, a crash - and was not stopped by the owner; its usage {input, output,
+    cache_read, cache_write} summed over every call to the model; its estimated cost). Old (raw) and current
+    journals alike: `journal.events` gives one `usage` event per call, sub-agents included (an old journal only: the runner stores none)."""
+    calls: list[tuple[dict, str]] = []
+    done, result, mine = None, False, False
+    for ev in journal.events(lines, ("mx_user", "mx_done", "usage", "result"), sub=True):
+        t = ev.get("type")
+        if t == "mx_user":
+            if ev.get("injected") is True:
                 continue                                # added to the running turn (Add to plan): the same turn goes on
             if mine:
                 break                                   # the next message's turn: the one at `at` is over
-            msgs, done, result = {}, None, False
-            v = _field(raw, "at") if at else None
+            calls, done, result = [], None, False
+            v = ev.get("at") if at else None
             mine = bool(at) and abs((float(v) if isinstance(v, (int, float)) else 0.0) - float(at)) < 1e-3
-            continue
-        if '"type": "result"' not in raw and '"type": "assistant"' not in raw and '"mx_done"' not in raw[:40]:
-            continue
-        try:
-            ev = json.loads(raw)
-        except ValueError:
-            continue
-        t = ev.get("type")
-        if t == "result":
+        elif t == "result":
             result = True
         elif t == "mx_done":
             done = ev
-        elif t == "assistant":
-            msg = ev.get("message") or {}
-            u = msg.get("usage")
-            if isinstance(u, dict):
-                n += 1
-                msgs[str(msg.get("id") or f"_{n}")] = (u, str(msg.get("model") or ""))   # one message, many lines
+        elif t == "usage":
+            calls.append((ev, str(ev.get("model") or "")))
     if done is None or result or done.get("stopped"):
         return None, {}, 0.0                            # a stop or a steer by the owner: not a lost turn
-    usage = {k: sum(int(u.get(k) or 0) for u, _ in msgs.values()) for k in USAGE_KEYS}
-    return done, usage, round(sum((cost_of(u, model) for u, model in msgs.values()), 0.0), 6)
+    usage = {k: sum(int(u.get(k) or 0) for u, _ in calls) for k in USAGE_KEYS}
+    return done, usage, round(sum((cost_of(u, model) for u, model in calls), 0.0), 6)
 
 
 def saved_by_claude(done: dict) -> bool:

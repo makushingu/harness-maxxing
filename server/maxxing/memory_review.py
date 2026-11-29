@@ -628,12 +628,9 @@ def _own_skills() -> list[dict]:
             for k in skills.list_skills() if k.get("origin") != "product"]
 
 
-_USED = re.compile(r'"name": ?"Skill", ?"input": ?\{"skill": ?"([^"]+)"')
-
-
 def _used_skills(since: float) -> set[str]:
     """The names of the skills started (by Claude, or by /name) in the sessions written since `since`."""
-    from .sessions import store
+    from .sessions import journal, store
     used: set[str] = set()
     for i in store.list_ids():
         f = store.log_path(i)
@@ -641,11 +638,14 @@ def _used_skills(since: float) -> set[str]:
             if f.stat().st_mtime < since:
                 continue
             with f.open(encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if '"Skill"' in line:
-                        used.update(_USED.findall(line))
-                    elif '"mx_user"' in line and '"text": "/' in line:
-                        m = re.search(r'"text": "/([\w:-]+)', line)
+                wanted = (ln for ln in fh if '"Skill"' in ln or '"mx_user"' in ln)      # (parsed only these)
+                for ev in journal.events(wanted, ("tool_use", "mx_user")):
+                    if ev.get("type") == "tool_use":
+                        skill = (ev.get("input") or {}).get("skill") if isinstance(ev.get("input"), dict) else None
+                        if ev.get("name") == "Skill" and isinstance(skill, str) and skill:
+                            used.add(skill)
+                    else:
+                        m = re.match(r"/([\w:-]+)", ev["text"]) if isinstance(ev.get("text"), str) else None
                         if m:
                             used.add(m.group(1))
         except OSError:

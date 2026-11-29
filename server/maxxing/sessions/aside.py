@@ -16,7 +16,8 @@ import time
 
 from .. import config
 from . import spawn, store
-from .runner import RESUME_LOST, Runner
+from maxxing.engines.claude_code import THREAD_LOST as RESUME_LOST
+from .runner import Runner
 from .service import SessionError, _require
 
 ASK_TIMEOUT_S = 240

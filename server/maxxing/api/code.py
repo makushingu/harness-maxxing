@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from .. import codediff, config, gitview
 from ..gitsafe import GitError
 from ..security import require_auth
-from ..sessions import store
+from ..sessions import journal, store
 
 router = APIRouter(tags=["code"], dependencies=[Depends(require_auth)])
 log = logging.getLogger("maxxing.code")
@@ -312,21 +312,11 @@ PR_PROMPT = (
 def _conversation(sid: str, limit: int = CONVERSATION_CHARS) -> str:
     """What the user asked and what Claude answered at the end of each turn (no tool calls), the newest kept."""
     parts: list[str] = []
-    try:
-        with open(store.log_path(sid), errors="replace") as f:
-            for ln in f:
-                if '"mx_user"' not in ln and '"result"' not in ln:
-                    continue
-                try:
-                    ev = json.loads(ln)
-                except ValueError:
-                    continue
-                if ev.get("type") == "mx_user" and (ev.get("text") or "").strip():
-                    parts.append("User: " + ev["text"].strip()[:4000])
-                elif ev.get("type") == "result" and isinstance(ev.get("result"), str) and ev["result"].strip():
-                    parts.append("Claude: " + ev["result"].strip()[:4000])
-    except OSError:
-        return ""
+    for ev in journal.read(sid, ("mx_user", "result")):
+        if ev.get("type") == "mx_user" and (ev.get("text") or "").strip():
+            parts.append("User: " + ev["text"].strip()[:4000])
+        elif ev.get("type") == "result" and isinstance(ev.get("final_text"), str) and ev["final_text"].strip():
+            parts.append("Claude: " + ev["final_text"].strip()[:4000])
     return "\n\n".join(parts)[-limit:]
 
 

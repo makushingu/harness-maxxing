@@ -56,11 +56,10 @@ from typing import Callable, Iterator
 if __package__ in (None, ""):                       # path invocation
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from maxxing import approval_mcp, claude_auth, codediff, config, engines, mcp_auto, providers   # noqa: E402  (stdlib-only modules)
+from maxxing import approval_mcp, codediff, config, engines, mcp_auto, providers   # noqa: E402  (stdlib-only modules)
+from maxxing.engines import contract as C                    # noqa: E402
 from maxxing.sessions import clip, resume, spawn, store      # noqa: E402
 
-RESUME_LOST = re.compile(r"no conversation found|no rollout found|session .{0,80}not found|no such session|"
-                         r"invalid session|could not resume|failed to resume", re.I)
 SUMMARY_PROMPT = (
     "Summarize this conversation in at most 15 lines so that a NEW session (same folder, same "
     "CLAUDE.md/memory.md context, but with no memory of this exchange) can resume exactly where we "
@@ -91,7 +90,6 @@ BUDGET_ERROR = "Daily budget of the agent reached: turn stopped (Agent settings 
 LATENCY_KEPT = 20                                     # per session: seconds to the first event / answer
 
 
-WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 MAX_CODE_REPOS = 8                                     # repositories a session keeps photographing (most recent)
 
 
@@ -174,7 +172,8 @@ class _Proc:
     t_err: threading.Thread
     lock_fd: int | None = None
     oom_before: int | None = None
-    stream: bool = True                                # stream-json input: messages can be added while it runs
+    stream: bool = True                                # its input stays open: messages can be added while it runs
+    parser: object = None                              # the driver's Stream: its output as Harness events
     turn_done: bool = False                            # a `result` came since Claude last started working
     owed: bool = False                                 # a prompt was written, the `result` of its turn has not come
     own_at: float | None = None                        # (monotonic) such a prompt waits behind a turn Claude started
@@ -186,10 +185,11 @@ class _Proc:
     inits: int = 0                                     # turns this process started (`init` lines)
 
     def track(self, ev: dict) -> None:
-        t, st = ev.get("type"), ev.get("subtype")
+        """Follows the engine's turns and background tasks on its events (contract: init, result, task, tasks)."""
+        t = ev.get("type")
         had = len(self.tasks)
         if t == "result":
-            if (ev.get("origin") or {}).get("kind") == "task-notification":
+            if ev.get("auto"):
                 # the turn Claude started by itself when a background task ended (also one a previous process
                 # left, told at the resume) - not the answer to a prompt written meanwhile: that turn comes next
                 self.task_at = time.monotonic()
@@ -197,18 +197,15 @@ class _Proc:
                 self.turn_done = not self.owed
             else:
                 self.turn_done, self.owed, self.own_at = True, False, None
-        elif t != "system":
-            return
-        elif st == "init":                             # Claude starts a turn (also by itself, when a task ends)
+        elif t == "init":                              # the engine starts a turn (also by itself, when a task ends)
             self.turn_done, self.own_at = False, None
             self.inits += 1
-        elif st == "background_tasks_changed" and isinstance(ev.get("tasks"), list):
-            self.tasks = {str(x.get("task_id")) for x in ev["tasks"] if isinstance(x, dict)}
-        elif st == "task_started" and ev.get("is_backgrounded") and ev.get("task_id"):
-            self.tasks.add(str(ev["task_id"]))
-        elif st == "task_notification" or (st == "task_updated"
-                                           and str((ev.get("patch") or {}).get("status")) in TASK_ENDED):
-            self.tasks.discard(str(ev.get("task_id")))
+        elif t == "tasks":                             # the whole set of background tasks still running
+            self.tasks = {str(x) for x in ev.get("running") or []}
+        elif t == "task" and ev.get("state") == "running" and ev.get("background") and "kind" in ev:
+            self.tasks.add(str(ev.get("id")))          # (kind: said when the task starts)
+        elif t == "task" and ev.get("state") in TASK_OVER:
+            self.tasks.discard(str(ev.get("id")))
         if len(self.tasks) < had:
             self.task_at = time.monotonic()
 
@@ -233,6 +230,8 @@ class _Proc:
 class Runner:
     def __init__(self, sid: str) -> None:
         self.engine = engines.DEFAULT
+        self.driver = engines.driver(engines.DEFAULT)  # the active engine's driver (engines/contract.py)
+        self.raw_log = False                           # keep what the engine printed in <id>.raw.log
         self.thread = engines.DEFAULT                  # its thread key: `claude-code@openrouter` = not Claude's account
         self.sid = sid
         self.child: subprocess.Popen | None = None
@@ -534,6 +533,8 @@ class Runner:
             self._record(Attempt(rc=1, stderr=err), item)
             return err
         self.engine, self.thread = eng, engines.thread_key(eng, model)
+        self.driver = engines.driver(eng)
+        self.raw_log = config.int_setting(cfg, "engine_raw_log_days") > 0
         catch = self._switch_thread(meta, self.thread, log_start)
         mcp_plan = mcp_auto.plan(self.sid, cfg, meta, cwd, item.get("text") or "")   # MCP servers this turn needs
         copy = _copy_note(meta, cwd)
@@ -584,7 +585,7 @@ class Runner:
 
         def make_prompt(it: dict) -> str:
             t = (PLAN_PREFACE if plan else "") + build_prompt(it)
-            return user_message(t) if STREAM_INPUT else t   # always a user message: stdin stays open (steer)
+            return self.driver.encode_message(t) if STREAM_INPUT else t   # stdin stays open (steer)
         prompt = make_prompt(item)
         if STREAM_INPUT:
             base += ["--input-format", "stream-json"]
@@ -623,7 +624,8 @@ class Runner:
         a.fresh = fresh
         if a.handover:
             self.keep_proc = True
-        if fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover and _thread_exists(a):
+        if fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover \
+                and self._start_failure(a) == "thread_exists":
             # the thread was created by an earlier turn killed before Harness recorded it: resume it
             store.update(self.sid, fresh=False)
             fresh = False
@@ -631,7 +633,8 @@ class Runner:
             a = self.attempt(base + ["--resume", csid], prompt, cwd, env, timeout_s, hold=True, csid=csid,
                              prev_total=store.thread_prev_cost(meta, csid), prev_est=store.thread_estimated(meta, csid))
             a.fresh = False
-        if not fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover and _resume_lost(a):
+        if not fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover \
+                and self._start_failure(a) == "thread_lost":
             csid = str(uuid.uuid4())
             store.update(self.sid, csid=csid, fresh=True)
             lost = "" if catch else history_text(self.sid, 0, log_start)   # the whole history, once (a catch-up
@@ -795,6 +798,9 @@ class Runner:
         return {**item, "text": text, "preface": "\n\n".join(
             p for p in (item.get("preface") or "", VOICE_PREFACE.format(paths=paths)) if p)}, None
 
+    def _start_failure(self, a: Attempt) -> str:
+        return self.driver.start_failure(a.rc, a.stderr, list((a.result or {}).get("errors") or []))
+
     def _auto_compact(self, item: dict, a: Attempt, err: str | None, cfg: dict) -> None:
         """After a turn that ended with a big context: a summary turn runs next (before any waiting message) and
         the session continues in a fresh thread seeded with it - every later call stops re-sending the history."""
@@ -897,7 +903,8 @@ class Runner:
         t_err.start()
         stream = "--input-format" in args and args[args.index("--input-format") + 1:][:1] == ["stream-json"]
         pr = _Proc(p=p, stdin=_Stdin(p.stdin), lines=_lines_until_exit(p), err_chunks=err_chunks, t_err=t_err,
-                   lock_fd=lock_fd, oom_before=oom_before, stream=stream and STREAM_INPUT)
+                   lock_fd=lock_fd, oom_before=oom_before, stream=stream and STREAM_INPUT,
+                   parser=self.driver.stream())
         with self.lock:
             self.child = p
             self.proc = pr
@@ -935,43 +942,21 @@ class Runner:
             for raw in pr.lines:
                 line = raw.strip()
                 if line:
-                    ev = _parse(line)
-                    if ev is not None and ev.get("type") == "stream_event":   # partial text: never logged
-                        ev, line = None, ""
-                    if ev is not None and ev.get("type") == "control_request" and pr.stream:
-                        self._can_use_tool(pr, ev)
-                    if ev is not None:
-                        self._observe(ev, a)
-                        pr.track(ev)
-                        if ev.get("type") == "result" and a.thread_total is not None:
-                            # a lost turn's estimate may be written after this turn started (on_turn_end): read now
-                            est = store.thread_estimated(store.read(self.sid) or {}, a.csid)
-                            if est > a.prev_est:
-                                a.prev_est = est
-                                a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, est)
-                            ev["mx_turn_cost"] = a.turn_cost   # shown per turn in the thread (normalize.py)
-                        if clip.keep_event(ev):            # not progress-only lines (thinking_tokens)
-                            clip.clip_event(ev)            # huge tool outputs / the init lists never reach the log
-                            if ev.get("type") == "system" and ev.get("subtype") == "init" and pr.inits > 1:
-                                ev["mx_same_proc"] = True  # not a new process: what its earlier turns left
-                                                           # running in the background still runs
-                            ev.setdefault("mx_at", time.time())
-                            line = json.dumps(ev, ensure_ascii=False)
-                        else:
-                            line = ""
-                    if line:
+                    if a.start_s is None and a.t0:
+                        a.start_s = round(time.time() - a.t0, 3)
+                    if self.raw_log:
+                        self._write_raw(pr.parser.raw(line))
+                    for ev in pr.parser.feed(line):
+                        stored = self._event(pr, ev, a)
+                        if stored is None:
+                            continue
                         if hold and not a.saw_init:
-                            a.held.append(line)
+                            a.held.append(stored)
                         else:
-                            if a.held:
-                                for h in a.held:
-                                    self._write_line(h)
-                                a.held = []
-                            self._write_line(line)
+                            self._flush_held(a)
+                            self._write_line(stored)
                 if self.steer_pending and self._steer_step(pr):
-                    for h in a.held:
-                        self._write_line(h)
-                    a.held = []
+                    self._flush_held(a)
                     a.handover, a.rc = True, 0
                     a.stopped = pr.interrupt_at is not None    # a step was cut short (else: only background tasks ran)
                     return a                       # (stderr: reported once, when the process ends)
@@ -987,9 +972,7 @@ class Runner:
                     # in the queue for the tasks.
                     looked = time.monotonic()
                     if self._queued():
-                        for h in a.held:
-                            self._write_line(h)
-                        a.held = []
+                        self._flush_held(a)
                         a.handover, a.rc = True, 0
                         return a
         finally:
@@ -1027,7 +1010,7 @@ class Runner:
                   and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
                   and (self.current or {}).get("kind") not in ("compact", "handoff"))
             if ok:
-                ok = pr.stdin.send(user_message(build_prompt(head)))
+                ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)))
             if not ok:
                 head.pop("inject", None)               # runs after the turn instead
                 m["queue"] = q
@@ -1063,39 +1046,70 @@ class Runner:
             return True
         if pr.interrupt_at is None:
             pr.interrupt_at = time.monotonic()
-            pr.stdin.send(json.dumps({"type": "control_request", "request_id": "mx-" + uuid.uuid4().hex[:12],
-                                      "request": {"subtype": "interrupt"}}) + "\n")
+            line = self.driver.encode_interrupt()
+            if line is None:                           # this engine cannot stop a step and go on: the old way
+                self.steer_pending = False
+                self.stop_flag.set()
+                self._kill_child()
+                return False
+            pr.stdin.send(line)
         elif time.monotonic() - pr.interrupt_at > INTERRUPT_WAIT_S:
             self.steer_pending = False                 # Claude did not stop: the old way
             self.stop_flag.set()
             self._kill_child()
         return False
 
-    def _can_use_tool(self, pr: _Proc, ev: dict) -> None:
-        """Claude Code's own permission question on the control channel (stream-json input), e.g. the sandbox asking
-        to reach a host that is not in the agent's domains (`SandboxNetworkAccess`): asked like any approval when
-        the turn has approvals (Allow / Deny, in a thread: the reading goes on), else denied at once - unanswered,
-        the turn would wait until its timeout."""
-        req = ev.get("request") if isinstance(ev.get("request"), dict) else {}
-        rid = ev.get("request_id")
-        if req.get("subtype") != "can_use_tool" or not isinstance(rid, str):
-            return
-        inp = req.get("input") if isinstance(req.get("input"), dict) else {}
+    def _event(self, pr: _Proc, ev: dict, a: Attempt) -> str | None:
+        """One Harness event of the engine: observed, then the journal line to write (None: nothing to store -
+        a transient event, something said inside a sub-agent)."""
+        t = ev.get("type")
+        if t == "ask":
+            if pr.stream:
+                self._ask(pr, ev)
+            return None
+        self._observe(ev, a)
+        pr.track(ev)
+        if t not in C.STORED or (ev.get("sub") and t not in SUB_STORED):
+            return None
+        if t == "result":
+            if a.thread_total is not None:
+                # a lost turn's estimate may be written after this turn started (on_turn_end): read now
+                est = store.thread_estimated(store.read(self.sid) or {}, a.csid)
+                if est > a.prev_est:
+                    a.prev_est = est
+                    a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, est)
+            if a.turn_cost is not None:
+                ev["cost_usd"] = a.turn_cost           # this turn's own (the thread's total is the engine's figure)
+            if a.context_tokens is not None:
+                ev["context_tokens"] = a.context_tokens
+        elif t == "init" and pr.inits > 1:
+            ev["same"] = True                          # not a new process: what its earlier turns left running in
+                                                       # the background still runs
+        ev.setdefault("at", time.time())
+        return json.dumps({k: v for k, v in ev.items() if not k.startswith("_")}, ensure_ascii=False)
+
+    def _flush_held(self, a: Attempt) -> None:
+        for h in a.held:
+            self._write_line(h)
+        a.held = []
+
+    def _ask(self, pr: _Proc, ev: dict) -> None:
+        """The engine's own permission question (contract `ask`), e.g. Claude Code's sandbox asking to reach a host
+        that is not in the agent's domains: asked like any approval when the turn has approvals (Allow / Deny, in
+        a thread: the reading goes on), else denied at once - unanswered, the turn would wait until its timeout."""
         ctx = getattr(self, "asks", None)
+        driver = self.driver
 
         def answer() -> None:
             if ctx:
                 try:
-                    r = approval_mcp.ask({"tool_name": req.get("tool_name"), "input": inp,
-                                          "tool_use_id": req.get("tool_use_id")}, ctx=ctx)
-                except Exception as e:  # noqa: BLE001 - never leaves Claude waiting
+                    r = approval_mcp.ask({"tool_name": ev.get("tool"), "input": ev.get("input") or {},
+                                          "tool_use_id": ev.get("tool_use_id")}, ctx=ctx)
+                except Exception as e:  # noqa: BLE001 - never leaves the engine waiting
                     r = {"behavior": "deny", "message": f"The request could not be asked: {e}"}
             else:
                 r = {"behavior": "deny", "message": "Not allowed in this run (the owner was not asked)."}
-            if r.get("behavior") == "allow":
-                r = {"behavior": "allow", "updatedInput": inp}
-            pr.stdin.send(json.dumps({"type": "control_response", "response": {
-                "subtype": "success", "request_id": rid, "response": r}}) + "\n")
+            pr.stdin.send(driver.encode_answer(ev, r.get("behavior") == "allow", str(r.get("message") or "")))
 
         threading.Thread(target=answer, daemon=True).start()
 
@@ -1103,56 +1117,70 @@ class Runner:
         with open(store.log_path(self.sid), "a") as f:
             f.write(line + "\n")
 
+    def _write_raw(self, line: str | None) -> None:
+        if line:
+            try:
+                with open(store.raw_log_path(self.sid), "a") as f:
+                    f.write(line.rstrip("\n") + "\n")
+            except OSError:
+                pass
+
     def _observe(self, ev: dict, a: Attempt) -> None:
-        t = ev.get("type")
-        if a.start_s is None and a.t0:
-            a.start_s = round(time.time() - a.t0, 3)
-        if t == "assistant":                           # subagents' calls count too
-            for b in (ev.get("message") or {}).get("content") or []:
-                if isinstance(b, dict) and b.get("type") == "tool_use":
-                    srv = mcp_auto.tool_server(b.get("name"))
-                    if srv:
-                        a.mcp_used.add(srv)
-                    if b.get("name") in WRITE_TOOLS:
-                        inp = b.get("input") or {}
-                        target = inp.get("file_path") or inp.get("notebook_path")
-                        if isinstance(target, str) and target and len(a.touched) < 500:
-                            a.touched.add(target)
-        if t == "system" and ev.get("subtype") == "init":
+        """What the meta keeps of a turn, read on the engine's events."""
+        t, sub = ev.get("type"), bool(ev.get("sub"))
+        if t == "tool_use":                            # sub-agents' calls count too
+            if ev.get("server"):
+                a.mcp_used.add(str(ev["server"]).lower())
+            for target in ev.get("paths") or []:
+                if len(a.touched) < 500:
+                    a.touched.add(target)
+        if sub:
+            return
+        if t == "init":
             a.saw_init = True
-            a.connectors = mcp_auto.connectors_of_init(ev)
-        elif t == "assistant" and not ev.get("parent_tool_use_id"):
+            a.connectors = ev.get("_connectors")
+        elif t in ("assistant", "thinking", "tool_use", "usage"):
             if a.first_s is None and a.t0:
                 a.first_s = round(time.time() - a.t0, 3)
-            msg = ev.get("message") or {}
-            if msg.get("model") and not str(msg["model"]).startswith("<"):
-                a.real_model = msg["model"]
-            u = msg.get("usage") or {}
-            if u:
-                a.context_tokens = sum(int(u.get(k) or 0) for k in
-                                       ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            if t == "assistant" and ev["text"].strip():
+                a.final_text = ev["text"]
+            elif t == "usage":
+                a.real_model = ev["model"] or a.real_model
+                a.context_tokens = C.context_of(ev)
                 if a.first_context is None:
                     a.first_context = a.context_tokens
-            for b in msg.get("content") or []:
-                if isinstance(b, dict) and b.get("type") == "text" and (b.get("text") or "").strip():
-                    a.final_text = b["text"]
-        elif t == "rate_limit_event" and self.thread == engines.DEFAULT:   # the Claude subscription's limits
-            claude_auth.record_limits(ev.get("rate_limit_info"))
+        elif t == "limits":
+            if self.thread == self.engine:             # the engine's own account (not another provider's)
+                self.driver.record_limits(ev.get("info"))
         elif t == "result":
             a.result = ev
-            if ev.get("total_cost_usd") is not None:
-                a.thread_total = float(ev.get("total_cost_usd") or 0)
+            if ev.get("thread_cost_total") is not None:
+                a.thread_total = float(ev["thread_cost_total"] or 0)
                 a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, a.prev_est)
-            if isinstance(ev.get("result"), str) and ev["result"].strip():
-                a.final_text = ev["result"]
-            mu = ev.get("modelUsage")
-            if isinstance(mu, dict) and mu and not a.real_model:
-                a.real_model = next(iter(mu))
+            elif ev.get("cost_usd") is not None:
+                a.turn_cost = float(ev["cost_usd"] or 0)
+            if str(ev.get("final_text") or "").strip():
+                a.final_text = ev["final_text"]
+            if ev.get("model") and not a.real_model:
+                a.real_model = ev["model"]
+
+    def _auth_error(self, a: Attempt, ok: bool) -> str | None:
+        """Sign-in failure seen in this turn ("OAuth session expired…", "Invalid API key…"), else None.
+        Only failed turns, or a short synthetic answer (no real model), are inspected - never what
+        the model writes about authentication in a normal answer."""
+        res = a.result or {}
+        if not ok or not res.get("ok", True):
+            parts = [a.stderr, *map(str, res.get("errors") or []), str(res.get("final_text") or ""), a.final_text]
+        elif a.real_model is None and len(a.final_text) < 300:
+            parts = [a.final_text]
+        else:
+            return None
+        return self.driver.auth_error("\n".join(p for p in parts if p))
 
     def _record(self, a: Attempt, item: dict) -> str | None:
         """Update the meta after a turn; returns the error string (None when ok)."""
         res = a.result or {}
-        ok = a.rc == 0 and not res.get("is_error") and not a.stopped
+        ok = a.rc == 0 and res.get("ok", True) and not a.stopped
         err = None
         if not ok and not (a.stopped and not a.timed_out):
             errors = res.get("errors") if isinstance(res.get("errors"), list) else []
@@ -1161,16 +1189,16 @@ class Runner:
                    or f"{engines.caps(self.engine)['label']} exited with code {a.rc}")[-300:]
             if a.oom and not a.timed_out:
                 err = OOM_ERROR
-            elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder
+            elif res.get("stop_reason") == "budget":             # the budget left of an agent folder
                 err = BUDGET_ERROR
-        if not (a.stopped and not a.timed_out) and self.thread == engines.DEFAULT:   # Claude's sign-in state
-            auth_err = _auth_error(a, ok)
+        if not (a.stopped and not a.timed_out) and self.thread == self.engine:   # the engine's own sign-in state
+            auth_err = self._auth_error(a, ok)
             if auth_err:
                 err = auth_err
-                claude_auth.record(False, auth_err, "turn")
+                self.driver.record_auth(False, auth_err)
             elif ok and a.result is not None:
-                claude_auth.record(True, None, "turn", res.get("credential_expires_at"))
-        cost = a.turn_cost if a.turn_cost is not None else res.get("total_cost_usd")
+                self.driver.record_auth(True, None, res.get("expires_at"))
+        cost = a.turn_cost
         with store.edit(self.sid) as m:
             if a.thread_total is not None and a.csid:
                 m["thread_cost"] = {"csid": a.csid, "total": a.thread_total}
@@ -1188,8 +1216,8 @@ class Runner:
                 if a.fresh and a.first_context:        # first answer of a thread: system prompt, CLAUDE.md, memory
                     m["base_tokens"] = a.first_context
             if a.result is not None:
-                store.record_windows(a.result)
-                cw = store.context_window_of(a.result, a.real_model)
+                store.record_windows(res.get("windows"))
+                cw = store.context_window_of(res, a.real_model)
                 if cw:
                     m["context_window"] = cw
             if a.final_text.strip():
@@ -1568,11 +1596,6 @@ def effective_mode(meta: dict, cfg: dict) -> str:
             or cfg.get("permission_mode") or "bypass")
 
 
-def user_message(prompt: str) -> str:
-    """The prompt as one stream-json user message line (stream input: stdin stays open for steering)."""
-    return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}) + "\n"
-
-
 def _agent_tools(args: list) -> tuple[list[str], list[str]]:
     """An agent's (--disallowedTools, --tools) values from its CLI arguments."""
     deny: list[str] = []
@@ -1678,7 +1701,9 @@ STDOUT_GRACE_S = float(os.environ.get("MAXXING_STDOUT_GRACE_S") or 10)
 STREAM_INPUT = os.environ.get("MAXXING_STREAM_INPUT", "1") != "0"
 INTERRUPT_WAIT_S = float(os.environ.get("MAXXING_INTERRUPT_WAIT_S") or 15)
 TASK_SETTLE_S = float(os.environ.get("MAXXING_TASK_SETTLE_S") or 8)   # see _Proc.settle
-TASK_ENDED = ("completed", "failed", "killed", "stopped", "cancelled", "error")
+SUB_STORED = ("usage", "tool_use")                   # what a sub-agent did that the journal keeps (cost of a lost
+                                                     # turn, the trace); never served to the UI
+TASK_OVER = ("completed", "failed", "stopped")       # contract.TASK_STATES but "running"
 
 
 UPDATE_LOCK = ".claude-update.lock"     # maxxing.claude_update holds it (exclusive) while it updates Claude Code
@@ -1746,29 +1771,6 @@ def _lines_until_exit(p: subprocess.Popen) -> Iterator[str]:
                 return
 
 
-def _parse(line: str) -> dict | None:
-    try:
-        ev = json.loads(line)
-    except ValueError:
-        return None
-    return ev if isinstance(ev, dict) else None
-
-
-def _auth_error(a: Attempt, ok: bool) -> str | None:
-    """Sign-in failure seen in this turn ("OAuth session expired…", "Invalid API key…"), else None.
-    Only failed turns, or a short synthetic answer (no real model), are inspected - never what
-    Claude writes about authentication in a normal answer."""
-    res = a.result or {}
-    if not ok or res.get("is_error"):
-        errors = res.get("errors") if isinstance(res.get("errors"), list) else []
-        parts = [a.stderr, *map(str, errors), str(res.get("result") or ""), a.final_text]
-    elif a.real_model is None and len(a.final_text) < 300:
-        parts = [a.final_text]
-    else:
-        return None
-    return claude_auth.detect("\n".join(p for p in parts if p))
-
-
 CLAIM_MAX = 64 * 1024                                 # bytes of a claim file read (a few hundred in practice)
 
 
@@ -1804,17 +1806,6 @@ def _free_stale_claim(csid: str, env: dict) -> int:
         p.unlink(missing_ok=True)
         n += 1
     return n
-
-
-def _thread_exists(a: Attempt) -> bool:
-    """`--session-id` refused because that thread already exists."""
-    return bool(re.search(r"session id .{0,80} is already in use", a.stderr, re.I))
-
-
-def _resume_lost(a: Attempt) -> bool:
-    errs = (a.result or {}).get("errors") if a.result else None
-    text = a.stderr + " " + " ".join(str(e) for e in errs or [])
-    return bool(RESUME_LOST.search(text))
 
 
 def main(argv: list[str]) -> int:

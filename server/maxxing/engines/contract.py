@@ -1,0 +1,426 @@
+"""The engine contract: everything Harness and an engine driver say to each other (docs/dev/ENGINES.md).
+
+Outside `maxxing/engines/`, no file knows the format of an engine. The runner gives a driver a `TurnSpec` (what the
+turn is) holding a `Policy` (what the turn may do), gets a `LaunchPlan` (the process to start), writes commands to
+that process (`Engine.encode_*`) and reads Harness events from it (`Stream.feed`). The events are what the journal
+of a session stores (`<state>/sessions/<id>.log`, lines with `"v": 2`), what the API serves and what the UI draws.
+
+    events      EVENT_TYPES, TOOL_KINDS, `ev()`, `check()`           what an engine says
+    TurnSpec    one turn, without a single flag of any CLI             what Harness asks
+    Policy      folders, network, tools, MCP servers, approvals        what the turn may do
+    commands    message / interrupt / answer                           what Harness says while the turn runs
+    Engine      the driver interface (launch, stream, threads, account)
+
+Stdlib only: imported by the turn runner and by the helper programs of the engines.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any, Iterable
+
+VERSION = 2                    # of the event vocabulary; a journal line written with it carries "v": 2
+
+# ---- events ------------------------------------------------------------------------------------------------------
+# Stored in the journal and served by the API (docs/dev/API.md, Event):
+#   init         {model, cwd, engine, same?}                 a turn starts (same: in a process that already ran one)
+#   assistant    {text, error?}                              markdown; error = the API refused the call (short code)
+#   thinking     {text}
+#   tool_use     {id, name, kind, input, summary, input_lines?, server?, paths?}
+#                                                            name = the engine's own; kind = one of TOOL_KINDS;
+#                                                            server = the MCP server (kind mcp); paths = files written
+#   tool_result  {tool_use_id, text, is_error}
+#   task         {id, state?, kind?, background?, description?, ...}   background work, merged on id
+#   note         {text, level}                               something Harness or the engine tells the reader
+#   result       {ok, stop_reason, cost_usd, cost_kind, usage, model, duration_ms, context_tokens?, context_window?,
+#                 thread_cost_total?, final_text?, errors?, auto?, expires_at?, windows?}        the turn ends
+# Stored, not served (figures). A call's `usage` comes BEFORE the content of that call (assistant / thinking / tool_use
+# up to the next `usage`: how journal readers - the trace - tell the content of one call from the next):
+#   usage        {model, input, output, cache_read, cache_write, id?}    one call to the model
+# Transient (read by the runner, never stored):
+#   limits       {info}                                      the plan's quotas, as the engine's account module reads them
+#   tasks        {running: [id]}                             the whole set of background tasks still running
+#   ask          {id, tool, kind, input, tool_use_id?}       the engine asks before a tool (answered: encode_answer)
+#   any event with `sub: true`                               said inside a sub-agent (only its tool_use is given)
+STORED = ("init", "assistant", "thinking", "tool_use", "tool_result", "task", "note", "result", "usage")
+SERVED = tuple(t for t in STORED if t != "usage")
+TRANSIENT = ("limits", "tasks", "ask")
+EVENT_TYPES = STORED + TRANSIENT
+
+# What a tool does, whatever its engine calls it: the UI draws by kind and shows the engine's name as the label;
+# rules (Policy.deny_tools, "Always allow", an agent's tool lists) are written by kind.
+TOOL_KINDS = ("shell", "read", "write", "edit", "search", "fetch", "web_search", "mcp", "subagent", "todo", "skill",
+              "plan", "ask_user", "other")
+WRITE_KINDS = ("write", "edit")                     # they change files: `paths` feeds the Changes view
+
+STOP_REASONS = ("done", "error", "interrupted", "budget", "auth", "rate_limit", "resume_lost")
+COST_KINDS = ("reported", "estimated", "none")     # dollars said by the engine / computed from tokens / unknown
+TASK_STATES = ("running", "completed", "failed", "stopped")
+TASK_KINDS = ("agent", "shell", "other")
+USAGE_KEYS = ("input", "output", "cache_read", "cache_write")
+
+TOOL_RESULT_MAX = 20_000                            # characters of a tool result kept in the journal
+SUMMARY_MAX = 120
+
+
+def ev(type: str, **fields: Any) -> dict:
+    """One event (`at` is added by whoever stores it)."""
+    return {"v": VERSION, "type": type, **fields}
+
+
+def usage(input: Any = 0, output: Any = 0, cache_read: Any = 0, cache_write: Any = 0) -> dict:
+    return {"input": _int(input), "output": _int(output), "cache_read": _int(cache_read),
+            "cache_write": _int(cache_write)}
+
+
+def context_of(u: dict) -> int:
+    """Tokens a call sent to the model (what the next call re-sends at least): the size of the context."""
+    return sum(_int(u.get(k)) for k in ("input", "cache_read", "cache_write"))
+
+
+def result(ok: bool, *, stop_reason: str = "", cost_usd: float | None = None, thread_cost_total: float | None = None,
+           cost_kind: str = "reported", usage: dict | None = None, model: str = "", duration_ms: Any = 0,
+           context_window: int | None = None, final_text: str = "", errors: Iterable[str] = (), **more: Any) -> dict:
+    """The end of a turn. Give `cost_usd` (this turn's) or `thread_cost_total` (the thread's running total, when that
+    is what the engine reports: Harness takes the difference), or neither with cost_kind "none"."""
+    out = ev("result", ok=bool(ok), stop_reason=stop_reason or ("done" if ok else "error"), cost_kind=cost_kind,
+             usage=usage or globals()["usage"](), model=str(model or ""), duration_ms=_int(duration_ms))
+    if cost_usd is not None:
+        out["cost_usd"] = _money(cost_usd)
+    if thread_cost_total is not None:
+        out["thread_cost_total"] = _money(thread_cost_total)
+    if context_window:
+        out["context_window"] = int(context_window)
+    if final_text:
+        out["final_text"] = final_text
+    errs = [str(e) for e in errors if e]
+    if errs:
+        out["errors"] = errs
+    out.update({k: v for k, v in more.items() if v not in (None, "", [], {})})
+    return out
+
+
+def _int(v: Any) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _money(v: Any) -> float:
+    try:
+        f = float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(f, 6) if math.isfinite(f) else 0.0
+
+
+def short(s: Any, n: int = SUMMARY_MAX) -> str:
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def clip_text(v: Any, n: int = TOOL_RESULT_MAX) -> str:
+    s = str(v or "")
+    return s if len(s) <= n else s[:n] + f"\n… (truncated, {len(s)} characters)"
+
+
+def summary(name: str, kind: str, inp: dict, server: str = "") -> str:
+    """One line saying what a tool call does ("Read src/app.py", "Bash: ls -la"): the engine's own tool name, then
+    the argument that matters for its kind. A driver may give a better one; this is the default."""
+    g = inp.get if isinstance(inp, dict) else (lambda _k: None)
+    path = g("file_path") or g("notebook_path") or g("path") or g("filePath") or ""
+    if kind in ("read", "write", "edit"):
+        return f"{name} {short(path)}".strip()
+    if kind == "shell":
+        cmd = g("command") or g("cmd") or ""
+        return short(f"{name}: {' '.join(map(str, cmd)) if isinstance(cmd, list) else cmd}")
+    if kind == "search":
+        pat = g("pattern") or g("query") or ""
+        return short(f"{name} '{pat}'" + (f" in {g('path')}" if g("path") else ""))
+    if kind in ("fetch", "web_search"):
+        return short(f"{name} {g('url') or g('query') or ''}")
+    if kind == "subagent":
+        return short(f"{name}: {g('description') or g('subagent_type') or ''}")
+    if kind == "todo":
+        todos = g("todos") if isinstance(g("todos"), list) else []
+        return f"{name} ({len(todos)} items)"
+    if kind == "skill":
+        return short(f"{name} {g('skill') or g('name') or ''}")
+    if kind == "mcp" and server:
+        tool = name.split("__", 2)[-1] if name.startswith("mcp__") else name
+        return short(f"{tool} ({server})")
+    for k in ("description", "command", "file_path", "path", "url", "query", "prompt"):
+        if g(k):
+            v = str(g(k))
+            return short(f"{name}: {v.rsplit('/', 1)[-1] if k.endswith('path') else v}")
+    return name
+
+
+def tool_use(id: str, name: str, kind: str, inp: dict | None = None, *, server: str = "", paths: Iterable[str] = (),
+             summary_text: str = "", input_lines: dict | None = None, sub: bool = False) -> dict:
+    """A tool call. `kind` outside TOOL_KINDS becomes "other"."""
+    inp = inp if isinstance(inp, dict) else {}
+    kind = kind if kind in TOOL_KINDS else "other"
+    out = ev("tool_use", id=str(id or ""), name=str(name or ""), kind=kind, input=inp,
+             summary=summary_text or summary(str(name or ""), kind, inp, server))
+    if server:
+        out["server"] = server
+    files = [str(p) for p in paths if isinstance(p, str) and p]
+    if files:
+        out["paths"] = files
+    if input_lines:
+        out["input_lines"] = {str(k): int(v) for k, v in input_lines.items() if isinstance(v, int)}
+    if sub:
+        out["sub"] = True
+    return out
+
+
+def check(e: Any) -> str:
+    """Why `e` is not a valid event ("" = valid): used by the contract tests of every driver and by the runner on
+    what a helper program prints (a wrong line is dropped, never stored)."""
+    if not isinstance(e, dict):
+        return "not an object"
+    t = e.get("type")
+    if t not in EVENT_TYPES:
+        return f"unknown type {t!r}"
+    if e.get("v") != VERSION:
+        return f"v must be {VERSION}"
+
+    def need(**kinds: type | tuple) -> str:
+        for k, typ in kinds.items():
+            if not isinstance(e.get(k), typ) or (typ is not bool and isinstance(e.get(k), bool) and typ in (int, float)):
+                return f"{t}.{k} missing or not {getattr(typ, '__name__', 'the right type')}"
+        return ""
+    if t == "init":
+        return need(model=str, cwd=str, engine=str)
+    if t in ("assistant", "thinking"):
+        return need(text=str)
+    if t == "note":
+        return need(text=str) or ("" if e.get("level", "info") in ("info", "warn", "error") else "note.level")
+    if t == "tool_use":
+        return need(id=str, name=str, kind=str, input=dict, summary=str) or \
+            ("" if e["kind"] in TOOL_KINDS else f"tool_use.kind {e['kind']!r}")
+    if t == "tool_result":
+        return need(tool_use_id=str, text=str, is_error=bool)
+    if t == "task":
+        if e.get("state") not in (None, *TASK_STATES) or e.get("kind") not in (None, *TASK_KINDS):
+            return "task.state / task.kind"
+        return need(id=str)
+    if t == "usage":
+        return need(model=str) or next((f"usage.{k}" for k in USAGE_KEYS if not isinstance(e.get(k), int)), "")
+    if t == "result":
+        why = need(ok=bool, stop_reason=str, cost_kind=str, usage=dict, model=str, duration_ms=int)
+        if why:
+            return why
+        if e["stop_reason"] not in STOP_REASONS or e["cost_kind"] not in COST_KINDS:
+            return "result.stop_reason / result.cost_kind"
+        return next((f"result.usage.{k}" for k in USAGE_KEYS if not isinstance(e["usage"].get(k), int)), "")
+    if t == "tasks":
+        return need(running=list)
+    if t == "ask":
+        return need(id=str, tool=str, kind=str, input=dict)
+    return ""
+
+
+def loads(line: str) -> dict | None:
+    """A line printed by a helper program -> its event, None when it is not one (dropped)."""
+    try:
+        e = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return e if not check(e) else None
+
+
+# ---- policy ------------------------------------------------------------------------------------------------------
+@dataclass
+class Policy:
+    """What a turn may do, in Harness's words. Made by Harness (the topic's sandbox, an agent's settings, "Protect the
+    secrets"); each driver says how it enforces every rule (`Engine.enforces`): by the engine's own means ("native")
+    or inside Harness's walls ("walls", engines/sandbox.py).
+
+    Paths are absolute; a path ending in `/**` covers a folder, `*` matches inside a name."""
+    walled: bool = False                 # the turn runs inside walls (a sandbox): the lists below are its limits.
+    #                                      False: only `hidden`, `no_edit`, `deny_tools`, `deny_mcp` apply.
+    write: list[str] = field(default_factory=list)       # folders the turn may write in (walled)
+    read_only: list[str] = field(default_factory=list)   # inside `write`, never written
+    hidden: list[str] = field(default_factory=list)      # never read (secrets, other topics)
+    read: list[str] = field(default_factory=list)        # inside `hidden`, readable all the same
+    no_edit: list[str] = field(default_factory=list)     # never edited by a tool, walled or not (folder settings)
+    network: list[str] | None = None     # None = any site; a list = only these hosts (`*.example.com` allowed)
+    local_ports: bool = False            # may listen on local ports (a dev server)
+    unix_sockets: list[str] = field(default_factory=list)   # sockets it may reach (the browser's, the devices')
+    deny_tools: list[str] = field(default_factory=list)  # tool rules (engines/rules.py) never allowed
+    allow_tools: list[str] = field(default_factory=list)  # tool rules allowed without asking
+    only_tools: list[str] | None = None  # when set: the only tools the model is given
+    deny_mcp: list[str] = field(default_factory=list)    # MCP servers the turn never gets
+    approvals: bool = False              # what is not pre-allowed is asked to the owner (Allow / Deny)
+    approval_timeout_s: int = 0
+    outside: list[str] = field(default_factory=list)     # commands that run outside the walls (`maxxing`: the relay)
+    native: dict = field(default_factory=dict)           # {engine id: settings in that engine's own format}: what
+    #                                      only that engine understands (hooks of Claude Code) - read by its driver only
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict | None) -> "Policy":
+        d = d if isinstance(d, dict) else {}
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+# ---- turn spec ---------------------------------------------------------------------------------------------------
+@dataclass
+class TurnSpec:
+    """One turn, as Harness asks for it. No field holds a flag of any CLI: the driver translates (`Engine.launch`)."""
+    session: str                         # Harness's session id
+    cwd: str
+    thread: str = ""                     # the engine's thread in this session ("" = the driver names it)
+    fresh: bool = True                   # start that thread (False: go on in it)
+    model: str = ""                      # "" = the engine's default; `provider/model` when through a provider
+    effort: str = ""                     # one of the engine's CAPS["effort"], "" = its default
+    mode: str = "bypass"                 # bypass | acceptEdits | default | plan
+    system: str = ""                     # instructions added to the engine's own (Harness notes, upper memory)
+    subagents: dict = field(default_factory=dict)        # {name: {description, prompt, tools?, model?}}
+    mcp: dict = field(default_factory=dict)              # {name: server} every MCP server of the turn (neutral form:
+    #                                      {command, args?, env?} or {url, headers?, transport?})
+    mcp_strict: bool = True              # only `mcp` (False: the engine's own configured servers too)
+    approval_tool: str = ""              # `server/tool` the engine calls before a tool that is not pre-allowed
+    budget_usd: float | None = None      # the turn stops past it (stop_reason "budget")
+    add_dirs: list[str] = field(default_factory=list)    # folders besides cwd the tools may work in
+    compact_window: int | None = None    # tokens after which the engine may compact inside the turn
+    stream: bool = True                  # the process stays open for more commands (steer, inject)
+    policy: Policy = field(default_factory=Policy)
+    env: dict = field(default_factory=dict)              # the turn's environment (keys of the vault, MAXXING_*)
+    oneshot: bool = False                # a short internal call: no saved thread, no MCP, text out (Engine.quick)
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, d: dict) -> "TurnSpec":
+        d = dict(d)
+        d["policy"] = Policy.from_json(d.get("policy"))
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
+@dataclass
+class LaunchPlan:
+    """The process of a turn. `first` is written to its stdin before the first message (a helper's `start` command)."""
+    argv: list[str]
+    env: dict[str, str]
+    cwd: str
+    first: str = ""
+
+
+# ---- commands (Harness -> the engine's process, one JSON line each) ---------------------------------------------
+# The native form, read by the helper programs (engines/helper.py). A driver that translates in the runner's process
+# (Claude Code) writes its CLI's own lines instead: both go through Engine.encode_*.
+def cmd_start(spec: TurnSpec) -> str:
+    return json.dumps({"cmd": "start", "spec": spec.to_json()}) + "\n"
+
+
+def cmd_message(text: str) -> str:
+    return json.dumps({"cmd": "message", "text": text}) + "\n"
+
+
+def cmd_interrupt() -> str:
+    return json.dumps({"cmd": "interrupt"}) + "\n"
+
+
+def cmd_answer(ask_id: str, allow: bool, message: str = "", input: dict | None = None) -> str:
+    return json.dumps({"cmd": "answer", "id": ask_id, "allow": bool(allow), "message": message,
+                       **({"input": input} if input is not None else {})}) + "\n"
+
+
+# ---- the driver --------------------------------------------------------------------------------------------------
+class Stream:
+    """What one engine process says, as Harness events. One per process; `feed` gets each line of its stdout.
+
+    The default reads the native form (a helper program already prints Harness events); a translating driver
+    overrides `feed`."""
+
+    def feed(self, line: str) -> list[dict]:
+        e = loads(line)
+        return [e] if e is not None else []
+
+    def raw(self, line: str) -> str | None:
+        """The line as the raw log keeps it (`<id>.raw.log`, purged after a few days), None = not kept. The native
+        form is already what the journal stores: nothing to keep twice."""
+        return None
+
+
+class Engine:
+    """A driver: one subclass per engine, registered in `engines.DRIVERS`. Everything Harness needs from an engine
+    goes through here; the defaults suit a helper-based engine (engines/helper.py)."""
+
+    id = ""
+    label = ""
+
+    # -- a turn --
+    def launch(self, spec: TurnSpec) -> LaunchPlan:
+        """The process that runs the turn (and, with spec.stream, the next messages of the session)."""
+        raise NotImplementedError
+
+    def stream(self) -> Stream:
+        return Stream()
+
+    def encode_message(self, text: str) -> str:
+        return cmd_message(text)
+
+    def encode_interrupt(self) -> str | None:
+        """The line that stops the running step and keeps the process (None: Harness kills the turn instead)."""
+        return cmd_interrupt()
+
+    def encode_answer(self, ask: dict, allow: bool, message: str = "") -> str:
+        """The answer to an `ask` event."""
+        return cmd_answer(str(ask.get("id") or ""), allow, message, ask.get("input") if allow else None)
+
+    def enforces(self) -> dict[str, str]:
+        """How each rule of a Policy is applied: {rule: "native" | "walls" | "none"} (docs/dev/ENGINES.md, Policy).
+        Checked by the contract tests: a rule nobody enforces must be refused by `engines.unsupported`."""
+        return {}
+
+    # -- threads --
+    def new_thread(self, session: str) -> str:
+        """The id of a new thread of `session`."""
+        import uuid
+        return str(uuid.uuid4())
+
+    def start_failure(self, rc: int, stderr: str, errors: list[str]) -> str:
+        """Why a process ended before its first event: "thread_lost" (the thread to go on with is gone: Harness
+        starts a new one and gives it the history), "thread_exists" (the new thread is already there: Harness goes
+        on in it), "" (anything else)."""
+        return ""
+
+    def release_thread(self, thread: str, env: dict) -> None:
+        """Before going on in a thread: free what a killed process left on it."""
+
+    def move_thread(self, thread: str, old_cwd: str, new_cwd: str) -> None:
+        """The session moved to another folder."""
+
+    def copy_thread(self, thread: str, src_cwd: str, dst_cwd: str) -> bool:
+        """An agent's run continued as a session of the topic: False when the thread cannot follow (a fresh one
+        starts, seeded by Harness's history)."""
+        return False
+
+    # -- account --
+    def auth_error(self, text: str) -> str | None:
+        """A sign-in failure said in `text` (stderr, errors, a short answer), None when there is none."""
+        return None
+
+    def record_auth(self, ok: bool, error: str | None, expires_at: Any = None) -> None:
+        """A turn just told whether the sign-in works."""
+
+    def record_limits(self, info: Any) -> None:
+        """A `limits` event of this engine."""
+
+    def stopped_cost_saved(self, rc: int) -> bool:
+        """True when a turn stopped with this exit code has its cost in the thread's next reported total."""
+        return False
+
+
+def now() -> float:
+    return time.time()

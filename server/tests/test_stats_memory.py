@@ -20,8 +20,7 @@ def _session(path: str, title: str, *, tokens: bool = True, results: list[dict] 
 def test_add_usage_and_stats(client, mx):
     a = _session("projects/acme/topics/blog", "A")
     with store.edit(a) as m:
-        store.add_usage(m, {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100,
-                            "cache_creation_input_tokens": 1}, 0.5, 1_700_000_000)
+        store.add_usage(m, {"input": 10, "output": 5, "cache_read": 100, "cache_write": 1}, 0.5, 1_700_000_000)
         m["cost_usd"], m["turns"] = 0.5, 1
     # an older session without counters: backfilled from its log
     b = _session("projects/acme/topics/shop", "B", tokens=False,
@@ -130,14 +129,14 @@ def test_context_window_backfilled_from_log(client, mx):
             "claude-haiku": {"costUSD": 0.01, "contextWindow": 200000}}}) + "\n")
     assert service.get_session(m["id"])["context_window"] == 1000000
     assert store.read(m["id"])["context_window"] == 1000000
-    assert store.context_window_of({"modelUsage": {"a": {"contextWindow": 200000}}}, "a") == 200000
+    assert store.context_window_of({"windows": {"a": 200000}}, "a") == 200000
     assert store.context_window_of({}) is None
 
 
 def test_known_windows_per_model(client, mx):
     from maxxing.sessions import service
-    store.record_windows({"modelUsage": {"claude-a": {"contextWindow": 1000000}, "claude-b": {"contextWindow": 200000}, "x": "bad"}})
-    store.record_windows({"modelUsage": {"claude-b": {"contextWindow": 400000}}})
+    store.record_windows({"claude-a": 1000000, "claude-b": 200000, "x": "bad"})
+    store.record_windows({"claude-b": 400000})
     assert store.known_windows() == {"claude-a": 1000000, "claude-b": 400000}
     # the window of a session's next turn: its model's (else the default model's), else its last turn's
     assert store.window_for({"model": "claude-b", "context_window": 1000000}, {}) == 400000
@@ -308,3 +307,21 @@ def test_a_forced_refresh_never_blocks_cached_reads_and_is_shared(client, mx, mo
     for t in threads:
         t.join(5)
     assert calls["n"] == 1 and len(out) == 3 and out[0] is out[1] is out[2] and out[0] is not first
+
+
+def test_journal_of_the_contract_feeds_stats_windows_and_models(client, mx):
+    """The same readers on a journal written as Harness events (`"v": 2`)."""
+    from maxxing.engines import contract
+    from maxxing.sessions import service
+    sid = _session("", "V2")
+    store.update(sid, turns=1)
+    with open(store.log_path(sid), "a") as f:
+        f.write(json.dumps(contract.ev("usage", model="claude-omega-3", input=1, output=2, cache_read=3, cache_write=4)) + "\n")
+        f.write(json.dumps(contract.ev("result", ok=True, model="claude-omega-3", windows={"claude-omega-3": 500000},
+                                       usage=contract.usage(1, 2, 3, 4), final_text="done")) + "\n")
+    from maxxing import stats
+    assert stats._scan_log(sid) == {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}
+    service._models_cache = (0, [])
+    assert next(m for m in service.models() if m["id"] == "claude-omega-3")["context_window"] == 500000
+    store.update(sid, real_model="claude-omega-3")
+    assert service.get_session(sid)["context_window"] == 500000

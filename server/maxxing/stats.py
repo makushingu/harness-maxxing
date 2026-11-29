@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from .sessions import store
+from .sessions import journal, store
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _lock = threading.Lock()
@@ -27,21 +27,11 @@ AGENT_DAYS = 30            # days of an agent's own history in the payload
 
 def _scan_log(sid: str) -> dict:
     tk = store.empty_tokens()
-    try:
-        with open(store.log_path(sid), "rb") as f:
-            for raw in f:
-                if b'"result"' not in raw or b'"usage"' not in raw:
-                    continue
-                try:
-                    ev = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(ev, dict) or ev.get("type") != "result" or not isinstance(ev.get("usage"), dict):
-                    continue
-                for k, src in store.TOKEN_KEYS:
-                    tk[k] += _int(ev["usage"].get(src))
-    except OSError:
-        pass
+    for ev in journal.read(sid, ("result",)):           # old raw lines and v2 events alike
+        u = ev.get("usage")
+        if isinstance(u, dict):
+            for k, _ in store.TOKEN_KEYS:
+                tk[k] += _int(u.get(k))
     return tk
 
 

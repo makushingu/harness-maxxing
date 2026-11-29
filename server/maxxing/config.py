@@ -62,6 +62,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # (the same as "Compact"): long sessions stop re-sending their whole history. 0 = off. This threshold and the two
     # below follow the model: never above its context window - 70k (sessions/resume.fit), 130k on a 200k model.
     "auto_compact_tokens": 300000,
+    "engine_raw_log_days": 3,           # what the engine printed, kept apart for debugging (0 = not kept)
     # Idle compaction: a message that comes back to a session after its prompt cache expired (last call more than
     # idle_compact_after_s ago) with a context of at least idle_compact_tokens is preceded by the same summary turn:
     # the history would be re-sent uncached anyway. 0 = off; a lower non-zero value is raised to 20000.

@@ -305,21 +305,11 @@ def start_review(t: Target, again: bool = False) -> dict:
 
 def _last_answer(sid: str) -> str | None:
     """The answer of the session's last turn that ended."""
-    from .sessions import store
+    from .sessions import journal
     out = None
-    try:
-        with open(store.log_path(sid), errors="replace") as f:
-            for ln in f:
-                if '"result"' not in ln:
-                    continue
-                try:
-                    ev = json.loads(ln)
-                except ValueError:
-                    continue
-                if ev.get("type") == "result" and isinstance(ev.get("result"), str):
-                    out = ev["result"]
-    except OSError:
-        return None
+    for ev in journal.read(sid, ("result",)):
+        if isinstance(ev.get("final_text"), str):
+            out = ev["final_text"]
     return out
 
 
