@@ -991,7 +991,9 @@ class Runner:
                     self._time_warn(pr, a, lead)
                 settled = pr.settle()
                 if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
-                    if self.warm_turn and pr.alive() and not self.stop_flag.is_set():
+                    # not after a time warning: Claude may not have read it yet, its answer would be taken for the
+                    # answer to the next message
+                    if self.warm_turn and not a.warned and pr.alive() and not self.stop_flag.is_set():
                         for h in a.held:               # the turn is over: Claude waits for the next message
                             self._write_line(h)
                         a.held = []

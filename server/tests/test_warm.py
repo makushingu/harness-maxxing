@@ -402,3 +402,19 @@ def test_at_most_warm_max_kept_claude_the_oldest_gives_way(client, topic, mx, mo
     assert s["error"] is None and s["turns"] == 2
     wait_for(lambda: warm(a), 10)
     wait_for(lambda: cold(b), 10)                                             # b is the oldest now
+
+
+def test_a_turn_told_its_time_is_nearly_up_does_not_keep_its_claude(client, topic, mx, monkeypatch):
+    """The time warning written late in a turn is answered as a turn of its own: kept, that Claude would give this
+    answer to the next message."""
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "30")
+    monkeypatch.setenv("MAXXING_TIME_WARN_MIN_S", "0")
+    monkeypatch.setenv("MAXXING_TIME_WARN_LEAD_MIN", "5")
+    monkeypatch.setenv("FAKE_CLAUDE_DELAY", "0.8")
+    sid = service.create_session(topic, message="first NOTOOL", timeout_s=8)["id"]
+    wait_idle(client, sid, 30)
+    assert any("min left before the time limit" in n for n in notes(client, sid))
+    send(client, sid, "second NOTOOL")
+    wait_idle(client, sid, 30)
+    a = answers(client, sid)
+    assert "Echo: second NOTOOL" in a and not any("About 1 min left" in x for x in a), a
