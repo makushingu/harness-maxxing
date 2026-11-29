@@ -2093,6 +2093,35 @@ def test_a_page_enable_that_fails_is_attached_again_next_time():
     asyncio.run(run())
 
 
+def test_a_page_closed_while_it_is_attached_leaves_no_session():
+    from maxxing.browser import live
+
+    class FakeCdp:
+        def __init__(self):
+            self.calls, self.go = [], asyncio.Event()
+
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            self.calls.append(method)
+            if method == "Target.attachToTarget":
+                await self.go.wait()
+                return {"sessionId": "S1"}
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        w.pages["T"] = {"url": "https://a.example.com/", "title": "", "at": 1.0}
+        job = asyncio.ensure_future(w._session("T"))
+        await asyncio.sleep(0)
+        await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T"}})
+        w.cdp.go.set()
+        with pytest.raises(RuntimeError):
+            await job
+        assert w.sessions == {} and "Target.detachFromTarget" in w.cdp.calls and "Page.enable" not in w.cdp.calls
+        assert not w._gone_attaching
+    asyncio.run(run())
+
+
 def test_a_damaged_tab_in_the_tabs_file_does_not_lose_the_others(mx):
     import json
     from maxxing.browser.tabs import Tabs

@@ -108,6 +108,7 @@ class Watcher:
         self.choosers: dict[str, dict] = {}           # targetId -> its file request {node, multiple}
         self._opened: dict[str, asyncio.Future] = {}  # targetId of a page asked to open a tab -> that tab's targetId
         self._attaching: dict[str, asyncio.Future] = {}   # targetId -> its attach under way
+        self._gone_attaching: set[str] = set()     # pages closed while their attach was under way
 
     on_state: Callable[[], Any] | None = None
     on_move: Callable[[str, str, str], None] | None = None     # (targetId, url, title) of a page that changed
@@ -213,6 +214,8 @@ class Watcher:
             if self.registry is not None:
                 self.registry.gone(tid, keep=tid in self.sleeping)
             self.sleeping.discard(tid)
+            if tid in self._attaching and tid not in self.sessions:   # its attachToTarget is under way
+                self._gone_attaching.add(tid)
             self.pages.pop(tid, None)
             self.sessions.pop(tid, None)
             for sc in self.screens.values():
@@ -286,7 +289,15 @@ class Watcher:
 
     async def _attach(self, tid: str) -> str:
         assert self.cdp
-        s = (await self.cdp.call("Target.attachToTarget", {"targetId": tid, "flatten": True}))["sessionId"]
+        try:
+            s = (await self.cdp.call("Target.attachToTarget", {"targetId": tid, "flatten": True}))["sessionId"]
+        finally:
+            gone = tid in self._gone_attaching         # (closed during Page.enable: its handler drops the session)
+            self._gone_attaching.discard(tid)
+        if gone:                                       # closed meanwhile: no session kept for a dead page
+            with contextlib.suppress(Exception):
+                await self.cdp.call("Target.detachFromTarget", {"sessionId": s}, timeout=5)
+            raise RuntimeError("page gone")
         self.sessions[tid] = s                         # before Page.enable: its first events find their page
         try:
             await self.cdp.call("Page.enable", session=s)
