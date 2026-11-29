@@ -347,7 +347,16 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
   const end = head[head.length - 1]
   const first = tail[0]
   if (end && first) {
-    if (first.kind === 'changes') {
+    if (end.kind === 'assistant' && end.ev.error && first.kind === 'result' && !first.ev.ok) {
+      head[head.length - 1] = { ...first, cut: { text: end.ev.text, api: end.ev.error, ...first.cut } }
+      tail = tail.slice(1)
+    } else if (first.kind === 'note' && first.ev.failed && end.kind === 'result' && !end.ev.ok) {
+      head[head.length - 1] = { ...end, cut: { ...end.cut, detail: first.ev.text } }
+      tail = tail.slice(1)
+    } else if (first.kind === 'note' && first.ev.failed && end.kind === 'assistant' && end.ev.error) {
+      head[head.length - 1] = { ...first, cut: { text: end.ev.text, api: end.ev.error, detail: first.ev.text } }
+      tail = tail.slice(1)
+    } else if (first.kind === 'changes') {
       // its turn's result is on the older page: the changes go there, and its message offers the revert
       let placed = false
       for (let i = head.length - 1; i >= 0; i--) {
