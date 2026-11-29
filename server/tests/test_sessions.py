@@ -991,10 +991,12 @@ def test_the_web_page_finds_its_message_ids_in_the_queue_and_the_log(client, top
 def test_the_open_sessions_are_shared_between_the_browsers(client, topic):
     # nothing shared yet: a phone must not take that for "everything was closed"
     assert client.get("/api/sessions/open").json() == {"ids": None, "rev": 0}
-    assert client.post("/api/sessions/open", json={"open": ["a", "b", "c"]}).json() == {"ids": ["a", "b", "c"], "rev": 1}
+    first = client.post("/api/sessions/open", json={"open": ["a", "b", "c"]}).json()
+    rev = first["rev"]                     # a clock value: the file may have been removed while the server was off
+    assert first == {"ids": ["a", "b", "c"], "rev": rev} and rev > 0
     # the same list again changes nothing (no event, no new rev): two browsers cannot answer each other for ever
-    assert client.post("/api/sessions/open", json={"open": ["b"]}).json()["rev"] == 1
-    assert client.post("/api/sessions/open", json={"open": ["d", "bad id!"], "close": ["a"]}).json() == {"ids": ["b", "c", "d"], "rev": 2}
+    assert client.post("/api/sessions/open", json={"open": ["b"]}).json()["rev"] == rev
+    assert client.post("/api/sessions/open", json={"open": ["d", "bad id!"], "close": ["a"]}).json() == {"ids": ["b", "c", "d"], "rev": rev + 1}
     assert client.post("/api/sessions/open", json={"open": ["d\n", "e\n"]}).json()["ids"] == ["b", "c", "d"]
     # an order names what it knows; the rest keeps its place, after
     assert client.post("/api/sessions/open", json={"order": ["d", "b"]}).json()["ids"] == ["d", "b", "c"]
@@ -1008,25 +1010,30 @@ def test_the_open_sessions_are_shared_between_the_browsers(client, topic):
 
 def test_the_mode_and_the_session_in_front_follow_the_last_device(client):
     # chosen on the computer, found again on the phone (and back): Tabs or Zones, and the session in front
-    assert client.post("/api/sessions/open", json={"open": ["a", "b"]}).json() == {"ids": ["a", "b"], "rev": 1}
+    rev = client.post("/api/sessions/open", json={"open": ["a", "b"]}).json()["rev"]
     r = client.post("/api/sessions/open", json={"tabs": False, "front": "b"}).json()
-    assert r == {"ids": ["a", "b"], "rev": 2, "tabs": False, "front": "b"}
-    assert client.post("/api/sessions/open", json={"tabs": False}).json()["rev"] == 2     # the same view: no new rev
+    assert r == {"ids": ["a", "b"], "rev": rev + 1, "tabs": False, "front": "b"}
+    assert client.post("/api/sessions/open", json={"tabs": False}).json()["rev"] == rev + 1     # the same view: no new rev
     assert client.post("/api/sessions/open", json={"open": ["c"]}).json()["tabs"] is False  # kept by other changes
     assert client.post("/api/sessions/open", json={"tabs": True, "front": "bad id!"}).json()["front"] == "b"
-    assert client.get("/api/sessions/open").json() == {"ids": ["a", "b", "c"], "rev": 4, "tabs": True, "front": "b"}
+    assert client.get("/api/sessions/open").json() == {"ids": ["a", "b", "c"], "rev": rev + 3, "tabs": True, "front": "b"}
 
 
 def test_a_damaged_or_removed_open_sessions_file_never_takes_the_rev_back(client):
     from maxxing.sessions import opened
     for x in "abcde":
         r = client.post("/api/sessions/open", json={"open": [x]}).json()
-    assert r["rev"] == 5
+    last = r["rev"]
     opened._file().write_text('{"ids": ["a", ')                 # truncated
     r = client.post("/api/sessions/open", json={"open": ["f"]}).json()
-    assert r["ids"] == ["f"] and r["rev"] > 5
+    assert r["ids"] == ["f"] and r["rev"] > last
     opened._file().unlink()
     assert client.post("/api/sessions/open", json={"open": ["g"]}).json()["rev"] > r["rev"]
+    # removed while the server was off: this process never wrote it, the browsers still hold the old rev
+    held = client.get("/api/sessions/open").json()["rev"]
+    opened._file().unlink()
+    opened._high.clear()
+    assert client.post("/api/sessions/open", json={"open": ["h"]}).json()["rev"] > held
 
 
 def test_a_session_moved_into_a_sandboxed_topic_follows_its_mode(client, topic):
