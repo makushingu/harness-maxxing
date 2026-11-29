@@ -20,18 +20,29 @@ def test_the_sub_agents_get_their_own_model(client, topic, mx):
     call = _calls()[-1]
     assert call["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-sonnet-4-5"
     assert call["argv"][call["argv"].index("--model") + 1] == "claude-opus-4-1"     # its own model unchanged
-    # empty = Claude Code's default (the turn's model): nothing set
+    # empty = the server's setting (Sonnet by default)
     assert client.patch("/api/agents/acme/blog/writer", json={"subagent_model": ""}).status_code == 200
     r = client.post("/api/agents/acme/blog/writer/run", json={"text": "NOTOOL again"})
     wait_idle(client, r.json()["session"]["id"])
-    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] is None
+    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
     assert client.patch("/api/agents/acme/blog/writer", json={"subagent_model": "bad model;"}).status_code == 400
 
 
-def test_a_session_never_gets_a_sub_agent_model(client, topic, mx):
+def test_a_session_s_sub_agents_follow_the_server_setting(client, topic, mx):
+    assert client.get("/api/claude/status").json()["subagent_model"] == "sonnet"      # the default
     s = service.create_session(topic, message="NOTOOL plain")
     wait_idle(client, s["id"])
-    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] is None
+    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
+    s = service.create_session(topic, message="NOTOOL cheap", model="claude-haiku-4-5")
+    wait_idle(client, s["id"])
+    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] is None                 # never dearer than a Haiku turn
+    assert client.put("/api/claude/settings", json={"subagent_model": ""}).status_code == 200
+    s = service.create_session(topic, message="NOTOOL same")
+    wait_idle(client, s["id"])
+    assert _calls()[-1]["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] is None                 # "" = Claude Code's default
+    assert client.put("/api/claude/settings", json={"subagent_model": "haiku"}).status_code == 200
+    assert client.get("/api/claude/status").json()["subagent_model"] == "haiku"
+    assert client.put("/api/claude/settings", json={"subagent_model": "bad model;"}).status_code == 400
 
 
 def test_the_budget_cap_moves_by_steps(client, topic, mx, monkeypatch):

@@ -573,7 +573,7 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             # chat_model: the model of the owner's conversation ("" = `model`)
             "chat_model": chat_model,
             # subagent_model: the model of the sub-agents its turns start (Task tool, .claude/agents/*.md without a
-            # `model:` line); "" = Claude Code's default (the turn's model). A cheaper one cuts most of the cost of
+            # `model:` line); "" = the server's setting (runner.subagent_model). A cheaper one cuts most of the cost of
             # agents that delegate their searches.
             "subagent_model": _model(d.get("subagent_model"), strict),
             "browser": _clean_browser(d.get("browser"), strict),

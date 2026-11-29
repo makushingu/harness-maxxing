@@ -47,6 +47,22 @@ export function ClaudeDefaults() {
           className="sm:max-w-sm"
         />
       </FormField>
+      <FormField label={t('cdef.subagentModel')} hint={t('cdef.subagentModelHint')}>
+        <Select
+          value={s.subagent_model || CLI_DEFAULT}
+          onValueChange={(v) => save.mutate({ subagent_model: v === CLI_DEFAULT ? '' : v })}
+          options={[
+            { value: 'sonnet', label: `Sonnet · ${t('cdef.autoCompactRecommended')}` },
+            { value: CLI_DEFAULT, label: t('cdef.subagentSame') },
+            { value: 'haiku', label: 'Haiku' },
+            { value: 'opus', label: 'Opus' },
+            ...(s.subagent_model && !['sonnet', 'haiku', 'opus'].includes(s.subagent_model) ? [{ value: s.subagent_model, label: s.subagent_model }] : []),
+          ]}
+          disabled={save.isPending}
+          className="sm:max-w-sm"
+          data-testid="subagent-model"
+        />
+      </FormField>
       <FormField label={t('cdef.autoCompact')} hint={t('cdef.autoCompactHint')}>
         <Select
           value={String(s.auto_compact_tokens ?? 0)}

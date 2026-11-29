@@ -104,7 +104,7 @@ LEAKS: list[tuple[str, re.Pattern[bytes]]] = [(k, re.compile(p.encode())) for k,
 ]]
 
 # Config keys restored from a backup (paths, network and Telegram ids are server-specific).
-RESTORABLE_CONFIG = ("timezone", "language", "default_model", "permission_mode", "dashboard", "extensions",
+RESTORABLE_CONFIG = ("timezone", "language", "default_model", "subagent_model", "permission_mode", "dashboard", "extensions",
                      "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "maxxing_mode", "sidebar_order", "nav_badges_hidden",
                      "daily_budget_usd")
 # Settings a restore on a server already in use leaves as they are: they decide what Claude may do and spend.

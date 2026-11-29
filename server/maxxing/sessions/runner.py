@@ -97,6 +97,17 @@ WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 MAX_CODE_REPOS = 8                                     # repositories a session keeps photographing (most recent)
 
 
+def subagent_model(agent: dict, cfg: dict, model: str) -> str:
+    """The model of a turn's sub-agents: the agent's own setting, else the server's (`subagent_model`, Sonnet by
+    default), except for a Haiku turn (its sub-agents stay on Claude Code's default, never dearer). "" = not set."""
+    own = str(agent.get("subagent_model") or "").strip()
+    if own:
+        return own
+    if "haiku" in (model or "").lower():
+        return ""
+    return str(cfg.get("subagent_model") or "").strip()
+
+
 @dataclass
 class Attempt:
     """Outcome of one `claude` process."""
@@ -599,8 +610,9 @@ class Runner:
         env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None,
                                path=str(meta.get("path") or ""))
         env["MAXXING_SESSION"] = self.sid               # `maxxing mcp load` run by the turn finds its session
-        if agent.get("subagent_model"):                 # an agent's sub-agents on their own model (a `model:` line of
-            env["CLAUDE_CODE_SUBAGENT_MODEL"] = agent["subagent_model"]   # a .claude/agents file still wins)
+        sub = subagent_model(agent, cfg, model)         # its sub-agents on their own model (a `model:` line of a
+        if sub:                                         # .claude/agents file, or the model a turn asks for, still wins)
+            env["CLAUDE_CODE_SUBAGENT_MODEL"] = sub
         window = spawn.compact_window(cfg)              # the session's own threshold (Jarvis), else the server's
         if window:
             env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(window)

@@ -215,7 +215,7 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             </FormField>
             {/* the model of our conversation, when the agent (or the owner) set one apart: empty = the one above */}
             <FormField label={t('agents.field.chatModel')} hint={t('agents.settings.sec.chatModelDesc')}>
-              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
+              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.subModelServer')} />
             </FormField>
             {/* the model of the sub-agents its turns start (searches it delegates): empty = the same as Model */}
             <FormField label={t('agents.field.subModel')} hint={t('agents.settings.sec.subModelDesc')}>

@@ -57,6 +57,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "claude_dir": "",
     "language": "en",
     "default_model": "",
+    # The model of the sub-agents a turn starts (Agent / Task tool, an agent file without a `model:` line) -> env
+    # CLAUDE_CODE_SUBAGENT_MODEL. "sonnet" (alias: the newest Sonnet): measured 29/11, 4 sub-agents on Sonnet did the
+    # same work as on Opus, as fast, for a third less. "" = Claude Code's default (the turn's model). An agent's own
+    # `subagent_model` wins; a Haiku turn keeps its own model (never a dearer one). An explicit `model` wins too.
+    "subagent_model": "sonnet",
     "permission_mode": "bypass",          # bypass | sandbox | acceptEdits | default | ask
     # A turn that ends above this context (tokens) is followed by a summary turn and a fresh thread seeded with it
     # (the same as "Compact"): long sessions stop re-sending their whole history. 0 = off. This threshold and the two
