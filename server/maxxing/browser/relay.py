@@ -178,6 +178,8 @@ class Cdp:
                     m = json.loads(raw)
                 except ValueError:
                     continue
+                if not isinstance(m, dict):                      # "id" in a string would be true, .get would not
+                    continue
                 f = self._wait.pop(m.get("id"), None) if "id" in m else None
                 if f is not None:
                     if not f.done():

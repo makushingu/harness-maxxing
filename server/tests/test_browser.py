@@ -2254,3 +2254,22 @@ def test_the_answer_to_a_fire_and_forget_command_is_not_an_event():
         await cdp.close()
     asyncio.run(go())
     assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
+
+
+def test_a_cdp_message_that_is_not_an_object_does_not_stop_the_reader():
+    from maxxing.browser import relay
+    seen: list[dict] = []
+
+    async def go():
+        ws = _MuteWs()
+        cdp = relay.Cdp(ws, seen.append)
+        ws._in.put_nowait('"invalid"')                 # JSON, a string holding "id"
+        ws._in.put_nowait("[1, 2]")
+        ws.answer({"method": "Page.frameNavigated", "params": {}})
+        await asyncio.sleep(0.05)
+        try:
+            assert not cdp.closed
+        finally:
+            await cdp.close()
+    asyncio.run(go())
+    assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
