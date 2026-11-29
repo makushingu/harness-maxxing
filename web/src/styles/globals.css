@@ -476,6 +476,12 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
 .mx-rise { animation: mx-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--i, 0) * 28ms); }
 .mx-rise-kids > * { animation: mx-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--i, 10) * 28ms); }
 .mx-rise-kids > :nth-child(1) { --i: 0; } .mx-rise-kids > :nth-child(2) { --i: 1; } .mx-rise-kids > :nth-child(3) { --i: 2; } .mx-rise-kids > :nth-child(4) { --i: 3; } .mx-rise-kids > :nth-child(5) { --i: 4; } .mx-rise-kids > :nth-child(6) { --i: 5; } .mx-rise-kids > :nth-child(7) { --i: 6; } .mx-rise-kids > :nth-child(8) { --i: 7; } .mx-rise-kids > :nth-child(9) { --i: 8; } .mx-rise-kids > :nth-child(10) { --i: 9; }
+/* The arrival of a page (useEnter / enter in lib/presence.ts: Jarvis, Team), softer than .mx-rise: each
+   block rises 10 px into place (or slides 18 px in from the right, a side panel) after --fx. */
+.mx-enter { animation: mx-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--fx, 0ms); }
+@keyframes mx-enter { from { opacity: 0; transform: translateY(10px); } }
+.mx-enter-side { animation: mx-enter-side 400ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--fx, 0ms); }
+@keyframes mx-enter-side { from { opacity: 0; transform: translateX(18px); } }
 .mx-unfold { animation: mx-unfold 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--i, 0) * 22ms); }
 .mx-card-in { --cd: calc(20ms + var(--i, 0) * 32ms); animation: mx-card-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--cd); }
 /* a card's own rows wait for the card (--cd: its delay, inherited already resolved), so they never play hidden under it */
@@ -694,6 +700,17 @@ html[data-compact] .mx-sheet[data-state='closed'] { animation: mx-sheet-down 180
 @keyframes mx-future-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
 .mx-future-bubble { animation: mx-future-bubble 2.2s steps(11, end) infinite; }
 @keyframes mx-future-bubble { 0% { transform: translateY(0); opacity: 1; } 99% { transform: translateY(-14px); opacity: 0.6; } 100% { transform: translateY(0); opacity: 1; } }
+/* The intro of the Space view (OfficeFuture.tsx), quick and soft: each bay opens (--fx-bay), then its agents beam in one
+   by one down a ray of the bay's colour (--fx-ag), the pod and console forming under each, then the plates and chips. */
+.mx-space-bay { animation: mx-space-bay 450ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--fx-bay, 0ms); }
+@keyframes mx-space-bay { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+.mx-space-ray { opacity: 0; background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--ray, #5ee7ff) 55%, transparent) 35%, color-mix(in oklab, var(--ray, #5ee7ff) 30%, transparent) 80%, transparent); transform-origin: 50% 0; animation: mx-space-ray 600ms ease-out backwards; animation-delay: calc(var(--fx-ag, 0ms) - 60ms); }
+@keyframes mx-space-ray { 0% { opacity: 0; transform: scaleY(0.2); } 35% { opacity: 0.7; transform: scaleY(1); } 100% { opacity: 0; transform: scaleY(1); } }
+.mx-space-beam { transform-origin: 50% 100%; animation: mx-space-beam 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--fx-ag, 0ms); }
+@keyframes mx-space-beam { 0% { opacity: 0; transform: scale(0.4, 1.35); } 55% { opacity: 1; transform: scale(1.03, 0.98); } 100% { opacity: 1; transform: none; } }
+.mx-space-desk { animation: mx-space-desk 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--fx-ag, 0ms) + 150ms); }
+@keyframes mx-space-desk { from { opacity: 0; transform: translateY(8px); } }
+.mx-space-plate { animation: mx-fade 300ms ease-out backwards; animation-delay: calc(var(--fx-ag, 0ms) + 300ms); }
 
 /* File viewer loaders (features/files/skeletons.tsx): the shape of the file shows after 120 ms (a file that comes at
    once never flashes), then one light band sweeps over all of it - a transform, every 1.6 s - instead of each bar

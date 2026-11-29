@@ -21,7 +21,7 @@ import { AgentAvatarIcon, DEFAULT_AVATAR, OUTFIT } from './Avatar'
 import { statusOf, useAgentsOn, useRunNow, type Status } from './parts'
 import { WaitingBubble } from './approvals'
 import { NewAgentForm, type CreateStart } from './CreateAgent'
-import { OfficeFuture } from './OfficeFuture'
+import { OfficeFuture, useSpaceBackdrop } from './OfficeFuture'
 import { OfficeCustom } from './OfficeCustom'
 import { OfficeChat } from './office'
 import { AgentChatPanel } from './AgentPage'
@@ -134,12 +134,19 @@ export function AgentsOverview({ onNew, onStart }: { onNew: () => void; onStart:
   }, [chat, data, setChat])
   const office = React.useMemo(() => ({ open: (path: string) => setChat(path === chat ? null : path), current: chat }), [chat, setChat])
   const docked = useMediaQuery('(min-width: 1024px)')
+  // Space: the station is the whole body of the page, edge to edge under the header; the other views keep the page's
+  // own background. The page is at least as tall as its content (min-h-fit): the background goes to the bottom and the
+  // header stays on top however far the Office scrolls.
+  const backdrop = useSpaceBackdrop()
+  const space = view === 'future' && !isLoading && !error && agents.length > 0
 
   const page = (
     <Page
       title={t('agents.side.office')}
       description={t('agents.overviewDesc')}
       width={view === 'classic' ? 'default' : 'wide'}
+      className="min-h-fit"
+      backdrop={space ? backdrop : undefined}
       actions={
         <>
           {agents.length > 0 && <ViewMenu view={view} custom={custom.views} onChange={setView} />}

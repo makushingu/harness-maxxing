@@ -11,7 +11,7 @@ import {
   type TeamChat, type TeamFile, type TeamMessage, type TeamState,
 } from '@/lib/queries'
 import { cn, store as ls } from '@/lib/utils'
-import { rise, useListIntro } from '@/lib/presence'
+import { enter, rise, useEnter, useListIntro } from '@/lib/presence'
 import { fmtBytes, fmtDate } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
 import {
@@ -72,6 +72,8 @@ export function ChatList({
   const managed = managing ? team?.chats.find((c) => c.id === managing) : undefined
   // first visit: the conversations rise in, staggered (as the Sessions tree)
   const intro = useListIntro('team', !!team)
+  // the Team page: a slower arrival every time it opens (the rows rise in one after the other, capped)
+  const fx = useEnter(!!team) && page
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {!page && <div className={cn('flex items-center gap-2', compact ? 'p-2' : 'p-3')}>
@@ -123,7 +125,7 @@ export function ChatList({
           const last = c.last
           const author = last ? (last.author === team?.me ? t('team.you') : personOf(team, last.author).name.split(' ')[0]) : ''
           const writing = team?.typing?.[c.id] || []
-          const r = rise(intro, i)
+          const r = page ? enter(fx, 40 + Math.min(i, 10) * 35) : rise(intro, i)
           return (
             <WithContextMenu key={c.id} className="w-56" items={<ChatMenuItems team={team} chat={c} onManage={() => setManaging(c.id)} />}>
               <button

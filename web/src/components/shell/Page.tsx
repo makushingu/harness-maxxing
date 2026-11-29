@@ -70,6 +70,7 @@ export function Page({
   width = 'default',
   className,
   bodyClassName,
+  backdrop,
   sensitiveTitle,
   children,
 }: {
@@ -82,21 +83,23 @@ export function Page({
   width?: keyof typeof widths
   className?: string
   bodyClassName?: string
+  /** a background for the whole body, edge to edge under the header (the Space view of the Agents page) */
+  backdrop?: { className?: string; style?: React.CSSProperties }
   children: React.ReactNode
 }) {
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
       <PageHeader title={title} description={description} actions={actions} leading={leading} sensitiveTitle={sensitiveTitle} />
-      <PageBody width={width} className={bodyClassName}>
+      <PageBody width={width} className={bodyClassName} backdrop={backdrop}>
         {children}
       </PageBody>
     </div>
   )
 }
 
-function PageBody({ width = 'default', className, children }: { width?: keyof typeof widths; className?: string; children: React.ReactNode }) {
+function PageBody({ width = 'default', className, backdrop, children }: { width?: keyof typeof widths; className?: string; backdrop?: { className?: string; style?: React.CSSProperties }; children: React.ReactNode }) {
   return (
-    <div className="min-h-0 flex-1">
+    <div className={cn('min-h-0 flex-1', backdrop?.className)} style={backdrop?.style}>
       <div className={cn('mx-auto w-full px-4 py-5 md:px-6 md:py-6', widths[width], className)}>{children}</div>
     </div>
   )

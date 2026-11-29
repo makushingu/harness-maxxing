@@ -8,6 +8,7 @@ import {
   useTeamAnswer, useTeamConnections, useTeamCreateChat, useTeamInvite, useTeamJoin, useTeamRemoveContact, type TeamContact, type TeamState,
 } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { enter, useEnter } from '@/lib/presence'
 import { useT } from '@/i18n'
 import {
   Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -38,6 +39,8 @@ export function FriendsView({ team, onOpenChat, compact, query }: { team: TeamSt
   const page = query !== undefined
   const q = page ? query : own
   const dm = useOpenDm(onOpenChat)
+  // the Team page: the friends rise in one after the other each time the tab opens
+  const fx = useEnter(!!team) && page
   const requests = cx?.contacts.filter((x) => x.status === 'request') || []
   const waiting = cx?.contacts.filter((x) => x.status === 'waiting') || []
   const byId = new Map((cx?.contacts || []).map((x) => [x.id, x]))
@@ -86,14 +89,17 @@ export function FriendsView({ team, onOpenChat, compact, query }: { team: TeamSt
             )}
             {all.length > 0 && (
               <Section title={t('team.friends.title')} hint={online ? t('team.online', { count: online }) : undefined}>
-                {friends.map(([id, p]) => (
+                {friends.map(([id, p], i) => {
+                  const r = enter(fx, 40 + Math.min(i, 10) * 35)
+                  return (
                   <WithContextMenu key={id} className="w-64" items={byId.get(id) && <FriendMenuItems contact={byId.get(id)!} name={p.name} />}>
                   <div
                     role="button"
                     tabIndex={0}
                     onClick={() => dm.open(id)}
                     onKeyDown={(e) => e.key === 'Enter' && dm.open(id)}
-                    className="group/f flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted"
+                    className={cn('group/f flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted', r.className)}
+                    style={r.style}
                   >
                     <PersonAvatar person={p} status />
                     <span className="min-w-0 flex-1">
@@ -112,7 +118,8 @@ export function FriendsView({ team, onOpenChat, compact, query }: { team: TeamSt
                     <FriendMenu contact={byId.get(id)} name={p.name} />
                   </div>
                   </WithContextMenu>
-                ))}
+                  )
+                })}
                 {!friends.length && <p className="px-2 py-3 text-[12.5px] text-muted-foreground">{t('team.friends.noMatch')}</p>}
               </Section>
             )}

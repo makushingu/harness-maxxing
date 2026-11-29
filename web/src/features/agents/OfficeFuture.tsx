@@ -90,10 +90,31 @@ function useFit(root: React.RefObject<HTMLDivElement | null>, s: number) {
   return fit
 }
 
+/** The station's background for the whole body of the Agents page while the Office is in Space (AgentsPage.tsx):
+ *  edge to edge under the header, as far down as the page goes. */
+export function useSpaceBackdrop() {
+  const phone = useMediaQuery('(max-width: 639px)')
+  return React.useMemo(() => ({ className: 'shadow-[inset_0_0_80px_rgba(94,231,255,0.06)]', style: station(phone ? 3 : 4) }), [phone])
+}
+
+/** The intro when the view opens, quick and soft: each bay opens in turn, then its agents beam in one by one, the
+ *  desk forming under each, then the name plates light up (globals.css, mx-space-*). Delays are capped so a big
+ *  station is complete in about 2 s. */
+const INTRO = { bay: 90, bayMax: 6, first: 180, agent: 55, agentMax: 12, end: 2400 }
+const bayDelay = (i: number) => Math.min(i, INTRO.bayMax) * INTRO.bay
+const agentDelay = (bay: number, j: number) => bay + INTRO.first + Math.min(j, INTRO.agentMax) * INTRO.agent
+
 export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup[]; layout: AgentsLayoutApi; onStart: (s: CreateStart) => void }) {
   const phone = useMediaQuery('(max-width: 639px)')
   const s = phone ? 3 : 4
-  const calm = groups.reduce((n, g) => n + g.agents.length, 0) > CALM_ABOVE
+  // The intro classes go once it is over (a bay still below the fold then simply shows); the calm mode pauses still
+  // desks (mx-wait) only after it, it would freeze them invisible.
+  const [entered, setEntered] = React.useState(false)
+  React.useEffect(() => {
+    const id = window.setTimeout(() => setEntered(true), INTRO.end)
+    return () => window.clearTimeout(id)
+  }, [])
+  const calm = entered && groups.reduce((n, g) => n + g.agents.length, 0) > CALM_ABOVE
   // Every loop of every LED, glow and hologram fires an `animationiteration` event that bubbles up to React's root
   // listener (a hundred a second on a full office): stop them here, nothing in the office listens to them.
   const root = React.useRef<HTMLDivElement>(null)
@@ -104,15 +125,11 @@ export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup
     el?.addEventListener('animationiteration', stop)
     return () => el?.removeEventListener('animationiteration', stop)
   }, [])
+  const fx = (i: number) => (entered ? undefined : bayDelay(i))
   return (
-    <div
-      ref={root}
-      className="flex flex-wrap items-start gap-6 rounded-xl border border-[#1c2744] p-4 shadow-[inset_0_0_60px_rgba(94,231,255,0.06)] max-sm:justify-center max-sm:gap-4 max-sm:p-2.5"
-      style={station(s)}
-      data-testid="agents-office-future"
-    >
+    <div ref={root} className="flex flex-wrap items-start gap-6 max-sm:justify-center max-sm:gap-4" data-testid="agents-office-future">
       {groups.map(({ project: p, agents: list }, i) => (
-        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} fit={fit} />
+        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} fit={fit} intro={fx(i)} />
       ))}
     </div>
   )
@@ -130,7 +147,79 @@ export function OfficeRoom({ project, agents, focus, layout }: { project: string
   )
 }
 
-function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, fit = Infinity }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean; fit?: number }) {
+/** The frame of a bay: its edges and glow in its colour, its CSS variables and, with `intro`, its entrance. */
+function bayStyle(c: string, s: number, intro?: number) {
+  return {
+    '--bay': c,
+    '--s': `${s}px`,
+    '--sw-far': `${48 * s}px`,
+    '--sw-near': `${64 * s}px`,
+    ...(intro !== undefined && { '--fx-bay': `${intro}ms` }),
+    borderColor: c,
+    boxShadow: `0 0 0 2px ${HULL.ink}, 0 0 18px color-mix(in oklab, ${c} 45%, transparent), inset 0 0 22px color-mix(in oklab, ${c} 18%, transparent)`,
+  } as React.CSSProperties
+}
+
+/** A holographic sign of the wall (the bay's name, or its "+"), in the bay's colour. */
+function signStyle(c: string): React.CSSProperties {
+  return {
+    borderColor: c,
+    color: `color-mix(in oklab, ${c} 35%, white)`,
+    backgroundColor: `color-mix(in oklab, ${c} 16%, rgba(6,9,20,0.78))`,
+    boxShadow: `0 0 10px color-mix(in oklab, ${c} 40%, transparent), inset 0 0 8px color-mix(in oklab, ${c} 25%, transparent)`,
+    textShadow: `0 0 6px color-mix(in oklab, ${c} 70%, transparent)`,
+  }
+}
+
+/** The wall of a bay: metal panels, a long window on space (stars drifting, a planet of the bay's colour), the
+ *  holographic sign on the left (`sign`), a panel of LEDs, then `end` (the "+"). `handle`: what moves the bay. */
+function Wall({ s, color: c, seed, sign, end, handle, className }: { s: number; color: string; seed: number; sign: React.ReactNode; end?: React.ReactNode; handle?: React.HTMLAttributes<HTMLDivElement>; className?: string }) {
+  const wallH = 15 * s
+  return (
+    <div
+      {...handle}
+      data-testid="office-room-wall"
+      className={cn('relative flex items-start gap-3 overflow-hidden px-3', className)}
+      style={{
+        height: wallH,
+        background: `linear-gradient(to bottom, transparent ${wallH - 3 * s}px, ${HULL.seam} ${wallH - 3 * s}px, ${HULL.seam} ${wallH - 2 * s}px, color-mix(in oklab, ${c} 75%, black) ${wallH - 2 * s}px, color-mix(in oklab, ${c} 75%, black) ${wallH - s}px, ${HULL.ink} ${wallH - s}px), repeating-linear-gradient(90deg, ${HULL.plate} 0 ${10 * s}px, ${HULL.seam} ${10 * s}px ${10 * s + 1}px)`,
+      }}
+    >
+      <Viewport s={s} color={c} seed={seed} />
+      <span
+        className="relative mt-[calc(var(--s)*2)] flex h-7 max-w-[60%] min-w-0 shrink items-center gap-1.5 border px-2 font-mono text-[11px] font-bold tracking-wider uppercase backdrop-blur-[1px]"
+        style={signStyle(c)}
+      >
+        {sign}
+      </span>
+      <span className="flex-1" aria-hidden />
+      <span className="relative pt-[calc(var(--s)*2)]" aria-hidden>
+        <Leds s={s} color={c} seed={seed} />
+      </span>
+      {end}
+    </div>
+  )
+}
+
+/** The floor of a bay: dark metal plates with a grid of its colour; its consoles in `cols` columns. */
+function Floor({ cols, s, color: c, children }: { cols: number; s: number; color: string; children: React.ReactNode }) {
+  return (
+    <div
+      className="grid p-3 pt-2"
+      style={{
+        gridTemplateColumns: `repeat(${cols}, ${W * s}px)`,
+        gap: `${GAP * s + 12}px ${GAP * s}px`,
+        backgroundColor: HULL.deep,
+        backgroundImage: `linear-gradient(color-mix(in oklab, ${c} 16%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, ${c} 16%, transparent) 1px, transparent 1px), repeating-conic-gradient(${HULL.plate} 0 25%, ${HULL.plate2} 0 50%)`,
+        backgroundSize: `${8 * s}px ${8 * s}px, ${8 * s}px ${8 * s}px, ${16 * s}px ${16 * s}px`,
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, fit = Infinity, intro }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean; fit?: number; intro?: number }) {
   const t = useT()
   const ref = React.useRef<HTMLElement>(null)
   const away = useAway(ref)
@@ -141,108 +230,66 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, f
   // never wider than the office: a narrow page (a conversation open beside it) gets fewer consoles a row
   const cols = focus === undefined ? Math.min(room.cols, fit) : colsFor(agents.length, true)
   const fillers = (cols - (agents.length % cols)) % cols
-  const wallH = 15 * s
-  const style = {
-    '--bay': c,
-    '--s': `${s}px`,
-    '--sw-far': `${48 * s}px`,
-    '--sw-near': `${64 * s}px`,
-    borderColor: c,
-    boxShadow: `0 0 0 2px ${HULL.ink}, 0 0 18px color-mix(in oklab, ${c} 45%, transparent), inset 0 0 22px color-mix(in oklab, ${c} 18%, transparent)`,
-  } as React.CSSProperties
   return (
     <section
       {...dnd.target}
       ref={ref}
       aria-label={mask(project, 8)}
-      className={cn('relative w-fit max-w-full border-2', dnd.dragging && 'opacity-50', away && 'mx-wait')}
-      style={style}
+      className={cn('relative w-fit max-w-full border-2', intro !== undefined && 'mx-space-bay', dnd.dragging && 'opacity-50', away && 'mx-wait')}
+      style={bayStyle(c, s, intro)}
       data-testid="office-room"
       data-project={project}
     >
       <DropBar side={dnd.side} vertical={false} />
-      {/* The wall: metal panels, a long window on space (stars drifting, a planet of the project colour), the
-          holographic sign on the left and a panel of LEDs on the right. The wall is the handle that moves the bay. */}
-      <div
-        {...dnd.source}
-        title={dnd.on ? t('agents.layout.dragProject') : undefined}
-        data-testid="office-room-wall"
-        className={cn('relative flex items-start gap-3 overflow-hidden px-3', dnd.on && 'cursor-grab active:cursor-grabbing')}
-        style={{
-          height: wallH,
-          background: `linear-gradient(to bottom, transparent ${wallH - 3 * s}px, ${HULL.seam} ${wallH - 3 * s}px, ${HULL.seam} ${wallH - 2 * s}px, color-mix(in oklab, ${c} 75%, black) ${wallH - 2 * s}px, color-mix(in oklab, ${c} 75%, black) ${wallH - s}px, ${HULL.ink} ${wallH - s}px), repeating-linear-gradient(90deg, ${HULL.plate} 0 ${10 * s}px, ${HULL.seam} ${10 * s}px ${10 * s + 1}px)`,
-        }}
-      >
-        <Viewport s={s} color={c} seed={hash(project)} />
-        <span
-          className="relative mt-[calc(var(--s)*2)] flex h-7 max-w-[60%] min-w-0 shrink items-center gap-1.5 border px-2 font-mono text-[11px] font-bold tracking-wider uppercase backdrop-blur-[1px]"
-          style={{
-            borderColor: c,
-            color: `color-mix(in oklab, ${c} 35%, white)`,
-            backgroundColor: `color-mix(in oklab, ${c} 16%, rgba(6,9,20,0.78))`,
-            boxShadow: `0 0 10px color-mix(in oklab, ${c} 40%, transparent), inset 0 0 8px color-mix(in oklab, ${c} 25%, transparent)`,
-            textShadow: `0 0 6px color-mix(in oklab, ${c} 70%, transparent)`,
-          }}
-        >
-          {emoji && <span aria-hidden>{emoji}</span>}
-          <span className="truncate">
-            <Sensitive length={8}>{project}</Sensitive>
-          </span>
-          <span className="shrink-0 tabular-nums opacity-75">{agents.length}</span>
-          <ProjectMenu project={project} layout={layout} among={layout.projects} className="-mr-1 size-5 text-current hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10 data-[state=open]:text-white" />
-        </span>
-        <span className="flex-1" aria-hidden />
-        <span className="relative pt-[calc(var(--s)*2)]" aria-hidden>
-          <Leds s={s} color={c} seed={hash(project)} />
-        </span>
-        {focus === undefined && (
-          // a new agent in this project: a small sign of the same make as the project's, top right
-          <span
-            className="relative mt-[calc(var(--s)*2)] -mr-1 flex h-7 shrink-0 items-center border px-1 backdrop-blur-[1px]"
-            style={{
-              borderColor: c,
-              color: `color-mix(in oklab, ${c} 35%, white)`,
-              backgroundColor: `color-mix(in oklab, ${c} 16%, rgba(6,9,20,0.78))`,
-              boxShadow: `0 0 10px color-mix(in oklab, ${c} 40%, transparent), inset 0 0 8px color-mix(in oklab, ${c} 25%, transparent)`,
-            }}
-          >
-            <Tooltip content={t('agents.new')}>
-              <button
-                type="button"
-                draggable={false}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  create()
-                }}
-                className='relative grid size-5 shrink-0 place-items-center rounded-md text-current outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-ring before:absolute before:-inset-1.5 before:content-[""] pointer-coarse:before:-inset-2.5'
-                aria-label={t('agents.new')}
-                data-testid="office-new-agent"
-              >
-                <Plus className="size-4" />
-              </button>
-            </Tooltip>
-          </span>
-        )}
-      </div>
-      {/* The floor: dark metal plates with a grid of the project colour; consoles in rows, then the fillers. */}
-      <div
-        className="grid p-3 pt-2"
-        style={{
-          gridTemplateColumns: `repeat(${cols}, ${W * s}px)`,
-          gap: `${GAP * s + 12}px ${GAP * s}px`,
-          backgroundColor: HULL.deep,
-          backgroundImage: `linear-gradient(color-mix(in oklab, ${c} 16%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, ${c} 16%, transparent) 1px, transparent 1px), repeating-conic-gradient(${HULL.plate} 0 25%, ${HULL.plate2} 0 50%)`,
-          backgroundSize: `${8 * s}px ${8 * s}px, ${8 * s}px ${8 * s}px, ${16 * s}px ${16 * s}px`,
-        }}
-      >
+      {/* The wall is the handle that moves the bay. */}
+      <Wall
+        s={s}
+        color={c}
+        seed={hash(project)}
+        handle={{ ...dnd.source, title: dnd.on ? t('agents.layout.dragProject') : undefined }}
+        className={cn(dnd.on && 'cursor-grab active:cursor-grabbing')}
+        sign={
+          <>
+            {emoji && <span aria-hidden>{emoji}</span>}
+            <span className="truncate">
+              <Sensitive length={8}>{project}</Sensitive>
+            </span>
+            <span className="shrink-0 tabular-nums opacity-75">{agents.length}</span>
+            <ProjectMenu project={project} layout={layout} among={layout.projects} className="-mr-1 size-5 text-current hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10 data-[state=open]:text-white" />
+          </>
+        }
+        end={
+          focus === undefined && (
+            // a new agent in this project: a small sign of the same make as the project's, top right
+            <span className="relative mt-[calc(var(--s)*2)] -mr-1 flex h-7 shrink-0 items-center border px-1 backdrop-blur-[1px]" style={{ ...signStyle(c), textShadow: undefined }}>
+              <Tooltip content={t('agents.new')}>
+                <button
+                  type="button"
+                  draggable={false}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    create()
+                  }}
+                  className='relative grid size-5 shrink-0 place-items-center rounded-md text-current outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-ring before:absolute before:-inset-1.5 before:content-[""] pointer-coarse:before:-inset-2.5'
+                  aria-label={t('agents.new')}
+                  data-testid="office-new-agent"
+                >
+                  <Plus className="size-4" />
+                </button>
+              </Tooltip>
+            </span>
+          )
+        }
+      />
+      <Floor cols={cols} s={s} color={c}>
         {agents.map((a, i) => (
-          <Console key={a.path} agent={a} index={i} layout={layout} s={s} color={c} active={a.path === focus} calm={calm} />
+          <Console key={a.path} agent={a} index={i} layout={layout} s={s} color={c} active={a.path === focus} calm={calm} intro={intro === undefined ? undefined : agentDelay(intro, i)} />
         ))}
         {Array.from({ length: fillers }, (_, i) => (
-          <Filler key={i} kind={(hash(project) + i) % 3} s={s} color={c} />
+          <Filler key={i} kind={(hash(project) + i) % 3} s={s} color={c} intro={intro === undefined ? undefined : agentDelay(intro, agents.length + i)} />
         ))}
-      </div>
+      </Floor>
     </section>
   )
 }
@@ -296,33 +343,50 @@ function Leds({ s, color, seed }: { s: number; color: string; seed: number }) {
 }
 
 /** One agent at its console; the whole cell opens it. */
-function Console({ agent: a, index, layout, s, color, active, calm }: { agent: Agent; index: number; layout: AgentsLayoutApi; s: number; color: string; active?: boolean; calm?: boolean }) {
+function Console({ agent: a, index, layout, s, color, active, calm, intro }: { agent: Agent; index: number; layout: AgentsLayoutApi; s: number; color: string; active?: boolean; calm?: boolean; intro?: number }) {
   const { st, dnd, props, menu } = useDesk(a, index, layout)
   const working = st.id === 'running'
   const off = st.id === 'off'
+  const fx = intro !== undefined
   return (
     <Tooltip content={`${a.display_name} · ${st.text}`}>
-      <div {...props} className={cn('group/desk relative grid cursor-pointer justify-items-center outline-none', dnd.dragging && 'opacity-50', calm && !working && st.id !== 'waiting' && 'mx-wait')} data-testid="office-desk">
+      <div
+        {...props}
+        className={cn('group/desk relative grid cursor-pointer justify-items-center outline-none', dnd.dragging && 'opacity-50', calm && !working && st.id !== 'waiting' && 'mx-wait')}
+        style={fx ? ({ '--fx-ag': `${intro}ms` } as React.CSSProperties) : undefined}
+        data-testid="office-desk"
+      >
         <DropBar side={dnd.side} vertical={false} />
         {menu}
         <Cursor className={cn('border-[#5ee7ff] drop-shadow-[0_0_4px_#5ee7ff]', active && 'opacity-100')} />
+        {/* The intro (fx): a ray of the bay's colour, the agent beams in, then its pod and console form, then its plate. */}
         <div className="relative" style={{ width: W * s, height: H * s }}>
-          <PodChair s={s} color={color} off={off} />
-          <span className={cn('absolute', working && 'mx-game-bob', off && 'opacity-70')} style={{ left: 3 * s, top: s }}>
-            <AgentAvatarIcon avatar={a.avatar} size={16 * s} tile={false} mood={off ? 'sleep' : 'idle'} zzz={false} />
+          {fx && <span className="mx-space-ray pointer-events-none absolute" style={{ left: 5 * s, width: 12 * s, top: 0, height: 24 * s, '--ray': color } as React.CSSProperties} aria-hidden />}
+          <span className={cn('absolute inset-0', fx && 'mx-space-desk')}>
+            <PodChair s={s} color={color} off={off} />
           </span>
-          <ConsoleFront s={s} color={color} screen={st.id} decor={hash(a.path) % 4} />
-          <StatusChip agent={a} status={st} s={s} />
+          <span className={cn('absolute', fx && 'mx-space-beam')} style={{ left: 3 * s, top: s }}>
+            <span className={cn('block', working && 'mx-game-bob', off && 'opacity-70')}>
+              <AgentAvatarIcon avatar={a.avatar} size={16 * s} tile={false} mood={off ? 'sleep' : 'idle'} zzz={false} />
+            </span>
+          </span>
+          <span className={cn('absolute inset-0', fx && 'mx-space-desk')}>
+            <ConsoleFront s={s} color={color} screen={st.id} decor={hash(a.path) % 4} />
+          </span>
+          <span className={cn('absolute inset-0', fx && 'mx-space-plate')}>
+            <StatusChip agent={a} status={st} s={s} />
+          </span>
         </div>
-        <Plate color={color} dot={<StatusDot tone={st.tone} pulse={st.pulse} className="size-1.5" />} dim={off}>
-          <Sensitive length={8}>{a.display_name}</Sensitive>
-        </Plate>
+        <span className={cn('grid max-w-full justify-items-center', fx && 'mx-space-plate')}>
+          <Plate color={color} dot={<StatusDot tone={st.tone} pulse={st.pulse} className="size-1.5" />} dim={off}>
+            <Sensitive length={8}>{a.display_name}</Sensitive>
+          </Plate>
+        </span>
       </div>
     </Tooltip>
   )
 }
 
-/** The free console at the end of a bay: a new agent in this project. */
 /** The name plate under a console: dark glass with a neon edge of the project colour. */
 function Plate({ children, color, dot, dim, dashed }: { children: React.ReactNode; color: string; dot?: React.ReactNode; dim?: boolean; dashed?: boolean }) {
   return (
@@ -507,9 +571,9 @@ function StatusChip({ agent: a, status: st, s }: { agent: Agent; status: Status;
 }
 
 /** What completes the last row of a bay: a server rack, a little robot or a bio-pod. */
-function Filler({ kind, s, color }: { kind: number; s: number; color: string }) {
+function Filler({ kind, s, color, intro }: { kind: number; s: number; color: string; intro?: number }) {
   return (
-    <div aria-hidden className="grid justify-items-center" style={{ width: W * s }}>
+    <div aria-hidden className={cn('grid justify-items-center', intro !== undefined && 'mx-space-desk')} style={{ width: W * s, ...(intro !== undefined && ({ '--fx-ag': `${intro}ms` } as React.CSSProperties)) }}>
       <svg viewBox={`0 0 ${W} ${H}`} width={W * s} height={H * s} shapeRendering="crispEdges">
         {kind === 0 ? (
           // a server rack, its lights blinking
