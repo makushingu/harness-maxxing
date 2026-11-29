@@ -124,6 +124,12 @@ def get(name: str) -> str | None:
     return e["value"] if e else None
 
 
+def get_in_scope(name: str, path: str | None) -> str | None:
+    """The value of `name` when the topic `path` may get it (in_scope), else None."""
+    e = _vault().get(name)
+    return e["value"] if e and in_scope(e, path) else None
+
+
 def _is_text(v: str) -> bool:
     """Writable to secrets.json (UTF-8): False for a lone surrogate."""
     try:

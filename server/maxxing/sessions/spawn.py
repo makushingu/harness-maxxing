@@ -75,12 +75,13 @@ def claude_bin() -> str:
     return shutil.which("claude", path=base_env()["PATH"]) or "claude"
 
 
-def _named_vault(names: list[str]) -> dict[str, str]:
-    """The vault entries `names` (an agent's keys), exposed or not."""
+def _named_vault(names: list[str], path: str | None = "") -> dict[str, str]:
+    """The vault entries `names` (an agent's keys), exposed or not, that the topic `path` may get: a key limited to
+    some topics is not given to an agent of another one, even when its agent.json lists it."""
     from .. import vault
     out = {}
     for n in names:
-        v = vault.get(n) if ENV_NAME_RE.match(n) and not vault.is_reserved(n) else None
+        v = vault.get_in_scope(n, path) if ENV_NAME_RE.match(n) and not vault.is_reserved(n) else None
         if v is not None and "\0" not in v:
             out[n] = v
     return out
@@ -89,13 +90,14 @@ def _named_vault(names: list[str]) -> dict[str, str]:
 def auth_env(secrets: dict | None = None, keys: list[str] | None = None, path: str | None = "") -> dict[str, str]:
     """Claude credentials stored in secrets.json + the user's vault entries flagged `expose` that the topic `path`
     may get ("" = the workspace root: only the keys not limited to topics).
-    keys: only these vault entries instead (an agent's turn sees the keys of its agent.json, nothing else)."""
+    keys: only these vault entries instead (an agent's turn sees the keys of its agent.json that its topic may get,
+    nothing else)."""
     s = secrets if secrets is not None else config.load_secrets()
     if keys is None:
         from .. import vault, vault_files
         out = {**vault.exposed_env(path), **vault_files.exposed_files_env(path)}     # a file: its path
     else:
-        out = _named_vault(keys)
+        out = _named_vault(keys, path)
     if s.get("claude_oauth_token"):
         out["CLAUDE_CODE_OAUTH_TOKEN"] = str(s["claude_oauth_token"])
     if s.get("anthropic_api_key"):
