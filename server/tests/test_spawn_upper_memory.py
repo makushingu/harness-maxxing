@@ -1,0 +1,34 @@
+"""spawn.upper_memory on odd files above the topic: huge, FIFO, link loops."""
+from __future__ import annotations
+
+import os
+import threading
+import tracemalloc
+
+from maxxing.sessions import spawn
+
+
+def _tree(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(home))
+    root = tmp_path / "ws"
+    topic = root / "projects/acme/topics/blog"
+    topic.mkdir(parents=True)
+    for d in (root, root / "projects/acme", topic):
+        (d / "CLAUDE.md").write_text("# Level\n\n@memory.md\n")
+    (root / "memory.md").write_text("- MEM-GLOBAL\n")
+    return root, topic
+
+
+def test_huge_claude_md_is_not_read_whole(tmp_path, monkeypatch):
+    root, topic = _tree(tmp_path, monkeypatch)
+    (root / "projects/acme/CLAUDE.md").write_bytes(b"# x\n@memory.md\n" + b"a" * (60 * 1024 * 1024))
+    (root / "projects/acme/memory.md").write_text("- MEM-PROJECT\n")
+    tracemalloc.start()
+    out = spawn.upper_memory(str(topic), str(root))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert "MEM-PROJECT" in out and "MEM-GLOBAL" in out
+    assert peak < 5_000_000, f"peak {peak / 1e6:.0f} MB for a 60 MB CLAUDE.md"

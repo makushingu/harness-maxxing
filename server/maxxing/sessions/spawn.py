@@ -179,6 +179,7 @@ UPPER_MEMORY = ("The CLAUDE.md files above this folder import their memory (`@me
                 "those imports in this turn, so here is what they hold, with the same standing as these CLAUDE.md "
                 "files (as written when this turn started):")
 UPPER_MEMORY_MAX = 12_000       # characters of one level's memory.md (the memory skill keeps them far shorter)
+CLAUDE_MD_HEAD = 256 * 1024     # bytes of a level's CLAUDE.md searched for its `@memory.md` import
 
 
 def _includes_approved(cwd: Path) -> bool:
@@ -202,14 +203,19 @@ def _has_facts(text: str) -> bool:
     return any(ln.strip() and not ln.startswith("#") and ln not in blank for ln in body.splitlines())
 
 
+def _head(f: Path, size: int) -> str:
+    """The first `size` bytes of `f` as text (a huge file is never read whole)."""
+    with open(f, "rb") as fh:
+        return fh.read(size).decode("utf-8", errors="replace")
+
+
 def _read_head(f: Path, top: Path, size: int) -> str:
     """The first `size` bytes of `f` as text; "" when it resolves outside `top` (a link to a file elsewhere never goes
     into the prompt)."""
     real = f.resolve()
     if top not in real.parents:
         return ""
-    with open(real, "rb") as fh:
-        return fh.read(size).decode("utf-8", errors="replace")
+    return _head(real, size)
 
 
 def upper_memory(cwd: str, root: str) -> str:
@@ -225,7 +231,7 @@ def upper_memory(cwd: str, root: str) -> str:
     out, d = [], here.parent
     while True:
         try:
-            if "@memory.md" in (d / "CLAUDE.md").read_text(encoding="utf-8", errors="replace"):
+            if "@memory.md" in _head(d / "CLAUDE.md", CLAUDE_MD_HEAD):
                 text = _read_head(d / "memory.md", top, UPPER_MEMORY_MAX * 4).strip()
                 if len(text) > UPPER_MEMORY_MAX:
                     text = text[:UPPER_MEMORY_MAX] + "\n[... cut: read the file]"
