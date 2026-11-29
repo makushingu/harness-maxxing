@@ -2305,3 +2305,20 @@ def test_a_page_gone_while_a_failed_attach_detaches_can_be_attached_again():
         w.cdp.ok = True
         assert await w._session("T") == "S2" and not w._gone_attaching
     asyncio.run(run())
+
+
+def test_tabs_never_attached_leave_no_waiting_event():
+    from maxxing.browser import live
+
+    async def run():
+        w = live.Watcher(None, "")
+        for i in range(50):
+            assert await w.page_of(f"TAB{i}", 0.001) is None
+        late = asyncio.ensure_future(w.page_of("TABX", 2.0))       # attached while it waits: found
+        await asyncio.sleep(0)
+        w.tab_sessions["S"] = "TABX"
+        await w._event({"method": "Target.attachedToTarget", "sessionId": "S",
+                        "params": {"sessionId": "P", "targetInfo": {"type": "page", "targetId": "PX"}}})
+        assert await late == "PX"
+        assert w._tab_ev == {}
+    asyncio.run(run())
