@@ -430,6 +430,7 @@ def _read_work() -> dict:
     w = config.read_json(_work_file(), {})
     if not isinstance(w, dict) or not isinstance(w.get("items"), list):
         w = {"next": 1, "items": []}
+    w["items"] = [i for i in w["items"] if isinstance(i, dict)]     # a hand-edited or damaged file: never a 500
     return w
 
 

@@ -208,6 +208,17 @@ def test_digest_lists_what_changed(client, topic, mx):
     assert "- none" in jarvis.digest().split("Memory files changed")[1].split("##")[0]
 
 
+def test_a_work_item_that_is_not_an_object_is_skipped(client, topic):
+    _on(client)
+    jarvis.register("a" * 36, topic, "mine", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"] = [None, "x", *w["items"]]
+    config.write_json(jarvis._work_file(), w)
+    r = client.get("/api/jarvis")
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in jarvis.work()] == ["mine"]
+
+
 def test_topics_cli_creates_and_lists(client, capsys):
     from maxxing import cli
     assert cli.main(["topics", "new", "shop/newsletter", "--description", "The newsletter"]) == 0
