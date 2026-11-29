@@ -54,3 +54,10 @@ def test_fifo_claude_md_does_not_hang(tmp_path, monkeypatch):
     (root / "projects/acme/CLAUDE.md").unlink()
     os.mkfifo(root / "projects/acme/CLAUDE.md")
     assert "MEM-GLOBAL" in _returns(lambda: spawn.upper_memory(str(topic), str(root)))
+
+
+def test_symlink_loop_memory_does_not_raise(tmp_path, monkeypatch):
+    root, topic = _tree(tmp_path, monkeypatch)
+    m = root / "projects/acme/memory.md"
+    m.symlink_to(m)
+    assert "MEM-GLOBAL" in spawn.upper_memory(str(topic), str(root))

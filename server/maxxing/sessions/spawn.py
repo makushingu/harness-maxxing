@@ -231,7 +231,7 @@ def upper_memory(cwd: str, root: str) -> str:
         here, top = Path(cwd).resolve(), Path(root or "/").resolve()
         if top == Path("/") or here == top or top not in here.parents or _includes_approved(here):
             return ""
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: a link loop (Python 3.12)
         return ""
     out, d = [], here.parent
     while True:
@@ -242,7 +242,7 @@ def upper_memory(cwd: str, root: str) -> str:
                     text = text[:UPPER_MEMORY_MAX] + "\n[... cut: read the file]"
                 if _has_facts(text):
                     out.append(f"Contents of {d / 'memory.md'}:\n\n{text}")
-        except OSError:
+        except (OSError, RuntimeError):
             pass
         if d == top:
             break
