@@ -109,7 +109,10 @@ export function rateOf(info: VideoInfo, q: number | null): number {
   const orig = info.bitrate || 1e7
   if (q == null) return orig
   const c = info.qualities.find((x) => x.q === q)
-  return c?.bitrate || Math.min(TYPICAL_BPS[q] ?? orig, orig)
+  // not made yet: a smaller picture weighs less than the original (by its area), never more than a typical copy -
+  // equal to the original, a copy of a low-rate source would sit above the stall ceiling and be skipped
+  const short = shortSide(info)
+  return c?.bitrate || Math.min(TYPICAL_BPS[q] ?? orig, short > q ? orig * (q / short) ** 2 : orig)
 }
 
 /** Auto's pick: the sharpest version within the budget (80 % of the speed, under the stall ceiling `cap`); null = the
