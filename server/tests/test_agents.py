@@ -1230,3 +1230,16 @@ def test_a_failed_run_is_marked_as_read_only_on_purpose(client, topic):
     assert client.get(url).json()["failed_seen"] is True
     agents.post(A, "result", "Broke again.", ok=False)          # a newer failure shows again
     assert client.get(url).json()["failed_seen"] is False
+
+
+def test_a_failure_marked_as_read_before_its_alert_opens_none(client, topic):
+    from maxxing import agents
+    _on(client)
+    _create(client)
+    msg = agents.post(A, "result", "It broke.", ok=False)       # on_turn_end: the result first...
+    agents.mark_seen(A, errors=True)                            # ...read while the agents after it run...
+    agents._turn_alert(A, {"id": "s1"}, False, "It broke.", msg["at"])   # ...then the alert
+    assert agents.status(A)["failed_seen"] is True and agents._alert_count(A) == 0
+    msg = agents.post(A, "result", "Broke again.", ok=False)    # a newer failure, not read: its alert opens
+    agents._turn_alert(A, {"id": "s2"}, False, "Broke again.", msg["at"])
+    assert agents._alert_count(A) == 1

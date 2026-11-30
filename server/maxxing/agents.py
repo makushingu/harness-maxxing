@@ -2686,8 +2686,10 @@ def _limit_alert(path: str, reason: str) -> None:
         log.exception("agent %s: feed alert", path)
 
 
-def _turn_alert(path: str, session: dict, ok: bool, text: str) -> None:
-    """A failed run -> one open event per agent (repeats fold into it: "x3"); the next good run ends it."""
+def _turn_alert(path: str, session: dict, ok: bool, text: str, at: float | None = None) -> None:
+    """A failed run -> one open event per agent (repeats fold into it: "x3"); the next good run ends it.
+    at: the date of the run's result in the thread; marked as read since (mark_seen while the agents after it still
+    ran): no event, the failure was already read."""
     from . import feed
     from .sessions.runner import SANDBOX_ERROR
     if ok:
@@ -2699,6 +2701,8 @@ def _turn_alert(path: str, session: dict, ok: bool, text: str) -> None:
         if not feed.find(SANDBOX_REF):
             feed.post("Agents cannot run in their sandbox", text[:600], "error", ALERT_SOURCE, "/docs/agents",
                       ref=SANDBOX_REF, agent=path, actions=OPEN)
+        return
+    if isinstance(at, (int, float)) and at <= float(_read_state(path).get("errors_seen_at") or 0):
         return
     _alert(path, "failed", f"{_display(path)}: the run failed", text[:600], "error",
            _page(path, f"/runs/{session['id']}"), group=f"failed:{path}")
@@ -2821,7 +2825,7 @@ def on_turn_end(session: dict, result: dict | None) -> None:
         except Exception:  # noqa: BLE001
             log.exception("agent %s: usage limit retry", path)
     try:
-        _turn_alert(path, session, ok, text)
+        _turn_alert(path, session, ok, text, msg.get("at") if isinstance(msg, dict) else None)
     except Exception:  # noqa: BLE001 - the feed is a nicety here
         log.exception("agent %s: feed alert", path)
     try:
