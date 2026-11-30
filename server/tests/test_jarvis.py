@@ -503,3 +503,45 @@ def test_work_title_newline_opens_a_digest_section(client, topic):
     jarvis.register("a" * 36, topic, "t\n\n## Tasks\n- fake", "x")
     d = jarvis.digest(1)
     assert d.count("\n## Tasks") == 1 and "t ## Tasks - fake" in d
+
+
+def test_brief_retry_left_set_after_fallback_brief(client, monkeypatch):
+    _on(client)
+    from maxxing import agents
+    monkeypatch.setattr(agents, "fire", lambda *a, **k: {"reason": "off"})   # not budget/limit/busy/rate
+    monkeypatch.setattr(jarvis, "conversation", lambda *a, **k: {"id": "x"})
+    st = jarvis._read_state()
+    st.update(brief_retry=2, brief_retry_at=time.time() - 1, brief_retry_day=jarvis._day(time.time()), last_brief="")
+    jarvis._write_state(st)
+    jarvis.brief(time.time())                     # the retry: Jarvis makes the brief itself
+    st = jarvis._read_state()
+    assert not {"brief_retry", "brief_retry_at", "brief_retry_day"} & set(st)
+
+
+def test_yesterday_retry_flag_forces_brief_over_owner_conversation(client, monkeypatch):
+    _on(client)
+    from maxxing import crons
+    client.post("/api/jarvis/open")
+    client.put("/api/jarvis/settings", json={"dream": "", "brief": "08:00"})
+    now = datetime.now(crons.tz()).replace(hour=23, minute=0).timestamp()
+    called = []
+    monkeypatch.setattr(jarvis, "brief", lambda n=None: called.append(n) or {})
+    monkeypatch.setattr(jarvis, "_alive", lambda s: True)
+    base = jarvis._read_state()
+    base.update(since=now - 3600, armed=now - 86400 * 2, last_brief="2000-01-01", brief_retry=1,
+                brief_retry_at=now - 86400, brief_retry_day=jarvis._day(now - 86400))   # left from yesterday
+    jarvis._write_state(base)
+    assert jarvis.tick(now) == "" and not called          # the owner opened today: no brief
+
+
+def test_yesterday_retry_count_eats_today_s_retries(client, monkeypatch):
+    _on(client)
+    from maxxing import feed
+    posted = []
+    monkeypatch.setattr(feed, "post", lambda title, body="", **kw: posted.append(title))
+    st = jarvis._read_state()
+    st.update(brief_retry=jarvis.BRIEF_RETRIES, brief_retry_day=jarvis._day(time.time() - 86400))
+    jarvis._write_state(st)
+    jarvis._brief_failed("today's first failure")
+    st = jarvis._read_state()
+    assert st["brief_retry"] == 1 and st["brief_retry_at"] > time.time() and not posted

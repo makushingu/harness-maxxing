@@ -719,10 +719,20 @@ def on_turn_end(session: dict, result: dict | None) -> None:
 def _brief_done() -> None:
     with _lock:
         st = _read_state()
-        if "brief_retry" in st or "brief_retry_at" in st:
-            st.pop("brief_retry", None)
-            st.pop("brief_retry_at", None)
+        if "brief_retry" in st or "brief_retry_at" in st or "brief_retry_day" in st:
+            for k in ("brief_retry", "brief_retry_at", "brief_retry_day"):
+                st.pop(k, None)
             _write_state(st)
+
+
+def _brief_retries(st: dict, now: float) -> int:
+    """The retries of today's brief so far: a flag left from another day counts for nothing."""
+    if st.get("brief_retry_day") != _day(now):
+        return 0
+    try:
+        return int(st.get("brief_retry") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _brief_failed(why: str = "") -> None:
@@ -730,12 +740,13 @@ def _brief_failed(why: str = "") -> None:
     BRIEF_RETRY_S later, BRIEF_RETRIES times; then the owner is told (feed, Telegram) instead of a silent morning."""
     with _lock:
         st = _read_state()
-        n = int(st.get("brief_retry") or 0) + 1
+        now = time.time()
+        n = _brief_retries(st, now) + 1
         if n <= BRIEF_RETRIES:
-            st.update(brief_retry=n, brief_retry_at=time.time() + BRIEF_RETRY_S, last_brief="")
+            st.update(brief_retry=n, brief_retry_at=now + BRIEF_RETRY_S, brief_retry_day=_day(now), last_brief="")
         else:
-            st.pop("brief_retry", None)
-            st.pop("brief_retry_at", None)
+            for k in ("brief_retry", "brief_retry_at", "brief_retry_day"):
+                st.pop(k, None)
         _write_state(st)
     if n > BRIEF_RETRIES:
         try:
@@ -828,6 +839,7 @@ def brief(now: float | None = None) -> dict:
     if reason in ("budget", "limit", "busy", "rate"):     # a budget says no: Jarvis does not spend around it
         _brief_failed(str(__import__("maxxing.agents", fromlist=["SKIP_TEXT"]).SKIP_TEXT.get(reason, reason)))
         return conv
+    _brief_done()                                         # Jarvis makes it itself: no retry left for tomorrow
     return conversation(BRIEF_TEXT.format(when=when), source="cron", sender=BRIEF_SENDER)
 
 
@@ -901,9 +913,10 @@ def tick(now: float | None = None) -> str:
     try:
         if _due(s["dream"], st.get("last_dream"), now):
             return "dream" if dream(now, force=False) else "quiet"
+        retries = _brief_retries(st, now)
         if _due(s["brief"], st.get("last_brief"), now) and now >= float(st.get("brief_retry_at") or 0):
             # a retry: the conversation opened after the brief's time is the brief's own, not the owner talking
-            if not st.get("brief_retry") and _opened_after_brief(st, s["brief"], now):
+            if not retries and _opened_after_brief(st, s["brief"], now):
                 st["last_brief"] = _day(now)    # the owner just started talking today
                 _write_state(st)
                 return ""
