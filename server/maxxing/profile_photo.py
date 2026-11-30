@@ -60,8 +60,9 @@ def dimensions(data: bytes) -> tuple[int, int] | None:
         if data[:3] == b"\xff\xd8\xff":
             i = 2
             while i + 9 < len(data):
-                if data[i] != 0xFF:
-                    return None
+                if data[i] != 0xFF:                             # a stray byte: skipped, as libjpeg does (browsers
+                    i += 1                                      # decode the image anyway)
+                    continue
                 m = data[i + 1]
                 if m == 0xFF:                                   # fill byte
                     i += 1
