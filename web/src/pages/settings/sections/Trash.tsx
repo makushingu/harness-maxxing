@@ -1,9 +1,10 @@
 import { File, Folder, FolderKanban, History, MessageSquare, RotateCcw, Trash2 } from 'lucide-react'
-import { useTrash, useTrashDelete, useTrashEmpty, useTrashRestore } from '@/lib/queries'
+import { useSaveSettings, useSettings, useTrash, useTrashDelete, useTrashEmpty, useTrashRestore } from '@/lib/queries'
 import { useLang, useT } from '@/i18n'
 import type { TrashItem, TrashKind } from '@/lib/types'
 import { fmtBytes, fmtRelative } from '@/lib/format'
-import { Badge, Button, DropdownMenuItem, EmptyState, Sensitive, Skeleton, Tooltip, confirm, toast, useContextMenu, useMask } from '@/components/ui'
+import { Badge, Button, DropdownMenuItem, EmptyState, Select, Sensitive, Skeleton, Tooltip, confirm, toast, useContextMenu, useMask } from '@/components/ui'
+import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
 
 const ICON: Record<TrashKind, typeof File> = {
@@ -89,6 +90,32 @@ function Row({ it }: { it: TrashItem }) {
   )
 }
 
+const ARCHIVE_DAYS = [30, 60, 90, 180, 365, 0]
+
+/** Settings `archive_keep_days`: archived sessions older than this go to the trash on the nightly pass (0 = never). */
+function ArchiveCard({ keepDays }: { keepDays: number }) {
+  const t = useT()
+  const { data: settings } = useSettings()
+  const save = useSaveSettings()
+  const v = settings?.archive_keep_days ?? 90
+  const days = ARCHIVE_DAYS.includes(v) ? ARCHIVE_DAYS : [...ARCHIVE_DAYS.slice(0, -1), v, 0].sort((a, b) => (a || 1e9) - (b || 1e9))
+  return (
+    <SettingsCard title={t('trash.archiveTitle')} description={t('trash.archiveDesc', { days: keepDays })}>
+      <SettingRow label={t('trash.archiveAfter')}>
+        <Select
+          value={String(v)}
+          onValueChange={(x) => save.mutate({ archive_keep_days: Number(x) })}
+          options={days.map((d) => ({ value: String(d), label: d ? t('trash.archiveDays', { count: d }) : t('trash.archiveNever') }))}
+          aria-label={t('trash.archiveAfter')}
+          className="w-40"
+          disabled={!settings}
+          data-testid="archive-keep-days"
+        />
+      </SettingRow>
+    </SettingsCard>
+  )
+}
+
 export function TrashSection() {
   const t = useT()
   const { data, isLoading, isError, refetch } = useTrash()
@@ -137,6 +164,7 @@ export function TrashSection() {
           </ul>
         )}
       </SettingsCard>
+      <ArchiveCard keepDays={data?.keep_days ?? 30} />
     </SectionStack>
   )
 }

@@ -860,6 +860,10 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
             m["effort"] = effort
         if archived is not None:
             m["archived"] = bool(archived)
+            if archived:
+                m["archived_at"] = time.time()       # the age the nightly clean-up counts from (archive_keep_days)
+            else:
+                m.pop("archived_at", None)
         if notify is not None:
             m["notify"] = bool(notify)
         if push is not None:
@@ -900,6 +904,45 @@ def delete_session(sid: str) -> None:
     _models_seen.pop(sid, None)
     opened.forget(sid)
     bus.invalidate("sessions", "workspace")
+
+
+ARCHIVE_KEEP_MAX = 3650
+
+
+def archive_keep_days(cfg: dict | None = None) -> int:
+    """Config `archive_keep_days`: archived sessions older than this go to the trash; 0 = never (default 90)."""
+    v = (cfg if cfg is not None else config.load_config()).get("archive_keep_days", 90)
+    try:
+        return max(0, min(ARCHIVE_KEEP_MAX, int(v)))
+    except (TypeError, ValueError):
+        return 90
+
+
+def purge_archived(days: int | None = None, now: float | None = None) -> list[str]:
+    """Archived sessions untouched for `days` (since archived and since their last turn) -> the trash, where they stay
+    restorable for trash.KEEP_DAYS. Favorites, running or queued sessions and separate copies (worktree) stay."""
+    days = archive_keep_days() if days is None else days
+    if days <= 0:
+        return []
+    cutoff, gone = (now or time.time()) - days * 86400, []
+    for sid in store.list_ids():
+        m = store.read(sid) or {}
+        if not m.get("archived") or m.get("favorite") or m.get("worktree") or m.get("state") == "running" or m.get("queue"):
+            continue
+        try:
+            last = max(float(m.get("archived_at") or 0), float(m.get("updated") or 0), float(m.get("created") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not last or last >= cutoff:
+            continue
+        try:
+            delete_session(sid)
+            gone.append(sid)
+        except KeyError:
+            pass
+        except Exception:                                   # one session never stops the others
+            log.exception("moving the archived session %s to the trash failed", sid)
+    return gone
 
 
 def mark_seen(sid: str, seen: bool = True) -> None:

@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Archived sessions: config `archive_keep_days` (default 90, 0 = never, 1-3650; GET/PUT /api/settings, Settings -> Trash), `service.purge_archived` on the nightly sessions pass (`maintenance.run` -> `archived_trashed`), age = max(`archived_at` (set by PATCH archived, dropped on unarchive), `updated`, `created`), favorites / running / queued / worktree skipped; sessions go through `delete_session` (trash).
 - CPU popover (`CpuWho`, HealthIndicator.tsx): `cpuwho.calm` and `cpuwho.waitingHint` removed (all languages); `cpuwho.pressure` only when `waiting`; `offHint` kept.
 - Runner, a lost thread: Claude Code 2.1.3xx exits 0 on `--resume` of an unknown thread (only the result has
   `is_error` and `errors`), so the fallbacks keyed on `a.rc != 0` never ran. `_failed_start(a)` = rc != 0 or an error

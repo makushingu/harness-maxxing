@@ -3,7 +3,8 @@
 Every night at RUN_AT (server local time):
 - the logs written since the last pass are compacted like `maxxing sessions compact-logs` (logs written before the
   runner clipped at write time, thinking signatures; a running session is skipped and retried the next night);
-- the `.lock` / `.run` files of sessions idle for an hour are removed (store.prune_locks).
+- the `.lock` / `.run` files of sessions idle for an hour are removed (store.prune_locks);
+- archived sessions untouched for `archive_keep_days` (default 90, 0 = never) go to the trash (service.purge_archived).
 State: <state>/sessions-maintenance.json {at, retry: [ids]} (when the last pass started, sessions skipped).
 """
 from __future__ import annotations
@@ -54,6 +55,10 @@ def run() -> dict:
             out["compacted"] += 1
             out["saved"] += r["before"] - r["after"]
     out["locks"] = store.prune_locks()
+    try:
+        out["archived_trashed"] = len(service.purge_archived())
+    except Exception:                                   # never worth a failed maintenance pass
+        log.exception("moving old archived sessions to the trash failed")
     try:                                                # Changes view photos: 30 days, or the session is gone
         from .. import codediff
         out["photos"] = codediff.prune(live={sid[:8] for sid in store.list_ids()})
@@ -85,7 +90,7 @@ def start_background() -> None:
             time.sleep(_seconds_to_next(datetime.now()))
             try:
                 res = run()
-                if res["compacted"] or res["locks"]:
+                if res["compacted"] or res["locks"] or res.get("archived_trashed"):
                     log.info("session files upkeep: %s", res)
             except Exception:
                 log.exception("session files upkeep failed")

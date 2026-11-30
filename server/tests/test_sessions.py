@@ -1049,3 +1049,26 @@ def test_a_session_moved_into_a_sandboxed_topic_follows_its_mode(client, topic):
         m["permission_mode"] = "bypass"
     assert client.patch(f"/api/sessions/{s['id']}", json={"path": "projects/acme/topics/safe"}).status_code == 200
     assert runner.effective_mode(store.read(s["id"]), config.load_config()) == "sandbox"
+
+
+def test_old_archived_sessions_go_to_the_trash(client, topic):
+    """archive_keep_days: archived and untouched that long -> trash; recent, favorite or live ones stay; 0 = never."""
+    ids = {}
+    for name in ("old", "recent", "fav", "open"):
+        ids[name] = service.create_session(topic, title=name)["id"]
+    now = time.time()
+    for name in ("old", "recent", "fav"):
+        assert client.patch(f"/api/sessions/{ids[name]}", json={"archived": True}).status_code == 200
+    assert store.read(ids["old"])["archived_at"] >= now - 5
+    store.update(ids["old"], archived_at=now - 100 * 86400, updated=now - 120 * 86400, created=now - 130 * 86400)
+    store.update(ids["fav"], favorite=True, archived_at=now - 100 * 86400, updated=now - 120 * 86400, created=now - 130 * 86400)
+    store.update(ids["recent"], updated=now - 120 * 86400, created=now - 130 * 86400)   # archived just now
+    store.update(ids["open"], updated=now - 120 * 86400, created=now - 130 * 86400)     # not archived
+    assert service.purge_archived(0) == []
+    assert service.purge_archived(90) == [ids["old"]]
+    assert store.read(ids["old"]) is None
+    assert all(store.read(ids[n]) for n in ("recent", "fav", "open"))
+    from maxxing import trash
+    assert any(i.get("kind") == "session" and i.get("name") == "old" for i in trash.list_items(purge=False))
+    client.patch(f"/api/sessions/{ids['recent']}", json={"archived": False})
+    assert "archived_at" not in store.read(ids["recent"])

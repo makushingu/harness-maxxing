@@ -149,6 +149,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Settings -> System -> CPU priorities (maxxing/cpu.py): when the processor is full, the server (UI) goes first,
     # then turns, then jobs and `maxxing heavy` (CPUWeight/IOWeight of three slices, never a cap); false = all equal.
     "cpu_priorities": True,
+    # Settings -> Trash: archived sessions untouched for this many days go to the trash on the nightly pass
+    # (sessions/maintenance.py; favorites, running ones and separate copies stay); 0 = never.
+    "archive_keep_days": 90,
     # true = programs a scheduled job leaves running in the background outlive it (KillMode=process), as before
     # 2.0.0a70; `maxxing init` writes true on installs that existed before (no silent change), new ones end them.
     "cron_keep_background": False,

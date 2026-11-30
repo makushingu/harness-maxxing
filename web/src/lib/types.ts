@@ -988,6 +988,8 @@ export type Settings = {
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
   memory_max_lines: number
+  /** Archived sessions untouched for this many days go to the trash on the nightly pass (0 = never, default 90). */
+  archive_keep_days: number
   /** Parts of the line under each answer that are hidden (every browser of the installation). */
   result_line_hidden?: ResultField[]
   /** Settings -> About: hide the donation links of What's new, Feedback and License (every browser). */
