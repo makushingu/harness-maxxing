@@ -1000,3 +1000,10 @@ def test_older_agent_messages_keep_what_the_live_page_pushed_out_during_the_requ
     then = load[load.index(".then((r) => {"):]
     assert "const live = new Set(prevLatest.current.map((m) => m.id))" in then
     assert "shown.filter((m) => !live.has(m.id))" in then and "[...r.messages, ...o, ...gone]" in then
+
+
+def test_the_jarvis_page_off_or_loading_keeps_its_header():
+    src = (WEB / "pages" / "jarvis" / "index.tsx").read_text(encoding="utf-8")
+    off = src[src.index("  if (isLoading || !st?.on)"):src.index("  const waiting = st.asks")]
+    assert '<PageHeader leading={badge} title="Jarvis" />' in off
+    assert off.index("<PageHeader") < off.index("<Skeleton") and off.index("<PageHeader") < off.index("<EmptyState")
