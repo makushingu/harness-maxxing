@@ -1126,3 +1126,16 @@ def test_sed_that_writes_or_runs_and_sort_or_xxd_writing_a_file_are_not_folded_a
                  'sort -u a', "sed -E 's#x#y#' f", "sed -n '/^w/p' f"].map(k)]""")
     assert out[0] == ["other"] * 12
     assert out[1] == ["read"] * 8
+
+
+def test_two_quick_show_earlier_clicks_add_two_pages(tmp_path):
+    src = (WEB / "pages" / "sessions" / "Thread.tsx").read_text(encoding="utf-8")
+    load = src[src.index("  const loadEarlier = React.useCallback(() => {"):]
+    load = load[:load.index("\n  }, [")]
+    line = next(x for x in load.splitlines() if "const target =" in x).strip()
+    body = line.replace("const target =", "return").replace("growTo.current", "g")
+    out = _run_ts(tmp_path, SCHEDULE, f"""const PAGE = 120, STEP = 30
+        const click = (from, g) => {{ {body} }}
+        const t1 = click(760, null), t2 = click(Math.max(t1, 760 - STEP), t1)
+        return [t1, t2, click(50, null)]""")
+    assert out == [640, 520, 0]

@@ -17,7 +17,7 @@ def test_show_earlier_on_loaded_rows_grows_by_slices():
     fn = fn[: fn.index("}, [from, moreOnServer")]
     # the whole page (PAGE rows) is the target of the progressive render, only STEP rows are shown at once
     assert "setStart(Math.max(0, from - PAGE))" not in fn
-    assert "growTo.current = target" in fn and "Math.max(0, from - PAGE)" in fn
+    assert "growTo.current = target" in fn and "Math.min(growTo.current ?? from, from) - PAGE" in fn
     assert "setStart(Math.max(target, from - STEP))" in fn
     assert "prevHeight.current = el.scrollHeight" in fn          # the reading position is still kept
 
