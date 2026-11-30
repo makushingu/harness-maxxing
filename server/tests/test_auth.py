@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from maxxing import security
@@ -351,3 +352,10 @@ def test_a_damaged_signins_file_is_reported_and_kept(mx, caplog):
     kept = config.damaged_copy_of(security.signins_path())
     assert kept and kept.read_text() == "{"
     assert cmd_core.check_state_files()["level"] == cmd_core.WARN
+
+
+@pytest.mark.parametrize("bad", [["en"], {"a": 1}, 12, "x" * 100000, "klingon"])
+def test_auth_state_gives_a_known_language_whatever_config_json_holds(client, bad):
+    from maxxing import config
+    config.update_config(language=bad)
+    assert client.get("/api/auth/state").json()["language"] == "en"
