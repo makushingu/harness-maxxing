@@ -177,3 +177,22 @@ def test_linking_a_task_on_a_damaged_board_is_not_a_missing_task(mx, monkeypatch
     with pytest.raises(GitError) as e:
         taskflow.link("t1", "s1")
     assert (e.value.status, e.value.code) == (409, "corrupt_file")
+
+
+def test_a_task_deleted_while_it_is_linked_is_not_reported_linked(mx, monkeypatch):
+    board = _one_task()
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):                                  # the owner deletes the task between the read and the write
+        n["c"] += 1
+        if n["c"] == 1:
+            d = board.load()
+            d["tasks"] = [t for t in d["tasks"] if t["id"] != "t1"]
+            real_save(d)
+            raise board._Changed()
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    with pytest.raises(GitError) as e:
+        taskflow.link("t1", "s1")
+    assert e.value.status == 404 and board.load()["tasks"] == []

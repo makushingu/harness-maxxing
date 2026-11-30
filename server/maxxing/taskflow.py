@@ -50,6 +50,7 @@ def link(tid: str, sid: str) -> dict:
     found: dict = {}
 
     def change(tasks: list[dict]) -> bool:
+        found.clear()                                # a retry after an outside edit: only the last try counts
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
             return False
