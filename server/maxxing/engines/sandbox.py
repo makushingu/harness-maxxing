@@ -122,11 +122,13 @@ def unenforceable(deny=(), policy_deny=()) -> list[str]:
     return tool_walls(deny, policy_deny)["other"]
 
 
-def light(hidden: list[str]) -> dict:
-    """Walls that only hide some files (an engine without tool rules and `protect_secrets` on): no other limit, as
-    for a session with full access - the files hidden, its `maxxing` and MCP servers outside (they need them)."""
-    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None, "deny_write": [],
-            "domains": None, "no_web_tool": False, "mcp_off": [], "outside": ["maxxing"]}
+def light(hidden: list[str], read_only: list[str] = ()) -> dict:
+    """Walls that only hide some files and keep some others unwritten (an engine without tool rules: the policy's
+    `read(path)` / `edit(path)` deny rules): no other limit, as for a session with full access - its `maxxing` and
+    MCP servers outside (they need them)."""
+    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None,
+            "deny_write": list(read_only), "domains": None, "no_web_tool": False, "mcp_off": [],
+            "outside": ["maxxing"]}
 
 
 def walls_of(spec, protect: bool = False) -> dict | None:
@@ -137,12 +139,17 @@ def walls_of(spec, protect: bool = False) -> dict | None:
     p = spec.policy
     tw = tool_walls(spec.tools_off, p.deny)
     hide = protected(p) if protect else []
+    # (a hidden file needs no second wall - and mounting it read only would show it again)
+    keep = [k for k in unwritable(p) if not _under(k, hide)] if protect else []
     if not (p.walled or tw["no_write"] or tw["no_web"] or tw["mcp_off"]):
-        return light(hide) if hide and not available() else None   # (a forbidden MCP server alone is a wall too)
+        # (a forbidden MCP server alone is a wall too.) Without bubblewrap the walls cannot be built: `prepare`
+        # refuses the turn with the way to fix it - an engine without rules never runs with its policy unapplied
+        return light(hide, keep) if hide or keep else None
     on = p.walled
     w = {"deny_read": list(dict.fromkeys(list(p.hidden if on else []) + hide)),
          "allow_read": list(p.read) if on else [], "write": list(p.write) if on else None,
-         "deny_write": list(p.read_only) if on else [], "domains": None, "no_web_tool": tw["no_web"],
+         "deny_write": list(dict.fromkeys(list(p.read_only if on else []) + keep)), "domains": None,
+         "no_web_tool": tw["no_web"],
          "mcp_off": tw["mcp_off"], "outside": list(p.outside) if on else ["maxxing"]}
     if on and p.network is not None:
         w["domains"] = list(p.network)
@@ -188,10 +195,21 @@ def available() -> list[str]:
     return [b for b in ("bwrap", "socat") if not shutil.which(b)]
 
 
+GLOB_DEPTH = 4                      # folders a `/**/` may stand for (a topic's file: projects/<p>/topics/<t>/<file>)
+
+
 def _expand(paths: list[str]) -> list[str]:
+    """Paths and globs -> the paths that exist. `/**/` stands for 0 to GLOB_DEPTH folders (a bounded listing: never
+    a walk of the whole workspace at each turn); a trailing `/**` is the folder itself."""
     out: list[str] = []
     for p in paths:
-        out += sorted(glob.glob(p)) if any(c in p for c in "*?[") else [p]
+        p = p[:-3] if p.endswith("/**") else p
+        if "/**/" in p:
+            head, _, tail = p.partition("/**/")
+            for n in range(GLOB_DEPTH + 1):
+                out += sorted(glob.glob("/".join([head, *["*"] * n, tail])))
+        else:
+            out += sorted(glob.glob(p)) if any(c in p for c in "*?[") else [p]
     return [p for p in dict.fromkeys(out) if os.path.lexists(p)]
 
 
@@ -679,6 +697,8 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     closers: list = []
     if w.get("light"):
         b = ["bwrap", "--die-with-parent", "--dev-bind", "/", "/", *_hide(_expand(w.get("deny_read") or []))]
+        for p in _expand(w.get("deny_write") or []):
+            b += ["--ro-bind", p, p]
         if relay is None:
             relay = _own_relay(turn_env, cwd, py, w, closers)
         if relay is None:
@@ -713,6 +733,7 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if write is not None:
         for p in write:                                      # a writable folder under a denied one comes back
             b += ["--bind", p, p]
+        b += _hide([h for h in hidden if any(_under(h, [p]) and h != p for p in write)])   # ...its hidden parts do not
         for p in persist:                                    # what would run outside later, even in a writable one
             if _under(p, write) and not _under(p, hidden) and not any(_under(h, [p]) for h in hidden):
                 b += ["--ro-bind", p, p]
@@ -810,18 +831,79 @@ def protected(policy) -> list[str]:
     engine that has no rules to refuse them with: hidden instead. ~/.ssh stays (git and ssh of its commands need
     it, as Claude Code's do); the vault, the secret files and Harness's own SSH key go."""
     home = os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))
+    return [p for p in _abs_rules(policy, ("read",))
+            if not _under(os.path.realpath(p.split("*")[0]), [os.path.join(home, ".ssh")])]
+
+
+def _abs_rules(policy, kinds: tuple) -> list[str]:
+    """The absolute paths (globs kept, `/**` removed) of the policy's deny rules of these kinds."""
     out: list[str] = []
     for r in policy.deny:
         kind, arg, native = R.parse(str(r))
-        if kind != "read" or not arg.startswith("/") or (native and not arg.startswith("//")):
+        if kind not in kinds or not arg.startswith("/") or (native and not arg.startswith("//")):
             continue                     # (a rule in Claude Code's words: `//path` is absolute, `/path` is not)
         p = arg[1:] if arg.startswith("//") else arg
         p = p[:-3] if p.endswith("/**") else p
-        if _under(os.path.realpath(p.split("*")[0]), [os.path.join(home, ".ssh")]):
-            continue
         if p not in out:
             out.append(p)
     return out
+
+
+def unwritable(policy) -> list[str]:
+    """The files the policy forbids to change (`edit(path)` / `write(path)` deny rules: a topic's own settings, the
+    servers' list), for an engine that has no rules to refuse them with: read only inside its walls. A file that does
+    not exist yet cannot be mounted read only: `Created` removes it after the turn."""
+    return _abs_rules(policy, WRITE_KINDS)
+
+
+class Created:
+    """What a turn of an engine without rules created where the policy forbids writing (walls keep an existing file
+    unwritten, they cannot keep a missing one missing): `sweep()` after the turn removes those files and names them."""
+
+    def __init__(self, walls: dict | None):
+        self.patterns = list((walls or {}).get("deny_write") or [])
+        self.before = set(_expand(self.patterns))
+
+    def sweep(self) -> list[str]:
+        made = [p for p in _expand(self.patterns) if p not in self.before]
+        gone = []
+        for p in made:
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.unlink(p)
+                gone.append(p)
+            except OSError:
+                pass
+        return gone
+
+
+def unreadable(path: str, policy) -> bool:
+    """May a helper NOT read `path` on behalf of the turn (it runs outside the walls): Harness's state (the vault),
+    a path the policy hides (`hidden`) or forbids to read (its `read(...)` deny rules, globs included)."""
+    import fnmatch
+    real = os.path.realpath(path)
+    names = _harness_dirs()
+    if "@state" in names and _under(real, [os.path.realpath(names["@state"])]):
+        return True
+    if policy is None:
+        return False
+    for h in _expand([str(x) for x in policy.hidden]):
+        if _under(real, [os.path.realpath(h)]):
+            return True
+    for r in policy.deny:
+        kind, arg, native = R.parse(str(r))
+        if kind != "read" or not arg.startswith("/") or (native and not arg.startswith("//")):
+            continue
+        pat = arg[1:] if arg.startswith("//") else arg
+        base = pat[:-3] if pat.endswith("/**") else pat
+        if any(c in base for c in "*?["):
+            if fnmatch.fnmatch(real, base) or fnmatch.fnmatch(real, base.rstrip("/") + "/*"):
+                return True
+        elif _under(real, [os.path.realpath(base)]):
+            return True
+    return False
 
 
 def mcp_hosts(box: Box) -> list[str]:
@@ -849,9 +931,15 @@ def prepare(spec, protect: bool = False) -> tuple[Box, str]:
     if box.walls is None:
         return box, ""
     missing = available()
+    if missing and box.walls.get("light"):
+        return box, ("This engine has no rules of its own: Harness keeps the server's secrets and settings out of its "
+                     "reach with bubblewrap, which this server lacks. Run `maxxing agents sandbox-setup` as root "
+                     "(missing: " + ", ".join(missing) + ").")
     if missing:
         return box, ("The sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root (missing: "
                      + ", ".join(missing) + ").")
+    if box.walls.get("light"):
+        return box, ""
     m = os.uname().machine.lower()
     if m not in ARCHES:
         return box, (f"The sandbox cannot run on this processor ({m}): its filter of local sockets is written for "

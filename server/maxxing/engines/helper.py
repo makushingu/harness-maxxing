@@ -46,6 +46,7 @@ from pathlib import Path
 
 from maxxing.engines import contract, mcp_bridge, sandbox
 
+STDERR_KEEP = 2000                    # lines of the engine's stderr kept (the last ones tell why it failed)
 GRACE_S = 3.0                         # an interrupted engine has this long to end its turn before its group is killed
 MARKER_LOST = "harness: thread lost"          # stderr, before any event: the thread to go on with is gone
 MARKER_EXISTS = "harness: thread exists"      # stderr, before any event: the new thread already exists
@@ -84,6 +85,11 @@ class HelperEngine(contract.Engine):
         return {"walled": "walls", "hidden": "walls", "read_only": "walls", "network": "walls", "deny": "walls",
                 "allow": "none", "guard": "none", "budget": "helper"}
 
+    def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
+        """Walls can forbid writing, the web and an MCP server as a whole, and keep files out of reach - not one
+        command or one site among others."""
+        return sandbox.unenforceable(tools_off, deny)
+
 
 # -- the run ----------------------------------------------------------------------------------------------------
 
@@ -105,18 +111,40 @@ class Run:
 IMPORT = re.compile(r"^@(\S+)\s*$", re.M)
 
 
-def imported_files(cwd: str) -> list[str]:
-    """The files the folder's CLAUDE.md imports (`@memory.md` lines): Claude Code reads them, other engines do not."""
+IMPORT_MAX = 400_000                  # bytes of one imported file
+
+
+def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[str]:
+    """The files the folder's CLAUDE.md imports (`@memory.md` lines): Claude Code reads them, other engines do not.
+    A helper reads them OUTSIDE the engine's walls and gives their text to the model, so an import is followed only
+    when the turn itself could read the file: a regular file inside the workspace or the turn's folder (links
+    resolved), that the turn's `policy` neither hides nor forbids to read (`sandbox.unreadable`). The others are
+    left out and named on stderr."""
     out: list[str] = []
     md = Path(cwd) / "CLAUDE.md"
     try:
         text = md.read_text(errors="replace")
     except OSError:
         return out
+    roots = [os.path.realpath(cwd)]
+    try:
+        from maxxing import config
+        roots.append(os.path.realpath(config.workspace()))
+    except Exception:  # noqa: BLE001 - no config: the turn's folder only
+        pass
     for rel in IMPORT.findall(text):
-        p = (md.parent / os.path.expanduser(rel)).resolve()
-        if p.is_file() and str(p) not in out:
-            out.append(str(p))
+        p = str((md.parent / os.path.expanduser(rel)).resolve())
+        try:
+            ok = (os.path.isfile(p) and os.path.getsize(p) <= IMPORT_MAX and sandbox._under(p, roots)
+                  and not sandbox.unreadable(p, policy))
+        except OSError:
+            ok = False
+        if not ok:
+            if os.path.lexists(p):
+                sys.stderr.write(f"harness: import not followed (outside the workspace, hidden or too large): {rel}\n")
+            continue
+        if p not in out:
+            out.append(p)
     return out
 
 
@@ -288,6 +316,7 @@ class Turn:
         self.over_budget = False
         self.started = False                  # the engine printed something: the thread is there
         self.lost = False                     # the engine said the thread to resume is gone
+        self.broken = False                   # its output could not be read: killed, the turn ends as an error
 
     # what a subclass gives
     def argv(self, binary: str) -> list[str]:
@@ -335,31 +364,52 @@ class Turn:
         if self.interrupted:                  # cut short before it started: nothing to run
             return
         self.binary = binary
+        # bytes in, decoded here: a CLI that prints a broken character must not end the turn (errors="replace")
         self.proc = sandbox.popen(self.argv(binary), self.run.box, [str(self.eng.home())], self.eng.API_DOMAINS,
                                   cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, preexec_fn=_child)
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                  preexec_fn=_child)
         if self.interrupted:                  # the interrupt came while it was starting
             self.interrupt()
         try:
             self.proc.stdin.write(self.prompt)
             self.proc.stdin.close()
-        except OSError:
+        except (OSError, ValueError):
             pass
-        t = threading.Thread(target=lambda: self.stderr.extend(self.proc.stderr.readlines()), daemon=True)
-        t.start()
-        for line in self.proc.stdout:
+
+        def errs() -> None:
             try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(ev, dict):
-                self.start()
-                self.on(ev)
+                for ln in self.proc.stderr:
+                    self.stderr.append(ln)
+                    del self.stderr[:-STDERR_KEEP]
+            except (OSError, ValueError):
+                pass
+        t = threading.Thread(target=errs, daemon=True)
+        t.start()
+        try:
+            for line in self.proc.stdout:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict):
+                    self.start()
+                    self.on(ev)
+        except Exception as e:  # noqa: BLE001 - an event the translator did not expect: the turn ends WITH a result
+            self.errors.append(f"{self.eng.LABEL}: Harness could not read its output "
+                               f"({type(e).__name__}: {e})"[:300])
+            self.broken = True
+            self.kill()
         self.proc.wait()
         t.join(2)
-        self.done()
+        try:
+            self.done()
+        except Exception as e:  # noqa: BLE001 - same: the figures are missing, the result is still said
+            if not self.errors:
+                self.errors.append(f"{self.eng.LABEL}: Harness could not read its final figures "
+                                   f"({type(e).__name__}: {e})"[:300])
         rc = self.proc.returncode
-        if rc and not self.interrupted:
+        if rc and not self.interrupted and not self.broken:
             said = stderr_error(self.stderr)
             if not self.started and self.thread and self.LOST and self.LOST.search(said):
                 self.lost = True
@@ -367,12 +417,23 @@ class Turn:
             if not self.errors:
                 self.errors.append(said or f"{self.eng.LABEL} exited with code {rc}")
 
+    def kill(self) -> None:
+        """The engine and everything it started, now (its group)."""
+        p = self.proc
+        if p is not None and p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+
     def interrupt(self) -> None:
         """Cut the turn short: the stop signal to the engine itself (it ends its turn and keeps its thread), its whole
         group killed if it is still there after GRACE_S."""
-        self.interrupted = True
         p = self.proc
-        if p is None or p.poll() is not None:
+        if p is not None and p.poll() is not None:
+            return                            # it ended by itself first: the turn is whole, not cut short
+        self.interrupted = True
+        if p is None:
             return
         pids = engine_pids(p, self.binary) if sys.platform.startswith("linux") else [p.pid]
         try:
@@ -483,7 +544,15 @@ def main(argv: list[str], eng) -> int:
             raise SystemExit(143)
         for t in running:
             t.interrupt()
-        threading.Timer(GRACE_S + 1, lambda: os._exit(143)).start()
+
+        def hard() -> None:                   # the turn did not end: what the normal way out would have removed
+            for fn in (lambda: getattr(eng, "cleanup", lambda _r: None)(run), lambda: relay and relay.close()):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
+            os._exit(143)
+        threading.Timer(GRACE_S + 1, hard).start()
     signal.signal(signal.SIGTERM, stop)
     threading.Thread(target=reader, daemon=True).start()
 
@@ -499,7 +568,11 @@ def main(argv: list[str], eng) -> int:
             t0 = time.time()
             turn = eng.Turn(run, thread, prompt)
             current[:] = [turn]
+            created = sandbox.Created(run.box.walls)
             turn.run_cli(b, env)
+            for path in created.sweep():      # where the policy forbids writing: a file that was not there
+                emit(contract.ev("note", level="warn", text=f"{eng.LABEL} created {path}, which this turn may not "
+                                                             "write: Harness removed it."))
             if turn.lost:                     # the engine lost the thread: said by the marker, no init printed
                 threads.drop(tid)
                 sys.stderr.write(MARKER_LOST + f": {tid}\n")

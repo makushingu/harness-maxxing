@@ -1,5 +1,8 @@
 """The engine contract (engines/contract.py): the events, their check, the journal reader and Claude Code's translation."""
 import json
+import os
+import time
+from pathlib import Path
 
 from maxxing.engines import claude_code, contract as C
 from maxxing.sessions import journal, normalize
@@ -240,3 +243,79 @@ def test_no_window_no_compaction_variable(mx, monkeypatch):
     plan = claude_code.Driver().launch(C.TurnSpec(session="s", cwd="/w", thread="t"))
     assert "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in plan.env
     assert claude_code.compact_window_env(None) is None and claude_code.compact_window_env(-5) is None
+
+
+# ---- what a helper reads and survives ---------------------------------------------------------------------------
+def test_a_helper_follows_an_import_only_where_the_turn_could_read(mx, tmp_path):
+    """A helper reads CLAUDE.md's imports outside the engine's walls and gives them to the model: never a file out of
+    the workspace, Harness's state (the vault), a hidden path or one a deny rule forbids - even through a link."""
+    from maxxing import config
+    from maxxing.engines import helper
+    ws = Path(config.workspace())
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / "memory.md").write_text("facts")
+    (ws / "shared.md").write_text("shared")
+    (topic / "private").mkdir()
+    (topic / "private" / "notes.md").write_text("private")
+    (topic / "denied.md").write_text("denied")
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside")
+    secrets = Path(config.STATE) / "secrets.json"
+    secrets.write_text("{}")
+    (topic / "link.md").symlink_to(secrets)
+    (topic / "CLAUDE.md").write_text("\n".join(["# Blog", "@memory.md", f"@{ws}/shared.md", f"@{outside}",
+                                                 f"@{secrets}", "@link.md", "@private/notes.md", "@denied.md",
+                                                 "@/etc/hostname", "@missing.md"]) + "\n")
+    policy = C.Policy(hidden=[str(topic / "private")], deny=[f"read({topic}/denied.md)"])
+    got = helper.imported_files(str(topic), policy)
+    assert got == [str(topic / "memory.md"), str(ws / "shared.md")]
+    assert helper.imported_files(str(topic)) == got + [str(topic / "private" / "notes.md"), str(topic / "denied.md")]
+
+
+def test_a_helper_turn_ends_with_a_result_when_the_engine_says_what_it_cannot_read(tmp_path):
+    """A translator that raises on an event, or a CLI that prints broken characters, never ends the helper without
+    a `result`: the engine is killed and the turn is an error that says why."""
+    import sys
+    from maxxing.engines import helper
+
+    class Eng:
+        ID, LABEL, API_DOMAINS, WINDOW, COST_KIND = "acme", "Acme", [], 0, "none"
+
+        @staticmethod
+        def home():
+            return tmp_path
+
+    class Turn(helper.Turn):
+        def argv(self, binary):
+            return [binary, "-c", "import sys,time; sys.stdout.buffer.write(b'{\"n\": 1}\\n\\xff\\xfe\\n{\"n\": 2}\\n');"
+                                  " sys.stdout.flush(); time.sleep(30)"]
+
+        def on(self, ev):
+            if ev["n"] == 2:
+                raise KeyError("shape")
+
+    run = helper.Run(eng=Eng, spec=C.TurnSpec(session="s", cwd=str(tmp_path)), cwd=str(tmp_path), tid="t", model="m")
+    turn = Turn(run, None, "hi")
+    t0 = time.time()
+    turn.run_cli(sys.executable, dict(os.environ))
+    assert time.time() - t0 < 10 and turn.proc.poll() is not None          # killed, not left running
+    res = turn.result(t0)
+    assert not res["ok"] and res["stop_reason"] == "error" and "could not read its output" in res["errors"][0]
+    assert C.check(res) == ""
+
+
+def test_codex_prices_are_not_asked_again_at_each_event_when_the_catalogue_is_down(mx, monkeypatch):
+    import urllib.request
+    from maxxing.engines import codex
+    calls = []
+
+    def down(*a, **k):
+        calls.append(1)
+        raise OSError("no network")
+    monkeypatch.setattr(urllib.request, "urlopen", down)
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    for _ in range(5):
+        assert codex.cost_of("gpt-6.2-sol", {"input": 10, "output": 10}) == 0.0
+    assert len(calls) == 1

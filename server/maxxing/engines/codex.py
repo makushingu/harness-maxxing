@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-
+from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
 from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
@@ -115,11 +115,13 @@ def instructions(run: "helper.Run") -> str:
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        try:
-            parts.append((Path(cwd) / "CLAUDE.md").read_text(errors="replace"))
-        except OSError:
-            pass
-        for f in helper.imported_files(cwd):
+        own = Path(cwd) / "CLAUDE.md"
+        if not sandbox.unreadable(str(own), spec.policy):      # (a link to a file the turn may not read)
+            try:
+                parts.append(own.read_text(errors="replace"))
+            except OSError:
+                pass
+        for f in helper.imported_files(cwd, spec.policy):
             try:
                 parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
             except OSError:
@@ -163,8 +165,12 @@ def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
                   'model_providers.openrouter.env_key = "OPENROUTER_API_KEY"',
                   'model_providers.openrouter.wire_api = "responses"']
     secrets: dict[str, str] = {}
+    taken: set[str] = set()
     for n, (name, s) in enumerate(helper.servers_of(run).items()):
         k = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+        while k in taken:                                   # `a.b` and `a_b`: two keys, not a profile that won't load
+            k += "_"
+        taken.add(k)
         if s.get("type") == "remote":
             lines.append(f"{_key('mcp_servers', k, 'url')} = {_toml(s['url'])}")
             names = {}
@@ -550,11 +556,22 @@ class Turn(helper.Turn):
 
 PRICES_URL = os.environ.get("MAXXING_CODEX_PRICES_URL") or "https://openrouter.ai/api/v1/models"   # tests: file://
 PRICES_MAX_AGE = 86400
+PRICES_RETRY_S = 600                    # after a failed fetch (a turn asks for the prices at each event)
+_prices_failed = {"at": 0.0}
+_prices_mem: dict = {"at": 0.0, "models": None}
 
 
 def prices() -> dict[str, dict]:
     """{model id: {prompt, completion, cache_read} dollars per token} from OpenRouter's public catalogue (list prices,
     OpenAI's models under `openai/`), kept a day in Codex's folder; {} when offline and never fetched."""
+    if _prices_mem["models"] is not None and time.time() - _prices_mem["at"] < PRICES_RETRY_S:
+        return _prices_mem["models"]              # (asked at each event of a turn: the file is not parsed each time)
+    got = _prices()
+    _prices_mem.update(at=time.time(), models=got)
+    return got
+
+
+def _prices() -> dict[str, dict]:
     f = home() / "prices.json"
     try:
         hit = json.loads(f.read_text())
@@ -562,12 +579,15 @@ def prices() -> dict[str, dict]:
             return hit.get("models") or {}
     except (OSError, ValueError):
         hit = {}
+    if time.time() - _prices_failed["at"] < PRICES_RETRY_S:    # the catalogue did not answer: never once per event
+        return hit.get("models") or {}
     try:
         import urllib.request
         with urllib.request.urlopen(urllib.request.Request(PRICES_URL, headers={"User-Agent": "harness"}),
                                     timeout=10) as r:
             data = (json.loads(r.read()) or {}).get("data") or []
-    except Exception:  # noqa: BLE001 - offline: the last list, else no estimate
+    except Exception:  # noqa: BLE001 - offline: the last list, else no estimate; asked again in PRICES_RETRY_S
+        _prices_failed["at"] = time.time()
         return hit.get("models") or {}
     got: dict[str, dict] = {}
     for m in data:

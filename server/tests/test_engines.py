@@ -790,20 +790,29 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
                   "expiresAt": soon},
         "old|2": {"serverName": "old", "serverUrl": "https://old.example.com/mcp", "accessToken": "x",
                   "expiresAt": 1000}}}))
-    s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
-    assert wait_idle(client, s["id"])["state"] == "idle"
-    c = _calls(cx)[-1]
-    srv = c["profile"]["mcp_servers"]
+    # without walls (a turn whose policy forbids no file: a quick call), Codex starts its local servers itself
+    import tomllib
+    from maxxing.engines import codex, contract as C, helper
+    run = helper.Run(eng=codex, spec=C.TurnSpec(session="s", cwd=str(mx["ws"] / topic), thread="t"),
+                     cwd=str(mx["ws"] / topic), tid="t", model="")
+    text, mcp_env = codex.profile(run, "")
+    srv = tomllib.loads(text)["mcp_servers"]
+    assert run.box.walls is None
     assert srv["ads"]["url"] == "https://ads.example.com/mcp" and "old" not in srv
-    assert "tok-ads" not in json.dumps(c["profile"]) and "Bearer tok-ads" in c["mcp_env"].values()   # env only
-    assert '"one"' not in json.dumps(c["profile"]) and "one" not in c["argv"]         # values: by name only
+    assert "tok-ads" not in text and "Bearer tok-ads" in mcp_env.values()               # env only
+    assert '"one"' not in text                                                          # values: by name only
     one, two = srv["tool"], srv["other"]
     assert one["env_vars"] != two["env_vars"]                                         # both API_KEY, never mixed
-    assert {c["mcp_env"][one["env_vars"][0]], c["mcp_env"][two["env_vars"][0]]} == {"one", "two"}
-    env = {one["env_vars"][0]: c["mcp_env"][one["env_vars"][0]], "PATH": "/usr/bin:/bin"}
+    assert {mcp_env[one["env_vars"][0]], mcp_env[two["env_vars"][0]]} == {"one", "two"}
+    env = {one["env_vars"][0]: mcp_env[one["env_vars"][0]], "PATH": "/usr/bin:/bin"}
     shown = subprocess.run([one["command"], *one["args"][:2], "env"], env=env, capture_output=True, text=True).stdout
     assert "API_KEY=one" in shown                                                       # renamed back at its start
     assert one["args"][2:] == ["acme-mcp", "--fast"]
+    if not (shutil.which("bwrap") and shutil.which("socat")):
+        return                               # a real turn of Codex always has walls (a topic's settings stay unwritten)
+    s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
+    assert wait_idle(client, s["id"])["state"] == "idle"
+    c = _calls(cx)[-1]
     assert "MCP server(s) old need to be connected again" in c["profile"]["developer_instructions"]
     assert "codex" in mcp_bridge.marks()["old"]
     assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]

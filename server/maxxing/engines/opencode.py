@@ -210,7 +210,7 @@ def config_for(run: "helper.Run") -> dict:
     """OpenCode's config for this run (OPENCODE_CONFIG_CONTENT)."""
     spec, cwd = run.spec, run.cwd
     eph = spec.ephemeral
-    instructions = [] if eph else helper.imported_files(cwd)
+    instructions = [] if eph else helper.imported_files(cwd, spec.policy)
     servers = helper.servers_of(run)
     extra = "\n\n".join(x for x in (spec.instructions, spec.system, "" if eph else skills.catalogue(cwd),
                                      "" if eph else mcp_bridge.note(run.stale, LABEL)) if x)
@@ -357,6 +357,12 @@ class Driver(helper.HelperEngine):
     def enforces(self) -> dict[str, str]:
         """Its permissions refuse the denied tools and files itself (`native`); the rest is Harness's walls."""
         return {**super().enforces(), "deny": "native"}
+
+    def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
+        """Its permissions match a tool and a resource as text: a tool as a whole, a shell command, a path, a tool
+        of an MCP server. One site among others (`fetch(domain:...)`) has no form it is known to match."""
+        return [name + f"({arg})" for kind, arg, name in sandbox.parsed([*tools_off, *deny])
+                if kind in ("fetch", "web_search") and arg]
 
 
 # -- program -------------------------------------------------------------------------------------------------

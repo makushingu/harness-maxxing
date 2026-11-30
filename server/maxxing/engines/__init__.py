@@ -248,6 +248,11 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
     `tools`: (the tool rules forbidden to the agent, the policy's deny rules): engines/rules.py. `guard`: the agent
     has rules of its own to check before each tool call (Policy.guard)."""
     c = caps(engine)
+    from maxxing.engines import rules as R
+    bad = [str(r) for r in [*tools[0], *tools[1]] if not R.parse(str(r))[0]]
+    if bad:                                    # a typo in a rule is never "no rule": said, on every engine
+        return "the rule " + ", ".join(f"`{b[:80]}`" for b in bad[:3]) + \
+            " (not a rule Harness can read: `kind`, `kind(pattern)` or a tool's name - docs: Engines, Tool rules)"
     if plan and not c["plan_mode"]:
         return "plan mode"
     if agent and not c["agents"]:
@@ -256,12 +261,11 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
         return "asking before risky actions (mode Ask, an agent's approvals)"
     if sandbox and c["sandbox"] == "none":
         return "the sandbox"
-    if (tools[0] or tools[1]) and not c.get("tool_rules"):     # walls (engines/sandbox.py) or the engine's rules
-        from maxxing.engines import sandbox as box
-        left = box.unenforceable(*tools)
+    if tools[0] or tools[1]:                  # each driver says what its rules or the walls cannot apply
+        left = driver(engine).unenforceable(list(tools[0]), list(tools[1]))
         if left:
-            return "forbidding " + ", ".join(left) + " to an agent (only writing, the web and MCP servers can be"\
-                " forbidden on this engine)"
+            return "forbidding " + ", ".join(left[:5]) + " (this engine cannot apply that rule as written: " \
+                "docs, Engines -> Tool rules)"
     if guard and driver(engine).enforces().get("guard") == "none":
         return "an agent's own rules (checked before each tool call)"
     walled = sandbox and c["sandbox"] == "harness" and mode in ("acceptEdits", "default")

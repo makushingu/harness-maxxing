@@ -484,6 +484,12 @@ class Engine:
         `engines.unsupported` (`guard`) or be one that grants nothing (`allow` of an engine that never asks)."""
         return {}
 
+    def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
+        """The rules of a turn (an agent's forbidden tools, the policy's deny rules) this engine cannot apply, as
+        written: the turn is refused with them named (`engines.unsupported`), never run with a rule left out.
+        [] = all of them are applied (by the engine's own rules or by the walls: `enforces`)."""
+        return []
+
     # -- threads --
     def new_thread(self, session: str) -> str:
         """The id of a new thread of `session`."""

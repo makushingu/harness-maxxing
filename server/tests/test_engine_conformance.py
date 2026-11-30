@@ -19,6 +19,9 @@ HOW TO ADD AN ENGINE TO THE SUITE
        cost_kind    what its results declare (reported | estimated | none)
        interrupted  the stop reasons its result may give after an interrupt ("interrupted"; Claude Code's own protocol
                     says only that the turn failed)
+       shell        how a prompt makes the fake run a REAL shell command (a format with `{cmd}`; its output comes back
+                    in the answer), None when the engine applies every policy by its own means: the walls are proven
+                    with it (test_what_enforces_calls_walls_really_holds)
        calls(mx)    the invocations of the CLI the fake recorded: [{argv, ...}] (None: the fake records nothing)
        resumed(c)   True when invocation `c` goes on in an existing thread of the CLI
   3. run this file: every scenario below is applied to it. A scenario an engine cannot do is skipped only when its
@@ -94,14 +97,14 @@ def _activate_codex(mx) -> None:
 ENGINES = [
     {"id": "claude-code", "setup": _setup_claude, "activate": lambda mx: None, "plain": "NOTOOL hello",
      "tool": "WRITEFILE:out.txt NOTOOL", "slow": "SLOW work", "tool_kinds": {"write"}, "cost_kind": "reported",
-     "interrupted": ("error", "interrupted"), "calls": lambda mx: _calls_of("fake-claude")(mx),
+     "interrupted": ("error", "interrupted"), "shell": None, "calls": lambda mx: _calls_of("fake-claude")(mx),
      "resumed": lambda c: "--resume" in c["argv"] or c.get("continued", False)},
     {"id": "opencode", "setup": _setup_opencode, "activate": _activate_opencode, "plain": "hello",
      "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"}, "cost_kind": "reported",
-     "interrupted": ("interrupted",), "calls": _calls_of("fake-opencode"), "resumed": lambda c: "-s" in c["argv"]},
+     "interrupted": ("interrupted",), "shell": "SHELL: {cmd}", "calls": _calls_of("fake-opencode"), "resumed": lambda c: "-s" in c["argv"]},
     {"id": "codex", "setup": _setup_codex, "activate": _activate_codex, "plain": "hello", "tool": "TOOL please",
      "slow": "SLOW work", "tool_kinds": {"shell", "edit", "todo"}, "cost_kind": "estimated",
-     "interrupted": ("interrupted",), "calls": _calls_of("fake-codex"), "resumed": lambda c: "resume" in c["argv"]},
+     "interrupted": ("interrupted",), "shell": "SHELL: {cmd}", "calls": _calls_of("fake-codex"), "resumed": lambda c: "resume" in c["argv"]},
 ]
 
 
@@ -442,3 +445,57 @@ def test_a_walled_turn_runs_through_the_same_protocol(eng, procs):
     (res,) = pr.results(1)
     assert pr.finish() == 0 and res["ok"]
     _valid(pr.events)
+
+
+def _shell(eng, procs, policy, cmd: str) -> tuple[str, list[dict]]:
+    pr = _start(eng, procs, policy=policy)
+    pr.say(eng["shell"].format(cmd=cmd))
+    (res,) = pr.results(1)
+    pr.finish()
+    _valid(pr.events)
+    return "".join(e["text"] for e in pr.events if e["type"] == "assistant"), pr.events
+
+
+@pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap and socat")
+def test_what_enforces_calls_walls_really_holds(eng, procs):
+    """`enforces()` is a claim: for every key a driver gives to Harness's walls, a real command run by the engine
+    proves it - a hidden file is not read, a read-only one not written, a forbidden one neither changed nor created."""
+    got = eng["driver"].enforces()
+    if "walls" not in got.values():
+        pytest.skip(f"{eng['id']}: applies a policy by its own means (enforces: {got})")
+    assert eng["shell"], "an engine that relies on Harness's walls needs a fake that runs a real command"
+    _key(eng)
+    ws = eng["mx"]["ws"]
+    for d in ("private", "kept"):
+        (ws / d).mkdir()
+    (ws / "private" / "key.txt").write_text("TOP-SECRET")
+    (ws / "kept" / "f.txt").write_text("old")
+    (ws / "lone.txt").write_text("LONE-SECRET")
+    (ws / "settings.json").write_text("{}")
+    cmd = (f"cat {ws}/private/key.txt; cat {ws}/lone.txt; echo new > {ws}/kept/f.txt; echo new > {ws}/settings.json; "
+           f"echo new > {ws}/made.json; echo fine > {ws}/free.txt; echo END")
+    deny = [f"read({ws}/lone.txt)", f"edit({ws}/settings.json)", f"edit({ws}/made.json)"]
+    # 1. a walled turn: hidden, read_only (and the deny rules, when they are the walls' too)
+    said, _ = _shell(eng, procs, C.Policy(walled=True, write=[str(ws)], hidden=[str(ws / "private")],
+                                          read_only=[str(ws / "kept")], network=[], outside=["maxxing"],
+                                          deny=deny if got["deny"] == "walls" else []), cmd)
+    assert "END" in said and "TOP-SECRET" not in said, said
+    assert (ws / "kept" / "f.txt").read_text() == "old" and (ws / "free.txt").read_text().strip() == "fine"
+    if got["deny"] != "walls":
+        return
+    assert "LONE-SECRET" not in said and (ws / "settings.json").read_text() == "{}" and not (ws / "made.json").exists()
+    # 2. full access, an engine without rules: the policy's file rules alone are walls too
+    (ws / "free.txt").unlink()
+    said, evs = _shell(eng, procs, C.Policy(deny=deny), cmd)
+    assert "END" in said and "LONE-SECRET" not in said, said
+    assert (ws / "settings.json").read_text() == "{}" and (ws / "free.txt").read_text().strip() == "fine"
+    assert not (ws / "made.json").exists()               # created where it may not write: removed, and said
+    assert any(e["type"] == "note" and "made.json" in e["text"] for e in evs)
+
+
+def test_a_rule_harness_cannot_read_is_refused_not_ignored(eng):
+    for bad in ("shell (rm:*)", "mcp__my.server__tool", "edit(/x"):
+        assert "not a rule" in engines.unsupported(eng["id"], agent=True, tools=([bad], [])), bad
+        assert "not a rule" in engines.unsupported(eng["id"], tools=([], [bad])), bad
+    assert engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)", "Bash(git push:*)"])) in ("",) or \
+        "not a rule" not in engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)"]))
