@@ -37,6 +37,23 @@ function isDangerous(command: string): boolean {
 /** Longer commands are parsed on their start only (a here-document, a pasted script): bounded work per card. */
 const PARSE_MAX = 4000
 
+/** Drops, in place, the prefixes that do not say what a line does: `env A=1 sudo timeout 5 grep …` -> `grep …`. */
+function dropPrefixes(words: string[]): string[] {
+  while (words.length) {
+    const w = words[0]
+    if (/^[A-Za-z_][A-Za-z0-9_]*=\$\(/.test(w)) words.length = 0
+    else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || w === 'sudo' || w === 'nice' || w === 'nohup' || w === 'exec' || w === 'time' || w === 'command') words.shift()
+    else if (w === 'env') {
+      words.shift()
+      while (words.length && (words[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]))) if (words.shift() === '-u') words.shift()
+    } else if (w === 'timeout') {
+      words.shift()
+      while (words.length && (words[0].startsWith('-') || /^\d/.test(words[0]))) words.shift()
+    } else break
+  }
+  return words
+}
+
 /** The command a Bash line is about: `cd x && env A=1 sudo timeout 5 grep …` -> ["grep", "…"]. */
 function mainCommand(command: string): string[] {
   // redirections and here-documents are not arguments (`cat a 2>/dev/null`, `python3 - <<EOF`)
@@ -46,19 +63,7 @@ function mainCommand(command: string): string[] {
     // control words and subshells around the real command (`for f in …; do convert …`, `(cd x; ls)`)
     const words = part.trim().replace(/^[({]+\s*/, '').replace(/^(do|then|else)\s+/, '').split(/\s+/).filter(Boolean)
     if (/^(for|if|elif|fi|done|esac|case|[)}]+)$/.test(words[0] || '')) continue
-    // prefixes that do not say what the line does
-    while (words.length) {
-      const w = words[0]
-      if (/^[A-Za-z_][A-Za-z0-9_]*=\$\(/.test(w)) words.length = 0
-      else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || w === 'sudo' || w === 'nice' || w === 'nohup' || w === 'exec' || w === 'time' || w === 'command') words.shift()
-      else if (w === 'env') {
-        words.shift()
-        while (words.length && (words[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]))) if (words.shift() === '-u') words.shift()
-      } else if (w === 'timeout') {
-        words.shift()
-        while (words.length && (words[0].startsWith('-') || /^\d/.test(words[0]))) words.shift()
-      } else break
-    }
+    dropPrefixes(words)
     if (words[0] === 'cd' && parts.length === 1) return words
     if (!words.length || words[0] === 'cd' || words[0] === 'set' || words[0] === 'export' || words[0] === 'source' || words[0] === '.') continue
     return words
@@ -338,7 +343,8 @@ export function toolKind(name: string, input: Input): ToolKind {
   if (/>|\btee\b/.test(plain) || /(^|[^&])&([^&]|$)/.test(plain)) return 'other' // writes a file, or runs in the background
   let kind: ToolKind | null = null
   for (const seg of plain.split(/&&|\|\||;|\|/)) {
-    const words = seg.trim().split(/\s+/).filter(Boolean)
+    // the real command, past sudo / env / timeout / nice…: its options decide (`sudo sort -o x a` writes x)
+    const words = dropPrefixes(seg.trim().split(/\s+/).filter(Boolean))
     if (!words.length) continue
     if (words[0] === 'cd' && words.length <= 2) continue
     const by = UNSAFE_BY_CMD[words[0].split('/').pop() || '']

@@ -1107,3 +1107,11 @@ def test_a_git_block_reads_limits_quotes_comments_cases_and_yaml_lists(tmp_path)
     assert out[2]["repo"] == "/r" and out[2]["limit"] == 300
     assert out[3]["branches"] == ["main", "feat/x"] and out[3]["highlight"] == ["abc123"]
     assert out[4] == {"repo": "/r", "branches": [], "limit": 12, "highlight": []}
+
+
+def test_a_writing_command_behind_sudo_env_timeout_or_nice_is_not_folded_as_a_read(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """return [
+        'sudo sort -o x a', 'env sort -o x a', 'timeout 5 xxd -r a b', 'nice fd -x rm', "sudo sed -n 'w out' f",
+        'sudo uniq in out', 'sudo tree -o x', 'sudo journalctl --vacuum-time=1s', 'command sort -o x a',
+        'env -u HOME LC_ALL=C sort -o x a', 'sudo cat f'].map((c) => m.toolKind('Bash', { command: c }))""")
+    assert out == ["other"] * 10 + ["read"]
