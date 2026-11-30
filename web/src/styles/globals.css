@@ -90,7 +90,7 @@ html[data-kbd] {
 }
 
 /* Typing in a session's message box on a touch screen (keyboard up): the box takes at most a third of what is left on
-   screen, so the answer stays readable (its text scrolls inside beyond that), and the place row of THAT session steps
+   screen, so the answer stays readable (its text scrolls inside beyond that), and with the keyboard up the place row of THAT session steps
    aside. On a short screen (a phone held sideways) its header steps aside too, or the box and its send button fall
    below the keyboard. Only while that box (or a button of it: a tap on Send moves the focus there before the click)
    has the focus: renaming the session or any other field changes nothing. */
@@ -98,16 +98,17 @@ html[data-kbd] [data-kbd-box]:focus-within [data-kbd-cap] {
   max-height: max(4.5rem, calc(var(--vvh, 100dvh) * 0.3));
   overflow-y: auto !important; /* the autosize sets overflow-y inline from its own maxRows, not from this cap */
 }
-html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
   display: none;
 }
 @media (max-height: 480px) {
-  html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-short-hide] {
+  html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-short-hide] {
     display: none;
   }
 }
 /* Phone, tabs view: the tab bar under the session header stays on screen, except while the session's message box has
-   the focus (typing): it folds away, and comes back when the box loses it. */
+   the focus with the keyboard up (typing): it folds away, and comes back when the keyboard goes, even if the box keeps
+   the focus (html[data-kbd-open]: lib/mobile-viewport.ts). */
 [data-tabs] {
   display: grid;
   grid-template-rows: 1fr;
@@ -118,11 +119,11 @@ html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
   overflow: hidden;
   transition: padding 0.2s ease;
 }
-[data-col]:has([data-kbd-box]:focus-within) [data-tabs] {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-tabs] {
   grid-template-rows: 0fr;
   opacity: 0;
 }
-[data-col]:has([data-kbd-box]:focus-within) [data-tabs] > * {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-tabs] > * {
   padding-block: 0;
 }
 /* A phone held sideways (~360 px high): the place rows go, about 90 px were left to read. The tabs stay. */

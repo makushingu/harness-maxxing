@@ -7,6 +7,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Touch keyboard (`lib/mobile-viewport.ts`): `html[data-kbd-open]` = `data-kbd` (a field has the focus) and the visual
+  viewport more than `KBD_MIN` 150 px shorter than the tallest seen at this width (reset when `innerWidth` changes).
+  `globals.css`: the folding of `[data-tabs]`, `[data-kbd-hide]` and `[data-kbd-short-hide]` keys on `data-kbd-open`
+  instead of `data-kbd` / the focus alone (the box keeps the focus when the keyboard is put away). Bench
+  /root/work/tmp/pw/kbd-tabs.mjs (mock, Pixel 7 + iPhone 13: viewport shortened at the same width).
 - Skill listing budget: `spawn.skill_listing_fraction(cfg)` adds `skillListingBudgetFraction` to the `--settings` of
   every turn (`settings_args`: sessions, agents, aside, feedback); config `skill_listing_fraction`, default
   `SKILL_LISTING_FRACTION` 0.03, 0 or out of (0, 1] = none; skipped when `claude_dir()/settings.json` sets the key.
