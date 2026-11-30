@@ -129,7 +129,8 @@ class Attempt:
     stopped: bool = False
     timed_out: bool = False
     warn_due: bool = False                             # the time limit is near: tell Claude once (TIME_WARN)
-    warned: bool = False
+    warned: bool = False                               # the warning was tried (only once)
+    warn_sent: bool = False                            # ... and written to Claude: its answer is still to come
     held: list[str] = field(default_factory=list)   # lines held back while a resume may fail
     t0: float = 0.0                                    # claude process started
     start_s: float | None = None                       # -> its first event (Claude Code ready)
@@ -993,7 +994,7 @@ class Runner:
                 if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
                     # not after a time warning: Claude may not have read it yet, its answer would be taken for the
                     # answer to the next message
-                    if self.warm_turn and not a.warned and pr.alive() and not self.stop_flag.is_set():
+                    if self.warm_turn and not a.warn_sent and pr.alive() and not self.stop_flag.is_set():
                         for h in a.held:               # the turn is over: Claude waits for the next message
                             self._write_line(h)
                         a.held = []
@@ -1035,6 +1036,7 @@ class Runner:
         a.warned = True
         if pr.stream and not pr.turn_done and not pr.stdin.closed and pr.alive() and not self.stop_flag.is_set() \
                 and not self.steer_pending and pr.stdin.send(user_message(TIME_WARN.format(m=max(1, round(lead / 60))))):
+            a.warn_sent = True
             self.note(f"About {max(1, round(lead / 60))} min left before the time limit: Claude was asked to wrap up.")
 
     def _queued(self) -> bool:

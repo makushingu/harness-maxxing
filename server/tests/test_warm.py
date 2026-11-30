@@ -418,3 +418,19 @@ def test_a_turn_told_its_time_is_nearly_up_does_not_keep_its_claude(client, topi
     wait_idle(client, sid, 30)
     a = answers(client, sid)
     assert "Echo: second NOTOOL" in a and not any("About 1 min left" in x for x in a), a
+
+
+def test_warn_not_sent_still_keeps_claude(client, topic, mx, monkeypatch):
+    """The time warning falls due once the turn is over (a background task still runs): it is not written, so the
+    turn's Claude is still kept for the next message."""
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "30")
+    monkeypatch.setenv("MAXXING_TIME_WARN_MIN_S", "0")
+    monkeypatch.setenv("MAXXING_TIME_WARN_LEAD_MIN", "6")
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "3")
+    sid = service.create_session(topic, message="BGTASK:job NOTOOL", timeout_s=8)["id"]
+    wait_for(lambda: (mx["fake_dir"] / "bg-job.done").exists(), 15)
+    wait_for(lambda: warm(sid), 15)
+    assert not any("min left before the time limit" in n for n in notes(client, sid))
+    send(client, sid, "second NOTOOL")
+    s = wait_idle(client, sid, 30)
+    assert s["error"] is None and continued(mx) == [False, True]
