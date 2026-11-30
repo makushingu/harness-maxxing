@@ -282,11 +282,37 @@ def agents_args(cfg: dict, extra: str = "") -> list[str]:
     return ["--append-system-prompt", "\n\n".join(parts)]
 
 
+# Claude Code lists every skill (name + description) in each prompt within 1% of the context window (x4 characters):
+# 8,000 on a 200k model, where its own skills already take ~6,000 and those of Harness lose their description (picked
+# 13 times in 16 instead of 16, bench of 30/11). 3% fits them all; it is a ceiling, a listing costs only its length.
+SKILL_LISTING_FRACTION = 0.03
+
+
+def skill_listing_fraction(cfg: dict) -> float:
+    """The `skillListingBudgetFraction` of the turns: config `skill_listing_fraction` (0 = Claude Code's own), unless
+    the user's ~/.claude/settings.json sets it (theirs wins)."""
+    try:
+        frac = float(cfg.get("skill_listing_fraction", SKILL_LISTING_FRACTION) or 0)
+    except (TypeError, ValueError):
+        frac = SKILL_LISTING_FRACTION
+    if not 0 < frac <= 1:
+        return 0
+    try:
+        if "skillListingBudgetFraction" in json.loads((config.claude_dir() / "settings.json").read_text()):
+            return 0
+    except (OSError, ValueError, TypeError):
+        pass
+    return frac
+
+
 def settings_args(cfg: dict, extra: dict | None = None, allow: list[str] | None = None) -> list[str]:
     """`--settings` for the turn: deny rules (they apply in every permission mode, bypass included, and add to
     the user's own settings files), + `allow` (the topic's "Always allow" rules: they pass without asking; deny
     rules still win), + `extra` (an agent's sandbox and hooks, agent_guard.settings). One flag only."""
     s: dict = {"permissions": {"deny": deny_rules(cfg)}}
+    frac = skill_listing_fraction(cfg)
+    if frac:
+        s["skillListingBudgetFraction"] = frac
     if allow:
         s["permissions"]["allow"] = list(allow)
     if extra:

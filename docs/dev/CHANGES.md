@@ -5,6 +5,20 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- Skill listing budget: `spawn.skill_listing_fraction(cfg)` adds `skillListingBudgetFraction` to the `--settings` of
+  every turn (`settings_args`: sessions, agents, aside, feedback); config `skill_listing_fraction`, default
+  `SKILL_LISTING_FRACTION` 0.03, 0 or out of (0, 1] = none; skipped when `claude_dir()/settings.json` sets the key.
+  Claude Code 2.1.326: budget = context window x 4 chars x fraction (default 0.01, `SLASH_COMMAND_TOOL_CHAR_BUDGET`
+  wins); its bundled skills always keep their description (~5,900 chars here), the others are ranked by
+  `skillUsage` (count x 0.5^(days/7)) and the rest listed by name. Bench 30/11 (/root/work/tmp/skill-bench, 8
+  prompts x 2, budget 8000): Sonnet native 13/16, name-only 13/16, user-invocable-only 4/16, full 16/16.
+- Doctor `skill_listing`: `depcheck.last_listing(claude_dir()/"projects")` reads the `skill_listing` attachment in
+  the first 400 lines of the 40 newest transcripts -> `{count, chars, dropped}` (entries without `: `, minus the
+  `skillOverrides` "name-only" ones); INFO only when `dropped`, else OK. `depcheck.skill_listing` skips
+  `disable-model-invocation: true`. `SKILL_LISTING_BUDGET` removed.
+
 ## 2.0.0-alpha.178 - 2026-11-29
 
 - Gate review of an untrusted PR: `gate.Target.untrusted` (head repo other than the base repo, missing, or `author_association` not in `gitview.OWN_ROLES`, from `pr_target`); `start_review` passes `worktree.untrusted` -> `service.create_session` -> `worktrees.create(untrusted=)`, the same rule as `pr.fork` / `pr.outside` (no `_copy_env`, no `_copy_included`, no prepare), and skips `run_verify` for it. Tests: test_gate (`pr_target` roles, `start_review` both ways, untrusted copy without a PR).

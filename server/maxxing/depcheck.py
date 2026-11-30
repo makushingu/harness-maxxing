@@ -17,9 +17,6 @@ from . import config
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 CLAUDE_LATEST = "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
 CLAUDE_TAGS = "https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags"
-# Claude Code lists every skill (name + description) in the system prompt within a budget (about 1% of the context
-# window, 8 000 characters when unknown); past it, the descriptions of the least used skills are dropped.
-SKILL_LISTING_BUDGET = 8000
 ANSWER_MAX = 8 * 1024 * 1024        # an OSV batch of 500 packages is well under 1 MB
 
 
@@ -141,6 +138,37 @@ def claude_behind(installed: str, latest: str | None) -> int:
 _DESC = re.compile(r"^description:\s*(.+?)(?=^[\w-]+:|^---)", re.S | re.M)
 
 
+def last_listing(projects: Path, files: int = 40, lines: int = 400) -> dict | None:
+    """The skill list Claude Code really sent at the start of the newest sessions (its `skill_listing` attachment in
+    the transcripts of `projects`) -> {"count", "chars", "dropped": [names listed without their description]}, or None.
+    The skills set to "name-only" in skillOverrides (~/.claude/settings.json) are not counted as dropped."""
+    try:
+        logs = sorted(projects.glob("*/*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)[:files]
+    except OSError:
+        return None
+    try:
+        over = json.loads((projects.parent / "settings.json").read_text()).get("skillOverrides") or {}
+    except (OSError, ValueError, AttributeError):
+        over = {}
+    for f in logs:
+        try:
+            with f.open(encoding="utf-8", errors="replace") as fh:
+                for _, line in zip(range(lines), fh):
+                    if '"skill_listing"' not in line:
+                        continue
+                    att = json.loads(line).get("attachment") or {}
+                    text = str(att.get("content") or "")
+                    if att.get("type") != "skill_listing" or not text:
+                        continue
+                    entries = [x[2:] for x in text.splitlines() if x.startswith("- ")]
+                    dropped = [x.split(" (")[0] for x in entries
+                               if ": " not in x and over.get(x.split(" (")[0]) != "name-only"]
+                    return {"count": len(entries), "chars": len(text), "dropped": dropped}
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
 def skill_listing(roots: list[Path]) -> dict:
     """Skills Claude Code lists in every prompt from these folders -> {"count", "chars"} (name + description)."""
     count = chars = 0
@@ -154,6 +182,8 @@ def skill_listing(roots: list[Path]) -> dict:
                 head = f.read_text(errors="replace")[:6000]
             except OSError:
                 continue
+            if re.search(r"^disable-model-invocation:\s*['\"]?true", head.split("\n---", 1)[0], re.M | re.I):
+                continue                                    # only started by /name: not in the listing
             m = _DESC.search(head)
             count += 1
             chars += len(f.parent.name) + (len(" ".join(m.group(1).split())) if m else 0)

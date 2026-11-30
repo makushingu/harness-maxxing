@@ -53,15 +53,59 @@ def test_skill_listing(tmp_path, monkeypatch):
         d = tmp_path / "skills" / f"s{i}"
         d.mkdir(parents=True)
         d.joinpath("SKILL.md").write_text(f"---\nname: s{i}\ndescription: {'x' * 4000}\n  more words\nlicense: MIT\n---\nbody\n")
+    hidden = tmp_path / "skills" / "h"
+    hidden.mkdir()
+    hidden.joinpath("SKILL.md").write_text("---\nname: h\ndescription: only by /h\ndisable-model-invocation: true\n---\n")
     st = depcheck.skill_listing([tmp_path / "skills", tmp_path / "none"])
-    assert st["count"] == 3 and st["chars"] == 3 * (2 + 4000 + 11)
+    assert st["count"] == 3 and st["chars"] == 3 * (2 + 4000 + 11)       # the hidden one is not listed: not counted
     monkeypatch.setattr(cmd_core, "skills_target", lambda: tmp_path / "none")
+    monkeypatch.setattr(cmd_core.config, "claude_dir", lambda: tmp_path / "claude")
     c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
     assert c is None                                                   # no skills in the workspace
     (tmp_path / "ws" / ".claude").mkdir(parents=True)
     (tmp_path / "ws" / ".claude" / "skills").symlink_to(tmp_path / "skills")
     c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
-    assert c["level"] == "info" and "3 skills" in c["title"] and "disable-model-invocation" in c["fix"]
+    assert c["level"] == "ok" and "3 skills" in c["title"]             # big, but no session says it was cut
+
+
+def _listing(claude, text, name="a.jsonl"):
+    import json
+    d = claude / "projects" / "-p"
+    d.mkdir(parents=True, exist_ok=True)
+    att = {"type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "content": text}}
+    (d / name).write_text('{"type":"user"}\n' + json.dumps(att) + "\n")
+
+
+def test_skill_listing_reads_what_the_last_session_got(tmp_path, monkeypatch):
+    claude = tmp_path / "claude"
+    assert depcheck.last_listing(claude / "projects") is None
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron\n- mine (x)\n- rare")
+    claude.joinpath("settings.json").write_text('{"skillOverrides": {"rare": "name-only"}}')
+    live = depcheck.last_listing(claude / "projects")
+    assert live["count"] == 4 and live["dropped"] == ["maxxing-cron", "mine"]   # "name-only" by choice: not dropped
+    monkeypatch.setattr(cmd_core, "skills_target", lambda: tmp_path / "none")
+    monkeypatch.setattr(cmd_core.config, "claude_dir", lambda: claude)
+    c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
+    assert c["level"] == "info" and "2 without their description" in c["title"]
+    assert "maxxing-cron, mine" in c["detail"] and "skill_listing_fraction" in c["fix"]
+    _listing(claude, "Skills:\n- memory: Update memory", "b.jsonl")
+    import os
+    os.utime(claude / "projects" / "-p" / "a.jsonl", (1, 1))            # the newest session got them all
+    c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
+    assert c["level"] == "ok" and "1 skills listed in the last session" in c["title"]
+
+
+def test_turns_raise_the_skill_listing_budget(tmp_path, monkeypatch):
+    import json
+    from maxxing.sessions import spawn
+    monkeypatch.setattr(spawn.config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: json.loads(spawn.settings_args(cfg)[1]).get("skillListingBudgetFraction")  # noqa: E731
+    assert frac({}) == spawn.SKILL_LISTING_FRACTION == 0.03
+    assert frac({"skill_listing_fraction": 0.05}) == 0.05
+    assert frac({"skill_listing_fraction": 0}) is None                  # 0 = Claude Code's own budget
+    assert frac({"skill_listing_fraction": "bad"}) == 0.03
+    tmp_path.joinpath("settings.json").write_text('{"skillListingBudgetFraction": 0.01}')
+    assert frac({}) is None                                             # the user's own setting wins
 
 
 def test_memory_check(tmp_path, monkeypatch):

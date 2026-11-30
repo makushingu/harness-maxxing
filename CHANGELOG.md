@@ -3,6 +3,11 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning.
 `maxxing update` prints the lines added here since your installed version.
 
+## Unreleased
+
+Fixed:
+- **Claude sees the description of every skill.** Claude Code gives the list of skills (each name and its description) 1 % of the context: with a 200k model, the skills of Claude Code itself already take most of it and those of Harness came with their name only, so Claude picked them less reliably (13 times in 16 instead of 16 on our test). Harness now gives the list 3 % of the context, which fits them all; it costs nothing more when the list is short, and a `skillListingBudgetFraction` of your own in `~/.claude/settings.json` still wins. `maxxing doctor` now tells what the last session really got (the skills listed without their description, by name) instead of an estimate, no longer counts the skills only started with /name, and no longer advises hiding skills: hidden, Claude no longer finds them when you ask for them.
+
 ## 2.0.0-alpha.178 - 2026-11-29
 
 New:

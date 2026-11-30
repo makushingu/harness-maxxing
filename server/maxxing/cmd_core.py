@@ -937,20 +937,27 @@ def check_claude_version(fetch: bool = True) -> Check | None:
 
 
 def check_skill_listing(cfg: dict) -> Check | None:
-    """Every skill's name + description is in every prompt; past Claude Code's budget, descriptions are dropped."""
+    """Every skill's name + description is in every prompt, within Claude Code's budget (1% of the context window, raised
+    to 3% for Harness's turns, spawn.skill_listing_fraction): what the newest sessions really got, else the size."""
     from . import depcheck
     roots = [Path(str(cfg.get("workspace") or "/root/maxxing")) / ".claude" / "skills", skills_target()]
     st = depcheck.skill_listing(roots)
-    if not st["count"]:
+    live = depcheck.last_listing(config.claude_dir() / "projects")
+    if live and live["count"]:
+        title = (f"{live['count']} skills listed in the last session ({live['chars']:,} characters, "
+                 f"~{live['chars'] // 4:,} tokens)")
+    elif st["count"]:
+        title = f"{st['count']} skills listed in every prompt ({st['chars']:,} characters, ~{st['chars'] // 4:,} tokens)"
+    else:
         return None
-    title = f"{st['count']} skills listed in every prompt ({st['chars']:,} characters, ~{st['chars'] // 4:,} tokens)"
-    if st["chars"] <= depcheck.SKILL_LISTING_BUDGET:
+    if not live or not live["dropped"]:
         return _c("skill_listing", OK, title)
-    return _c("skill_listing", INFO, title,
-              f"over Claude Code's ~{depcheck.SKILL_LISTING_BUDGET:,}-character budget: the descriptions of the least "
-              "used skills are dropped, so Claude picks them less reliably",
-              "move project-specific skills into projects/<p>/.claude/skills, or hide rare ones from Claude with "
-              "\"disable-model-invocation: true\" in their SKILL.md")
+    names = ", ".join(live["dropped"][:8]) + (" ..." if len(live["dropped"]) > 8 else "")
+    return _c("skill_listing", INFO, f"{title}: {len(live['dropped'])} without their description",
+              f"over Claude Code's budget, these are listed by name only and Claude picks them less reliably: {names}",
+              "raise the share of the context given to the list (config skill_listing_fraction, 0.03 by default; "
+              "\"skillListingBudgetFraction\" in ~/.claude/settings.json for the terminal), or move project-specific "
+              "skills into projects/<p>/.claude/skills")
 
 
 def check_deps() -> Check:

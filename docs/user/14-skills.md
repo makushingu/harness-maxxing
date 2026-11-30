@@ -85,11 +85,12 @@ description: Write and publish a blog article for the Acme blog. Use when asked 
 Tips:
 - The **description** decides when Claude uses the skill: say *what* it does and *when* to use it.
 - Keep the body a precise procedure: steps, paths, commands, checks, what never to do.
-- Every skill's name and description is sent with **every** prompt of every session. Past Claude Code's budget
-  (about 8,000 characters), the descriptions of the least used skills are dropped and Claude picks them less
-  reliably - `maxxing doctor` shows the total. Keep a skill that only one project uses in that project
-  (`projects/<p>/.claude/skills/`: loaded only in its topics), or add `disable-model-invocation: true` to its
-  frontmatter so only you can call it (`/name`).
+- Every skill's name and description is sent with **every** prompt of every session, within a share of the
+  context (Claude Code gives it 1 %, Harness 3 % for its sessions: config `skill_listing_fraction`). Past it, the
+  least used skills are listed by their name only and Claude picks them less reliably: `maxxing doctor` tells which
+  ones the last session got that way. Keep a skill that only one project uses in that project
+  (`projects/<p>/.claude/skills/`: loaded only in its topics). `disable-model-invocation: true` hides a skill from
+  Claude entirely (only `/name` starts it): keep it for the ones you always start yourself.
 - Put helper scripts next to `SKILL.md` and reference them by path.
 - Ask Claude to write the skill for you after you have done a task together once: "turn what we
   just did into a skill".
