@@ -1022,3 +1022,14 @@ def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
     assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
+
+
+def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const O = Intl.DateTimeFormat
+        let built = 0
+        Intl.DateTimeFormat = function (...a) { built++; return new O(...a) }
+        const shown = new Set()
+        for (let i = 0; i < 1000; i++) shown.add(m.fmtDate(1794816000 + i, 'en', 'Mars/Base') !== '')
+        Intl.DateTimeFormat = O
+        return [built <= 2, [...shown]]""")
+    assert out == [True, [True]]
