@@ -961,3 +961,19 @@ def test_an_agent_file_picked_last_is_the_one_imported():
     assert "const n = ++picked.current" in pick
     assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(")
     assert pick.index("if (n !== picked.current) return") < pick.index("setName(")
+
+
+def test_a_team_popup_being_answered_is_never_pushed_out_by_new_chats(tmp_path):
+    src = (WEB / "features" / "team" / "MessagePopup.tsx").read_text(encoding="utf-8")
+    keep = src[src.index("function keep(list: Popup[]): Popup[] {"):]
+    keep = keep[:keep.index("\n}\n") + 3].replace("(list: Popup[]): Popup[]", "(list)")
+    (tmp_path / "keep.ts").write_text("const POPUP_CHATS = 3\nexport const writingChats = new Set()\n"
+                                      f"export {keep}", encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "keep.ts", """let list = []
+        const show = (chat) => { list = m.keep([{ chat }, ...list.filter((p) => p.chat !== chat)]) }
+        show('A'); m.writingChats.add('A'); show('B'); show('C'); show('D')
+        const one = list.map((p) => p.chat)
+        m.writingChats.delete('A'); show('E')
+        return [one, list.map((p) => p.chat)]""")
+    assert out == [["D", "C", "A"], ["E", "D", "C"]]
+    assert "keep([{ chat, open, lines: [line] }, ...list])" in src and "writingChats.add(id)" in src
