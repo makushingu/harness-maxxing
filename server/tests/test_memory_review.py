@@ -399,3 +399,14 @@ def test_accept_in_settings_when_the_memory_cannot_be_written_says_so(mx, monkey
     monkeypatch.setattr(mr, "_apply", full)
     said = mr.decide(pid, "accept")
     assert said.startswith("not written")
+
+
+def test_a_proposal_without_its_state_is_left_out(mx, client):
+    good = _stored()
+    d = mr._data()
+    d["proposals"].append({"id": "broken", "level": "global"})
+    mr._write(d)
+    assert mr.reject("broken") == "unknown or already handled"
+    assert mr.decide("broken", "accept") == "unknown or already handled"
+    assert [x["id"] for x in mr.load()] == [good]
+    assert client.get("/api/memory/review").status_code == 200

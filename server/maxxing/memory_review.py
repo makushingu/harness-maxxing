@@ -140,7 +140,9 @@ def _write(d: dict) -> None:
 
 
 def load() -> list[dict]:
-    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")]
+    """The proposals; an entry without its id, state, level, action or path (a hand edit) is left out."""
+    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")
+            and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path"))]
 
 
 def _save(items: list[dict]) -> None:
