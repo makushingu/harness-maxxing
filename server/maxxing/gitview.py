@@ -108,6 +108,7 @@ def clear_cache() -> None:
         _summaries.clear()
         _git_files.clear()
         _access.clear()
+        _commits.clear()
 
 
 # ---- local repositories ---------------------------------------------------------------------
@@ -300,6 +301,14 @@ def resolve(path: str) -> Path:
         if p == root or p.parent == p:
             raise GitError(404, "not_a_repo", f"{path} is not inside a git repository")
         p = p.parent
+    # a .git file ("gitdir: /elsewhere") or a worktree points git at another folder: it must be inside the root too
+    try:
+        dirs = _git(p, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").splitlines()
+        inside = all(d and (Path(d).resolve() == root or root in Path(d).resolve().parents) for d in dirs)
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise GitError(403, "outside_root", f"the git folder of {path} is outside the files root ({root})")
     return p
 
 
@@ -468,6 +477,10 @@ def _object_commit(repo: Path, prefix: str) -> str:
     return out.pop()
 
 
+_commits: dict[tuple[str, str], dict] = {}   # (repo, full sha) -> detail: a commit never changes (newest used last)
+COMMIT_CACHE_MAX = 64
+
+
 def commit(path: str, sha: str) -> dict:
     repo = resolve(path)
     if not SHA_RE.match(sha or ""):
@@ -479,23 +492,35 @@ def commit(path: str, sha: str) -> dict:
     except GitError:
         raise GitError(404, "no_commit", "no such commit") from None
     sha = found
+    key = (str(repo), sha)
+    with _lock:
+        hit = _commits.pop(key, None)
+        if hit is not None:
+            _commits[key] = hit
+            return hit
     head = _git(repo, "show", "-s", "--no-show-signature", f"--format=%H{FMT_SEP}%P{FMT_SEP}%an{FMT_SEP}%ae{FMT_SEP}%ct{FMT_SEP}%B", sha)
     h, parents, an, ae, ct, body = (head.split(SEP, 5) + [""] * 6)[:6]
     files = []
     show = ("show", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--format=", "--numstat",
             "--diff-merges=first-parent")
-    stat = _git(repo, *show, "--no-renames", sha)
-    if stat.count("\n") <= RENAMES_MAX_FILES:      # rename detection pairs every file: only on a commit of normal size
-        stat = _git(repo, *show, "-M", sha)
+    # count the files from the trees alone (--raw reads no content), then diff the contents once
+    raw = _git(repo, *(a for a in show if a != "--numstat"), "--raw", "--no-renames", sha)
+    small = raw.count("\n") <= RENAMES_MAX_FILES  # rename detection pairs every file: only on a commit of normal size
+    stat = _git(repo, *show, "-M" if small else "--no-renames", sha)
     for ln in stat.splitlines():
         cols = ln.split("\t")
         if len(cols) == 3:
             add, rem, name = cols
             files.append({"path": name, "additions": int(add) if add.isdigit() else None,
                           "deletions": int(rem) if rem.isdigit() else None})
-    return {"sha": h, "parents": parents.split(), "author": an, "email": ae,
-            "date": int(ct) if ct.isdecimal() and ct.isascii() else 0,
-            "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files)}
+    out = {"sha": h, "parents": parents.split(), "author": an, "email": ae,
+           "date": int(ct) if ct.isdecimal() and ct.isascii() else 0,
+           "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files)}
+    with _lock:
+        _commits[key] = out
+        while len(_commits) > COMMIT_CACHE_MAX:
+            del _commits[next(iter(_commits))]
+    return out
 
 
 # ---- GitHub -------------------------------------------------------------------------------

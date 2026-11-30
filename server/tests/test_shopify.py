@@ -226,3 +226,27 @@ def test_an_unknown_timezone_falls_back_to_utc(mx, monkeypatch):
     real = httpx.Client
     monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     assert shopify.card(force=True)["title"] == "Shopify · S"
+
+
+def test_concurrent_refreshes_on_a_cold_cache_fetch_the_store_once(mx, monkeypatch):
+    import threading
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    calls = []
+
+    def handler(r):
+        calls.append(1)
+        time.sleep(0.3)
+        return httpx.Response(200, json={"data": {"shop": {"name": "Shop", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None}, "edges": []}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    cards = []
+    threads = [threading.Thread(target=lambda: cards.append(shopify.card())) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(cards) == 8 and all(c["title"] == "Shopify · Shop" for c in cards)
+    assert len(calls) == 1

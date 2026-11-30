@@ -532,6 +532,7 @@ def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch
     big = gitview.commit(str(repo), sha)
     assert sorted(f["path"] for f in big["files"]) == ["f1.txt", "moved.txt"] and big["files_total"] == 2
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 2000)
+    gitview.clear_cache()                               # a commit's detail is cached
     small = gitview.commit(str(repo), sha)
     assert [f["path"] for f in small["files"]] == ["f1.txt => moved.txt"]
 
@@ -598,3 +599,31 @@ def test_a_graph_of_many_branches_does_not_ask_git_for_each_one(repo, monkeypatc
     monkeypatch.setattr(gitview, "_git", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
     assert gitview.graph(str(repo), branches=names + ["v1", "nope"]) == first
     assert len(calls) <= 8, calls                # the tag and the unknown name still ask git
+
+
+def test_commit_detail_diffs_the_contents_once_then_is_cached(repo, monkeypatch):
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    gitview.clear_cache()
+    calls = []
+    real = gitview._git
+    monkeypatch.setattr(gitview, "_git", lambda r, *a, **kw: calls.append(a) or real(r, *a, **kw))
+    first = gitview.commit(str(repo), sha)
+    assert sum("--numstat" in a for a in calls) == 1 and first["files_total"] >= 1
+    n = len(calls)
+    assert gitview.commit(str(repo), sha) == first
+    assert not any(a[0] == "show" for a in calls[n:])  # served by the cache
+
+
+def test_a_git_file_pointing_outside_the_files_root_is_refused(repo, tmp_path_factory):
+    """A folder under the root whose .git file says "gitdir: /elsewhere" must not show that other repository."""
+    outside = tmp_path_factory.mktemp("outside-repo")                      # not under the files root
+    _git(outside, "init", "-q")
+    _git(outside, "-c", "user.name=x", "-c", "user.email=x@y", "commit", "-q", "--allow-empty", "-m", "OUTSIDE-SECRET")
+    inner = repo.parent / "points-out"
+    inner.mkdir()
+    (inner / ".git").write_text(f"gitdir: {outside / '.git'}\n")
+    for call in (lambda: gitview.graph(str(inner)), lambda: gitview.commit(str(inner), "0000000")):
+        with pytest.raises(gitview.GitError) as e:
+            call()
+        assert e.value.code == "outside_root"
+    assert gitview.graph(str(repo))["commits"]                               # a normal clone still works

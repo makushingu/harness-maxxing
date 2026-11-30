@@ -28,10 +28,13 @@ const one = (s: string, max = 160) => {
 
 /** Commands that delete or rewrite for good, whatever the sentence in front says. */
 const DANGER =
-  /(^|[;&|(]\s*|\s)(rm\s+-[a-z]*[rf]|rm\s|rmdir\s|shred\s|mkfs|dd\s+if=|truncate\s)|git\s+(reset\s+--hard|clean\s+-[a-z]*f|push\s+[^|;&]{0,200}(--force|-f\b)|branch\s+-D|checkout\s+--\s|restore\s)|\b(drop|truncate)\s+(table|database|schema)\b|\bdelete\s+from\b|>\s*\/dev\/sd/i
+  /(^|[;&|(]\s*|\s)(rm\s+-[a-z]*[rf]|rm\s|rmdir\s|shred\s|mkfs|dd\s+if=|truncate\s)|git\s+(reset\s+--hard|clean\s+-[a-z]*f|push\s[^|;&]{0,200}(--force|--delete|(?<!\S)(-[a-z]*[fd][a-z]*\b|\+\S|:\S))|branch\s+-D|checkout\s+--\s|restore\s)|\bfind\s[^|;&]{0,200}\s-delete\b|\b(drop|truncate)\s+(table|database|schema)\b|\bdelete\s+from\b|>\s*\/dev\/sd/i
+
+/** Bounded like the parsing below, but wider: a dangerous line late in a pasted script still gets its badge. */
+const DANGER_MAX = 100_000
 
 function isDangerous(command: string): boolean {
-  return DANGER.test(command)
+  return DANGER.test(command.length > DANGER_MAX ? command.slice(0, DANGER_MAX) : command)
 }
 
 /** Longer commands are parsed on their start only (a here-document, a pasted script): bounded work per card. */
