@@ -472,15 +472,15 @@ providers:[{id, label, kind:"subscription"|"key", connected:bool|null}], needs:[
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/engines` | – | `{active, engines:[Engine]}` |
+| GET | `/api/engines` | – | `{active, default, engines:[Engine], problems:{<id>: reason}}` (`problems`: engine modules that could not be loaded) |
 | PUT | `/api/engines` | `{engine?, settings?: {<id>: {model?, small_model?, favorites?:[model]}}}` | same as GET · `settings` first (`engines.settings_changes`: at most 40 favourites), then `engine` switches the whole of Harness (every session at its next message) · `400 bad_engine` (unknown), `400 bad_model` (not a model that engine runs: `engines.model_fits`), `409 not_ready` (message = what it lacks: not installed, not signed in, its model's provider key not selected, not available yet) |
 | GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode, agents if it has none, agents with a sandbox / approvals it cannot do, permission modes in use it cannot do): counts only · `404 bad_engine` |
 | GET | `/api/engines/models?engine=` | – | `{engine, label, default, models:[{id, provider, base:bool, missing:"" \| reason, free:bool}]}` - the chat's model list (composer, new session, Telegram) of the active engine (or `engine`): its own models, then its favourites; `missing` = its provider has no key selected (shown, not usable) · `404 bad_engine` |
 | GET | `/api/engines/{id}/catalog` | – | `{engine, groups:[{provider, label, connected:bool\|null, models:[{id, name, free}]}]}` - every model it could run, by provider (to pick favourites: OpenCode's catalogue; the engine's own list + the catalogues of its `via` providers) · `404 bad_engine` |
 | POST | `/api/engines/{id}/install` | – | same as GET, once the pinned version is installed (a download: minutes) · `400 bad_engine` (its module has no `install`: Claude Code updates itself), `409 busy`, `502 install_failed` |
-| POST | `/api/engines/codex/login` | – | `{state:"waiting"\|"done"\|"failed"\|"idle", url, code, error}` - starts `codex login --device-auth` (ChatGPT plan; one at a time, a second POST returns the running one), answers once the URL and the code are read (20 s at most) · `409 not_installed` |
-| GET | `/api/engines/codex/login` | – | the same object: `waiting` until the code is entered, then `done` (bus `engines`) or `failed` (`error`: what to do, e.g. turn on device code authorization in ChatGPT; the code expires after 15 min) |
-| DELETE | `/api/engines/codex/login` | – | the same object, `idle`: cancels a sign-in waiting for its code |
+| POST | `/api/engines/{id}/login` | – | `{state:"waiting"\|"done"\|"failed"\|"idle", url, code, error}` - starts the engine's sign-in by a code (its module's `login_device`; Codex: `codex login --device-auth`) · `404 no_login` (the engine has no sign-in of its own) · `409 not_installed` |
+| GET | `/api/engines/{id}/login` | – | the same object: `waiting` until the code is entered, then `done` (bus `engines`) or `failed` (`error`: what to do) |
+| DELETE | `/api/engines/{id}/login` | – | the same object, the sign-in in progress cancelled (`login_cancel`) |
 
 Bus topic `engines` (also on a provider change). `/api/usage` gains `engine`: the active engine and what pays its default model, `{id, label, model, provider, provider_label, quota}` (`provider` `claude` = the Claude plan of the same payload; `openrouter` = `quota` `{used, limit, remaining}` in dollars of the selected key, `limit` / `remaining` null without a limit; another provider: `quota` null).
 

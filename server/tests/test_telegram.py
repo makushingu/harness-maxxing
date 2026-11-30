@@ -581,7 +581,7 @@ async def test_live_status_message(api, tg, svc, monkeypatch):
     await wait_for(lambda: svc.sent, what="send")
     sid = svc.sent[0]["sid"]
     svc.events[sid] = [
-        {"type": "tool_use", "id": "t0", "name": "TodoWrite", "summary": "TodoWrite (2 items)",
+        {"type": "tool_use", "id": "t0", "name": "TodoWrite", "kind": "todo", "summary": "TodoWrite (2 items)",
          "input": {"todos": [{"content": "Read the code", "status": "completed"},
                              {"content": "Fix the bug", "activeForm": "Fixing the bug", "status": "in_progress"}]}},
         {"type": "tool_use", "id": "t1", "name": "Read", "summary": "Read src/app.py"},
