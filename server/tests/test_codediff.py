@@ -459,3 +459,20 @@ def test_a_huge_file_diff_stops_git_even_when_everything_is_asked(repo, monkeypa
     assert d["cut"] and 40_000 < d["lines"] <= 50_000
     small = codediff.diff(repo, head, codediff.snapshot(repo), "a.txt", full=True)
     assert not small["cut"]
+
+
+def test_views_opened_together_photograph_the_tree_once(repo, monkeypatch):
+    (repo / "a.txt").write_text("one\nTWO\nthree\n")
+    calls = []
+    real = codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    v1 = codediff.view(repo, "uncommitted")
+    v2 = codediff.view(repo, "uncommitted")
+    assert v1["files"] == v2["files"] and calls.count("add") == 1 and calls.count("diff") == 2, calls
+    _git(repo, "add", "a.txt")                        # the index changed: a new photo
+    (repo / "keep.txt").write_text("changed\n")
+    codediff.view(repo, "uncommitted")
+    assert calls.count("add") == 2
+    monkeypatch.setattr(codediff, "SNAP_TTL", 0)      # and once it is old
+    (repo / "new.txt").write_text("n\n")
+    assert "new.txt" in [f["path"] for f in codediff.view(repo, "uncommitted")["files"]]

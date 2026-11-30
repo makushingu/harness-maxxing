@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -159,11 +160,39 @@ def head_sha(repo: Path) -> str | None:
 
 # ---- photos ---------------------------------------------------------------------------------------------------
 
+SNAP_TTL = 3.0                      # seconds a photo taken for a view is reused by the next view / file diff
+_snaps: dict[str, tuple[tuple, float, str]] = {}
+_snaps_lock = threading.Lock()
+
+
+def _index_stamp(index: Path) -> tuple | None:
+    try:
+        st = index.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 def snapshot(repo: Path, ref: str | None = None) -> str:
-    """Photograph the working tree; returns a commit sha (kept under `ref` when given)."""
+    """Photograph the working tree; returns a commit sha (kept under `ref` when given). Without `ref` (a view, a
+    file's diff), a photo taken less than SNAP_TTL seconds ago with the same HEAD and index is reused: opening the
+    Changes view and its files does not hash the whole tree again each time."""
     real_index = Path(_git(repo, "rev-parse", "--git-path", "index").strip())
     if not real_index.is_absolute():
         real_index = repo / real_index
+    key = (head_sha(repo), _index_stamp(real_index))
+    if ref is None:
+        with _snaps_lock:
+            got = _snaps.get(str(repo))
+        if got and got[0] == key and time.monotonic() - got[1] < SNAP_TTL:
+            return got[2]
+    sha = _photo(repo, real_index, key[0], ref)
+    with _snaps_lock:
+        _snaps[str(repo)] = (key, time.monotonic(), sha)
+    return sha
+
+
+def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
     with tempfile.TemporaryDirectory(prefix="mx-snap-") as tmp:
         idx = Path(tmp) / "index"
         if real_index.exists():
@@ -171,7 +200,6 @@ def snapshot(repo: Path, ref: str | None = None) -> str:
         env = {"GIT_INDEX_FILE": str(idx)}
         _git(repo, "add", "-A", "--", ".", env=env, timeout=WRITE_TIMEOUT)
         tree = _git(repo, "write-tree", env=env).strip()
-    head = head_sha(repo)
     ident = {"GIT_AUTHOR_NAME": "Harness", "GIT_AUTHOR_EMAIL": "harness@localhost",
              "GIT_COMMITTER_NAME": "Harness", "GIT_COMMITTER_EMAIL": "harness@localhost"}
     sha = _git(repo, "commit-tree", tree, *(["-p", head] if head else []), "-m", "Harness photo", env=ident).strip()
@@ -228,8 +256,28 @@ def _summary(repo: Path, pre: str, post: str, approx: bool, files: list[dict]) -
 
 # ---- reading --------------------------------------------------------------------------------------------------
 
+_numstats: dict[tuple[str, str, str], list[dict]] = {}
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
 def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[dict]:
-    """Files changed between two tree-ish: [{path, old, status, add, del, binary}]."""
+    """Files changed between two tree-ish: [{path, old, status, add, del, binary}]. Between two commit ids (they
+    never change) the answer is kept: a view opened again on the same photo does not diff the trees again."""
+    if paths or not (_SHA.fullmatch(a) and _SHA.fullmatch(b)):
+        return _numstat(repo, a, b, paths)
+    k = (str(repo), a, b)
+    with _snaps_lock:
+        got = _numstats.get(k)
+    if got is None:
+        got = _numstat(repo, a, b, None)
+        with _snaps_lock:
+            if len(_numstats) >= 64:
+                _numstats.pop(next(iter(_numstats)))
+            _numstats[k] = got
+    return [dict(f) for f in got]
+
+
+def _numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[dict]:
     st = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--name-status", "-z", a, b, "--", *(paths or []),
                 env=_LITERAL)
     ns = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--numstat", "-z", a, b, "--", *(paths or []),
