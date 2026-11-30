@@ -1073,3 +1073,13 @@ def test_a_guide_poll_waits_for_a_step_made_while_it_waited(tmp_path):
       acts.patch({ index: 2 })
       return (await poll).index""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
     assert out == 2
+
+
+def test_a_guide_card_request_that_fails_shows_the_card_failed(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      QC.setQueryData(null, { index: 0, cards: { done: { status: 'ready', intro: 'x', at: 1 } } })
+      API.post = () => Promise.reject(new Error('offline'))
+      await m.useGuideActions().cards(['a', 'done'])
+      const c = QC.getQueryData().cards
+      return [c.a.status, c.done.status]""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == ["failed", "ready"]

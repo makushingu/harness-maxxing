@@ -90,7 +90,15 @@ export function useGuideActions() {
       saving
         .then(() => api.post<GuideState>('/api/guide/cards', { steps, force }))
         // only the cards: the progress may have moved since
-        .then((s) => qc.setQueryData(KEY, (old: GuideState | undefined) => (old ? { ...old, cards: s.cards } : s)), () => undefined),
+        .then((s) => qc.setQueryData(KEY, (old: GuideState | undefined) => (old ? { ...old, cards: s.cards } : s)), () =>
+          // not asked (network, restart): the asked cards show failed with their Retry, not a spinner forever
+          qc.setQueryData(KEY, (old: GuideState | undefined) => {
+            if (!old) return old
+            const cards = { ...old.cards }
+            for (const st of steps) if (cards[st]?.status !== 'ready') cards[st] = { ...cards[st], status: 'failed', at: cards[st]?.at ?? Date.now() / 1000 }
+            return { ...old, cards }
+          }),
+        ),
     reset: () => {
       seq++
       const req = api.post<GuideState>('/api/guide/reset').then(set)
