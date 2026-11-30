@@ -17,31 +17,49 @@ import json
 import time
 import urllib.request
 
-# kind      subscription (signed in by its engine) | key (an API key of the vault)
+# The KEY providers: an API key of the vault, usable by every engine whose module names it (`PROVIDERS = (...)`).
+# A SUBSCRIPTION belongs to its engine (the engine signs in itself): the engine's module declares it
+# (`SUBSCRIPTION = {id, label, url, quota}`), so adding an engine never edits this file.
 # env       the variable the engines read for this key
-# engines   the engines that may use it
 # anthropic / openai   its Anthropic- / OpenAI-compatible API (an engine with its own provider goes through it)
-# quota     how its remaining usage is read (usage()): claude | chatgpt | openrouter | "" (not shown)
+# quota     how its remaining usage is read (usage()): the engine's own (a subscription) | openrouter | "" (not shown)
 # catalog   public list of its models (Settings -> Engine, favourites)
-PROVIDERS: list[dict] = [
-    {"id": "claude", "label": "Claude subscription", "kind": "subscription", "engines": ["claude-code"],
-     "quota": "claude", "url": "https://claude.ai"},
-    {"id": "chatgpt", "label": "ChatGPT subscription", "kind": "subscription", "engines": ["codex"],
-     "quota": "chatgpt", "url": "https://chatgpt.com"},
+KEY_PROVIDERS: list[dict] = [
     {"id": "openrouter", "label": "OpenRouter", "kind": "key", "env": "OPENROUTER_API_KEY",
-     "engines": ["claude-code", "codex", "opencode"], "anthropic": "https://openrouter.ai/api",
-     "openai": "https://openrouter.ai/api/v1", "quota": "openrouter",
+     "anthropic": "https://openrouter.ai/api", "openai": "https://openrouter.ai/api/v1", "quota": "openrouter",
      "catalog": "https://openrouter.ai/api/v1/models", "url": "https://openrouter.ai/keys"},
-    {"id": "anthropic", "label": "Anthropic API", "kind": "key", "env": "ANTHROPIC_API_KEY",
-     "engines": ["opencode"], "quota": "", "url": "https://console.anthropic.com/settings/keys"},
-    {"id": "openai", "label": "OpenAI API", "kind": "key", "env": "OPENAI_API_KEY",
-     "engines": ["codex", "opencode"], "quota": "", "url": "https://platform.openai.com/api-keys"},
+    {"id": "anthropic", "label": "Anthropic API", "kind": "key", "env": "ANTHROPIC_API_KEY", "quota": "",
+     "url": "https://console.anthropic.com/settings/keys"},
+    {"id": "openai", "label": "OpenAI API", "kind": "key", "env": "OPENAI_API_KEY", "quota": "",
+     "url": "https://platform.openai.com/api-keys"},
 ]
-BY_ID = {p["id"]: p for p in PROVIDERS}
+
+
+def all_providers() -> list[dict]:
+    """Every provider with the engines that use it: the engines' subscriptions first, then the key providers."""
+    from maxxing import engines
+    subs, keys = [], [{**p, "engines": []} for p in KEY_PROVIDERS]
+    for eid in engines.registry():
+        mod = engines.module(eid)
+        sub = getattr(mod, "SUBSCRIPTION", None)
+        if isinstance(sub, dict) and sub.get("id"):
+            subs.append({"quota": "", "url": "", **sub, "kind": "subscription", "engines": [eid]})
+        for p in keys:
+            if p["id"] in getattr(mod, "PROVIDERS", ()):
+                p["engines"].append(eid)
+    return subs + keys
+
+
+def __getattr__(name: str):
+    if name == "PROVIDERS":
+        return all_providers()
+    if name == "BY_ID":
+        return {p["id"]: p for p in all_providers()}
+    raise AttributeError(name)
 
 
 def get(pid: str) -> dict | None:
-    return BY_ID.get(pid)
+    return next((p for p in all_providers() if p["id"] == pid), None)
 
 
 def chosen_key(cfg: dict, pid: str) -> str:
@@ -64,7 +82,7 @@ def connected(cfg: dict, pid: str) -> bool:
 
 
 def for_engine(engine: str) -> list[dict]:
-    return [p for p in PROVIDERS if engine in p["engines"]]
+    return [p for p in all_providers() if engine in p["engines"]]
 
 
 # the credentials an engine's CLI reads from its environment: a turn of another engine gets none of them but the key
@@ -78,14 +96,12 @@ CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_T
 
 def needed(engine: str, model: str) -> set[str] | None:
     """The key providers a turn of `engine` on `model` goes through (None = unknown: an engine of any provider
-    without a model chosen). Claude Code on its own: none (its sign-in); Codex on a bare id: OpenAI (its key, when
-    no ChatGPT sign-in)."""
+    without a model chosen). A bare id: the engine's vendor API when it accepts its key (Codex: OpenAI, when no
+    ChatGPT sign-in), else none (Claude Code: its own sign-in)."""
     from maxxing import engines
     p = engines.provider_of(model)
     if p:
         return {p}
-    if engine == engines.DEFAULT:
-        return set()
     if engines.caps(engine)["models"] == "provider":
         return None
     return {q["id"] for q in for_engine(engine)            # its vendor's own API (not a compatible one: OpenRouter)
@@ -95,30 +111,29 @@ def needed(engine: str, model: str) -> set[str] | None:
 def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> dict[str, str]:
     """What a turn of `engine` changes in its environment ("" = removed): the key selected for the provider its model
     goes through, under the name the engine reads, and nothing else; for an engine with its own provider whose model
-    goes through another one (Claude Code on `openrouter/...`), that provider's compatible API in place of its own.
-    Another engine than Claude Code loses every other credential (CREDENTIALS: Claude Code's sign-in, keys exposed
-    from the vault or named by an agent). `agent`: a model of an unknown provider gets no key at all."""
+    goes through another one (`openrouter/...`), that provider's compatible API in place of its own.
+    The engine loses every other credential its CLI could pick up by itself (its module's `DROPS_CREDENTIALS`,
+    CREDENTIALS by default: another engine's sign-in, keys exposed from the vault or named by an agent; Claude Code
+    reads none of them and keeps its own sign-in: ()). `through_provider(provider, key, model)` of its module gives
+    the environment that sends it through a compatible API. `agent`: a model of an unknown provider gets no key at all."""
     from maxxing import engines
     out: dict[str, str] = {}
     need = needed(engine, model)
     if need is None:
         need = set() if agent else {p["id"] for p in for_engine(engine) if p["kind"] == "key"}
-    if engine != engines.DEFAULT:
-        out = {k: "" for k in CREDENTIALS}
+    mod = engines.module(engine)
+    out = {k: "" for k in getattr(mod, "DROPS_CREDENTIALS", CREDENTIALS)}
     for p in for_engine(engine):
         if p["kind"] == "key" and p["id"] in need:
             out[p["env"]] = key_value(cfg, p["id"])
     via = engines.provider_of(model) if engines.caps(engine)["models"] != "provider" else ""
     p = get(via) if via else None
-    if engine == engines.DEFAULT and p and p.get("anthropic"):
-        key = key_value(cfg, via)
-        name = model[len(via) + 1:]
-        out.update({"ANTHROPIC_BASE_URL": p["anthropic"], "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": "",
-                    "CLAUDE_CODE_OAUTH_TOKEN": "",
-                    # Claude Code's own background calls (titles, summaries) ask for its small model by name
-                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": name, "ANTHROPIC_DEFAULT_SONNET_MODEL": name,
-                    "ANTHROPIC_DEFAULT_OPUS_MODEL": name, "ANTHROPIC_SMALL_FAST_MODEL": name})
-        out.pop(p["env"], None)          # its key goes as ANTHROPIC_AUTH_TOKEN; the variable keeps what it had
+    through = getattr(mod, "through_provider", None)
+    if p and through:                    # an engine with its own provider, on a model of another one
+        got = through(p, key_value(cfg, via), model[len(via) + 1:])
+        if got:                          # its key goes under the names the engine reads; the provider's own variable
+            out.pop(p["env"], None)      # keeps what the session had
+            out.update(got)
     return out
 
 

@@ -49,6 +49,8 @@ def events(lines: Iterable[str], types: Iterable[str] | None = None, sub: bool =
             if (want is None or t in want) and (sub or not ev.get("sub")):
                 yield ev
             continue
+        if C.newer(ev):
+            continue                                     # a later Harness wrote it: not ours to guess
         if legacy is None:
             from maxxing.engines import claude_code as legacy
         try:

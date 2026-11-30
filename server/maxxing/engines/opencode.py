@@ -36,6 +36,15 @@ from pathlib import Path
 from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
 
 ID, LABEL = "opencode", "OpenCode"
+PROVIDERS = ("openrouter", "anthropic", "openai")     # key providers it accepts (providers.KEY_PROVIDERS)
+# What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
+CAPS: dict = {
+    "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"], "resume": True, "steer": True,
+    "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
+    "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "reported", "quotas":
+    False, "effort": [], "models": "provider", "images": False, "thinking": True, "agents": True, "tool_rules":
+    True, "oneshot": True, "via": [],
+}
 TOOL_RULES = True       # CAPS `tool_rules`: its permissions refuse what the turn's tool rules refuse
 FORWARDED_ENV = ("MAXXING_OPENCODE_BIN", "FAKE_OPENCODE_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)

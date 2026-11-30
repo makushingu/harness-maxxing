@@ -243,4 +243,4 @@ def test_a_helper_engine_gets_only_the_key_of_its_models_provider_in_its_environ
         for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY"):
             assert k not in env, (eid, k)
         assert json.loads(plan.first)["cmd"] == "start" and plan.cwd == str(mx["ws"])
-        assert plan.argv[-2:] == ["-m", f"maxxing.engines.{eid}"] or plan.argv[-1].endswith(f"{eid}.py")
+        assert plan.argv[-3:] == [plan.argv[-3], "maxxing.engines", eid] or plan.argv[-1].endswith(f"{eid}.py")

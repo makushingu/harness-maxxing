@@ -71,7 +71,7 @@ PERSIST = (
     "~/.config/systemd", "~/.config/autostart", "~/.config/environment.d", "~/.local/bin", "~/.local/share/claude",
     "~/.claude.json", "@claude",
     # Harness: its code, its state (vault, crons, settings), what its server loads, the owner's settings of a topic
-    "@code", "@state", "@workspace/extensions", "@workspace/.claude", "@workspace/projects/*/.claude",
+    "@code", "@state", "@workspace/extensions", "@workspace/engines", "@workspace/.claude", "@workspace/projects/*/.claude",
     "@workspace/projects/*/topics/*/.claude", "@workspace/projects/*/topics/*/.mcp.json",
     "@workspace/projects/*/topics/*/.maxxing.json", "@workspace/projects/*/topics/*/agents/*/agent.json",
     "@workspace/projects/*/topics/*/agents/*/.claude",

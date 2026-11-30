@@ -252,6 +252,12 @@ def loads(line: str) -> dict | None:
     return e if not check(e) else None
 
 
+def newer(ev: Any) -> bool:
+    """A journal line written by a later version of Harness (its `v` is above ours): never read as something else."""
+    v = ev.get("v") if isinstance(ev, dict) else None
+    return isinstance(v, int) and not isinstance(v, bool) and v > VERSION
+
+
 # ---- policy ------------------------------------------------------------------------------------------------------
 @dataclass
 class Policy:
@@ -371,7 +377,7 @@ class LaunchPlan:
 # The native form, read by the helper programs (engines/helper.py). A driver that translates in the runner's process
 # (Claude Code) writes its CLI's own lines instead: both go through Engine.encode_*.
 def cmd_start(spec: TurnSpec) -> str:
-    return json.dumps({"cmd": "start", "spec": spec.to_json()}) + "\n"
+    return json.dumps({"cmd": "start", "protocol": VERSION, "spec": spec.to_json()}) + "\n"
 
 
 def cmd_message(text: str) -> str:

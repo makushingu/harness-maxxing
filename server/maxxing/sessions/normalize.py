@@ -141,6 +141,12 @@ def normalize(ev: dict) -> list[dict]:
         if t not in C.SERVED or ev.get("sub") or not _finite(ev):
             return []
         return [_served(ev, at)]
+    if C.newer(ev):                        # written by a later Harness (after a rollback): said once per turn,
+        if t == "init":                    # never read as another format
+            return [{"type": "note", "level": "warn", "at": at, "text":
+                     f"This turn was written by a newer version of Harness (journal format {ev.get('v')}): "
+                     "update Harness to read it."}]
+        return []
     if not isinstance(t, str) or t.startswith("mx_"):
         return []
     # a journal written before Harness stored its own events: the raw lines of Claude Code

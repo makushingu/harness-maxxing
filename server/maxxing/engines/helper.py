@@ -462,6 +462,10 @@ def read_start() -> contract.TurnSpec | None:
     try:
         d = json.loads(sys.stdin.readline())
         if isinstance(d, dict) and d.get("cmd") == "start" and isinstance(d.get("spec"), dict):
+            if d.get("protocol", contract.VERSION) != contract.VERSION:      # said, never guessed
+                sys.stderr.write(f"harness: this helper speaks protocol {contract.VERSION}, Harness sent "
+                                 f"{d.get('protocol')}: the engine's module and Harness are not the same version\n")
+                return None
             return contract.TurnSpec.from_json(d["spec"])
     except (ValueError, TypeError, RecursionError):
         pass

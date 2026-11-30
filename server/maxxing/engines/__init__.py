@@ -57,44 +57,117 @@ DEFAULT = "claude-code"
 #   tool_rules    an agent's forbidden tools (disallowed_tools) are enforced
 #   oneshot       short internal calls (titles, summaries, Team, commit messages: engines.quick)
 #   via           providers other than its own a model may go through (`openrouter/vendor/model`)
-CAPS: dict[str, dict] = {
-    "claude-code": {
-        "label": "Claude Code", "vendor": "Anthropic", "status": "ready", "auth": ["subscription", "api_key"],
-        "resume": True, "steer": True, "inject": True, "aside": True, "plan_mode": True, "approvals": True,
-        "modes": ["bypass", "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "native",
-        "memory": "native", "skills": True, "mcp": True, "cost": "reported", "quotas": True,
-        "effort": ["low", "medium", "high", "xhigh", "max"], "models": "default", "images": True, "thinking": True,
-        "agents": True, "tool_rules": True, "oneshot": True, "via": ["openrouter"],
-    },
-    "opencode": {
-        "label": "OpenCode", "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"],
-        "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
-        "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
-        "cost": "reported", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
-        "agents": True, "tool_rules": True, "oneshot": True, "via": [],
-    },
-    "codex": {
-        "label": "Codex", "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"],
-        "resume": True, "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
-        "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
-        "cost": "estimated", "quotas": False, "effort": ["low", "medium", "high", "xhigh"], "models": "default",
-        "images": False, "thinking": True, "agents": True, "tool_rules": False, "oneshot": True,
-        "via": ["openrouter"],
-    },
-}
-ORDER = ("claude-code", "opencode", "codex")
+#
+# Each engine module declares its own row (`CAPS`), next to its driver: an engine is ONE module of this package
+# (`engines/<id>.py`: ID, LABEL, CAPS, Driver...) or one dropped in the workspace (`<workspace>/engines/<id>/engine.py`),
+# found by `registry()` - there is no list of engines to edit. A module that cannot be loaded, or whose CAPS lack a
+# key, is not an engine: it is named with the reason in `problems()` (maxxing doctor, Settings -> Engine), never
+# skipped in silence.
+CAP_KEYS = ("label", "vendor", "status", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals",
+            "modes", "sandbox", "memory", "skills", "mcp", "cost", "quotas", "effort", "models", "images",
+            "thinking", "agents", "tool_rules", "oneshot", "via")
+SHIPPED = ("claude_code", "opencode", "codex")       # this package's engine modules, in the order of the UI
+PLUGIN_FILE = "engine.py"                             # <workspace>/engines/<id>/engine.py
+
+_REG: dict = {"caps": None, "modules": {}, "problems": {}}
+
+
+def _plugin_files() -> list[Path]:
+    try:
+        from maxxing import config
+        root = Path(config.workspace()) / "engines"
+    except Exception:  # noqa: BLE001 - no workspace yet (first start): the shipped engines only
+        return []
+    return sorted(root.glob(f"*/{PLUGIN_FILE}")) if root.is_dir() else []
+
+
+def _check(mod, name: str) -> str:
+    """Why a module is not an engine ("" = it is)."""
+    for attr in ("ID", "LABEL", "CAPS", "Driver"):
+        if not hasattr(mod, attr):
+            return f"no `{attr}`"
+    caps_, eid = mod.CAPS, str(mod.ID)
+    if not isinstance(caps_, dict) or not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", eid):
+        return "`ID` must be lower-case letters, digits and dashes; `CAPS` a dict"
+    missing = [k for k in CAP_KEYS if k not in {**caps_, "label": 1}]
+    if missing:
+        return "CAPS lack " + ", ".join(missing)
+    from maxxing.engines import contract
+    drv = mod.Driver
+    if not (isinstance(drv, type) and issubclass(drv, contract.Engine)):
+        return "`Driver` is not a contract.Engine"
+    if getattr(mod, "PROTOCOL", contract.VERSION) != contract.VERSION:
+        return f"written for protocol {getattr(mod, 'PROTOCOL', None)}, this Harness speaks {contract.VERSION}"
+    return ""
+
+
+def registry() -> dict[str, dict]:
+    """{engine id: its CAPS row}, shipped engines first (SHIPPED), then the workspace's, by id. Loaded once."""
+    if _REG["caps"] is not None:
+        return _REG["caps"]
+    import importlib
+    import importlib.util
+    caps_: dict[str, dict] = {}
+    _REG["caps"] = caps_                          # (set first: a module that asks for the registry while loading)
+    found: list[tuple[str, object]] = []
+    for name in SHIPPED:
+        try:
+            found.append((name, importlib.import_module(f"maxxing.engines.{name}")))
+        except Exception as e:  # noqa: BLE001 - said, never hidden
+            _REG["problems"][name] = f"{type(e).__name__}: {e}"[:300]
+    for f in _plugin_files():
+        name = f.parent.name
+        try:
+            spec = importlib.util.spec_from_file_location(f"maxxing_engine_{name.replace('-', '_')}", f)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = mod
+            spec.loader.exec_module(mod)
+            found.append((name, mod))
+        except Exception as e:  # noqa: BLE001
+            _REG["problems"][name] = f"{type(e).__name__}: {e}"[:300]
+    for name, mod in found:
+        why = _check(mod, name)
+        if not why and mod.ID in caps_:
+            why = f"another engine already has the id {mod.ID}"
+        if why:
+            _REG["problems"][name] = why
+            continue
+        caps_[mod.ID] = {"label": mod.LABEL, **mod.CAPS}
+        _REG["modules"][mod.ID] = mod
+    return caps_
+
+
+def problems() -> dict[str, str]:
+    """{module or folder name: why it is not an engine} (maxxing doctor, Settings -> Engine)."""
+    registry()
+    return dict(_REG["problems"])
+
+
+def reload() -> None:
+    """Forget the registry (tests; after an engine was dropped in the workspace)."""
+    _REG.update(caps=None, modules={}, problems={})
+    _DRIVERS.clear()
+
+
+def __getattr__(name: str):
+    if name == "CAPS":                            # `engines.CAPS`: the registry, as a dict
+        return registry()
+    if name == "ORDER":
+        return tuple(registry())
+    raise AttributeError(name)
 
 
 def known(engine: str) -> bool:
-    return engine in CAPS
+    return engine in registry()
 
 
 def usable(engine: str) -> bool:
-    return CAPS.get(engine, {}).get("status") in ("ready", "preview")
+    return registry().get(engine, {}).get("status") in ("ready", "preview")
 
 
 def caps(engine: str) -> dict:
-    return CAPS.get(engine) or CAPS[DEFAULT]
+    r = registry()
+    return r.get(engine) or r[DEFAULT]
 
 
 def active(cfg: dict) -> str:
@@ -118,7 +191,7 @@ def command(engine: str) -> list[str]:
     explicit = os.environ.get(f"MAXXING_ENGINE_{engine.upper().replace('-', '_')}_CMD")   # tests: a fake helper
     if explicit:
         return explicit.split()
-    return [sys.executable, "-m", f"maxxing.engines.{engine.replace('-', '_')}"]
+    return [sys.executable, "-m", "maxxing.engines", engine]      # engines/__main__.py: the module's `main`
 
 
 _PROVIDER = re.compile(r"^[A-Za-z0-9._-]+/")      # `provider/model` (a Bedrock ARN has a ':' before its '/')
@@ -169,7 +242,7 @@ _MODEL_REF = re.compile(r"[\w.:@/+\[\]-]{1,200}")
 
 def settings_changes(cfg: dict, engine: str, patch: dict) -> dict:
     """Config changes for an engine's {model?, small_model?, favorites?} (ValueError: a model it cannot run)."""
-    if engine not in CAPS:
+    if engine not in registry():
         raise ValueError(f"Unknown engine: {engine}")
     cur = dict(cfg.get("engines") or {})
     own = dict(cur.get(engine) or {})
@@ -278,7 +351,7 @@ def forwarded_env() -> tuple[str, ...]:
     """The environment names of the engines (their binary, their test doubles) the runner unit must receive: each
     engine module declares its own (`FORWARDED_ENV`)."""
     out: list[str] = []
-    for e in ORDER:
+    for e in registry():
         mod = module(e)
         out += [n for n in getattr(mod, "FORWARDED_ENV", ()) if n not in out]
     out += [k for k in os.environ if k.startswith("MAXXING_ENGINE_") and k.endswith("_CMD") and k not in out]
@@ -286,15 +359,10 @@ def forwarded_env() -> tuple[str, ...]:
 
 
 def module(engine: str):
-    """The module of an engine (`maxxing.engines.<id>`: `info(cfg, keys)`, optional `install()`, `models()`), None for
-    an engine without one yet (planned). Same shape for every engine, Claude Code included (engines/claude_code.py)."""
-    if engine not in CAPS:
-        return None
-    import importlib
-    try:
-        return importlib.import_module(f"maxxing.engines.{engine.replace('-', '_')}")
-    except ImportError:
-        return None
+    """The module of an engine (`info(cfg, keys)`, `Driver`, optional `install()`, `models()`...), None for an id
+    that is not an engine. Same shape for every engine, Claude Code included (engines/claude_code.py)."""
+    registry()
+    return _REG["modules"].get(engine)
 
 
 _DRIVERS: dict = {}
@@ -304,6 +372,9 @@ def driver(engine: str):
     """The driver of an engine (engines/contract.py `Engine`): what the runner and the server talk to."""
     if engine not in _DRIVERS:
         mod = module(engine)
+        if mod is None:
+            why = problems().get(engine) or problems().get(engine.replace("-", "_")) or "no such engine"
+            raise LookupError(f"The engine {engine} cannot be used: {why}")
         _DRIVERS[engine] = mod.Driver()               # every engine module has its Driver
     return _DRIVERS[engine]
 

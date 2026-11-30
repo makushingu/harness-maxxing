@@ -43,6 +43,31 @@ import re as _re            # noqa: E402
 from maxxing.engines import contract as C   # noqa: E402
 
 ID, LABEL = "claude-code", "Claude Code"
+SUBSCRIPTION = {"id": "claude", "label": "Claude subscription", "quota": "claude", "url": "https://claude.ai"}
+PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
+
+
+def through_provider(provider: dict, key: str, name: str) -> dict:
+    """The environment that sends Claude Code through a provider's Anthropic-compatible API ({} = it has none)."""
+    if not provider.get("anthropic"):
+        return {}
+    return {"ANTHROPIC_BASE_URL": provider["anthropic"], "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": "",
+            "CLAUDE_CODE_OAUTH_TOKEN": "",
+            # its own background calls (titles, summaries) ask for its small model by name
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": name, "ANTHROPIC_DEFAULT_SONNET_MODEL": name,
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": name, "ANTHROPIC_SMALL_FAST_MODEL": name}
+
+
+# What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
+CAPS: dict = {
+    "vendor": "Anthropic", "status": "ready", "auth": ["subscription", "api_key"], "resume": True, "steer":
+    True, "inject": True, "aside": True, "plan_mode": True, "approvals": True, "modes": ["bypass",
+    "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "native", "memory": "native", "skills":
+    True, "mcp": True, "cost": "reported", "quotas": True, "effort": ["low", "medium", "high", "xhigh", "max"],
+    "models": "default", "images": True, "thinking": True, "agents": True, "tool_rules": True, "oneshot": True,
+    "via": ["openrouter"],
+}
 
 # ---- the process: executable, environment, flags that belong to Claude Code only ----------------------------------
 TUNING_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "MAX_THINKING_TOKENS", "CLAUDE_CODE_PROMPT_CACHE_TTL",
