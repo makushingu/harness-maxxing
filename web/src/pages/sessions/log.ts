@@ -343,10 +343,11 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     if (it.kind === 'init' && it.ev.model === older.lastModel) tail = tail.filter((_, i) => i !== firstInit)
   }
   tail = tail.map((it) => (it.kind === 'tool' && it.task && tasks[it.task.id] !== it.task ? { ...it, task: tasks[it.task.id] } : it))
-  // A turn cut in two by the page limit is joined as fold joins it in one page.
+  // A turn cut in two by the page limit is joined as fold joins it in one page. A card of the newer page that
+  // already holds an API error's text (two errors in a row) is not joined: fold keeps the first one apart too.
   const end = head[head.length - 1]
   const first = tail[0]
-  if (end && first) {
+  if (end && first && !(first.kind === 'result' || first.kind === 'note' ? first.cut?.text : false)) {
     if (end.kind === 'assistant' && end.ev.error && first.kind === 'result' && !first.ev.ok) {
       head[head.length - 1] = { ...first, cut: { text: end.ev.text, api: end.ev.error, ...first.cut } }
       tail = tail.slice(1)
@@ -356,31 +357,39 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     } else if (first.kind === 'note' && first.ev.failed && end.kind === 'assistant' && end.ev.error) {
       head[head.length - 1] = { ...first, cut: { text: end.ev.text, api: end.ev.error, detail: first.ev.text } }
       tail = tail.slice(1)
-    } else if (first.kind === 'changes') {
-      // its turn's result is on the older page: the changes go there, and its message offers the revert
-      let placed = false
-      for (let i = head.length - 1; i >= 0; i--) {
-        const it = head[i]
-        if (it.kind === 'result' && !placed) {
-          head[i] = { ...it, changes: first.ev }
-          placed = true
-        } else if (it.kind === 'user') {
-          head[i] = { ...it, changed: first.ev.n }
-          break
-        }
-      }
-      if (placed) tail = tail.slice(1)
     }
-    // the newer page placed the changes on its first result, whose message is on the older page
-    for (const it of tail) {
+  }
+  if (tail[0]?.kind === 'changes') {
+    // its turn's result is on the older page: the changes go there (fold's case 'changes')
+    const ch = tail[0].ev
+    for (let i = head.length - 1; i >= 0; i--) {
+      const it = head[i]
       if (it.kind === 'user') break
-      if (it.kind !== 'result' || !it.changes) continue
-      for (let i = head.length - 1; i >= 0; i--) {
-        const u = head[i]
-        if (u.kind !== 'user') continue
-        head[i] = { ...u, changed: it.changes.n }
+      if (it.kind === 'result') {
+        head[i] = { ...it, changes: ch }
+        tail = tail.slice(1)
         break
       }
+    }
+  }
+  // The changes of a turn whose message is on the older page (on a result, or a card of their own when the turn
+  // has no result, as fold leaves them): that message offers "Revert to before this message".
+  let changed: number | undefined
+  for (let i = head.length - 1; i >= 0 && head[i].kind !== 'user' && changed == null; i--) {
+    const it = head[i]
+    if (it.kind === 'result' && it.changes) changed = it.changes.n
+    else if (it.kind === 'changes') changed = it.ev.n
+  }
+  for (const it of tail) {
+    if (changed != null || it.kind === 'user') break
+    if (it.kind === 'result' && it.changes) changed = it.changes.n
+    else if (it.kind === 'changes') changed = it.ev.n
+  }
+  if (changed != null) {
+    for (let i = head.length - 1; i >= 0; i--) {
+      const u = head[i]
+      if (u.kind !== 'user') continue
+      if (u.changed !== changed) head[i] = { ...u, changed }
       break
     }
   }

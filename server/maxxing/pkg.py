@@ -53,7 +53,8 @@ def hint(*pkgs: str) -> str:
 
 
 def install(*pkgs: str, timeout: int = 900) -> tuple[int, str]:
-    """Install system packages (root) -> (exit code, output). apt: one retry after refreshing its lists."""
+    """Install system packages (root) -> (exit code, output). apt: one retry after refreshing its lists
+    (not after a timeout, exit code 124)."""
     m = manager()
     if not m:
         return 127, "no package manager found (apt-get, dnf or pacman)"
@@ -61,13 +62,15 @@ def install(*pkgs: str, timeout: int = 900) -> tuple[int, str]:
 
     def go(cmd: list[str], t: int) -> tuple[int, str]:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=t, env=env)
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=t, env=env)
             return r.returncode, (r.stdout or "") + (r.stderr or "")
-        except (OSError, subprocess.TimeoutExpired) as e:
+        except subprocess.TimeoutExpired as e:
+            return 124, str(e)
+        except OSError as e:
             return 1, str(e)
 
     code, out = go(install_cmd(*pkgs), timeout)
-    if code != 0 and m == "apt":
+    if code not in (0, 124) and m == "apt":       # a timeout is not retried: it would wait the timeout again
         go(["apt-get", "update", "-q"], 300)
         code, out = go(install_cmd(*pkgs), timeout)
     return code, out

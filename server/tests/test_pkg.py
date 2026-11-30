@@ -36,3 +36,28 @@ def test_cron_service_follows_the_unit_installed(monkeypatch, tmp_path):
     (tmp_path / "crond.service").write_text("")
     assert pkg.cron_service() == "crond"
     assert "crond" in health.service_names() and "cron" not in health.service_names()
+
+
+def _fake_apt(monkeypatch, tmp_path, body):
+    """A fake apt-get first on PATH that logs its arguments to calls.txt, then runs `body` (shell)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    script = bin_dir / "apt-get"
+    script.write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/calls.txt"\n{body}\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    _only(monkeypatch, "apt-get")
+    return tmp_path / "calls.txt"
+
+
+def test_non_utf8_output_does_not_crash(monkeypatch, tmp_path):
+    _fake_apt(monkeypatch, tmp_path, "printf 'Param\\351trage'; exit 0")
+    code, out = pkg.install("socat")
+    assert code == 0 and out.startswith("Param")
+
+
+def test_timeout_is_not_retried(monkeypatch, tmp_path):
+    calls = _fake_apt(monkeypatch, tmp_path, "sleep 5")
+    code, _ = pkg.install("socat", timeout=1)
+    assert code == 124
+    assert calls.read_text().splitlines() == ["install -y -q socat"]

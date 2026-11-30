@@ -299,6 +299,9 @@ async def device_ws(ws: WebSocket):
             dev = await _wait_confirmation(ws, dev["id"], early)
             if dev is None:
                 return
+        elif (stale := _waiting.pop(dev["id"], None)) is not None:   # an older socket still waiting for the OK
+            with contextlib.suppress(Exception):                     # would replace this one in the hub
+                await stale.close(code=4000)
         await hub().serve(ws, dev, [raw for _, raw in early])
     except WebSocketDisconnect:
         pass
@@ -332,7 +335,7 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
             if loop.time() >= due:
                 dev = await asyncio.to_thread(store.get, device_id)
                 if dev is not None and dev.get("confirmed"):
-                    return dev
+                    return dev if _waiting.get(device_id) is ws else None
                 if dev is None:
                     with contextlib.suppress(Exception):
                         await ws.send_text('{"t":"unpair"}')

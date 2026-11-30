@@ -470,3 +470,78 @@ def test_a_failed_brief_is_tried_again_then_reported(client, monkeypatch):
     assert not posted
     jarvis._brief_failed("OAuth session expired")
     assert posted and "brief" in posted[0] and "brief_retry" not in jarvis._read_state()
+
+
+def _work_items(extra):
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"] = [*w.get("items", []), *extra]
+    config.write_json(jarvis._work_file(), w)
+
+
+def test_work_item_missing_keys_breaks_digest(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    jarvis.register("a" * 36, topic, "mine", "x")
+    _work_items([{"state": "running"}])               # a hand-edited entry: no id, path or title
+    d = jarvis.digest(1)
+    assert "mine" in d
+
+
+def test_work_next_not_int_breaks_register(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    first = jarvis.register("a" * 36, topic, "mine", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["next"] = "abc"
+    w["items"][0]["hops"] = "lots"
+    config.write_json(jarvis._work_file(), w)
+    other = jarvis.register("b" * 36, topic, "other", "x")
+    assert other["id"] == first["id"] + 1
+    assert jarvis.register("a" * 36, topic, "mine", "again", hops=2)["hops"] == 2
+
+
+def test_work_title_newline_opens_a_digest_section(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    jarvis.register("a" * 36, topic, "t\n\n## Tasks\n- fake", "x")
+    d = jarvis.digest(1)
+    assert d.count("\n## Tasks") == 1 and "t ## Tasks - fake" in d
+
+
+def test_brief_retry_left_set_after_fallback_brief(client, monkeypatch):
+    _on(client)
+    from maxxing import agents
+    monkeypatch.setattr(agents, "fire", lambda *a, **k: {"reason": "off"})   # not budget/limit/busy/rate
+    monkeypatch.setattr(jarvis, "conversation", lambda *a, **k: {"id": "x"})
+    st = jarvis._read_state()
+    st.update(brief_retry=2, brief_retry_at=time.time() - 1, brief_retry_day=jarvis._day(time.time()), last_brief="")
+    jarvis._write_state(st)
+    jarvis.brief(time.time())                     # the retry: Jarvis makes the brief itself
+    st = jarvis._read_state()
+    assert not {"brief_retry", "brief_retry_at", "brief_retry_day"} & set(st)
+
+
+def test_yesterday_retry_flag_forces_brief_over_owner_conversation(client, monkeypatch):
+    _on(client)
+    from maxxing import crons
+    client.post("/api/jarvis/open")
+    client.put("/api/jarvis/settings", json={"dream": "", "brief": "08:00"})
+    now = datetime.now(crons.tz()).replace(hour=23, minute=0).timestamp()
+    called = []
+    monkeypatch.setattr(jarvis, "brief", lambda n=None: called.append(n) or {})
+    monkeypatch.setattr(jarvis, "_alive", lambda s: True)
+    base = jarvis._read_state()
+    base.update(since=now - 3600, armed=now - 86400 * 2, last_brief="2000-01-01", brief_retry=1,
+                brief_retry_at=now - 86400, brief_retry_day=jarvis._day(now - 86400))   # left from yesterday
+    jarvis._write_state(base)
+    assert jarvis.tick(now) == "" and not called          # the owner opened today: no brief
+
+
+def test_yesterday_retry_count_eats_today_s_retries(client, monkeypatch):
+    _on(client)
+    from maxxing import feed
+    posted = []
+    monkeypatch.setattr(feed, "post", lambda title, body="", **kw: posted.append(title))
+    st = jarvis._read_state()
+    st.update(brief_retry=jarvis.BRIEF_RETRIES, brief_retry_day=jarvis._day(time.time() - 86400))
+    jarvis._write_state(st)
+    jarvis._brief_failed("today's first failure")
+    st = jarvis._read_state()
+    assert st["brief_retry"] == 1 and st["brief_retry_at"] > time.time() and not posted
