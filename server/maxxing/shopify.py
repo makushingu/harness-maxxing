@@ -94,6 +94,7 @@ _CONNECT = {
 }
 _cache: dict[str, Any] = {"at": 0.0, "key": None, "card": None, "ttl": CACHE_S}
 _lock = threading.Lock()
+_fetch_lock = threading.Lock()                           # one store fetch at a time: concurrent refreshes wait for it
 
 
 def t(s: str) -> str:
@@ -243,9 +244,22 @@ def card(force: bool = False) -> dict:
         return connect_card()
     zone = config.load_config().get("timezone") or "UTC"
     key = (store, token[-6:], config.language(), zone)   # the card's texts and days follow language and zone
-    with _lock:
-        if not force and _cache["key"] == key and time.time() - _cache["at"] < _cache["ttl"] and _cache["card"]:
-            return _cache["card"]
+    asked = time.time()
+
+    def cached() -> dict | None:
+        with _lock:
+            fresh = _cache["at"] >= asked if force else time.time() - _cache["at"] < _cache["ttl"]
+            return _cache["card"] if _cache["key"] == key and fresh and _cache["card"] else None
+
+    if (c := cached()) is not None:
+        return c
+    with _fetch_lock:
+        if (c := cached()) is not None:                  # another request fetched it while this one waited
+            return c
+        return _load(store, token, zone, key)
+
+
+def _load(store: str, token: str, zone: str, key: tuple) -> dict:
     try:
         tz = ZoneInfo(zone)
     except Exception:                                  # a zone this system does not know: UTC, like the other widgets
