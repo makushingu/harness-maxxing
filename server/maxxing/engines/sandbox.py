@@ -9,7 +9,7 @@ bubblewrap with the walls of the turn's `Policy` (engines/contract.py: `walled`,
 Any of them boxes the engine (walls_of() is not None), so the walls below always come with it.
 
 What a wall cannot express (a shell forbidden while writing is allowed, reading forbidden...) is left to the engine's
-own rules when it has them (OpenCode's permissions; CAPS `tool_rules`), else the turn is refused (`unenforceable`).
+own rules when it has them (OpenCode's permissions: its module's TOOL_RULES), else the turn is refused (`unenforceable`).
 An engine without rules of its own (`protect=True`) gets the files of "Protect the secrets" (`read(path)` deny rules)
 hidden instead; when nothing else boxes it, its walls are LIGHT: they hide those files and limit nothing else.
 

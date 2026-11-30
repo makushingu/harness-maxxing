@@ -54,7 +54,9 @@ DEFAULT = "claude-code"
 #   images        pictures attached to a message are seen by the model
 #   thinking      the model's reasoning is shown
 #   agents        Harness agents (Agents page) may run on it
-#   tool_rules    an agent's forbidden tools (disallowed_tools) are enforced
+#   subagents     the agents of a topic marked "callable from its sessions" are offered to the model
+#   ask_user      the model can ask the user a question with choices in the middle of a turn
+#   voice         the voice mode can talk through it (a kept process answering short messages in a row)
 #   oneshot       short internal calls (titles, summaries, Team, commit messages: engines.quick)
 #   via           providers other than its own a model may go through (`openrouter/vendor/model`)
 #
@@ -65,7 +67,20 @@ DEFAULT = "claude-code"
 # skipped in silence.
 CAP_KEYS = ("label", "vendor", "status", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals",
             "modes", "sandbox", "memory", "skills", "mcp", "cost", "quotas", "effort", "models", "images",
-            "thinking", "agents", "tool_rules", "oneshot", "via")
+            "thinking", "agents", "oneshot", "via", "subagents", "ask_user", "voice")
+# No key is a silent promise. ENFORCED: the server refuses or says what the engine cannot do (where, below);
+# the others are SHOWN in the matrix of Settings -> Engine (what the user reads before choosing an engine).
+# tests/test_engine_contract.py checks both lists against the code and the UI.
+CAP_ENFORCED = {
+    "status": "active()", "steer": "runner_caps", "inject": "runner_caps", "aside": "sessions/aside.py",
+    "plan_mode": "unsupported", "approvals": "unsupported", "modes": "unsupported", "sandbox": "unsupported",
+    "agents": "unsupported", "cost": "unsupported (a budget needs a cost)", "oneshot": "quick",
+    "models": "model_fits", "via": "model_fits", "effort": "api/engines (the levels offered)",
+    "images": "limits (a note: pictures are given as files)", "mcp": "limits (the Harness Browser, devices)",
+    "subagents": "limits (the topic's agents are not offered)", "voice": "voicecall (refused with the reason)",
+}
+CAP_SHOWN = ("label", "vendor", "auth", "resume", "memory", "skills", "quotas", "thinking", "ask_user")
+
 SHIPPED = ("claude_code", "opencode", "codex")       # this package's engine modules, in the order of the UI
 PLUGIN_FILE = "engine.py"                             # <workspace>/engines/<id>/engine.py
 
@@ -315,7 +330,7 @@ def thread_engine(meta: dict) -> str:
 
 
 def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool = False, approvals: bool = False,
-                sandbox: bool = False, tools: tuple = ((), ()), guard: bool = False) -> str:
+                sandbox: bool = False, tools: tuple = ((), ()), guard: bool = False, budget: bool = False) -> str:
     """Why this turn cannot run on `engine` ("" = it can): the turn is refused with that reason, never moved to
     another engine (the user changes the setting, or switches engine).
     `tools`: (the tool rules forbidden to the agent, the policy's deny rules): engines/rules.py. `guard`: the agent
@@ -326,6 +341,8 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
     if bad:                                    # a typo in a rule is never "no rule": said, on every engine
         return "the rule " + ", ".join(f"`{b[:80]}`" for b in bad[:3]) + \
             " (not a rule Harness can read: `kind`, `kind(pattern)` or a tool's name - docs: Engines, Tool rules)"
+    if budget and c["cost"] == "none":         # `budget`: the turn has a spending limit to respect
+        return "a budget (this engine reports no cost: the spending of the turn cannot be known)"
     if plan and not c["plan_mode"]:
         return "plan mode"
     if agent and not c["agents"]:
@@ -345,6 +362,21 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
     if mode and mode not in c["modes"] and not walled:
         return f"the permission mode {mode}"
     return ""
+
+
+def limits(engine: str, *, images: bool = False, subagents: bool = False, mcp: bool = False) -> list[str]:
+    """What a turn asks that `engine` does less well than the user may think, said in the session (a note) instead
+    of dropped in silence: the turn still runs. `images`: pictures are attached; `subagents`: the topic has agents
+    callable from its sessions; `mcp`: Harness has MCP tools for this turn (the browser, devices, Settings -> MCP)."""
+    c, label, out = caps(engine), caps(engine)["label"], []
+    if images and not c["images"]:
+        out.append(f"{label} does not see pictures: the attached ones are given to it as files only.")
+    if subagents and not c["subagents"]:
+        out.append(f"{label} cannot call this topic's agents from a session: they are not offered to it.")
+    if mcp and not c["mcp"]:
+        out.append(f"{label} takes no MCP server: the Harness Browser, the devices and the servers of Settings -> "
+                   "MCP are not available in this turn.")
+    return out
 
 
 def forwarded_env() -> tuple[str, ...]:
@@ -409,6 +441,9 @@ def quick(prompt: str, *, system: str = "", model: str = "", small: bool = True,
     if eng == DEFAULT and not provider_of(m) and _claude_id(m or "default"):
         m = _through_provider(cfg, m, small) or m
     out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": "", "engine": eng, "model": m}
+    if not caps(eng)["oneshot"]:
+        out["error"] = f"{caps(eng)['label']} cannot answer short internal calls (Settings -> Engine)"
+        return out
     if why := providers.missing_for(cfg, eng, m):
         out["error"] = why
         return out

@@ -68,8 +68,9 @@ CAPS: dict = {
     True, "inject": True, "aside": True, "plan_mode": True, "approvals": True, "modes": ["bypass",
     "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "native", "memory": "native", "skills":
     True, "mcp": True, "cost": "reported", "quotas": True, "effort": ["low", "medium", "high", "xhigh", "max"],
-    "models": "default", "images": True, "thinking": True, "agents": True, "tool_rules": True, "oneshot": True,
+    "models": "default", "images": True, "thinking": True, "agents": True, "oneshot": True,
     "via": ["openrouter"],
+    "subagents": True, "ask_user": True, "voice": True,
 }
 
 # ---- the process: executable, environment, flags that belong to Claude Code only ----------------------------------
@@ -795,6 +796,89 @@ class ClaudeStream(C.Stream):
         return clip.clip_line(line)
 
 
+class Talk(C.Conversation):
+    """A kept `claude -p` without tools that streams its reply word by word (the voice says a sentence as soon as it
+    is whole)."""
+
+    def __init__(self, engine: "Driver", system: str, model: str = "", cwd: str = ""):
+        import queue
+        import subprocess
+        import threading
+        self.engine = engine
+        cmd = [claude_bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+               "--verbose", "--include-partial-messages", *(["--model", model] if model else []), "--tools", "",
+               "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
+               "--system-prompt", system]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     text=True, bufsize=1, cwd=cwd or None, env=claude_env(None, "default"))
+        self.lines: "queue.Queue[str | None]" = queue.Queue()
+        self.open_turn = False
+        threading.Thread(target=self._read, daemon=True, name="conversation").start()
+
+    def _read(self) -> None:
+        try:
+            for line in self.proc.stdout:
+                self.lines.put(line)
+        finally:
+            self.lines.put(None)
+
+    def _finish_turn(self) -> None:
+        import queue
+        import time
+        end = time.time() + self.TURN_TIMEOUT_S
+        while time.time() < end:
+            try:
+                line = self.lines.get(timeout=max(0.1, end - time.time()))
+            except queue.Empty:
+                break
+            if line is None or '"type":"result"' in line.replace(" ", ""):
+                break
+        self.open_turn = False
+
+    def ask(self, text: str):
+        import queue
+        import time
+        if self.open_turn:                                 # the previous reply was cut (the user spoke over it)
+            self._finish_turn()
+            text = "[They went on before your reply ended: answer what they said as a whole]\n" + text
+        msg = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+        try:
+            self.proc.stdin.write(_json.dumps(msg) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            raise C.ConversationError("stopped", "The voice stopped") from None
+        self.open_turn = True
+        end = time.time() + self.TURN_TIMEOUT_S
+        streamed = False
+        while time.time() < end:
+            try:
+                line = self.lines.get(timeout=max(0.1, end - time.time()))
+            except queue.Empty:
+                break
+            if line is None:
+                raise C.ConversationError("stopped", "The voice stopped")
+            try:
+                ev = _json.loads(line)
+            except ValueError:
+                continue
+            kind = ev.get("type")
+            if kind == "stream_event":
+                d = (ev.get("event") or {}).get("delta") or {}
+                if d.get("type") == "text_delta" and d.get("text"):
+                    streamed = True
+                    yield d["text"]
+            elif kind == "assistant" and not streamed:     # no partial messages: the whole reply at once
+                for part in (ev.get("message") or {}).get("content") or []:
+                    if part.get("type") == "text":
+                        yield part.get("text") or ""
+            elif kind == "result":
+                self.open_turn = False
+                if ev.get("is_error") and not streamed:
+                    raise C.ConversationError("failed", str(ev.get("result") or "The voice failed")[:300])
+                return
+        raise C.ConversationError("timeout", "The voice did not answer")
+
+
 class Driver(C.Engine):
     id, label = ID, LABEL
     plain_prompt = True                              # `claude -p` reads a text prompt on stdin when it is not streamed
@@ -1002,6 +1086,9 @@ class Driver(C.Engine):
 
     def estimate_cost(self, model: str, usage: dict) -> float:
         return cost_of(usage, model)
+
+    def converse(self, system: str, model: str = "", cwd: str = "") -> C.Conversation:
+        return Talk(self, system, model, cwd)
 
     def account(self) -> dict:
         from maxxing import claude_auth, health

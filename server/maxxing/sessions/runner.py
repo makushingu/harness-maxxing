@@ -594,7 +594,8 @@ class Runner:
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
-                                  tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard))
+                                  tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard),
+                                  budget=agent.get("budget_usd") is not None)
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
@@ -628,6 +629,15 @@ class Runner:
         if not agent:                                   # a topic's agents with `subagent` on: callable from its sessions
             from maxxing import agent_format
             subagents = agent_format.subagents(meta.get("path") or "")
+        # what the engine does less well than asked is said in the session, never dropped in silence
+        pictures = any(str(p).lower().endswith(IMAGE_EXT) for p in item.get("attachments") or [])
+        for why in engines.limits(eng, images=pictures, subagents=bool(subagents) and fresh_thread(meta),
+                                  mcp=bool(web or dev) and fresh_thread(meta)):
+            self.note(why, "warn")
+        if not engines.caps(eng)["subagents"]:
+            subagents = {}
+        if not engines.caps(eng)["mcp"]:
+            web = dev = ""
         env = {str(k): str(v) for k, v in (meta.get("env") or {}).items()}
         env["MAXXING_SESSION"] = self.sid               # `maxxing mcp load` run by the turn finds its session
         if copy:                                        # a separate copy: its folder and its own ports
@@ -1600,6 +1610,14 @@ def workspace_allowed(path: str) -> list[str]:
         return workspace.topic_allowed_tools(path)
     except Exception:  # noqa: BLE001 - a broken .maxxing.json: nothing pre-allowed, it asks
         return []
+
+
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic")
+
+
+def fresh_thread(meta: dict) -> bool:
+    """The first turn of a thread: where a limit of the engine is said once, not at every message."""
+    return bool(meta.get("fresh", True))
 
 
 BROWSER_MCP, DEVICES_MCP = "maxxing-browser", "harness-devices"     # browser.MCP_NAME, devices.MCP_NAME

@@ -48,7 +48,7 @@ CAPS: dict = {
     "sandbox": "harness",            # Harness puts the CLI in its own walls (engines/sandbox.py)
     "memory": "injected",            # CLAUDE.md + memory.md are given by this module (instructions below)
     "skills": True, "mcp": False, "cost": "reported", "quotas": False, "effort": [], "models": "provider",
-    "images": False, "thinking": False, "agents": True, "tool_rules": False, "oneshot": True, "via": [],
+    "images": False, "thinking": False, "agents": True, "oneshot": True, "via": [],
     "subagents": False, "ask_user": False, "voice": True,
 }
 

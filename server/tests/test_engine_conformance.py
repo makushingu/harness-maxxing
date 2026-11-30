@@ -412,7 +412,7 @@ def test_enforces_has_the_same_keys_and_only_allowed_values(eng):
         assert "own rules" in engines.unsupported(eng["id"], agent=True, guard=True)
     else:
         assert engines.unsupported(eng["id"], agent=True, guard=True) == ""
-    if not engines.caps(eng["id"]).get("tool_rules"):
+    if not getattr(engines.module(eng["id"]), "TOOL_RULES", True):
         assert got["deny"] != "native"                    # no rules of its own: walls or nothing
     if got["budget"] == "helper":
         from maxxing.engines import helper
@@ -552,3 +552,20 @@ def test_an_engine_tells_a_failure_worth_trying_again(eng):
     assert d.limit_reset("no time in this text", time.time()) is None or eng["id"] == "claude-code"
     assert isinstance(d.estimate_cost("some-model", C.usage(1000, 100)), float)
     assert d.mcp_tools("acme") and "acme" in d.mcp_tools("acme")
+
+
+# ---- a conversation (the voice mode) -------------------------------------------------------------------------------
+def test_a_conversation_answers_messages_in_a_row_without_tools(eng):
+    """`converse`: one kept process, the given instructions only, a reply per message - what the voice mode talks
+    through on whichever engine is active."""
+    _need(eng, "voice")
+    _key(eng)
+    conv = eng["driver"].converse("You are a voice. Answer in one short sentence.", "", eng["cwd"])
+    try:
+        first = "".join(conv.ask(eng["plain"]))
+        assert first.strip() and conv.alive()
+        second = "".join(conv.ask(eng["plain"] + " again"))
+        assert second.strip()
+    finally:
+        conv.close()
+    assert not conv.alive()

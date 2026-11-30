@@ -45,9 +45,10 @@ CAPS: dict = {
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
     "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "estimated", "quotas":
     False, "effort": ["low", "medium", "high", "xhigh"], "models": "default", "images": False, "thinking": True,
-    "agents": True, "tool_rules": False, "oneshot": True, "via": ["openrouter"],
+    "agents": True, "oneshot": True, "via": ["openrouter"],
+    "subagents": False, "ask_user": False, "voice": True,
 }
-TOOL_RULES = False      # CAPS `tool_rules`: no rules of its own, "Protect the secrets" hides the files (sandbox.walls_of)
+TOOL_RULES = False      # no rules of its own, "Protect the secrets" hides the files (sandbox.walls_of)
 FORWARDED_ENV = ("MAXXING_CODEX_BIN", "FAKE_CODEX_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "3"
@@ -419,8 +420,8 @@ class Turn(helper.Turn):
              "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, *FEATURES_OFF, "-p", profile_name(self.run.tid)]
         name = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
         b += ["-m", name] if name else []
-        if self.spec.ephemeral:                             # a short call (title, summary): no rollout kept
-            b.append("--ephemeral")
+        if self.spec.ephemeral and not self.spec.stream:    # a short call (title, summary): no rollout kept
+            b.append("--ephemeral")                         # (a conversation - several messages - resumes its own)
         if self.thread:
             return b + ["resume", self.thread, "-"]
         return b + ["-"]                                    # the message goes on stdin (it may start with "-")

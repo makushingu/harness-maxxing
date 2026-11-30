@@ -20,7 +20,7 @@ import re
 import math
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 VERSION = 2                    # of the event vocabulary; a journal line written with it carries "v": 2
 
@@ -394,6 +394,111 @@ def cmd_answer(ask_id: str, allow: bool, message: str = "", input: dict | None =
                        **({"input": input} if input is not None else {})}) + "\n"
 
 
+# ---- a conversation ---------------------------------------------------------------------------------------------
+class ConversationError(Exception):
+    """A conversation that cannot go on. kind: "stopped" (its process ended), "failed" (the engine said an error),
+    "timeout" (no answer in time)."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind, self.message = kind, message
+
+
+class Conversation:
+    """A process of an engine kept to answer short messages in a row, without tools and without a saved thread
+    (the voice mode: Engine.converse). The default one drives any engine through its own driver (launch, the
+    driver's commands, its stream of Harness events): a reply is yielded when its text is known - whole for an
+    engine that does not stream its words; a driver whose CLI does gives its own subclass."""
+
+    TURN_TIMEOUT_S = 60
+
+    def __init__(self, engine: "Engine", system: str, model: str = "", cwd: str = ""):
+        import queue
+        import subprocess
+        import threading
+        self.engine = engine
+        spec = TurnSpec(session="conversation", cwd=cwd, model=model, mode="default", instructions=system,
+                        ephemeral=True, stream=True, only_kinds=[], mcp_strict=True)
+        plan = engine.launch(spec)
+        self.proc = subprocess.Popen(plan.argv, cwd=plan.cwd, env=plan.env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                     encoding="utf-8", errors="replace", start_new_session=True)
+        self.events: "queue.Queue[dict | None]" = queue.Queue()
+        self.open_turn = False
+        self._stream = engine.stream()
+        if plan.first:
+            self._write(plan.first)
+        threading.Thread(target=self._read, daemon=True, name="conversation").start()
+
+    def _write(self, line: str) -> None:
+        try:
+            self.proc.stdin.write(line)
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            raise ConversationError("stopped", f"{self.engine.label} stopped") from None
+
+    def _read(self) -> None:
+        try:
+            for line in self.proc.stdout:
+                for e in self._stream.feed(line.strip()) if line.strip() else ():
+                    self.events.put(e)
+        finally:
+            self.events.put(None)
+
+    def _next(self, end: float) -> "dict | None":
+        import queue
+        while time.time() < end:
+            try:
+                return self.events.get(timeout=max(0.1, end - time.time())) or {"type": "_end"}
+            except queue.Empty:
+                break
+        return None
+
+    def _finish_turn(self) -> None:
+        """Skip what is left of a reply nobody listens to any more (up to its end)."""
+        end = time.time() + self.TURN_TIMEOUT_S
+        while (e := self._next(end)) is not None and e["type"] not in ("result", "_end"):
+            pass
+        self.open_turn = False
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def close(self) -> None:
+        import subprocess
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+    def ask(self, text: str) -> Iterator[str]:
+        """Send one message; yields the reply as text pieces until the end of its turn (ConversationError else)."""
+        if self.open_turn:                                 # the previous reply was cut (the user spoke over it)
+            self._finish_turn()
+            text = "[They went on before your reply ended: answer what they said as a whole]\n" + text
+        self._write(self.engine.encode_message(text))
+        self.open_turn = True
+        end, said = time.time() + self.TURN_TIMEOUT_S, False
+        while (e := self._next(end)) is not None:
+            t = e["type"]
+            if t == "_end":
+                raise ConversationError("stopped", f"{self.engine.label} stopped")
+            if t == "assistant" and not e.get("sub") and e.get("text"):
+                said = True
+                yield e["text"]
+            elif t == "result":
+                self.open_turn = False
+                if not e.get("ok") and not said:
+                    raise ConversationError("failed", ("; ".join(e.get("errors") or [])
+                                                       or f"{self.engine.label} failed")[:300])
+                return
+        raise ConversationError("timeout", f"{self.engine.label} did not answer")
+
+
 # ---- the driver --------------------------------------------------------------------------------------------------
 class Stream:
     """What one engine process says, as Harness events. One per process; `feed` gets each line of its stdout.
@@ -476,6 +581,11 @@ class Engine:
             return out
         out["ok"] = True
         return out
+
+    def converse(self, system: str, model: str = "", cwd: str = "") -> Conversation:
+        """A kept process that answers short messages in a row with `system` as its only instructions, no tools, no
+        saved thread (the voice mode; CAPS `voice`). The default drives the engine through this very driver."""
+        return Conversation(self, system, model, cwd)
 
     def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "", policy: "Policy | None" = None,
                  env_extra: dict | None = None, keys: list[str] | None = None, path: str = "",

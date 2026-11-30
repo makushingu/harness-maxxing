@@ -7,8 +7,8 @@ the ear). Without any model, this server sets aside noise, the voice's own echo,
 keeps one language per call. The browser runs the call: it sends the messages, stops the work, and tells the voice
 when a turn ended (read out) or how it goes (said now and then). Two kinds of voice:
 
-- `local` (default): speech-to-text with the engine of Settings -> Voice, a Claude model kept running for the whole
-  call (`claude -p --input-format stream-json`, no tools; actions as "@ask" / "@stop" lines) and Piper for what is
+- `local` (default): speech-to-text with the engine of Settings -> Voice, a model of the active engine kept running
+  for the whole call (its driver's `converse`: no tools; actions as "@ask" / "@stop" lines) and Piper for what is
   said, sentence by sentence (maxxing/tts.py). Turn-taking: "turns" (the mic is off while the voice speaks, a tap
   cuts it) or "call" (speak over it), and the silence that ends a sentence (`silence_ms`).
 - `cloud`: a realtime speech-to-speech model, OpenAI Realtime (WebRTC) or Gemini Live (WebSocket), with the same
@@ -33,6 +33,8 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from . import config, tts, voice
+from . import engines
+from .engines.contract import ConversationError
 from .voice import VoiceError
 
 log = logging.getLogger("maxxing.voicecall")
@@ -501,11 +503,10 @@ MAX_PENDING = 4            # user sentences kept to hand over with the next one 
 
 
 class LocalCall:
-    """One call: its language, a few phrases kept ready, and the voice (a `claude` process kept running, no tools)
+    """One call: its language, a few phrases kept ready, and the voice (a model of the active engine kept running, no tools)
     that talks with the user and decides when the session works."""
 
     def __init__(self, sid: str, model: str, voice_id: str | None, speed: float = 1.0, ui_language: str | None = None):
-        from .engines import claude_code
         self.id = uuid.uuid4().hex[:12]
         self.sid, self.voice_id, self.speed = sid, voice_id, speed
         self.lock = threading.Lock()                       # one exchange with the voice at a time
@@ -518,85 +519,32 @@ class LocalCall:
         self.pending: list[tuple[str, str]] = []           # (the voice's question before, what the user said)
         self.turns = 0
         self._phrases: dict[tuple[str, str], dict] = {}
-        cmd = [claude_code.claude_bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-               "--verbose", "--include-partial-messages", "--model", model, "--tools", "",
-               "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
-               "--system-prompt", PROMPT + PROMPT_LOCAL]
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     text=True, bufsize=1, cwd=config.state_dir("claude-titles"),
-                                     env=claude_code.claude_env(None, "default"))
-        self.lines: queue.Queue[str | None] = queue.Queue()
-        self.open_turn = False
-        threading.Thread(target=self._read, daemon=True, name=f"voicecall-{self.id}").start()
-
-    def _read(self) -> None:
+        # the voice: a conversation of the ACTIVE engine (its driver's `converse`), never another engine's behind it
+        cfg = config.load_config()
+        eng = engines.active(cfg)
+        if not engines.caps(eng)["voice"]:
+            raise VoiceError(409, "engine_unsupported", f"The voice mode cannot talk through {engines.caps(eng)['label']}"
+                                                         " (Settings -> Engine), or use a cloud voice (Settings -> Voice).")
         try:
-            for line in self.proc.stdout:  # type: ignore[union-attr]
-                self.lines.put(line)
-        finally:
-            self.lines.put(None)
-
-    def _finish_turn(self) -> None:
-        """Skip what is left of a reply nobody listens to any more (up to its end)."""
-        end = time.time() + TURN_TIMEOUT_S
-        while time.time() < end:
-            try:
-                line = self.lines.get(timeout=max(0.1, end - time.time()))
-            except queue.Empty:
-                break
-            if line is None or '"type":"result"' in line.replace(" ", ""):
-                break
-        self.open_turn = False
+            self.talk = engines.driver(eng).converse(PROMPT + PROMPT_LOCAL, engines.resolve_model(eng, model, cfg),
+                                                     str(config.state_dir("claude-titles")))
+        except (OSError, ValueError) as e:
+            raise VoiceError(502, "talker_failed", f"The voice could not start: {e}"[:300]) from None
 
     def alive(self) -> bool:
-        return self.proc.poll() is None
+        return self.talk.alive()
 
     def close(self) -> None:
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()  # type: ignore[union-attr]
-        try:
-            self.proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
+        self.talk.close()
 
     def ask(self, text: str) -> Iterator[str]:
         """Send one message to the voice; yields its reply as text pieces until the end of its turn."""
-        if self.open_turn:                                 # the previous reply was cut (the user spoke over it)
-            self._finish_turn()
-            text = "[They went on before your reply ended: answer what they said as a whole]\n" + text
-        msg = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
-        self.proc.stdin.write(json.dumps(msg) + "\n")      # type: ignore[union-attr]
-        self.proc.stdin.flush()                            # type: ignore[union-attr]
-        self.open_turn = True
-        end = time.time() + TURN_TIMEOUT_S
-        streamed = False
-        while time.time() < end:
-            try:
-                line = self.lines.get(timeout=max(0.1, end - time.time()))
-            except queue.Empty:
-                break
-            if line is None:
-                raise VoiceError(502, "talker_stopped", "The voice stopped")
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            kind = ev.get("type")
-            if kind == "stream_event":
-                d = (ev.get("event") or {}).get("delta") or {}
-                if d.get("type") == "text_delta" and d.get("text"):
-                    streamed = True
-                    yield d["text"]
-            elif kind == "assistant" and not streamed:     # no partial messages: the whole reply at once
-                for part in (ev.get("message") or {}).get("content") or []:
-                    if part.get("type") == "text":
-                        yield part.get("text") or ""
-            elif kind == "result":
-                self.open_turn = False
-                if ev.get("is_error") and not streamed:
-                    raise VoiceError(502, "talker_failed", str(ev.get("result") or "The voice failed")[:300])
-                return
-        raise VoiceError(504, "talker_timeout", "The voice did not answer")
+        try:
+            yield from self.talk.ask(text)
+        except ConversationError as e:
+            status, code = {"stopped": (502, "talker_stopped"), "timeout": (504, "talker_timeout")}.get(
+                e.kind, (502, "talker_failed"))
+            raise VoiceError(status, code, e.message) from None
 
     # -- what is said --
     def phrase(self, kind: str, index: int | None = None) -> dict | None:
