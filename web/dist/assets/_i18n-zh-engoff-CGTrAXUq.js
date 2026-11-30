@@ -1,0 +1,1 @@
+var e={"engoff.notWith":`不适用于 {engine}`,"engoff.notReady":`{engine} 尚未就绪：请打开 设置 -> Engine。`,"engoff.greyed":`{what}：{why}`,"engoff.noKey":`{provider}：无密钥`};export{e as default};

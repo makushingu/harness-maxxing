@@ -3,6 +3,7 @@
 // waiting request, above the composer of the session (like the plan-ready notice): the tool, its input as the thread
 // shows it (the command, the file and its diff), Allow / Deny with an optional message. Server: api/approvals.py.
 import * as React from 'react'
+import { legacyKind } from '@/engines'
 import { Check, CheckCheck, ShieldAlert, ShieldQuestion, X } from 'lucide-react'
 import { useDecideApproval, useSessionApprovals } from '@/lib/queries'
 import type { Approval, Session } from '@/lib/types'
@@ -11,7 +12,7 @@ import { tDyn, useT, type TFn } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Button, Input, Sensitive } from '@/components/ui'
 import { ToolInput, toolDiff } from './Items'
-import { claudeKind, mcpToolName, toolIcon } from './util'
+import { mcpToolName, toolIcon } from './util'
 
 const AGENT_PATH = /^projects\/[^/]+\/topics\/[^/]+\/agents\/[^/]+$/
 
@@ -55,7 +56,7 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
   const decide = useDecideApproval()
   const [message, setMessage] = React.useState('')
   const [choice, setChoice] = React.useState<'allow' | 'deny' | 'always' | 'full' | null>(null)
-  const kind = a.tool_kind ?? claudeKind(a.tool)
+  const kind = a.tool_kind ?? legacyKind(a.tool)
   const Icon = toolIcon(a.tool, kind)
   const change = a.kind === 'agent_change'          // an agent's own safety settings: one line per change
   const name = change ? t('approval.agentChange') : kind === 'mcp' ? mcpToolName(a.tool) : a.tool

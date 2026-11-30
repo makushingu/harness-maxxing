@@ -472,7 +472,7 @@ export type SessionEvent =
   | { type: 'thinking'; text: string; at: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number; /** What the tool does; `name` is the engine's own label. */ kind: ToolKind; /** kind mcp: the MCP server. */ server?: string; /** kind write / edit: the files written. */ paths?: string[] }
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
-  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The engine that runs the turn (claude-code, opencode, codex). */ engine?: string }
+  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The id of the engine that runs the turn. */ engine?: string }
   | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; context_tokens?: number; context_window?: number; errors?: string[] }
   | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
@@ -1933,6 +1933,12 @@ export type Engine = {
   thinking: boolean
   agents: boolean
   oneshot: boolean
+  /** The agents of a topic marked "callable from its sessions" are offered to the model. */
+  subagents: boolean
+  /** The model can ask the user a question with choices in the middle of a turn. */
+  ask_user: boolean
+  /** The voice mode can talk through it. */
+  voice: boolean
   /** Providers other than its own a model may go through (`openrouter/vendor/model`). */
   via: string[]
   installed: string | boolean | null
@@ -1947,9 +1953,13 @@ export type Engine = {
   installing: boolean
   /** signed in to its own account (Claude plan, ChatGPT plan): its subscription provider shows connected */
   signed_in?: boolean
+  /** 'device': it signs in to its own subscription by device code (/api/engines/<id>/login); '' = no sign-in of its own. */
+  login?: 'device' | ''
+  /** What its module says of its limits (English), shown when the interface has no text of its own for this engine. */
+  note?: string
 }
-/** ONE active engine for the whole of Harness. */
-export type EnginesState = { active: string; engines: Engine[] }
+/** ONE active engine for the whole of Harness; `default`: the engine of an installation that never chose. */
+export type EnginesState = { active: string; default: string; engines: Engine[] }
 /** GET /api/engines/{id}/impact: what a switch to it would refuse. */
 export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; modes: string[]; aside: boolean }
 /** GET /api/engines/models: the chat's list for the active engine (its own models, then the favourites). */
@@ -1974,7 +1984,7 @@ export type Provider = {
 }
 export type ProvidersState = { providers: Provider[]; keys: string[] }
 
-export interface CodexLogin {
+export interface EngineLogin {
   state: 'idle' | 'waiting' | 'done' | 'failed'
   url: string
   code: string

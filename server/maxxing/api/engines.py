@@ -55,6 +55,7 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
     out["login"] = "device" if hasattr(mod, "login_device") else ""     # /api/engines/<id>/login
+    out["note"] = str(getattr(mod, "NOTE", "") or "")                   # its limits in its module's own words
     for p in out["providers"]:                         # a subscription is connected when its engine is signed in
         if p["kind"] == "subscription":
             p["connected"] = bool(out.get("signed_in"))
@@ -67,7 +68,9 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
 def _state() -> dict:
     cfg = config.load_config()
     keys = _keys()
-    return {"active": engines.active(cfg), "engines": [_engine(e, cfg, keys) for e in engines.ORDER]}
+    return {"active": engines.active(cfg), "default": engines.DEFAULT,
+            "engines": [_engine(e, cfg, keys) for e in engines.ORDER],
+            "problems": engines.problems()}                # engine modules that could not be loaded, with the reason
 
 
 NEEDS = {"planned": "not available yet in this version", "install": "not installed",

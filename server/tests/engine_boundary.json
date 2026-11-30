@@ -27,17 +27,12 @@
  "server/maxxing/vault.py": 3,
  "web/src/features/agents/AgentSettings.tsx": 2,
  "web/src/features/crons/CronEditor.tsx": 1,
- "web/src/features/engines/EnginesSettings.tsx": 12,
  "web/src/features/import/ImportWizard.tsx": 1,
- "web/src/features/mcp/AuthButton.tsx": 3,
- "web/src/lib/queries/engines.ts": 1,
  "web/src/lib/queries/keys.ts": 1,
  "web/src/lib/queries/mcp.ts": 1,
  "web/src/lib/types.ts": 3,
- "web/src/pages/onboarding/index.tsx": 2,
- "web/src/pages/sessions/Column.tsx": 2,
+ "web/src/pages/onboarding/index.tsx": 1,
  "web/src/pages/sessions/Widgets.tsx": 2,
  "web/src/pages/sessions/toolLabel.ts": 1,
- "web/src/pages/sessions/util.ts": 12,
- "web/src/pages/settings/sections/Usage.tsx": 1
+ "web/src/pages/sessions/util.ts": 4
 }

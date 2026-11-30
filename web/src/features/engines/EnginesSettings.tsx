@@ -7,15 +7,14 @@ import { Link, useSearchParams } from 'react-router'
 import { Check, Download, Minus, Plus, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
 import { api } from '@/lib/api'
-import { useCancelCodexLogin, useCodexLogin, useEngineCatalog, useEngines, useInstallEngine, useSaveEngines, useStartCodexLogin } from '@/lib/queries'
+import { useCancelEngineLogin, useEngineCatalog, useEngineLogin, useEngines, useInstallEngine, useSaveEngines, useStartEngineLogin } from '@/lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Engine, EngineImpact } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Badge, Button, confirm, Segmented, Skeleton, Spinner } from '@/components/ui'
 import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
-import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
-import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
+import { ENGINE_UI } from '@/engines'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { ProvidersSettingsSection } from './ProvidersSettings'
 
@@ -136,6 +135,9 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
   const t = useT()
   const install = useInstallEngine()
   const busy = install.isPending || e.installing
+  const ui = ENGINE_UI[e.id]
+  // what this engine cannot do yet: its own text when the interface has one, else what its module says (`note`)
+  const limits = tDyn(t, `engines.${e.id}.limits`, e.note || '')
   return (
     <div className="grid gap-6" data-testid={`engine-panel-${e.id}`}>
       <SettingsCard
@@ -180,24 +182,24 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
               <Callout tone="info">{t('engines.planned')}</Callout>
             </div>
           )}
-          {e.id === 'codex' && !!e.installed && <CodexSignIn e={e} />}
-          {(e.id === 'opencode' || e.id === 'codex') && (
+          {e.login === 'device' && !!e.installed && <DeviceSignIn e={e} />}
+          {limits && (
             <div className="py-3">
-              <Callout tone="info">{t(`engines.${e.id}.limits` as TKey)}</Callout>
+              <Callout tone="info">{limits}</Callout>
             </div>
           )}
         </div>
       </SettingsCard>
-      {e.id === 'claude-code' && (
-        <SettingsCard title={t('claude.connection')} description={t('claude.connectionDesc')}>
-          <ClaudeConnect />
-        </SettingsCard>
+      {ui?.account && (
+        <React.Suspense fallback={null}>
+          <ui.account e={e} />
+        </React.Suspense>
       )}
       {e.status !== 'planned' && <ModelsCard e={e} />}
-      {e.id === 'claude-code' && (
-        <SettingsCard title={t('engines.claude.settings')} description={t('engines.claude.settingsDesc')}>
-          <ClaudeDefaults part="claude" />
-        </SettingsCard>
+      {ui?.settings && (
+        <React.Suspense fallback={null}>
+          <ui.settings e={e} />
+        </React.Suspense>
       )}
     </div>
   )
@@ -312,6 +314,10 @@ const ROWS: { key: keyof Engine; label: TKey }[] = [
   { key: 'images', label: 'engines.cap.images' },
   { key: 'agents', label: 'engines.cap.agents' },
   { key: 'oneshot', label: 'engines.cap.oneshot' },
+  { key: 'thinking', label: 'engines.cap.thinking' },
+  { key: 'subagents', label: 'engines.cap.subagents' },
+  { key: 'ask_user', label: 'engines.cap.ask_user' },
+  { key: 'voice', label: 'engines.cap.voice' },
 ]
 
 function Cell({ v }: { v: unknown }) {
@@ -356,13 +362,15 @@ function Matrix() {
   )
 }
 
-/** Codex on a ChatGPT plan: a device code (no browser on a server) - open the link, type the code, done. */
-function CodexSignIn({ e }: { e: Engine }) {
+/** An engine's own subscription: a device code (no browser on a server) - open the link, type the code, done.
+ *  Its texts are the engine's own when the interface has some (`engines.<id>.signin`...), else the generic ones. */
+function DeviceSignIn({ e }: { e: Engine }) {
   const t = useT()
-  const start = useStartCodexLogin()
-  const cancel = useCancelCodexLogin()
+  const start = useStartEngineLogin(e.id)
+  const cancel = useCancelEngineLogin(e.id)
+  const own = (k: string) => tDyn(t, `engines.${e.id}.${k}`, t(`engines.login.${k}` as TKey, { engine: e.label }))
   const [asked, setAsked] = React.useState(false)
-  const { data } = useCodexLogin(asked)
+  const { data } = useEngineLogin(e.id, asked)
   const st = asked ? data || start.data : undefined
   const qc = useQueryClient()
   React.useEffect(() => {
@@ -371,31 +379,31 @@ function CodexSignIn({ e }: { e: Engine }) {
   const waiting = st?.state === 'waiting'
   return (
     <SettingRow
-      label={t('engines.codex.signin')}
+      label={own('signin')}
       description={
         <span className="grid gap-1">
-          <span>{e.signed_in ? t('engines.codex.signedIn') : t('engines.codex.signinDesc')}</span>
+          <span>{e.signed_in ? own('signedIn') : own('signinDesc')}</span>
           {waiting && st.url && (
-            <span data-testid="codex-login-code">
-              {t('engines.codex.step')}{' '}
+            <span data-testid="engine-login-code">
+              {own('step')}{' '}
               <a href={st.url} target="_blank" rel="noreferrer" className="underline">{st.url}</a>{' '}
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">{st.code}</code>
             </span>
           )}
-          {st?.state === 'failed' && <span className="text-destructive">{st.error || t('engines.codex.failed')}</span>}
+          {st?.state === 'failed' && <span className="text-destructive">{st.error || own('failed')}</span>}
         </span>
       }
     >
       {!waiting && (
-        <Button size="sm" variant="outline" loading={start.isPending} data-testid="codex-login"
+        <Button size="sm" variant="outline" loading={start.isPending} data-testid="engine-login"
           onClick={() => start.mutate(undefined, { onSuccess: () => setAsked(true) })}>
-          {t(e.signed_in ? 'engines.codex.again' : 'engines.codex.btn')}
+          {own(e.signed_in ? 'again' : 'btn')}
         </Button>
       )}
       {waiting && (
         <span className="flex items-center gap-2">
           <Spinner />
-          <Button size="sm" variant="ghost" loading={cancel.isPending} data-testid="codex-login-cancel"
+          <Button size="sm" variant="ghost" loading={cancel.isPending} data-testid="engine-login-cancel"
             onClick={() => cancel.mutate(undefined, { onSuccess: () => setAsked(false) })}>
             {t('common.cancel')}
           </Button>

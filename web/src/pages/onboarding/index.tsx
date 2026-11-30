@@ -1,6 +1,7 @@
 // /welcome — first-run wizard. Resumable: the current step lives in ?step= and localStorage.
 // Every step reuses the components of Settings (src/features/*).
 import * as React from 'react'
+import { ENGINE_UI } from '@/engines'
 import { store as lsStore } from '@/lib/utils'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
@@ -301,7 +302,7 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
   const t = useT()
   const { data: s } = useClaudeStatus()
   const { id, caps } = useActiveEngine()
-  if (id !== 'claude-code') {                      // installed on Codex / OpenCode: that engine is the one to connect
+  if (!ENGINE_UI[id]?.ownOnboarding) {            // an engine without a step of its own: the generic one connects it
     const ready = !!caps?.ready
     return (
       <>

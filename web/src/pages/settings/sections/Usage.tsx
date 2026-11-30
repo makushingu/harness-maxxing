@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { BarChart3, Download, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
+import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
 import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -270,6 +270,7 @@ function rowsOf(data: TokenStats, group: Group, root: string) {
 
 function TokensCard() {
   const t = useT()
+  const defaultEngine = useEngines().data?.default
   const lang = useLang()
   const qc = useQueryClient()
   const q = useTokenStats()
@@ -317,7 +318,7 @@ function TokensCard() {
               />
             )}
           </div>
-          {data.engines && (data.engines.length > 1 || data.engines.some((e) => e.engine !== 'claude-code')) && (
+          {data.engines && (data.engines.length > 1 || data.engines.some((e) => !!defaultEngine && e.engine !== defaultEngine)) && (
             <div className="grid gap-1.5" data-testid="usage-engines">
               <h4 className="text-[13px] font-medium">{t('stats.byEngine')}</h4>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

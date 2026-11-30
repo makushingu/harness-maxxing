@@ -299,6 +299,10 @@ export function toolLabel(name: string, kind: ToolKind, input: Input, tr: T, rel
     }
     case 'skill':
       return label(t('tl.skill'), g('skill') || g('name'))
+    case 'plan':
+      return label(t('tl.plan'))
+    case 'ask_user':
+      return label(t('tl.askUser'))
     case 'other':
       if (name === 'ToolSearch') return label(t('tl.toolSearch'), g('query'))
   }

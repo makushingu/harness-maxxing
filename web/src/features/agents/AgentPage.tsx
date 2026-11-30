@@ -10,6 +10,7 @@
 //   webhook address, what came in, test; one menu adds one), protection and budget, memory, settings (a sheet).
 // Opening the page marks its results as read (POST /seen).
 import { AgentUsage } from './AgentUsage'
+import { legacyKind } from '@/engines'
 import * as React from 'react'
 import { AgentBrowserCard } from '@/features/browser/AgentBrowserCard'
 import { AgentDevicesCard } from '@/features/devices/AgentDevicesCard'
@@ -33,7 +34,7 @@ import {
 } from '@/components/ui'
 import { CompactGauge, ModelPicker } from '@/pages/sessions/Widgets'
 import { PageHeader } from '@/components/shell/Page'
-import { absTopicDir, claudeKind, filesUrl, fmtCost, kindOf, mcpToolName, modelLabel, relPaths, toolIcon, type PathBases } from '@/pages/sessions/util'
+import { absTopicDir, filesUrl, fmtCost, kindOf, mcpToolName, modelLabel, relPaths, toolIcon, type PathBases } from '@/pages/sessions/util'
 import { AgentMenuButton } from './AgentMenu'
 import { AgentAvatarIcon } from './Avatar'
 import { AgentTriggers } from './AgentTriggers'
@@ -736,7 +737,7 @@ function AgentTurn({ m, agent: a, chat, onReply }: { m: AgentMessage; agent: Age
   const { onContextMenu, touch, menu } = useMessageMenu({ text: m.text, copy: true })
   const failed = m.ok === false
   const { folded, toggle } = useFold(m.text, !chat) // a run's report folds, an answer never does
-  const steps: Step[] = (m.tools || []).map((s) => ({ name: s.name, kind: s.kind ?? claudeKind(s.name), server: s.server, summary: s.summary, state: s.error ? 'error' : 'ok' }))
+  const steps: Step[] = (m.tools || []).map((s) => ({ name: s.name, kind: s.kind ?? legacyKind(s.name), server: s.server, summary: s.summary, state: s.error ? 'error' : 'ok' }))
   const total = Math.max(m.tools_total || 0, steps.length)
   return (
     <AgentBubble

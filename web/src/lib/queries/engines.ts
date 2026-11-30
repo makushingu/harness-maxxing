@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import type { ChatModels, CodexLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
+import type { ChatModels, EngineLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
 // Engines (api/engines.py): ONE active engine for the whole of Harness. The bus topic `engines` refreshes every key
@@ -21,7 +21,7 @@ export function useEngines(enabled = true) {
 /** The active engine's row of the matrix (what the chat offers is read from it, never from its id). */
 export function useActiveEngine() {
   const { data } = useEngines()
-  const id = data?.active || 'claude-code'
+  const id = data?.active || data?.default || ''
   return { id, caps: data?.engines.find((e) => e.id === id) || null }
 }
 
@@ -71,14 +71,15 @@ export function useSaveProvider() {
 }
 
 /** Codex's ChatGPT sign-in by device code: POST starts it (url + code to enter), GET polls it while it waits. */
-export function useCodexLogin(poll: boolean) {
-  return useQuery({ queryKey: ['engines', 'codex-login'], queryFn: () => api.get<CodexLogin>('/api/engines/codex/login'), enabled: poll, refetchInterval: poll ? 3000 : false })
+/** An engine's own sign-in by device code (/api/engines/<id>/login: any engine whose row says `login: 'device'`). */
+export function useEngineLogin(id: string, poll: boolean) {
+  return useQuery({ queryKey: ['engines', 'login', id], queryFn: () => api.get<EngineLogin>(`/api/engines/${id}/login`), enabled: poll, refetchInterval: poll ? 3000 : false })
 }
 
-export function useCancelCodexLogin() {
-  return useMut(() => api.del<CodexLogin>('/api/engines/codex/login'), { invalidate: [['engines', 'codex-login']] })
+export function useCancelEngineLogin(id: string) {
+  return useMut(() => api.del<EngineLogin>(`/api/engines/${id}/login`), { invalidate: [['engines', 'login', id]] })
 }
 
-export function useStartCodexLogin() {
-  return useMut(() => api.post<CodexLogin>('/api/engines/codex/login', {}), { invalidate: [['engines', 'codex-login']] })
+export function useStartEngineLogin(id: string) {
+  return useMut(() => api.post<EngineLogin>(`/api/engines/${id}/login`, {}), { invalidate: [['engines', 'login', id]] })
 }

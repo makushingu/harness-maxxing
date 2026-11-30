@@ -1,6 +1,7 @@
 // One column = one session (or a "new session" draft). Shell (resize, drag-to-reorder, focus) +
 // header (inline title, path, state, model, cost, context, notify, menu) + thread + composer.
 import * as React from 'react'
+import { engineAuthReason, ownCostTexts } from '@/engines'
 import { useNavigate } from 'react-router'
 import {
   Archive,
@@ -623,7 +624,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const planOk = !eng.caps || eng.caps.plan_mode      // no plan mode: greyed (an old one can still be switched off)
   // what the active engine cannot do is greyed with this reason, never hidden
   const notWith = t('engoff.notWith', { engine: eng.caps?.label || eng.id })
-  const authReason = claude && !claude.auth.ok && eng.id === 'claude-code' ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null
+  const authReason = engineAuthReason(t, eng.caps, claude)
   const dir = absTopicDir(ws, path)
 
   // The terminal drawer (Settings -> Features -> Sessions -> Code mode; never for agents): Ctrl+J, /terminal, the session's options.
@@ -1001,10 +1002,11 @@ function ColumnHeader({
 }) {
   const t = useT()
   const billed = useCostIsBilled()
+  const engineId = useActiveEngine().id
   const showCost = !useResultLine().hidden.includes('cost')
   const maxxing = useMaxxingEnabled()
   const cost = session && session.cost_usd > 0 && showCost && (
-    <Tooltip content={<span className="block max-w-72 whitespace-normal">{costTip(t, billed, session.turns)}</span>}>
+    <Tooltip content={<span className="block max-w-72 whitespace-normal">{costTip(t, billed, session.turns, undefined, ownCostTexts(engineId))}</span>}>
       <span tabIndex={0} className="rounded outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Sensitive length={4}>{fmtCost(session.cost_usd)}</Sensitive>
       </span>
@@ -1451,7 +1453,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           draftKey={`new:${col.path}`}
           topicPath={col.path}
           commands={newCommands}
-          disabledReason={!valid ? t('sessions.new.pickTopic') : claude && !claude.auth.ok && eng.id === 'claude-code' ? t(claude.auth.method ? 'sessions.composer.authExpired' : 'sessions.composer.noAuth') : null}
+          disabledReason={!valid ? t('sessions.new.pickTopic') : engineAuthReason(t, eng.caps, claude)}
           onSend={onSend}
           checkSent={checkSent}
           onSendVoice={onSendVoice}

@@ -70,7 +70,7 @@ CAP_KEYS = ("label", "vendor", "status", "auth", "resume", "steer", "inject", "a
             "thinking", "agents", "oneshot", "via", "subagents", "ask_user", "voice")
 # No key is a silent promise. ENFORCED: the server refuses or says what the engine cannot do (where, below);
 # the others are SHOWN in the matrix of Settings -> Engine (what the user reads before choosing an engine).
-# tests/test_engine_contract.py checks both lists against the code and the UI.
+# tests/test_engine_boundary.py checks both lists against the keys and the UI.
 CAP_ENFORCED = {
     "status": "active()", "steer": "runner_caps", "inject": "runner_caps", "aside": "sessions/aside.py",
     "plan_mode": "unsupported", "approvals": "unsupported", "modes": "unsupported", "sandbox": "unsupported",

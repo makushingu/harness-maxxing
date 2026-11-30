@@ -1,0 +1,1 @@
+var e={"engoff.notWith":`No con {engine}`,"engoff.notReady":`{engine} no está listo: abre Ajustes -> Motor.`,"engoff.greyed":`{what}: {why}`,"engoff.noKey":`{provider}: sin clave`};export{e as default};

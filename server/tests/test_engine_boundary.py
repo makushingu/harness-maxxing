@@ -29,7 +29,8 @@ KNOWS = re.compile("|".join([
     r"""\.claude\.json|\.credentials\.json|CLAUDE_CODE_\w+|ANTHROPIC_\w+""",  # its files, its environment
 ]))
 SCAN = (("server/maxxing", ("*.py",)), ("web/src", ("*.ts", "*.tsx")))
-SKIP = ("server/maxxing/engines/", "web/src/i18n/", "web/src/features/whatsnew/")
+SKIP = ("server/maxxing/engines/", "web/src/engines/", "web/src/features/claude/", "web/src/i18n/",
+        "web/src/features/whatsnew/")
 
 
 def found() -> dict[str, int]:
@@ -69,3 +70,14 @@ if __name__ == "__main__":
     print(f"{sum(got.values())} places in {len(got)} files")
     for f, n in sorted(got.items(), key=lambda x: -x[1])[:40]:
         print(f"{n:4d}  {f}")
+
+
+def test_no_capability_is_a_silent_promise():
+    """Every key of an engine's CAPS is either enforced by the server or a row of the matrix of Settings -> Engine."""
+    from maxxing import engines
+    known = set(engines.CAP_ENFORCED) | set(engines.CAP_SHOWN)
+    assert set(engines.CAP_KEYS) == known, sorted(set(engines.CAP_KEYS) ^ known)
+    ui = (ROOT / "web/src/features/engines/EnginesSettings.tsx").read_text()
+    rows = set(re.findall(r"\{ key: '(\w+)', label: 'engines\.cap\.", ui))
+    shown = set(engines.CAP_SHOWN) - {"label", "vendor"}        # the column's heading
+    assert shown <= rows, sorted(shown - rows)

@@ -8,7 +8,9 @@ import {
   FileText,
   FolderSearch,
   Globe,
+  ListChecks,
   ListTodo,
+  MessageCircleQuestion,
   type LucideIcon,
   Plug,
   Search,
@@ -17,6 +19,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { Agent, ClaudeModel, Session, ToolKind, Topic, WorkspaceTree } from '@/lib/types'
+import { legacyKind } from '@/engines'
 import { AGENT_PATH_RE, agentRunRoute } from '@/lib/queries/agents'
 
 /** Fallback context window when the server does not know it yet (no turn reported it). */
@@ -52,30 +55,11 @@ export function modelLabel(id: string | null | undefined, models?: ClaudeModel[]
   return id
 }
 
-/** What a tool of Claude Code does, by its name: for what only carries a name (an approval, a step stored before
- *  engines). Every `tool_use` event has its own `kind`, said by the server. */
-export function claudeKind(name: string): ToolKind {
-  if (name.startsWith('mcp__')) return 'mcp'
-  if (/^(Bash|BashOutput|KillShell|KillBash)$/.test(name)) return 'shell'
-  if (name === 'Read' || name === 'NotebookRead') return 'read'
-  if (name === 'Write') return 'write'
-  if (name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') return 'edit'
-  if (name === 'Grep' || name === 'Glob' || name === 'LS') return 'search'
-  if (name === 'WebFetch') return 'fetch'
-  if (name === 'WebSearch') return 'web_search'
-  if (name === 'Task' || name === 'Agent') return 'subagent'
-  if (name === 'TodoWrite') return 'todo'
-  if (name === 'Skill') return 'skill'
-  if (name === 'ExitPlanMode' || name === 'EnterPlanMode') return 'plan'
-  if (name === 'AskUserQuestion') return 'ask_user'
-  return 'other'
-}
-
 /** The kind of a tool call, 'other' when the event has none. */
 export const kindOf = (use: { kind?: ToolKind }): ToolKind => use.kind ?? 'other'
 
 /** The icon of a tool: by its kind (the name only tells a search from a listing, or says more for an unknown tool). */
-export function toolIcon(name: string, kind: ToolKind = claudeKind(name)): LucideIcon {
+export function toolIcon(name: string, kind: ToolKind = legacyKind(name)): LucideIcon {
   switch (kind) {
     case 'shell': return SquareTerminal
     case 'read': return FileText
@@ -88,6 +72,8 @@ export function toolIcon(name: string, kind: ToolKind = claudeKind(name)): Lucid
     case 'todo': return ListTodo
     case 'skill': return Sparkles
     case 'mcp': return Plug
+    case 'plan': return ListChecks
+    case 'ask_user': return MessageCircleQuestion
     case 'other': return /code|notebook/i.test(name) ? FileCode2 : Wrench
   }
   return Wrench

@@ -1,0 +1,1 @@
+var e={"engoff.notWith":`Nicht mit {engine}`,"engoff.notReady":`{engine} ist nicht bereit: Öffne Einstellungen -> Engine.`,"engoff.greyed":`{what}: {why}`,"engoff.noKey":`{provider}: kein Schlüssel`};export{e as default};

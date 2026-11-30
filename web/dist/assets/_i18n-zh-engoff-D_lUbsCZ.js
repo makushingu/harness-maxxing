@@ -1,1 +1,0 @@
-var e={"engoff.notWith":`不适用于 {engine}`,"engoff.greyed":`{what}：{why}`,"engoff.noKey":`{provider}：无密钥`};export{e as default};

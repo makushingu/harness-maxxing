@@ -1,6 +1,8 @@
 // Rendering of one thread item. Every row is memoised on the item object (items keep their identity
 // when the log grows, see log.ts), so appending events only renders the new rows.
 import * as React from 'react'
+import { authServer as authServerOf, legacyKind, ownCostTexts } from '@/engines'
+import { useActiveEngine } from '@/lib/queries/engines'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, useLang, withGroups } from '@/i18n'
@@ -25,8 +27,8 @@ import { useRevert } from '@/features/code/useRevert'
 import { SendToDialog, SendToSub, type SendTarget } from '@/features/team/SendTo'
 import { gripRef } from './contentDrag'
 import { toolKind, toolLabel } from './toolLabel'
-import { authServerOf, McpAuthButton } from '@/features/mcp/AuthButton'
-import { audioPaths, baseName, claudeKind, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, scopeOf, quotedFile, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
+import { McpAuthButton } from '@/features/mcp/AuthButton'
+import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, scopeOf, quotedFile, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
 export type ItemCtx = {
   filesRoot: string | null
@@ -691,7 +693,7 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const writeLines = kind === 'write' ? (use.input_lines?.content ?? (typeof input.content === 'string' ? input.content.split('\n').length : 0)) : 0
   const diff = React.useMemo(() => (open || kind === 'edit' || kind === 'write' ? toolDiff(use.name, input, writeLines, false, kind) : null), [open, use.name, kind, input, writeLines])
   const stats = diff ? (kind === 'write' ? { add: writeLines, del: 0 } : diffStats(diff)) : null
-  const authServer = authServerOf(use.name)
+  const authServer = authServerOf(use)
   const name = toolName(use.name, kind, use.server)
   const { topicDir = null, wsRoot = null } = React.useContext(ItemContext)
   const bases = { topicDir, wsRoot }
@@ -814,7 +816,7 @@ export function ToolGroup({ items, live }: { items: Extract<Item, { kind: 'tool'
 }
 
 /** `whole`: every line of a Write (what an approval is about); a tool card shows its first 200. */
-export function toolDiff(name: string, input: Record<string, unknown>, writeLines = 0, whole = false, kind: ToolKind = claudeKind(name)): DiffLine[] | null {
+export function toolDiff(name: string, input: Record<string, unknown>, writeLines = 0, whole = false, kind: ToolKind = legacyKind(name)): DiffLine[] | null {
   const s = (v: unknown) => (typeof v === 'string' ? v : '')
   if (kind === 'edit' && Array.isArray(input.edits)) {
     const out: DiffLine[] = []
@@ -836,7 +838,7 @@ export function toolDiff(name: string, input: Record<string, unknown>, writeLine
   return null
 }
 
-export function ToolInput({ name, kind = claudeKind(name), input, diff, display }: { name: string; kind?: ToolKind; input: Record<string, unknown>; diff: DiffLine[] | null; display: string | null }) {
+export function ToolInput({ name, kind = legacyKind(name), input, diff, display }: { name: string; kind?: ToolKind; input: Record<string, unknown>; diff: DiffLine[] | null; display: string | null }) {
   const t = useT()
   const open = useOpenPreview()
   // the diff shows one occurrence: say when the edit changes them all
@@ -976,6 +978,7 @@ function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev'
   const { models, sid } = React.useContext(ItemContext)
   const { hidden } = useResultLine()
   const billed = useCostIsBilled()
+  const ownCost = ownCostTexts(useActiveEngine().id)
   const [details, setDetails] = React.useState(false)
   const show = (f: ResultField) => !hidden.includes(f)
   const u = ev.usage
@@ -996,7 +999,7 @@ function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev'
       {[
         ev.model && show('model') ? part('m', t('sessions.result.modelTip'), modelLabel(ev.model, models)) : null,
         ev.duration_ms > 0 && show('duration') ? part('d', t('sessions.result.durationTip'), fmtMs(ev.duration_ms)) : null,
-        ev.cost_usd > 0 && show('cost') ? part('c', costTip(t, billed), <Sensitive length={4}>{fmtCost(ev.cost_usd)}</Sensitive>) : null,
+        ev.cost_usd > 0 && show('cost') ? part('c', costTip(t, billed, undefined, ev.cost_kind, ownCost), <Sensitive length={4}>{fmtCost(ev.cost_usd)}</Sensitive>) : null,
         hasTokens && show('tokens') ? part('t', tokensTip, `${fmtTokens(ctx)} → ${fmtTokens(u?.output || 0)}`) : null,
         hasTokens && show('cache') ? part('k', t('sessions.result.cacheTip', { share }), t('sessions.cacheShare', { share })) : null,
       ]
