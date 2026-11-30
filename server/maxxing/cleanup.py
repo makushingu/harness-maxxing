@@ -145,8 +145,8 @@ def _trash_bytes() -> int:
     except OSError:
         return total
     for name in names:
-        if name in ids or (name.endswith(".sessions") and name[: -len(".sessions")] in ids):
-            continue
+        if name in ids or name in trash.SKIP or (name.endswith(".sessions") and name[: -len(".sessions")] in ids):
+            continue                       # trash.SKIP (old skills): emptying the trash never frees it
         total += deps._size(d / name)
     return total
 

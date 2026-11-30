@@ -195,3 +195,17 @@ def test_deps_clean_drops_the_last_scan(monkeypatch):
     assert cleanup._last["parts"] is not None
     deps.clean(caches=True)
     assert cleanup._last["parts"] is None
+
+
+def test_the_trash_part_does_not_count_what_emptying_keeps(client, monkeypatch):
+    """trash/skills (old skills kept by cmd_core) is never emptied: counting it left bytes after every cleanup."""
+    from maxxing import trash
+    monkeypatch.setattr(cleanup, "PARTS", ("trash",))
+    t = trash.trash_dir()
+    _fill(t / "skills" / "old" / "SKILL.md", 4096)
+    _fill(t / "20261130-120000-a" / "f.bin", 1000)
+    (t / "20261130-120000-a.json").write_text('{"original": "/x/a"}')
+    trash.invalidate_sizes()
+    cleanup.run(["trash"])
+    assert (t / "skills" / "old" / "SKILL.md").exists()
+    assert cleanup.scan(force=True)[0]["bytes"] == 0
