@@ -313,8 +313,26 @@ def _stripe(p: dict, h: dict) -> Event | None:
 _SHOP_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com")
 
 
+def _fits_topic(topic: str, p: dict) -> bool:
+    """X-Shopify-Topic is not signed: a captured body replayed under another topic must still say what the topic
+    says (an order is cancelled only if cancelled_at is set...), otherwise it is ignored."""
+    if topic.startswith("orders/") and ("order_id" in p or "inventory_item_id" in p):   # a refund or stock body
+        return False
+    if topic == "orders/paid":
+        return str(p.get("financial_status") or "") in ("paid", "partially_paid")
+    if topic == "orders/cancelled":
+        return bool(p.get("cancelled_at"))
+    if topic == "refunds/create":
+        return bool(p.get("order_id")) and ("refund_line_items" in p or "transactions" in p)
+    if topic == "inventory_levels/update":
+        return "inventory_item_id" in p
+    return True
+
+
 def _shopify(p: dict, h: dict) -> Event | None:
     topic = h.get("x-shopify-topic", "")
+    if not _fits_topic(topic, p):
+        return None
     shop = str(h.get("x-shopify-shop-domain", "")).lower()
     shop = shop if _SHOP_RE.fullmatch(shop) else ""    # this header is not signed: a link only to a Shopify admin
     did = h.get("x-shopify-webhook-id") or h.get("x-shopify-event-id")
