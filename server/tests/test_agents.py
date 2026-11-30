@@ -1214,3 +1214,32 @@ def test_an_imported_name_loses_invisible_and_control_characters():
     assert agents.clean({"name": evil})["name"] == "Paygnp.exe bot"
     assert agents.clean({"name": "Team \U0001f469\u200d\U0001f4bb"})["name"] == "Team \U0001f469\u200d\U0001f4bb"   # ZWJ emoji kept
     assert agent_rooms._line("Room\u2066\x1b[31m", 60) == "Room[31m"
+
+
+def test_concurrent_creations_never_pass_the_per_topic_cap(client, topic, monkeypatch):
+    import threading
+    import time
+    from maxxing import agents, workspace
+    for i in range(agents.MAX_PER_TOPIC - 2):
+        agents.create("projects/acme/topics/blog", f"a{i}")
+    slow = workspace._init_level
+
+    def init_level(*a, **k):                    # a slower disk: the creations overlap
+        time.sleep(0.05)
+        return slow(*a, **k)
+    monkeypatch.setattr(workspace, "_init_level", init_level)
+    gate, ok = threading.Barrier(10), []
+
+    def one(i: int) -> None:
+        gate.wait()
+        try:
+            agents.create("projects/acme/topics/blog", f"b{i}")
+            ok.append(i)
+        except agents.AgentError as e:
+            assert e.code == "too_many"
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(10)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(ok) == 2 and len(agents.names("acme", "blog")) == agents.MAX_PER_TOPIC
