@@ -97,8 +97,9 @@ def _changed_print(repo: Path) -> str:
     """What the changed and untracked files hold, read from the disk (not git's stat cache, which can miss a rewrite of
     the same size in the same second): a hash of each regular file, the target of a link."""
     out, files = [], []
-    names = codediff._git(repo, "diff", "--name-only", "-z", "HEAD", check=False).split("\0") + \
-        codediff._git(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False).split("\0")
+    names = [os.fsdecode(n) for n in                 # bytes: a name that is not UTF-8 (caf\xe9.txt) stays findable
+             codediff._run(repo, "diff", "--name-only", "-z", "HEAD", check=False, raw=True).stdout.split(b"\0") +
+             codediff._run(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False, raw=True).stdout.split(b"\0")]
     for name in dict.fromkeys(names):
         f = repo / name
         if not name or not f.exists() and not f.is_symlink():
@@ -114,13 +115,13 @@ def _changed_print(repo: Path) -> str:
 
 def tree_print(repo: Path) -> dict:
     """What a run verified: the commit, and a print of what differs from it in the working tree."""
-    status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False).stdout
-    diff = untracked = ""
+    status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False, raw=True).stdout
+    diff, untracked = b"", ""
     if status.strip():
-        diff = codediff._run(repo, "diff", "--binary", "HEAD", check=False).stdout      # a binary's bytes too
+        diff = codediff._run(repo, "diff", "--binary", "HEAD", check=False, raw=True).stdout   # a binary's bytes too
         untracked = _changed_print(repo)
     return {"sha": codediff.head_sha(repo), "clean": not status.strip(),
-            "print": hashlib.sha1((status + "\0" + diff + "\0" + untracked).encode("utf-8", "replace")).hexdigest()}
+            "print": hashlib.sha1(status + b"\0" + diff + b"\0" + os.fsencode(untracked)).hexdigest()}
 
 
 def _write(folder: Path, data: dict) -> None:

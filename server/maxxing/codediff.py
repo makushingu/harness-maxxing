@@ -47,10 +47,12 @@ def _env(extra: dict | None = None) -> dict:
 
 
 def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIMEOUT, write: bool = False,
-         check: bool = True) -> subprocess.CompletedProcess:
+         check: bool = True, raw: bool = False) -> subprocess.CompletedProcess:
+    """`raw`: stdout and stderr as bytes (a file name that is not UTF-8 stays itself, verify.py hashes them)."""
     pre = ["git", *(_SAFE_W if write else (*SAFE_GIT, *_filter_overrides(repo))), "-C", str(repo)]
+    text = {} if raw else {"text": True, "errors": "replace"}
     try:
-        r = subprocess.run([*pre, *args], capture_output=True, text=True, timeout=timeout, errors="replace",
+        r = subprocess.run([*pre, *args], capture_output=True, timeout=timeout, **text,
                            env=_env(env) if not write else {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
@@ -59,7 +61,8 @@ def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIM
     except subprocess.TimeoutExpired:
         raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s") from None
     if check and r.returncode != 0:
-        msg = (r.stderr.strip() or r.stdout.strip() or "git failed").splitlines()
+        err, out = (os.fsdecode(r.stderr), os.fsdecode(r.stdout)) if raw else (r.stderr, r.stdout)
+        msg = (err.strip() or out.strip() or "git failed").splitlines()
         raise GitError(400, "git_failed", "\n".join(msg[-6:])[:800])
     return r
 

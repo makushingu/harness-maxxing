@@ -179,3 +179,15 @@ def test_stop_while_the_run_is_being_prepared_stops_it(client, code, monkeypatch
     t.join()
     run = _done(client, clone)["run"]
     assert run["state"] == "stopped" and "\nSURVIVED" not in run["tail"]
+
+
+def test_a_file_whose_name_is_not_utf8_still_moves_the_result(client, code):
+    import os
+    _, clone = code
+    name = os.fsdecode(b"caf\xe9.txt")
+    (clone / name).write_text("ok\n")
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["fresh"]
+    (clone / name).write_text("bad\n")                  # same size class, other content
+    assert not verify.last(clone)["fresh"]
