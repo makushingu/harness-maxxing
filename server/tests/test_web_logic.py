@@ -990,3 +990,13 @@ def test_closed_eyes_behind_glasses_stay_visible(tmp_path):
         }
         return bad""")
     assert out == []
+
+
+def test_older_agent_messages_keep_what_the_live_page_pushed_out_during_the_request():
+    src = (WEB / "features" / "agents" / "AgentPage.tsx").read_text(encoding="utf-8")
+    load = src[src.index("  const loadOlder = React.useCallback(() => {"):]
+    load = load[:load.index("\n  }, [")]
+    assert load.index("const shown = msgs") < load.index("fetchAgentThreadBefore(")
+    then = load[load.index(".then((r) => {"):]
+    assert "const live = new Set(prevLatest.current.map((m) => m.id))" in then
+    assert "shown.filter((m) => !live.has(m.id))" in then and "[...r.messages, ...o, ...gone]" in then
