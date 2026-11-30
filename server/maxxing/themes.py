@@ -356,6 +356,8 @@ _CSS_BANNED = [
     (re.compile(r"@(?!media\b|supports\b|container\b)[a-z-]+", re.I), "only @media, @supports and @container"),
     (re.compile(r"expression\s*\(|javascript:|-moz-binding|behavior\s*:", re.I), "nothing that runs code"),
     (re.compile(r"position\s*:\s*(fixed|var\s*\()", re.I), "no position: fixed nor var() (nothing may cover the app)"),
+    (re.compile(r"(?<![\w.#-])(?:html|body|:root|&)(?:[.#\[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b", re.I),
+     "no ::before nor ::after on the page itself (&, html, body, :root): nothing may cover the app"),
     (re.compile(r"[<\\]"), "no < and no backslash"),
     (re.compile(r"\b(?:if|attr)\s*\(", re.I), "no if() nor attr()"),
     (re.compile(r"z-index\s*:(?!\s*(?:-?\d|auto|inherit|initial|unset|revert)\s*(?:!important\s*)?(?:[;}]|$))",
