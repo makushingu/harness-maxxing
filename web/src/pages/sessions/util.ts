@@ -278,7 +278,7 @@ export function quotesMarkdown(quotes: string[], notes: QuoteNotes = {}): string
 /** Leading blockquotes of a user message (as sent by the composer) → quote texts, the note under each one (a paragraph
  *  starting with NOTE_MARK right after it) + the rest of the message. */
 export function splitQuotes(text: string): { quotes: string[]; notes: QuoteNotes; rest: string } {
-  const notes: QuoteNotes = {}
+  const notes: QuoteNotes = Object.create(null) // a quote "__proto__" is a key like any other, not the prototype
   if (!text.startsWith('>')) return { quotes: [], notes, rest: text }
   const lines = text.split('\n')
   const quotes: string[] = []
