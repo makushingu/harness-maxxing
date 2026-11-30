@@ -127,9 +127,7 @@ def _follow(task: dict) -> tuple[dict, bool] | None:
         return None
     if work is None:
         return None
-    if work["merged"]:
-        _tidy(meta, work["merged"]["sha"])
-    return work, bool(work["merged"])
+    return work, bool(work["merged"])                # the copy goes once the board says delivered (scan)
 
 
 def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
@@ -171,6 +169,28 @@ def scan(only: str | None = None) -> None:
             found[t["id"]] = (*got, sid)
     if found:
         _write(found)
+        _tidy_delivered(found)
+
+
+def _tidy_delivered(found: dict[str, tuple[dict, bool, str]]) -> None:
+    """Remove the copies of the tasks just delivered, only once tasks.json says so: a copy removed before a write
+    that failed (a hand edit, a full disk) would leave the task in "doing" for good, with nothing left to read."""
+    from .api import tasks as board
+    from .sessions import store
+    try:
+        saved = {t["id"]: t for t in board.load(copy_=False)["tasks"]}
+    except board.CorruptFile:
+        return
+    for tid, (work, delivered, sid) in found.items():
+        t = saved.get(tid)
+        if not delivered or not t or t.get("session") != sid or not (t.get("work") or {}).get("merged"):
+            continue
+        meta = store.read(sid)
+        if meta:
+            try:
+                _tidy(meta, work["merged"].get("sha"))
+            except Exception:
+                log.exception("copy of %s not removed", sid)
 
 
 def merged_here(sid: str, branch: str | None) -> None:

@@ -196,3 +196,31 @@ def test_a_task_deleted_while_it_is_linked_is_not_reported_linked(mx, monkeypatc
     with pytest.raises(GitError) as e:
         taskflow.link("t1", "s1")
     assert e.value.status == 404 and board.load()["tasks"] == []
+
+
+def test_a_merged_copy_is_removed_only_once_the_board_says_done(mx, monkeypatch):
+    """A write that fails the round the merge is seen must not remove the copy: the next rounds still deliver it."""
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    state, tidied = {"copy": True, "good": None}, []
+
+    def read(meta):
+        if not state["copy"]:
+            return None                              # nothing more to read once the copy is gone
+        if state["good"] is None:
+            state["good"] = board.tasks_path().read_text()
+            board.tasks_path().write_text("{")       # the write of this round fails (a hand edit)
+        return {"branch": "b", "github": "acme/app", "pr": None, "checks": None,
+                "merged": {"number": 7, "url": "u", "sha": "abc"}}
+
+    def tidy(meta, sha):
+        tidied.append(sha)
+        state["copy"] = False
+    monkeypatch.setattr(taskflow, "_read", read)
+    monkeypatch.setattr(taskflow, "_tidy", tidy)
+    taskflow.scan()
+    assert tidied == []
+    board.tasks_path().write_text(state["good"])     # repaired
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
+    assert t["status"] == "done" and tidied == ["abc"]
