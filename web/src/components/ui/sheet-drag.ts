@@ -145,9 +145,17 @@ export function useMenuSheetDrag<T extends HTMLElement>(ref?: React.Ref<T>) {
   return React.useMemo(
     () => (el: T | null) => {
       node.current = el
-      drag(el)
-      if (typeof ref === 'function') ref(el)
-      else if (ref) (ref as React.RefObject<T | null>).current = el
+      const off = drag(el)
+      const fwd = typeof ref === 'function' ? ref(el) : undefined
+      if (ref && typeof ref !== 'function') (ref as React.RefObject<T | null>).current = el
+      // React 19 calls a ref's cleanup instead of ref(null): without it the touch listeners and the observer stayed
+      return () => {
+        off?.()
+        node.current = null
+        if (typeof fwd === 'function') fwd()
+        else if (typeof ref === 'function') ref(null)
+        else if (ref) (ref as React.RefObject<T | null>).current = null
+      }
     },
     [drag, ref],
   )
