@@ -301,6 +301,14 @@ def resolve(path: str) -> Path:
         if p == root or p.parent == p:
             raise GitError(404, "not_a_repo", f"{path} is not inside a git repository")
         p = p.parent
+    # a .git file ("gitdir: /elsewhere") or a worktree points git at another folder: it must be inside the root too
+    try:
+        dirs = _git(p, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").splitlines()
+        inside = all(d and (Path(d).resolve() == root or root in Path(d).resolve().parents) for d in dirs)
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise GitError(403, "outside_root", f"the git folder of {path} is outside the files root ({root})")
     return p
 
 

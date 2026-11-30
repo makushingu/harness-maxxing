@@ -613,3 +613,17 @@ def test_commit_detail_diffs_the_contents_once_then_is_cached(repo, monkeypatch)
     assert gitview.commit(str(repo), sha) == first
     assert not any(a[0] == "show" for a in calls[n:])  # served by the cache
 
+
+def test_a_git_file_pointing_outside_the_files_root_is_refused(repo, tmp_path_factory):
+    """A folder under the root whose .git file says "gitdir: /elsewhere" must not show that other repository."""
+    outside = tmp_path_factory.mktemp("outside-repo")                      # not under the files root
+    _git(outside, "init", "-q")
+    _git(outside, "-c", "user.name=x", "-c", "user.email=x@y", "commit", "-q", "--allow-empty", "-m", "OUTSIDE-SECRET")
+    inner = repo.parent / "points-out"
+    inner.mkdir()
+    (inner / ".git").write_text(f"gitdir: {outside / '.git'}\n")
+    for call in (lambda: gitview.graph(str(inner)), lambda: gitview.commit(str(inner), "0000000")):
+        with pytest.raises(gitview.GitError) as e:
+            call()
+        assert e.value.code == "outside_root"
+    assert gitview.graph(str(repo))["commits"]                               # a normal clone still works
