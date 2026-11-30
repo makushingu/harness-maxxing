@@ -3,6 +3,11 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning.
 `maxxing update` prints the lines added here since your installed version.
 
+## Unreleased
+
+Changed:
+- **Dependencies updated** (minor and patch versions only): web (@codemirror/view 6.43.15 -> 6.44.2, @tanstack/react-query 5.108.3 -> 5.108.4, lucide-react 1.77.0 -> 1.84.0, react-router 8.5.2 -> 8.5.3, vite 8.3.8 -> 8.4.0, other @codemirror packages) and server (httpx 0.28.1 -> 0.29.0, uvicorn 0.54.0 -> 0.55.0, huggingface-hub 2.4.0 -> 2.5.0, filelock, packaging). **Tools updated:** Scrapling 0.5.2; your server moves to them by itself after the update.
+
 ## 2.0.0-alpha.178 - 2026-11-29
 
 New:
