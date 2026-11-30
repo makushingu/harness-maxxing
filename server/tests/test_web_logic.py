@@ -1083,3 +1083,11 @@ def test_a_guide_card_request_that_fails_shows_the_card_failed(tmp_path):
       const c = QC.getQueryData().cards
       return [c.a.status, c.done.status]""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
     assert out == ["failed", "ready"]
+
+
+def test_a_mousedown_in_a_portaled_toolbar_menu_keeps_its_focus():
+    src = (WEB / "features" / "composer" / "MessageBox.tsx").read_text(encoding="utf-8")
+    down = src[src.index("onMouseDown={(e) => {"):]
+    down = down[:down.index("e.preventDefault()")]
+    assert "if (!e.currentTarget.contains(e.target as Node)) return" in down
+    assert down.index("e.currentTarget.contains(e.target as Node)") < down.index("querySelector('textarea')")
