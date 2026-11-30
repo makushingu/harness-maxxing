@@ -2394,7 +2394,8 @@ def _autosave(dirty: list[str]) -> bool:
     try:
         it = customs.save("Unsaved changes found by the update",
                           why=f"auto-saved by maxxing update ({', '.join(dirty[:5])}) - "
-                              f"give it a real title and reason (topic {update_topic()})")
+                              f"give it a real title and reason (topic {update_topic()})",
+                          in_update=True)                   # this process holds update/lock
     except customs.CustomError as e:
         line(FAIL, "uncommitted changes in the code directory cannot be kept", str(e))
         return False

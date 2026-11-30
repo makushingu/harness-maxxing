@@ -426,3 +426,22 @@ def test_a_refused_save_leaves_nothing_staged_for_the_next_one(code):
     (clone / "b.py").write_text("b = 5\n")
     customs.save("Only b", "w", ["b.py"])
     assert customs.list_customs()[-1]["files"] == ["b.py"]
+
+
+def test_save_and_drop_are_refused_while_an_update_runs(code):
+    """An update holds update/lock while it resets HEAD and replays customizations: a save must not commit then."""
+    clone = code["clone"]
+    (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 99\nNAME = 'product'\n")
+    head = _head(clone)
+    lock = cmd_core.update_lock()
+    assert lock is not None
+    try:
+        with pytest.raises(customs.CustomError, match="update is running"):
+            customs.save("during the update", why="test")
+        with pytest.raises(customs.CustomError, match="update is running"):
+            customs.drop("whatever")
+        assert _head(clone) == head
+    finally:
+        lock.close()
+    customs.save("after the update", why="test")
+    assert [it["title"] for it in customs.list_customs()] == ["after the update"]
