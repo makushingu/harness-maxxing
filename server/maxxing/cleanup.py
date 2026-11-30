@@ -38,6 +38,14 @@ DEFAULT_ON = {"leftovers", "caches", "journal", "apt"}
 
 _lock = threading.Lock()
 _last: dict[str, Any] = {"at": 0.0, "parts": None}
+
+
+def forget() -> None:
+    """Drop the last scan: something else freed space (the Trash page's Empty, deps clean), so its sizes are stale.
+    No lock: run() calls it, through trash.empty() and deps.clean(), while it holds _lock."""
+    _last.update(at=0.0, parts=None)
+
+
 _UNITS = {"B": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
 
 

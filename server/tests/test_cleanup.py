@@ -172,3 +172,26 @@ def test_run_reuses_a_fresh_scan_instead_of_measuring_twice(monkeypatch):
     assert calls == ["caches"]
     assert cleanup.run(["caches"]) == {"freed": 60, "parts": [{"id": "caches", "freed": 60}]}
     assert calls == ["caches", "caches"]                   # the scan's measure + after, no second walk before
+
+
+def test_run_after_the_trash_was_emptied_elsewhere_reports_nothing_freed(client, monkeypatch):
+    """The Trash page's Empty within the scan's minute: the cleanup must not count the scanned size as freed."""
+    from maxxing import trash
+    monkeypatch.setattr(cleanup, "PARTS", ("trash",))
+    t = trash.trash_dir()
+    _fill(t / "20261130-120000-a" / "f.bin", 3 * 1024 * 1024)
+    (t / "20261130-120000-a.json").write_text('{"original": "/x/a"}')
+    trash.invalidate_sizes()
+    assert cleanup.scan(force=True)[0]["bytes"] >= 3 * 1024 * 1024
+    trash.empty()
+    assert cleanup.run(["trash"])["freed"] == 0
+
+
+def test_deps_clean_drops_the_last_scan(monkeypatch):
+    monkeypatch.setattr(cleanup, "_measure", lambda p: (100, []))
+    monkeypatch.setattr(cleanup, "PARTS", ("caches",))
+    monkeypatch.setattr(deps, "_clean", lambda *a: [])
+    cleanup.scan(force=True)
+    assert cleanup._last["parts"] is not None
+    deps.clean(caches=True)
+    assert cleanup._last["parts"] is None
