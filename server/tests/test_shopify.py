@@ -210,3 +210,19 @@ def test_huge_amounts_never_put_inf_in_the_card():
     c = shopify.build_card(data, dt.date(2026, 10, 12), ZoneInfo("UTC"))
     json.dumps(c, allow_nan=False)
     assert c["blocks"][1]["series"][0]["points"][-1] == ["2026-10-12", 12.5]
+
+
+def test_an_unknown_timezone_falls_back_to_utc(mx, monkeypatch):
+    from maxxing import config
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    real_load = config.load_config
+    monkeypatch.setattr(config, "load_config", lambda *a, **k: {**real_load(*a, **k), "timezone": "Europe/Pariss"})
+
+    def handler(req: httpx.Request):
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False}, "edges": []}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    assert shopify.card(force=True)["title"] == "Shopify · S"

@@ -246,7 +246,10 @@ def card(force: bool = False) -> dict:
     with _lock:
         if not force and _cache["key"] == key and time.time() - _cache["at"] < _cache["ttl"] and _cache["card"]:
             return _cache["card"]
-    tz = ZoneInfo(zone)
+    try:
+        tz = ZoneInfo(zone)
+    except Exception:                                  # a zone this system does not know: UTC, like the other widgets
+        tz = ZoneInfo("UTC")
     today = dt.datetime.now(tz).date()
     try:
         data = fetch(store, token, today - dt.timedelta(days=DAYS - 1))
