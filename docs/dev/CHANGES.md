@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Sessions tree (`pages/sessions/Tree.tsx`): project, topic, session and drill-title rows `text-[13px]` -> `text-sm` (14 px,
+  as `navRow` and the other second bars); the `max-md:text-[15px]` of the phone is unchanged.
 - Agents, failed run marked as read: `POST .../seen` `{errors: true}` -> state `errors_seen_at`, `status()` `failed_seen`
   (last result failed and not newer), the open `failed` alert resolved. Sent by the agent's menu (`agent-menu-read`, shown
   when unread or failed) and `useMarkAllSeen` (agents with a failed run included); opening the agent sends `{}`.

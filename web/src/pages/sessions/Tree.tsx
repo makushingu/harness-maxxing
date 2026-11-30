@@ -739,7 +739,7 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
           setMenu(true)
         }}
       >
-        <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(project.topics.flatMap((tp) => (bySession.get(tp.path) || []).map((s) => s.id))) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1.5 text-left text-[13px] font-semibold focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
+        <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(project.topics.flatMap((tp) => (bySession.get(tp.path) || []).map((s) => s.id))) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1.5 text-left text-sm font-semibold focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
           <Chevron open={open} />
           {project.emoji && (
             <span className="shrink-0 text-[14px] leading-none" aria-hidden>
@@ -952,7 +952,7 @@ function TopicNode({
           setMenu(true)
         }}
       >
-        <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(sessions.map((s) => s.id)) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1 text-left text-[13px] focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
+        <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(sessions.map((s) => s.id)) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1 text-left text-sm focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
           <Chevron open={open} />
           <Hash className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate">
@@ -1260,7 +1260,7 @@ const SessionRow = React.memo(function SessionRow({
           )}
         </span>
         {oneLine ? (
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]" title={fmtRelative(s.updated, lang)}>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={fmtRelative(s.updated, lang)}>
             <span className="min-w-0 truncate">
               <Sensitive length={10}>{s.title}</Sensitive>
             </span>
@@ -1277,7 +1277,7 @@ const SessionRow = React.memo(function SessionRow({
           </span>
         ) : (
         <span className="grid min-w-0 flex-1 leading-tight max-md:gap-0.5">
-          <span className="flex min-w-0 items-center gap-1 text-[13px] max-md:text-[15px]">
+          <span className="flex min-w-0 items-center gap-1 text-sm max-md:text-[15px]">
             <span className="truncate">
               <Sensitive length={10}>{s.title}</Sensitive>
             </span>
@@ -1679,7 +1679,7 @@ function DrillHeader({ back, onBack, title, hash, onNew, menu, below }: { back: 
       </button>
       <div className="group/row flex h-8 items-center gap-1 rounded-md pr-1 pl-2 max-md:h-10">
         {hash && <Hash className="size-3.5 shrink-0 text-muted-foreground" />}
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
           <Sensitive length={8}>{title}</Sensitive>
         </span>
         {onNew && (
@@ -1740,7 +1740,7 @@ function DrillRow({
       }}
       {...press}
     >
-      <button type="button" onClick={onOpen} className={cn('flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md pl-2 text-left text-[13px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', bold && 'font-semibold')} data-drill-row={name}>
+      <button type="button" onClick={onOpen} className={cn('flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md pl-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', bold && 'font-semibold')} data-drill-row={name}>
         {icon}
         <span className="truncate">
           <Sensitive length={8}>{name}</Sensitive>
