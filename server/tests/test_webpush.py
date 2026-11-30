@@ -321,3 +321,16 @@ def test_one_damaged_device_entry_keeps_the_key_and_the_other_devices(mx):
     webpush.add_device("https://fcm.googleapis.com/fcm/send/other", "Tablet")
     assert webpush.public_key() == key and len(webpush.devices()) == 2
     assert not list(f.parent.glob("webpush.json.damaged-*"))
+
+
+def test_a_request_marked_read_before_the_scan_still_rings(sent, client):
+    """"Mark all read" on the computer within the scan's few seconds: the agent still waits, the phone must ring."""
+    from maxxing import feed
+    client.post("/api/push/devices", json={"endpoint": FCM})
+    api_push._feed_last = feed.max_id()
+    ev = feed.post("Waiting", "Bash: ls", "warning", "agents", ref="approval:" + "4" * 16, notify=False,
+                   actions=[{"id": "allow", "label": "Allow", "style": "primary"}])
+    feed.post("Cron failed", "", "error", "crons", notify=False)
+    client.post("/api/feed/read", json={"all": True})            # before the scan
+    items = _scan(client)
+    assert [m.get("event") for m in items] == [ev["id"]] and len(sent) == 1
