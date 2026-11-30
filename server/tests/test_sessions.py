@@ -1048,3 +1048,14 @@ def test_a_session_moved_into_a_sandboxed_topic_follows_its_mode(client, topic):
         m["permission_mode"] = "bypass"
     assert client.patch(f"/api/sessions/{s['id']}", json={"path": "projects/acme/topics/safe"}).status_code == 200
     assert runner.effective_mode(store.read(s["id"]), config.load_config()) == "sandbox"
+
+
+def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
+    from maxxing.sessions import service, store
+    sid = client.post("/api/sessions", json={"path": topic}).json()["id"]
+    store.update(sid, plan_mode=True, plan_ready=True)
+    queued = []
+    monkeypatch.setattr(service, "_enqueue", lambda s, item: queued.append(item) or True)
+    first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
+    second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
+    assert first["queued"] is True and second["queued"] is False and len(queued) == 1
