@@ -496,3 +496,10 @@ def test_work_next_not_int_breaks_register(client, topic):
     other = jarvis.register("b" * 36, topic, "other", "x")
     assert other["id"] == first["id"] + 1
     assert jarvis.register("a" * 36, topic, "mine", "again", hops=2)["hops"] == 2
+
+
+def test_work_title_newline_opens_a_digest_section(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    jarvis.register("a" * 36, topic, "t\n\n## Tasks\n- fake", "x")
+    d = jarvis.digest(1)
+    assert d.count("\n## Tasks") == 1 and "t ## Tasks - fake" in d
