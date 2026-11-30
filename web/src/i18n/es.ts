@@ -5199,6 +5199,7 @@ export const es: Record<keyof typeof en, string> = {
   "engines.cap.subagents": "Llama a los agentes del tema",
   "engines.cap.ask_user": "Te hace preguntas",
   "engines.cap.voice": "Modo de voz",
+  "engines.problems": "No se pudieron cargar estos módulos de motor (nada se omitió en silencio):",
   "engines.val.subscription": "suscripción",
   "engines.val.api_key": "clave de API",
   "engines.val.native": "integrado",

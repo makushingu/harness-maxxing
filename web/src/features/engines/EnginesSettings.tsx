@@ -358,6 +358,14 @@ function Matrix() {
         </table>
       </div>
       {st.engines.some((e) => e.status === 'planned') && <p className="mt-2 text-xs text-muted-foreground">{t('engines.matrix.planned')}</p>}
+      {Object.keys(st.problems ?? {}).length > 0 && (
+        <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs" data-testid="engines-problems">
+          <p className="font-medium">{t('engines.problems')}</p>
+          <ul className="mt-1 space-y-0.5">
+            {Object.entries(st.problems ?? {}).map(([id, why]) => <li key={id}><code>{id}</code>: {why}</li>)}
+          </ul>
+        </div>
+      )}
     </SettingsCard>
   )
 }

@@ -39,6 +39,7 @@ from maxxing.engines import contract, helper, mcp_bridge, skills
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
 PROVIDERS = ("openrouter", "openai")                  # key providers it accepts (providers.KEY_PROVIDERS)
+CREDENTIAL_ENV = ("CODEX_API_KEY",)                   # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
     "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"], "resume": True, "steer": True,
@@ -55,7 +56,6 @@ ADAPTER_VERSION = "3"
 COST_KIND = "estimated"              # Codex says tokens, not dollars: priced at list prices (none when unpriced)
 DEFAULT_MODEL = ""                   # "" = Codex's own default for the account (its catalogue's first model)
 WINDOW = 272_000                     # when neither Codex nor its catalogue says
-SETTINGS = ("engines.codex",)
 
 # what it needs to reach from a sandbox limited to a few sites (engines/sandbox.py): its API, the ChatGPT sign-in
 # Codex's own ways around Harness, off: its memory (Harness gives it the memory files), ChatGPT apps / connectors and

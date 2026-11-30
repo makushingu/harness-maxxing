@@ -37,6 +37,7 @@ from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
 
 ID, LABEL = "opencode", "OpenCode"
 PROVIDERS = ("openrouter", "anthropic", "openai")     # key providers it accepts (providers.KEY_PROVIDERS)
+CREDENTIAL_ENV = ("OPENCODE_API_KEY",)                # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
     "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"], "resume": True, "steer": True,
@@ -411,7 +412,6 @@ def models(max_age_s: float = 3600) -> list[str]:
     return got
 
 
-SETTINGS = ("engines.opencode",)            # its config keys: {model, small_model, favorites} (engines.settings_of)
 
 
 def model_setting(cfg: dict) -> str:

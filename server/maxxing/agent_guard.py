@@ -208,15 +208,14 @@ def ensure_profile() -> None:
 
 # ---- settings of a sandboxed turn ------------------------------------------------------------------
 def secret_paths() -> list[str]:
-    """What a sandboxed agent never reads: the server state (vault, config), SSH keys, Claude and other CLI logins,
-    the Claude transcripts of every session."""
+    """What a sandboxed agent never reads: the server state (vault, config, the engines' own homes), SSH keys, the
+    logins of other CLIs, every engine's sign-in and its transcripts of every session."""
     home = _home()
-    paths = [config.STATE, home / ".ssh", home / ".claude" / ".credentials.json", home / ".claude.json",
-             config.claude_dir() / ".credentials.json", home / ".git-credentials", home / ".netrc",
-             home / ".config" / "gh", home / ".aws", home / ".docker" / "config.json", home / ".config" / "rclone"]
-    paths += [config.claude_dir() / "projects", home / ".claude" / "projects", config.claude_dir() / "history.jsonl",
-              home / ".config", home / ".local" / "share"]       # transcripts of every session; other tools' logins
-    paths += [config.claude_dir() / "file-history", home / ".claude" / "file-history"]   # copies of edited files
+    paths = [config.STATE, home / ".ssh", home / ".git-credentials", home / ".netrc",
+             home / ".config" / "gh", home / ".aws", home / ".docker" / "config.json", home / ".config" / "rclone",
+             home / ".config", home / ".local" / "share"]        # other tools' logins
+    from . import engines
+    paths += engines.secret_paths(home)   # each engine's sign-in and transcripts (its module's `secret_paths`)
     paths += [home / f for f in HOME_SECRETS]
     ws = config.workspace()
     paths += [ws / "infra.json", ws / "team"]       # where every site / server is; the Team chats and their files

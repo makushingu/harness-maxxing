@@ -87,11 +87,18 @@ def for_engine(engine: str) -> list[dict]:
 
 # the credentials an engine's CLI reads from its environment: a turn of another engine gets none of them but the key
 # selected for its model's provider (exposed vault entries and Claude Code's sign-in included: never taken by default)
-CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
-               "CODEX_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+VENDOR_KEYS = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                "GOOGLE_GENERATIVE_AI_API_KEY", "XAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
                "MOONSHOT_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
-               "AWS_BEARER_TOKEN_BEDROCK", "OPENCODE_API_KEY")
+               "AWS_BEARER_TOKEN_BEDROCK")
+
+
+def credentials() -> tuple[str, ...]:
+    """Every credential variable known here: the vendors' keys, the providers' own (`env`), and each engine's
+    sign-in variables (its module's `CREDENTIAL_ENV`: an engine added later is covered without a change here)."""
+    from maxxing import engines
+    own = [v for e in engines.registry() for v in getattr(engines.module(e), "CREDENTIAL_ENV", ())]
+    return tuple(dict.fromkeys([*own, *(p["env"] for p in all_providers() if p.get("env")), *VENDOR_KEYS]))
 
 
 def needed(engine: str, model: str) -> set[str] | None:
@@ -113,7 +120,7 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     goes through, under the name the engine reads, and nothing else; for an engine with its own provider whose model
     goes through another one (`openrouter/...`), that provider's compatible API in place of its own.
     The engine loses every other credential its CLI could pick up by itself (its module's `DROPS_CREDENTIALS`,
-    CREDENTIALS by default: another engine's sign-in, keys exposed from the vault or named by an agent; Claude Code
+    `credentials()` by default: another engine's sign-in, keys exposed from the vault or named by an agent; Claude Code
     reads none of them and keeps its own sign-in: ()). `through_provider(provider, key, model)` of its module gives
     the environment that sends it through a compatible API. `agent`: a model of an unknown provider gets no key at all."""
     from maxxing import engines
@@ -122,7 +129,8 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     if need is None:
         need = set() if agent else {p["id"] for p in for_engine(engine) if p["kind"] == "key"}
     mod = engines.module(engine)
-    out = {k: "" for k in getattr(mod, "DROPS_CREDENTIALS", CREDENTIALS)}
+    drops = getattr(mod, "DROPS_CREDENTIALS", None)
+    out = {k: "" for k in (credentials() if drops is None else drops)}
     for p in for_engine(engine):
         if p["kind"] == "key" and p["id"] in need:
             out[p["env"]] = key_value(cfg, p["id"])

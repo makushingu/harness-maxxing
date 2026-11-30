@@ -5253,6 +5253,7 @@ export const en = {
   'engines.cap.subagents': "Calls the topic's agents",
   'engines.cap.ask_user': "Asks you questions",
   'engines.cap.voice': "Voice mode",
+  'engines.problems': "These engine modules could not be loaded (nothing was skipped in silence):",
   'engines.val.subscription': "subscription",
   'engines.val.api_key': "API key",
   'engines.val.native': "built in",

@@ -6,8 +6,6 @@ every other engine module, so
 the registry, the API (`/api/engines`) and Settings -> Engine treat it like the others:
 
     info(cfg, keys) -> {installed, pinned, needs}              its state for the API (its settings: engines.settings_of)
-    SETTINGS                                                   the config keys that are its own (kept top-level
-                                                               for compatibility: older configs, backups, crons)
 
 Signing in, the model list and the CLI's own updates stay where they were (`claude_auth`, `api/claude.py`,
 `claude_update`): Settings -> Engine shows them in Claude Code's panel.
@@ -16,7 +14,6 @@ from __future__ import annotations
 
 # Config keys of Claude Code (Settings -> Engine, Claude Code's panel). The settings shared by every engine
 # (permission_mode, protect_secrets, auto_compact_tokens, idle_compact_tokens, smart_resume_tokens) are not here.
-SETTINGS = ("default_model", "short_titles", "short_titles_model", "claude_auto_update")
 PIN = None                                   # its own updates: claude_update (Settings -> Engine, automatic update)
 
 
@@ -49,6 +46,17 @@ FALLBACK_MODELS = (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonne
                    ("claude-haiku-5-5", "Haiku 5.5"))   # offered when its list of models cannot be read
 REVIEW_MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}   # memory review: an alias -> a pinned id
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
+CREDENTIAL_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")   # its sign-in: no other engine gets it
+
+
+def secret_paths(home: Path) -> list[Path]:
+    """Its sign-in and what it keeps of every session (transcripts, history, copies of edited files): never read by
+    a sandboxed agent, whatever the engine of its turn (agent_guard.secret_paths)."""
+    from maxxing import config
+    own = config.claude_dir()
+    return [home / ".claude" / ".credentials.json", home / ".claude.json", own / ".credentials.json",
+            own / "projects", home / ".claude" / "projects", own / "history.jsonl",
+            own / "file-history", home / ".claude" / "file-history"]
 
 
 def mcp_store():
@@ -1107,8 +1115,8 @@ class Driver(C.Engine):
                 "fix": "" if ok else "Settings -> Engine -> Claude Code (sign in, or paste a long-lived token)"}
 
     def doctor(self, live: bool = False, fetch: bool = True) -> list[dict]:
-        from maxxing import cmd_core
-        got = [cmd_core.check_claude_cli(), cmd_core.check_claude_version(fetch), cmd_core.check_claude_auth(live)]
+        from maxxing.engines import claude_doctor as d
+        got = [d.check_cli(), d.check_version(fetch), d.check_auth(live)]
         return [c for c in got if c]
 
     def failure_kind(self, text: str, error: str = "") -> str | None:

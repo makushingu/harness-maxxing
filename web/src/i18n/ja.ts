@@ -5199,6 +5199,7 @@ export const ja: Record<keyof typeof en, string> = {
   "engines.cap.subagents": "トピックのエージェントを呼び出し",
   "engines.cap.ask_user": "質問を表示",
   "engines.cap.voice": "音声モード",
+  "engines.problems": "次のエンジンモジュールを読み込めませんでした（黙ってスキップしたものはありません）：",
   "engines.val.subscription": "サブスクリプション",
   "engines.val.api_key": "APIキー",
   "engines.val.native": "内蔵",

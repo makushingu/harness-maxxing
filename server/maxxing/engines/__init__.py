@@ -152,6 +152,21 @@ def registry() -> dict[str, dict]:
     return caps_
 
 
+def secret_paths(home: Path) -> list[Path]:
+    """What every engine keeps outside the state folder and no sandboxed agent may read: its sign-in, its
+    transcripts (each module's `secret_paths(home)`; the state folder, where Harness gives an engine a home of its
+    own, is already closed as a whole)."""
+    out: list[Path] = []
+    for eid in registry():
+        fn = getattr(module(eid), "secret_paths", None)
+        if fn:
+            try:
+                out += [Path(p) for p in fn(home)]
+            except Exception:  # noqa: BLE001 - a broken plugin never opens the walls of the others
+                continue
+    return out
+
+
 def problems() -> dict[str, str]:
     """{module or folder name: why it is not an engine} (maxxing doctor, Settings -> Engine)."""
     registry()

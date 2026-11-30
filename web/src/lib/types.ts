@@ -1959,7 +1959,7 @@ export type Engine = {
   note?: string
 }
 /** ONE active engine for the whole of Harness; `default`: the engine of an installation that never chose. */
-export type EnginesState = { active: string; default: string; engines: Engine[] }
+export type EnginesState = { active: string; default: string; engines: Engine[]; problems?: Record<string, string> }
 /** GET /api/engines/{id}/impact: what a switch to it would refuse. */
 export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; modes: string[]; aside: boolean }
 /** GET /api/engines/models: the chat's list for the active engine (its own models, then the favourites). */

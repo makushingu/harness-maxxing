@@ -63,15 +63,6 @@ def test_the_list_only_shrinks():
     assert sum(found().values()) <= sum(allowed.values())
 
 
-if __name__ == "__main__":
-    if "--write" in sys.argv:
-        LIST.write_text(json.dumps(found(), indent=1, sort_keys=True) + "\n")
-    got = found()
-    print(f"{sum(got.values())} places in {len(got)} files")
-    for f, n in sorted(got.items(), key=lambda x: -x[1])[:40]:
-        print(f"{n:4d}  {f}")
-
-
 def test_no_capability_is_a_silent_promise():
     """Every key of an engine's CAPS is either enforced by the server or a row of the matrix of Settings -> Engine."""
     from maxxing import engines
@@ -81,3 +72,12 @@ def test_no_capability_is_a_silent_promise():
     rows = set(re.findall(r"\{ key: '(\w+)', label: 'engines\.cap\.", ui))
     shown = set(engines.CAP_SHOWN) - {"label", "vendor"}        # the column's heading
     assert shown <= rows, sorted(shown - rows)
+
+
+if __name__ == "__main__":
+    if "--write" in sys.argv:
+        LIST.write_text(json.dumps(found(), indent=1, sort_keys=True) + "\n")
+    got = found()
+    print(f"{sum(got.values())} places in {len(got)} files")
+    for f, n in sorted(got.items(), key=lambda x: -x[1])[:40]:
+        print(f"{n:4d}  {f}")

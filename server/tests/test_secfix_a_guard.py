@@ -224,13 +224,15 @@ def test_a_relayed_message_is_not_the_users_own_in_the_summary_turn():
 
 def test_doctor_live_runs_claude_in_a_folder_of_its_own(mx, monkeypatch):
     from maxxing import cmd_core, config
+    from maxxing.engines import claude_doctor
     seen: dict = {}
 
     def run(cmd, timeout=60, cwd=None, input=None, env=None):
         seen.update(cwd=Path(cwd), there=Path(cwd).is_dir(), kids=list(Path(cwd).iterdir()))
         return 0, "ok"
-    monkeypatch.setattr(cmd_core, "run", run)
-    monkeypatch.setattr(cmd_core, "claude_bin", lambda: "claude")
-    assert cmd_core.check_claude_auth(live=True)["level"] == cmd_core.OK
+    monkeypatch.setattr(claude_doctor, "run", run)
+    monkeypatch.setattr(claude_doctor, "claude_bin", lambda: "claude")
+    monkeypatch.setattr(claude_doctor, "sign_in", lambda: ("oauth_token", "a stored token"))   # not this machine's
+    assert claude_doctor.check_auth(live=True)["level"] == cmd_core.OK
     assert seen["there"] and not seen["kids"] and seen["cwd"].parent == config.STATE and not seen["cwd"].exists()
     assert seen["cwd"].name.startswith("doctor-live-")

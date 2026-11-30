@@ -92,13 +92,20 @@ messages waiting during a turn, and a favourite model whose provider has no key 
 | Steer (interrupt and redirect) | yes | yes | yes |
 | Add to task during a turn, side question | yes | no | no |
 | Plan mode, the Ask me mode, approvals | yes | no | no |
+| The model asks you a question with choices during a turn | yes | no | yes |
+| Your topic's agents called from a session | yes | no | no |
 | Sandbox mode, sandboxed agents | its own sandbox | Harness's sandbox | Harness's sandbox |
-| An agent's forbidden tools | all | writing, the web, MCP servers | all |
+| An agent's forbidden tools | all | writing, the web, MCP servers (a finer rule is refused with the reason) | all |
 | An agent's own rules (checked before each tool call) | yes | no | no |
 | Cost | in dollars | estimated in dollars | in dollars |
 | Subscription limits in the sidebar | Claude subscription | - | - (OpenRouter credits shown) |
-| Effort levels | yes | yes | no |
+| Effort levels | yes (up to max) | yes (up to xhigh) | no |
 | Pictures attached to a message | seen | file path only | file path only |
+| Voice mode | yes | yes | yes |
+
+When an engine cannot do something Harness asks for, it says so: the action is greyed or refused with the reason, or,
+for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
+turn still runs without them.
 
 Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode).
 
@@ -125,9 +132,17 @@ Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-
   **To reconnect for …**: **Connect** signs in again, and every engine uses the new sign-in.
 - **Cost**: in dollars as the provider reports it; for Codex, estimated from its tokens at the public list prices
   (also on a ChatGPT subscription, paid by the month), so agents' daily budgets work everywhere.
-- The **voice mode** keeps its own setting (Settings -> Voice).
+- The **voice mode** (Settings -> Voice) talks through the active engine when you use a local voice; its other
+  settings are its own.
 - Each provider has its own terms, prices and limits; free models are slower and less reliable. A model that is
   not good at using tools makes a poor coding agent: prefer the models made for agents.
+
+## An engine of your own
+
+An administrator can add another coding agent: drop an engine file in the `engines` folder of the workspace
+(`engines/<name>/engine.py`, starting from the template in the product's developer docs). It then appears in Settings ->
+Engine like the others. If the file cannot be loaded, the other engines keep working and `maxxing doctor` names the file
+and the reason.
 
 ## At installation
 

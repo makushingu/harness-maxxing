@@ -517,7 +517,7 @@ class Stream:
 
 
 class Engine:
-    """A driver: one subclass per engine, registered in `engines.DRIVERS`. Everything Harness needs from an engine
+    """A driver: one subclass per engine, found by `engines.registry()` in its module (`Driver`). Everything Harness needs from an engine
     goes through here; the defaults suit a helper-based engine (engines/helper.py)."""
 
     id = ""

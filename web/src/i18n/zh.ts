@@ -5199,6 +5199,7 @@ export const zh: Record<keyof typeof en, string> = {
   "engines.cap.subagents": "调用主题的智能体",
   "engines.cap.ask_user": "向你提问",
   "engines.cap.voice": "语音模式",
+  "engines.problems": "以下引擎模块无法加载（没有任何内容被静默跳过）：",
   "engines.val.subscription": "订阅",
   "engines.val.api_key": "API 密钥",
   "engines.val.native": "内置",
