@@ -902,3 +902,15 @@ def test_a_team_preview_never_cuts_an_emoji_in_half(tmp_path):
     assert out == [159, True, "ab", "a😀"]
     live = (WEB / "features" / "team" / "Live.tsx").read_text(encoding="utf-8")
     assert "const body = who + clip(" in live and ".slice(0, 160)" not in live
+
+
+def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", r"""const cut = ('a'.repeat(5999) + '😀').slice(0, 6000)
+        const ok = (s) => { try { encodeURIComponent(s); return true } catch { return false } }
+        return [ok(cut), ok(m.wellFormed(cut)), m.wellFormed('a😀b'), m.wellFormed('\uDE00x').charCodeAt(0),
+                ok(m.clip('a'.repeat(5999) + '😀', 6000))]""")
+    assert out == [False, True, "a😀b", 0xFFFD, True]
+    edit = (WEB / "features" / "agents" / "EditWithClaude.tsx").read_text(encoding="utf-8")
+    assert "encodeURIComponent(wellFormed(prompt))" in edit
+    sheet = (WEB / "features" / "tasks" / "TaskSheet.tsx").read_text(encoding="utf-8")
+    assert "clip(task.notes.trim(), 6000)" in sheet

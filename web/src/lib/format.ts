@@ -8,6 +8,9 @@ export function clip(s: string, n: number): string {
   return last >= 0xd800 && last <= 0xdbff ? c.slice(0, -1) : c
 }
 
+/** `s` with any lone half of an emoji replaced by U+FFFD: encodeURIComponent throws on it. */
+export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+
 export function fmtBytes(n: number | null | undefined): string {
   if (n == null || !isFinite(n)) return '–'
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
