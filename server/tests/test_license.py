@@ -4,6 +4,7 @@ server on localhost - never the real api.harness-maxxing.com)."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import subprocess
 import tarfile
@@ -134,6 +135,16 @@ def _licensed_with_custom(code, tmp_path, monkeypatch):
 def test_machine_id_is_a_stable_hash(mx):
     a, b = license.machine_id(), license.machine_id()
     assert a == b and len(a) == 64 and int(a, 16) >= 0
+
+
+def test_machine_id_empty_state_file_gives_shared_id(mx, monkeypatch):
+    """Without a system id the state file is the id: an empty one (a cut first write) is made again, never hashed."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    f = config.state_dir() / "machine-id"
+    f.write_text("")
+    a = license.machine_id()
+    assert f.read_text().strip() and a == license.machine_id()
+    assert a != hashlib.sha256(b"harness-maxxing:").hexdigest()
 
 
 def test_activate_stores_the_seat_and_the_license(server, mx, capsys):

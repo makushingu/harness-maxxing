@@ -20,6 +20,7 @@ import os
 import platform
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -48,9 +49,12 @@ def enabled() -> bool:
     return bool(config.get_secret(TOKEN))
 
 
+SYSTEM_IDS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+
+
 def machine_id() -> str:
     """One-way fingerprint of this machine (the raw id never leaves the server)."""
-    for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+    for p in SYSTEM_IDS:
         try:
             raw = Path(p).read_text().strip()
             if raw:
@@ -58,11 +62,31 @@ def machine_id() -> str:
         except OSError:
             continue
     else:
-        f = config.state_dir() / "machine-id"
-        if not f.exists():
-            f.write_text(uuid.uuid4().hex)
-        raw = f.read_text().strip()
+        raw = _state_machine_id()
     return hashlib.sha256(f"harness-maxxing:{raw}".encode()).hexdigest()
+
+
+def _state_machine_id() -> str:
+    """The id kept in the state folder of a machine without a system one (containers). Written atomically: an
+    empty file left by a cut write is made again, else every such server would share the same fingerprint."""
+    f = config.state_dir() / "machine-id"
+    try:
+        raw = f.read_text().strip()
+    except FileNotFoundError:
+        raw = ""
+    if not raw:
+        raw = uuid.uuid4().hex
+        fd, tmp = tempfile.mkstemp(prefix=".machine-id.", suffix=".tmp", dir=f.parent)
+        try:
+            with os.fdopen(fd, "w") as h:
+                h.write(raw)
+                h.flush()
+                os.fsync(h.fileno())
+            os.replace(tmp, f)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    return raw
 
 
 def os_name() -> str:
