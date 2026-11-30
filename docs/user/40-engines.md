@@ -92,6 +92,7 @@ messages waiting during a turn, and a favourite model whose provider has no key 
 | Steer (interrupt and redirect) | yes | yes | yes |
 | Add to task during a turn, side question | yes | no | no |
 | Plan mode, the Ask me mode, approvals | yes | no | no |
+| Permission modes | full access, accept file edits, strict, plan, sandbox, ask me | full access, sandbox | full access, sandbox |
 | The model asks you a question with choices during a turn | yes | no | yes |
 | Your topic's agents called from a session | yes | no | no |
 | Sandbox mode, sandboxed agents | its own sandbox | Harness's sandbox | Harness's sandbox |

@@ -70,8 +70,8 @@ def test_no_capability_is_a_silent_promise():
     assert set(engines.CAP_KEYS) == known, sorted(set(engines.CAP_KEYS) ^ known)
     ui = (ROOT / "web/src/features/engines/EnginesSettings.tsx").read_text()
     rows = set(re.findall(r"\{ key: '(\w+)', label: 'engines\.cap\.", ui))
-    shown = set(engines.CAP_SHOWN) - {"label", "vendor"}        # the column's heading
-    assert shown <= rows, sorted(shown - rows)
+    want = set(engines.CAP_KEYS) - {"label", "vendor", "status"}  # the column's heading
+    assert rows == want, sorted(rows ^ want)                     # the table of Settings -> Engine shows every key
 
 
 if __name__ == "__main__":

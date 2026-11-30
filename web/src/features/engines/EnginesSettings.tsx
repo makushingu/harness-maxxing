@@ -293,38 +293,49 @@ function ModelsCard({ e }: { e: Engine }) {
   )
 }
 
-// The rows of the matrix: a capability, how to show its value.
-const ROWS: { key: keyof Engine; label: TKey }[] = [
-  { key: 'auth', label: 'engines.cap.auth' },
-  { key: 'via', label: 'engines.cap.via' },
-  { key: 'resume', label: 'engines.cap.resume' },
-  { key: 'steer', label: 'engines.cap.steer' },
-  { key: 'inject', label: 'engines.cap.inject' },
-  { key: 'aside', label: 'engines.cap.aside' },
-  { key: 'plan_mode', label: 'engines.cap.plan_mode' },
-  { key: 'approvals', label: 'engines.cap.approvals' },
-  { key: 'sandbox', label: 'engines.cap.sandbox' },
-  { key: 'memory', label: 'engines.cap.memory' },
-  { key: 'skills', label: 'engines.cap.skills' },
-  { key: 'mcp', label: 'engines.cap.mcp' },
-  { key: 'cost', label: 'engines.cap.cost' },
-  { key: 'quotas', label: 'engines.cap.quotas' },
-  { key: 'effort', label: 'engines.cap.effort' },
-  { key: 'models', label: 'engines.cap.models' },
-  { key: 'images', label: 'engines.cap.images' },
-  { key: 'agents', label: 'engines.cap.agents' },
-  { key: 'oneshot', label: 'engines.cap.oneshot' },
-  { key: 'thinking', label: 'engines.cap.thinking' },
-  { key: 'subagents', label: 'engines.cap.subagents' },
-  { key: 'ask_user', label: 'engines.cap.ask_user' },
-  { key: 'voice', label: 'engines.cap.voice' },
+// The rows of the matrix, by group: a capability, where its values' texts are (`engines.val.*` by default). Every key
+// of an engine's CAPS but its name, vendor and status (the column's heading) has a row (tests/test_engine_boundary.py).
+type Row = { key: keyof Engine; label: TKey; val?: string }
+const GROUPS: { title: TKey; rows: Row[] }[] = [
+  { title: 'engines.group.account', rows: [
+    { key: 'auth', label: 'engines.cap.auth' },
+    { key: 'via', label: 'engines.cap.via' },
+    { key: 'models', label: 'engines.cap.models' },
+    { key: 'effort', label: 'engines.cap.effort' },
+    { key: 'cost', label: 'engines.cap.cost' },
+    { key: 'quotas', label: 'engines.cap.quotas' },
+  ] },
+  { title: 'engines.group.chat', rows: [
+    { key: 'resume', label: 'engines.cap.resume' },
+    { key: 'steer', label: 'engines.cap.steer' },
+    { key: 'inject', label: 'engines.cap.inject' },
+    { key: 'aside', label: 'engines.cap.aside' },
+    { key: 'ask_user', label: 'engines.cap.ask_user' },
+    { key: 'thinking', label: 'engines.cap.thinking' },
+    { key: 'images', label: 'engines.cap.images' },
+    { key: 'voice', label: 'engines.cap.voice' },
+    { key: 'oneshot', label: 'engines.cap.oneshot' },
+  ] },
+  { title: 'engines.group.safety', rows: [
+    { key: 'modes', label: 'engines.cap.modes', val: 'engines.mode' },
+    { key: 'plan_mode', label: 'engines.cap.plan_mode' },
+    { key: 'approvals', label: 'engines.cap.approvals' },
+    { key: 'sandbox', label: 'engines.cap.sandbox' },
+  ] },
+  { title: 'engines.group.workspace', rows: [
+    { key: 'memory', label: 'engines.cap.memory' },
+    { key: 'skills', label: 'engines.cap.skills' },
+    { key: 'mcp', label: 'engines.cap.mcp' },
+    { key: 'agents', label: 'engines.cap.agents' },
+    { key: 'subagents', label: 'engines.cap.subagents' },
+  ] },
 ]
 
-function Cell({ v }: { v: unknown }) {
+function Cell({ v, val = 'engines.val' }: { v: unknown; val?: string }) {
   const t = useT()
   if (typeof v === 'boolean') return v ? <Check className="size-4 text-success" aria-label={t('engines.yes')} /> : <Minus className="size-4 text-muted-foreground" aria-label={t('engines.no')} />
-  if (Array.isArray(v)) return v.length ? <span>{v.map((x) => tDyn(t, `engines.val.${x}`, String(x))).join(', ')}</span> : <Minus className="size-4 text-muted-foreground" />
-  return <span>{tDyn(t, `engines.val.${String(v)}`, String(v))}</span>
+  if (Array.isArray(v)) return v.length ? <span>{v.map((x) => tDyn(t, `${val}.${x}`, String(x))).join(', ')}</span> : <Minus className="size-4 text-muted-foreground" />
+  return <span>{tDyn(t, `${val}.${String(v)}`, String(v))}</span>
 }
 
 function Matrix() {
@@ -346,13 +357,20 @@ function Matrix() {
             </tr>
           </thead>
           <tbody>
-            {ROWS.map((r) => (
-              <tr key={r.key} className="border-b last:border-0">
-                <td className="px-1 py-1.5 text-muted-foreground">{t(r.label)}</td>
-                {st.engines.map((e) => (
-                  <td key={e.id} className={cn('px-2 py-1.5', e.status === 'planned' && 'opacity-45')}><Cell v={e[r.key]} /></td>
+            {GROUPS.map((g) => (
+              <React.Fragment key={g.title}>
+                <tr className="border-b bg-fill-1">
+                  <th colSpan={st.engines.length + 1} className="px-1 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(g.title)}</th>
+                </tr>
+                {g.rows.map((r) => (
+                  <tr key={r.key} className="border-b last:border-0">
+                    <td className="px-1 py-1.5 text-muted-foreground">{t(r.label)}</td>
+                    {st.engines.map((e) => (
+                      <td key={e.id} className={cn('px-2 py-1.5', e.status === 'planned' && 'opacity-45')}><Cell v={e[r.key]} val={r.val} /></td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
+              </React.Fragment>
             ))}
           </tbody>
         </table>
