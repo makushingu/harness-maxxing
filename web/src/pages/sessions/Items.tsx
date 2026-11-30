@@ -124,8 +124,8 @@ export const ItemRow = React.memo(function ItemRow({
 
 /** A sent message split back into what the composer holds: its leading quotes, then the typed text. */
 function userSeed(text: string): Omit<Seed, 'attachments'> {
-  const { quotes, rest } = splitQuotes(text)
-  return { text: (quotes.length ? rest : text).trim(), quotes }
+  const { quotes, notes, rest } = splitQuotes(text)
+  return { text: (quotes.length ? rest : text).trim(), quotes, notes }
 }
 
 /* ---------------------------------------------------------------- message menu */
@@ -321,7 +321,7 @@ export function UserMessage({
   const { tz, path } = React.useContext(ItemContext)
   const card = messageFrom(from, source)
   // Quotes sent from the composer lead the message as Markdown blockquotes: shown as quote blocks (Copy keeps the raw text).
-  const { quotes, rest } = React.useMemo(() => splitQuotes(text), [text])
+  const { quotes, notes, rest } = React.useMemo(() => splitQuotes(text), [text])
   const { onContextMenu, touch, menu } = useMessageMenu({ text: [text, heard?.text].filter(Boolean).join('\n\n'), onFork, onEdit, onDelete, onRevert })
   return (
     <div className={cn('group/msg relative flex flex-col items-end gap-1.5 pl-8', pending && 'opacity-70')} onContextMenu={onContextMenu} {...touch}>
@@ -334,13 +334,19 @@ export function UserMessage({
           <Sensitive block className="min-w-24 bg-transparent">
             {quotes.map((q, i) =>
               quotedFile(q) ? (
-                <div key={i} className="mb-2 border-l-[3px] border-muted-foreground/30 pl-1.5 whitespace-normal last:mb-0">
-                  <QuotedFile path={quotedFile(q)!} draggable className="pr-2 text-muted-foreground" />
-                </div>
+                <React.Fragment key={i}>
+                  <div className={cn('mb-2 border-l-[3px] border-muted-foreground/30 pl-1.5 whitespace-normal last:mb-0', notes[q] && 'mb-1')}>
+                    <QuotedFile path={quotedFile(q)!} draggable className="pr-2 text-muted-foreground" />
+                  </div>
+                  {notes[q] && <p className="mb-2.5 pl-3.5 text-[14px]">{notes[q]}</p>}
+                </React.Fragment>
               ) : (
-                <blockquote key={i} className="mb-2 border-l-[3px] border-muted-foreground/30 py-px pl-2.5 text-[13px] text-muted-foreground last:mb-0">
-                  {q}
-                </blockquote>
+                <React.Fragment key={i}>
+                  <blockquote className={cn('mb-2 border-l-[3px] border-muted-foreground/30 py-px pl-2.5 text-[13px] text-muted-foreground last:mb-0', notes[q] && 'mb-1')}>
+                    {q}
+                  </blockquote>
+                  {notes[q] && <p className="mb-2.5 pl-3.5 text-[14px]">{notes[q]}</p>}
+                </React.Fragment>
               ),
             )}
             <ChipText text={quotes.length ? rest : text} mentions={mentions} path={path} />

@@ -393,6 +393,12 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
 @keyframes mx-sheet-right { from { transform: translateX(100%); } }
 @keyframes mx-sheet-left { from { transform: translateX(-100%); } }
 @keyframes mx-fade-out { to { opacity: 0; } }
+/* the quotes card of the composer: the next quote slides in from the right, the previous one from the left */
+@keyframes mx-quote-next { from { opacity: 0; transform: translateX(28px); } }
+@keyframes mx-quote-prev { from { opacity: 0; transform: translateX(-28px); } }
+.mx-quote-next { animation: mx-quote-next 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+.mx-quote-prev { animation: mx-quote-prev 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .mx-quote-next, .mx-quote-prev { animation: none; } }
 @keyframes mx-sheet-down { to { transform: translateY(100%); } }
 @keyframes mx-sheet-right-out { to { transform: translateX(100%); } }
 @keyframes mx-sheet-left-out { to { transform: translateX(-100%); } }

@@ -202,7 +202,7 @@ export function useSwipe(ref: React.RefObject<HTMLElement | null>, on: boolean, 
       if (e.touches.length !== 1) return (start = null)
       for (let n = e.target as HTMLElement | null; n && n !== el; n = n.parentElement)
         if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return (start = null)
-      if ((e.target as HTMLElement).closest('textarea, input, [contenteditable="true"]')) return (start = null)
+      if ((e.target as HTMLElement).closest('textarea, input, [contenteditable="true"], [data-own-swipe]')) return (start = null)   // [data-own-swipe]: swipes its own items (the quotes card)
       // Text being selected (to copy it): a flick moves the selection handles, it does not change the tab.
       if (document.getSelection()?.toString()) return (start = null)
       start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() }
