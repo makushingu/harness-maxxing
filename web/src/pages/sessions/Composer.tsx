@@ -12,7 +12,7 @@ import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, isImage, noteOf, quotedFile, quotesMarkdown, thumbUrl } from './util'
+import { baseName, isImage, noteOf, ownText, quotedFile, quotesMarkdown, thumbUrl } from './util'
 import { QuotedFile } from './QuotedFile'
 import { pastedFile, pastedName } from './pasteAsFile'
 import { VoiceButton } from '@/features/voice/VoiceButton'
@@ -408,7 +408,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     if (blocked || (!body && ready.length === 0 && quotes.length === 0)) return
     const paths = ready.map((a) => a.path!) as string[]
     const keptNotes = Object.fromEntries(quotes.filter((q) => noteOf(notes, q).trim()).map((q) => [q, noteOf(notes, q).trim()]))
-    const sent = [quotesMarkdown(quotes, keptNotes), body].filter(Boolean).join('\n\n')
+    const sent = [quotesMarkdown(quotes, keptNotes), quotes.length ? ownText(body) : body].filter(Boolean).join('\n\n')
     const named = usedMentions(sent, picked) // a name written in a quote's note counts too
     const keptPicked = picked
     setPicked([])
