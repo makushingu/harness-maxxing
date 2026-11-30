@@ -8,7 +8,7 @@ project ones). `${VAR}` / `${VAR:-default}` in their values are expanded from th
 An agent's forbidden servers (`mcp(<server>)` in `spec.tools_off` or the policy's deny rules) are never given
 (sandbox.mcp_allowed).
 
-A server signed in by OAuth in Claude Code (its token in Claude Code's .credentials.json, `mcpOAuth`) gets that
+A server signed in by OAuth in the MCP store (`engines.mcp_store().oauth_tokens()`) gets that
 token as an `Authorization` header while it is valid - only a token recorded for the same name AND the same URL.
 An expired one is not passed: the server is marked "to reconnect" for that engine (<state>/engines/mcp-auth.json,
 shown in Settings -> MCP; its Connect button signs in again through Claude Code, and every engine uses the new
@@ -35,13 +35,13 @@ def _expand(v):
     return v
 
 
-def _tokens() -> dict:
-    from maxxing import config
+def _tokens() -> list[dict]:
+    """The servers' OAuth sign-ins, from the MCP store (engines.mcp_store): [] when there is none."""
+    from maxxing import engines
     try:
-        d = json.loads((config.claude_dir() / ".credentials.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    return d.get("mcpOAuth") if isinstance(d.get("mcpOAuth"), dict) else {}
+        return list(engines.mcp_store().oauth_tokens())
+    except (engines.McpUnavailable, AttributeError):
+        return []
 
 
 def _marks_file() -> Path:
@@ -103,18 +103,17 @@ def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
             pass
     from maxxing.engines import sandbox
     out = {n: _expand(s) for n, s in sandbox.mcp_allowed(spec, out).items()}
-    tokens = list(_tokens().values())
+    tokens = _tokens()
     stale: list[str] = []
     now = time.time() * 1000
     for name, s in list(out.items()):
         if not s.get("url") or any(k.lower() == "authorization" for k in (s.get("headers") or {})):
             continue
-        t = next((t for t in tokens if isinstance(t, dict) and t.get("serverName") == name
-                  and _same_url(t.get("serverUrl"), s["url"])), None)
+        t = next((t for t in tokens if t.get("server") == name and _same_url(t.get("url"), s["url"])), None)
         if not t:
             continue                                     # a server without sign-in
-        if t.get("accessToken") and float(t.get("expiresAt") or 0) > now + 60_000:
-            s["headers"] = {**(s.get("headers") or {}), "Authorization": f"Bearer {t['accessToken']}"}
+        if t.get("token") and float(t.get("expires_ms") or 0) > now + 60_000:
+            s["headers"] = {**(s.get("headers") or {}), "Authorization": f"Bearer {t['token']}"}
             _mark(engine, name, False)
         else:
             out.pop(name)

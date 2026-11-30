@@ -51,6 +51,12 @@ REVIEW_MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}   #
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
 
 
+def mcp_store():
+    """Harness's MCP store (engines.mcp_store): the list Claude Code keeps, its OAuth sign-ins."""
+    from maxxing.engines import claude_mcp
+    return claude_mcp
+
+
 def through_provider(provider: dict, key: str, name: str) -> dict:
     """The environment that sends Claude Code through a provider's Anthropic-compatible API ({} = it has none)."""
     if not provider.get("anthropic"):

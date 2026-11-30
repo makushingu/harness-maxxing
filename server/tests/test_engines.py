@@ -357,13 +357,12 @@ def test_what_an_engine_cannot_enforce_is_refused_up_front():
 
 
 def test_nothing_calls_claude_code_behind_the_active_engine():
-    """Every call of a model goes through the active engine (engines.command / engines.quick). The only files that
-    may start `claude` themselves are Claude Code's own: its sign-in test, its MCP settings, the doctor, the side
-    question (Claude Code only, refused on another engine) and the voice mode (its own setting)."""
+    """Every call of a model goes through the active engine's driver. Outside the engines package, only Claude
+    Code's own sign-in page and its doctor checks start `claude` themselves (the checks are run by its driver)."""
     root = Path(__file__).parent.parent / "maxxing"
-    allowed = {"api/claude.py", "cmd_core.py", "engines/__init__.py", "mcp.py", "sessions/aside.py",
-               "engines/claude_code.py", "voicecall.py"}
-    users = {str(p.relative_to(root)) for p in root.rglob("*.py") if "claude_bin()" in p.read_text()}
+    allowed = {"api/claude.py", "cmd_core.py"}
+    users = {str(p.relative_to(root)) for p in root.rglob("*.py")
+             if "claude_bin()" in p.read_text() and not str(p.relative_to(root)).startswith("engines/")}
     assert users <= allowed, users - allowed
 
 
@@ -613,14 +612,15 @@ def test_stop_lets_codex_end_its_turn(client, topic, cx):
 
 def _helper(eng: str, mx: dict, cwd: Path, *messages: str, thread: str = "t-1", fresh: bool = True, model: str = "",
             budget: float | None = None, ephemeral: bool = False, policy: "contract.Policy | None" = None,
-            only_kinds: list | None = None, instructions: str = "", system: str = "") -> tuple[int, list[dict], str]:
+            only_kinds: list | None = None, instructions: str = "", system: str = "",
+            stream: bool = True) -> tuple[int, list[dict], str]:
     """A helper run by hand, as the runner would: the start command, then one message per turn, then end of input.
     -> (exit code, its events - every one checked by contract.check -, its stderr)."""
     import os
     import subprocess
     import sys
     spec = contract.TurnSpec(session="s", cwd=str(cwd), thread=thread, fresh=fresh, model=model, budget_usd=budget,
-                             ephemeral=ephemeral, mcp_strict=True, policy=policy or contract.Policy(),
+                             ephemeral=ephemeral, stream=stream, mcp_strict=True, policy=policy or contract.Policy(),
                              only_kinds=only_kinds, instructions=instructions, system=system)
     p = subprocess.run([sys.executable, "-m", f"maxxing.engines.{eng}"],
                        input=contract.cmd_start(spec) + "".join(contract.cmd_message(m) for m in messages),
@@ -665,7 +665,7 @@ def test_codex_result_counts_tokens_once_and_gives_this_turns_cost(cx, mx):
     rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", "again", model="gpt-6-luna", thread="t-2")   # two turns, one process
     assert [e["type"] for e in evs].count("init") == 2 and len(_results(evs)) == 2
     assert "--ephemeral" not in _calls(cx)[-1]["argv"] and "resume" in _calls(cx)[-1]["argv"]
-    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", model="gpt-6-luna", ephemeral=True, thread="")
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", model="gpt-6-luna", ephemeral=True, stream=False, thread="")
     assert "--ephemeral" in _calls(cx)[-1]["argv"] and _results(evs)[-1]["ok"]
     rc, evs, err = _helper("codex", mx, mx["ws"], "hi", fresh=False, thread="never-seen")
     assert rc == 1 and evs == [] and "harness: thread lost" in err           # no init: the runner starts again

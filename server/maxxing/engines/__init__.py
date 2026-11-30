@@ -397,6 +397,22 @@ def module(engine: str):
     return _REG["modules"].get(engine)
 
 
+class McpUnavailable(RuntimeError):
+    """No engine of this installation keeps Harness's list of MCP servers."""
+
+
+def mcp_store():
+    """The MCP store: the module that keeps Harness's list of MCP servers and signs in to them (the interface:
+    docs/dev/ENGINES.md, "The MCP store"), given by the first engine whose module has `mcp_store()`. Raises
+    McpUnavailable with the reason when no engine keeps one."""
+    for eid in registry():
+        give = getattr(module(eid), "mcp_store", None)
+        if give is not None:
+            return give()
+    raise McpUnavailable("No engine of this installation keeps the list of MCP servers (Settings -> MCP needs an "
+                         "engine whose module gives `mcp_store()`; Claude Code does).")
+
+
 def legacy():
     """The reader of the journals written before Harness stored its own events (they hold the raw output of the
     only engine there was): `legacy_events(line)`, `translate(line, seen)`, `legacy_skip(text)`,
