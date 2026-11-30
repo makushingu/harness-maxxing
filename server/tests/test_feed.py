@@ -516,3 +516,17 @@ def test_mark_all_as_read_leaves_the_events_that_came_after_the_page(client, mx)
     assert client.post("/api/feed/read", json={"source": "shop", "upto": upto}).json()["unread"] == 1
     assert not feed.get(late["id"])["read"]
     assert client.post("/api/feed/read", json={"all": True}).json()["unread"] == 0
+
+
+def test_upto_marks_a_grouped_event_bumped_after_the_page_loaded(client):
+    a = feed.post("disk", "1", level="warning", source="mon", group="g")
+    feed.post("other", "x", source="mon")
+    shown = client.get("/api/feed").json()["events"]                           # what the page shows
+    upto, upto_at = max(e["id"] for e in shown), max(e["at"] for e in shown)
+    time.sleep(0.01)
+    feed.post("disk", "2 (new)", level="warning", source="mon", group="g")   # repeated: same id, newer date
+    ida = a["id"] if isinstance(a, dict) else a
+    assert feed.get(ida)["count"] == 2
+    r = client.post("/api/feed/read", json={"all": True, "upto": upto, "upto_at": upto_at})
+    assert r.status_code == 200 and r.json()["unread"] == 1
+    assert not feed.get(ida)["read"]                                         # the repeat never seen stays unread

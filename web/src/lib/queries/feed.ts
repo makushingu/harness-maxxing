@@ -29,13 +29,20 @@ export function useFeedPages(source: string | null = null, unread = false, pendi
   return useInfiniteQuery(feedPagesQuery(source, unread, pending))
 }
 
+/** The newest id and the newest date shown (Mark all as read): what came after, or was repeated since, stays unread. */
+export function feedReadUpto(events: FeedEvent[]): { upto?: number; upto_at?: number } {
+  return events.length ? { upto: Math.max(...events.map((e) => e.id)), upto_at: Math.max(...events.map((e) => e.at)) } : {}
+}
+
 export function useMarkFeedRead() {
-  // upto (with all / source): the newest event shown, so one that came after the click stays unread
-  return useMut((b: { ids?: number[]; source?: string; all?: boolean; upto?: number }) => api.post<{ unread: number }>('/api/feed/read', b), {
+  // upto (with all / source): the newest event shown, so one that came after the click stays unread; upto_at: the
+  // newest date shown, so a grouped alert repeated since (same id, newer date) stays unread too
+  return useMut((b: { ids?: number[]; source?: string; all?: boolean; upto?: number; upto_at?: number }) => api.post<{ unread: number }>('/api/feed/read', b), {
     // Shown as read at once; the refetch (invalidate) brings the server's counts.
-    optimistic: ({ ids, source, all, upto }) => {
+    optimistic: ({ ids, source, all, upto, upto_at }) => {
       const hit = (e: FeedEvent) =>
-        (all || (source ? e.source === source : !!ids?.includes(e.id))) && (!!ids?.length || upto == null || e.id <= upto)
+        (all || (source ? e.source === source : !!ids?.includes(e.id))) &&
+        (!!ids?.length || ((upto == null || e.id <= upto) && (upto_at == null || e.at <= upto_at)))
       const mark = (l: FeedList): FeedList => {
         const n = l.events.filter((e) => !e.read && hit(e)).length
         const errs = l.events.filter((e) => !e.read && hit(e) && e.level === 'error').length
