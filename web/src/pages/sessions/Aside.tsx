@@ -17,11 +17,18 @@ type Aside = { id: number; question: string; answer?: string; error?: string; ms
 /* The side questions live outside the column: another page (Agents...) unmounts it, and the question - already
  * taken out of the queue - and the answer on its way must still be there when the user comes back. Kept for the
  * tab (sessionStorage); one still waiting for its answer when the page reloads is dropped (its request is gone). */
-type AsideState = { bySid: Record<string, Aside>; set: (sid: string, a: Aside | null) => void }
+type AsideState = {
+  bySid: Record<string, Aside>
+  /** sessions whose question is still being answered by the server, even once its panel was closed: a new question
+   *  then would take the waiting messages out of the queue and get a 409 (the session answers one at a time) */
+  asking: Record<string, true>
+  set: (sid: string, a: Aside | null) => void
+}
 const useAsides = create<AsideState>()(
   persist(
     (set) => ({
       bySid: {},
+      asking: {},
       set: (sid, a) =>
         set((s) => {
           const bySid = { ...s.bySid }
@@ -58,10 +65,18 @@ export function useAside(sid: string) {
       if (!q) return
       const id = ++seq
       useAsides.getState().set(sid, { id, question: q })
+      useAsides.setState((s) => ({ asking: { ...s.asking, [sid]: true } }))
       api
         .post<{ answer: string; cost_usd: number; duration_ms: number }>(`/api/sessions/${seg(sid)}/ask`, { question: q })
         .then((d) => patch(sid, id, { answer: d.answer, ms: d.duration_ms }))
         .catch((e) => patch(sid, id, { error: errorMessage(e) }))
+        .finally(() =>
+          useAsides.setState((s) => {
+            const asking = { ...s.asking }
+            delete asking[sid]
+            return { asking }
+          }),
+        )
     },
     [sid],
   )
@@ -73,7 +88,8 @@ export function useAside(sid: string) {
       if (useAsides.getState().bySid[sid]?.leaving) useAsides.getState().set(sid, null)
     }, 120)
   }, [sid])
-  return { aside, start, close, pending: !!aside && !aside.answer && !aside.error }
+  const asking = useAsides((s) => Object.hasOwn(s.asking, sid))
+  return { aside, start, close, pending: asking || (!!aside && !aside.answer && !aside.error) }
 }
 
 export function AsidePanel({ aside, onClose }: { aside: Aside; onClose: () => void }) {
