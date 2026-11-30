@@ -41,6 +41,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `skillOverrides` "name-only" ones); INFO only when `dropped`, else OK. `depcheck.skill_listing` skips
   `disable-model-invocation: true`. `SKILL_LISTING_BUDGET` removed.
 
+- Dependencies: `npm update` in `web/` and `uv lock --upgrade` in `server/` (minor and patch only); `scripts/bump-pins.sh` then `scripts/check-tools.sh` (all tools OK): Scrapling 0.5.1 -> 0.5.2 in `deps.toml`, `templates/scrapling/requirements.txt` re-resolved (lxml 6.2.1, msgspec 0.23.0). uv, Node.js 22, Claude Code and Remotion 4.0.547 unchanged. Majors left alone: emojibase-data 18, mermaid 12. No dependency PR or issue to replace.
+
 ## 2.0.0-alpha.178 - 2026-11-29
 
 - Gate review of an untrusted PR: `gate.Target.untrusted` (head repo other than the base repo, missing, or `author_association` not in `gitview.OWN_ROLES`, from `pr_target`); `start_review` passes `worktree.untrusted` -> `service.create_session` -> `worktrees.create(untrusted=)`, the same rule as `pr.fork` / `pr.outside` (no `_copy_env`, no `_copy_included`, no prepare), and skips `run_verify` for it. Tests: test_gate (`pr_target` roles, `start_review` both ways, untrusted copy without a PR).
