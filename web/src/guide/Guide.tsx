@@ -458,7 +458,8 @@ function GuideRun({ state }: { state: GuideState }) {
             </div>
           )}
 
-          <div className="flex items-center gap-2 pt-1">
+          {/* the card scrolls on a small phone: its buttons stay at its bottom edge */}
+          <div className={cn('sticky flex items-center gap-2 bg-popover pt-1', mobile ? '-bottom-4 -mb-4 pb-4' : '-bottom-5 -mb-5 pb-5')}>
             <Button variant="ghost" size="sm" onClick={pause} className="text-muted-foreground">
               <Pause /> {t('guide.pauseShort')}
             </Button>
