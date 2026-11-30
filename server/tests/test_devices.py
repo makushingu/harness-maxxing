@@ -942,3 +942,35 @@ def test_a_failed_download_of_harness_link_is_a_devices_error(mx, monkeypatch, f
     with pytest.raises(DevicesError) as e:
         dist.app_file("android")
     assert (e.value.status, e.value.code) == (502, "download")
+
+
+def test_a_slow_download_does_not_hold_up_another_app_already_cached(mx, monkeypatch):
+    import hashlib
+    import threading
+    import time
+    import httpx
+    from maxxing.devices import dist, home
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    data = b"x" * 1000
+    want = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "1.0", "url": "http://x.invalid/{name}", "files": {
+        "harness-link-linux-amd64": want, "harness-link.apk": want}})
+    cache = home() / "bin" / "1.0-harness-link-linux-amd64"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(data)
+    started = threading.Event()
+
+    def slow(url, **kw):
+        started.set()
+        time.sleep(1.5)
+        return httpx.Response(200, content=data, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", slow)
+    apk = threading.Thread(target=dist.app_file, args=("android",))
+    apk.start()
+    assert started.wait(5)
+    t0 = time.monotonic()
+    assert dist.app_file("linux-amd64") == cache
+    waited = time.monotonic() - t0
+    apk.join()
+    assert waited < 0.5, waited
+    assert (home() / "bin" / "1.0-harness-link.apk").read_bytes() == data
