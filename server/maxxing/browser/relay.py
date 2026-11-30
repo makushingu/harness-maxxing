@@ -180,7 +180,8 @@ class Cdp:
                     continue
                 if not isinstance(m, dict):                      # "id" in a string would be true, .get would not
                     continue
-                f = self._wait.pop(m.get("id"), None) if "id" in m else None
+                mid = m.get("id")
+                f = self._wait.pop(mid, None) if isinstance(mid, int) else None   # {"id": [1]} is unhashable
                 if f is not None:
                     if not f.done():
                         f.set_result(m)

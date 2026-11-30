@@ -2328,3 +2328,46 @@ def test_tabs_never_attached_leave_no_waiting_event():
 def test_clean_site_rejects_an_ip_with_a_long_last_octet(raw):
     from maxxing.browser import rules
     assert rules.clean_site(raw) is None
+
+
+class _QueueWs:
+    def __init__(self):
+        self.q: asyncio.Queue = asyncio.Queue()
+        self.sent: list = []
+
+    async def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    async def close(self):
+        await self.q.put(None)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        m = await self.q.get()
+        if m is None:
+            raise StopAsyncIteration
+        return m
+
+
+def _cdp_answer(*replies):
+    from maxxing.browser import relay
+
+    async def go():
+        ws = _QueueWs()
+        c = relay.Cdp(ws)
+        t = asyncio.create_task(c.call("Page.enable", timeout=2))
+        await asyncio.sleep(0)
+        for r in replies:
+            await ws.q.put(r)
+        try:
+            return await t
+        finally:
+            await c.close()
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("bad", ['{"id": [1]}', '{"id": {"a": 1}}'])
+def test_cdp_reader_survives_an_unhashable_id(bad):
+    assert _cdp_answer(bad, json.dumps({"id": 1, "result": {"ok": 1}})) == {"ok": 1}
