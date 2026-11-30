@@ -83,6 +83,27 @@ def _setup_codex(mx, mp) -> None:
     mp.setattr(codex, "_models", {"at": 0.0, "list": []})
 
 
+TEMPLATE = TESTS.parents[1] / "docs" / "dev" / "engine-template"
+
+
+def _setup_acme(mx, mp) -> None:
+    """The engine template (docs/dev/engine-template), dropped in the workspace as a stranger would: no file of the
+    product is edited for it."""
+    d = mx["ws"] / "engines" / "acme"
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copy(TEMPLATE / "engine.py", d / "engine.py")
+    mp.setenv("MAXXING_ACME_BIN", str(TEMPLATE / "fake_acme.py"))
+    mp.setenv("FAKE_ACME_DIR", str(mx["tmp"] / "fake-acme"))
+    (mx["tmp"] / "fake-acme").mkdir(exist_ok=True)
+    mp.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-acme"))
+    engines.reload()
+
+
+def _activate_acme(mx) -> None:
+    vault.put("MY_OPENROUTER", "sk-or-test")
+    config.update_config(providers={"openrouter": {"key": "MY_OPENROUTER"}}, engine="acme")
+
+
 def _activate_opencode(mx) -> None:
     vault.put("MY_OPENROUTER", "sk-or-test")
     config.update_config(providers={"openrouter": {"key": "MY_OPENROUTER"}}, engine="opencode")
@@ -105,12 +126,17 @@ ENGINES = [
     {"id": "codex", "setup": _setup_codex, "activate": _activate_codex, "plain": "hello", "tool": "TOOL please",
      "slow": "SLOW work", "tool_kinds": {"shell", "edit", "todo"}, "cost_kind": "estimated",
      "interrupted": ("interrupted",), "shell": "SHELL: {cmd}", "calls": _calls_of("fake-codex"), "resumed": lambda c: "resume" in c["argv"]},
+    # not a shipped engine: the template of docs/dev/engine-template, found in the workspace's `engines/` folder
+    {"id": "acme", "setup": _setup_acme, "activate": _activate_acme, "plain": "hello", "tool": "TOOL please",
+     "slow": "SLOW work", "tool_kinds": {"write"}, "cost_kind": "reported", "interrupted": ("interrupted",),
+     "shell": "SHELL: {cmd}", "calls": _calls_of("fake-acme"), "resumed": lambda c: "--resume" in c["argv"]},
 ]
 
 
 @pytest.fixture(params=ENGINES, ids=lambda e: e["id"])
 def eng(request, mx, monkeypatch):
     e = dict(request.param)
+    request.addfinalizer(engines.reload)                  # (an engine dropped in this test's workspace: forgotten)
     e["setup"](mx, monkeypatch)
     e["driver"] = engines.driver(e["id"])
     e["mx"] = mx
