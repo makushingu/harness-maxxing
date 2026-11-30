@@ -575,3 +575,13 @@ def test_a_download_keeps_a_received_file_named_like_its_temporary_one(tmp_path,
     (tmp_path / "a.part").write_text("kept")
     assert teampeer.fetch_file("peer", "f1", tmp_path / "a", 100, "chat") is False
     assert (tmp_path / "a.part").read_text() == "kept"
+
+
+@pytest.mark.parametrize("fake", ["Alice\u200b", "\ufeffAlice", "\uff21lice", "alice", "Al\u200dice "])
+def test_a_group_member_never_shows_the_exact_name_of_a_contact(mx, monkeypatch, fake):
+    alice, eve = "https://alice.example.com", "https://eve.example.net"
+    doc = {"peers": {alice: {"name": "Alice", "status": "accepted"},
+                     eve: {"name": teampeer._clean_profile({"name": fake})["name"] or fake, "status": "group"}}}
+    monkeypatch.setattr(teampeer, "_peek", lambda: doc)
+    assert teampeer.people()[teampeer.pid(eve)]["name"].endswith("(eve.example.net)")
+    assert teampeer.people()[teampeer.pid(alice)]["name"] == "Alice"
