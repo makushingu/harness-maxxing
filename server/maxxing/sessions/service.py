@@ -1206,10 +1206,15 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
             marker.touch()
         after = 0
         consumed = 0                                   # bytes of the log read so far
+        marks = _log_marks(meta)                       # offsets kept in the session's meta: where they land after
+        moved = {m: m for m in marks}
         out = None if dry_run else open(tmp, "wb")
         try:
             with open(path, "rb") as src:
                 for raw in src:
+                    for m in marks:                    # (a mark is the start of a line: the size of the log then)
+                        if consumed <= m < consumed + len(raw):
+                            moved[m] = after
                     consumed += len(raw)
                     end = b"\n" if raw.endswith(b"\n") else b""
                     line = raw[:-1] if end else raw
@@ -1241,11 +1246,34 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
                 os.fsync(dst.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, path)
+            shift = after - (consumed + len(tail))       # marks past what was read (the tail): moved as a block
+            _move_log_marks(sid, {m: (moved[m] if m < consumed else m + shift) for m in marks})
         return {"id": sid, "status": "compacted", "before": before, "after": after}
     finally:
         tmp.unlink(missing_ok=True)
         marker.unlink(missing_ok=True)
         os.close(fd)
+
+
+def _log_marks(meta: dict) -> list[int]:
+    """The byte offsets of the journal a session's meta keeps (what each engine's thread has seen: the catch-up of an
+    engine that takes the session back starts there)."""
+    out = [int(meta.get("thread_log_at") or 0)]
+    out += [int((t or {}).get("log_at") or 0) for t in (meta.get("engine_threads") or {}).values()
+            if isinstance(t, dict)]
+    return sorted({m for m in out if m > 0})
+
+
+def _move_log_marks(sid: str, moved: dict[int, int]) -> None:
+    """After the journal was rewritten shorter: the same marks, at the same lines."""
+    if not any(k != v for k, v in moved.items()):
+        return
+    with store.edit(sid) as m:
+        if int(m.get("thread_log_at") or 0) in moved:
+            m["thread_log_at"] = moved[int(m["thread_log_at"])]
+        for t in (m.get("engine_threads") or {}).values():
+            if isinstance(t, dict) and int(t.get("log_at") or 0) in moved:
+                t["log_at"] = moved[int(t["log_at"])]
 
 
 def has_more(sid: str, offset: int) -> bool:

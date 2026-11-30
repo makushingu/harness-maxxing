@@ -8,7 +8,7 @@ import time
 
 from conftest import wait_for, wait_idle
 from maxxing import agent_cost, agent_rooms, agents
-from maxxing.engines import contract
+from maxxing.engines import claude_code, contract
 
 A = "projects/acme/topics/blog/agents/writer"
 
@@ -75,12 +75,12 @@ def test_last_turn_prices_a_turn_without_result():
     stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True, "timed_out": False})]
     assert agent_cost.last_turn(old + stopped)[0] is None
     assert agent_cost.last_turn(old + turn[:-1])[0] is None
-    assert agent_cost.price("claude-unknown-9") == agent_cost.PRICES[-1][1]
+    assert claude_code.price("claude-unknown-9") == claude_code.PRICES[-1][1]
     # list prices of platform.claude.com (2026-11): a newer Fable costs less, its cache reads 0.025x the input
-    assert agent_cost.price("claude-fable-5-2") == (8.0, 40.0, 0.2, 10.0)
-    assert agent_cost.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
-    assert agent_cost.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
-    assert agent_cost.price("claude-sonnet-5-5")[2] == 0.1 and agent_cost.price("claude-sonnet-5")[2] == 0.2
+    assert claude_code.price("claude-fable-5-2") == (8.0, 40.0, 0.2, 10.0)
+    assert claude_code.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
+    assert claude_code.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
+    assert claude_code.price("claude-sonnet-5-5")[2] == 0.1 and claude_code.price("claude-sonnet-5")[2] == 0.2
 
 
 def test_last_turn_keeps_the_tokens_before_a_message_added_to_the_turn():
@@ -116,8 +116,13 @@ def test_the_next_turn_does_not_count_an_estimated_turn_again():
 
 
 def test_only_claudes_own_exit_after_a_sigterm_saved_the_turn():
-    assert agent_cost.saved_by_claude({"code": 143})
-    assert not any(agent_cost.saved_by_claude({"code": c}) for c in (-9, 137, -15, 1, 0, None))
+    from maxxing import engines
+    saved = engines.driver("claude-code").stopped_cost_saved
+    assert saved(143)
+    assert not any(saved(c) for c in (-9, 137, -15, 1, 0))
+    assert not any(engines.driver(e).stopped_cost_saved(143) for e in ("opencode", "codex"))   # theirs: per turn
+    u = {"input": 1_000_000, "output": 0, "cache_read": 0, "cache_write": 0}
+    assert agent_cost.cost_of(u, "claude-sonnet-5-5") == 2.0 and agent_cost.cost_of(u, "any", "opencode") == 0.0
 
 
 def test_a_turn_killed_before_its_result_counts_in_the_budget(client, topic, mx):

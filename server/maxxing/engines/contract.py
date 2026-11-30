@@ -535,6 +535,11 @@ class Engine:
     def record_limits(self, info: Any) -> None:
         """A `limits` event of this engine."""
 
+    def estimate_cost(self, model: str, usage: dict) -> float:
+        """The price in dollars of tokens (`contract.usage`) at the engine's list prices, for a turn that ended
+        without a reported cost (killed, crashed): 0.0 when the engine has no price list (tokens only are counted)."""
+        return 0.0
+
     def stopped_cost_saved(self, rc: int) -> bool:
         """True when a turn stopped with this exit code has its cost in the thread's next reported total."""
         return False

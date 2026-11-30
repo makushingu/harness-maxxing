@@ -48,7 +48,8 @@ def ask(sid: str, question: str) -> dict:
     if not engines.caps(eng)["aside"]:
         raise SessionError(409, "engine_unsupported",
                            f"Side questions are not available with {engines.caps(eng)['label']} (Settings -> Engine).")
-    if str(m.get("csid_engine") or engines.DEFAULT) != eng:   # its thread is another engine's (or another provider's)
+    if engines.thread_engine(m) != eng:                 # its thread is another engine's (`csid_engine` is a thread
+        # key: `claude-code@openrouter` is still Claude Code's, asked with the session's own model)
         raise SessionError(409, "no_thread", f"Nothing to ask about yet: {engines.caps(eng)['label']} has not "
                                              "answered in this session since Harness switched engine.")
     csid = m.get("csid")

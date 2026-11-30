@@ -1191,6 +1191,8 @@ class Runner:
             ev["same"] = True                          # not a new process: what its earlier turns left running in
                                                        # the background still runs
         ev.setdefault("at", time.time())
+        if ev.get("sub") and t == "tool_result":
+            ev = {**ev, "text": ""}                    # the trace needs that it ended, not what it said
         return json.dumps({k: v for k, v in ev.items() if not k.startswith("_")}, ensure_ascii=False)
 
     def _flush_held(self, a: Attempt) -> None:
@@ -1794,8 +1796,9 @@ STDOUT_GRACE_S = float(os.environ.get("MAXXING_STDOUT_GRACE_S") or 10)
 STREAM_INPUT = os.environ.get("MAXXING_STREAM_INPUT", "1") != "0"
 INTERRUPT_WAIT_S = float(os.environ.get("MAXXING_INTERRUPT_WAIT_S") or 15)
 TASK_SETTLE_S = float(os.environ.get("MAXXING_TASK_SETTLE_S") or 8)   # see _Proc.settle
-SUB_STORED = ("usage", "tool_use")                   # what a sub-agent did that the journal keeps (cost of a lost
-                                                     # turn, the trace); never served to the UI
+SUB_STORED = ("usage", "tool_use", "tool_result")    # what a sub-agent did that the journal keeps (cost of a lost
+                                                     # turn, the trace: its steps, how long, which failed); never
+                                                     # served to the UI. Its tool results are kept without their text
 TASK_OVER = ("completed", "failed", "stopped")       # contract.TASK_STATES but "running"
 # A conversation keeps its Claude this long after a turn (no start, MCP servers connected for the next message);
 # 0 = off. It ends sooner when the server's available memory falls under WARM_MIN_FREE (share of the total).

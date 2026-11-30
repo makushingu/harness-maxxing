@@ -598,6 +598,12 @@ def test_side_question_answers_without_touching_the_session(client, topic, mx):
     argv = call["argv"]
     assert argv[argv.index("--resume") + 1] == sid                                        # the session's own thread
     assert "--fork-session" in argv and "--no-session-persistence" in argv                 # a throwaway copy
+    from maxxing.sessions import store as _store
+    with _store.edit(sid) as m:                         # a thread key, not an engine id: Claude Code through a provider
+        m["csid_engine"] = "claude-code@openrouter"
+    assert client.post(f"/api/sessions/{sid}/ask", json={"question": "still there?"}).status_code == 200
+    with _store.edit(sid) as m:
+        m["csid_engine"] = "claude-code"
     assert argv[argv.index("--permission-mode") + 1] == "plan"                            # read-only
     assert call["prompt"].endswith("where are you at?")
     after = client.get(f"/api/sessions/{sid}").json()

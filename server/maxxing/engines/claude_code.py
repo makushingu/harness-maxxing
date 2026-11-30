@@ -536,6 +536,36 @@ def policy_settings(p: C.Policy) -> dict:
     return s
 
 
+# ---- list prices ----------------------------------------------------------------------------------------------------
+# $ per million tokens: (input, output, cache read, cache write 5 min). First match on the model id wins; an
+# unknown model gets the last row (Opus list price: rather too much than a budget that never stops).
+PRICES: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
+    ("opus-5-5", (4.0, 20.0, 0.2, 5.0)),
+    ("sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),
+    ("sonnet-5", (2.0, 10.0, 0.2, 2.5)),
+    ("haiku-5", (0.1, 0.5, 0.01, 0.125)),
+    ("fable-5-2", (8.0, 40.0, 0.2, 10.0)),
+    ("mythos-5-2", (8.0, 40.0, 0.2, 10.0)),
+    ("fable-5-1", (10.0, 50.0, 0.25, 12.5)),
+    ("mythos-5-1", (10.0, 50.0, 0.25, 12.5)),
+    ("fable", (10.0, 50.0, 1.0, 12.5)),
+    ("mythos", (10.0, 50.0, 1.0, 12.5)),
+    ("haiku", (1.0, 5.0, 0.1, 1.25)),
+    ("sonnet", (3.0, 15.0, 0.3, 3.75)),
+    ("", (5.0, 25.0, 0.5, 6.25)),
+)
+
+
+def price(model: str) -> tuple[float, float, float, float]:
+    m = (model or "").lower()
+    return next(p for k, p in PRICES if k in m)
+
+
+def cost_of(usage: dict, model: str) -> float:
+    p = price(model)
+    return sum(int(usage.get(k) or 0) * p[i] for i, k in enumerate(C.USAGE_KEYS)) / 1e6
+
+
 # ---- threads and the CLI's own files --------------------------------------------------------------------------------
 CLAIM_MAX = 64 * 1024                                 # bytes of a claim file read (a few hundred in practice)
 
@@ -829,4 +859,7 @@ class Driver(C.Engine):
         claude_auth.record_limits(info)
 
     def stopped_cost_saved(self, rc: int) -> bool:
-        return rc == 143
+        return rc == 143                  # its own exit after a SIGTERM (cost saved first); not after a SIGKILL
+
+    def estimate_cost(self, model: str, usage: dict) -> float:
+        return cost_of(usage, model)

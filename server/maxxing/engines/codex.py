@@ -817,6 +817,9 @@ class Driver(helper.HelperEngine):
         (writing, the web, an MCP server) is a wall too; the budget is the helper's."""
         return super().enforces()
 
+    def estimate_cost(self, model: str, usage: dict) -> float:
+        return cost_of(model, usage)
+
 
 def main(argv: list[str]) -> int:
     return helper.main(argv, sys.modules[__name__])
