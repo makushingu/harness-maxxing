@@ -95,7 +95,11 @@ export default function ExtensionPage() {
       id,
       api: (path, opts = {}) =>
         request(`/api/ext/${seg(id)}/${path.replace(/^\/+/, '')}`, { method: opts.method || 'GET', body: opts.method && opts.method !== 'GET' ? (opts.body ?? {}) : undefined, query: opts.query }),
-      navigate: (to) => (armPrompt(to), latest.current.navigate(to)),
+      navigate: (to) => {
+        if (cancelled) return // the user left the page while the extension waited: never pulled back elsewhere
+        armPrompt(to)
+        latest.current.navigate(to)
+      },
       theme,
       lang,
       t: (key) => tDyn(latest.current.t, key),
