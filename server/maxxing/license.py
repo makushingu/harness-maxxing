@@ -59,7 +59,7 @@ def machine_id() -> str:
             raw = Path(p).read_text().strip()
             if raw:
                 break
-        except OSError:
+        except (OSError, ValueError):                   # ValueError: not UTF-8, not an id
             continue
     else:
         raw = _state_machine_id()
@@ -73,6 +73,8 @@ def _state_machine_id() -> str:
     try:
         raw = f.read_text().strip()
     except FileNotFoundError:
+        raw = ""
+    except ValueError:                                  # damaged (not UTF-8): no id, made again
         raw = ""
     if not raw:
         raw = uuid.uuid4().hex

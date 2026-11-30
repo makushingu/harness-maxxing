@@ -147,6 +147,15 @@ def test_machine_id_empty_state_file_gives_shared_id(mx, monkeypatch):
     assert a != hashlib.sha256(b"harness-maxxing:").hexdigest()
 
 
+def test_machine_id_binary_state_file_breaks_activate(mx, monkeypatch):
+    """A damaged (not UTF-8) state id raised UnicodeDecodeError out of activate: a bare 500 on PUT /license."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    f = config.state_dir() / "machine-id"
+    f.write_bytes(b"\xff\xfe\x00")
+    a = license.machine_id()
+    assert len(a) == 64 and a == license.machine_id() and f.read_text().strip()
+
+
 def test_activate_stores_the_seat_and_the_license(server, mx, capsys):
     # --no-fetch: a no-op kept because install.sh passes it (for the old code of a pre-a87 install)
     assert run_cli("license", "activate", "hm-abcd-efgh-jkmn-pqrs", "--no-fetch") == 0
