@@ -410,3 +410,13 @@ def test_a_proposal_without_its_state_is_left_out(mx, client):
     assert mr.decide("broken", "accept") == "unknown or already handled"
     assert [x["id"] for x in mr.load()] == [good]
     assert client.get("/api/memory/review").status_code == 200
+
+
+def test_a_skill_is_never_written_outside_the_workspace(mx):
+    skill = {"name": "evil", "description": "d", "steps": ["x"]}
+    for bad in ("../escape", "projects/../../escape", "/../escape"):
+        with pytest.raises(ValueError):
+            mr.write_skill(bad, skill)
+    assert not (config.workspace().parent / "escape").exists()
+    f = mr.write_skill("projects/acme/topics/blog", skill)
+    assert f == config.workspace() / "projects/acme/topics/blog/.claude/skills/evil/SKILL.md" and f.is_file()
