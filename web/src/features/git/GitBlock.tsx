@@ -18,17 +18,37 @@ import { CommitDetail } from './CommitDetail'
 
 export type GitBlockSpec = { repo: string; branches: string[]; limit: number; highlight: string[] }
 
+const unquote = (v: string) => v.replace(/^(['"])(.*)\1$/, '$2')
+
 export function parseGitBlock(code: string): GitBlockSpec | null {
   const spec: GitBlockSpec = { repo: '', branches: [], limit: 30, highlight: [] }
-  for (const line of code.split('\n')) {
-    const m = /^(\w+)\s*:\s*(.*)$/.exec(line.trim())   // trim first: (.*?)\s*$ was quadratic on a long run of spaces
+  let items: 'branches' | 'highlight' | null = null   // a YAML list under an empty "branches:" / "highlight:"
+  for (const raw of code.split('\n')) {
+    const line = raw.replace(/(^|\s)#.*$/, '').trim()   // a "# comment" is not part of the value
+    if (!line) continue
+    const item = items && /^-\s*(.+)$/.exec(line)
+    if (items && item) {
+      const v = unquote(item[1].trim())
+      spec[items].push(items === 'highlight' ? v.toLowerCase() : v)
+      continue
+    }
+    items = null
+    const m = /^(\w+)\s*:\s*(.*)$/.exec(line)        // trim first: (.*?)\s*$ was quadratic on a long run of spaces
     if (!m) continue
-    const [, k, v] = m
-    const list = () => v.split(/[,\s]+/).filter(Boolean)
+    const k = m[1].toLowerCase()
+    const v = unquote(m[2])
+    const list = () => v.split(/[,\s]+/).map(unquote).filter(Boolean)
     if (k === 'repo' || k === 'path') spec.repo = v
-    else if (k === 'branches' || k === 'branch') spec.branches = list()
-    else if (k === 'limit') spec.limit = Math.max(1, Math.min(300, parseInt(v, 10) || 30))
-    else if (k === 'highlight' || k === 'commits') spec.highlight = list().map((s) => s.toLowerCase())
+    else if (k === 'branches' || k === 'branch') {
+      spec.branches = list()
+      if (!v) items = 'branches'
+    } else if (k === 'limit') {
+      const n = Number(v.replace(/[,_]/g, ''))             // "1,000", "1_000"; parseInt read "1e3" as 1
+      spec.limit = Number.isFinite(n) && n >= 1 ? Math.min(300, Math.floor(n)) : 30
+    } else if (k === 'highlight' || k === 'commits') {
+      spec.highlight = list().map((s) => s.toLowerCase())
+      if (!v) items = 'highlight'
+    }
   }
   if (!spec.repo && /^\s*(\/|github:)\S+\s*$/.test(code)) spec.repo = code.trim() // just a path
   return spec.repo ? spec : null

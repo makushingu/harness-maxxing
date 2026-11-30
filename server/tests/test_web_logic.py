@@ -1091,3 +1091,19 @@ def test_a_mousedown_in_a_portaled_toolbar_menu_keeps_its_focus():
     down = down[:down.index("e.preventDefault()")]
     assert "if (!e.currentTarget.contains(e.target as Node)) return" in down
     assert down.index("e.currentTarget.contains(e.target as Node)") < down.index("querySelector('textarea')")
+
+
+def test_a_git_block_reads_limits_quotes_comments_cases_and_yaml_lists(tmp_path):
+    src = (WEB / "features" / "git" / "GitBlock.tsx").read_text(encoding="utf-8")
+    part = tmp_path / "parse.ts"
+    part.write_text(src[src.index("export type GitBlockSpec"):src.index("/** Waits until")], encoding="utf-8")
+    (tmp_path / "run").mkdir()
+    out = _run_ts(tmp_path / "run", part, r"""return [
+        'repo: /r\nlimit: 1e2', 'repo: "/root/my site"  # the shop', 'Repo: /r\nLimit: 1,000',
+        'repo: /r\nbranches:\n  - main\n  - "feat/x"\nhighlight:\n  - ABC123',
+        'repo: /r\nlimit: 12'].map((c) => m.parseGitBlock(c))""")
+    assert out[0]["limit"] == 100
+    assert out[1]["repo"] == "/root/my site"
+    assert out[2]["repo"] == "/r" and out[2]["limit"] == 300
+    assert out[3]["branches"] == ["main", "feat/x"] and out[3]["highlight"] == ["abc123"]
+    assert out[4] == {"repo": "/r", "branches": [], "limit": 12, "highlight": []}
