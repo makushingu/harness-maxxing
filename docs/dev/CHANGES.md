@@ -18,7 +18,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   (last result failed and not newer), the open `failed` alert resolved. Sent by the agent's menu (`agent-menu-read`, shown
   when unread or failed) and `useMarkAllSeen` (agents with a failed run included); opening the agent sends `{}`.
   UI: `failedUnseen` (AgentsList) and `statusOf` (parts) skip `failed` once `failed_seen`.
-- Boot loader line (`index.html`): `#mxq` in the cover `#mxb` (fades and goes with it), 5 lines per language inline
+- Boot loader line (`index.html`): `#mxq` in the cover `#mxb` (fades and goes with it), lines per language inline in `Q` (g any time, n/m/d/a/s by the browser's hour, f/r/t by the load count `mx-boots` = `day|today|total` in localStorage)
   (`Q`, language = `mx-ui` then the browser's, else en), `{n}` = the pseudo, lines with `{n}` skipped without one.
   The pseudo comes from `/api/auth/state` `name` (signed in only, "" otherwise), cached in `localStorage` `mx-name` by the
   early auth check (removed when signed out and on logout).
