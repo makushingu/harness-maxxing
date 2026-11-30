@@ -994,8 +994,8 @@ def digest(since_h: float | None = None, now: float | None = None) -> str:
     except Exception:  # noqa: BLE001
         out.append("- (unavailable)")
     out += ["", "## Work board (open)", ""]
-    out += [f"- #{i['id']} [{i['state']}{', asks' if i.get('question') else ''}] {i['path']} · {i['title']}"
-            for i in work("open")[:30]] or ["- none"]
+    out += [f"- #{i.get('id')} [{i.get('state')}{', asks' if i.get('question') else ''}] {i.get('path') or ''}"
+            f" · {i.get('title') or ''}" for i in work("open")[:30]] or ["- none"]
     return "\n".join(out)
 
 

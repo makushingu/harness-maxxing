@@ -470,3 +470,17 @@ def test_a_failed_brief_is_tried_again_then_reported(client, monkeypatch):
     assert not posted
     jarvis._brief_failed("OAuth session expired")
     assert posted and "brief" in posted[0] and "brief_retry" not in jarvis._read_state()
+
+
+def _work_items(extra):
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"] = [*w.get("items", []), *extra]
+    config.write_json(jarvis._work_file(), w)
+
+
+def test_work_item_missing_keys_breaks_digest(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    jarvis.register("a" * 36, topic, "mine", "x")
+    _work_items([{"state": "running"}])               # a hand-edited entry: no id, path or title
+    d = jarvis.digest(1)
+    assert "mine" in d
