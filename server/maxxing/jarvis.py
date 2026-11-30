@@ -730,8 +730,8 @@ def _brief_retries(st: dict, now: float) -> int:
     if st.get("brief_retry_day") != _day(now):
         return 0
     try:
-        return int(st.get("brief_retry") or 0)
-    except (TypeError, ValueError):
+        return max(0, int(st.get("brief_retry") or 0))
+    except (TypeError, ValueError, OverflowError):  # 1e400 in a hand-edited state.json
         return 0
 
 

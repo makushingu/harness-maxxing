@@ -545,3 +545,13 @@ def test_yesterday_retry_count_eats_today_s_retries(client, monkeypatch):
     jarvis._brief_failed("today's first failure")
     st = jarvis._read_state()
     assert st["brief_retry"] == 1 and st["brief_retry_at"] > time.time() and not posted
+
+
+@pytest.mark.parametrize("bad", [1e400, -5])
+def test_a_hand_edited_retry_count_does_not_stop_the_brief(client, bad):
+    _on(client)
+    st = jarvis._read_state()
+    st.update(armed=1, brief_retry=bad, brief_retry_day=jarvis._day(time.time()))
+    jarvis._write_state(st)
+    jarvis._brief_failed("OAuth session expired")
+    assert jarvis._read_state()["brief_retry"] == 1
