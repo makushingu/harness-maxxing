@@ -343,10 +343,11 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     if (it.kind === 'init' && it.ev.model === older.lastModel) tail = tail.filter((_, i) => i !== firstInit)
   }
   tail = tail.map((it) => (it.kind === 'tool' && it.task && tasks[it.task.id] !== it.task ? { ...it, task: tasks[it.task.id] } : it))
-  // A turn cut in two by the page limit is joined as fold joins it in one page.
+  // A turn cut in two by the page limit is joined as fold joins it in one page. A card of the newer page that
+  // already holds an API error's text (two errors in a row) is not joined: fold keeps the first one apart too.
   const end = head[head.length - 1]
   const first = tail[0]
-  if (end && first) {
+  if (end && first && !(first.kind === 'result' || first.kind === 'note' ? first.cut?.text : false)) {
     if (end.kind === 'assistant' && end.ev.error && first.kind === 'result' && !first.ev.ok) {
       head[head.length - 1] = { ...first, cut: { text: end.ev.text, api: end.ev.error, ...first.cut } }
       tail = tail.slice(1)
