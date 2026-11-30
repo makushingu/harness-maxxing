@@ -44,6 +44,12 @@ def test_a_public_address_written_another_way_is_still_an_address():
         assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
 
 
+def test_a_public_address_with_a_character_the_browser_ignores_is_still_an_address():
+    from maxxing.browser import rules
+    for url in ("https://8.8.8\u00ad.8/", "https://1.1\u034f.1.1/", "https://8.8.8.8\u200b/"):
+        assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
+
+
 def test_a_list_of_domains_allows_only_its_sites_and_their_subdomains():
     from maxxing.browser import rules
     sites = [rules.clean_site(x) for x in ["Example.com", "https://shop.acme.io/path", "*.blog.dev"]]

@@ -103,6 +103,18 @@ def local_host(host: str) -> bool:
     return ip is not None and not ip_public(ip)
 
 
+def _host_ip(host: str) -> ipaddress._BaseAddress | None:
+    """The address a browser opens for `host` when it is one: read as a browser reads it, then mapped by UTS 46
+    (which drops characters such as U+00AD or U+200B), as Chromium does."""
+    h = _as_read(host)
+    if not h.isascii() and ":" not in h:
+        try:
+            h = puny(h).rstrip(".")
+        except UnicodeError:
+            return None
+    return parse_ip(h)
+
+
 def parse_ip(h: str) -> ipaddress._BaseAddress | None:
     with contextlib.suppress(ValueError):
         return ipaddress.ip_address(h)
@@ -186,7 +198,7 @@ def page_refusal(url: object, sites: list[str] | None = None) -> str | None:
     # `http:host/`, `http:/host/`, `http:///host/`: a browser finds a host where urlsplit sees none
     if not re.match(r"^[a-z]+://[^/]", raw, re.I) or not host or local_host(host):
         return LOCAL_PAGE
-    if parse_ip(_as_read(host)) is not None:        # 8.8.8.8., ８.８.８.８ and 8.8.8.8。 are that address too
+    if _host_ip(host) is not None:        # 8.8.8.8., ８.８.８.８, 8.8.8.8。 and 8.8.8\u00ad.8 are that address too
         return "Open sites by their name, not by an IP address."
     if sites is not None and not site_allowed(host, sites):
         return (f"{host} is not one of this agent's domains ({', '.join(sites) or 'none yet'}): in its sandbox, its "
