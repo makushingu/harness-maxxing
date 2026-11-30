@@ -54,3 +54,10 @@ def test_non_utf8_output_does_not_crash(monkeypatch, tmp_path):
     _fake_apt(monkeypatch, tmp_path, "printf 'Param\\351trage'; exit 0")
     code, out = pkg.install("socat")
     assert code == 0 and out.startswith("Param")
+
+
+def test_timeout_is_not_retried(monkeypatch, tmp_path):
+    calls = _fake_apt(monkeypatch, tmp_path, "sleep 5")
+    code, _ = pkg.install("socat", timeout=1)
+    assert code == 124
+    assert calls.read_text().splitlines() == ["install -y -q socat"]
