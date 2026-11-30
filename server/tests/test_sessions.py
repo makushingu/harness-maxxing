@@ -1072,3 +1072,14 @@ def test_old_archived_sessions_go_to_the_trash(client, topic):
     assert any(i.get("kind") == "session" and i.get("name") == "old" for i in trash.list_items(purge=False))
     client.patch(f"/api/sessions/{ids['recent']}", json={"archived": False})
     assert "archived_at" not in store.read(ids["recent"])
+
+
+def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
+    from maxxing.sessions import service, store
+    sid = client.post("/api/sessions", json={"path": topic}).json()["id"]
+    store.update(sid, plan_mode=True, plan_ready=True)
+    queued = []
+    monkeypatch.setattr(service, "_enqueue", lambda s, item: queued.append(item) or True)
+    first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
+    second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
+    assert first["queued"] is True and second["queued"] is False and len(queued) == 1

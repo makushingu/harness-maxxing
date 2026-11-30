@@ -886,7 +886,10 @@ def approve_plan(sid: str, text: str = "") -> dict:
     (a message shown as the user's `text`). -> {queued, session}"""
     _require(sid)
     with store.edit(sid) as m:
+        was_ready = bool(m.get("plan_ready"))
         m["plan_mode"], m["plan_ready"] = False, False
+    if not was_ready:                                # approved already (a double click, another tab): queued once
+        return {"queued": False, "session": get_session(sid)}
     queued = _enqueue(sid, _item((text or "").strip() or "Plan approved.", [], "web", plan_approved=True))
     return {"queued": queued, "session": get_session(sid)}
 
