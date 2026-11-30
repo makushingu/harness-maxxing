@@ -2381,3 +2381,14 @@ def test_cdp_call_error_that_is_not_an_object_is_a_runtimeerror(err):
 
 def test_cdp_call_result_that_is_not_an_object_is_empty():
     assert _cdp_answer('{"id": 1, "result": [1, 2]}') == {}
+
+
+def test_a_waiting_turn_with_a_session_that_is_not_text_does_not_break_the_session_list(client):
+    from maxxing import browser
+    from maxxing.browser import exits
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "waiting.json").write_text(
+        '[{"session": ["s1"], "exit": "e"}, {"session": "s2", "exit": {"a": 1}}, {"session": "s3", "exit": "e"}]')
+    exits._wcache = (None, [])
+    assert [w["session"] for w in exits._waiters()] == ["s3"]
+    assert client.get("/api/sessions").status_code == 200
