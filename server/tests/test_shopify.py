@@ -200,3 +200,13 @@ def test_the_cached_card_follows_a_language_change(mx, monkeypatch):
     fr = shopify.card()["blocks"][0]["items"][0]["label"]
     assert en == "Revenue today" and fr == shopify._T["fr"]["Revenue today"] and len(calls) == 2
     assert shopify.card()["blocks"][0]["items"][0]["label"] == fr and len(calls) == 2       # still cached per language
+
+
+def test_huge_amounts_never_put_inf_in_the_card():
+    data = {"shop": "S", "currency": "EUR", "orders": [
+        {"name": f"#{i}", "at": "2026-10-12T09:00:00Z", "total": shopify._amount("1e308"), "fulfilled": True}
+        for i in range(2)] + [{"name": "#3", "at": "2026-10-12T08:00:00Z", "total": shopify._amount("12.5"),
+                               "fulfilled": True}]}
+    c = shopify.build_card(data, dt.date(2026, 10, 12), ZoneInfo("UTC"))
+    json.dumps(c, allow_nan=False)
+    assert c["blocks"][1]["series"][0]["points"][-1] == ["2026-10-12", 12.5]

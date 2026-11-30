@@ -22,6 +22,7 @@ from . import config
 
 API_VERSION = "2025-01"
 CACHE_S = 120
+MAX_AMOUNT = 1e15                                        # above: a damaged amount; sums of such could reach inf (invalid JSON)
 ERROR_CACHE_S = 30                                       # a failing store is not asked again at every refresh
 DAYS = 14
 MAX_PAGES = 20                                           # 250 orders a page: up to 5000 over the window
@@ -124,7 +125,7 @@ def _amount(v: Any) -> float:
         f = float(v or 0)
     except (TypeError, ValueError, OverflowError):
         return 0.0
-    return f if math.isfinite(f) else 0.0
+    return f if math.isfinite(f) and abs(f) < MAX_AMOUNT else 0.0
 
 
 def fetch(store: str, token: str, since: dt.date) -> dict[str, Any]:
