@@ -2322,3 +2322,9 @@ def test_tabs_never_attached_leave_no_waiting_event():
         assert await late == "PX"
         assert w._tab_ev == {}
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("raw", ["1.1.1.11", "8.8.8.88", "http://9.9.9.99/"])
+def test_clean_site_rejects_an_ip_with_a_long_last_octet(raw):
+    from maxxing.browser import rules
+    assert rules.clean_site(raw) is None

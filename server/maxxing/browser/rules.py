@@ -51,7 +51,7 @@ def clean_site(raw: object) -> str | None:
         s = puny(s).rstrip(".")                           # evil.com。 is evil.com. once in punycode
     except UnicodeError:
         return None
-    if not SITE_RE.match(s) or len(s) > 253 or s in TOO_WIDE or local_host(s):
+    if not SITE_RE.match(s) or len(s) > 253 or s in TOO_WIDE or local_host(s) or parse_ip(s) is not None:
         return None
     return s
 
