@@ -61,7 +61,7 @@ def install(*pkgs: str, timeout: int = 900) -> tuple[int, str]:
 
     def go(cmd: list[str], t: int) -> tuple[int, str]:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=t, env=env)
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=t, env=env)
             return r.returncode, (r.stdout or "") + (r.stderr or "")
         except (OSError, subprocess.TimeoutExpired) as e:
             return 1, str(e)
