@@ -71,6 +71,49 @@ def _git(repo: Path, *args: str, **kw) -> str:
     return _run(repo, *args, **kw).stdout
 
 
+def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, env: dict | None = None,
+                timeout: int = GIT_TIMEOUT) -> tuple[str, bool]:
+    """A read-only git command's output, stopped (git killed) after `chars` characters or `lines` lines:
+    (text, cut). A file of hundreds of MB is never read whole for the few thousand lines that are shown."""
+    pre = ["git", *SAFE_GIT, *_filter_overrides(repo), "-C", str(repo)]
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as err:
+        try:
+            p = subprocess.Popen([*pre, *args], stdout=subprocess.PIPE, stderr=err, env=_env(env))
+        except FileNotFoundError:
+            raise GitError(500, "no_git", "git is not installed on this server") from None
+        except ValueError:
+            raise GitError(400, "bad_argument", "a git argument contains a NUL byte") from None
+        buf, n, cut = bytearray(), 0, False
+        try:
+            while True:
+                if time.monotonic() > deadline:
+                    raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s")
+                chunk = p.stdout.read1(256 * 1024)
+                if not chunk:
+                    break
+                buf += chunk
+                n += chunk.count(b"\n")
+                if len(buf) > chars * 4 or (lines is not None and n > lines):     # 4: UTF-8 bytes per character
+                    cut = True
+                    break
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+            code = p.wait()
+        if not cut and code != 0:
+            err.seek(0)
+            msg = (err.read().decode(errors="replace").strip() or "git failed").splitlines()
+            raise GitError(400, "git_failed", "\n".join(msg[-6:])[:800])
+    text = buf.decode(errors="replace")
+    if lines is not None and text.count("\n") > lines:
+        text, cut = "\n".join(text.split("\n", lines + 1)[:lines]), True
+    if len(text) > chars:
+        text, cut = text[:chars], True
+    return text, cut
+
+
 # ---- repositories ---------------------------------------------------------------------------------------------
 
 def _inside_root(p: Path) -> bool:
@@ -225,8 +268,10 @@ def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[
     return out
 
 
-def raw_diff(repo: Path, a: str, b: str) -> str:
-    return _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--stat", "-p", a, b)
+def raw_diff(repo: Path, a: str, b: str, limit: int | None = None) -> str:
+    """The stat and patch of a..b; `limit`: its first characters only (git is stopped there, never read whole)."""
+    args = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--stat", "-p", a, b)
+    return _git(repo, *args) if limit is None else _git_capped(repo, *args, chars=limit)[0]
 
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")

@@ -275,7 +275,7 @@ MESSAGE_PROMPT = (
 def _message(body: MessageIn) -> dict:
     r = codediff.checked_repo(body.repo)
     a, b = _rev(r, body.a), _rev(r, body.b)
-    d = codediff.raw_diff(r, a, b)[:MESSAGE_DIFF_CHARS]
+    d = codediff.raw_diff(r, a, b, MESSAGE_DIFF_CHARS)
     if not d.strip():
         raise GitError(400, "nothing", "nothing to commit")
     prompt = "Recent subjects:\n" + "\n".join(_recent(r)) + "\n\nDiff:\n" + d
@@ -347,7 +347,7 @@ def _pr_draft(body: PrTextIn) -> dict:
     r = codediff.checked_repo(body.repo)
     base = (body.base or codediff.default_base(r) or "main").removeprefix("origin/")
     subjects = [c["subject"] for c in codediff.commits(r, f"origin/{base}")]
-    d = codediff.raw_diff(r, f"origin/{base}", _rev(r, "now") if codediff.dirty(r) else "HEAD")
+    d = codediff.raw_diff(r, f"origin/{base}", _rev(r, "now") if codediff.dirty(r) else "HEAD", MESSAGE_DIFF_CHARS)
     template = _pr_text(r, []).strip()
     talk = _conversation(body.session) if body.session and store.is_valid_id(body.session) else ""
     prompt = (("Conversation:\n" + talk + "\n\n" if talk else "") + "Commits of the branch:\n"

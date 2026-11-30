@@ -429,3 +429,18 @@ def test_commit_of_chosen_files_leaves_the_other_staged_files(repo):
     codediff.commit(repo, "Only a", ["a.txt"])
     assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["a.txt"]
     assert _git(repo, "diff", "--cached", "--name-only").split() == ["keep.txt"]
+
+
+def test_the_diff_for_a_commit_message_stops_git_at_its_limit(repo, monkeypatch):
+    big = "".join(f"line {i} of a big generated file\n" for i in range(200_000))
+    (repo / "big.txt").write_text(big)
+    (repo / "a.txt").write_text("one\n2\nthree\n")
+    now = codediff.snapshot(repo)
+    head = codediff.head_sha(repo)
+    whole = len(codediff.raw_diff(repo, head, now))
+    real = codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (_ for _ in ()).throw(AssertionError("read whole"))
+                        if a and a[0] == "diff" else real(r, *a, **k))
+    d = codediff.raw_diff(repo, head, now, 40_000)
+    assert whole > 1_000_000 and len(d) == 40_000
+    assert "big.txt" in d.split("\n\n", 1)[0] and "a.txt" in d.split("\n\n", 1)[0]     # the stat comes first
