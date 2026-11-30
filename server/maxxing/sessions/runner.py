@@ -642,7 +642,9 @@ class Runner:
             hint = "\n\n".join(x for x in (mcp.hint, spawn.CRON_SILENT if item.get("silent_ok") else "", copy,
                                            memory) if x)
             system = "\n\n".join(x for x in (spawn.RECALL, agent.get("system_note"), hint,
-                                             BROWSER_NOTE if web else "", DEVICES_NOTE if dev else "") if x)
+                                             BROWSER_NOTE.format(tools=self.driver.mcp_tools(BROWSER_MCP)) if web
+                                             else "", DEVICES_NOTE.format(tools=self.driver.mcp_tools(DEVICES_MCP))
+                                             if dev else "") if x)
             return C.TurnSpec(
                 session=self.sid, cwd=cwd, path=str(meta.get("path") or ""), thread=thread, fresh=new, model=model,
                 effort=effort if effort in spawn.EFFORTS and effort in engines.caps(eng)["effort"] else "",
@@ -1600,8 +1602,10 @@ def workspace_allowed(path: str) -> list[str]:
         return []
 
 
-BROWSER_NOTE = ("The Harness Browser is available (mcp__maxxing-browser__* tools) for pages that need JavaScript, a "
-                "sign-in or clicks. Read pages with WebFetch, curl or an API first: they are faster and cheaper. It "
+BROWSER_MCP, DEVICES_MCP = "maxxing-browser", "harness-devices"     # browser.MCP_NAME, devices.MCP_NAME
+# {tools}: how the turn's engine names the tools of that MCP server (Engine.mcp_tools)
+BROWSER_NOTE = ("The Harness Browser is available ({tools}) for pages that need JavaScript, a "
+                "sign-in or clicks. Read pages with your web fetch tool, curl or an API first: they are faster and cheaper. It "
                 "is a browser of your own (this session's, or this agent's): you see only its tabs, with the "
                 "sign-ins of its profile. The user can watch it and may open tabs in it too: leave those as they "
                 "are; they see it with Watch above the message box (Regarder in French). When a page needs the user (a captcha, a sign-in, a "
@@ -1629,9 +1633,9 @@ def browser_config(sid: str, path: str, agent: dict, free: list[str], token: str
     return f
 
 
-DEVICES_NOTE = ("The person's own devices are available (mcp__harness-devices__* tools: their computers and phones "
+DEVICES_NOTE = ("The person's own devices are available ({tools}: their computers and phones "
                 "running Harness Link; call `devices` to see them). Use them for the apps of those devices; a web page "
-                "is better done with the Harness Browser, WebFetch or an API. The person may watch and take over at "
+                "is better done with the Harness Browser, your web fetch tool or an API. The person may watch and take over at "
                 "any time. Ask before you send a message, post, pay, delete or change an account in their name. When "
                 "a password, a code (SMS, e-mail) or a captcha is needed, call ask_human: never guess or ask for a "
                 "password in the chat. A device in \"view only\" lets you look and guide, not act. Call the device "

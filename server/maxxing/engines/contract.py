@@ -490,6 +490,11 @@ class Engine:
         `engines.unsupported` (`guard`) or be one that grants nothing (`allow` of an engine that never asks)."""
         return {}
 
+    def mcp_tools(self, server: str) -> str:
+        """How the model of this engine sees the tools of an MCP server, for the notes Harness adds to a turn's
+        instructions ("the tools of the MCP server `x`"; Claude Code: `mcp__x__*`)."""
+        return f"the tools of the MCP server `{server}`"
+
     def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
         """The rules of a turn (an agent's forbidden tools, the policy's deny rules) this engine cannot apply, as
         written: the turn is refused with them named (`engines.unsupported`), never run with a rule left out.

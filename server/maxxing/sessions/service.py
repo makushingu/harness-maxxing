@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import bus, claude_models, config, voice, workspace
+from .. import bus, claude_models, config, engines, voice, workspace
 from . import clip, journal, normalize, opened, spawn, store, titles, voicejobs, wake
 from .runner import SUMMARY_PROMPT  # noqa: F401  (also used by the runner's automatic compaction)
 
@@ -55,8 +55,7 @@ def _check_model(model: str | None) -> str:
     return model
 
 
-# an old journal (raw `modelUsage`) / a result of the contract (`"windows": {model: tokens}`)
-_WINDOW_RE = re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*\{[^{}]*?"contextWindow"\s*:\s*(\d+)')
+# a result of the contract (`"windows": {model: tokens}`); an old journal: engines.legacy().legacy_windows
 _WINDOWS_RE = re.compile(rb'"windows"\s*:\s*\{([^{}]*)\}')
 _WINDOWS_ITEM_RE = re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*(\d+)')
 
@@ -230,12 +229,12 @@ def _approvals_waiting(sid: str) -> int:
     return approvals.waiting(sid)
 
 
-_no_window: set[str] = set()      # sessions whose log has no contextWindow (do not rescan on every list)
+_no_window: set[str] = set()      # sessions whose log names no window (do not rescan on every list)
 
 
 def _context_window(m: dict) -> int | None:
     """Window of the session's model. Sessions older than this field are filled once from the last
-    result of their log (Claude Code reports `modelUsage[..].contextWindow`, e.g. 1000000)."""
+    result of their log."""
     cw = m.get("context_window")
     if cw or not m.get("turns") or m["id"] in _no_window or m.get("state") == "running":
         return cw or None
@@ -1442,7 +1441,7 @@ def models() -> list[dict]:
                     f.seek(max(done, st.st_size - 300_000))
                     tail = f.read()
                 ids = ids | {m.decode() for m in _MODEL_RE.findall(tail)}
-                windows.update({k.decode(): int(v) for k, v in _WINDOW_RE.findall(tail)})
+                windows.update(engines.legacy().legacy_windows(tail))
                 for body in _WINDOWS_RE.findall(tail):
                     windows.update({k.decode(): int(v) for k, v in _WINDOWS_ITEM_RE.findall(body)})
                 _models_seen[sid] = (st.st_ino, st.st_size, ids)
@@ -1464,11 +1463,23 @@ def models() -> list[dict]:
 
 
 # ---- workspace hooks -----------------------------------------------------------------------
-def _move_transcript(csid: str, old_cwd: Path, new_cwd: Path) -> None:
-    """The thread of a session follows its new folder, so the engine can resume it (best effort; the runner falls
-    back to a new thread)."""
-    from ..engines import driver
-    driver("claude-code").move_thread(csid, str(old_cwd), str(new_cwd))
+def _threads_of(meta: dict, sid: str) -> list[tuple[str, str]]:
+    """[(engine id, thread id)] of a session: its current thread and the ones other engines keep for it."""
+    from .. import engines
+    out = [(engines.thread_engine(meta), str(meta.get("csid") or sid))]
+    for key, t in (meta.get("engine_threads") or {}).items():
+        if isinstance(t, dict) and t.get("csid"):
+            out.append((str(key).split("@", 1)[0], str(t["csid"])))
+    return out
+
+
+def _move_transcript(threads: list[tuple[str, str]], old_cwd: Path, new_cwd: Path) -> None:
+    """The threads of a session follow its new folder, each by its own engine's driver, so the engine can resume it
+    (best effort; the runner falls back to a new thread)."""
+    from .. import engines
+    for eng, csid in threads:
+        if engines.known(eng):
+            engines.driver(eng).move_thread(csid, str(old_cwd), str(new_cwd))
 
 
 def move_session(sid: str, path: str, meta: dict | None = None) -> None:
@@ -1498,8 +1509,8 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
         # its own mode (set by a cron or an agent) came from the old topic: the new topic's mode applies, so a
         # session moved into a sandboxed topic never keeps a bypass of its own
         mm.pop("permission_mode", None)
-        csid = mm.get("csid") or sid
-    _move_transcript(csid, root / old if old else root, root / new if new else root)
+        threads = _threads_of(mm, sid)
+    _move_transcript(threads, root / old if old else root, root / new if new else root)
     bus.invalidate("sessions", "workspace")
 
 
@@ -1513,10 +1524,10 @@ def remap_paths(old: str, new: str, sessions: list[dict]) -> None:
         try:
             with store.edit(s["id"]) as m:
                 m["path"] = np
-                csid = m.get("csid") or s["id"]
+                threads = _threads_of(m, s["id"])
         except KeyError:
             continue
-        _move_transcript(csid, root / sp, root / np)
+        _move_transcript(threads, root / sp, root / np)
     bus.invalidate("sessions")
 
 

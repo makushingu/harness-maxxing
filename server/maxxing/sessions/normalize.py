@@ -4,7 +4,7 @@ A journal (`<state>/sessions/<id>.log`) holds Harness's own lines (`mx_*`: the u
 process...) and the events of the engine. Since the engine contract (docs/dev/ENGINES.md) those are Harness events,
 written as the engine's driver gives them (`"v": 2`): served as they are, minus what is only stored (`usage`, a
 result's `final_text`). Older journals hold the raw stream-json lines of Claude Code: read through
-`engines.claude_code.legacy_events`, stateless per line. Background work (sub-agents, commands) is one `task` event
+`engines.legacy().legacy_events`, stateless per line. Background work (sub-agents, commands) is one `task` event
 per change, merged by the UI on the task id.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import re
 from datetime import datetime
 from typing import Any, Iterable
 
+from maxxing import engines
 from maxxing.engines import contract as C
 
 TOOL_RESULT_MAX = C.TOOL_RESULT_MAX
@@ -24,9 +25,6 @@ TOOL_RESULT_MAX = C.TOOL_RESULT_MAX
 _LONE_SURROGATE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])"
                              r"|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}")
 _SURROGATE_ESC = re.compile(r"\\u[dD][89a-fA-F]")
-# a sub-agent line (top-level parent_tool_use_id, a non-empty string) gives no event: recognised on the text so its
-# often large tool results are not parsed for nothing (read_back over a long foreground agent)
-_PARENT = re.compile(r'"parent_tool_use_id"\s*:\s*"[^"]')
 _MX_TYPE = re.compile(r'"type"\s*:\s*"mx_')
 _JSON_STR = re.compile(r'"(?:[^"\\]|\\.)*"')
 
@@ -53,24 +51,12 @@ def normalize_lines(lines: Iterable[str]) -> list[dict]:
 
 
 def _sub_agent_line(line: str) -> bool:
-    """True only when normalize() would drop the line as sub-agent internals: the last parent_tool_use_id key holds
-    a non-empty string at the top level (what follows it closes exactly one object) and the line is not an mx_* one.
-    Anything unsure goes through the full parse."""
-    if '"parent_tool_use_id"' not in line:
+    """A raw line of a journal from before the contract that gives no event (a sub-agent's internals): told on the
+    text by the reader of those journals (`engines.legacy()`), so its often large content is not parsed for nothing.
+    A current journal has no such line (the runner stores none)."""
+    if line.startswith('{"v":') or not engines.legacy().legacy_skip(line):
         return False
-    m = None
-    for m in _PARENT.finditer(line, max(0, len(line) - 4096)):
-        pass
-    if m is None:
-        return False
-    if '"parent_tool_use_id"' in line[m.end():]:                # a later duplicate key (null?) is the one json keeps
-        return False
-    rest = _JSON_STR.sub("", line[m.end() - 2:])               # from the value's opening quote, strings removed
-    if rest.count("{") + rest.count("[") - rest.count("}") - rest.count("]") != -1:
-        return False
-    if not rest.rstrip().endswith("}") or ('"mx_' in line and _MX_TYPE.search(line)):
-        return False
-    return True
+    return not ('"mx_' in line and _MX_TYPE.search(line))
 
 
 def _no_surrogates(v: Any) -> Any:
@@ -150,8 +136,7 @@ def normalize(ev: dict) -> list[dict]:
     if not isinstance(t, str) or t.startswith("mx_"):
         return []
     # a journal written before Harness stored its own events: the raw lines of Claude Code
-    from maxxing.engines import claude_code
-    return [_served(e, at) for e in claude_code.legacy_events(ev)]
+    return [_served(e, at) for e in engines.legacy().legacy_events(ev)]
 
 
 def _finite(e: dict) -> bool:
@@ -196,5 +181,4 @@ def _at(ev: dict) -> float | None:
 
 def tool_summary(name: str, inp: dict) -> str:
     """One line for a tool call of Claude Code (old callers; a stored tool_use carries its `summary`)."""
-    from maxxing.engines import claude_code
-    return claude_code.tool_summary(name, inp)
+    return engines.legacy().tool_summary(name, inp)

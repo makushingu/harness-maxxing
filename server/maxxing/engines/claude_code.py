@@ -45,6 +45,8 @@ from maxxing.engines import contract as C   # noqa: E402
 ID, LABEL = "claude-code", "Claude Code"
 SUBSCRIPTION = {"id": "claude", "label": "Claude subscription", "quota": "claude", "url": "https://claude.ai"}
 PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+FALLBACK_MODELS = (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"),
+                   ("claude-haiku-5-5", "Haiku 5.5"))   # offered when its list of models cannot be read
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
 
 
@@ -561,6 +563,41 @@ def policy_settings(p: C.Policy) -> dict:
     return s
 
 
+# ---- old journals: raw lines told apart on their text ---------------------------------------------------------------
+# a sub-agent line (top-level parent_tool_use_id, a non-empty string) gives no event: recognised on the text so its
+# often large tool results are not parsed for nothing (read_back over a long foreground agent)
+_PARENT = _re.compile(r'"parent_tool_use_id"\s*:\s*"[^"]')
+_JSON_STR = _re.compile(r'"(?:[^"\\]|\\.)*"')
+_WINDOW_RE = _re.compile(rb'"(claude-[a-z0-9.-]+)"\s*:\s*\{[^{}]*?"contextWindow"\s*:\s*(\d+)')
+
+
+def legacy_skip(line: str) -> bool:
+    """A raw line of an old journal that gives no event: true only when it would be dropped as sub-agent internals: the last parent_tool_use_id key holds
+    a non-empty string at the top level (what follows it closes exactly one object) and the line is not an mx_* one.
+    Anything unsure goes through the full parse."""
+    if '"parent_tool_use_id"' not in line:
+        return False
+    m = None
+    for m in _PARENT.finditer(line, max(0, len(line) - 4096)):
+        pass
+    if m is None:
+        return False
+    if '"parent_tool_use_id"' in line[m.end():]:                # a later duplicate key (null?) is the one json keeps
+        return False
+    rest = _JSON_STR.sub("", line[m.end() - 2:])               # from the value's opening quote, strings removed
+    if rest.count("{") + rest.count("[") - rest.count("}") - rest.count("]") != -1:
+        return False
+    if not rest.rstrip().endswith("}"):
+        return False
+    return True
+
+
+
+def legacy_windows(raw: bytes) -> dict[str, int]:
+    """{model: context window} said in the raw results of an old journal (`modelUsage[..].contextWindow`)."""
+    return {k.decode(): int(v) for k, v in _WINDOW_RE.findall(raw)}
+
+
 # ---- list prices ----------------------------------------------------------------------------------------------------
 # $ per million tokens: (input, output, cache read, cache write 5 min). First match on the model id wins; an
 # unknown model gets the last row (Opus list price: rather too much than a budget that never stops).
@@ -882,6 +919,9 @@ class Driver(C.Engine):
     def record_limits(self, info) -> None:
         from maxxing import claude_auth
         claude_auth.record_limits(info)
+
+    def mcp_tools(self, server: str) -> str:
+        return f"mcp__{server}__* tools"
 
     def stopped_cost_saved(self, rc: int) -> bool:
         return rc == 143                  # its own exit after a SIGTERM (cost saved first); not after a SIGKILL

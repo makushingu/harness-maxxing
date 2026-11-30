@@ -1126,6 +1126,8 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
                 last_text=src.get("last_text") or "", turns=src.get("turns") or 0)
     if isinstance(src.get("thread_cost"), dict):
         meta["thread_cost"] = dict(src["thread_cost"])
+    if src.get("csid_engine"):                      # the thread stays its engine's (engines.thread_engine)
+        meta["csid_engine"] = src["csid_engine"]
     if src.get("seed"):                             # the compaction summary still waiting for the next message
         meta["seed"] = src["seed"]
     if src.get("push") is False:                    # a run muted on the phones stays muted (as a handoff does)
@@ -1135,8 +1137,8 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
     with suppress(OSError):
         shutil.copyfile(store.log_path(sid), store.log_path(meta["id"]))
     root = config.workspace()
-    from .engines import driver
-    if not driver("claude-code").copy_thread(csid, str(root / path), str(root / topic_of(path))):
+    from . import engines
+    if not engines.driver(engines.thread_engine(src)).copy_thread(csid, str(root / path), str(root / topic_of(path))):
         meta["fresh"] = True                         # nothing to resume: the history is shown, Claude starts anew
         meta["csid"] = meta["id"]
     store.create(meta)

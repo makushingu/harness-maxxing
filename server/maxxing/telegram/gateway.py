@@ -213,12 +213,6 @@ _early_renames: set[str] = set()
 
 
 
-FALLBACK_MODELS = [
-    ("", "Default"),
-    ("claude-opus-5-5", "Opus 5.5"),
-    ("claude-sonnet-5-5", "Sonnet 5.5"),
-    ("claude-haiku-5-5", "Haiku 5.5"),
-]
 
 
 def poll_timeout() -> int:
@@ -689,10 +683,11 @@ def _models() -> list[tuple[str, str]]:
         got = chat_models(engines.active(config.load_config()))
         out = [("", "Default")] + [(m["id"], m.get("label") or m["id"].split("/")[-1]) for m in got["models"]
                                    if m.get("id") and not m.get("missing")]
-        claude = got["engine"] == "claude-code"
+        fallback = [("", "Default")] + [tuple(m) for m in
+                                        getattr(engines.module(got["engine"]), "FALLBACK_MODELS", ())]
     except Exception:
-        out, claude = [], True
-    return out[:12] if len(out) > 1 or not claude else list(FALLBACK_MODELS)
+        out, fallback = [], [("", "Default")]
+    return out[:12] if len(out) > 1 else fallback          # (its list could not be read: the engine's known models)
 
 
 def _expand_entities(text: str, entities: list | None) -> str:
@@ -2238,7 +2233,7 @@ class Gateway:
         for ev in events or []:
             if ev.get("type") == "tool_use":
                 inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
-                if ev.get("name") == "TodoWrite" and isinstance(inp.get("todos"), list):
+                if ev.get("kind") == "todo" and isinstance(inp.get("todos"), list):
                     p["todos"] = [t for t in inp["todos"] if isinstance(t, dict)]
                     continue
                 p["steps"].append({"id": ev.get("id"), "state": "run",

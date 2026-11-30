@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .. import config
 
-MCP_NAME = "harness-devices"                   # Claude Code's MCP server name: tools are mcp__harness-devices__*
+MCP_NAME = "harness-devices"                   # the name of its MCP server in every engine
 PROTOCOL = 2
 ID_RE = re.compile(r"^dev_[0-9a-f]{8}\Z")
 OSES = ("linux", "darwin", "windows", "android")

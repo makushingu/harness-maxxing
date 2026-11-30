@@ -251,10 +251,13 @@ def day_of(when: float) -> str:
     return datetime.fromtimestamp(when, zone).strftime("%Y-%m-%d")
 
 
-def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "claude-code") -> None:
+def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "") -> None:
     """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
     once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
     {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine)."""
+    if not engine:                                      # (a caller from before engines: the default one)
+        from maxxing import engines
+        engine = engines.DEFAULT
     u = usage if isinstance(usage, dict) else {}
     u = {k: int(u.get(k) or 0) for k, _ in TOKEN_KEYS}
     total = sum(u.values())

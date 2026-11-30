@@ -365,6 +365,13 @@ def module(engine: str):
     return _REG["modules"].get(engine)
 
 
+def legacy():
+    """The reader of the journals written before Harness stored its own events (they hold the raw output of the
+    only engine there was): `legacy_events(line)`, `translate(line, seen)`, `legacy_skip(text)`,
+    `legacy_windows(bytes)`, `tool_summary(name, input)`."""
+    return module(DEFAULT)
+
+
 _DRIVERS: dict = {}
 
 

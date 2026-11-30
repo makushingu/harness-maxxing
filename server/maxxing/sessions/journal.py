@@ -52,7 +52,8 @@ def events(lines: Iterable[str], types: Iterable[str] | None = None, sub: bool =
         if C.newer(ev):
             continue                                     # a later Harness wrote it: not ours to guess
         if legacy is None:
-            from maxxing.engines import claude_code as legacy
+            from maxxing import engines
+            legacy = engines.legacy()
         try:
             out = legacy.translate(ev, seen)
         except (AttributeError, TypeError, ValueError, ArithmeticError, RecursionError):
