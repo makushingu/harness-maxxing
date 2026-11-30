@@ -179,3 +179,24 @@ def test_a_next_page_without_a_new_cursor_is_not_counted_again(monkeypatch):
     monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(repeat), **kw))
     data = shopify.fetch("myshop.myshopify.com", "shpat_test", dt.date(2026, 10, 1))
     assert len(data["orders"]) == 2 and len(calls) == 2
+
+
+def test_the_cached_card_follows_a_language_change(mx, monkeypatch):
+    from maxxing import config
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(1)
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False}, "edges": [_order("#1", 0, 5)]}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    config.update_config(language="en")
+    en = shopify.card()["blocks"][0]["items"][0]["label"]
+    config.update_config(language="fr")
+    fr = shopify.card()["blocks"][0]["items"][0]["label"]
+    assert en == "Revenue today" and fr == shopify._T["fr"]["Revenue today"] and len(calls) == 2
+    assert shopify.card()["blocks"][0]["items"][0]["label"] == fr and len(calls) == 2       # still cached per language

@@ -240,11 +240,12 @@ def card(force: bool = False) -> dict:
     store, token = credentials()
     if not (store and token):
         return connect_card()
-    key = (store, token[-6:])
+    zone = config.load_config().get("timezone") or "UTC"
+    key = (store, token[-6:], config.language(), zone)   # the card's texts and days follow language and zone
     with _lock:
         if not force and _cache["key"] == key and time.time() - _cache["at"] < _cache["ttl"] and _cache["card"]:
             return _cache["card"]
-    tz = ZoneInfo(config.load_config().get("timezone") or "UTC")
+    tz = ZoneInfo(zone)
     today = dt.datetime.now(tz).date()
     try:
         data = fetch(store, token, today - dt.timedelta(days=DAYS - 1))
