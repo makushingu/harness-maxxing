@@ -972,7 +972,7 @@ class Pool:
         return out
 
     def summary(self) -> dict:
-        """All profiles at a glance (the sidebar line, the page's list)."""
+        """All profiles at a glance (the page's list, a session's browser line)."""
         used, total = self.server_mem
         running = self.running()
         return {"running": [b.pid for b in running], "mem": sum(b.mem for b in running),

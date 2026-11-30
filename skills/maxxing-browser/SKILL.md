@@ -14,7 +14,7 @@ Where it is in the UI (name it in the user's language, as the UI shows it: in Fr
 -> Harness Browser**, **Réglages -> Navigateur**, **Regarder**):
 - **Settings -> Features -> Harness Browser**: the feature switch, **Set up** once;
 - **Settings -> Browser**: My browser, Profiles, Connections, how it works (asks, downloads, sleep);
-- the **Browser** line at the bottom of the sidebar, or Ctrl+K "my browser": the user's own browser, in a window;
+- Ctrl+K "my browser" (or **Open my browser** in Settings -> Browser): the user's own browser, in a window;
 - in a session: the line above the message box, **Watch** = this session's browser in a window;
 - an agent: its info panel (its browser's picture, its profile); a project or a topic: its **...** menu -> **Browser...**.
 

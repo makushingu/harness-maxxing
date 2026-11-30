@@ -18,7 +18,10 @@ Fixed:
 - **Phone, tabs view: the tabs come back when the keyboard goes.** They fold away while you type, and stayed hidden after you put the keyboard away (Android's back button, iOS's Done) as long as the message box kept the focus, so the other open sessions could not be seen. They now come back with the keyboard, the place row of the session too.
 - **Claude sees the description of every skill.** Claude Code gives the list of skills (each name and its description) 1 % of the context: with a 200k model, the skills of Claude Code itself already take most of it and those of Harness came with their name only, so Claude picked them less reliably (13 times in 16 instead of 16 on our test). Harness now gives the list 3 % of the context, which fits them all; it costs nothing more when the list is short, and a `skillListingBudgetFraction` of your own in `~/.claude/settings.json` still wins. `maxxing doctor` now tells what the last session really got (the skills listed without their description, by name) instead of an estimate, no longer counts the skills only started with /name, and no longer advises hiding skills: hidden, Claude no longer finds them when you ask for them.
 
+## 2.0.0-alpha.179 - 2026-11-30
+
 Changed:
+- **No more Browser line at the bottom of the sidebar.** Your browser opens from Ctrl+K ("Open my browser") or Settings -> Browser; its memory and the button that puts its tabs to sleep are in the status bar of its window. In a session, the browser line above the message box still closes with its x.
 - **Dependencies updated** (minor and patch versions only): web (@codemirror/view 6.43.15 -> 6.44.2, @tanstack/react-query 5.108.3 -> 5.108.4, lucide-react 1.77.0 -> 1.84.0, react-router 8.5.2 -> 8.5.3, vite 8.3.8 -> 8.4.0, other @codemirror packages) and server (httpx 0.28.1 -> 0.29.0, uvicorn 0.54.0 -> 0.55.0, huggingface-hub 2.4.0 -> 2.5.0, filelock, packaging). **Tools updated:** Scrapling 0.5.2; your server moves to them by itself after the update.
 
 ## 2.0.0-alpha.178 - 2026-11-29
