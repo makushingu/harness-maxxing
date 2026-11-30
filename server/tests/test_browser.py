@@ -2371,3 +2371,13 @@ def _cdp_answer(*replies):
 @pytest.mark.parametrize("bad", ['{"id": [1]}', '{"id": {"a": 1}}'])
 def test_cdp_reader_survives_an_unhashable_id(bad):
     assert _cdp_answer(bad, json.dumps({"id": 1, "result": {"ok": 1}})) == {"ok": 1}
+
+
+@pytest.mark.parametrize("err", ['"boom"', '["boom"]', "1"])
+def test_cdp_call_error_that_is_not_an_object_is_a_runtimeerror(err):
+    with pytest.raises(RuntimeError, match="boom|1"):
+        _cdp_answer('{"id": 1, "error": %s}' % err)
+
+
+def test_cdp_call_result_that_is_not_an_object_is_empty():
+    assert _cdp_answer('{"id": 1, "result": [1, 2]}') == {}
