@@ -245,3 +245,20 @@ def test_a_rescan_asked_while_one_runs_is_not_dropped(mx, monkeypatch):
     while "B" not in calls and real_time.time() < deadline:
         nap(0.02)
     assert calls == ["A", "B"]
+
+
+def test_a_hand_written_merged_sha_does_not_delete_an_unmerged_branch(client, code):
+    import json
+    from maxxing.api import tasks as board
+    tid, s, clone = _started(client, code)
+    folder, branch = Path(s["worktree"]["path"]), s["worktree"]["branch"]
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-qm", "work never pushed nor merged")
+    for sha in (branch, "HEAD"):                     # tasks.json edited by hand: a ref, not the id of a commit
+        data = json.loads(board.tasks_path().read_text())
+        for t in data["tasks"]:
+            if t["id"] == tid:
+                t["work"] = {"branch": branch, "merged": {"number": 1, "sha": sha}}
+        board.tasks_path().write_text(json.dumps(data))
+        taskflow.scan()
+        assert branch in _git(clone, "branch"), sha

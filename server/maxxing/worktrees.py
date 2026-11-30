@@ -611,6 +611,15 @@ def _checked_out(repo: Path, branch: str) -> Path | None:
     return None
 
 
+def _commit_sha(repo: Path, sha: object) -> str | None:
+    """`sha` when it is the full id of a commit of `repo`, else None. It comes from tasks.json, which may be edited
+    by hand: a branch name or HEAD there would make the copy's own branch look merged, and delete it."""
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
+        return None
+    got = codediff._run(repo, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", check=False)
+    return sha if got.returncode == 0 and got.stdout.strip() == sha else None
+
+
 def remove(meta: dict, force: bool = False, delete_branch: bool = True, merged_sha: str | None = None) -> dict:
     """Remove the copy's folder (refused with uncommitted changes unless `force`). The branch goes too when it is
     merged into the base, has nothing of its own, its tip is in `merged_sha` (the head of its pull request, merged
@@ -632,6 +641,7 @@ def remove(meta: dict, force: bool = False, delete_branch: bool = True, merged_s
                       timeout=codediff.WRITE_TIMEOUT)
     codediff._run(repo, "worktree", "prune", check=False, write=True)
     kept = None
+    merged_sha = _commit_sha(repo, merged_sha)
     if branch and delete_branch and _branch_exists(repo, branch) and (not wt.get("pr") or merged_sha):
         bases = {b for b in (wt.get("base"), wt.get("base_ref")) if b}     # main, or origin/main
         merged = any(codediff._run(repo, "merge-base", "--is-ancestor", branch, b, check=False).returncode == 0
