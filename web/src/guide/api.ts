@@ -48,7 +48,11 @@ export function useGuide() {
   return useQuery({
     queryKey: KEY,
     queryFn: async () => {
-      await saving
+      // wait for the change on its way, and for any made while waiting (each one replaces `saving`)
+      for (let p = saving; ; p = saving) {
+        await p
+        if (p === saving) break
+      }
       const at = seq
       const s = await api.get<GuideState>('/api/guide')
       const old = qc.getQueryData<GuideState>(KEY)

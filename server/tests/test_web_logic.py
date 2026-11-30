@@ -1042,3 +1042,34 @@ def test_a_relative_time_switches_unit_on_the_rounded_value(tmp_path):
         return [got, [r.format(-1, 'hour'), r.format(1, 'day'), r.format(1, 'month'), r.format(1, 'year'),
                       r.format(-2, 'minute'), r.format(2, 'hour')]]""")
     assert out[0] == out[1]
+
+
+GUIDE_API_SWAP = {
+    "import { useQuery, useQueryClient } from '@tanstack/react-query'":
+        "const useQuery = (o: any) => o, useQueryClient = () => (globalThis as any).QC",
+    "import { api } from '@/lib/api'": "const api = (globalThis as any).API",
+}
+GUIDE_API_PRELUDE = """
+let data = { index: 0, cards: {} }
+globalThis.QC = { getQueryData: () => data, setQueryData: (_, f) => { data = typeof f === 'function' ? f(data) : f },
+                  invalidateQueries() {} }
+globalThis.server = { index: 0, cards: {} }
+globalThis.later = (ms, f) => new Promise((r, j) => setTimeout(() => { try { r(f()) } catch (e) { j(e) } }, ms))
+globalThis.API = {
+  put: (_, p) => later(p.index === 1 ? 100 : 300, () => (server = { ...server, ...p }, { ...server })),
+  get: () => later(10, () => ({ ...server })),
+}
+"""
+
+
+def test_a_guide_poll_waits_for_a_step_made_while_it_waited(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      const acts = m.useGuideActions(), q = m.useGuide()
+      acts.patch({ index: 1 })
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      await wait(10)
+      const poll = q.queryFn()
+      await wait(40)
+      acts.patch({ index: 2 })
+      return (await poll).index""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == 2
