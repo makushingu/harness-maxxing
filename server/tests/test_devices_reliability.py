@@ -231,6 +231,20 @@ def test_one_waiting_socket_per_device_and_big_frames_close_it(dv):
         assert dv.get("/api/devices").json()["devices"][0]["hello"]["screen"]["w"] == 1080
 
 
+
+def test_old_waiting_socket_does_not_kick_newer_confirmed_one(dv):
+    p = _pair(dv, confirm=False)
+    with _ws(dv, p["token"]) as a:
+        assert a.receive_json()["t"] == "access"
+        dv.post(f"/api/devices/{p['device_id']}/confirm", json={"ok": True})
+        with _ws(dv, p["token"]) as b:                    # the app reconnects at once, before A sees the OK
+            dev_b = FakeDevice(b).start()
+            dev_b.hello()
+            _online(dv, p["device_id"])
+            time.sleep(2)                                 # A's next look at the store is within WAIT_POLL_S
+            assert not dev_b.closed, "the newer, confirmed socket B was closed by the stale waiting socket A"
+            assert dv.get("/api/devices").json()["devices"][0]["online"]
+
 # ---- 10: hello floods ------------------------------------------------------------------------------------------------
 def test_a_hello_flood_writes_only_changes_at_most_once_a_second(dv, monkeypatch):
     writes = []
