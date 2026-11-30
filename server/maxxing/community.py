@@ -28,6 +28,7 @@ import re
 import shutil
 import stat
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -707,6 +708,7 @@ _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SLUG = re.compile(r"[a-z0-9-]{1,60}")
 _cache: dict[str, Any] = {"at": 0.0, "items": []}
+_cache_lock = threading.Lock()
 
 
 def _get(url: str, cap: int) -> bytes:
@@ -766,13 +768,18 @@ def _listing(it: Any) -> dict | None:
 def catalogue(fresh: bool = False) -> list[dict]:
     """The accepted listings of the website (kept CATALOGUE_TTL seconds). Called when the owner opens the page,
     never in the background."""
-    if fresh or time.time() - _cache["at"] > CATALOGUE_TTL:
+    asked = time.time()
+    if not (fresh or asked - _cache["at"] > CATALOGUE_TTL):
+        return _cache["items"]
+    with _cache_lock:            # pages opened together download it once: the others wait, then read the cache
+        if (fresh and _cache["at"] >= asked) or (not fresh and time.time() - _cache["at"] <= CATALOGUE_TTL):
+            return _cache["items"]
         try:
             raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
         except (ValueError, AttributeError):
             raise PackageError("the catalogue answered something unreadable") from None
         _cache.update(at=time.time(), items=[x for x in map(_listing, raw if isinstance(raw, list) else []) if x])
-    return _cache["items"]
+        return _cache["items"]
 
 
 @contextlib.contextmanager

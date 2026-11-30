@@ -125,3 +125,23 @@ def test_a_download_sent_drop_by_drop_stops_at_its_deadline(monkeypatch):
         srv.shutdown()
     assert time.monotonic() - t0 < 5
 
+
+def test_pages_opened_together_download_the_catalogue_once(mx, monkeypatch):
+    import threading
+    import time
+    calls = []
+
+    def get(url, cap):
+        calls.append(url)
+        time.sleep(0.2)
+        return json.dumps({"items": []}).encode()
+    monkeypatch.setattr(community, "_get", get)
+    community._cache.update(at=0.0, items=[])
+    threads = [threading.Thread(target=community.catalogue) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1
+    community.catalogue(fresh=True)
+    assert len(calls) == 2
