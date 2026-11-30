@@ -223,6 +223,8 @@ export function pixelsOf(a: AgentAvatar, sleep = false): Pixels {
   const blank = (): (string | null)[] => Array(GRID * GRID).fill(null)
   const g = blank()
   const sp = SPECIALS[a.hair]
+  // closed eyes on row 8 sit under the bottom of the frame (wiped below): with glasses, one row up, inside the lenses
+  const inGlasses = (l: Layer | undefined) => (l && a.accessory === 'glasses' && l.y === 8 ? { ...l, y: 7 } : l)
   const eyes = blank()
   if (sp) {
     paint(g, SHIRT)
@@ -238,7 +240,7 @@ export function pixelsOf(a: AgentAvatar, sleep = false): Pixels {
     for (const [x, y] of HAIR_DARK[a.hair] || []) if (g[y * GRID + x] === 'h') g[y * GRID + x] = 'j'
     paint(g, sleep ? MOUTHS.sleepy : MOUTHS[a.face])
     // The face goes in its own layer (the blink hides it), the glasses over it.
-    paint(eyes, sleep ? ASLEEP : EYES[a.face])
+    paint(eyes, inGlasses(sleep ? ASLEEP : EYES[a.face]))
     paint(g, ACCESSORY[a.accessory])
   }
   // How far the eyes can glance: every open-eye pixel must land on skin or an eye white (the blink stays in place).
@@ -257,7 +259,7 @@ export function pixelsOf(a: AgentAvatar, sleep = false): Pixels {
   for (let y = 0; y < GRID; y++)
     for (let x = 0; x < GRID; x++) if (!filled[y * GRID + x] && (at(x + 1, y) || at(x - 1, y) || at(x, y + 1) || at(x, y - 1))) g[y * GRID + x] = 'o'
   const blink = blank()
-  if (!sleep) paint(blink, sp ? sp.blink : BLINK[a.face])
+  if (!sleep) paint(blink, sp ? sp.blink : inGlasses(BLINK[a.face]))
   // the outline only fills empty cells: the glasses' cells are the same as before it
   if (!sp && a.accessory === 'glasses') for (let i = 0; i < g.length; i++) if (g[i] === 'g') eyes[i] = blink[i] = null
   const body = runs(g, pal)

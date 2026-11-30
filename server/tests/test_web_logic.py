@@ -977,3 +977,16 @@ def test_a_team_popup_being_answered_is_never_pushed_out_by_new_chats(tmp_path):
         return [one, list.map((p) => p.chat)]""")
     assert out == [["D", "C", "A"], ["E", "D", "C"]]
     assert "keep([{ chat, open, lines: [line] }, ...list])" in src and "writingChats.add(id)" in src
+
+
+def test_closed_eyes_behind_glasses_stay_visible(tmp_path):
+    (tmp_path / "accent.ts").write_text((WEB / "lib" / "accent.ts").read_text(encoding="utf-8"), encoding="utf-8")
+    src = (WEB / "features" / "agents" / "pixels.ts").read_text(encoding="utf-8").replace("'@/lib/accent'", "'./accent.ts'")
+    (tmp_path / "pixels.ts").write_text(src, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "pixels.ts", """const bad = []
+        for (const hair of m.AVATAR_OPTIONS.hair) for (const face of m.AVATAR_OPTIONS.face) for (const sleep of [false, true]) {
+          const p = m.pixelsOf({ ...m.DEFAULT_AVATAR, hair, face, accessory: 'glasses' }, sleep)
+          if (!p.eyes.length || (!sleep && face !== 'sleepy' && face !== 'happy' && face !== 'cheeky' && face !== 'calm' && !p.blink.length)) bad.push(`${hair}/${face}/${sleep}`)
+        }
+        return bad""")
+    assert out == []
