@@ -109,25 +109,34 @@ def _tidy(meta: dict, sha: str | None) -> None:
         log.info("copy of %s kept: %s", meta["id"], e.message)
 
 
-def _follow(task: dict) -> tuple[dict, bool] | None:
-    """(work, delivered) of a task to write back, or None when nothing is to be read."""
+def _follow(task: dict, seen: dict | None = None) -> tuple[dict, bool] | None:
+    """(work, delivered) of a task to write back, or None when nothing is to be read. `seen`: what one round
+    already read, by session (many tasks may share one session: its file, copy and pull request are read once)."""
     from .sessions import store
-    meta = store.read(task["session"])
+    seen = {} if seen is None else seen
+    sid = task["session"]
+    if ("meta", sid) not in seen:
+        seen[("meta", sid)] = store.read(sid)
+    meta = seen[("meta", sid)]
     if not meta:
         return None
     old = task.get("work") if isinstance(task.get("work"), dict) else None
     if old and old.get("merged"):                    # delivered: only the copy may still be there
-        merged = old["merged"]                       # an object, unless tasks.json was edited by hand
-        _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
+        if ("tidy", sid) not in seen:
+            seen[("tidy", sid)] = True
+            merged = old["merged"]                   # an object, unless tasks.json was edited by hand
+            _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
         return None
-    try:
-        work = _read(meta)
-    except GitError as e:
-        log.info("task %s not followed: %s", task["id"], e.message)
-        return None
+    if ("work", sid) not in seen:
+        try:
+            seen[("work", sid)] = _read(meta)
+        except GitError as e:
+            log.info("task %s not followed: %s", task["id"], e.message)
+            seen[("work", sid)] = None
+    work = seen[("work", sid)]
     if work is None:
         return None
-    return work, bool(work["merged"])                # the copy goes once the board says delivered (scan)
+    return dict(work), bool(work["merged"])          # the copy goes once the board says delivered (scan)
 
 
 def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
@@ -155,13 +164,13 @@ def scan(only: str | None = None) -> None:
         tasks = board.load(copy_=False)["tasks"]
     except board.CorruptFile:
         return
-    found = {}
+    found, seen = {}, {}
     for t in tasks:
         if not t.get("session") or (only and t["session"] != only):
             continue
         sid = t["session"]                           # before GitHub is read: the task may be linked again meanwhile
         try:
-            got = _follow(t)
+            got = _follow(t, seen)
         except Exception:
             log.exception("task %s not followed", t.get("id"))
             continue
