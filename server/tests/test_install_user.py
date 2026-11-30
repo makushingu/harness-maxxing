@@ -43,6 +43,13 @@ def test_missing_packages_are_named_not_installed():
     assert r.returncode == 0 and "sudo apt-get install -y ffmpeg" in r.stdout
 
 
+def test_the_sandbox_packages_are_optional_without_root():
+    """bubblewrap and socat only serve the Sandbox mode (agent_guard copes without them): their absence warns."""
+    for pkg in ("bubblewrap", "socat"):
+        r = sh(f'USERMODE=1; pkg_installed() {{ [ "$1" != {pkg} ]; }}; systemctl() {{ :; }}; user_packages')
+        assert r.returncode == 0 and f"sudo apt-get install -y {pkg}" in r.stdout, r.stdout + r.stderr
+
+
 def test_the_security_step_is_roots():
     r = sh('USERMODE=1; main --secure')
     assert r.returncode != 0 and "run it as root" in r.stdout + r.stderr
