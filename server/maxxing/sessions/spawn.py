@@ -302,7 +302,7 @@ def skill_listing_fraction(cfg: dict) -> float:
     try:
         if "skillListingBudgetFraction" in json.loads((config.claude_dir() / "settings.json").read_text()):
             return 0
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):  # a settings.json nested too deep: read every turn
         pass
     return frac
 
