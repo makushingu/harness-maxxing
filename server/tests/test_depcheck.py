@@ -192,3 +192,11 @@ def test_a_settings_json_nested_too_deep_does_not_stop_every_turn(tmp_path, monk
     tmp_path.joinpath("settings.json").write_text("[" * 100000 + "]" * 100000)
     assert json.loads(spawn.settings_args({})[1])["skillListingBudgetFraction"] == 0.03
 
+
+def test_skill_overrides_not_a_dict_still_reads_the_listing(tmp_path):
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+    for over in ('["maxxing-cron"]', '"maxxing-cron"'):
+        claude.joinpath("settings.json").write_text('{"skillOverrides": %s}' % over)
+        live = depcheck.last_listing(claude / "projects")
+        assert live is not None and live["dropped"] == ["maxxing-cron"]

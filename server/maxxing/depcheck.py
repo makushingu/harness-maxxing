@@ -153,7 +153,9 @@ def last_listing(projects: Path, files: int = 40, lines: int = 400) -> dict | No
         return None
     try:
         over = json.loads((projects.parent / "settings.json").read_text()).get("skillOverrides") or {}
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
+        over = {}
+    if not isinstance(over, dict):                   # a list or a text there: no override, not every transcript skipped
         over = {}
     for f in logs:
         try:
