@@ -945,3 +945,10 @@ console.log(JSON.stringify(listeners))
         pytest.skip("this node cannot strip types")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == 0
+
+
+def test_the_agent_creation_sheet_forgets_how_it_was_opened_once_closed():
+    src = (WEB / "features" / "agents" / "AgentsLayout.tsx").read_text(encoding="utf-8")
+    assert re.search(r"React\.useEffect\(\(\) => \{\s+if \(!creating\) setStart\(null\)\s+\}, \[creating\]\)", src)
+    sheet = (WEB / "features" / "agents" / "CreateAgent.tsx").read_text(encoding="utf-8")
+    assert "if (open) {\n      setWhere(start?.topic || topicPath)\n      setImporting(!!start?.importing)" in sheet

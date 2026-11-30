@@ -30,6 +30,10 @@ export default function AgentsLayout() {
   // "New agent" and the empty page (its manual / template / import choices, with the picked topic) open the sheet.
   const [start, setStart] = React.useState<CreateStart | null>(null)
   const openWith = React.useCallback((s: CreateStart) => (setStart(s), setCreating(true)), [setCreating])
+  // closed (whatever closed it): a later ?new=1 that does not come through openWith opens the form, not an old import
+  React.useEffect(() => {
+    if (!creating) setStart(null)
+  }, [creating])
   const topic = params.get('topic') || ''
   const topicPath = topic ? `projects/${topic.replace('/', '/topics/')}` : undefined
   // "New agent": the sheet asks where (the listed topic if the list is narrowed to one) and a name.
