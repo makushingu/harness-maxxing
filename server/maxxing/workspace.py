@@ -618,6 +618,13 @@ def list_topics() -> list[dict]:
     return out
 
 
+def has_topic() -> bool:
+    """Whether one topic is shown (list_topics() is not empty), without reading any description."""
+    from . import jarvis
+    with _one_root():
+        return any(not jarvis.hides(topic_path(p)) and topic_names(p) for p in project_names())
+
+
 def get_project(name: str) -> dict:
     if not project_dir(check_slug(name)).is_dir():
         raise WorkspaceError(404, "not_found", f"Project {name!r} not found")

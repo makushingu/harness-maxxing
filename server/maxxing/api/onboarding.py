@@ -15,10 +15,10 @@ from .claude import auth_status
 router = APIRouter(prefix="/api/onboarding", tags=["onboarding"], dependencies=[Depends(require_auth)])
 
 
-def steps() -> dict:
-    cfg = config.load_config()
+def steps(cfg: dict | None = None) -> dict:
+    cfg = config.load_config() if cfg is None else cfg
     try:
-        has_topic = bool(workspace.list_topics())
+        has_topic = workspace.has_topic()
     except OSError:
         has_topic = False
     return {"password": security.password_is_set(),
@@ -31,8 +31,8 @@ def steps() -> dict:
 
 @router.get("")
 async def get_onboarding():
-    return {"completed": bool(config.load_config().get("onboarding_completed")),
-            "steps": await asyncio.to_thread(steps)}
+    cfg = await asyncio.to_thread(config.load_config)
+    return {"completed": bool(cfg.get("onboarding_completed")), "steps": await asyncio.to_thread(steps, cfg)}
 
 
 def _enable_pending_jobs() -> list[str]:
