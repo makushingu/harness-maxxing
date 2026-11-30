@@ -156,3 +156,26 @@ def test_latest_order_time_uses_the_configured_timezone():
     # 22:30 UTC is 00:30 the next day in Paris, the day the counters count it on
     assert c["blocks"][0]["items"][1]["value"] == 1
     assert c["blocks"][2]["items"][0]["subtitle"] == "2026-10-13 00:30"
+
+
+def test_a_next_page_without_a_new_cursor_is_not_counted_again(monkeypatch):
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(json.loads(req.content)["variables"]["after"])
+        cursor = None if len(calls) == 1 else "same"
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": True, "endCursor": cursor}, "edges": [_order(f"#{len(calls)}", 0, 5)]}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    data = shopify.fetch("myshop.myshopify.com", "shpat_test", dt.date(2026, 10, 1))
+    assert len(data["orders"]) == 1 and data["truncated"] is True and len(calls) == 1
+    calls.clear()
+
+    def repeat(req: httpx.Request):
+        calls.append(1)
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": True, "endCursor": "same"}, "edges": [_order(f"#{len(calls)}", 0, 5)]}}})
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(repeat), **kw))
+    data = shopify.fetch("myshop.myshopify.com", "shpat_test", dt.date(2026, 10, 1))
+    assert len(data["orders"]) == 2 and len(calls) == 2

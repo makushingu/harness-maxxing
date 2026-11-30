@@ -167,8 +167,12 @@ def fetch(store: str, token: str, since: dt.date) -> dict[str, Any]:
             info = _obj(page.get("pageInfo"))
             if not info.get("hasNextPage"):
                 break
+            nxt = info.get("endCursor")
+            if not nxt or nxt == after:                # no way forward: asking again would count the same page twice
+                truncated = True
+                break
             truncated = page_no == MAX_PAGES - 1
-            after = info.get("endCursor")
+            after = nxt
     return {"shop": shop, "currency": cur, "orders": orders, "truncated": truncated}
 
 
