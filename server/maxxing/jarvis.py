@@ -431,7 +431,17 @@ def _read_work() -> dict:
     if not isinstance(w, dict) or not isinstance(w.get("items"), list):
         w = {"next": 1, "items": []}
     w["items"] = [i for i in w["items"] if isinstance(i, dict)]     # a hand-edited or damaged file: never a 500
+    ids = [i["id"] for i in w["items"] if type(i.get("id")) is int]
+    nxt = w.get("next") if type(w.get("next")) is int else 1
+    w["next"] = max(nxt, max(ids, default=0) + 1)                 # never an id given twice
     return w
+
+
+def _hops(v: object) -> int:
+    try:
+        return max(1, int(v or 1))
+    except (TypeError, ValueError, OverflowError):
+        return 1
 
 
 def _write_work(w: dict) -> None:
@@ -453,12 +463,12 @@ def register(sid: str, path: str, title: str, brief: str, hops: int = 1, to: str
         for i in w["items"]:
             if sid and i.get("session") == sid and i.get("state") != "closed":
                 i.update(state="running", updated=time.time(), brief=(brief or i.get("brief") or "")[:2000],
-                         hops=max(int(i.get("hops") or 1), hops))
+                         hops=max(_hops(i.get("hops")), _hops(hops)))
                 _write_work(w)
                 return i
-        item = {"id": int(w.get("next") or 1), "session": sid, "path": path, "title": (title or "")[:200],
+        item = {"id": w["next"], "session": sid, "path": path, "title": (title or "")[:200],
                 "brief": (brief or "")[:2000], "state": "running", "created": time.time(), "updated": time.time(),
-                "hops": max(1, int(hops)), "to": to or "", "result": "", "cost": 0.0, "question": False, "turns": 0,
+                "hops": _hops(hops), "to": to or "", "result": "", "cost": 0.0, "question": False, "turns": 0,
                 **({"kind": kind} if kind else {}), **({"fresh": fresh[:300]} if fresh else {})}
         w["next"] = item["id"] + 1
         w["items"].append(item)

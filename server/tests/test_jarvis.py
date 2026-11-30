@@ -484,3 +484,15 @@ def test_work_item_missing_keys_breaks_digest(client, topic):
     _work_items([{"state": "running"}])               # a hand-edited entry: no id, path or title
     d = jarvis.digest(1)
     assert "mine" in d
+
+
+def test_work_next_not_int_breaks_register(client, topic):
+    assert client.put("/api/settings", json={"jarvis_feature": True}).status_code == 200
+    first = jarvis.register("a" * 36, topic, "mine", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["next"] = "abc"
+    w["items"][0]["hops"] = "lots"
+    config.write_json(jarvis._work_file(), w)
+    other = jarvis.register("b" * 36, topic, "other", "x")
+    assert other["id"] == first["id"] + 1
+    assert jarvis.register("a" * 36, topic, "mine", "again", hops=2)["hops"] == 2
