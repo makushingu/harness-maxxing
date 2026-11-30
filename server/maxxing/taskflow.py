@@ -207,18 +207,32 @@ def merged_here(sid: str, branch: str | None) -> None:
 
 
 _soon = threading.Lock()
+_asked: set = set()                                  # sessions to read again (None: all), taken by the running thread
+_asked_lock = threading.Lock()
 
 
 def soon(sid: str | None = None) -> None:
-    """Read the tasks again in the background, right after Harness opened or merged a pull request."""
+    """Read the tasks again in the background, right after Harness opened or merged a pull request. A request made
+    while a read runs is kept for the next one, never dropped."""
+    with _asked_lock:
+        _asked.add(sid)
+
     def run():
-        if not _soon.acquire(blocking=False):
-            return
-        try:
-            time.sleep(2)                            # GitHub lists the new pull request a moment later
-            scan(sid)
-        except Exception:
-            log.exception("tasks not followed")
-        finally:
-            _soon.release()
+        while True:
+            if not _soon.acquire(blocking=False):
+                return                               # the running thread takes this request after its read
+            try:
+                time.sleep(2)                        # GitHub lists the new pull request a moment later
+                with _asked_lock:
+                    todo = set(_asked)
+                    _asked.clear()
+                for one in ([None] if None in todo else sorted(todo)):
+                    scan(one)
+            except Exception:
+                log.exception("tasks not followed")
+            finally:
+                _soon.release()
+            with _asked_lock:
+                if not _asked:
+                    return
     threading.Thread(target=run, daemon=True, name="taskflow").start()

@@ -224,3 +224,24 @@ def test_a_merged_copy_is_removed_only_once_the_board_says_done(mx, monkeypatch)
     taskflow.scan()
     t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
     assert t["status"] == "done" and tidied == ["abc"]
+
+
+def test_a_rescan_asked_while_one_runs_is_not_dropped(mx, monkeypatch):
+    import threading
+    import time as real_time
+    calls, second_in = [], threading.Event()
+    nap = real_time.sleep
+    monkeypatch.setattr(taskflow.time, "sleep", lambda s: nap(0.05))
+
+    def scan(sid=None):
+        calls.append(sid)
+        if len(calls) == 1:
+            taskflow.soon("B")                       # a pull request opened while the first read runs
+            second_in.set()
+    monkeypatch.setattr(taskflow, "scan", scan)
+    taskflow.soon("A")
+    assert second_in.wait(5)
+    deadline = real_time.time() + 5
+    while "B" not in calls and real_time.time() < deadline:
+        nap(0.02)
+    assert calls == ["A", "B"]
