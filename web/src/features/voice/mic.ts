@@ -65,14 +65,17 @@ export function useMics() {
     media.addEventListener?.('devicechange', load)
     // allowed elsewhere on the page (the record test, the mic button): the names are there now
     let perm: PermissionStatus | undefined
+    let off = false // unmounted before the answer: no listener is added after the cleanup ran
     navigator.permissions
       ?.query({ name: 'microphone' as PermissionName })
       .then((p) => {
+        if (off) return
         perm = p
         p.addEventListener('change', load)
       })
       .catch(() => {})
     return () => {
+      off = true
       media.removeEventListener?.('devicechange', load)
       perm?.removeEventListener('change', load)
     }

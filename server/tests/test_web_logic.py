@@ -914,3 +914,34 @@ def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
     assert "encodeURIComponent(wellFormed(prompt))" in edit
     sheet = (WEB / "features" / "tasks" / "TaskSheet.tsx").read_text(encoding="utf-8")
     assert "clip(task.notes.trim(), 6000)" in sheet
+
+
+def test_the_mic_list_unmounted_before_the_permission_answer_leaves_no_listener(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "features" / "voice" / "mic.ts").read_text(encoding="utf-8")
+    (tmp_path / "mic.ts").write_text(src.replace("from 'react'", "from './react.mjs'"))
+    (tmp_path / "react.mjs").write_text(
+        "export const effects = []\nexport const useState = (v) => [v, () => {}]\n"
+        "export const useCallback = (f) => f\nexport const useEffect = (f) => { effects.push(f) }\n")
+    (tmp_path / "main.mjs").write_text("""
+import { useMics } from './mic.ts'
+import { effects } from './react.mjs'
+const answers = []
+let listeners = 0
+const status = { addEventListener() { listeners++ }, removeEventListener() { listeners-- } }
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+  mediaDevices: { enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} },
+  permissions: { query: () => new Promise((res) => answers.push(res)) } } })
+for (let i = 0; i < 5; i++) { useMics(); const cleanup = effects.pop()(); cleanup() }
+answers.forEach((res) => res(status))
+await new Promise((r) => setTimeout(r, 10))
+console.log(JSON.stringify(listeners))
+""")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == 0
