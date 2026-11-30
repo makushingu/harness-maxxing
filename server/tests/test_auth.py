@@ -377,3 +377,10 @@ def test_auth_state_gives_a_known_language_whatever_config_json_holds(client, ba
     from maxxing import config
     config.update_config(language=bad)
     assert client.get("/api/auth/state").json()["language"] == "en"
+
+
+@pytest.mark.parametrize("bad, name", [(["Neo"], ""), ({"a": 1}, ""), ("N\x07eo" + "x" * 100, "Neo" + "x" * 29)])
+def test_auth_state_gives_a_clean_pseudo_whatever_config_json_holds(client, bad, name):
+    from maxxing import config
+    config.update_config(profile={"name": bad, "color": "", "emoji": ""})
+    assert client.get("/api/auth/state").json()["name"] == name
