@@ -16,11 +16,12 @@ export function fmtBytes(n: number | null | undefined): string {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
   let i = 0
   let v = n
-  while (v >= 1024 && i < u.length - 1) {
+  // The unit follows the shown (rounded) value: 1023.6 KB would read "1024 KB"; a negative size converts too.
+  while (Math.round(Math.abs(v)) >= 1024 && i < u.length - 1) {
     v /= 1024
     i++
   }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
+  return `${Math.abs(v) >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
 }
 
 export function fmtDuration(seconds: number | null | undefined): string {

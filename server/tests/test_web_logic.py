@@ -1016,3 +1016,9 @@ def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
     meta = bar[bar.index("fmtBytes(size)") - 200:bar.index("fmtRelative(mtime, lang)") + 40]
     assert "shrink-0" in meta and "whitespace-nowrap" in meta and "truncate" not in meta
     assert '<span className="max-sm:hidden">' in meta
+
+
+def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
+    assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
