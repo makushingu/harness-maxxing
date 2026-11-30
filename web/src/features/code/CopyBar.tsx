@@ -119,7 +119,7 @@ export function CopyBar({ session, running, onAsk }: { session: Session; running
         </span>
       )}
       {s?.prepare?.state === 'failed' && (
-        <button type="button" className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive hover:underline" onClick={() => void copyApi.prepareLog(session.id).then((r) => onAsk(t('copy.prepareFailedAsk', { cmd: s.prepare!.cmd, log: r.log.slice(-3000) })))}>
+        <button type="button" className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive hover:underline" onClick={() => void copyApi.prepareLog(session.id).then((r) => onAsk(t('copy.prepareFailedAsk', { cmd: s.prepare!.cmd, log: r.log.slice(-3000) })), (e) => toast.error(t('code.failed'), errorMessage(e)))}>
           <CircleAlert className="size-3" />
           {t('copy.prepareFailed')}
         </button>
