@@ -142,8 +142,13 @@ def last_listing(projects: Path, files: int = 40, lines: int = 400) -> dict | No
     """The skill list Claude Code really sent at the start of the newest sessions (its `skill_listing` attachment in
     the transcripts of `projects`) -> {"count", "chars", "dropped": [names listed without their description]}, or None.
     The skills set to "name-only" in skillOverrides (~/.claude/settings.json) are not counted as dropped."""
+    def mtime(f: Path) -> float:                     # a transcript removed meanwhile, a broken link: last, not fatal
+        try:
+            return f.stat().st_mtime
+        except OSError:
+            return 0.0
     try:
-        logs = sorted(projects.glob("*/*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)[:files]
+        logs = sorted(projects.glob("*/*.jsonl"), key=mtime, reverse=True)[:files]
     except OSError:
         return None
     try:

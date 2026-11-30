@@ -164,3 +164,12 @@ def test_answers_are_capped_in_size_and_time(monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_transcript_gone_between_the_list_and_its_date_does_not_hide_the_listing(tmp_path):
+    import os
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+    os.symlink(claude / "projects" / "-p" / "gone.jsonl", claude / "projects" / "-p" / "b.jsonl")
+    live = depcheck.last_listing(claude / "projects")
+    assert live is not None and live["dropped"] == ["maxxing-cron"]
