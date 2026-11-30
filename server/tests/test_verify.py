@@ -204,3 +204,27 @@ def test_a_change_inside_a_nested_repository_moves_the_result(client, code):
     assert _done(client, clone)["run"]["fresh"]
     (inner / "x.txt").write_text("two\n")
     assert not verify.last(clone)["fresh"]
+
+
+def test_the_print_of_a_changed_tree_reads_no_patch_and_hashes_each_file_once(code, monkeypatch):
+    import os
+    from maxxing import codediff
+    _, clone = code
+    (clone / "big.bin").write_bytes(bytes(range(256)) * 4096)
+    _git(clone, "add", "big.bin")
+    _git(clone, "commit", "-qm", "a binary")
+    (clone / "big.bin").write_bytes(b"\1" + bytes(range(256)) * 4096)
+    (clone / "new.bin").write_bytes(b"n" * 100_000)
+    calls, real = [], codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[:2]) or real(r, *a, **k))
+    first = verify.tree_print(clone)
+    assert ("diff", "--binary") not in calls
+    assert sum(1 for c in calls if c[0] == "hash-object") == 1
+    calls.clear()
+    assert verify.tree_print(clone) == first and not any(c[0] == "hash-object" for c in calls)
+    (clone / "new.bin").write_bytes(b"m" * 100_000)            # same size, same second: still seen
+    assert verify.tree_print(clone)["print"] != first["print"]
+    (clone / "new.bin").write_bytes(b"n" * 100_000)
+    assert verify.tree_print(clone)["print"] == first["print"]
+    os.chmod(clone / "big.bin", 0o755)                         # a mode change is a change
+    assert verify.tree_print(clone)["print"] != first["print"]

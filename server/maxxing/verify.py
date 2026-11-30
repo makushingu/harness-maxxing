@@ -93,6 +93,9 @@ def suggest(repo: Path) -> list[str]:
     return out[:4]
 
 
+_hashes: dict[tuple[str, str], tuple[tuple, str]] = {}     # (repo, file) -> (its stat, its blob id)
+
+
 def _changed_print(repo: Path) -> str:
     """What the changed and untracked files hold, read from the disk (not git's stat cache, which can miss a rewrite of
     the same size in the same second): a hash of each regular file, the target of a link."""
@@ -114,20 +117,37 @@ def _changed_print(repo: Path) -> str:
                 out.append(f"{name} ?")
         elif f.is_file():                            # never a fifo or a device: reading one would hang
             files.append(name)
-    for i in range(0, len(files), 200):
-        out.append(codediff._git(repo, "hash-object", "--no-filters", "--", *files[i:i + 200], check=False))
+    stats, todo = {}, []
+    for name in files:
+        try:
+            st = (repo / name).stat()
+        except OSError:
+            continue
+        # ctime moves on every write and cannot be set back (touch -d sets the mtime only): a rewrite of the same
+        # size in the same second still gets hashed again
+        stats[name] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_mode)
+        got = _hashes.get((str(repo), name))
+        if not got or got[0] != stats[name]:
+            todo.append(name)
+    for i in range(0, len(todo), 200):
+        part = todo[i:i + 200]
+        shas = codediff._git(repo, "hash-object", "--no-filters", "--", *part, check=False).split()
+        if len(shas) == len(part):
+            if len(_hashes) > 50_000:
+                _hashes.clear()
+            _hashes.update({(str(repo), n): (stats[n], sha) for n, sha in zip(part, shas)})
+    for name in stats:
+        got = _hashes.get((str(repo), name))
+        out.append(f"{name} {stats[name][4]:o} {got[1] if got and got[0] == stats[name] else '?'}")
     return "\n".join(out)
 
 
 def tree_print(repo: Path) -> dict:
     """What a run verified: the commit, and a print of what differs from it in the working tree."""
     status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False, raw=True).stdout
-    diff, untracked = b"", ""
-    if status.strip():
-        diff = codediff._run(repo, "diff", "--binary", "HEAD", check=False, raw=True).stdout   # a binary's bytes too
-        untracked = _changed_print(repo)
+    changed = _changed_print(repo) if status.strip() else ""   # the content of each changed file: no whole patch
     return {"sha": codediff.head_sha(repo), "clean": not status.strip(),
-            "print": hashlib.sha1(status + b"\0" + diff + b"\0" + os.fsencode(untracked)).hexdigest()}
+            "print": hashlib.sha1(status + b"\0" + os.fsencode(changed)).hexdigest()}
 
 
 def _write(folder: Path, data: dict) -> None:
