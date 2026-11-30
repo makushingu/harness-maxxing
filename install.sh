@@ -2113,6 +2113,7 @@ service_wait() { # the server answers (up to ~3 min: first start on a 1 vCPU / 1
 
 setup_user_service() {
   mkdir -p "$WORKSPACE" "$(dirname "$UNIT")"
+  chmod 700 "$WORKSPACE"          # memory, attachments, tasks: never readable by the other accounts of a shared machine
   user_unit_text > "$UNIT"
   systemctl --user daemon-reload
   systemctl --user enable "$SERVICE" >/dev/null 2>&1
