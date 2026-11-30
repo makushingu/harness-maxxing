@@ -1243,3 +1243,32 @@ def test_a_failure_marked_as_read_before_its_alert_opens_none(client, topic):
     msg = agents.post(A, "result", "Broke again.", ok=False)    # a newer failure, not read: its alert opens
     agents._turn_alert(A, {"id": "s2"}, False, "Broke again.", msg["at"])
     assert agents._alert_count(A) == 1
+
+
+def test_concurrent_creations_never_pass_the_per_topic_cap(client, topic, monkeypatch):
+    import threading
+    import time
+    from maxxing import agents, workspace
+    for i in range(agents.MAX_PER_TOPIC - 2):
+        agents.create("projects/acme/topics/blog", f"a{i}")
+    slow = workspace._init_level
+
+    def init_level(*a, **k):                    # a slower disk: the creations overlap
+        time.sleep(0.05)
+        return slow(*a, **k)
+    monkeypatch.setattr(workspace, "_init_level", init_level)
+    gate, ok = threading.Barrier(10), []
+
+    def one(i: int) -> None:
+        gate.wait()
+        try:
+            agents.create("projects/acme/topics/blog", f"b{i}")
+            ok.append(i)
+        except agents.AgentError as e:
+            assert e.code == "too_many"
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(10)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(ok) == 2 and len(agents.names("acme", "blog")) == agents.MAX_PER_TOPIC

@@ -137,7 +137,7 @@ def test_a_download_that_crawls_is_dropped(tmp_path, monkeypatch):
         status_code = 200
         def __enter__(self): return self
         def __exit__(self, *a): return False
-        def iter_bytes(self, n):
+        def iter_bytes(self, n=None):
             for _ in range(1000):
                 now[0] += 30                             # 100 bytes every 30 s
                 yield b"x" * 100

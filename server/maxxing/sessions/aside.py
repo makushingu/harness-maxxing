@@ -78,9 +78,15 @@ def _run(m: dict, csid: str, cwd: str, cfg: dict, question: str, first: bool = F
     walls = dict(agent.get("settings") or {})
     if "permissions" in walls:                          # its deny rules only: a question pre-allows nothing
         walls["permissions"] = {"deny": list(walls["permissions"].get("deny") or [])}
+    # its forbidden tools and its daily budget cap too (never --allowedTools: a question pre-allows nothing)
+    limits: list[str] = []
+    rest = list(agent.get("args") or [])
+    for i, flag in enumerate(rest[:-1]):
+        if flag in ("--disallowedTools", "--max-budget-usd"):
+            limits += [flag, rest[i + 1]]
     args = [spawn.claude_bin(), "-p", "--output-format", "json", *spawn.permission_args("plan")[0],
             "--resume", csid, "--fork-session", "--no-session-persistence",
-            *spawn.settings_args(cfg, walls)] + (["--model", model] if model else [])
+            *spawn.settings_args(cfg, walls), *limits] + (["--model", model] if model else [])
     env = spawn.claude_env(menv, "plan", agent.get("keys") if agent else None, path=str(m.get("path") or ""))
     t0 = time.time()
     try:

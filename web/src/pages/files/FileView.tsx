@@ -296,9 +296,7 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
         <Icon className="size-4 shrink-0 text-muted-foreground max-md:hidden" />
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-medium max-md:hidden">
-            <Sensitive length={10}>{name}</Sensitive>
-          </span>
+          {/* the name is the page's title just above: not repeated here */}
           {dirty ? (
             <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="dirty">
               <span className="size-2 rounded-full bg-warning" aria-hidden />
@@ -310,8 +308,9 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
               {t('common.saved')}
             </span>
           ) : (
-            <span className="truncate text-xs text-muted-foreground tabular-nums">
-              {[size != null ? fmtBytes(size) : null, mtime ? fmtRelative(mtime, lang) : null].filter(Boolean).join(' · ')}
+            <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+              {size != null && <span>{fmtBytes(size)}</span>}
+              {!!mtime && <span className="max-sm:hidden">{size != null && '· '}{fmtRelative(mtime, lang)}</span>}
             </span>
           )}
           {textual && content.data && !content.data.editable && (

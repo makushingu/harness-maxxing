@@ -67,31 +67,39 @@ function JarvisView() {
   const conv = enter(fx, 0)
   const side = enter(fx, 100, true)
 
-  if (isLoading) return <Skeleton className="m-6 h-40" />
-  if (!st?.on)
+  const badge = (
+    <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+      <Sparkles className="size-[18px]" />
+    </span>
+  )
+  // loading or off: the header still gives the menu button on phones and tablets
+  if (isLoading || !st?.on)
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <EmptyState
-          icon={Sparkles}
-          title={t('jarvis.off.title')}
-          description={t('jarvis.off.desc')}
-          action={
-            <Button asChild>
-              <Link to="/settings/features">{t('jarvis.off.action')}</Link>
-            </Button>
-          }
-        />
+      <div className="flex h-full min-h-0 flex-1 flex-col" data-testid="jarvis-page">
+        <PageHeader leading={badge} title="Jarvis" />
+        {isLoading ? (
+          <Skeleton className="m-6 h-40" />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={Sparkles}
+              title={t('jarvis.off.title')}
+              description={t('jarvis.off.desc')}
+              action={
+                <Button asChild>
+                  <Link to="/settings/features">{t('jarvis.off.action')}</Link>
+                </Button>
+              }
+            />
+          </div>
+        )}
       </div>
     )
   const waiting = st.asks
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" data-testid="jarvis-page">
       <PageHeader
-        leading={
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Sparkles className="size-[18px]" />
-          </span>
-        }
+        leading={badge}
         title="Jarvis"
         description={
           st.open

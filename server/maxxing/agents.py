@@ -1207,6 +1207,9 @@ def _invalidate() -> None:
     bus.invalidate("agents", "workspace")
 
 
+_create_lock = config.ProcessLock("agents-create")
+
+
 def create(topic_path: str, name: str, fields: dict | None = None) -> dict:
     from . import workspace
     m = re.fullmatch(r"projects/([a-z0-9][a-z0-9-]{0,47})/topics/([a-z0-9][a-z0-9-]{0,47})", (topic_path or "").strip("/"))
@@ -1222,27 +1225,29 @@ def create(topic_path: str, name: str, fields: dict | None = None) -> dict:
     path = agent_path(project, topic, name)
     if folder(path).exists():
         raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}")
-    if len(names(project, topic)) >= MAX_PER_TOPIC:
-        raise AgentError(409, "too_many", f"At most {MAX_PER_TOPIC} agents per topic")
     f = dict(fields or {})
     description = _utf8(str(f.pop("description", "") or ""))
     # a new agent is free like a session (Libre); one that reads outside text from the start (a mailbox, the
     # feed) is protected (its sandbox): what it reads may carry orders. The owner's conversation can change it.
     data = clean({"sandbox": reads_outside(f), **f, "created": time.time()}, strict=True, own=path)
     _new_chain_sources_exist({}, data)
-    try:
-        folder(path).mkdir(parents=True)
-    except FileExistsError:                             # created by a request at the same moment
-        raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}") from None
-    try:
-        workspace._init_level(folder(path), "agent", str(data.get("name") or name), description)
-        for ext in ("json", "jsonl"):                   # an older agent of that name left its thread: not this one's
-            _state_file(path, ext).unlink(missing_ok=True)
-        _save(path, data)
-        _git_exclude(tdir)
-    except BaseException:                               # a half-made folder would keep the name taken
-        shutil.rmtree(folder(path), ignore_errors=True)
-        raise
+    # the count and the new folder together: creations at the same moment never pass the cap all at once
+    with _create_lock:
+        if len(names(project, topic)) >= MAX_PER_TOPIC:
+            raise AgentError(409, "too_many", f"At most {MAX_PER_TOPIC} agents per topic")
+        try:
+            folder(path).mkdir(parents=True)
+        except FileExistsError:                         # created by a request at the same moment
+            raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}") from None
+        try:
+            workspace._init_level(folder(path), "agent", str(data.get("name") or name), description)
+            for ext in ("json", "jsonl"):               # an older agent of that name left its thread: not this one's
+                _state_file(path, ext).unlink(missing_ok=True)
+            _save(path, data)
+            _git_exclude(tdir)
+        except BaseException:                           # a half-made folder would keep the name taken
+            shutil.rmtree(folder(path), ignore_errors=True)
+            raise
     if data["sandbox"]:
         from . import agent_guard
         agent_guard.ensure_profile()

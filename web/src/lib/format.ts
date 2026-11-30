@@ -1,5 +1,16 @@
 // Formatting helpers. Always pass the user's language/timezone (useFormat() hook in i18n).
 
+/** The first `n` UTF-16 units of `s`, never ending on half of an emoji (a lone surrogate shows a broken character and
+ *  makes encodeURIComponent throw). */
+export function clip(s: string, n: number): string {
+  const c = s.slice(0, n)
+  const last = c.charCodeAt(c.length - 1)
+  return last >= 0xd800 && last <= 0xdbff ? c.slice(0, -1) : c
+}
+
+/** `s` with any lone half of an emoji replaced by U+FFFD: encodeURIComponent throws on it. */
+export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+
 export function fmtBytes(n: number | null | undefined): string {
   if (n == null || !isFinite(n)) return '–'
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
