@@ -702,6 +702,7 @@ SITE = os.environ.get("MAXXING_COMMUNITY_URL", "https://harness-maxxing.com/comm
 ZIP_URL = os.environ.get("MAXXING_COMMUNITY_ZIP", "https://codeload.github.com/{repo}/zip/{sha}")
 TAB = {"widget": "extension", "page": "extension", "view": "extension", "skill": "skill", "theme": "theme"}
 CATALOGUE_TTL = 60
+DOWNLOAD_DEADLINE = 60
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SLUG = re.compile(r"[a-z0-9-]{1,60}")
@@ -709,10 +710,21 @@ _cache: dict[str, Any] = {"at": 0.0, "items": []}
 
 
 def _get(url: str, cap: int) -> bytes:
+    """`url` read whole, at most `cap` bytes and DOWNLOAD_DEADLINE seconds in all: the timeout of urlopen bounds
+    each read, so a server sending a byte now and then would hold the request (and its thread) without end."""
     req = urllib.request.Request(url, headers={"User-Agent": "harness-maxxing", "Accept": "*/*"})
+    deadline = time.monotonic() + DOWNLOAD_DEADLINE
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            data = r.read(cap + 1)
+            buf, read = bytearray(), getattr(r, "read1", r.read)
+            while len(buf) <= cap:
+                if time.monotonic() > deadline:
+                    raise PackageError(f"{url.split('/')[2]} is too slow: not downloaded within {DOWNLOAD_DEADLINE} s")
+                chunk = read(min(64 * 1024, cap + 1 - len(buf)))
+                if not chunk:
+                    break
+                buf += chunk
+            data = bytes(buf)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise PackageError(f"cannot reach {url.split('/')[2]}: {getattr(e, 'reason', e)}") from None
     if len(data) > cap:
