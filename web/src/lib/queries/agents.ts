@@ -135,8 +135,15 @@ export function useRunAgent() {
     { invalidate: [agentKeys.all] },
   )
 }
+/** `errors`: marked as read on purpose (its menu): its last failed run stops showing as failed. */
 export function useAgentSeen() {
-  return useMut(({ path }: { path: string }) => api.post<{ ok: boolean }>(agentUrl(path, '/seen'), {}), { invalidate: [agentKeys.all], errorToast: false })
+  return useMut(({ path, errors }: { path: string; errors?: boolean }) => api.post<{ ok: boolean }>(agentUrl(path, '/seen'), errors ? { errors: true } : {}), {
+    invalidate: [agentKeys.all],
+    errorToast: false,
+    optimistic: ({ path, errors }) => [
+      { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (a.path === path ? { ...a, thread_unread: 0, ...(errors ? { failed_seen: true } : {}) } : a)) }) },
+    ],
+  })
 }
 /** The owner's next message starts a new conversation. */
 export function useNewAgentChat() {

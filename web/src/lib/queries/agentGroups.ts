@@ -114,16 +114,17 @@ export function useGroupSeen() {
     ],
   })
 }
-/** Mark all as read (Agents list): the same POST /seen as opening each agent and group, badges at 0 right away. */
+/** Mark all as read (Agents list): POST /seen for each agent and group, badges at 0 right away; the agents' failed
+ *  runs too (`errors`: their red dot goes, as from their menu - opening an agent keeps it). */
 export function useMarkAllSeen() {
   type Unread = { agents: string[]; groups: string[] }
   return useMut(
     ({ agents, groups }: Unread) =>
-      Promise.all([...agents.map((p) => api.post<Ok>(agentUrl(p, '/seen'), {})), ...groups.map((p) => api.post<Ok>(groupUrl(p, '/seen'), {}))]),
+      Promise.all([...agents.map((p) => api.post<Ok>(agentUrl(p, '/seen'), { errors: true })), ...groups.map((p) => api.post<Ok>(groupUrl(p, '/seen'), {}))]),
     {
       invalidate: [agentKeys.list, groupKeys.list],
       optimistic: ({ agents, groups }) => [
-        { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (agents.includes(a.path) ? { ...a, thread_unread: 0 } : a)) }) },
+        { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (agents.includes(a.path) ? { ...a, thread_unread: 0, failed_seen: true } : a)) }) },
         { key: groupKeys.list, update: (d: AgentGroup[]) => d.map((g) => (groups.includes(g.path) ? { ...g, unread: 0 } : g)) },
       ],
     },

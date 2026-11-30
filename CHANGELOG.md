@@ -7,6 +7,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 
 New:
 - **A line under the loading logo.** While Harness opens, a short line shows under the logo, picked at random in the interface's language: "Keep pushing!", "Still standing?", "Strength and honor"... and, when you set a pseudo (Settings -> Profile), "Keep pushing, <your pseudo>!".
+- **Agents: mark a failed run as read.** An agent whose last run failed kept its red dot until a run worked. Its menu (right click, a long press on a phone) now has Mark as read, and Mark all as read at the top of the list clears the failed runs of every agent too; the "run failed" notification ends with it. Opening the agent still keeps the dot.
 
 Fixed:
 - **Phone, tabs view: the tabs come back when the keyboard goes.** They fold away while you type, and stayed hidden after you put the keyboard away (Android's back button, iOS's Done) as long as the message box kept the focus, so the other open sessions could not be seen. They now come back with the keyboard, the place row of the session too.

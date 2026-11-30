@@ -3758,6 +3758,7 @@ export const zh: Record<keyof typeof en, string> = {
   "agents.menu.roleTitle": "{name} 的角色",
   "agents.menu.roleDesc": "它的职责,用几句话描述:即其 CLAUDE.md 的第一段。",
   "agents.menu.look": "名称和外观…",
+  "agents.menu.markRead": "标为已读",
   "agents.menu.delete": "删除…",
   "agents.silentBadge": "静默:工作时不通知你",
   "agents.settings.trustOutside": "信任外部事件",

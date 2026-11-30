@@ -31,7 +31,7 @@ export function statusOf(a: Agent, t: TFn, lang: string): Status {
   if ((a.running_now || 0) > 0) return { id: 'running', tone: 'running', pulse: true, text: t('agents.list.working') }
   if ((a.thread_unread || 0) > 0) return { id: 'unread', tone: 'unread', text: t('agents.list.unread', { count: a.thread_unread || 0 }) }
   if (!a.enabled) return { id: 'off', tone: 'idle', text: t('agents.side.state.off') }
-  if (last?.kind === 'result' && last.ok === false) return { id: 'failed', tone: 'error', text: t('agents.lastFailed', { when: agoText(last.at, lang, t) }) }
+  if (last?.kind === 'result' && last.ok === false && !a.failed_seen) return { id: 'failed', tone: 'error', text: t('agents.lastFailed', { when: agoText(last.at, lang, t) }) }
   if (!last) return { id: 'idle', tone: 'idle', text: t('agents.neverRun') }
   return { id: 'idle', tone: 'ok', text: t('agents.overview.ran', { when: agoText(last.at, lang, t) }) }
 }

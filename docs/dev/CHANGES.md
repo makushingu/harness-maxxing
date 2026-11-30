@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agents, failed run marked as read: `POST .../seen` `{errors: true}` -> state `errors_seen_at`, `status()` `failed_seen`
+  (last result failed and not newer), the open `failed` alert resolved. Sent by the agent's menu (`agent-menu-read`, shown
+  when unread or failed) and `useMarkAllSeen` (agents with a failed run included); opening the agent sends `{}`.
+  UI: `failedUnseen` (AgentsList) and `statusOf` (parts) skip `failed` once `failed_seen`.
 - Boot loader line (`index.html`): `#mxq` in the cover `#mxb` (fades and goes with it), 5 lines per language inline
   (`Q`, language = `mx-ui` then the browser's, else en), `{n}` = the pseudo, lines with `{n}` skipped without one.
   The pseudo comes from `/api/auth/state` `name` (signed in only, "" otherwise), cached in `localStorage` `mx-name` by the

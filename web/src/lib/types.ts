@@ -184,6 +184,8 @@ export type Agent = {
   cost_today?: number
   runs_last_hour?: number
   last_run?: AgentMessage | null
+  /** its last run failed and the user marked that as read (menu, Mark all as read): no longer shown as failed */
+  failed_seen?: boolean
   running_now?: number
   running_sessions?: { id: string; title: string; started?: number }[]
   /** the conversation the owner's next message goes on in (`chat`), null = a new one */

@@ -306,9 +306,13 @@ def agent_new_chat(project: str, topic: str, name: str):
     return {"ok": agents.new_chat(_existing(project, topic, name))}
 
 
+class SeenIn(BaseModel):
+    errors: bool = False                     # also its last failed run (marked as read on purpose, not by opening it)
+
+
 @router.post("/{project}/{topic}/{name}/seen")
-def agent_seen(project: str, topic: str, name: str):
-    agents.mark_seen(_existing(project, topic, name))
+def agent_seen(project: str, topic: str, name: str, body: SeenIn | None = None):
+    agents.mark_seen(_existing(project, topic, name), errors=bool(body and body.errors))
     return {"ok": True}
 
 

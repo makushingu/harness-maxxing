@@ -3,9 +3,9 @@
 // (its settings sheet) and Delete… (the same confirmation as in its settings).
 import * as React from 'react'
 import { useNavigate } from 'react-router'
-import { BellOff, MoreHorizontal, NotebookPen, Palette, Play, Power, Settings2, Trash2 } from 'lucide-react'
+import { BellOff, CheckCheck, MoreHorizontal, NotebookPen, Palette, Play, Power, Settings2, Trash2 } from 'lucide-react'
 import { useT } from '@/i18n'
-import { agentRoute, usePatchAgent } from '@/lib/queries'
+import { agentRoute, useAgentSeen, usePatchAgent } from '@/lib/queries'
 import type { Agent } from '@/lib/types'
 import { useLongPress } from '@/lib/long-press'
 import {
@@ -22,6 +22,9 @@ export function useAgentMenu(a: Agent) {
   const patch = usePatchAgent()
   const run = useRunNow()
   const del = useDeleteAgentAsk()
+  const seen = useAgentSeen()
+  // something to mark as read: unread results, or a failed last run still shown as failed
+  const toRead = (a.thread_unread || 0) > 0 || (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen)
   // the dialogs opened from the menu; mounted once asked for (not one per agent of the list before that)
   const [dialog, setDialog] = React.useState<'role' | 'look' | null>(null)
   const [asked, setAsked] = React.useState(false)
@@ -60,6 +63,11 @@ export function useAgentMenu(a: Agent) {
     <DropdownMenuItem disabled={!a.enabled} onSelect={() => run.go(a)} data-testid="agent-menu-run">
       <Play /> {t('agents.run.now')}
     </DropdownMenuItem>
+    {toRead && (
+      <DropdownMenuItem onSelect={() => seen.mutate({ path: a.path, errors: true })} data-testid="agent-menu-read">
+        <CheckCheck /> {t('agents.menu.markRead')}
+      </DropdownMenuItem>
+    )}
     <DropdownMenuSeparator />
     <DropdownMenuItem onSelect={() => show('role')} data-testid="agent-menu-role">
       <NotebookPen /> {t('agents.menu.role')}

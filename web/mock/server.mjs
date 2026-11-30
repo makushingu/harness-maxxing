@@ -2263,8 +2263,12 @@ function mockAgents() {
       { last_run: { id: 'm2', at: t - 3 * HOUR, kind: 'result', text: 'Fixed 7 typos in drafts/2026-10-payment-methods.md and flagged one claim without a source.', ok: true }, thread_unread: 1 }),
     base('seo', 'rank-watch', 'Rank Watch', 'Checks the rankings of the 40 tracked keywords every morning.', { color: 'blue', skin: 'brown', hair: 'bun', hair_color: 'black', face: 'smile', accessory: 'headphones' },
       { last_run: { id: 'm3', at: t - 20 * HOUR, kind: 'result', text: 'Two keywords moved into the top 3: "speed up checkout" and "cart abandonment".', ok: true } }),
-  ]
+    base('seo', 'audit', 'Site Audit', 'Crawls the site every night and lists broken links.', { color: 'violet', skin: 'light', hair: 'short', hair_color: 'red', face: 'focused', accessory: 'none' },
+      { last_run: { id: 'm4', at: t - 2 * HOUR, kind: 'result', text: 'The crawl stopped: the site answered 503.', ok: false } }),
+  ].map((a) => ({ ...a, ...(agentSeen[a.path] || {}) }))
 }
+// POST /seen: what the user marked as read (thread, and failed runs with `errors`)
+const agentSeen = {}
 /* ---- Jarvis (/jarvis, MOCK_FEATURES=all): its conversation (a session of jarvis/main) and its work board */
 const JARVIS_PATH = 'projects/jarvis/topics/main'
 let jarvisSid = ''
@@ -2297,6 +2301,11 @@ R('GET', '/api/agents/:project/:topic/:name', ({ params }) => {
   return { ...a, crons: [], webhooks: [], trigger_stats: {} }
 })
 R('GET', '/api/agents/:project/:topic/:name/thread', () => ({ messages: [] }))
+R('POST', '/api/agents/:project/:topic/:name/seen', ({ params, body }) => {
+  const path = `${topicPath(params.project, params.topic)}/agents/${params.name}`
+  agentSeen[path] = { ...(agentSeen[path] || {}), thread_unread: 0, ...(body?.errors ? { failed_seen: true } : {}) }
+  return { ok: true }
+})
 R('GET', '/api/agents/layout', () => ({ projects: [], colors: {}, agents: {} }))
 // MOCK_FEATURES=all: three chats (a DM with unread messages, a quiet DM, a group) for the Team bubbles.
 const TEAM = (() => {

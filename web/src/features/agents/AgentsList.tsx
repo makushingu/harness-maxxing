@@ -20,13 +20,15 @@ import { DropBar, ProjectMenu, useAgentsLayout, useReorder, type AgentsLayoutApi
 import { SilentMark, useAgentMenu } from './AgentMenu'
 
 export type AgentState = 'waiting' | 'unread' | 'running' | 'failed' | 'active' | 'off'
+/** Its last run failed and that was not marked as read. */
+export const failedUnseen = (a: Agent) => a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen
 /** One state per agent, the most pressing first. */
 export function agentState(a: Agent): AgentState {
   if ((a.waiting || 0) > 0) return 'waiting'
   if ((a.thread_unread || 0) > 0) return 'unread'
   if ((a.running_now || 0) > 0) return 'running'
   if (!a.enabled) return 'off'
-  if (a.last_run?.kind === 'result' && a.last_run.ok === false) return 'failed'
+  if (failedUnseen(a)) return 'failed'
   return 'active'
 }
 
@@ -112,7 +114,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
   }, [matchingRooms, filter])
   const markAll = useMarkAllSeen()
   const unread = {
-    agents: matching.filter((a) => a.thread_unread).map((a) => a.path),
+    agents: matching.filter((a) => a.thread_unread || failedUnseen(a)).map((a) => a.path), // failed runs too
     groups: matchingRooms.filter((g) => g.unread).map((g) => g.path),
   }
 

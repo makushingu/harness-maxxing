@@ -1214,3 +1214,19 @@ def test_an_imported_name_loses_invisible_and_control_characters():
     assert agents.clean({"name": evil})["name"] == "Paygnp.exe bot"
     assert agents.clean({"name": "Team \U0001f469\u200d\U0001f4bb"})["name"] == "Team \U0001f469\u200d\U0001f4bb"   # ZWJ emoji kept
     assert agent_rooms._line("Room\u2066\x1b[31m", 60) == "Room[31m"
+
+
+def test_a_failed_run_is_marked_as_read_only_on_purpose(client, topic):
+    from maxxing import agents
+    _on(client)
+    _create(client)
+    agents.post(A, "result", "It broke.", ok=False)
+    url = "/api/agents/acme/blog/writer"
+    assert client.get(url).json()["failed_seen"] is False
+    client.post(url + "/seen")                                  # opening it: read, still shown as failed
+    a = client.get(url).json()
+    assert a["thread_unread"] == 0 and a["failed_seen"] is False
+    client.post(url + "/seen", json={"errors": True})           # its menu / Mark all as read
+    assert client.get(url).json()["failed_seen"] is True
+    agents.post(A, "result", "Broke again.", ok=False)          # a newer failure shows again
+    assert client.get(url).json()["failed_seen"] is False

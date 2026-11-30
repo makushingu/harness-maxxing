@@ -3807,6 +3807,7 @@ export const en = {
   'agents.menu.roleTitle': 'Role of {name}',
   'agents.menu.roleDesc': 'What it does, in a few sentences: the first paragraph of its CLAUDE.md.',
   'agents.menu.look': 'Name and look…',
+  'agents.menu.markRead': 'Mark as read',
   'agents.menu.delete': 'Delete…',
   'agents.silentBadge': 'Silent: works without notifying you',
   'agents.settings.trustOutside': 'Trust outside events',

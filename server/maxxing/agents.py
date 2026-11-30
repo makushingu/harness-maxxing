@@ -1929,14 +1929,17 @@ def _runs_last_hour(path: str, msgs: list[dict] | None = None) -> int:
 
 
 def status(path: str, metas: list[dict] | None = None) -> dict:
-    """{cost_today, runs_last_hour, last_run, running_now, running_sessions, thread_unread, waiting, alerts, chat_session}.
+    """{cost_today, runs_last_hour, last_run, failed_seen, running_now, running_sessions, thread_unread, waiting, alerts, chat_session}.
     metas: the agent's session metas when the caller has them (list_agents: one pass for every agent)."""
     metas = _metas(path) if metas is None else metas
     msgs = thread(path, 500)
     last = next((m for m in reversed(msgs) if m.get("kind") in ("result", "skip")          # a line without a
                  and isinstance(m.get("at"), (int, float)) and math.isfinite(m["at"])), None)  # valid date: skipped
     running = [m for m in metas if m.get("state") == "running"]
-    seen = float(_read_state(path).get("seen_at") or 0)
+    st = _read_state(path)
+    seen = float(st.get("seen_at") or 0)
+    failed_seen = bool(last and last.get("kind") == "result" and last.get("ok") is False
+                       and last["at"] <= float(st.get("errors_seen_at") or 0))
     waiting = 0
     if running:
         from . import approvals
@@ -1946,7 +1949,7 @@ def status(path: str, metas: list[dict] | None = None) -> dict:
                       for m in running if m.get("id"))
     waiting += pending_changes(path)                # the manager's settings changes outlive its turn
     return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path, msgs),
-            "last_run": last, "running_now": len(running),
+            "last_run": last, "failed_seen": failed_seen, "running_now": len(running),
             "running_sessions": [{"id": m.get("id"), "title": m.get("title") or "",
                                   "started": m.get("spawned_at") or m.get("updated")} for m in running],
             "thread_unread": 0 if silent(path) else sum(1 for m in msgs if m.get("kind") == "result"
@@ -2003,10 +2006,17 @@ def telegram_reply_to(path: str, telegram_id: Any, chat: Any = None) -> str | No
     return m.get(_tg_key(telegram_id, chat)) if isinstance(m, dict) else None
 
 
-def mark_seen(path: str) -> None:
-    """The user read the agent's thread: its results stop counting as unread (and their sessions fold away)."""
+def mark_seen(path: str, errors: bool = False) -> None:
+    """The user read the agent's thread: its results stop counting as unread (and their sessions fold away).
+    errors: marked as read on purpose (its menu, Mark all as read): its last failed run stops showing as failed
+    (`failed_seen`) and the open "run failed" notification ends. Opening the agent does not: it keeps the red dot."""
+    now = time.time()
     with _edit_state(path) as st:
-        st["seen_at"] = time.time()
+        st["seen_at"] = now
+        if errors:
+            st["errors_seen_at"] = now
+    if errors:
+        _alerts_end(path, ("failed",), "Marked as read")
     _invalidate_thread(path)
     tidy(path)
 

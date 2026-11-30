@@ -3758,6 +3758,7 @@ export const es: Record<keyof typeof en, string> = {
   "agents.menu.roleTitle": "Rol de {name}",
   "agents.menu.roleDesc": "Qué hace, en pocas frases: el primer párrafo de su CLAUDE.md.",
   "agents.menu.look": "Nombre y apariencia…",
+  "agents.menu.markRead": "Marcar como leído",
   "agents.menu.delete": "Eliminar…",
   "agents.silentBadge": "Silencioso: trabaja sin notificarte",
   "agents.settings.trustOutside": "Confiar en los eventos externos",

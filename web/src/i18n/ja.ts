@@ -3758,6 +3758,7 @@ export const ja: Record<keyof typeof en, string> = {
   "agents.menu.roleTitle": "{name} の役割",
   "agents.menu.roleDesc": "何をするかを数文で記述します。CLAUDE.md の最初の段落です。",
   "agents.menu.look": "名前と見た目…",
+  "agents.menu.markRead": "既読にする",
   "agents.menu.delete": "削除…",
   "agents.silentBadge": "サイレント：通知せずに作業します",
   "agents.settings.trustOutside": "外部イベントを信頼する",
