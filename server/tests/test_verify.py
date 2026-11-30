@@ -132,3 +132,75 @@ def test_the_output_kept_on_disk_is_bounded_and_keeps_its_end(client, code, monk
     run = _done(client, clone)["run"]
     assert run["state"] == "passed" and "THE-END" in run["tail"]
     assert verify._file(clone, "log").stat().st_size <= 200_000
+
+
+def test_a_detached_child_of_a_command_that_ended_normally_is_killed(client, code, tmp_path):
+    _, clone = code
+    mark = tmp_path / "alive"
+    cmd = f"sh -c 'setsid sh -c \"sleep 2; touch {mark}\" & wait' & sleep 0.5; exit 0"
+    client.put("/api/code/verify", json={"repo": str(clone), "command": cmd})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["state"] == "passed"
+    time.sleep(2.5)
+    assert not mark.exists(), "a detached child outlived the run"
+
+
+def test_a_run_that_outlived_a_restart_shows_running_can_be_stopped_and_is_not_started_twice(client, code):
+    _, clone = code
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "sleep 30"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    key = verify._key(clone)
+    p = wait_for(lambda: verify._running.get(key), 5)
+    verify._running.pop(key)                         # the server restarted: the command lives on
+    try:
+        assert verify.last(clone)["state"] == "running"
+        assert client.post("/api/code/verify", json={"repo": str(clone)}).status_code == 409
+        client.post("/api/code/verify/stop", json={"repo": str(clone)})
+        wait_for(lambda: p.poll() is not None, 5)        # (here the run's own thread then writes its end)
+        assert verify.last(clone)["state"] != "running" and "token" not in verify.last(clone)
+    finally:
+        verify._kill(p)
+
+
+def test_stop_while_the_run_is_being_prepared_stops_it(client, code, monkeypatch):
+    _, clone = code
+    real = verify.tree_print
+
+    def slow(repo):
+        time.sleep(1)                                # a big repository: git status, diff, hashes
+        return real(repo)
+    monkeypatch.setattr(verify, "tree_print", slow)
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "sleep 2; echo SURVIVED"})
+    import threading
+    t = threading.Thread(target=lambda: client.post("/api/code/verify", json={"repo": str(clone)}))
+    t.start()
+    time.sleep(0.4)
+    assert client.post("/api/code/verify/stop", json={"repo": str(clone)}).status_code == 200
+    t.join()
+    run = _done(client, clone)["run"]
+    assert run["state"] == "stopped" and "\nSURVIVED" not in run["tail"]
+
+
+def test_a_file_whose_name_is_not_utf8_still_moves_the_result(client, code):
+    import os
+    _, clone = code
+    name = os.fsdecode(b"caf\xe9.txt")
+    (clone / name).write_text("ok\n")
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["fresh"]
+    (clone / name).write_text("bad\n")                  # same size class, other content
+    assert not verify.last(clone)["fresh"]
+
+
+def test_a_change_inside_a_nested_repository_moves_the_result(client, code):
+    _, clone = code
+    inner = clone / "vendor"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    (inner / "x.txt").write_text("one\n")
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["fresh"]
+    (inner / "x.txt").write_text("two\n")
+    assert not verify.last(clone)["fresh"]

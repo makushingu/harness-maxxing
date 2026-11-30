@@ -140,7 +140,9 @@ def _write(d: dict) -> None:
 
 
 def load() -> list[dict]:
-    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")]
+    """The proposals; an entry without its id, state, level, action or path (a hand edit) is left out."""
+    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")
+            and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path"))]
 
 
 def _save(items: list[dict]) -> None:
@@ -343,7 +345,10 @@ def history(limit: int = 50) -> list[dict]:
 
 def decide(pid: str, action: str) -> str:
     """The owner's click in Settings -> Memory: the same as the notification's button, which is then closed."""
-    said = apply(pid) if action == "accept" else undo(pid) if action == "undo" else reject(pid)
+    try:
+        said = apply(pid) if action == "accept" else undo(pid) if action == "undo" else reject(pid)
+    except Exception as e:  # noqa: BLE001 - a folder deleted or replaced since: said, like the notification's button
+        said = f"not written: {e}"
     try:
         from . import feed
         feed.resolve(f"memory:{pid}", said[:1].upper() + said[1:], read=True, notify=False)

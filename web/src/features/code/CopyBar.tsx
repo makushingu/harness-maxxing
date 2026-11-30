@@ -119,7 +119,7 @@ export function CopyBar({ session, running, onAsk }: { session: Session; running
         </span>
       )}
       {s?.prepare?.state === 'failed' && (
-        <button type="button" className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive hover:underline" onClick={() => void copyApi.prepareLog(session.id).then((r) => onAsk(t('copy.prepareFailedAsk', { cmd: s.prepare!.cmd, log: r.log.slice(-3000) })))}>
+        <button type="button" className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive hover:underline" onClick={() => void copyApi.prepareLog(session.id).then((r) => onAsk(t('copy.prepareFailedAsk', { cmd: s.prepare!.cmd, log: r.log.slice(-3000) })), (e) => toast.error(t('code.failed'), errorMessage(e)))}>
           <CircleAlert className="size-3" />
           {t('copy.prepareFailed')}
         </button>
@@ -197,6 +197,7 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
   const [prBody, setPrBody] = React.useState('')
   const [writing, setWriting] = React.useState(false)
   const asked = React.useRef(false)
+  const committed = React.useRef(false) // the commit went in but the PR failed: a new try must not commit again
   const canPr = !!st.github && !st.fork && !st.pr
   const choices: End[] = [...(canPr ? (['pr'] as End[]) : []), ...(!st.pr ? (['merge'] as End[]) : []), 'discard']
   const propose = async (auto = false) => {
@@ -245,7 +246,10 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
         const r = await copyApi.merge(session.id, commitFirst && dirty ? msg.trim() : undefined, held)
         toast.success(t('copy.merged', { base: r.base }))
       } else {
-        if (commitFirst && dirty) await codeApi.commit(st.path, msg.trim(), false)
+        if (commitFirst && dirty && !committed.current) {
+          await codeApi.commit(st.path, msg.trim(), false)
+          committed.current = true
+        }
         const out = await codeApi.pr(st.path, { title: prTitle.trim() || undefined, body: prBody.trim() ? prBody : undefined })
         toast.success(t('code.prOpened'))
         if (st.github) openFileViewer(prPath({ full: st.github, n: out.number }))
@@ -254,6 +258,7 @@ function EndDialog({ session, st, what, onClose, onAsk }: { session: Session; st
       void qc.invalidateQueries({ queryKey: ['sessions'] })
       onClose()
     } catch (e) {
+      void qc.invalidateQueries({ queryKey: copyKeys.status(session.id) }) // what is left to commit, as it is now
       const conflict = isApiError(e, 'conflict')
       if (conflict) {
         onClose()

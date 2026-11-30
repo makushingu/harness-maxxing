@@ -147,7 +147,7 @@ def _path():
 
 
 def _usable(d) -> bool:
-    """A state with a private key in [1, N-1] (hex) and devices that are all dicts."""
+    """A state with a private key in [1, N-1] (hex); its devices are sorted by _load (a bad entry is dropped)."""
     if not isinstance(d, dict) or not isinstance(d.get("private"), str):
         return False
     try:
@@ -155,15 +155,15 @@ def _usable(d) -> bool:
             return False
     except ValueError:
         return False
-    devices = d.get("devices")
-    return devices is None or (isinstance(devices, dict) and all(isinstance(v, dict) for v in devices.values()))
+    return d.get("devices") is None or isinstance(d.get("devices"), dict)
 
 
 def _load() -> dict:
     try:
         d = json.loads(_path().read_text(encoding="utf-8"))
         if _usable(d):
-            d["devices"] = d["devices"] if isinstance(d.get("devices"), dict) else {}
+            devs = d.get("devices")                  # one damaged entry must not cost the key and every phone
+            d["devices"] = {k: v for k, v in devs.items() if isinstance(v, dict)} if isinstance(devs, dict) else {}
             return d
     except (OSError, ValueError):
         pass

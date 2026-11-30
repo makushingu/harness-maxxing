@@ -78,7 +78,7 @@ async def state(request: Request):
             "name": str(prof.get("name") or "") if isinstance(prof, dict) else "",
             "version": __version__,
             "onboarding_completed": bool(cfg.get("onboarding_completed")),
-            "language": cfg.get("language", "en"),
+            "language": config.language(cfg.get("language", "en")),   # a hand-edited value: never passed through
             "look": settings_api.look()}
 
 

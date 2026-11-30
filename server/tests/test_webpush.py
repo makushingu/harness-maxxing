@@ -164,7 +164,7 @@ def test_a_damaged_webpush_file_is_kept_before_a_new_key_replaces_it(mx):
     {"private": "zz", "devices": {}},
     {"private": "0" * 64, "devices": {}},
     {"private": "f" * 64, "devices": {}},
-    {"private": "1" * 64, "devices": {"a": 5}},
+    {"private": "1" * 64, "devices": ["a"]},
 ])
 def test_an_unusable_key_or_device_list_is_replaced_and_kept(mx, bad):
     f = webpush._path()
@@ -308,3 +308,29 @@ def test_a_device_with_an_invalid_port_does_not_stop_the_others(sent, client):
     assert webpush.notify("t", "b", "/") == 1
     assert [c["endpoint"] for c in sent] == [FCM]
     assert client.post("/api/push/devices", json={"endpoint": "https://fcm.googleapis.com:99999/x"}).status_code == 400
+
+
+def test_one_damaged_device_entry_keeps_the_key_and_the_other_devices(mx):
+    a = webpush.add_device(FCM, "Phone")
+    key = webpush.public_key()
+    f = webpush._path()
+    d = json.loads(f.read_text())
+    d["devices"]["junk"] = "x"
+    f.write_text(json.dumps(d))
+    assert [x["id"] for x in webpush.devices()] == [a["id"]]
+    webpush.add_device("https://fcm.googleapis.com/fcm/send/other", "Tablet")
+    assert webpush.public_key() == key and len(webpush.devices()) == 2
+    assert not list(f.parent.glob("webpush.json.damaged-*"))
+
+
+def test_a_request_marked_read_before_the_scan_still_rings(sent, client):
+    """"Mark all read" on the computer within the scan's few seconds: the agent still waits, the phone must ring."""
+    from maxxing import feed
+    client.post("/api/push/devices", json={"endpoint": FCM})
+    api_push._feed_last = feed.max_id()
+    ev = feed.post("Waiting", "Bash: ls", "warning", "agents", ref="approval:" + "4" * 16, notify=False,
+                   actions=[{"id": "allow", "label": "Allow", "style": "primary"}])
+    feed.post("Cron failed", "", "error", "crons", notify=False)
+    client.post("/api/feed/read", json={"all": True})            # before the scan
+    items = _scan(client)
+    assert [m.get("event") for m in items] == [ev["id"]] and len(sent) == 1
