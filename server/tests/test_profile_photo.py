@@ -89,7 +89,7 @@ class _Resp:
     def __exit__(self, *a):
         return False
 
-    def iter_bytes(self, n):
+    def iter_bytes(self, n=None):
         yield self._data
 
 

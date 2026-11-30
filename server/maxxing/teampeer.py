@@ -995,7 +995,7 @@ def fetch_photo(person: str, version: str) -> bytes | None:
                 return None
             data = bytearray()
             end = time.monotonic() + PHOTO_DEADLINE
-            for chunk in r.iter_bytes(1 << 16):
+            for chunk in r.iter_bytes():                # each network read: checked as it comes, never 64 KB later
                 data += chunk
                 if len(data) > profile_photo.PHOTO_MAX or time.monotonic() > end:
                     return None
@@ -1023,7 +1023,7 @@ def fetch_file(address: str, fid: str, dest: Path, max_bytes: int, chat: str, re
                 return False
             n = checked = 0
             with open(tmp, "xb") as out:
-                for chunk in r.iter_bytes(1 << 16):
+                for chunk in r.iter_bytes():            # each network read: a drip of bytes is checked as it comes
                     n += len(chunk)
                     now = time.monotonic()
                     if (max_bytes and n > max_bytes) or now > end or n < (now - start - FETCH_GRACE) * FETCH_MIN_RATE:

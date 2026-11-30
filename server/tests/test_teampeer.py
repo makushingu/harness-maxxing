@@ -562,7 +562,7 @@ def test_a_download_keeps_a_received_file_named_like_its_temporary_one(tmp_path,
         status_code = 200
         def __enter__(self): return self
         def __exit__(self, *a): return False
-        def iter_bytes(self, n): raise httpx.ReadError("cut")
+        def iter_bytes(self, n=None): raise httpx.ReadError("cut")
 
     class C:
         def stream(self, *a, **k): return R()
@@ -585,3 +585,26 @@ def test_a_group_member_never_shows_the_exact_name_of_a_contact(mx, monkeypatch,
     monkeypatch.setattr(teampeer, "_peek", lambda: doc)
     assert teampeer.people()[teampeer.pid(eve)]["name"].endswith("(eve.example.net)")
     assert teampeer.people()[teampeer.pid(alice)]["name"] == "Alice"
+
+
+def test_a_peer_dripping_a_file_is_dropped_within_the_deadline(tmp_path, monkeypatch):
+    """One byte every 59 s: each read is checked, the download stops after the grace minute, not after 64 KB."""
+    import types
+    import httpx
+    clock, sent = [0.0], [0]
+
+    def drip():
+        for _ in range(100):
+            clock[0] += 59
+            sent[0] += 1
+            yield b"x"
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=drip())))
+    monkeypatch.setattr(teampeer, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(teampeer, "_http", lambda: client)
+    monkeypatch.setattr(teampeer, "_key_to", lambda *a: b"k")
+    monkeypatch.setattr(teampeer, "_sign", lambda *a: {})
+    monkeypatch.setattr(teampeer, "own_address", lambda: "me")
+    monkeypatch.setattr(teampeer, "_check_target", lambda a: "http://x")
+    assert teampeer.fetch_file("peer", "f1", tmp_path / "a", 1 << 20, "chat") is False
+    assert sent[0] <= 3 and clock[0] < teampeer.FETCH_DEADLINE and not list(tmp_path.iterdir())
