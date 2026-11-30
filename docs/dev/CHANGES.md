@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+## 2.0.0-alpha.179 - 2026-11-30
+
+- Sidebar: `BrowserLine` removed from `HealthIndicator.tsx` (testids `sidebar-browser`, `sidebar-browser-open`, `sidebar-browser-sleep` gone; the sidebar no longer polls `/api/browser/status`). Keys `browser.profilesOn`, `browser.memWarn`, `browser.sleepShort` dropped (all languages, `translated.json`). Doc 33, skill `maxxing-browser`, `templates/workspace/CLAUDE.md` (CLI table, `maxxing browser` row) and the help topic's index updated: templates are copied only when missing, so the upgrade note edits existing workspaces.
 - Dependencies: `npm update` in `web/` and `uv lock --upgrade` in `server/` (minor and patch only); `scripts/bump-pins.sh` then `scripts/check-tools.sh` (all tools OK): Scrapling 0.5.1 -> 0.5.2 in `deps.toml`, `templates/scrapling/requirements.txt` re-resolved (lxml 6.2.1, msgspec 0.23.0). uv, Node.js 22, Claude Code and Remotion 4.0.547 unchanged. Majors left alone: emojibase-data 18, mermaid 12. No dependency PR or issue to replace.
 
 ## 2.0.0-alpha.178 - 2026-11-29

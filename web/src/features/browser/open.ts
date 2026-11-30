@@ -17,8 +17,8 @@ export function useBrowserWanted(sid: string): boolean {
   )
 }
 
-// "Open my browser": the person's browser in its window, over any page (the sidebar's browser line, Ctrl+K,
-// Settings -> Browser). One window for the whole app (MyBrowserWindow, in the shell).
+// "Open my browser": the person's browser in its window, over any page (Ctrl+K, Settings -> Browser).
+// One window for the whole app (MyBrowserWindow, in the shell).
 let mine = false
 const mineSubs = new Set<() => void>()
 

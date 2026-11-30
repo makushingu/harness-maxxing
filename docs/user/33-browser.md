@@ -34,8 +34,8 @@ Under the switch and **Set up**:
 
 - **My browser**: your browser, a Chromium that runs on your server (not on your computer): its picture (or
   "asleep"), its **Profile** and that profile's **Connection**; **Open my browser** (or a click on the picture) opens
-  it in a window to browse yourself (to sign in to a site for Claude, say). Under it, the agents' browsers. The
-  **Browser** line at the bottom of the sidebar and **Open my browser** in Ctrl+K open the same window from any page.
+  it in a window to browse yourself (to sign in to a site for Claude, say). Under it, the agents' browsers.
+  **Open my browser** in Ctrl+K opens the same window from any page.
 - **Profiles**: the sign-ins (cookies) and the connection the browsers use. **+ Add a profile** makes one
   more.
 - **Connections**: where the pages go out (the server's IP, your phone, your home box, a proxy). **+ Add a connection**
@@ -230,9 +230,8 @@ action. **Skip** tells it to do without that step. With no answer in time, it gi
   back, asleep, the next time it starts (when Claude needs it, or when you open it).
 - Each running profile is its own Chromium. At most 3 run at once: when another one is needed, the one unused the
   longest sleeps (one busy with Claude or with you is never put to sleep).
-- While one runs, the bottom of the sidebar shows **Browser · 620 MB · 6 tabs open**. When the server runs short of
-  memory, the line turns amber with **Sleep** (every tab not shown goes to sleep); when memory is critical, the
-  oldest tabs sleep by themselves.
+- The status bar of the browser window shows the memory the profile takes, with a button that puts its tabs to
+  sleep; when memory is critical, the oldest tabs sleep by themselves.
 - These are in **Settings -> Browser -> How it works**: **A tab sleeps after**, **A profile sleeps after**, **Tabs
   awake at most**, **Profiles running at once**, **Wait for a connection that is down**, **Search engine**, plus **Ask me when it
   is stuck**, **Wait for me** and **Allow downloads** (off by default; files go to `downloads/browser` in the workspace).
@@ -290,5 +289,5 @@ Connections are added in Settings -> Browser (their passwords go to the vault). 
 - **The connection stays offline**: open it in Settings -> Browser. Tailscale: the phone must be on, signed in to the same
   account, with **Run as exit node** on, and the exit node approved in the Tailscale admin console (the phone ->
   **Edit route settings** -> **Use as exit node**). Proxy: check its address, user and password, then **Test**.
-- **The server is slow**: put tabs to sleep (status bar of the browser, or the sidebar line), lower **Tabs awake at
+- **The server is slow**: put tabs to sleep (status bar of the browser window), lower **Tabs awake at
   most** or **Profiles running at once**.
