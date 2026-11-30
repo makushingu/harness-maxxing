@@ -445,7 +445,11 @@ _SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
 
 def safe_name(name: str) -> str:
     base = _SAFE.sub("_", Path(name or "file").name).strip(" .") or "file"
-    return base[:120]
+    if len(base) <= 120:
+        return base
+    stem, dot, ext = base.rpartition(".")
+    ext = dot + ext if stem and len(ext) <= 20 else ""   # a long name keeps its extension (a .png stays an image)
+    return (base[:120 - len(ext)].rstrip(" .") or "file") + ext
 
 
 def unique_path(folder: Path, name: str) -> Path:
