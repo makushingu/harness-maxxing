@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 
 ## Unreleased
 
+New:
+- **A line under the loading logo.** While Harness opens, a short line shows under the logo, picked at random in the interface's language: "Keep pushing!", "Still standing?", "Strength and honor"... and, when you set a pseudo (Settings -> Profile), "Keep pushing, <your pseudo>!".
+
 Fixed:
 - **Phone, tabs view: the tabs come back when the keyboard goes.** They fold away while you type, and stayed hidden after you put the keyboard away (Android's back button, iOS's Done) as long as the message box kept the focus, so the other open sessions could not be seen. They now come back with the keyboard, the place row of the session too.
 - **Claude sees the description of every skill.** Claude Code gives the list of skills (each name and its description) 1 % of the context: with a 200k model, the skills of Claude Code itself already take most of it and those of Harness came with their name only, so Claude picked them less reliably (13 times in 16 instead of 16 on our test). Harness now gives the list 3 % of the context, which fits them all; it costs nothing more when the list is short, and a `skillListingBudgetFraction` of your own in `~/.claude/settings.json` still wins. `maxxing doctor` now tells what the last session really got (the skills listed without their description, by name) instead of an estimate, no longer counts the skills only started with /name, and no longer advises hiding skills: hidden, Claude no longer finds them when you ask for them.

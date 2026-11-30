@@ -70,8 +70,12 @@ def _check_strength(pw: str) -> None:
 @router.get("/state")
 async def state(request: Request):
     cfg = config.load_config()
+    signed_in = security.is_authenticated(request)
+    prof = cfg.get("profile") if signed_in else None
     return {"setup_required": not security.password_is_set(),
-            "authenticated": security.is_authenticated(request),
+            "authenticated": signed_in,
+            # the pseudo, for the boot loader's line ("Keep pushing <name>!"); never to a signed-out browser
+            "name": str(prof.get("name") or "") if isinstance(prof, dict) else "",
             "version": __version__,
             "onboarding_completed": bool(cfg.get("onboarding_completed")),
             "language": cfg.get("language", "en"),

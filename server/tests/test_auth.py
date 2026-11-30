@@ -351,3 +351,11 @@ def test_a_damaged_signins_file_is_reported_and_kept(mx, caplog):
     kept = config.damaged_copy_of(security.signins_path())
     assert kept and kept.read_text() == "{"
     assert cmd_core.check_state_files()["level"] == cmd_core.WARN
+
+
+def test_pseudo_for_the_boot_loader_only_when_signed_in(client):
+    assert client.get("/api/auth/state").json()["name"] == ""
+    assert client.put("/api/settings/profile", json={"name": "Neo", "color": "", "emoji": ""}).status_code == 200
+    assert client.get("/api/auth/state").json()["name"] == "Neo"
+    client.cookies.clear()                                  # a signed-out browser never learns it
+    assert client.get("/api/auth/state").json()["name"] == ""

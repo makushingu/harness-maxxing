@@ -79,6 +79,8 @@
               // A browser that never picked a theme shows the server's look at once (mirrors Root.tsx adoptLook).
               var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
               var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
+              // The pseudo for the next loader's line (signed in only; signed out: forgotten).
+              if (a) { if (a.authenticated && a.name) localStorage.setItem('mx-name', a.name); else localStorage.removeItem('mx-name'); }
               var l = a && a.look;
               if (l && !own) {
                 var r = document.documentElement;
@@ -119,6 +121,10 @@
       #mxl .mi { opacity: 1; transform: translateX(100%); }
       #mxl svg { width: 100%; height: 100%; display: block; }
       #mxl .sw { left: -60px; top: -30px; width: 46px; height: 172px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.3), rgba(255,255,255,0)); transform: rotate(18deg); opacity: 0; animation: mxb-s 1.4s cubic-bezier(.4,0,.6,1) .5s infinite; }
+      /* A short line under the logo (picked at random, in the interface's language; see the loader script). */
+      #mxq { position: fixed; left: 0; right: 0; top: 50%; margin-top: 78px; padding: 0 24px; text-align: center; font: 500 15px/1.4 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: -.01em; color: rgba(0,0,0,.55); animation: mxb-q .5s ease-out .25s backwards; }
+      html.dark #mxq { color: rgba(255,255,255,.6); }
+      @keyframes mxb-q { from { opacity: 0; transform: translateY(4px); } }
       @keyframes mxb-t { from { opacity: 0; transform: scale(.86); } }
       @keyframes mxb-f { from { opacity: 0; } }
       @keyframes mxb-g { 50% { opacity: .17; } }
@@ -127,6 +133,7 @@
       @media (prefers-reduced-motion: reduce) {
         #mxl .g, #mxl .tile, #mxl .sh, #mxl .sw, #mxl .hl { animation: none; }
         #mxl .sw, #mxl .hl { display: none; }
+        #mxq { animation: none; }
       }
     </style>
   </head>
@@ -174,6 +181,23 @@
           mouth = '<svg viewBox="0 0 512 512"><g fill="none" stroke="#1d1e24"><path d="M110 243Q246 264 380 232" stroke-width="15"/><path d="M384 227Q452 168 540 86" stroke-width="9" stroke-linecap="round"/><rect x="-9" y="-12" width="18" height="24" rx="5" stroke="#d6d9df" stroke-width="4" transform="translate(381 231) rotate(-32)"/></g></svg>';
         box.innerHTML = '<div class="y"><div class="hw"><div class="hl"></div></div><div class="sh"></div><div class="tile"></div><div class="k">' + h +
           '<div class="sol"></div><div class="fx">' + face + '</div><div class="mw"><div class="mi">' + mouth + '</div></div><div class="swr"><div class="sw"></div><div class="sw" style="animation-delay:1.2s"></div></div></div></div>';
+        // A line under the logo, at random, in the interface's language; "{n}" = the pseudo (only when there is one).
+        try {
+          var Q = {
+            en: ['Keep pushing!', 'Go Harness Maxxing!', 'Keep pushing, {n}!', 'Still standing?', 'Strength and honor'],
+            fr: ['Keep pushing !', 'Go Harness Maxxing !', 'Keep pushing {n} !', 'Encore debout ?', 'Force et honneur'],
+            es: ['¡Sigue dándole!', '¡Vamos, Harness Maxxing!', '¡Sigue dándole, {n}!', '¿Sigues en pie?', 'Fuerza y honor'],
+            de: ['Bleib dran!', 'Los, Harness Maxxing!', 'Bleib dran, {n}!', 'Noch auf den Beinen?', 'Kraft und Ehre'],
+            zh: ['继续冲！', '冲吧，Harness Maxxing！', '{n}，继续冲！', '还撑得住吗？', '力量与荣耀'],
+            ja: ['その調子！', '行け、Harness Maxxing！', '{n}さん、その調子！', 'まだ立ってる？', '力と名誉を']
+          }, ui = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {}, nav = (navigator.language || '').toLowerCase().slice(0, 2),
+            nm = (localStorage.getItem('mx-name') || '').slice(0, 32),
+            ql = (Q[ui.language] || Q[nav] || Q.en).filter(function (q) { return nm || q.indexOf('{n}') < 0; }),
+            qe = d.createElement('div');
+          qe.id = 'mxq';
+          qe.textContent = ql[Math.floor(Math.random() * ql.length)].replace('{n}', nm);
+          ov.appendChild(qe);
+        } catch (e) {}
         var y = box.firstChild, hw = y.firstChild, sh = hw.nextSibling, k = y.lastChild, sol = k.querySelector('.sol'), fx = k.querySelector('.fx'), mw = k.querySelector('.mw'), sw = k.lastChild; // two light bands half a turn apart: one is always crossing
         // The accent gradient as an image shared by every pixel (each shows its own part of it) and the merged body.
         function paint(a) {
