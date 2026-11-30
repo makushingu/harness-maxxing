@@ -579,8 +579,6 @@ export const ja: Record<keyof typeof en, string> = {
   "health.cpuOpen": "プロセッサーを使っているのは？",
   "cpuwho.title": "プロセッサーを使っているのは",
   "cpuwho.pressure": "待機中のプログラム：時間の {pct}%",
-  "cpuwho.waitingHint": "99% であること自体は問題ではありません。ここではプログラムが順番を待っています。見ているものが優先されます。",
-  "cpuwho.calm": "待機中のものはありません。すべてのプログラムが要求すればすぐにプロセッサーを使えます。",
   "cpuwho.offHint": "CPU の優先度はオフです。すべてのプログラムが同じ割り当てを受けます。",
   "cpuwho.empty": "プロセッサーは休んでいます。",
   "cpuwho.setting": "CPU の優先度",

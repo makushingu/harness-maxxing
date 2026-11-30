@@ -579,8 +579,6 @@ export const de: Record<keyof typeof en, string> = {
   "health.cpuOpen": "Wer belegt den Prozessor?",
   "cpuwho.title": "Wer belegt den Prozessor",
   "cpuwho.pressure": "Wartende Programme: {pct} % der Zeit",
-  "cpuwho.waitingHint": "99 % sind an sich kein Problem; hier warten Programme auf ihren Einsatz. Was du gerade ansiehst, kommt zuerst.",
-  "cpuwho.calm": "Nichts wartet: Jedes Programm bekommt den Prozessor, sobald es ihn braucht.",
   "cpuwho.offHint": "CPU-Prioritäten sind aus: Alle Programme bekommen den gleichen Anteil.",
   "cpuwho.empty": "Der Prozessor ruht sich aus.",
   "cpuwho.setting": "CPU-Prioritäten",

@@ -579,8 +579,6 @@ export const zh: Record<keyof typeof en, string> = {
   "health.cpuOpen": "谁在占用处理器？",
   "cpuwho.title": "谁在占用处理器",
   "cpuwho.pressure": "程序等待时间占比：{pct}%",
-  "cpuwho.waitingHint": "99% 本身不是问题；这里是程序在排队等待。您正在查看的内容优先。",
-  "cpuwho.calm": "没有等待：每个程序一提出请求就能获得处理器。",
   "cpuwho.offHint": "CPU 优先级已关闭：所有程序获得相同的份额。",
   "cpuwho.empty": "处理器正在休息。",
   "cpuwho.setting": "CPU 优先级",

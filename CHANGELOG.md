@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 ## Unreleased
 
 New:
+- **Who takes the processor: fewer words.** The window of the CPU gauge drops "Nothing is waiting..." and the long "99% is not a problem..." line; "Programs waiting: N% of the time" shows only when programs really wait.
 - **A line under the loading logo.** While Harness opens, a short line shows under the logo in the interface's language: "Keep pushing!", "Strength and honor", "Ready for a new project?"... "Keep pushing, <your pseudo>!" when you set a pseudo (Settings -> Profile); half the time a line of the moment, by your own clock ("Still up?" at night, "What are we working on this afternoon?") or by how often you open it ("Here I go!" the first times, "Not tired of waking me up?" after ten loads in a day), never the same as the last few times.
 - **Agents: mark a failed run as read.** An agent whose last run failed kept its red dot until a run worked. Its menu (right click, a long press on a phone) now has Mark as read, and Mark all as read at the top of the list clears the failed runs of every agent too; the "run failed" notification ends with it. Opening the agent still keeps the dot.
 

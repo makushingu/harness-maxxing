@@ -579,8 +579,6 @@ export const es: Record<keyof typeof en, string> = {
   "health.cpuOpen": "¿Quién usa el procesador?",
   "cpuwho.title": "Quién usa el procesador",
   "cpuwho.pressure": "Programas en espera: {pct}% del tiempo",
-  "cpuwho.waitingHint": "99% no es un problema en sí; aquí hay programas esperando su turno. Lo que estás viendo va primero.",
-  "cpuwho.calm": "Nada está esperando: cada programa obtiene el procesador en cuanto lo pide.",
   "cpuwho.offHint": "Las prioridades de CPU están desactivadas: todos los programas tienen la misma parte.",
   "cpuwho.empty": "El procesador está en reposo.",
   "cpuwho.setting": "Prioridades de CPU",

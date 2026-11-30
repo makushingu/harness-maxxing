@@ -583,8 +583,6 @@ export const fr: Record<keyof typeof en, string> = {
   // who takes the processor (group cpuwho)
   'cpuwho.title': 'Qui prend le processeur',
   'cpuwho.pressure': 'Programmes en attente : {pct} % du temps',
-  'cpuwho.waitingHint': '99 % n’est pas un problème en soi ; ici, des programmes attendent leur tour. Ce que vous regardez passe en premier.',
-  'cpuwho.calm': 'Rien n’attend : chaque programme a le processeur dès qu’il le demande.',
   'cpuwho.offHint': 'Priorités du processeur désactivées : tous les programmes ont la même part.',
   'cpuwho.empty': 'Le processeur se repose.',
   'cpuwho.setting': 'Priorités du processeur',

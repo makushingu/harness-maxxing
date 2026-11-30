@@ -415,7 +415,7 @@ function CpuPanel({ onClose }: { onClose: () => void }) {
     <div className="grid gap-3">
       <div className="grid gap-0.5">
         <p className="text-sm font-semibold">{t('cpuwho.title')}</p>
-        {c?.pressure && <p className={cn('text-xs tabular-nums', c.waiting ? 'text-warning' : 'text-muted-foreground')}>{t('cpuwho.pressure', { pct: Math.round(c.pressure.avg10) })}</p>}
+        {c?.pressure && c.waiting && <p className="text-xs text-warning tabular-nums">{t('cpuwho.pressure', { pct: Math.round(c.pressure.avg10) })}</p>}
       </div>
       {!c ? (
         <Skeleton className="h-24" />
@@ -437,7 +437,7 @@ function CpuPanel({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
       )}
-      <p className="text-[13px] leading-snug text-muted-foreground">{c && !c.enabled ? t('cpuwho.offHint') : c?.waiting ? t('cpuwho.waitingHint') : t('cpuwho.calm')}</p>
+      {c && !c.enabled && <p className="text-[13px] leading-snug text-muted-foreground">{t('cpuwho.offHint')}</p>}
       <Link to="/settings/system" onClick={onClose} className="inline-flex w-fit items-center gap-1 rounded-sm text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
         {t('cpuwho.setting')} <ChevronRight className="size-3.5" />
       </Link>

@@ -586,8 +586,6 @@ export const en = {
   // who takes the processor (group cpuwho)
   'cpuwho.title': 'Who takes the processor',
   'cpuwho.pressure': 'Programs waiting: {pct}% of the time',
-  'cpuwho.waitingHint': '99% is not a problem by itself; here programs are waiting their turn. What you watch goes first.',
-  'cpuwho.calm': 'Nothing is waiting: every program gets the processor when it asks.',
   'cpuwho.offHint': 'CPU priorities are off: every program gets the same share.',
   'cpuwho.empty': 'The processor is resting.',
   'cpuwho.setting': 'CPU priorities',

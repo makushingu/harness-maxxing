@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- CPU popover (`CpuWho`, HealthIndicator.tsx): `cpuwho.calm` and `cpuwho.waitingHint` removed (all languages); `cpuwho.pressure` only when `waiting`; `offHint` kept.
 - Runner, a lost thread: Claude Code 2.1.3xx exits 0 on `--resume` of an unknown thread (only the result has
   `is_error` and `errors`), so the fallbacks keyed on `a.rc != 0` never ran. `_failed_start(a)` = rc != 0 or an error
   result, for both the lost-thread and the thread-already-created fallbacks. fake_claude `RESUME_FAIL0` = that exit 0.
