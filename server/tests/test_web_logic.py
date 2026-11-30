@@ -1139,3 +1139,12 @@ def test_two_quick_show_earlier_clicks_add_two_pages(tmp_path):
         const t1 = click(760, null), t2 = click(Math.max(t1, 760 - STEP), t1)
         return [t1, t2, click(50, null)]""")
     assert out == [640, 520, 0]
+
+
+def test_the_danger_check_stays_fast_on_a_long_line_after_git_push(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
+        const d = (c) => m.toolLabel('Bash', { command: c }, (k) => k, (p) => p).danger
+        const long = 'git push' + ' '.repeat(800000) + 'x'
+        const t0 = performance.now(); const slow = d(long); const ms = performance.now() - t0
+        return [slow, ms < 150, d('git push  --force origin main'), d('git push origin main')]""")
+    assert out == [False, True, True, False]
