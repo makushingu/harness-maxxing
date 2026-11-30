@@ -22,6 +22,7 @@ from . import config
 
 API_VERSION = "2025-01"
 CACHE_S = 120
+MAX_AMOUNT = 1e15                                        # above: a damaged amount; sums of such could reach inf (invalid JSON)
 ERROR_CACHE_S = 30                                       # a failing store is not asked again at every refresh
 DAYS = 14
 MAX_PAGES = 20                                           # 250 orders a page: up to 5000 over the window
@@ -124,7 +125,7 @@ def _amount(v: Any) -> float:
         f = float(v or 0)
     except (TypeError, ValueError, OverflowError):
         return 0.0
-    return f if math.isfinite(f) else 0.0
+    return f if math.isfinite(f) and abs(f) < MAX_AMOUNT else 0.0
 
 
 def fetch(store: str, token: str, since: dt.date) -> dict[str, Any]:
@@ -167,8 +168,12 @@ def fetch(store: str, token: str, since: dt.date) -> dict[str, Any]:
             info = _obj(page.get("pageInfo"))
             if not info.get("hasNextPage"):
                 break
+            nxt = info.get("endCursor")
+            if not nxt or nxt == after:                # no way forward: asking again would count the same page twice
+                truncated = True
+                break
             truncated = page_no == MAX_PAGES - 1
-            after = info.get("endCursor")
+            after = nxt
     return {"shop": shop, "currency": cur, "orders": orders, "truncated": truncated}
 
 
@@ -236,11 +241,15 @@ def card(force: bool = False) -> dict:
     store, token = credentials()
     if not (store and token):
         return connect_card()
-    key = (store, token[-6:])
+    zone = config.load_config().get("timezone") or "UTC"
+    key = (store, token[-6:], config.language(), zone)   # the card's texts and days follow language and zone
     with _lock:
         if not force and _cache["key"] == key and time.time() - _cache["at"] < _cache["ttl"] and _cache["card"]:
             return _cache["card"]
-    tz = ZoneInfo(config.load_config().get("timezone") or "UTC")
+    try:
+        tz = ZoneInfo(zone)
+    except Exception:                                  # a zone this system does not know: UTC, like the other widgets
+        tz = ZoneInfo("UTC")
     today = dt.datetime.now(tz).date()
     try:
         data = fetch(store, token, today - dt.timedelta(days=DAYS - 1))

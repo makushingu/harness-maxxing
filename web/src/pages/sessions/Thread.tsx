@@ -112,7 +112,8 @@ export const Thread = React.forwardRef<ThreadHandle, {
     if (!el) return
     if (from > 0) {
       // The first STEP rows now, the rest of the page at idle moments (the progressive render below).
-      const target = Math.min(growTo.current ?? from, Math.max(0, from - PAGE))
+      // A page from where the pending reveal will end: a second click during it adds a whole page, not a slice.
+      const target = Math.max(0, Math.min(growTo.current ?? from, from) - PAGE)
       growTo.current = target
       prevHeight.current = el.scrollHeight
       setStart(Math.max(target, from - STEP))

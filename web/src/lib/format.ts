@@ -16,11 +16,12 @@ export function fmtBytes(n: number | null | undefined): string {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
   let i = 0
   let v = n
-  while (v >= 1024 && i < u.length - 1) {
+  // The unit follows the shown (rounded) value: 1023.6 KB would read "1024 KB"; a negative size converts too.
+  while (Math.round(Math.abs(v)) >= 1024 && i < u.length - 1) {
     v /= 1024
     i++
   }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
+  return `${Math.abs(v) >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
 }
 
 export function fmtDuration(seconds: number | null | undefined): string {
@@ -56,12 +57,13 @@ export function fmtDate(at: number, lang: string, tz?: string, opts?: Intl.DateT
   const o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short', timeZone: tz || undefined, ...opts }
   const d = new Date(at * 1000)
   if (Number.isNaN(d.getTime())) return ''          // out of the Date range: format() would throw
-  try {
-    return cached('d', lang, o, () => new Intl.DateTimeFormat(lang, o)).format(d)
-  } catch {                                         // a zone this browser does not know (e.g. Factory): its own zone
-    const b = { ...o, timeZone: undefined }
-    return cached('d', lang, b, () => new Intl.DateTimeFormat(lang, b)).format(d)
-  }
+  return cached('d', lang, o, () => {
+    try {
+      return new Intl.DateTimeFormat(lang, o)
+    } catch {                                       // a zone this browser does not know (e.g. Factory): its own zone,
+      return new Intl.DateTimeFormat(lang, { ...o, timeZone: undefined })   // kept under the asked key (built once)
+    }
+  }).format(d)
 }
 
 /** "3 min ago" / "in 2 h" — `at` in Unix seconds. */
@@ -71,9 +73,13 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
   const abs = Math.abs(diff)
   const rtf = cached('r', lang, undefined, () => new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' }))
   if (abs < 45) return rtf.format(0, 'second')
-  if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute')
-  if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour')
-  if (abs < 86400 * 30) return rtf.format(Math.round(diff / 86400), 'day')
-  if (abs < 86400 * 365) return rtf.format(Math.round(diff / (86400 * 30)), 'month')
-  return rtf.format(Math.round(diff / (86400 * 365)), 'year')
+  // Each unit is chosen on the rounded value: 59 min 50 s is "1 h", not "60 min".
+  const sign = diff < 0 ? -1 : 1
+  const units: [number, number, Intl.RelativeTimeFormatUnit][] = [
+    [60, 60, 'minute'], [3600, 24, 'hour'], [86400, 30, 'day'], [86400 * 30, 12, 'month']]
+  for (const [size, max, unit] of units) {
+    const k = Math.round(abs / size)
+    if (k < max) return rtf.format(sign * k, unit)
+  }
+  return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }

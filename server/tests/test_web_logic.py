@@ -1016,3 +1016,126 @@ def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
     meta = bar[bar.index("fmtBytes(size)") - 200:bar.index("fmtRelative(mtime, lang)") + 40]
     assert "shrink-0" in meta and "whitespace-nowrap" in meta and "truncate" not in meta
     assert '<span className="max-sm:hidden">' in meta
+
+
+def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
+    assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
+
+
+def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const O = Intl.DateTimeFormat
+        let built = 0
+        Intl.DateTimeFormat = function (...a) { built++; return new O(...a) }
+        const shown = new Set()
+        for (let i = 0; i < 1000; i++) shown.add(m.fmtDate(1794816000 + i, 'en', 'Mars/Base') !== '')
+        Intl.DateTimeFormat = O
+        return [built <= 2, [...shown]]""")
+    assert out == [True, [True]]
+
+
+def test_a_relative_time_switches_unit_on_the_rounded_value(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const now = 1e9
+        const r = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' })
+        const got = [-3590, 86399, 86400 * 29.9, 86400 * 359, -120, 7200].map((d) => m.fmtRelative(now + d, 'en', now))
+        return [got, [r.format(-1, 'hour'), r.format(1, 'day'), r.format(1, 'month'), r.format(1, 'year'),
+                      r.format(-2, 'minute'), r.format(2, 'hour')]]""")
+    assert out[0] == out[1]
+
+
+GUIDE_API_SWAP = {
+    "import { useQuery, useQueryClient } from '@tanstack/react-query'":
+        "const useQuery = (o: any) => o, useQueryClient = () => (globalThis as any).QC",
+    "import { api } from '@/lib/api'": "const api = (globalThis as any).API",
+}
+GUIDE_API_PRELUDE = """
+let data = { index: 0, cards: {} }
+globalThis.QC = { getQueryData: () => data, setQueryData: (_, f) => { data = typeof f === 'function' ? f(data) : f },
+                  invalidateQueries() {} }
+globalThis.server = { index: 0, cards: {} }
+globalThis.later = (ms, f) => new Promise((r, j) => setTimeout(() => { try { r(f()) } catch (e) { j(e) } }, ms))
+globalThis.API = {
+  put: (_, p) => later(p.index === 1 ? 100 : 300, () => (server = { ...server, ...p }, { ...server })),
+  get: () => later(10, () => ({ ...server })),
+}
+"""
+
+
+def test_a_guide_poll_waits_for_a_step_made_while_it_waited(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      const acts = m.useGuideActions(), q = m.useGuide()
+      acts.patch({ index: 1 })
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      await wait(10)
+      const poll = q.queryFn()
+      await wait(40)
+      acts.patch({ index: 2 })
+      return (await poll).index""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == 2
+
+
+def test_a_guide_card_request_that_fails_shows_the_card_failed(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      QC.setQueryData(null, { index: 0, cards: { done: { status: 'ready', intro: 'x', at: 1 } } })
+      API.post = () => Promise.reject(new Error('offline'))
+      await m.useGuideActions().cards(['a', 'done'])
+      const c = QC.getQueryData().cards
+      return [c.a.status, c.done.status]""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == ["failed", "ready"]
+
+
+def test_a_mousedown_in_a_portaled_toolbar_menu_keeps_its_focus():
+    src = (WEB / "features" / "composer" / "MessageBox.tsx").read_text(encoding="utf-8")
+    down = src[src.index("onMouseDown={(e) => {"):]
+    down = down[:down.index("e.preventDefault()")]
+    assert "if (!e.currentTarget.contains(e.target as Node)) return" in down
+    assert down.index("e.currentTarget.contains(e.target as Node)") < down.index("querySelector('textarea')")
+
+
+def test_a_git_block_reads_limits_quotes_comments_cases_and_yaml_lists(tmp_path):
+    src = (WEB / "features" / "git" / "GitBlock.tsx").read_text(encoding="utf-8")
+    part = tmp_path / "parse.ts"
+    part.write_text(src[src.index("export type GitBlockSpec"):src.index("/** Waits until")], encoding="utf-8")
+    (tmp_path / "run").mkdir()
+    out = _run_ts(tmp_path / "run", part, r"""return [
+        'repo: /r\nlimit: 1e2', 'repo: "/root/my site"  # the shop', 'Repo: /r\nLimit: 1,000',
+        'repo: /r\nbranches:\n  - main\n  - "feat/x"\nhighlight:\n  - ABC123',
+        'repo: /r\nlimit: 12'].map((c) => m.parseGitBlock(c))""")
+    assert out[0]["limit"] == 100
+    assert out[1]["repo"] == "/root/my site"
+    assert out[2]["repo"] == "/r" and out[2]["limit"] == 300
+    assert out[3]["branches"] == ["main", "feat/x"] and out[3]["highlight"] == ["abc123"]
+    assert out[4] == {"repo": "/r", "branches": [], "limit": 12, "highlight": []}
+
+
+def test_a_writing_command_behind_sudo_env_timeout_or_nice_is_not_folded_as_a_read(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """return [
+        'sudo sort -o x a', 'env sort -o x a', 'timeout 5 xxd -r a b', 'nice fd -x rm', "sudo sed -n 'w out' f",
+        'sudo uniq in out', 'sudo tree -o x', 'sudo journalctl --vacuum-time=1s', 'command sort -o x a',
+        'env -u HOME LC_ALL=C sort -o x a', 'sudo cat f'].map((c) => m.toolKind('Bash', { command: c }))""")
+    assert out == ["other"] * 10 + ["read"]
+
+
+def test_sed_that_writes_or_runs_and_sort_or_xxd_writing_a_file_are_not_folded_as_reads(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """const k = (c) => m.toolKind('Bash', { command: c })
+        return [['sed -n wout f', 'sed -e 1wout f', 'sed "s/a/touch x/e" f', 'sed -Ei s/a/Z/ e', 'sort --outp=x a',
+                 'sort --o=x a', 'xxd in out', "sed -n '$w out' f", "sed 's/a/b/gw out' f", "sed '1e date' f",
+                 'sed -f script.sed f', 'sed -ixe1p f'].map(k),
+                ["sed -n '1,50p' f", "sed -n '/error/p' log", "sed 's/a/b/g' f", 'sed -n 10p f', 'xxd -l 64 f',
+                 'sort -u a', "sed -E 's#x#y#' f", "sed -n '/^w/p' f"].map(k)]""")
+    assert out[0] == ["other"] * 12
+    assert out[1] == ["read"] * 8
+
+
+def test_two_quick_show_earlier_clicks_add_two_pages(tmp_path):
+    src = (WEB / "pages" / "sessions" / "Thread.tsx").read_text(encoding="utf-8")
+    load = src[src.index("  const loadEarlier = React.useCallback(() => {"):]
+    load = load[:load.index("\n  }, [")]
+    line = next(x for x in load.splitlines() if "const target =" in x).strip()
+    body = line.replace("const target =", "return").replace("growTo.current", "g")
+    out = _run_ts(tmp_path, SCHEDULE, f"""const PAGE = 120, STEP = 30
+        const click = (from, g) => {{ {body} }}
+        const t1 = click(760, null), t2 = click(Math.max(t1, 760 - STEP), t1)
+        return [t1, t2, click(50, null)]""")
+    assert out == [640, 520, 0]

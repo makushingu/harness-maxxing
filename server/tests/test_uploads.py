@@ -152,3 +152,11 @@ def test_delete_multipart_needs_auth_before_body(mx):
         return next(m["status"] for m in sent if m["type"] == "http.response.start")
     assert asyncio.run(go("DELETE")) == 401
     assert pulled == []
+
+
+def test_a_long_upload_name_keeps_its_extension():
+    from maxxing.api.sessions import safe_name
+    long = safe_name("a" * 200 + ".png")
+    assert long.endswith(".png") and len(long) == 120
+    assert safe_name("b" * 115 + "   " + "c" * 50 + ".jpg") == "b" * 115 + ".jpg"     # no space before the dot
+    assert safe_name("photo.png") == "photo.png" and safe_name("x" * 130) == "x" * 120
