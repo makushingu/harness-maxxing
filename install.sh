@@ -1525,7 +1525,7 @@ secure_server() {
   fi
   ssh_key_only
   # shellcheck disable=SC2086
-  if { for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done; } || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
+  if ( for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done ) || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
     rm -f /etc/fail2ban/jail.d/agent-maxxing.local                   # name used by early 2.0.0a5 builds
     local ours=/etc/fail2ban/jail.d/harness-maxxing.local
     if [ ! -f "$ours" ] \
