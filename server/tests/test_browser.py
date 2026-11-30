@@ -2322,3 +2322,73 @@ def test_tabs_never_attached_leave_no_waiting_event():
         assert await late == "PX"
         assert w._tab_ev == {}
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("raw", ["1.1.1.11", "8.8.8.88", "http://9.9.9.99/"])
+def test_clean_site_rejects_an_ip_with_a_long_last_octet(raw):
+    from maxxing.browser import rules
+    assert rules.clean_site(raw) is None
+
+
+class _QueueWs:
+    def __init__(self):
+        self.q: asyncio.Queue = asyncio.Queue()
+        self.sent: list = []
+
+    async def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    async def close(self):
+        await self.q.put(None)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        m = await self.q.get()
+        if m is None:
+            raise StopAsyncIteration
+        return m
+
+
+def _cdp_answer(*replies):
+    from maxxing.browser import relay
+
+    async def go():
+        ws = _QueueWs()
+        c = relay.Cdp(ws)
+        t = asyncio.create_task(c.call("Page.enable", timeout=2))
+        await asyncio.sleep(0)
+        for r in replies:
+            await ws.q.put(r)
+        try:
+            return await t
+        finally:
+            await c.close()
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("bad", ['{"id": [1]}', '{"id": {"a": 1}}'])
+def test_cdp_reader_survives_an_unhashable_id(bad):
+    assert _cdp_answer(bad, json.dumps({"id": 1, "result": {"ok": 1}})) == {"ok": 1}
+
+
+@pytest.mark.parametrize("err", ['"boom"', '["boom"]', "1"])
+def test_cdp_call_error_that_is_not_an_object_is_a_runtimeerror(err):
+    with pytest.raises(RuntimeError, match="boom|1"):
+        _cdp_answer('{"id": 1, "error": %s}' % err)
+
+
+def test_cdp_call_result_that_is_not_an_object_is_empty():
+    assert _cdp_answer('{"id": 1, "result": [1, 2]}') == {}
+
+
+def test_a_waiting_turn_with_a_session_that_is_not_text_does_not_break_the_session_list(client):
+    from maxxing import browser
+    from maxxing.browser import exits
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "waiting.json").write_text(
+        '[{"session": ["s1"], "exit": "e"}, {"session": "s2", "exit": {"a": 1}}, {"session": "s3", "exit": "e"}]')
+    exits._wcache = (None, [])
+    assert [w["session"] for w in exits._waiters()] == ["s3"]
+    assert client.get("/api/sessions").status_code == 200

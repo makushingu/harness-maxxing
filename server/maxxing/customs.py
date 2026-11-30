@@ -266,12 +266,20 @@ def render_registry(items: list[dict[str, Any]]) -> str:
 
 # ---- save / drop / restore -----------------------------------------------------------------
 def _one_at_a_time(fn):
-    """save / drop / restore share git's index and HEAD: two sessions at once would mix their files under one title."""
+    """save / drop / restore share git's index and HEAD: two sessions at once would mix their files under one title.
+    An update moves HEAD too (reset, rebase): refused while one runs, except from the update itself (in_update)."""
     @functools.wraps(fn)
-    def run(*a, **kw):
+    def run(*a, in_update: bool = False, **kw):
         with open(config.state_dir() / "customs.lock", "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
-            return fn(*a, **kw)
+            if in_update:
+                return fn(*a, **kw)
+            from .cmd_core import update_lock
+            held = update_lock()
+            if held is None:
+                raise CustomError("an update is running - nothing changed: run it again once the update has ended")
+            with held:
+                return fn(*a, **kw)
     return run
 
 

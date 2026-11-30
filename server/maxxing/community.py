@@ -622,6 +622,15 @@ def _record(r: dict, dest: Path, source: str) -> dict:
     return rec
 
 
+def _same_content(a: Path, b: Path) -> bool:
+    """The folder already holds exactly this package: an install cut before installed.json was written (a restart)
+    is finished by the next one without --force, which the page sends only for a recorded package."""
+    try:
+        return tree_hash(a) == tree_hash(b)
+    except (OSError, ValueError):
+        return False
+
+
 def _swap(src: Path, dest: Path, force: bool) -> None:
     """Puts the checked copy at `dest` (a replaced folder leaves only once the new one is in place)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -632,7 +641,7 @@ def _swap(src: Path, dest: Path, force: bool) -> None:
         if dest.is_symlink():
             raise PackageError(f"{dest} is a link: remove it first")
         if dest.exists():
-            if not force:
+            if not force and not _same_content(dest, new):
                 raise PackageError(f"{dest.name} is already installed (--force replaces it)")
             dest.rename(stage / "old")
         try:

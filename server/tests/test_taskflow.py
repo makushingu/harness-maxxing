@@ -1,8 +1,11 @@
 """A task and the session that does it (taskflow.py): its branch, its pull request, done when it is merged."""
 from pathlib import Path
 
+import pytest
+
 from conftest import wait_idle
 from maxxing import gitview, taskflow
+from maxxing.codediff import GitError
 from maxxing.sessions import store
 from test_worktrees import _git, _new, code  # noqa: F401  (fixture)
 
@@ -156,3 +159,89 @@ def test_a_hand_edited_merged_that_is_not_an_object_does_not_stop_the_follow(cli
     board.tasks_path().write_text(json.dumps(data))
     task = next(t for t in client.get("/api/tasks").json()["tasks"] if t["id"] == tid)
     assert taskflow._follow(task) is None                  # delivered: nothing more to read, no AttributeError
+
+
+def _one_task(**kw):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "t1", "title": "x", "status": "todo", "created": 1, "updated": 1,
+                                           **kw}))
+    board.save(data)
+    return board
+
+
+def test_linking_a_task_on_a_damaged_board_is_not_a_missing_task(mx, monkeypatch):
+    board = _one_task()
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    board.tasks_path().write_text('{"tasks": [')                # damaged by a hand edit
+    with pytest.raises(GitError) as e:
+        taskflow.link("t1", "s1")
+    assert (e.value.status, e.value.code) == (409, "corrupt_file")
+
+
+def test_a_task_deleted_while_it_is_linked_is_not_reported_linked(mx, monkeypatch):
+    board = _one_task()
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):                                  # the owner deletes the task between the read and the write
+        n["c"] += 1
+        if n["c"] == 1:
+            d = board.load()
+            d["tasks"] = [t for t in d["tasks"] if t["id"] != "t1"]
+            real_save(d)
+            raise board._Changed()
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    with pytest.raises(GitError) as e:
+        taskflow.link("t1", "s1")
+    assert e.value.status == 404 and board.load()["tasks"] == []
+
+
+def test_a_merged_copy_is_removed_only_once_the_board_says_done(mx, monkeypatch):
+    """A write that fails the round the merge is seen must not remove the copy: the next rounds still deliver it."""
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    state, tidied = {"copy": True, "good": None}, []
+
+    def read(meta):
+        if not state["copy"]:
+            return None                              # nothing more to read once the copy is gone
+        if state["good"] is None:
+            state["good"] = board.tasks_path().read_text()
+            board.tasks_path().write_text("{")       # the write of this round fails (a hand edit)
+        return {"branch": "b", "github": "acme/app", "pr": None, "checks": None,
+                "merged": {"number": 7, "url": "u", "sha": "abc"}}
+
+    def tidy(meta, sha):
+        tidied.append(sha)
+        state["copy"] = False
+    monkeypatch.setattr(taskflow, "_read", read)
+    monkeypatch.setattr(taskflow, "_tidy", tidy)
+    taskflow.scan()
+    assert tidied == []
+    board.tasks_path().write_text(state["good"])     # repaired
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "t1")
+    assert t["status"] == "done" and tidied == ["abc"]
+
+
+def test_a_rescan_asked_while_one_runs_is_not_dropped(mx, monkeypatch):
+    import threading
+    import time as real_time
+    calls, second_in = [], threading.Event()
+    nap = real_time.sleep
+    monkeypatch.setattr(taskflow.time, "sleep", lambda s: nap(0.05))
+
+    def scan(sid=None):
+        calls.append(sid)
+        if len(calls) == 1:
+            taskflow.soon("B")                       # a pull request opened while the first read runs
+            second_in.set()
+    monkeypatch.setattr(taskflow, "scan", scan)
+    taskflow.soon("A")
+    assert second_in.wait(5)
+    deadline = real_time.time() + 5
+    while "B" not in calls and real_time.time() < deadline:
+        nap(0.02)
+    assert calls == ["A", "B"]

@@ -1183,8 +1183,12 @@ def clean(dry: bool = False, caches: bool = False, leftovers: bool = True) -> li
     """See _clean; the real run waits for no update (raises Busy while one runs)."""
     if dry:
         return _clean(True, caches, leftovers)
+    from . import cleanup                  # its scan of the last minute must not count this space again
     with run_lock(wait=False):
-        return _clean(False, caches, leftovers)
+        try:
+            return _clean(False, caches, leftovers)
+        finally:
+            cleanup.forget()
 
 
 def _clean(dry: bool, caches: bool, leftovers: bool) -> list[dict]:

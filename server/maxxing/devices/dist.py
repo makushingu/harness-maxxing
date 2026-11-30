@@ -84,8 +84,11 @@ def app_file(target: str) -> Path:
                     return cache
         import httpx
         url = str(man.get("url") or "").format(version=man.get("version"), name=name)
-        r = httpx.get(url, follow_redirects=True, timeout=120)
-        r.raise_for_status()
+        try:
+            r = httpx.get(url, follow_redirects=True, timeout=120)
+            r.raise_for_status()
+        except (httpx.HTTPError, ValueError) as e:     # offline, GitHub down, no such release: said, not a raw 500
+            raise DevicesError(502, "download", f"Harness Link could not be downloaded: {str(e)[:200]}") from None
         if hashlib.sha256(r.content).hexdigest() != want:
             raise DevicesError(502, "checksum", "The downloaded app does not match its checksum")
         cache.parent.mkdir(parents=True, exist_ok=True)

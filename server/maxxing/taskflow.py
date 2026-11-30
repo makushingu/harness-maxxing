@@ -21,8 +21,9 @@ from .codediff import GitError
 log = logging.getLogger("maxxing.taskflow")
 
 
-def _edit(change) -> bool:
-    """Apply `change(tasks) -> bool` to the board and save it when it returns True (retried on an outside edit)."""
+def _edit(change, strict: bool = False) -> bool:
+    """Apply `change(tasks) -> bool` to the board and save it when it returns True (retried on an outside edit).
+    A damaged tasks.json: False, or board.CorruptFile raised when `strict` (a request must not read it as no task)."""
     from .api import tasks as board
     for _ in range(3):
         try:
@@ -35,6 +36,8 @@ def _edit(change) -> bool:
         except board._Changed:
             continue
         except board.CorruptFile:
+            if strict:
+                raise
             return False
     return False
 
@@ -47,6 +50,7 @@ def link(tid: str, sid: str) -> dict:
     found: dict = {}
 
     def change(tasks: list[dict]) -> bool:
+        found.clear()                                # a retry after an outside edit: only the last try counts
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
             return False
@@ -56,7 +60,11 @@ def link(tid: str, sid: str) -> dict:
             t["done_at"] = None
         found.update(t)
         return True
-    _edit(change)
+    from .api import tasks as board
+    try:
+        _edit(change, strict=True)
+    except board.CorruptFile as e:
+        raise GitError(409, "corrupt_file", str(e)) from None
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     return found
@@ -119,9 +127,7 @@ def _follow(task: dict) -> tuple[dict, bool] | None:
         return None
     if work is None:
         return None
-    if work["merged"]:
-        _tidy(meta, work["merged"]["sha"])
-    return work, bool(work["merged"])
+    return work, bool(work["merged"])                # the copy goes once the board says delivered (scan)
 
 
 def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
@@ -163,6 +169,28 @@ def scan(only: str | None = None) -> None:
             found[t["id"]] = (*got, sid)
     if found:
         _write(found)
+        _tidy_delivered(found)
+
+
+def _tidy_delivered(found: dict[str, tuple[dict, bool, str]]) -> None:
+    """Remove the copies of the tasks just delivered, only once tasks.json says so: a copy removed before a write
+    that failed (a hand edit, a full disk) would leave the task in "doing" for good, with nothing left to read."""
+    from .api import tasks as board
+    from .sessions import store
+    try:
+        saved = {t["id"]: t for t in board.load(copy_=False)["tasks"]}
+    except board.CorruptFile:
+        return
+    for tid, (work, delivered, sid) in found.items():
+        t = saved.get(tid)
+        if not delivered or not t or t.get("session") != sid or not (t.get("work") or {}).get("merged"):
+            continue
+        meta = store.read(sid)
+        if meta:
+            try:
+                _tidy(meta, work["merged"].get("sha"))
+            except Exception:
+                log.exception("copy of %s not removed", sid)
 
 
 def merged_here(sid: str, branch: str | None) -> None:
@@ -179,18 +207,32 @@ def merged_here(sid: str, branch: str | None) -> None:
 
 
 _soon = threading.Lock()
+_asked: set = set()                                  # sessions to read again (None: all), taken by the running thread
+_asked_lock = threading.Lock()
 
 
 def soon(sid: str | None = None) -> None:
-    """Read the tasks again in the background, right after Harness opened or merged a pull request."""
+    """Read the tasks again in the background, right after Harness opened or merged a pull request. A request made
+    while a read runs is kept for the next one, never dropped."""
+    with _asked_lock:
+        _asked.add(sid)
+
     def run():
-        if not _soon.acquire(blocking=False):
-            return
-        try:
-            time.sleep(2)                            # GitHub lists the new pull request a moment later
-            scan(sid)
-        except Exception:
-            log.exception("tasks not followed")
-        finally:
-            _soon.release()
+        while True:
+            if not _soon.acquire(blocking=False):
+                return                               # the running thread takes this request after its read
+            try:
+                time.sleep(2)                        # GitHub lists the new pull request a moment later
+                with _asked_lock:
+                    todo = set(_asked)
+                    _asked.clear()
+                for one in ([None] if None in todo else sorted(todo)):
+                    scan(one)
+            except Exception:
+                log.exception("tasks not followed")
+            finally:
+                _soon.release()
+            with _asked_lock:
+                if not _asked:
+                    return
     threading.Thread(target=run, daemon=True, name="taskflow").start()
