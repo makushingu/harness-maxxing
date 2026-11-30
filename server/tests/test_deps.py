@@ -688,3 +688,12 @@ def test_a_lockfile_that_is_a_list_or_too_deep_gives_no_packages(tmp_path):
     for text in ("[]", "[" * 100000, '{"packages": []}'):
         lock.write_text(text)
         assert depcheck.npm_packages(lock) == []
+
+
+def test_drop_other_libc_reads_the_string_form_like_npm(tmp_path):
+    nm = tmp_path / "nm"
+    for name, libc in (("@rspack/binding-linux-x64-musl", "musl"), ("glibc-one", "glibc")):
+        d = nm / name
+        d.mkdir(parents=True)
+        (d / "package.json").write_text(json.dumps({"libc": libc}))
+    assert deps.drop_other_libc(nm, "glibc") == ["@rspack/binding-linux-x64-musl"]

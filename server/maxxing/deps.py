@@ -1007,6 +1007,8 @@ def drop_other_libc(modules: Path, libc: str | None = None) -> list[str]:
         except (OSError, ValueError):
             continue
         want = data.get("libc") if isinstance(data, dict) else None
+        if isinstance(want, str):                      # npm reads "libc": "musl" as ["musl"] (like os and cpu)
+            want = [want]
         if isinstance(want, list) and want and not _libc_ok(want, libc):
             shutil.rmtree(pkg.parent, ignore_errors=True)
             if not pkg.parent.exists():
