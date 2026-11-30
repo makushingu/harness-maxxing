@@ -121,6 +121,12 @@ export function sourceHeadings(text: string): number[] {
     if (!l.trim()) {
       para = -1
       other = false
+    } else if (para >= 0) {
+      // lines that interrupt a paragraph (CommonMark): after them a --- is a rule or a list item, not an underline
+      if (/^ {0,3}(>|[-+*](\s|$)|1[.)](\s|$)|<\/?(address|article|aside|blockquote|details|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|ul)(\s|\/?>|$))/i.test(l)) {
+        para = -1
+        other = true
+      } else if (/^ {0,3}([-*_])( *\1){2,} *$/.test(l)) para = -1
     } else if (para < 0 && !other) {
       if (/^( {4}|\t| {0,3}(([-+*]|\d{1,9}[.)])(\s|$)|[>|]|<[a-zA-Z/!?]))/.test(l)) other = true
       else if (!/^ {0,3}([-*_])( *\1){2,} *$/.test(l)) para = i
