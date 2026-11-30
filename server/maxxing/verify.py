@@ -31,6 +31,7 @@ LOG_MAX = 2_000_000         # bytes of the output kept on disk
 COMMAND_MAX = 500
 _lock = threading.Lock()
 _running: dict[str, subprocess.Popen | None] = {}
+_stop_wanted: set[str] = set()   # Stop while a run is being prepared (None in _running): it never starts
 STATES = ("running", "passed", "failed", "stopped")
 MARK = "MAXXING_VERIFY_RUN"  # in the environment of the command: what it started, even detached, is found again
 
@@ -215,10 +216,16 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
     token = base.get("token") or secrets.token_hex(8)
     try:
         out = _Log(_file(folder, "log"), f"$ {cmd}\n")
+        if key in _stop_wanted:
+            out.write("\n[stopped before it started]\n")
+            state = "stopped"
+            return
         p = subprocess.Popen(["/bin/sh", "-c", cmd], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True,
                              env={**os.environ, "CI": "1", MARK: token})
         _running[key] = p
+        if key in _stop_wanted:                      # Stop came while it was being launched
+            _kill(p, token)
         reader = threading.Thread(target=out.pump, args=(p.stdout,), name=f"verify-out-{key[:8]}", daemon=True)
         reader.start()
         try:
@@ -232,7 +239,7 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
         reader.join(5)                                   # a process that kept the output open: not waited for
         if code is not None:
             out.write(f"\n[exit {code}]\n")
-        state = "passed" if code == 0 else "failed"
+        state = "stopped" if key in _stop_wanted else "passed" if code == 0 else "failed"
     except OSError as e:
         log.info("verification of %s failed: %s", folder, e)
     finally:
@@ -240,6 +247,7 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
             out.close()
         _write(folder, {**base, "state": state, "exit": code, "ended": time.time()})
         _running.pop(key, None)
+        _stop_wanted.discard(key)
         from . import bus
         bus.invalidate("sessions")
 
@@ -259,6 +267,7 @@ def start(repo: Path) -> dict:
         threading.Thread(target=_run, args=(repo, cmd, base), name=f"verify-{key[:8]}", daemon=True).start()
     except Exception:
         _running.pop(key, None)
+        _stop_wanted.discard(key)
         raise
     return last(repo) or {}
 
@@ -342,7 +351,8 @@ def stop(repo: Path) -> None:
     if p is not None:
         _kill(p)
         return
-    if key in _running:
+    if key in _running:                              # still being prepared (the print of the tree): never starts
+        _stop_wanted.add(key)
         return
     d = _saved(repo)
     left = _orphans(d)

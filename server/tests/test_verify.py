@@ -160,3 +160,22 @@ def test_a_run_that_outlived_a_restart_shows_running_can_be_stopped_and_is_not_s
         assert verify.last(clone)["state"] != "running" and "token" not in verify.last(clone)
     finally:
         verify._kill(p)
+
+
+def test_stop_while_the_run_is_being_prepared_stops_it(client, code, monkeypatch):
+    _, clone = code
+    real = verify.tree_print
+
+    def slow(repo):
+        time.sleep(1)                                # a big repository: git status, diff, hashes
+        return real(repo)
+    monkeypatch.setattr(verify, "tree_print", slow)
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "sleep 2; echo SURVIVED"})
+    import threading
+    t = threading.Thread(target=lambda: client.post("/api/code/verify", json={"repo": str(clone)}))
+    t.start()
+    time.sleep(0.4)
+    assert client.post("/api/code/verify/stop", json={"repo": str(clone)}).status_code == 200
+    t.join()
+    run = _done(client, clone)["run"]
+    assert run["state"] == "stopped" and "\nSURVIVED" not in run["tail"]
