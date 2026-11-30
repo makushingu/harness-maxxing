@@ -121,7 +121,8 @@ function autoPick(info: VideoInfo, decodable: boolean, speed: number | null, cap
   if (!options.length) return null
   const budget = Math.min(speed != null ? speed * 0.8 : Infinity, cap) // 0 = measured during a stall, not unknown
   if (budget === Infinity) return decodable ? null : (info.auto ?? copies[0] ?? null)
-  return options.find((o) => rateOf(info, o) <= budget) ?? options[options.length - 1]!
+  const i = options.findIndex((o) => rateOf(info, o) <= budget) // the original is null: find() ?? would skip it
+  return i < 0 ? options[options.length - 1]! : options[i]!
 }
 
 const busy = (q?: VideoQuality) => q?.state === 'queued' || q?.state === 'running'
