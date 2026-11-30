@@ -376,3 +376,24 @@ def test_themes_install_pins_a_theme_from_outside(mx, tmp_path, capsys, monkeypa
 def test_an_agent_cannot_install_a_package(mx, monkeypatch):
     assert "install" in agent_guard.OWNER_SUBS["community"][0]
     assert "check" not in agent_guard.OWNER_SUBS["community"][0]
+
+
+def test_an_install_cut_before_its_record_is_finished_by_the_next_one(mx, tmp_path, monkeypatch):
+    """A restart between the folder swap and installed.json: the page retries without force (nothing recorded)."""
+    src = _pkg(tmp_path, {"SKILL.md": "---\nname: cut-notes\ndescription: Take notes.\n---\nWrite.\n"}, "cut")
+    r = community.report(src)
+
+    def cut(*a, **kw):
+        raise SystemExit("restart")
+    with monkeypatch.context() as m, pytest.raises(SystemExit):
+        m.setattr(community, "_record", cut)
+        community.install(src, r["sha256"])
+    dest = mx["ws"] / ".claude" / "skills" / "cut-notes"
+    assert (dest / "SKILL.md").is_file() and all(p["id"] != "cut-notes" for p in community.installed())
+    r = community.report(src)
+    assert not r.get("installed")
+    done = community.install(src, r["sha256"])                              # what the page sends: no force
+    assert done["record"]["sha256"] == r["sha256"]
+    (dest / "SKILL.md").write_text("---\nname: cut-notes\n---\nmine\n")    # another content: still needs force
+    with pytest.raises(community.PackageError, match="already installed"):
+        community.install(src, r["sha256"])
