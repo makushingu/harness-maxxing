@@ -106,6 +106,12 @@ def _changed_print(repo: Path) -> str:
             continue
         if f.is_symlink():
             out.append(f"{name} -> {os.readlink(f)}")
+        elif name.endswith("/") and f.is_dir():      # a repository of its own inside (not a submodule): git lists
+            try:                                     # only "vendor/", so its commit and its changes stand for it
+                inner = tree_print(f)
+                out.append(f"{name} {inner['sha']} {inner['print']}")
+            except (GitError, OSError):
+                out.append(f"{name} ?")
         elif f.is_file():                            # never a fifo or a device: reading one would hang
             files.append(name)
     for i in range(0, len(files), 200):

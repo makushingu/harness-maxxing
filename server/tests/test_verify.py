@@ -191,3 +191,16 @@ def test_a_file_whose_name_is_not_utf8_still_moves_the_result(client, code):
     assert _done(client, clone)["run"]["fresh"]
     (clone / name).write_text("bad\n")                  # same size class, other content
     assert not verify.last(clone)["fresh"]
+
+
+def test_a_change_inside_a_nested_repository_moves_the_result(client, code):
+    _, clone = code
+    inner = clone / "vendor"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    (inner / "x.txt").write_text("one\n")
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "true"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["fresh"]
+    (inner / "x.txt").write_text("two\n")
+    assert not verify.last(clone)["fresh"]
