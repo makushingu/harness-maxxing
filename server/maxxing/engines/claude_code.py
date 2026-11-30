@@ -47,6 +47,7 @@ SUBSCRIPTION = {"id": "claude", "label": "Claude subscription", "quota": "claude
 PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
 FALLBACK_MODELS = (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"),
                    ("claude-haiku-5-5", "Haiku 5.5"))   # offered when its list of models cannot be read
+REVIEW_MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}   # memory review: an alias -> a pinned id
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
 
 
@@ -598,6 +599,79 @@ def legacy_windows(raw: bytes) -> dict[str, int]:
     return {k.decode(): int(v) for k, v in _WINDOW_RE.findall(raw)}
 
 
+# ---- its messages when a turn fails -----------------------------------------------------------------------------------
+import datetime as _dt                       # noqa: E402
+from zoneinfo import ZoneInfo as _ZoneInfo   # noqa: E402
+
+LIMIT_RESET_GRACE_S = 900                # "resets 4pm" read at 4:05pm: that reset, not tomorrow's
+# Claude Code's own usage-limit message, at the start of a line (an answer quoting another service's "rate limit" is
+# not one): "Claude AI usage limit reached|<epoch>", "You've hit your limit · resets 4pm", "5-hour limit reached ∙ …"
+_LIMIT_RE = _re.compile(r"^\W*(?:claude ai usage limit reached|you(?:'|’)ve hit your (?:\w+ )?limit"
+                       r"|(?:5-hour|session|weekly|opus|sonnet|usage) limit reached)", _re.I | _re.M)
+# An answer that is Claude Code's API error: "API Error: 529 {…overloaded_error…}", "API Error: Connection error."
+_API_ERROR_RE = _re.compile(
+    r"^\W*API Error:?\s*(?:5\d\d|429|overloaded|connection|request timed out|fetch failed|terminated)"
+    r"|overloaded_error|\"type\":\s*\"api_error\"|rate_limit_error", _re.I | _re.M)
+_EPOCH_RE = _re.compile(r"limit reached\|(\d{10})")
+# "You've hit your session limit · resets 4pm (UTC)", "resets 4:30pm", "resets 4am (Europe/Paris)"
+_RESETS_RE = _re.compile(r"\bresets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?:\s*\(([^)\s]{1,40})\))?", _re.I)
+
+
+
+
+def failure_kind(text: str, error: str = "") -> str | None:
+    """"limit" (its usage-limit message) / "transient" (an API error) / None. Read from the turn's own error and from
+    an answer shaped like those messages only; only the end of a long answer is read (the error comes last)."""
+    tail = text if len(text) <= 2000 else text[-1000:]
+    if _LIMIT_RE.search(error) or _LIMIT_RE.search(tail):
+        return "limit"
+    if C.TRANSIENT_ERROR.search(error) or _API_ERROR_RE.search(tail):
+        return "transient"
+    return None
+
+
+def limit_reset(text: str, now: float) -> float | None:
+    """The time in an old-style answer ("…limit reached|<epoch>"), else the reset of a full window among the limits
+    last reported, else the time in the message ("resets 4pm (UTC)", text_reset). None = unknown."""
+    m = _EPOCH_RE.search(text or "")
+    if m and float(m.group(1)) > now:
+        return float(m.group(1))
+    try:
+        from maxxing import claude_auth
+        lim = claude_auth.limits(now) or {}
+    except Exception:  # noqa: BLE001
+        lim = {}
+    full = [w["resets_at"] for w in (lim.get("five_hour"), lim.get("seven_day"))
+            if isinstance(w, dict) and isinstance(w.get("resets_at"), (int, float)) and w["resets_at"] > now
+            and (w.get("pct") or 0) >= 99.5]
+    return max(full) if full else text_reset(text, now)
+
+
+def text_reset(text: str, now: float) -> float | None:
+    """The reset time said in Claude Code's message ("resets 4pm (UTC)", "resets 4:30pm", "resets 4am"): the next
+    time it is that hour in the zone given (UTC when none or unknown), or one that passed less than
+    LIMIT_RESET_GRACE_S ago (the message was read a moment after the reset). None = no such time."""
+    m = None
+    for m in _RESETS_RE.finditer((text or "")[-2000:]):
+        pass                                           # the last one: the error comes last
+    if m is None:
+        return None
+    hour, minute = int(m.group(1)), int(m.group(2) or 0)
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    hour = hour % 12 + (12 if m.group(3).lower() == "p" else 0)
+    try:
+        zone = _ZoneInfo(m.group(4)) if m.group(4) else _ZoneInfo("UTC")
+    except Exception:  # noqa: BLE001 - "(PST)", a typo: read as UTC
+        zone = _ZoneInfo("UTC")
+    local = _dt.datetime.fromtimestamp(now - LIMIT_RESET_GRACE_S, zone)
+    at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if at <= local:
+        at = (at.replace(tzinfo=None) + _dt.timedelta(days=1)).replace(tzinfo=zone)   # same wall time, next day
+    return at.timestamp()
+
+
+
 # ---- list prices ----------------------------------------------------------------------------------------------------
 # $ per million tokens: (input, output, cache read, cache write 5 min). First match on the model id wins; an
 # unknown model gets the last row (Opus list price: rather too much than a budget that never stops).
@@ -928,3 +1002,24 @@ class Driver(C.Engine):
 
     def estimate_cost(self, model: str, usage: dict) -> float:
         return cost_of(usage, model)
+
+    def account(self) -> dict:
+        from maxxing import claude_auth, health
+        st = health.claude_auth_state()
+        ok = bool(st["ok"])
+        return {"ok": ok, "method": st["method"] or "", "detail": st.get("detail") or "",
+                "error": "" if ok else ("not signed in" if st["method"] is None else
+                                        "its sign-in expired" + (f" ({st['error'][:160]})" if st.get("error") else "")),
+                "ends": (claude_auth.ending(st) or "") if ok else "", "checked_at": st.get("checked_at"),
+                "fix": "" if ok else "Settings -> Engine -> Claude Code (sign in, or paste a long-lived token)"}
+
+    def doctor(self, live: bool = False, fetch: bool = True) -> list[dict]:
+        from maxxing import cmd_core
+        got = [cmd_core.check_claude_cli(), cmd_core.check_claude_version(fetch), cmd_core.check_claude_auth(live)]
+        return [c for c in got if c]
+
+    def failure_kind(self, text: str, error: str = "") -> str | None:
+        return failure_kind(text or "", error or "")
+
+    def limit_reset(self, text: str, now: float) -> float | None:
+        return limit_reset(text, now)

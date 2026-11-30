@@ -28,7 +28,6 @@ from pathlib import Path
 from . import config
 
 log = logging.getLogger("maxxing.memory_review")
-MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
 TRANSCRIPT_MAX = 40_000        # characters of the conversation sent (the start and the end are kept)
 MEMORY_MAX = 12_000            # characters of each memory file sent
 TIMEOUT_S = 180
@@ -411,7 +410,8 @@ def _ask(system: str, payload: str, model: str) -> tuple[dict, float, str]:
     """One call without tools -> (the JSON object of the answer, its cost, an error or "")."""
     from . import engines
     eng = engines.active(config.load_config())
-    r = engines.quick(payload, system=system, model=MODELS.get(model, model) if eng == engines.DEFAULT else model,
+    pinned = getattr(engines.module(eng), "REVIEW_MODELS", {})     # an alias -> the exact model the review was tuned on
+    r = engines.quick(payload, system=system, model=pinned.get(model, model),
                       small=False, timeout=TIMEOUT_S, cwd=str(config.state_dir("claude-memory")))
     if not r["ok"]:
         return {}, 0.0, r["error"] or "failed"

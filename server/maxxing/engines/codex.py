@@ -630,6 +630,17 @@ def cost_of(model: str, usage: dict, table: dict | None = None) -> float:
                  + int(usage.get("output") or 0) * p["completion"], 6)
 
 
+def subscription_signed_in() -> bool:
+    """Codex signed in to a ChatGPT plan (its auth.json holds ChatGPT tokens, not only an API key)."""
+    try:
+        d = json.loads((home() / "codex-home" / "auth.json").read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(d, dict):
+        return False
+    return d.get("auth_mode") == "chatgpt" or (d.get("auth_mode") is None and bool(d.get("tokens")))
+
+
 # -- program ---------------------------------------------------------------------------------------------------
 
 def install(version: str = PIN) -> tuple[bool, str]:

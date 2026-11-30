@@ -85,6 +85,27 @@ class HelperEngine(contract.Engine):
         return {"walled": "walls", "hidden": "walls", "read_only": "walls", "network": "walls", "deny": "walls",
                 "allow": "none", "guard": "none", "budget": "helper"}
 
+    NEEDS = {"install": ("it is not installed", "Settings -> Engine -> Install, or `maxxing engines install {id}`"),
+             "key": ("no key is selected for the provider of its model", "Settings -> Providers"),
+             "signin": ("it is not signed in", "Settings -> Engine -> Sign in")}
+
+    def account(self) -> dict:
+        """From the module's own state (`info(cfg, keys)`: what it `needs`)."""
+        from maxxing import config, engines, vault
+        mod = engines.module(self.id)
+        try:
+            keys = set(vault.exposed_env())
+            info = mod.info(config.load_config(), keys) if hasattr(mod, "info") else {}
+        except Exception as e:  # noqa: BLE001 - said, not hidden
+            return {"ok": False, "method": "", "error": f"its state cannot be read ({e})"[:200], "detail": "",
+                    "ends": "", "fix": ""}
+        needs = [n for n in info.get("needs") or []]
+        if not needs:
+            return {"ok": True, "method": "signed in" if info.get("signed_in") else "API key", "error": "",
+                    "detail": str(info.get("installed") or ""), "ends": "", "fix": ""}
+        why, fix = self.NEEDS.get(needs[0], (needs[0], "Settings -> Engine"))
+        return {"ok": False, "method": "", "error": why, "detail": "", "ends": "", "fix": fix.format(id=self.id)}
+
     def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
         """Walls can forbid writing, the web and an MCP server as a whole, and keep files out of reach - not one
         command or one site among others."""

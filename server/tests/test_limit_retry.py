@@ -9,6 +9,7 @@ import pytest
 from _org_helpers import org  # noqa: F401
 from conftest import wait_for
 from maxxing import agents, config, crons
+from maxxing.engines import claude_code
 
 UTC = ZoneInfo("UTC")
 A = "projects/acme/topics/blog/agents/writer"
@@ -31,19 +32,19 @@ def ts(d, h, mi=0, zone=UTC) -> float:
     ("You've hit your limit · resets 4pm (PST)", ts(17, 15), ts(17, 16)),  # unknown zone: UTC
 ])
 def test_text_reset_reads_the_hour_of_claude_code_message(text, now, want):
-    assert crons.text_reset(text, now) == want
+    assert claude_code.text_reset(text, now) == want
 
 
 @pytest.mark.parametrize("text", ["You've hit your limit", "resets 13pm", "resets 4:75pm", "", "the cache resets daily"])
 def test_text_reset_without_a_valid_hour_is_unknown(text):
-    assert crons.text_reset(text, ts(17, 15)) is None
+    assert claude_code.text_reset(text, ts(17, 15)) is None
 
 
 def test_limit_reset_keeps_its_order_epoch_then_reported_limits_then_text(org):
     from maxxing import claude_auth
     now = time.time()
     assert crons.limit_reset(f"usage limit reached|{int(now) + 600}", now) == int(now) + 600
-    text_at = crons.text_reset(LIMIT, now)
+    text_at = claude_code.text_reset(LIMIT, now)
     assert crons.limit_reset(LIMIT, now) == text_at
     claude_auth.record_limits({"unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": now + 3600}}})
     assert crons.limit_reset(LIMIT, now) == pytest.approx(now + 3600)
@@ -95,7 +96,7 @@ def test_agent_run_stopped_by_the_limit_starts_again_in_its_session_after_the_re
     wait_for(lambda: agents._read_state(A).get("limit_retry"))
     e = agents._read_state(A)["limit_retry"]
     assert e["session"] == sid and e["attempt"] == 1 and set(e) == {"at", "session", "attempt"}
-    assert e["at"] == crons.text_reset(LIMIT, time.time()) + 60
+    assert e["at"] == claude_code.text_reset(LIMIT, time.time()) + 60
     note = [m for m in agents.thread(A) if m["kind"] == "note" and m.get("status") == "limit_retry"]
     assert note and note[-1]["session"] == sid
     assert agents.retry_limits() == 0                     # not due yet

@@ -54,6 +54,7 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     mod = engines.module(eid)
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
+    out["login"] = "device" if hasattr(mod, "login_device") else ""     # /api/engines/<id>/login
     for p in out["providers"]:                         # a subscription is connected when its engine is signed in
         if p["kind"] == "subscription":
             p["connected"] = bool(out.get("signed_in"))
@@ -231,14 +232,14 @@ async def get_chat_models(engine: Optional[str] = None):
 
 
 def catalog(eid: str) -> dict:
-    """Every model `eid` could run, by provider: OpenCode's own catalogue; the others: their providers' public lists."""
+    """Every model `eid` could run, by provider: its own catalogue (an engine of any provider: its module's
+    `models()`); the others: their providers' public lists."""
     cfg = config.load_config()
     groups: list[dict] = []
     if engines.caps(eid)["models"] == "provider":
-        from ..engines import opencode
         free = {m["id"] for m in providers.catalog("openrouter") if m["free"]}
         by: dict[str, list] = {}
-        for m in opencode.models():
+        for m in getattr(engines.module(eid), "models", lambda: [])():
             by.setdefault(m.split("/", 1)[0], []).append({"id": m, "name": m.split("/", 1)[1], "free": m in free
                                                           or m.endswith(":free")})
         for pid, ms in sorted(by.items()):
@@ -280,67 +281,82 @@ async def install(eid: str):
     return await asyncio.to_thread(_state)
 
 
-# ---- Codex: sign in to a ChatGPT plan by device code (a server has no browser) -------------------------------------
-_login: dict = {"state": "idle", "url": "", "code": "", "error": "", "proc": None}
+# ---- sign in by device code (a server has no browser) ----------------------------------------------------------------
+# An engine that signs in to a subscription gives, in its module: `login_device() -> Popen` (its CLI's device-code
+# sign-in, output on stdout), `login_error(output, returncode, timed_out) -> str` ("" = signed in) and
+# `login_cancel(proc)`. The routes are the same for every engine: /api/engines/<id>/login.
+_logins: dict[str, dict] = {}
 _URL = re.compile(r"https://\S+")
 _CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\b")
-
-
-def _watch_login(proc) -> None:
-    out: list[str] = []
-    for line in proc.stdout:
-        out.append(line)
-        text = _ANSI.sub("", line)
-        if not _login["url"] and (m := _URL.search(text)):
-            _login["url"] = m.group(0).rstrip(".,)")
-        if not _login["code"] and (m := _CODE.search(text)):
-            _login["code"] = m.group(0)
-    proc.wait()
-    from ..engines import codex
-    error = codex.login_error("".join(out), proc.returncode, getattr(proc, "mx_timed_out", False))
-    if _login["proc"] is proc:                          # not a cancelled attempt replaced by a new one
-        _login.update(state="failed" if error else "done", proc=None, error=error)
-    bus.invalidate("engines")
-
-
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-def _login_public() -> dict:
-    return {k: _login[k] for k in ("state", "url", "code", "error")}
+def _login_of(eid: str) -> dict:
+    return _logins.setdefault(eid, {"state": "idle", "url": "", "code": "", "error": "", "proc": None})
 
 
-@router.post("/codex/login")
-async def codex_login():
-    from ..engines import codex
+def _login_module(eid: str):
+    mod = engines.module(eid)
+    if mod is None or not hasattr(mod, "login_device"):
+        raise HTTPException(404, detail={"error": "no_login", "message": "This engine has no sign-in of its own"})
+    return mod
+
+
+def _watch_login(eid: str, mod, proc) -> None:
+    st, out = _login_of(eid), []
+    for line in proc.stdout:
+        out.append(line)
+        text = _ANSI.sub("", line)
+        if not st["url"] and (m := _URL.search(text)):
+            st["url"] = m.group(0).rstrip(".,)")
+        if not st["code"] and (m := _CODE.search(text)):
+            st["code"] = m.group(0)
+    proc.wait()
+    error = mod.login_error("".join(out), proc.returncode, getattr(proc, "mx_timed_out", False))
+    if st["proc"] is proc:                              # not a cancelled attempt replaced by a new one
+        st.update(state="failed" if error else "done", proc=None, error=error)
+    bus.invalidate("engines")
+
+
+def _login_public(eid: str) -> dict:
+    st = _login_of(eid)
+    return {k: st[k] for k in ("state", "url", "code", "error")}
+
+
+@router.post("/{eid}/login")
+async def login(eid: str):
+    mod = _login_module(eid)
 
     def run() -> dict:
+        st = _login_of(eid)
         with _lock:
-            if _login["state"] == "waiting" and _login["proc"] is not None:
-                return _login_public()
+            if st["state"] == "waiting" and st["proc"] is not None:
+                return _login_public(eid)
             try:
-                proc = codex.login_device()
+                proc = mod.login_device()
             except FileNotFoundError as e:
                 raise HTTPException(409, detail={"error": "not_installed", "message": str(e)}) from None
-            _login.update(state="waiting", url="", code="", error="", proc=proc)
-        threading.Thread(target=_watch_login, args=(proc,), daemon=True).start()
+            st.update(state="waiting", url="", code="", error="", proc=proc)
+        threading.Thread(target=_watch_login, args=(eid, mod, proc), daemon=True).start()
         deadline = time.time() + 20                      # the URL and the code come within a few seconds
-        while time.time() < deadline and _login["state"] == "waiting" and not (_login["url"] and _login["code"]):
+        while time.time() < deadline and st["state"] == "waiting" and not (st["url"] and st["code"]):
             time.sleep(0.2)
-        return _login_public()
+        return _login_public(eid)
     return await asyncio.to_thread(run)
 
 
-@router.get("/codex/login")
-async def codex_login_state():
-    return _login_public()
+@router.get("/{eid}/login")
+async def login_state(eid: str):
+    _login_module(eid)
+    return _login_public(eid)
 
 
-@router.delete("/codex/login")
-async def codex_login_cancel():
-    from ..engines import codex
+@router.delete("/{eid}/login")
+async def login_cancel(eid: str):
+    mod = _login_module(eid)
+    st = _login_of(eid)
     with _lock:
-        proc = _login["proc"]
-        _login.update(state="idle", url="", code="", error="", proc=None)
-    codex.login_cancel(proc)
-    return _login_public()
+        proc = st["proc"]
+        st.update(state="idle", url="", code="", error="", proc=None)
+    mod.login_cancel(proc)
+    return _login_public(eid)

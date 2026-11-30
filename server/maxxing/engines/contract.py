@@ -16,6 +16,7 @@ Stdlib only: imported by the turn runner and by the helper programs of the engin
 from __future__ import annotations
 
 import json
+import re
 import math
 import time
 from dataclasses import asdict, dataclass, field
@@ -546,6 +547,33 @@ class Engine:
     def record_limits(self, info: Any) -> None:
         """A `limits` event of this engine."""
 
+    def account(self) -> dict:
+        """Can this engine reach its models now? {ok: bool, method: how it is signed in or paid ("" = nothing set up),
+        error: why not, detail, ends: when a sign-in ends ("" = it does not), fix: what the owner does about it}.
+        Read by the health of the server (an alert), `maxxing status` and `maxxing doctor`."""
+        return {"ok": True, "method": "", "error": "", "detail": "", "ends": "", "fix": ""}
+
+    def doctor(self, live: bool = False, fetch: bool = True) -> list[dict]:
+        """The checks of `maxxing doctor` when this engine is the active one: [{id, level: ok | info | warn | fail,
+        title, detail, fix}]. `live`: one real call to the model may be made; `fetch`: the network may be asked."""
+        a = self.account()
+        if a["ok"]:
+            return [{"id": "engine_account", "level": "ok", "title": f"{self.label}: {a['method'] or 'ready'}",
+                     "detail": a["detail"], "fix": ""}]
+        return [{"id": "engine_account", "level": "fail", "title": f"{self.label} cannot answer: {a['error']}",
+                 "detail": a["detail"], "fix": a["fix"]}]
+
+    def failure_kind(self, text: str, error: str = "") -> str | None:
+        """Why a turn of this engine failed, when it is worth trying again (scheduled jobs, agents): "limit" (its
+        plan's usage limit: retried after `limit_reset`), "transient" (an API or network error: retried soon), None
+        (anything else). `error` is the turn's own error, `text` its answer: read `text` only for what is shaped like
+        the engine's own messages (a real answer may quote another service's "rate limit")."""
+        return "transient" if TRANSIENT_ERROR.search(error or "") else None
+
+    def limit_reset(self, text: str, now: float) -> float | None:
+        """When the usage limit that stopped a turn resets (epoch seconds), None when the engine does not say."""
+        return None
+
     def estimate_cost(self, model: str, usage: dict) -> float:
         """The price in dollars of tokens (`contract.usage`) at the engine's list prices, for a turn that ended
         without a reported cost (killed, crashed): 0.0 when the engine has no price list (tokens only are counted)."""
@@ -554,6 +582,14 @@ class Engine:
     def stopped_cost_saved(self, rc: int) -> bool:
         """True when a turn stopped with this exit code has its cost in the thread's next reported total."""
         return False
+
+
+# A turn's own error (the session's, not free text) that tells API or network trouble: worth one more try
+TRANSIENT_ERROR = re.compile(
+    r"overloaded|api error|internal server error|bad gateway|service unavailable|gateway time-?out|rate_limit_error"
+    r"|too many requests|connection (?:error|refused|reset|closed)|econnreset|econnrefused|etimedout|enotfound"
+    r"|eai_again|socket hang up|network (?:error|is unreachable)|fetch failed|request timed out"
+    r"|temporarily unavailable|spawn failed", re.I)
 
 
 def now() -> float:

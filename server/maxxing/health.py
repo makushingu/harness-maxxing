@@ -409,20 +409,20 @@ def _collect() -> dict:
     fails = security.failures_last_hour()
     if fails >= security.FAIL_MAX:
         issues.append(_issue("warn", "login_failures", f"{fails} failed sign-ins in the last hour"))
-    ast = claude_auth_state()
-    auth = bool(ast["ok"])
-    if ast["method"] is None:
-        issues.append(_issue("error", "claude_auth", "Claude is not connected (Settings > Claude)"))
+    from . import engines                         # the account of the engine that runs the turns, whichever it is
+    eng = engines.active(config.load_config())
+    name = engines.caps(eng)["label"].removesuffix(" Code")
+    acct = engines.driver(eng).account()
+    auth = bool(acct["ok"])
+    ast = {"error": (acct["error"] if not auth else None), "checked_at": acct.get("checked_at")}
+    if not auth and not acct["method"]:
+        issues.append(_issue("error", "claude_auth", f"{name} is not connected (Settings > Engine): {acct['error']}"))
     elif not auth:
-        issues.append(_issue("error", "claude_auth", "Claude sign-in expired - sign in again in Settings > Claude"
-                             + (f" ({ast['error'][:160]})" if ast.get("error") else "")))
-    else:
-        from . import claude_auth as ca
-        ends = ca.ending(ast)
-        if ends:
-            issues.append(_issue("warn", "claude_login_ends", f"The Claude sign-in of this server ends on {ends}: "
-                                 "sign in again (`claude`, then /login) or paste a long-lived token in "
-                                 "Settings > Claude"))
+        issues.append(_issue("error", "claude_auth", f"{name} sign-in expired - sign in again in Settings > Engine"
+                             + (f" ({acct['error'][:200]})" if acct["error"] else "")))
+    elif acct["ends"]:
+        issues.append(_issue("warn", "claude_login_ends", f"The {name} sign-in of this server ends on {acct['ends']}: "
+                             "sign in again or paste a long-lived token in Settings > Engine"))
     age_h = None
     if backup_configured():
         last = last_backup()
@@ -519,9 +519,7 @@ def engine_usage() -> dict:
     eng = engines.active(cfg)
     model = engines.settings_of(cfg, eng)["model"]
     via = engines.provider_of(model)
-    if eng == engines.DEFAULT and not via:
-        pid = "claude"
-    elif not via:
+    if not via:
         pid = _own_provider(cfg, eng)
     else:
         pid = via
@@ -543,23 +541,9 @@ def _own_provider(cfg: dict, eng: str) -> str:
             if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai")) and providers.connected(cfg, p["id"])]
     mod = engines.module(eng)
     signed = getattr(mod, "subscription_signed_in", None) if mod is not None else None
-    if signed is None and eng == "codex":
-        signed = _codex_chatgpt
     if subs and (signed() if callable(signed) else not keys):
         return subs[0]
     return keys[0] if keys else (subs[0] if subs else "")
-
-
-def _codex_chatgpt() -> bool:
-    """Codex signed in to a ChatGPT plan (its auth.json holds ChatGPT tokens, not only an API key)."""
-    from .engines import codex
-    try:
-        d = json.loads((codex.home() / "codex-home" / "auth.json").read_text())
-    except (OSError, ValueError):
-        return False
-    if not isinstance(d, dict):
-        return False
-    return d.get("auth_mode") == "chatgpt" or (d.get("auth_mode") is None and bool(d.get("tokens")))
 
 
 def _usage_any(force: bool) -> dict:

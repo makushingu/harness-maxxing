@@ -1793,7 +1793,7 @@ def check_setup() -> Check:
 def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -> list[Check]:
     cfg = config.load_config()
     steps: list[Callable[[], Check | None]] = [
-        check_python, check_uv, check_claude_cli, lambda: check_claude_version(fetch), lambda: check_claude_auth(live),
+        check_python, check_uv,
         lambda: check_skill_listing(cfg), check_setup,
         check_service, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
         lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
@@ -1808,6 +1808,24 @@ def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -
             c = _c(getattr(fn, "__name__", "check"), WARN, "check failed to run", repr(e))
         if c:
             out.append(c)
+    try:
+        out[2:2] = engine_checks(live, fetch)             # after Python and uv: the engine that runs the turns
+    except Exception as e:  # noqa: BLE001
+        out.insert(2, _c("engine", WARN, "check failed to run", repr(e)))
+    return out
+
+
+def engine_checks(live: bool = False, fetch: bool = True) -> list[Check]:
+    """The active engine's own checks (its driver's `doctor`: installed, signed in or its key selected, a live call),
+    and every engine module that could not be loaded, with the reason."""
+    from . import engines
+    out = [_c(f"engine_module_{name}", WARN, f"The engine module `{name}` cannot be used", why,
+              "fix it or remove it (docs/dev/ENGINES.md, Adding another engine)")
+           for name, why in engines.problems().items()]
+    act = engines.active(config.load_config())
+    for c in engines.driver(act).doctor(live=live, fetch=fetch):
+        out.append(_c(str(c.get("id") or "engine"), str(c.get("level") or WARN), str(c.get("title") or ""),
+                      str(c.get("detail") or ""), str(c.get("fix") or "")))
     return out
 
 
@@ -2712,14 +2730,19 @@ OPTIONAL_PAGES = (("agents_page", "Agents"), ("tasks_page", "Tasks"), ("team_pag
 def collect_status() -> dict:
     cfg = config.load_config()
     code, out = systemctl("is-active", SERVICE, timeout=10)
-    method, _ = claude_auth()
+    from . import engines
+    eng = engines.active(cfg)
+    acct = engines.driver(eng).account()
     tg = check_telegram(cfg)
     return {
         "version": __version__,
         "url": cli._base(cfg),
         "service": out.strip() if code != 127 else "no systemd",
         "password_set": _password_set(),
-        "claude_auth": method,
+        "engine": eng,
+        "engine_label": engines.caps(eng)["label"],
+        "engine_account": acct["method"] if acct["ok"] else None,
+        "claude_auth": acct["method"] if acct["ok"] and eng == engines.DEFAULT else None,   # (older readers of --json)
         "telegram": tg["title"],
         "backup": backup_info(cfg),
         "workspace": cfg["workspace"],
@@ -2739,7 +2762,7 @@ def cmd_status(a) -> int:
         ("Version", s["version"]),
         ("URL", s["url"] + ("" if s["password_set"] else "   (setup not done: maxxing setup-link)")),
         ("Service", s["service"]),
-        ("Claude", s["claude_auth"] or "not signed in"),
+        ("Engine", f"{s['engine_label']} ({s['engine_account'] or 'not ready: maxxing doctor'})"),
         ("Telegram", s["telegram"]),
         ("Backup", (f"{b['repo']}" + (f", {b['age_h']:.0f} h ago" if b["age_h"] is not None else ", never ran"))
          if b["repo"] else "not configured"),

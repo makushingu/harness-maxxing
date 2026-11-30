@@ -525,3 +525,30 @@ def test_a_rule_harness_cannot_read_is_refused_not_ignored(eng):
         assert "not a rule" in engines.unsupported(eng["id"], tools=([], [bad])), bad
     assert engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)", "Bash(git push:*)"])) in ("",) or \
         "not a rule" not in engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)"]))
+
+
+# ---- the account, the doctor, a failed turn --------------------------------------------------------------------------
+def test_an_engine_says_whether_it_can_answer_and_what_to_do_when_it_cannot(eng):
+    """`account()` and `doctor()` have one shape for every engine: the health of the server, `maxxing status` and
+    `maxxing doctor` read them without knowing which engine runs."""
+    d = eng["driver"]
+    a = d.account()
+    assert set(a) >= {"ok", "method", "error", "detail", "ends", "fix"} and isinstance(a["ok"], bool)
+    assert a["ok"] or (a["error"] and isinstance(a["fix"], str))          # not ready: why, never an empty answer
+    checks = d.doctor(live=False, fetch=False)
+    assert checks and all(set(c) >= {"id", "level", "title", "detail", "fix"} for c in checks)
+    assert all(c["level"] in ("ok", "info", "warn", "fail") and c["title"] for c in checks)
+    eng["activate"](eng["mx"])
+    from maxxing import cmd_core
+    got = cmd_core.engine_checks(live=False, fetch=False)
+    assert got and not any(c["id"].startswith("engine_module_") for c in got), got
+
+
+def test_an_engine_tells_a_failure_worth_trying_again(eng):
+    d = eng["driver"]
+    assert d.failure_kind("", "Connection reset by peer (ECONNRESET)") == "transient"
+    assert d.failure_kind("Here is why a 503 or a rate limit of your API happens: ...", "") is None
+    assert d.failure_kind("All done.", "") is None
+    assert d.limit_reset("no time in this text", time.time()) is None or eng["id"] == "claude-code"
+    assert isinstance(d.estimate_cost("some-model", C.usage(1000, 100)), float)
+    assert d.mcp_tools("acme") and "acme" in d.mcp_tools("acme")
