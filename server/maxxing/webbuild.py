@@ -399,6 +399,9 @@ def _build(code: Path | None, out: Path | None, share_from: Path | None, progres
             (tmp / STAMP).write_text(json.dumps(stamp))
             if out is None:                             # this server's build: keep the previous one for a rollback
                 prev, old = _prev_dir(), final.with_name(final.name + ".old")
+                if not final.exists() and (old / "index.html").is_file():
+                    old.rename(final)                   # a swap cut short before (see _recover_swap): the build
+                                                        # served then, kept for a rollback below, never deleted
                 shutil.rmtree(old, ignore_errors=True)
                 if final.exists():
                     final.rename(old)
