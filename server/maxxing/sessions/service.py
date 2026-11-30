@@ -64,9 +64,17 @@ def _effective(meta: dict) -> dict:
     sid = meta["id"]
     if meta.get("state") != "running" or store.runner_alive(sid, meta):
         return meta
+    respawn = False
     try:
         with store.edit(sid) as m:
-            if m.get("state") == "running" and not store.runner_alive(sid, m):
+            if m.get("state") == "running" and not store.runner_alive(sid, m) and m.get("warm_until") \
+                    and not m.get("pid") and m.get("queue"):
+                # a message queued for a runner keeping its Claude (_enqueue), that died before taking it: the
+                # message was never sent, a new runner takes it (once: warm_until is gone)
+                m.pop("warm_until", None)
+                m.update(spawned_at=time.time(), updated=time.time(), error=None)
+                respawn = True
+            elif m.get("state") == "running" and not store.runner_alive(sid, m):
                 if spawn.unit_end_reason(m.get("unit")) == "oom":
                     error = "The turn was stopped: the server ran out of memory."
                     text = ("The turn was stopped: the server ran out of memory (a command used too much RAM; "
@@ -77,9 +85,13 @@ def _effective(meta: dict) -> dict:
                     text = "The turn process ended unexpectedly (server reboot or crash)."
                 m.update(state="error", pid=None, spawned_at=None, updated=time.time(), error=error)
                 store.append_log(sid, {"type": "mx_note", "level": "error", "at": time.time(), "text": text})
-            return dict(m)
+            out = dict(m)
     except KeyError:
         return meta
+    if respawn:
+        _spawn(sid)
+        out = store.read(sid) or out
+    return out
 
 
 def _waiting_items(m: dict) -> list:

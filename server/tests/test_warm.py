@@ -434,3 +434,24 @@ def test_warn_not_sent_still_keeps_claude(client, topic, mx, monkeypatch):
     send(client, sid, "second NOTOOL")
     s = wait_idle(client, sid, 30)
     assert s["error"] is None and continued(mx) == [False, True]
+
+
+def test_runner_dies_between_enqueue_and_take(client, topic, mx, monkeypatch):
+    """A message queued for the runner keeping its Claude (no runner started), that dies before taking it: a new
+    runner takes the message, the session does not end in error with it still queued."""
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "60")
+    monkeypatch.setattr(store, "SPAWN_GRACE_S", 8.0)
+    sid = start(client, topic)
+    wait_for(lambda: warm(sid), 15)
+    pids = runner_pids(sid)
+    for p in pids:
+        os.kill(p, signal.SIGSTOP)                    # frozen: it does not look at the queue
+    send(client, sid, "lost? NOTOOL")
+    for p in pids:
+        os.kill(p, signal.SIGKILL)
+        os.kill(p, signal.SIGCONT)
+    wait_for(lambda: not set(pids) & set(runner_pids(sid)), 10)
+    wait_for(lambda: "Echo: lost? NOTOOL" in answers(client, sid), 40)
+    s = wait_idle(client, sid, 20)
+    assert s["error"] is None and s["queue"] == 0
+    assert user_texts(client, sid) == ["first NOTOOL", "lost? NOTOOL"]
