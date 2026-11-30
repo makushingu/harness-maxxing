@@ -1102,7 +1102,10 @@ ubuntu_universe() {
 # installs it. The base ones are needed (the installation stops), the others only switch features off.
 user_packages() {
   local p n missing=() opt_missing=()
-  for p in $BASE_PKGS; do pkg_installed "$p" || missing+=("$p"); done
+  for p in $BASE_PKGS; do
+    case "$p" in bubblewrap|socat) pkg_installed "$p" || opt_missing+=("$p"); continue ;; esac   # only the Sandbox mode
+    pkg_installed "$p" || missing+=("$p")
+  done
   for p in $TOOL_PKGS $BROWSER_PKGS; do
     for n in ${p//:/ }; do pkg_installed "$n" && continue 2; done
     opt_missing+=("${p%%:*}")
