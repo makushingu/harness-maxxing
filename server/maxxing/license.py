@@ -49,6 +49,7 @@ def enabled() -> bool:
     return bool(config.get_secret(TOKEN))
 
 
+_id_lock = config.ProcessLock("machine-id")    # first write of state/machine-id (threads and processes)
 SYSTEM_IDS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 
 
@@ -70,24 +71,25 @@ def _state_machine_id() -> str:
     """The id kept in the state folder of a machine without a system one (containers). Written atomically: an
     empty file left by a cut write is made again, else every such server would share the same fingerprint."""
     f = config.state_dir() / "machine-id"
-    try:
-        raw = f.read_text().strip()
-    except FileNotFoundError:
-        raw = ""
-    except ValueError:                                  # damaged (not UTF-8): no id, made again
-        raw = ""
-    if not raw:
-        raw = uuid.uuid4().hex
-        fd, tmp = tempfile.mkstemp(prefix=".machine-id.", suffix=".tmp", dir=f.parent)
+    with _id_lock:                      # two first calls at once: one id, never one each (the seat would leak)
         try:
-            with os.fdopen(fd, "w") as h:
-                h.write(raw)
-                h.flush()
-                os.fsync(h.fileno())
-            os.replace(tmp, f)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+            raw = f.read_text().strip()
+        except FileNotFoundError:
+            raw = ""
+        except ValueError:                              # damaged (not UTF-8): no id, made again
+            raw = ""
+        if not raw:
+            raw = uuid.uuid4().hex
+            fd, tmp = tempfile.mkstemp(prefix=".machine-id.", suffix=".tmp", dir=f.parent)
+            try:
+                with os.fdopen(fd, "w") as h:
+                    h.write(raw)
+                    h.flush()
+                    os.fsync(h.fileno())
+                os.replace(tmp, f)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
     return raw
 
 

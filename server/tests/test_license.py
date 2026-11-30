@@ -156,6 +156,24 @@ def test_machine_id_binary_state_file_breaks_activate(mx, monkeypatch):
     assert len(a) == 64 and a == license.machine_id() and f.read_text().strip()
 
 
+def test_machine_id_concurrent_first_calls_agree(mx, monkeypatch):
+    """Two first calls at once each wrote their own id: activate kept one, release sent the other."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    real = license.uuid.uuid4
+
+    def slow():
+        time.sleep(0.2)
+        return real()
+    monkeypatch.setattr(license.uuid, "uuid4", slow)
+    got: list[str] = []
+    threads = [threading.Thread(target=lambda: got.append(license.machine_id())) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(got) == 2 and got[0] == got[1] == license.machine_id()
+
+
 def test_activate_stores_the_seat_and_the_license(server, mx, capsys):
     # --no-fetch: a no-op kept because install.sh passes it (for the old code of a pre-a87 install)
     assert run_cli("license", "activate", "hm-abcd-efgh-jkmn-pqrs", "--no-fetch") == 0
