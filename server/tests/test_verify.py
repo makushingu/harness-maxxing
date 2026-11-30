@@ -132,3 +132,14 @@ def test_the_output_kept_on_disk_is_bounded_and_keeps_its_end(client, code, monk
     run = _done(client, clone)["run"]
     assert run["state"] == "passed" and "THE-END" in run["tail"]
     assert verify._file(clone, "log").stat().st_size <= 200_000
+
+
+def test_a_detached_child_of_a_command_that_ended_normally_is_killed(client, code, tmp_path):
+    _, clone = code
+    mark = tmp_path / "alive"
+    cmd = f"sh -c 'setsid sh -c \"sleep 2; touch {mark}\" & wait' & sleep 0.5; exit 0"
+    client.put("/api/code/verify", json={"repo": str(clone), "command": cmd})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert _done(client, clone)["run"]["state"] == "passed"
+    time.sleep(2.5)
+    assert not mark.exists(), "a detached child outlived the run"

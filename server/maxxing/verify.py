@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import signal
 import subprocess
 import threading
@@ -31,6 +32,7 @@ COMMAND_MAX = 500
 _lock = threading.Lock()
 _running: dict[str, subprocess.Popen | None] = {}
 STATES = ("running", "passed", "failed", "stopped")
+MARK = "MAXXING_VERIFY_RUN"  # in the environment of the command: what it started, even detached, is found again
 
 
 def _key(folder: Path) -> str:
@@ -209,10 +211,12 @@ class _Log:
 
 def _run(folder: Path, cmd: str, base: dict) -> None:
     key, state, code, out = _key(folder), "failed", None, None
+    token = base.get("token") or secrets.token_hex(8)
     try:
         out = _Log(_file(folder, "log"), f"$ {cmd}\n")
         p = subprocess.Popen(["/bin/sh", "-c", cmd], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, start_new_session=True, env={**os.environ, "CI": "1"})
+                             stdin=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "CI": "1", MARK: token})
         _running[key] = p
         reader = threading.Thread(target=out.pump, args=(p.stdout,), name=f"verify-out-{key[:8]}", daemon=True)
         reader.start()
@@ -221,7 +225,7 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
         except subprocess.TimeoutExpired:
             out.write(f"\n[stopped after {TIMEOUT // 60} minutes]\n")
         finally:
-            _kill(p)                                     # what the command left behind (watchers, servers)
+            _kill(p, token)                              # what the command left behind (watchers, servers)
         if code is None:
             p.wait()
         reader.join(5)                                   # a process that kept the output open: not waited for
@@ -278,10 +282,27 @@ def _descendants(pid: int) -> list[int]:
     return out
 
 
-def _kill(p: subprocess.Popen) -> None:
+def _marked(token: str) -> list[int]:
+    """The processes started by the run whose MARK is `token`: they inherit it, even after a setsid and once the
+    command itself exited (its children then belong to init: _descendants no longer sees them)."""
+    want, out = f"{MARK}={token}".encode() + b"\0", []
+    if not token:
+        return out
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            if want in (d / "environ").read_bytes():
+                out.append(int(d.name))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _kill(p: subprocess.Popen, token: str = "") -> None:
     """The command's process group, and - while it runs - every process it started that moved to a group of its
-    own (once it exited, its pid may belong to another process: only its group is killed)."""
+    own (once it exited, its pid may belong to another process: only its group is killed), and every process that
+    still carries the run's mark (a daemon started with setsid that outlived the command)."""
     tree = _descendants(p.pid) if p.poll() is None else []
+    tree += [c for c in _marked(token) if c not in tree and c != os.getpid()]
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except OSError:
