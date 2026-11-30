@@ -73,9 +73,13 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
   const abs = Math.abs(diff)
   const rtf = cached('r', lang, undefined, () => new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' }))
   if (abs < 45) return rtf.format(0, 'second')
-  if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute')
-  if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour')
-  if (abs < 86400 * 30) return rtf.format(Math.round(diff / 86400), 'day')
-  if (abs < 86400 * 365) return rtf.format(Math.round(diff / (86400 * 30)), 'month')
-  return rtf.format(Math.round(diff / (86400 * 365)), 'year')
+  // Each unit is chosen on the rounded value: 59 min 50 s is "1 h", not "60 min".
+  const sign = diff < 0 ? -1 : 1
+  const units: [number, number, Intl.RelativeTimeFormatUnit][] = [
+    [60, 60, 'minute'], [3600, 24, 'hour'], [86400, 30, 'day'], [86400 * 30, 12, 'month']]
+  for (const [size, max, unit] of units) {
+    const k = Math.round(abs / size)
+    if (k < max) return rtf.format(sign * k, unit)
+  }
+  return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }

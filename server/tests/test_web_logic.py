@@ -1033,3 +1033,12 @@ def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path)
         Intl.DateTimeFormat = O
         return [built <= 2, [...shown]]""")
     assert out == [True, [True]]
+
+
+def test_a_relative_time_switches_unit_on_the_rounded_value(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const now = 1e9
+        const r = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' })
+        const got = [-3590, 86399, 86400 * 29.9, 86400 * 359, -120, 7200].map((d) => m.fmtRelative(now + d, 'en', now))
+        return [got, [r.format(-1, 'hour'), r.format(1, 'day'), r.format(1, 'month'), r.format(1, 'year'),
+                      r.format(-2, 'minute'), r.format(2, 'hour')]]""")
+    assert out[0] == out[1]
