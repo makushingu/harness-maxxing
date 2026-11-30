@@ -12,7 +12,7 @@ import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, isImage, quotedFile, quotesMarkdown, thumbUrl } from './util'
+import { baseName, isImage, noteOf, quotedFile, quotesMarkdown, thumbUrl } from './util'
 import { QuotedFile } from './QuotedFile'
 import { pastedFile, pastedName } from './pasteAsFile'
 import { VoiceButton } from '@/features/voice/VoiceButton'
@@ -91,14 +91,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const qi = Math.min(qAt.i, Math.max(0, quotes.length - 1))
   const shownQuote = quotes[qi]
   const noteFor = quotesFolded ? undefined : shownQuote
-  const text = noteFor !== undefined ? notes[noteFor] || '' : prompt
+  const text = noteFor !== undefined ? noteOf(notes, noteFor) : prompt
   const noteRef = React.useRef(noteFor)
   noteRef.current = noteFor
   // what the box shows: the note of the shown quote, or the message (stable: read at call time)
   const setText = React.useCallback((v: React.SetStateAction<string>) => {
     const q = noteRef.current
     if (q === undefined) return setPrompt(v)
-    setNotes((cur) => ({ ...cur, [q]: typeof v === 'function' ? v(cur[q] || '') : v }))
+    setNotes((cur) => ({ ...cur, [q]: typeof v === 'function' ? v(noteOf(cur, q)) : v }))
   }, [])
   // files still uploading from a previous visit come back with their progress (see uploads.ts)
   const [atts, setAtts] = React.useState<Att[]>(() => [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: null, preview: null }))])
@@ -407,9 +407,9 @@ export const Composer = React.forwardRef<ComposerHandle, {
     const body = voiceText ? (typed ? `${typed}\n\n${voiceText}` : voiceText) : typed
     if (blocked || (!body && ready.length === 0 && quotes.length === 0)) return
     const paths = ready.map((a) => a.path!) as string[]
-    const keptNotes = Object.fromEntries(quotes.filter((q) => notes[q]?.trim()).map((q) => [q, notes[q].trim()]))
+    const keptNotes = Object.fromEntries(quotes.filter((q) => noteOf(notes, q).trim()).map((q) => [q, noteOf(notes, q).trim()]))
     const sent = [quotesMarkdown(quotes, keptNotes), body].filter(Boolean).join('\n\n')
-    const named = usedMentions(body, picked)
+    const named = usedMentions(sent, picked) // a name written in a quote's note counts too
     const keptPicked = picked
     setPicked([])
     setPrompt('')
@@ -510,7 +510,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // until the text changes.
   const [slashOff, setSlashOff] = React.useState<string | null>(null)
   const [expanded, setExpanded] = React.useState<string[]>([])
-  const menu = props.commands && slashOff !== text ? slashItems(text, props.commands, expanded) : null
+  const menu = props.commands && noteFor === undefined && slashOff !== text ? slashItems(text, props.commands, expanded) : null
   // The "@" menu (when no "/" menu): open while an "@name" is typed just before the caret.
   const [caret, setCaret] = React.useState(0)
   const [picked, setPicked] = React.useState<MentionTarget[]>([])
@@ -700,7 +700,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     setQuotes((cur) => cur.filter((x) => x !== q))
     setNotes(({ [q]: _gone, ...rest }) => rest)
   }
-  const noteCount = quotes.filter((q) => notes[q]?.trim()).length
+  const noteCount = quotes.filter((q) => noteOf(notes, q).trim()).length
   const goQuote = (d: 1 | -1) => {
     const i = qi + d
     if (i >= 0 && i < quotes.length) setQAt({ i, dir: d > 0 ? 'next' : 'prev' })

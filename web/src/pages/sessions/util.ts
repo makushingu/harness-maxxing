@@ -260,13 +260,17 @@ export const quotedFile = (q: string): string | null => (q.startsWith(FILE_QUOTE
 /** Quote notes: what the user wrote about one quote, sent on its own paragraph right under it, after NOTE_MARK. */
 export type QuoteNotes = Record<string, string>
 export const NOTE_MARK = '↳ '
+/** The note of a quote, '' when none: own keys only (a quote "constructor" must not read Object.prototype). */
+export const noteOf = (notes: QuoteNotes, q: string): string => (Object.hasOwn(notes, q) && typeof notes[q] === 'string' ? notes[q] : '')
 
 export function quotesMarkdown(quotes: string[], notes: QuoteNotes = {}): string {
   return quotes
     .map((q) => {
       const block = q.split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n')
-      const note = (notes[q] || '').trim()
-      return note ? `${block}\n\n${NOTE_MARK}${note.replace(/\s*\n\s*/g, ' ')}` : block
+      const note = noteOf(notes, q).trim()
+      // each line of the note after the mark (an empty line would end it)
+      const lines = note.split('\n').map((l) => l.trim()).filter(Boolean)
+      return note ? `${block}\n\n${lines.map((l) => NOTE_MARK + l).join('\n')}` : block
     })
     .join('\n\n')
 }
@@ -280,12 +284,17 @@ export function splitQuotes(text: string): { quotes: string[]; notes: QuoteNotes
   const quotes: string[] = []
   let cur: string[] | null = null
   let i = 0
+  let inNote = false // the line before was a line of the note of the last quote
   for (; i < lines.length; i++) {
     const l = lines[i]
+    const last = quotes[quotes.length - 1]
+    const isNote: boolean = !cur && quotes.length > 0 && l.startsWith(NOTE_MARK.trim()) && (inNote || !Object.hasOwn(notes, last))
+    inNote = isNote
     if (l.startsWith('>')) (cur ??= []).push(l.replace(/^> ?/, ''))
-    else if (!cur && quotes.length && l.startsWith(NOTE_MARK.trim()) && !(quotes[quotes.length - 1] in notes))
-      notes[quotes[quotes.length - 1]] = l.slice(NOTE_MARK.trim().length).trim()
-    else if (l.trim()) break
+    else if (isNote) {
+      const n = l.slice(NOTE_MARK.trim().length).trim()
+      notes[last] = Object.hasOwn(notes, last) ? `${notes[last]}\n${n}` : n
+    } else if (l.trim()) break
     else if (cur) {
       quotes.push(cur.join('\n').trim())
       cur = null
