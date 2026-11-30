@@ -21,8 +21,9 @@ from .codediff import GitError
 log = logging.getLogger("maxxing.taskflow")
 
 
-def _edit(change) -> bool:
-    """Apply `change(tasks) -> bool` to the board and save it when it returns True (retried on an outside edit)."""
+def _edit(change, strict: bool = False) -> bool:
+    """Apply `change(tasks) -> bool` to the board and save it when it returns True (retried on an outside edit).
+    A damaged tasks.json: False, or board.CorruptFile raised when `strict` (a request must not read it as no task)."""
     from .api import tasks as board
     for _ in range(3):
         try:
@@ -35,6 +36,8 @@ def _edit(change) -> bool:
         except board._Changed:
             continue
         except board.CorruptFile:
+            if strict:
+                raise
             return False
     return False
 
@@ -56,7 +59,11 @@ def link(tid: str, sid: str) -> dict:
             t["done_at"] = None
         found.update(t)
         return True
-    _edit(change)
+    from .api import tasks as board
+    try:
+        _edit(change, strict=True)
+    except board.CorruptFile as e:
+        raise GitError(409, "corrupt_file", str(e)) from None
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     return found

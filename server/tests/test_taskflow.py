@@ -1,8 +1,11 @@
 """A task and the session that does it (taskflow.py): its branch, its pull request, done when it is merged."""
 from pathlib import Path
 
+import pytest
+
 from conftest import wait_idle
 from maxxing import gitview, taskflow
+from maxxing.codediff import GitError
 from maxxing.sessions import store
 from test_worktrees import _git, _new, code  # noqa: F401  (fixture)
 
@@ -156,3 +159,21 @@ def test_a_hand_edited_merged_that_is_not_an_object_does_not_stop_the_follow(cli
     board.tasks_path().write_text(json.dumps(data))
     task = next(t for t in client.get("/api/tasks").json()["tasks"] if t["id"] == tid)
     assert taskflow._follow(task) is None                  # delivered: nothing more to read, no AttributeError
+
+
+def _one_task(**kw):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "t1", "title": "x", "status": "todo", "created": 1, "updated": 1,
+                                           **kw}))
+    board.save(data)
+    return board
+
+
+def test_linking_a_task_on_a_damaged_board_is_not_a_missing_task(mx, monkeypatch):
+    board = _one_task()
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    board.tasks_path().write_text('{"tasks": [')                # damaged by a hand edit
+    with pytest.raises(GitError) as e:
+        taskflow.link("t1", "s1")
+    assert (e.value.status, e.value.code) == (409, "corrupt_file")
