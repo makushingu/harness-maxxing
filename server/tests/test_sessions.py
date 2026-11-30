@@ -118,10 +118,11 @@ def test_failed_turn_sets_error(client, topic):
     assert any(e["type"] == "result" and e["ok"] is False for e in evs)
 
 
-def test_resume_failure_falls_back_to_new_thread(client, topic, mx):
+@pytest.mark.parametrize("fail", ["RESUME_FAIL", "RESUME_FAIL0"])    # 0: exit code 0, nothing on stderr (Claude 2.1.3xx)
+def test_resume_failure_falls_back_to_new_thread(client, topic, mx, fail):
     s = client.post("/api/sessions", json={"path": topic, "message": "start NOTOOL"}).json()
     wait_idle(client, s["id"])
-    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "RESUME_FAIL NOTOOL"})
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": f"{fail} NOTOOL"})
     s2 = wait_idle(client, s["id"])
     assert s2["state"] == "idle" and s2["turns"] == 2
     meta = store.read(s["id"])

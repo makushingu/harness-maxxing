@@ -668,7 +668,7 @@ class Runner:
         if a.handover:
             self.keep_proc = True
         self.warm_proc = a.warm
-        if fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover and _thread_exists(a):
+        if fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover and _thread_exists(a):
             # the thread was created by an earlier turn killed before Harness recorded it: resume it
             store.update(self.sid, fresh=False)
             fresh = False
@@ -676,7 +676,7 @@ class Runner:
             a = self.attempt(base + ["--resume", csid], prompt, cwd, env, timeout_s, hold=True, csid=csid,
                              prev_total=store.thread_prev_cost(meta, csid), prev_est=store.thread_estimated(meta, csid))
             a.fresh = False
-        if not fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover and _resume_lost(a):
+        if not fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover and _resume_lost(a):
             csid = str(uuid.uuid4())
             store.update(self.sid, csid=csid, fresh=True)
             self.note("The previous conversation thread was no longer available. A new thread was started in "
@@ -1872,6 +1872,12 @@ def _free_stale_claim(csid: str, env: dict) -> int:
 def _thread_exists(a: Attempt) -> bool:
     """`--session-id` refused because that thread already exists."""
     return bool(re.search(r"session id .{0,80} is already in use", a.stderr, re.I))
+
+
+def _failed_start(a: Attempt) -> bool:
+    """Claude did not start the turn: a non-zero exit, or (Claude Code 2.1.3xx) exit 0 with an error result
+    ("No conversation found with session ID", "Session ID ... is already in use")."""
+    return a.rc != 0 or bool(isinstance(a.result, dict) and a.result.get("is_error"))
 
 
 def _resume_lost(a: Attempt) -> bool:
