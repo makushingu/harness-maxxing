@@ -285,7 +285,7 @@ function GitNav({ repo, query }: { repo: string | null; query: string }) {
               onClick={() => !needle && fold(s.id)}
               aria-expanded={!closed}
               className={cn(
-                'flex w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+                'flex w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-sm max-md:text-[15px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
                 touch ? 'h-11' : 'h-9',
               )}
               data-testid="git-fold"

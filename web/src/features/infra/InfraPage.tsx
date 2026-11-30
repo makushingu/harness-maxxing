@@ -79,7 +79,7 @@ function InfraNav({ tab, onTab, items, search }: { tab: Tab; onTab: (t: Tab) => 
                   onClick={() => onTab(e.id)}
                   aria-current={tab === e.id ? 'page' : undefined}
                   className={cn(
-                    'relative flex h-9 w-full flex-col justify-center rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-11',
+                    'relative flex h-9 w-full flex-col justify-center rounded-md px-2.5 text-sm max-md:text-[15px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-11',
                     tab === e.id && 'bg-accent font-medium text-foreground hover:bg-accent',
                   )}
                   data-testid={`infra-tab-${e.id}`}

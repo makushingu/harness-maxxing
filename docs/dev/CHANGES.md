@@ -11,7 +11,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `is_error` and `errors`), so the fallbacks keyed on `a.rc != 0` never ran. `_failed_start(a)` = rc != 0 or an error
   result, for both the lost-thread and the thread-already-created fallbacks. fake_claude `RESUME_FAIL0` = that exit 0.
 - Sessions tree (`pages/sessions/Tree.tsx`): project, topic, session and drill-title rows `text-[13px]` -> `text-sm` (14 px,
-  as `navRow` and the other second bars); the `max-md:text-[15px]` of the phone is unchanged.
+  as `navRow` and the other second bars); the `max-md:text-[15px]` of the phone is unchanged. On a phone (`max-md`)
+  the other lists follow it at 15 px: `navRow`, `ListEntry`, AgentsList rows, ProjectNav, feed sources, Git, Infra,
+  Team chats and friends.
 - Agents, failed run marked as read: `POST .../seen` `{errors: true}` -> state `errors_seen_at`, `status()` `failed_seen`
   (last result failed and not newer), the open `failed` alert resolved. Sent by the agent's menu (`agent-menu-read`, shown
   when unread or failed) and `useMarkAllSeen` (agents with a failed run included); opening the agent sends `{}`.

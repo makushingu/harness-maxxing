@@ -12,7 +12,7 @@ export const navRow = (collapsed: boolean, active?: boolean) =>
     // by `transform: scale()` (composited, no layout or style per frame; Chromium never composites the independent
     // `scale` property on an <svg>). A fine stroke (1.7, 2 on the current page) whatever the icon's own
     // attribute, so every row of the bar has the same weight (folded, divided by the scale so it looks the same).
-    'mx-nav-row group relative flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+    'mx-nav-row group relative flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm max-md:text-[15px] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
     '[&>svg]:transition-transform [&>svg]:duration-300 [&>svg]:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:[&>svg]:transition-none',
     // the highlight itself is ActiveMark's pill, so it can glide to the next row
     active ? 'isolate text-foreground' : '',

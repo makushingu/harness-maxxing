@@ -302,7 +302,7 @@ function GroupRow({ group: g, rise: r }: { group: AgentGroup; rise: Rise }) {
         )}
       </span>
       <span className="grid min-w-0 flex-1">
-        <span className={cn('truncate text-sm', unread ? 'font-semibold' : 'font-medium')}>
+        <span className={cn('truncate text-sm max-md:text-[15px]', unread ? 'font-semibold' : 'font-medium')}>
           <Sensitive length={8}>{g.display_name}</Sensitive>
         </span>
         {speaker ? (
@@ -377,7 +377,7 @@ function AgentRow({ agent: a, index, layout, rise: r }: { agent: Agent; index: n
       </span>
       <span className="grid min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">
-          <span className={cn('truncate text-sm', unread > 0 || state === 'waiting' ? 'font-semibold' : 'font-medium', state === 'off' && 'text-muted-foreground')}>
+          <span className={cn('truncate text-sm max-md:text-[15px]', unread > 0 || state === 'waiting' ? 'font-semibold' : 'font-medium', state === 'off' && 'text-muted-foreground')}>
             <Sensitive length={8}>{a.display_name}</Sensitive>
           </span>
           <SilentMark agent={a} />
