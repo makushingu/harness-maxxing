@@ -29,6 +29,8 @@ REF_ROOT = "refs/maxxing"
 MAX_FILES = 400                     # files listed per repository and view
 MAX_DIFF_LINES = 2000               # lines of one file's diff sent at once ("show everything" lifts it)
 MAX_LINE_CHARS = 2000               # characters of one line (a minified file is one line of megabytes): idem
+MAX_FULL_LINES = 100_000            # "show everything" still stops there (a file of hundreds of MB)
+MAX_FULL_CHARS = 32 * 1024 * 1024
 KEEP_DAYS = 30                      # photos older than this are deleted by `prune`
 
 # writes keep the repository's hooks (a commit-msg or pre-push hook is the owner's own rule)
@@ -278,10 +280,15 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
 def diff(repo: Path, a: str, b: str, path: str, old: str | None = None, full: bool = False) -> dict:
-    """One file's diff between two tree-ish, as hunks of lines [{t: ' '|'+'|'-', o, n, s}]."""
-    raw = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", a, b, "--",
-               *([old] if old and old != path else []), path, env=_LITERAL)
-    return {"path": path, **parse_patch(raw, full)}
+    """One file's diff between two tree-ish, as hunks of lines [{t: ' '|'+'|'-', o, n, s}]. git is stopped once
+    the lines shown are read: MAX_DIFF_LINES, or MAX_FULL_LINES / MAX_FULL_CHARS with "show everything"."""
+    lines, chars = (MAX_FULL_LINES, MAX_FULL_CHARS) if full else (MAX_DIFF_LINES + 200, MAX_DIFF_LINES * MAX_LINE_CHARS)
+    raw, stopped = _git_capped(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", a, b, "--",
+                               *([old] if old and old != path else []), path, chars=chars, lines=lines, env=_LITERAL)
+    out = parse_patch(raw, full)
+    if stopped:
+        out["cut"] = True
+    return {"path": path, **out}
 
 
 def parse_patch(raw: str, full: bool = False) -> dict:
@@ -304,7 +311,7 @@ def parse_patch(raw: str, full: bool = False) -> dict:
             continue
         if not full and total >= MAX_DIFF_LINES:
             cut = True
-            continue
+            break
         t, s = ln[0], ln[1:]
         if not full and len(s) > MAX_LINE_CHARS:
             s, cut = s[:MAX_LINE_CHARS] + " …", True

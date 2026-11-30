@@ -444,3 +444,18 @@ def test_the_diff_for_a_commit_message_stops_git_at_its_limit(repo, monkeypatch)
     d = codediff.raw_diff(repo, head, now, 40_000)
     assert whole > 1_000_000 and len(d) == 40_000
     assert "big.txt" in d.split("\n\n", 1)[0] and "a.txt" in d.split("\n\n", 1)[0]     # the stat comes first
+
+
+def test_a_huge_file_diff_stops_git_even_when_everything_is_asked(repo, monkeypatch):
+    (repo / "big.txt").write_text("".join(f"line {i}\n" for i in range(300_000)))
+    now, head = codediff.snapshot(repo), codediff.head_sha(repo)
+    real = codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (_ for _ in ()).throw(AssertionError("read whole"))
+                        if a and a[0] == "diff" else real(r, *a, **k))
+    d = codediff.diff(repo, head, now, "big.txt")
+    assert d["cut"] and d["lines"] == codediff.MAX_DIFF_LINES
+    monkeypatch.setattr(codediff, "MAX_FULL_LINES", 50_000)
+    d = codediff.diff(repo, head, now, "big.txt", full=True)
+    assert d["cut"] and 40_000 < d["lines"] <= 50_000
+    small = codediff.diff(repo, head, codediff.snapshot(repo), "a.txt", full=True)
+    assert not small["cut"]
