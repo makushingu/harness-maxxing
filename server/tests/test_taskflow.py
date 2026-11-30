@@ -110,7 +110,7 @@ def test_a_task_linked_again_while_github_is_read_keeps_its_new_session(mx, monk
                                            "created": 1, "updated": 1}))
     board.save(data)
 
-    def follow(t):                                   # the owner starts the task again during the round
+    def follow(t, seen=None):                       # the owner starts the task again during the round
         taskflow.link("t1", "new")
         return {"branch": "b", "github": "acme/app", "pr": None, "checks": None,
                 "merged": {"number": 1, "url": "u", "sha": "s"}}, True
@@ -128,7 +128,7 @@ def test_a_delivery_written_during_a_round_is_not_undone(mx, monkeypatch):
                                            "created": 1, "updated": 1}))
     board.save(data)
 
-    def follow(t):                                   # the copy is merged here while GitHub is read
+    def follow(t, seen=None):                       # the copy is merged here while GitHub is read
         taskflow.merged_here("s1", "b")
         return {"branch": "b", "github": "acme/app", "pr": {"number": 7}, "checks": None, "merged": None}, False
     monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
@@ -245,3 +245,39 @@ def test_a_rescan_asked_while_one_runs_is_not_dropped(mx, monkeypatch):
     while "B" not in calls and real_time.time() < deadline:
         nap(0.02)
     assert calls == ["A", "B"]
+
+
+def test_a_hand_written_merged_sha_does_not_delete_an_unmerged_branch(client, code):
+    import json
+    from maxxing.api import tasks as board
+    tid, s, clone = _started(client, code)
+    folder, branch = Path(s["worktree"]["path"]), s["worktree"]["branch"]
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-qm", "work never pushed nor merged")
+    for sha in (branch, "HEAD"):                     # tasks.json edited by hand: a ref, not the id of a commit
+        data = json.loads(board.tasks_path().read_text())
+        for t in data["tasks"]:
+            if t["id"] == tid:
+                t["work"] = {"branch": branch, "merged": {"number": 1, "sha": sha}}
+        board.tasks_path().write_text(json.dumps(data))
+        taskflow.scan()
+        assert branch in _git(clone, "branch"), sha
+
+
+def test_tasks_sharing_a_session_read_it_once_per_round(client, code, monkeypatch):
+    import json
+    from maxxing import worktrees
+    from maxxing.api import tasks as board
+    tid, s, clone = _started(client, code)
+    data = json.loads(board.tasks_path().read_text())
+    one = next(t for t in data["tasks"] if t["id"] == tid)
+    data["tasks"] += [{**one, "id": f"{tid}-{i}"} for i in range(20)]
+    board.tasks_path().write_text(json.dumps(data))
+    calls = {"read": 0, "live": 0}
+    real_read, real_live = store.read, worktrees.live
+    monkeypatch.setattr(store, "read", lambda sid: calls.__setitem__("read", calls["read"] + 1) or real_read(sid))
+    monkeypatch.setattr(worktrees, "live", lambda m: calls.__setitem__("live", calls["live"] + 1) or real_live(m))
+    taskflow.scan()
+    assert calls["read"] <= 2 and calls["live"] <= 2, calls
+    works = {json.dumps(t.get("work"), sort_keys=True) for t in board.load(copy_=False)["tasks"] if t["session"] == s["id"]}
+    assert len(works) == 1

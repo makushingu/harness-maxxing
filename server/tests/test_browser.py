@@ -44,6 +44,12 @@ def test_a_public_address_written_another_way_is_still_an_address():
         assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
 
 
+def test_a_public_address_with_a_character_the_browser_ignores_is_still_an_address():
+    from maxxing.browser import rules
+    for url in ("https://8.8.8\u00ad.8/", "https://1.1\u034f.1.1/", "https://8.8.8.8\u200b/"):
+        assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
+
+
 def test_a_list_of_domains_allows_only_its_sites_and_their_subdomains():
     from maxxing.browser import rules
     sites = [rules.clean_site(x) for x in ["Example.com", "https://shop.acme.io/path", "*.blog.dev"]]
@@ -1565,6 +1571,23 @@ def test_a_profile_picture_is_empty_while_it_sleeps(client, mx):
     assert client.get("/api/browser/profiles/main/picture").status_code == 204
     assert client.get("/api/browser/profiles/nope/picture").status_code == 404
     assert client.post("/api/browser/profiles/main/files", files={"files": ("a.txt", b"x")}).status_code == 409
+
+
+def test_an_unchanged_picture_is_not_sent_again(client, mx, monkeypatch):
+    from maxxing.browser import pool as pool_mod
+    client.put("/api/settings", json={"browser_feature": True})
+    shot = {"data": b"\xff\xd8jpeg-1"}
+
+    async def thumb(pid, nav, width=480):
+        return shot["data"]
+    monkeypatch.setattr(pool_mod.pool(), "thumb", thumb)
+    r = client.get("/api/browser/profiles/main/picture")
+    assert r.status_code == 200 and r.content == shot["data"] and r.headers["etag"]
+    again = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and not again.content and again.headers["etag"] == r.headers["etag"]
+    shot["data"] = b"\xff\xd8jpeg-2"
+    moved = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert moved.status_code == 200 and moved.content == shot["data"]
 
 
 # ---- navigators ----------------------------------------------------------------------------------------------------

@@ -38,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import hashlib
 import json
 import logging
 import secrets
@@ -325,13 +326,18 @@ async def new_tab(pid: str, body: TabIn) -> dict:
 
 
 @router.get("/profiles/{pid}/picture", dependencies=AUTH)
-async def picture(pid: str, nav: str = navs.ME, w: int = 480) -> Response:
-    """A small JPEG of a navigator's tab (the one in front, else the one used last); 204 while it is not running."""
+async def picture(request: Request, pid: str, nav: str = navs.ME, w: int = 480) -> Response:
+    """A small JPEG of a navigator's tab (the one in front, else the one used last); 204 while it is not running,
+    304 when it is the picture the card already has (its ETag): a page that does not move is not sent again."""
     _profile(pid)
     data = await pool_mod.pool().thumb(pid, _nav(nav), w)
     if not data:
         return Response(status_code=204)
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    tag = '"' + hashlib.blake2b(data, digest_size=12).hexdigest() + '"'
+    head = {"Cache-Control": "no-store", "ETag": tag}
+    if tag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=head)
+    return Response(data, media_type="image/jpeg", headers=head)
 
 
 @router.post("/profiles/{pid}/files", dependencies=AUTH)

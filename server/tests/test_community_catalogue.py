@@ -91,3 +91,57 @@ def test_a_damaged_archive_of_a_listing_is_a_clear_error(mx, monkeypatch):
         if url.endswith("/api/items") else bytes(raw))
     with pytest.raises(community.PackageError, match="cannot be read"):
         community.check_listing("demo-page")
+
+
+def test_a_download_sent_drop_by_drop_stops_at_its_deadline(monkeypatch):
+    import http.server
+    import threading
+    import time
+
+    class Drip(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            for _ in range(1000):
+                try:
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                except OSError:
+                    return
+                time.sleep(0.05)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(community, "DOWNLOAD_DEADLINE", 0.5)
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(community.PackageError, match="too slow"):
+            community._get(f"http://127.0.0.1:{srv.server_port}/api/items", 4096)
+    finally:
+        srv.shutdown()
+    assert time.monotonic() - t0 < 5
+
+
+def test_pages_opened_together_download_the_catalogue_once(mx, monkeypatch):
+    import threading
+    import time
+    calls = []
+
+    def get(url, cap):
+        calls.append(url)
+        time.sleep(0.2)
+        return json.dumps({"items": []}).encode()
+    monkeypatch.setattr(community, "_get", get)
+    community._cache.update(at=0.0, items=[])
+    threads = [threading.Thread(target=community.catalogue) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1
+    community.catalogue(fresh=True)
+    assert len(calls) == 2

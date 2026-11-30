@@ -257,10 +257,14 @@ def test_advanced_css_cannot_cover_the_app(tmp_path):
     for bad in ["& body::after { content: ''; position: absolute; inset: 0; z-index: 2147483647; background: #000 }",
                 "& aside { position: if(media(min-width: 0px): fixed; else: static) }",
                 "& aside::after { content: attr(title) }", "& aside { z-index: 10 }", "& aside { z-index: calc(9 + 1) }",
-                "& aside {\n  z-index: 99\n}"]:
+                "& aside {\n  z-index: 99\n}",
+                "& body::after { content: 'Session expired'; position: absolute; inset: 0; z-index: 9; background: #000 }",
+                "&::before { content: ''; position: absolute; inset: 0; z-index: 9 }",
+                "&.dark body:after { content: ''; position: sticky; z-index: 9 }", ":root::after { content: '' }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "cover", {"name": "C", "css": bad}))
         assert t["css"] is None and any(w.startswith("css:") for w in warn), bad
-    for ok in ["& aside { z-index: 2; opacity: .9 }", "& aside { z-index: auto !important }"]:
+    for ok in ["& aside { z-index: 2; opacity: .9 }", "& aside { z-index: auto !important }",
+               "& aside::before { content: '' }", "& .body::after, & tbody::after { content: '' }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "fine", {"name": "F", "css": ok}))
         assert t["css"], (ok, warn)
 

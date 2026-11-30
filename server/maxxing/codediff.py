@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +30,8 @@ REF_ROOT = "refs/maxxing"
 MAX_FILES = 400                     # files listed per repository and view
 MAX_DIFF_LINES = 2000               # lines of one file's diff sent at once ("show everything" lifts it)
 MAX_LINE_CHARS = 2000               # characters of one line (a minified file is one line of megabytes): idem
+MAX_FULL_LINES = 100_000            # "show everything" still stops there (a file of hundreds of MB)
+MAX_FULL_CHARS = 32 * 1024 * 1024
 KEEP_DAYS = 30                      # photos older than this are deleted by `prune`
 
 # writes keep the repository's hooks (a commit-msg or pre-push hook is the owner's own rule)
@@ -69,6 +72,49 @@ def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIM
 
 def _git(repo: Path, *args: str, **kw) -> str:
     return _run(repo, *args, **kw).stdout
+
+
+def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, env: dict | None = None,
+                timeout: int = GIT_TIMEOUT) -> tuple[str, bool]:
+    """A read-only git command's output, stopped (git killed) after `chars` characters or `lines` lines:
+    (text, cut). A file of hundreds of MB is never read whole for the few thousand lines that are shown."""
+    pre = ["git", *SAFE_GIT, *_filter_overrides(repo), "-C", str(repo)]
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as err:
+        try:
+            p = subprocess.Popen([*pre, *args], stdout=subprocess.PIPE, stderr=err, env=_env(env))
+        except FileNotFoundError:
+            raise GitError(500, "no_git", "git is not installed on this server") from None
+        except ValueError:
+            raise GitError(400, "bad_argument", "a git argument contains a NUL byte") from None
+        buf, n, cut = bytearray(), 0, False
+        try:
+            while True:
+                if time.monotonic() > deadline:
+                    raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s")
+                chunk = p.stdout.read1(256 * 1024)
+                if not chunk:
+                    break
+                buf += chunk
+                n += chunk.count(b"\n")
+                if len(buf) > chars * 4 or (lines is not None and n > lines):     # 4: UTF-8 bytes per character
+                    cut = True
+                    break
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+            code = p.wait()
+        if not cut and code != 0:
+            err.seek(0)
+            msg = (err.read().decode(errors="replace").strip() or "git failed").splitlines()
+            raise GitError(400, "git_failed", "\n".join(msg[-6:])[:800])
+    text = buf.decode(errors="replace")
+    if lines is not None and text.count("\n") > lines:
+        text, cut = "\n".join(text.split("\n", lines + 1)[:lines]), True
+    if len(text) > chars:
+        text, cut = text[:chars], True
+    return text, cut
 
 
 # ---- repositories ---------------------------------------------------------------------------------------------
@@ -114,11 +160,39 @@ def head_sha(repo: Path) -> str | None:
 
 # ---- photos ---------------------------------------------------------------------------------------------------
 
+SNAP_TTL = 3.0                      # seconds a photo taken for a view is reused by the next view / file diff
+_snaps: dict[str, tuple[tuple, float, str]] = {}
+_snaps_lock = threading.Lock()
+
+
+def _index_stamp(index: Path) -> tuple | None:
+    try:
+        st = index.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 def snapshot(repo: Path, ref: str | None = None) -> str:
-    """Photograph the working tree; returns a commit sha (kept under `ref` when given)."""
+    """Photograph the working tree; returns a commit sha (kept under `ref` when given). Without `ref` (a view, a
+    file's diff), a photo taken less than SNAP_TTL seconds ago with the same HEAD and index is reused: opening the
+    Changes view and its files does not hash the whole tree again each time."""
     real_index = Path(_git(repo, "rev-parse", "--git-path", "index").strip())
     if not real_index.is_absolute():
         real_index = repo / real_index
+    key = (head_sha(repo), _index_stamp(real_index))
+    if ref is None:
+        with _snaps_lock:
+            got = _snaps.get(str(repo))
+        if got and got[0] == key and time.monotonic() - got[1] < SNAP_TTL:
+            return got[2]
+    sha = _photo(repo, real_index, key[0], ref)
+    with _snaps_lock:
+        _snaps[str(repo)] = (key, time.monotonic(), sha)
+    return sha
+
+
+def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
     with tempfile.TemporaryDirectory(prefix="mx-snap-") as tmp:
         idx = Path(tmp) / "index"
         if real_index.exists():
@@ -126,7 +200,6 @@ def snapshot(repo: Path, ref: str | None = None) -> str:
         env = {"GIT_INDEX_FILE": str(idx)}
         _git(repo, "add", "-A", "--", ".", env=env, timeout=WRITE_TIMEOUT)
         tree = _git(repo, "write-tree", env=env).strip()
-    head = head_sha(repo)
     ident = {"GIT_AUTHOR_NAME": "Harness", "GIT_AUTHOR_EMAIL": "harness@localhost",
              "GIT_COMMITTER_NAME": "Harness", "GIT_COMMITTER_EMAIL": "harness@localhost"}
     sha = _git(repo, "commit-tree", tree, *(["-p", head] if head else []), "-m", "Harness photo", env=ident).strip()
@@ -183,8 +256,28 @@ def _summary(repo: Path, pre: str, post: str, approx: bool, files: list[dict]) -
 
 # ---- reading --------------------------------------------------------------------------------------------------
 
+_numstats: dict[tuple[str, str, str], list[dict]] = {}
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
 def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[dict]:
-    """Files changed between two tree-ish: [{path, old, status, add, del, binary}]."""
+    """Files changed between two tree-ish: [{path, old, status, add, del, binary}]. Between two commit ids (they
+    never change) the answer is kept: a view opened again on the same photo does not diff the trees again."""
+    if paths or not (_SHA.fullmatch(a) and _SHA.fullmatch(b)):
+        return _numstat(repo, a, b, paths)
+    k = (str(repo), a, b)
+    with _snaps_lock:
+        got = _numstats.get(k)
+    if got is None:
+        got = _numstat(repo, a, b, None)
+        with _snaps_lock:
+            if len(_numstats) >= 64:
+                _numstats.pop(next(iter(_numstats)))
+            _numstats[k] = got
+    return [dict(f) for f in got]
+
+
+def _numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[dict]:
     st = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--name-status", "-z", a, b, "--", *(paths or []),
                 env=_LITERAL)
     ns = _git(repo, "diff", "--no-color", "--no-ext-diff", "-M", "--numstat", "-z", a, b, "--", *(paths or []),
@@ -225,18 +318,25 @@ def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[
     return out
 
 
-def raw_diff(repo: Path, a: str, b: str) -> str:
-    return _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--stat", "-p", a, b)
+def raw_diff(repo: Path, a: str, b: str, limit: int | None = None) -> str:
+    """The stat and patch of a..b; `limit`: its first characters only (git is stopped there, never read whole)."""
+    args = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--stat", "-p", a, b)
+    return _git(repo, *args) if limit is None else _git_capped(repo, *args, chars=limit)[0]
 
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
 def diff(repo: Path, a: str, b: str, path: str, old: str | None = None, full: bool = False) -> dict:
-    """One file's diff between two tree-ish, as hunks of lines [{t: ' '|'+'|'-', o, n, s}]."""
-    raw = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", a, b, "--",
-               *([old] if old and old != path else []), path, env=_LITERAL)
-    return {"path": path, **parse_patch(raw, full)}
+    """One file's diff between two tree-ish, as hunks of lines [{t: ' '|'+'|'-', o, n, s}]. git is stopped once
+    the lines shown are read: MAX_DIFF_LINES, or MAX_FULL_LINES / MAX_FULL_CHARS with "show everything"."""
+    lines, chars = (MAX_FULL_LINES, MAX_FULL_CHARS) if full else (MAX_DIFF_LINES + 200, MAX_DIFF_LINES * MAX_LINE_CHARS)
+    raw, stopped = _git_capped(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", a, b, "--",
+                               *([old] if old and old != path else []), path, chars=chars, lines=lines, env=_LITERAL)
+    out = parse_patch(raw, full)
+    if stopped:
+        out["cut"] = True
+    return {"path": path, **out}
 
 
 def parse_patch(raw: str, full: bool = False) -> dict:
@@ -259,7 +359,7 @@ def parse_patch(raw: str, full: bool = False) -> dict:
             continue
         if not full and total >= MAX_DIFF_LINES:
             cut = True
-            continue
+            break
         t, s = ln[0], ln[1:]
         if not full and len(s) > MAX_LINE_CHARS:
             s, cut = s[:MAX_LINE_CHARS] + " …", True

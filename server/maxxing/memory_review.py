@@ -325,7 +325,10 @@ def history(limit: int = 50) -> list[dict]:
         skill = it["level"] == "skill"
         if skill:
             k = it.get("skill") or {}
-            f = Path(str(k.get("folder"))) if it["action"] == "remove" else skill_file(it["path"], k).parent
+            try:
+                f = Path(str(k.get("folder"))) if it["action"] == "remove" else skill_file(it["path"], k).parent
+            except ValueError:
+                f = None
         else:
             f = levels(it["path"]).get(it["level"])
         try:
@@ -459,6 +462,11 @@ def skill_name(skill: dict) -> str:
 
 
 def skill_file(path: str, skill: dict) -> Path:
+    """Where the skill of the folder `path` (relative to the workspace) goes; ValueError when that is outside it."""
+    ws = config.workspace().resolve()
+    folder = (ws / path.strip("/")).resolve()
+    if folder != ws and ws not in folder.parents:
+        raise ValueError(f"{path!r} is not a folder of the workspace")
     return config.workspace() / path.strip("/") / ".claude" / "skills" / skill_name(skill) / "SKILL.md"
 
 

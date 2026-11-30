@@ -27,7 +27,35 @@ TARGETS = {                                           # download target -> file 
     "android": "harness-link.apk",
 }
 SAVE_AS = {"linux": "harness-link", "darwin": "harness-link", "windows": "harness-link.exe", "android": "harness-link.apk"}
-_download_lock = threading.Lock()
+_download_lock = threading.Lock()                  # guards _locks
+_locks: dict[str, threading.Lock] = {}
+
+
+def _lock_for(name: str) -> threading.Lock:
+    """One lock per file of the cache: an APK slow to download never holds up the desktop app of another device."""
+    with _download_lock:
+        return _locks.setdefault(name, threading.Lock())
+
+
+_verified: dict[str, tuple] = {}                    # a cached file already hashed, while it stays the same file
+
+
+def _cached_ok(cache: Path, want: str) -> bool:
+    """The cached app matches its checksum: hashed once (tens of MB), then known by its size, date and inode."""
+    try:
+        st = cache.stat()
+    except OSError:
+        return False
+    if not cache.is_file():
+        return False
+    key = (st.st_size, st.st_mtime_ns, st.st_ino, want)
+    if _verified.get(str(cache)) == key:
+        return True
+    with cache.open("rb") as f:
+        ok = hashlib.file_digest(f, "sha256").hexdigest() == want
+    if ok:
+        _verified[str(cache)] = key
+    return ok
 
 
 def manifest() -> dict:
@@ -77,11 +105,11 @@ def app_file(target: str) -> Path:
     if not want:
         raise DevicesError(404, "not_available", "Harness Link is not available for this system yet")
     cache = home() / "bin" / f"{man.get('version')}-{name}"
-    with _download_lock:                               # two downloads at once: the second one finds the cache
-        if cache.is_file():
-            with cache.open("rb") as f:
-                if hashlib.file_digest(f, "sha256").hexdigest() == want:
-                    return cache
+    if _cached_ok(cache, want):                        # outside any lock: a slow download of another app waits alone
+        return cache
+    with _lock_for(cache.name):                        # two downloads of this file at once: the second finds the cache
+        if _cached_ok(cache, want):
+            return cache
         import httpx
         url = str(man.get("url") or "").format(version=man.get("version"), name=name)
         try:
