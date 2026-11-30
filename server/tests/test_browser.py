@@ -1573,6 +1573,23 @@ def test_a_profile_picture_is_empty_while_it_sleeps(client, mx):
     assert client.post("/api/browser/profiles/main/files", files={"files": ("a.txt", b"x")}).status_code == 409
 
 
+def test_an_unchanged_picture_is_not_sent_again(client, mx, monkeypatch):
+    from maxxing.browser import pool as pool_mod
+    client.put("/api/settings", json={"browser_feature": True})
+    shot = {"data": b"\xff\xd8jpeg-1"}
+
+    async def thumb(pid, nav, width=480):
+        return shot["data"]
+    monkeypatch.setattr(pool_mod.pool(), "thumb", thumb)
+    r = client.get("/api/browser/profiles/main/picture")
+    assert r.status_code == 200 and r.content == shot["data"] and r.headers["etag"]
+    again = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and not again.content and again.headers["etag"] == r.headers["etag"]
+    shot["data"] = b"\xff\xd8jpeg-2"
+    moved = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert moved.status_code == 200 and moved.content == shot["data"]
+
+
 # ---- navigators ----------------------------------------------------------------------------------------------------
 def test_the_person_has_one_navigator_on_any_profile(mx):
     """"me" always exists (on main); it moves to another profile; a profile deleted sends it back to main."""

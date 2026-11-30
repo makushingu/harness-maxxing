@@ -817,7 +817,7 @@ BrowserAction   { at, session, nav, tool, args (values typed -> "<n chars>", url
 | POST | `/api/browser/profiles/{pid}/stop` | – | `BrowserState`; the profile sleeps (its tabs are kept, asleep) |
 | POST | `/api/browser/profiles/{pid}/sleep` | – | `BrowserState` + `slept`: every tab not shown sleeps |
 | POST | `/api/browser/profiles/{pid}/forget` | – | `BrowserState`; stopped, sign-ins, tabs and journal erased |
-| GET | `/api/browser/profiles/{pid}/picture?nav=me&w=480` | – | JPEG (`no-store`) of the tab shown in that navigator, else its last used, `w` 160..960 px wide; `204` while the profile is not running (never starts it) (`404 no_profile`) |
+| GET | `/api/browser/profiles/{pid}/picture?nav=me&w=480` | – | JPEG (`no-store`) of the tab shown in that navigator, else its last used, `w` 160..960 px wide; `204` while the profile is not running (never starts it); an `ETag`, `304` with `If-None-Match` when the picture is the same (`404 no_profile`) |
 | POST | `/api/browser/profiles/{pid}/files?nav=me` | multipart `files` (<= 20, 50 MB each) | `BrowserState`; given to the page of that navigator that asked (its file input, `chooser`), copied into the profile's uploads folder (`409 no_chooser`, `413 too_large`) |
 | POST | `/api/browser/profiles/{pid}/tabs` | `{url?, nav?}` (`me`) | `BrowserState` of that navigator; a new tab of the person in it, in that navigator's window (`400 refused` for a page its rules refuse) |
 | POST | `/api/browser/profiles/{pid}/tabs/{key}/show` | – | `BrowserState`; shows it, wakes an asleep one (`404 no_tab`) |
