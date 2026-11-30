@@ -924,3 +924,21 @@ def test_devices_json_with_entries_that_cannot_be_read_is_copied_before_it_is_re
     assert "_dropped" not in store._path().read_text()
     store.new_invite("linux")                                  # the file is clean now: no second copy
     assert len(list(store._path().parent.glob("devices.json.damaged-*"))) == 1
+
+
+@pytest.mark.parametrize("fail", ["offline", "404"])
+def test_a_failed_download_of_harness_link_is_a_devices_error(mx, monkeypatch, fail):
+    import httpx
+    from maxxing.devices import DevicesError, dist
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "9.9.9", "url": "http://x.invalid/{name}",
+                                                   "files": {"harness-link.apk": "0" * 64}})
+
+    def get(url, **kw):
+        if fail == "offline":
+            raise httpx.ConnectError("network down")
+        return httpx.Response(404, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", get)
+    with pytest.raises(DevicesError) as e:
+        dist.app_file("android")
+    assert (e.value.status, e.value.code) == (502, "download")
