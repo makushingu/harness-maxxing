@@ -152,11 +152,12 @@ def last(repo: Path, tail: bool = True) -> dict | None:
     if not isinstance(d, dict) or d.get("state") not in STATES:
         return None                                  # damaged: as if it never ran
     d["command"] = str(d.get("command") or "")
-    if d.get("state") == "running" and _key(repo) not in _running:
-        d["state"] = "stopped"                       # the server restarted during the run
+    if d.get("state") == "running" and _key(repo) not in _running and not _orphans(d):
+        d["state"] = "stopped"                       # the server restarted during the run, and the command ended
     now = tree_print(repo)
     d["fresh"] = d.get("sha") == now["sha"] and d.get("print") == now["print"] and d.get("command") == command(repo)
     d.pop("print", None)
+    d.pop("token", None)
     if tail and d["state"] != "running":
         d["tail"] = _tail(repo)
     return d
@@ -249,11 +250,11 @@ def start(repo: Path) -> dict:
         raise GitError(400, "no_command", "this repository has no verification command yet")
     key = _key(repo)
     with _lock:
-        if key in _running:
+        if key in _running or _orphans(_saved(repo)):
             raise GitError(409, "running", "the verification is already running")
         _running[key] = None
     try:
-        base = {"command": cmd, "started": time.time(), **tree_print(repo)}
+        base = {"command": cmd, "started": time.time(), "token": secrets.token_hex(8), **tree_print(repo)}
         _write(repo, {**base, "state": "running"})
         threading.Thread(target=_run, args=(repo, cmd, base), name=f"verify-{key[:8]}", daemon=True).start()
     except Exception:
@@ -320,10 +321,42 @@ def _kill(p: subprocess.Popen, token: str = "") -> None:
             pass
 
 
+def _saved(repo: Path) -> dict:
+    try:
+        d = json.loads(_file(repo, "json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _orphans(d: dict) -> list[int]:
+    """A run still "running" on disk that this server does not hold (it restarted: the command lives on in its own
+    session) -> the processes still marked with its token."""
+    tok = d.get("token")
+    return [c for c in _marked(tok) if c != os.getpid()] if d.get("state") == "running" and isinstance(tok, str) else []
+
+
 def stop(repo: Path) -> None:
-    p = _running.get(_key(repo))
+    key = _key(repo)
+    p = _running.get(key)
     if p is not None:
         _kill(p)
+        return
+    if key in _running:
+        return
+    d = _saved(repo)
+    left = _orphans(d)
+    if not left:
+        return
+    for c in left:                                   # the command of a run started before a restart
+        try:
+            g = os.getpgid(c)
+            if g != os.getpgrp():                    # never the server's own group
+                os.killpg(g, signal.SIGKILL)
+            os.kill(c, signal.SIGKILL)
+        except OSError:
+            pass
+    _write(repo, {**d, "state": "stopped", "ended": time.time()})
 
 
 def failure_message(repo: Path) -> str:

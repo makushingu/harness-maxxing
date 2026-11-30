@@ -143,3 +143,20 @@ def test_a_detached_child_of_a_command_that_ended_normally_is_killed(client, cod
     assert _done(client, clone)["run"]["state"] == "passed"
     time.sleep(2.5)
     assert not mark.exists(), "a detached child outlived the run"
+
+
+def test_a_run_that_outlived_a_restart_shows_running_can_be_stopped_and_is_not_started_twice(client, code):
+    _, clone = code
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "sleep 30"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    key = verify._key(clone)
+    p = wait_for(lambda: verify._running.get(key), 5)
+    verify._running.pop(key)                         # the server restarted: the command lives on
+    try:
+        assert verify.last(clone)["state"] == "running"
+        assert client.post("/api/code/verify", json={"repo": str(clone)}).status_code == 409
+        client.post("/api/code/verify/stop", json={"repo": str(clone)})
+        wait_for(lambda: p.poll() is not None, 5)        # (here the run's own thread then writes its end)
+        assert verify.last(clone)["state"] != "running" and "token" not in verify.last(clone)
+    finally:
+        verify._kill(p)
