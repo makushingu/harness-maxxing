@@ -142,10 +142,14 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
   const [file, setFile] = React.useState('')
   const [name, setName] = React.useState('')
   const [done, setDone] = React.useState<AgentImportResult | null>(null)
+  const picked = React.useRef(0)
   const pick = async (f: File | undefined) => {
     if (!f) return
+    const n = ++picked.current
     setFile(f.name)
-    setText(await f.text())
+    const body = await f.text()
+    if (n !== picked.current) return // another file was picked while this one was read: the last one wins
+    setText(body)
     // the file name is the agent's name in Claude Code: offered as the folder
     if (!name) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
   }

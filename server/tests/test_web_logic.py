@@ -952,3 +952,12 @@ def test_the_agent_creation_sheet_forgets_how_it_was_opened_once_closed():
     assert re.search(r"React\.useEffect\(\(\) => \{\s+if \(!creating\) setStart\(null\)\s+\}, \[creating\]\)", src)
     sheet = (WEB / "features" / "agents" / "CreateAgent.tsx").read_text(encoding="utf-8")
     assert "if (open) {\n      setWhere(start?.topic || topicPath)\n      setImporting(!!start?.importing)" in sheet
+
+
+def test_an_agent_file_picked_last_is_the_one_imported():
+    src = (WEB / "features" / "agents" / "CreateAgent.tsx").read_text(encoding="utf-8")
+    pick = src[src.index("  const pick = async (f: File | undefined) => {"):]
+    pick = pick[:pick.index("\n  }\n")]
+    assert "const n = ++picked.current" in pick
+    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(")
+    assert pick.index("if (n !== picked.current) return") < pick.index("setName(")
