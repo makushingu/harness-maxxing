@@ -1007,3 +1007,12 @@ def test_the_jarvis_page_off_or_loading_keeps_its_header():
     off = src[src.index("  if (isLoading || !st?.on)"):src.index("  const waiting = st.asks")]
     assert '<PageHeader leading={badge} title="Jarvis" />' in off
     assert off.index("<PageHeader") < off.index("<Skeleton") and off.index("<PageHeader") < off.index("<EmptyState")
+
+
+def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
+    src = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
+    bar = src[src.index("{/* toolbar */}"):src.index("<TextZoomControl")]
+    assert "{name}" not in bar
+    meta = bar[bar.index("fmtBytes(size)") - 200:bar.index("fmtRelative(mtime, lang)") + 40]
+    assert "shrink-0" in meta and "whitespace-nowrap" in meta and "truncate" not in meta
+    assert '<span className="max-sm:hidden">' in meta
