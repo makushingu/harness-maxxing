@@ -37,11 +37,25 @@ def _lock_for(name: str) -> threading.Lock:
         return _locks.setdefault(name, threading.Lock())
 
 
+_verified: dict[str, tuple] = {}                    # a cached file already hashed, while it stays the same file
+
+
 def _cached_ok(cache: Path, want: str) -> bool:
+    """The cached app matches its checksum: hashed once (tens of MB), then known by its size, date and inode."""
+    try:
+        st = cache.stat()
+    except OSError:
+        return False
     if not cache.is_file():
         return False
+    key = (st.st_size, st.st_mtime_ns, st.st_ino, want)
+    if _verified.get(str(cache)) == key:
+        return True
     with cache.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest() == want
+        ok = hashlib.file_digest(f, "sha256").hexdigest() == want
+    if ok:
+        _verified[str(cache)] = key
+    return ok
 
 
 def manifest() -> dict:

@@ -974,3 +974,26 @@ def test_a_slow_download_does_not_hold_up_another_app_already_cached(mx, monkeyp
     apk.join()
     assert waited < 0.5, waited
     assert (home() / "bin" / "1.0-harness-link.apk").read_bytes() == data
+
+
+def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
+    import hashlib
+    from maxxing.devices import dist, home
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    data = b"y" * 4096
+    want = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "1.1", "url": "http://x.invalid/{name}",
+                                                   "files": {"harness-link-linux-amd64": want}})
+    cache = home() / "bin" / "1.1-harness-link-linux-amd64"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(data)
+    calls, real = [], hashlib.file_digest
+    monkeypatch.setattr(hashlib, "file_digest", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for _ in range(5):
+        assert dist.app_file("linux-amd64") == cache
+    assert len(calls) == 1
+    cache.write_bytes(b"z" * 4096)                 # changed on disk: hashed again, refused, downloaded again
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
+                                                                         request=httpx.Request("GET", url)))
+    assert dist.app_file("linux-amd64") == cache and cache.read_bytes() == data and len(calls) >= 2
