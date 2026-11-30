@@ -346,14 +346,16 @@ def damaged_copy_of(path: Path) -> Path | None:
     return copies[-1] if copies else None
 
 
-def _keep_damaged(path: Path) -> None:
+def _keep_damaged(path: Path, valid: Callable[[Any], bool] | None = None) -> None:
     """Before overwriting a file that exists but does not parse, keep it: nothing is ever lost (a
-    damaged secrets.json would otherwise be replaced by an almost empty vault on the next save)."""
+    damaged secrets.json would otherwise be replaced by an almost empty vault on the next save). `valid`: what a
+    sound content is for this store (default: a JSON object)."""
     if not path.exists():
         return
     try:
         with open(path, encoding="utf-8") as f:
-            if isinstance(json.load(f), dict):
+            data = json.load(f)
+            if valid(data) if valid else isinstance(data, dict):
                 return
     except FileNotFoundError:
         return
@@ -370,10 +372,10 @@ def _keep_damaged(path: Path) -> None:
     log.error("%s was damaged: kept as %s before saving", path, dest)
 
 
-def keep_damaged(path: Path) -> None:
+def keep_damaged(path: Path, valid: Callable[[Any], bool] | None = None) -> None:
     """`_keep_damaged` for the other stores (peers.json, devices.json): call it before writing over their file."""
     try:
-        _keep_damaged(Path(path))
+        _keep_damaged(Path(path), valid)
     except OSError:
         log.exception("could not keep a copy of the damaged %s", path)
 
