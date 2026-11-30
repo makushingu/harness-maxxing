@@ -20,7 +20,7 @@ function useSwipeClose(side: Side, onDismiss: () => void, overlay: React.RefObje
       let x0 = 0
       let y0 = 0
       let dx = 0
-      let t0 = 0
+      let trail: { x: number; t: number }[] = [] // last positions, for the release speed (as sheet-drag.ts)
       let state: 'idle' | 'maybe' | 'drag' | 'off' = 'idle'
       const set = (x: number, animate: boolean) => {
         node.style.transition = animate ? 'transform 240ms cubic-bezier(0.32, 0.72, 0, 1)' : 'none'
@@ -37,7 +37,6 @@ function useSwipeClose(side: Side, onDismiss: () => void, overlay: React.RefObje
         if (e.touches.length !== 1 || (e.target as Element).closest(NO_DRAG)) return
         x0 = e.touches[0].clientX
         y0 = e.touches[0].clientY
-        t0 = performance.now()
         dx = 0
         state = 'maybe'
       }
@@ -54,11 +53,14 @@ function useSwipeClose(side: Side, onDismiss: () => void, overlay: React.RefObje
           }
           state = 'drag'
           x0 += x
-          t0 = performance.now()
+          trail = []
         }
         e.preventDefault()
         const d = e.touches[0].clientX - x0
         dx = Math.sign(d) === sign ? d : 0
+        const now = performance.now()
+        trail.push({ x: dx, t: now })
+        while (trail.length > 2 && now - trail[0].t > 100) trail.shift()
         set(dx, false)
       }
       const end = () => {
@@ -67,7 +69,10 @@ function useSwipeClose(side: Side, onDismiss: () => void, overlay: React.RefObje
           return
         }
         state = 'idle'
-        const speed = Math.abs(dx) / Math.max(16, performance.now() - t0)
+        // speed over the last ~100 ms (px/ms): a fast flick counts even after a slow start of the gesture
+        const first = trail[0]
+        const now = performance.now()
+        const speed = first && now - first.t < 200 ? Math.abs(dx - first.x) / Math.max(16, now - first.t) : 0
         if (Math.abs(dx) > node.offsetWidth * 0.3 || (Math.abs(dx) > 24 && speed > 0.5)) {
           node.style.transition = 'none'
           if (overlay.current) overlay.current.style.transition = 'none'
