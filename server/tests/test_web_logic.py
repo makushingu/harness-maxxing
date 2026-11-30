@@ -894,3 +894,11 @@ def test_a_card_dropped_between_two_equal_orders_is_not_put_after_the_next_one(t
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts",
                   "return [m.orderBetween(0, 0), m.orderBetween(3, 3), m.orderBetween(1, 2), m.orderBetween(2, undefined)]")
     assert out == [0, 3, 1.5, 3]
+
+
+def test_a_team_preview_never_cuts_an_emoji_in_half(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const s = m.clip('x'.repeat(159) + '😀' + 'y', 160)
+        return [s.length, encodeURIComponent(s).length > 0, m.clip('abc', 2), m.clip('a😀', 3)]""")
+    assert out == [159, True, "ab", "a😀"]
+    live = (WEB / "features" / "team" / "Live.tsx").read_text(encoding="utf-8")
+    assert "const body = who + clip(" in live and ".slice(0, 160)" not in live
