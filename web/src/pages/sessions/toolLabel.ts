@@ -136,7 +136,7 @@ function bashAction(command: string): [string, Record<string, string>, ToolKind]
       return f ? ['tl.bash.read', { file: base(unquote(f)) }, 'read'] : ['tl.bash.readAny', {}, 'read']
     }
     case 'sed':
-      return args.includes('-i') || args.some((a) => /^-[a-z]*i/.test(a)) ? ['tl.bash.edit', {}, 'other'] : ['tl.bash.readAny', {}, 'read']
+      return args.includes('-i') || args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a)) ? ['tl.bash.edit', {}, 'other'] : ['tl.bash.readAny', {}, 'read']
     case 'git': {
       const known = ['status', 'log', 'diff', 'show', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'worktree', 'clone', 'add', 'stash', 'tag', 'blame', 'reset', 'cherry-pick', 'revert']
       const s = args.find((a, i) => !a.startsWith('-') && !(i > 0 && args[i - 1] === '-C') && !(i > 0 && args[i - 1] === '-c')) || ''
@@ -321,13 +321,96 @@ export function toolLabel(name: string, input: Input, tr: T, rel: (path: string)
 /** Options that make a read-only command write or run something (`find -delete`, `sort -o`, `rg --pre`, `git -c`). */
 const UNSAFE_OPT = /^(-delete|-exec\S*|-ok\S*|-fprint\S*|-fls|--output\S*|--pre\S*)$/
 const UNSAFE_BY_CMD: Record<string, RegExp> = {
-  sort: /^-[a-zA-Z]*o/,
+  sort: /^(-[a-zA-Z]*o|--o(u(t(p(ut?)?)?)?)?(=|$))/,   // GNU takes any start of --output
   fd: /^(-[a-zA-Z]*[xX]|--exec\S*)$/,
   xxd: /^-[a-zA-Z]*r/,
   tree: /^-[a-zA-Z]*o/,
   journalctl: /^--(vacuum|rotate|flush|sync|relinquish)\S*$/,
   date: /^(-[a-zA-Z]*s|--set\S*)$/,
-  git: /^(-c|--config-env\S*|--exec-path\S*)$/, sed: /^(-[a-z]*i|--in-place)|[/;{}'"0-9][wW]['"]?$/ }
+  git: /^(-c|--config-env\S*|--exec-path\S*)$/, sed: /^(-[a-zA-Z]*i|--in-place)/ }
+
+/** The words of a shell line with their quotes removed (`sed -n 's/a/b c/w out' f` -> sed, -n, s/a/b c/w out, f). */
+const shellWords = (s: string) =>
+  (s.match(/(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+/g) || []).map((w) => w.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, '$1$2'))
+
+/** True when a sed script may write a file or run a command (w, W, e, s///w, s///e) or cannot be read for sure. */
+function sedScriptUnsafe(script: string): boolean {
+  let i = 0
+  const n = script.length
+  const delimited = (): boolean => {          // skips /re/ or \cREc from i; false when it never ends
+    const d = script[i] === '\\' ? script[++i] : script[i]
+    for (i++; i < n; i++) {
+      if (script[i] === '\\') i++
+      else if (script[i] === d) return ++i > 0
+    }
+    return false
+  }
+  const address = (): boolean => {
+    if (/[0-9$]/.test(script[i] || '')) while (i < n && /[0-9$~+]/.test(script[i])) i++
+    else if (script[i] === '/' || script[i] === '\\') {
+      if (!delimited()) return false
+      while (/[IM]/.test(script[i] || '')) i++
+    }
+    return true
+  }
+  while (i < n) {
+    const c = script[i]
+    if (/[\s;{}]/.test(c)) { i++; continue }
+    if (!address()) return true
+    if (script[i] === ',') { i++; if (!address()) return true }
+    while (/[\s!]/.test(script[i] || '')) i++
+    const cmd = script[i++]
+    if (cmd === undefined) return false
+    if (cmd === 'w' || cmd === 'W' || cmd === 'e') return true
+    if (cmd === 's' || cmd === 'y') {
+      const d = script[i]
+      if (!d || /[\s\\]/.test(d)) return true
+      for (let part = 0; part < 2; part++) {
+        for (i++; i < n && script[i] !== d; i++) if (script[i] === '\\') i++
+        if (i >= n) return true
+      }
+      i++
+      if (cmd === 's') {
+        while (i < n && /[gpiImM0-9]/.test(script[i])) i++
+        if (/[ewW]/.test(script[i] || '')) return true
+      }
+    } else if ('aicrRbtT:'.includes(cmd)) {
+      while (i < n && script[i] !== ';' && script[i] !== '\n') i++     // text, a file read or a label
+    } else if (!'pPnNdDgGhHxlq=Qz{}#F'.includes(cmd)) return true
+    if (cmd === '#') while (i < n && script[i] !== '\n') i++
+  }
+  return false
+}
+
+/** sed that may write: -i, a script file, or a script with w / e (`sed -n 'w out' f`, `sed 's/a/touch x/e' f`). */
+function sedUnsafe(args: string[]): boolean {
+  const scripts: string[] = []
+  let files = 0
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k]
+    if (a === '-e' || a === '--expression') scripts.push(args[++k] ?? '')
+    else if (a.startsWith('--expression=')) scripts.push(a.slice(13))
+    else if (/^-[nrEsuz]*e./.test(a)) scripts.push(a.slice(a.indexOf('e') + 1))            // -ne'1p', -e1p
+    else if (a === '-l' || a === '--line-length') k++
+    else if (/^--(quiet|silent|posix|regexp-extended|separate|unbuffered|null-data|debug|sandbox|line-length=\d+)$/.test(a)) continue
+    else if (a.startsWith('-') && a !== '-') {
+      if (!/^-[nrEsuz]+e?$/.test(a)) return true                    // -i, -f FILE, anything unknown: unsure
+      if (a.endsWith('e')) scripts.push(args[++k] ?? '')
+    } else if (!scripts.length && !files) scripts.push(a), files++   // the script when no -e
+    else files++
+  }
+  return scripts.some(sedScriptUnsafe)
+}
+
+/** xxd IN OUT writes OUT. */
+function xxdWritesOut(args: string[]): boolean {
+  let files = 0
+  for (let k = 0; k < args.length; k++) {
+    if (/^-(c|cols|g|groupsize|l|len|o|offset|s|seek|n|name)$/.test(args[k])) k++
+    else if (!args[k].startsWith('-') || args[k] === '-') files++
+  }
+  return files > 1
+}
 
 /** The kind of a call without its texts (grouping in the thread). A group is folded, so a Bash line joins one only
  *  when EVERY command in it only reads: no pipe into another program, no `$(…)`, no second line, no background job,
@@ -350,6 +433,9 @@ export function toolKind(name: string, input: Input): ToolKind {
     const by = UNSAFE_BY_CMD[words[0].split('/').pop() || '']
     if (words.slice(1).some((w) => UNSAFE_OPT.test(w) || by?.test(w))) return 'other'
     if (words[0] === 'uniq' && words.slice(1).filter((w) => !w.startsWith('-')).length > 1) return 'other' // uniq IN OUT writes OUT
+    const cmd = words[0].split('/').pop()
+    if (cmd === 'xxd' && xxdWritesOut(words.slice(1))) return 'other'
+    if (cmd === 'sed' && sedUnsafe(dropPrefixes(shellWords(seg.trim())).slice(1))) return 'other'
     const k = bashAction(seg)?.[2]
     if (!k || k === 'other') return 'other'
     kind ??= k
