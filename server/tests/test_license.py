@@ -174,6 +174,23 @@ def test_machine_id_concurrent_first_calls_agree(mx, monkeypatch):
     assert len(got) == 2 and got[0] == got[1] == license.machine_id()
 
 
+def test_save_info_racing_remove_key_resurrects_info(mx, monkeypatch):
+    """_save_info read the section, then wrote it whole: a key removed in between came back in config.json."""
+    license._save_info({"email": "boss@example.com", "kind": "enterprise"})
+    real = config.update_config
+    remover = threading.Thread(target=license.remove_key)
+
+    def update(**changes):
+        if not remover.is_alive() and remover.ident is None:
+            remover.start()
+            remover.join(0.5)                        # the removal runs now, unless a lock makes it wait
+        return real(**changes)
+    monkeypatch.setattr(config, "update_config", update)
+    license._save_info(moved_to_git=1.0)
+    remover.join()
+    assert "email" not in license._section(config.load_config())
+
+
 def test_activate_stores_the_seat_and_the_license(server, mx, capsys):
     # --no-fetch: a no-op kept because install.sh passes it (for the old code of a pre-a87 install)
     assert run_cli("license", "activate", "hm-abcd-efgh-jkmn-pqrs", "--no-fetch") == 0

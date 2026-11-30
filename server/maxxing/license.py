@@ -169,12 +169,13 @@ def _section(cfg: dict) -> dict:
 
 
 def _save_info(lic: dict | None = None, **extra) -> dict:
-    cur = dict(_section(config.load_config()))
-    if lic:
-        cur.update({k: _field(lic.get(k)) for k in ("email", "kind", "status", "max_servers", "updates_until",
-                                                    "expires_at", "channel")})
-    cur.update(extra)
-    config.update_config(license=cur)
+    with config._lock:                  # read and written at once: a remove_key in between would come back
+        cur = dict(_section(config.load_config()))
+        if lic:
+            cur.update({k: _field(lic.get(k)) for k in ("email", "kind", "status", "max_servers", "updates_until",
+                                                        "expires_at", "channel")})
+        cur.update(extra)
+        config.update_config(license=cur)
     return cur
 
 
