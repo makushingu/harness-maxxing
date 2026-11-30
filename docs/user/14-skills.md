@@ -86,7 +86,7 @@ Tips:
 - The **description** decides when Claude uses the skill: say *what* it does and *when* to use it.
 - Keep the body a precise procedure: steps, paths, commands, checks, what never to do.
 - Every skill's name and description is sent with **every** prompt of every session, within a share of the
-  context (Claude Code gives it 1 %, Harness 3 % for its sessions: config `skill_listing_fraction`). Past it, the
+  context (Claude Code gives it 1 %, Harness 3 % for its sessions: config `skill_listing_fraction`, at most 0.2). Past it, the
   least used skills are listed by their name only and Claude picks them less reliably: `maxxing doctor` tells which
   ones the last session got that way. Keep a skill that only one project uses in that project
   (`projects/<p>/.claude/skills/`: loaded only in its topics). `disable-model-invocation: true` hides a skill from

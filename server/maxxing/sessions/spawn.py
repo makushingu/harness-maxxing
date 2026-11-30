@@ -286,16 +286,18 @@ def agents_args(cfg: dict, extra: str = "") -> list[str]:
 # 8,000 on a 200k model, where its own skills already take ~6,000 and those of Harness lose their description (picked
 # 13 times in 16 instead of 16, bench of 30/11). 3% fits them all; it is a ceiling, a listing costs only its length.
 SKILL_LISTING_FRACTION = 0.03
+SKILL_LISTING_MAX = 0.2                     # above: the list would crowd out the conversation, Claude Code's own is used
 
 
 def skill_listing_fraction(cfg: dict) -> float:
     """The `skillListingBudgetFraction` of the turns: config `skill_listing_fraction` (0 = Claude Code's own), unless
     the user's ~/.claude/settings.json sets it (theirs wins)."""
-    try:
-        frac = float(cfg.get("skill_listing_fraction", SKILL_LISTING_FRACTION) or 0)
-    except (TypeError, ValueError):
+    raw = cfg.get("skill_listing_fraction", SKILL_LISTING_FRACTION)
+    try:                                    # true is not a number here (float(True) = the whole context)
+        frac = SKILL_LISTING_FRACTION if isinstance(raw, bool) else float(raw or 0)
+    except (TypeError, ValueError, OverflowError):
         frac = SKILL_LISTING_FRACTION
-    if not 0 < frac <= 1:
+    if not 0 < frac <= SKILL_LISTING_MAX:
         return 0
     try:
         if "skillListingBudgetFraction" in json.loads((config.claude_dir() / "settings.json").read_text()):

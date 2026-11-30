@@ -108,6 +108,17 @@ def test_turns_raise_the_skill_listing_budget(tmp_path, monkeypatch):
     assert frac({}) is None                                             # the user's own setting wins
 
 
+def test_skill_listing_fraction_true_one_or_huge_is_not_the_whole_context(tmp_path, monkeypatch):
+    from maxxing.sessions import spawn
+    monkeypatch.setattr(spawn.config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: json.loads(spawn.settings_args(cfg)[1]).get("skillListingBudgetFraction")  # noqa: E731
+    assert frac({"skill_listing_fraction": True}) == 0.03               # true is not 1.0
+    assert frac({"skill_listing_fraction": 1}) is None
+    assert frac({"skill_listing_fraction": "1"}) is None
+    assert frac({"skill_listing_fraction": 0.2}) == 0.2
+    assert frac({"skill_listing_fraction": 10 ** 400}) == 0.03          # no OverflowError: the turn still starts
+
+
 def test_memory_check(tmp_path, monkeypatch):
     mi = tmp_path / "meminfo"
     monkeypatch.setattr(cmd_core, "MEMINFO", mi)
@@ -173,3 +184,4 @@ def test_a_transcript_gone_between_the_list_and_its_date_does_not_hide_the_listi
     os.symlink(claude / "projects" / "-p" / "gone.jsonl", claude / "projects" / "-p" / "b.jsonl")
     live = depcheck.last_listing(claude / "projects")
     assert live is not None and live["dropped"] == ["maxxing-cron"]
+
