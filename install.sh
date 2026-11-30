@@ -1102,7 +1102,10 @@ ubuntu_universe() {
 # installs it. The base ones are needed (the installation stops), the others only switch features off.
 user_packages() {
   local p n missing=() opt_missing=()
-  for p in $BASE_PKGS; do pkg_installed "$p" || missing+=("$p"); done
+  for p in $BASE_PKGS; do
+    case "$p" in bubblewrap|socat) pkg_installed "$p" || opt_missing+=("$p"); continue ;; esac   # only the Sandbox mode
+    pkg_installed "$p" || missing+=("$p")
+  done
   for p in $TOOL_PKGS $BROWSER_PKGS; do
     for n in ${p//:/ }; do pkg_installed "$n" && continue 2; done
     opt_missing+=("${p%%:*}")
@@ -1525,7 +1528,7 @@ secure_server() {
   fi
   ssh_key_only
   # shellcheck disable=SC2086
-  if { for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done; } || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
+  if ( for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done ) || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
     rm -f /etc/fail2ban/jail.d/agent-maxxing.local                   # name used by early 2.0.0a5 builds
     local ours=/etc/fail2ban/jail.d/harness-maxxing.local
     if [ ! -f "$ours" ] \
@@ -2110,6 +2113,7 @@ service_wait() { # the server answers (up to ~3 min: first start on a 1 vCPU / 1
 
 setup_user_service() {
   mkdir -p "$WORKSPACE" "$(dirname "$UNIT")"
+  chmod 700 "$WORKSPACE"          # memory, attachments, tasks: never readable by the other accounts of a shared machine
   user_unit_text > "$UNIT"
   systemctl --user daemon-reload
   systemctl --user enable "$SERVICE" >/dev/null 2>&1

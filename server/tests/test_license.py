@@ -4,6 +4,7 @@ server on localhost - never the real api.harness-maxxing.com)."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import subprocess
 import tarfile
@@ -134,6 +135,60 @@ def _licensed_with_custom(code, tmp_path, monkeypatch):
 def test_machine_id_is_a_stable_hash(mx):
     a, b = license.machine_id(), license.machine_id()
     assert a == b and len(a) == 64 and int(a, 16) >= 0
+
+
+def test_machine_id_empty_state_file_gives_shared_id(mx, monkeypatch):
+    """Without a system id the state file is the id: an empty one (a cut first write) is made again, never hashed."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    f = config.state_dir() / "machine-id"
+    f.write_text("")
+    a = license.machine_id()
+    assert f.read_text().strip() and a == license.machine_id()
+    assert a != hashlib.sha256(b"harness-maxxing:").hexdigest()
+
+
+def test_machine_id_binary_state_file_breaks_activate(mx, monkeypatch):
+    """A damaged (not UTF-8) state id raised UnicodeDecodeError out of activate: a bare 500 on PUT /license."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    f = config.state_dir() / "machine-id"
+    f.write_bytes(b"\xff\xfe\x00")
+    a = license.machine_id()
+    assert len(a) == 64 and a == license.machine_id() and f.read_text().strip()
+
+
+def test_machine_id_concurrent_first_calls_agree(mx, monkeypatch):
+    """Two first calls at once each wrote their own id: activate kept one, release sent the other."""
+    monkeypatch.setattr(license, "SYSTEM_IDS", ())
+    real = license.uuid.uuid4
+
+    def slow():
+        time.sleep(0.2)
+        return real()
+    monkeypatch.setattr(license.uuid, "uuid4", slow)
+    got: list[str] = []
+    threads = [threading.Thread(target=lambda: got.append(license.machine_id())) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(got) == 2 and got[0] == got[1] == license.machine_id()
+
+
+def test_save_info_racing_remove_key_resurrects_info(mx, monkeypatch):
+    """_save_info read the section, then wrote it whole: a key removed in between came back in config.json."""
+    license._save_info({"email": "boss@example.com", "kind": "enterprise"})
+    real = config.update_config
+    remover = threading.Thread(target=license.remove_key)
+
+    def update(**changes):
+        if not remover.is_alive() and remover.ident is None:
+            remover.start()
+            remover.join(0.5)                        # the removal runs now, unless a lock makes it wait
+        return real(**changes)
+    monkeypatch.setattr(config, "update_config", update)
+    license._save_info(moved_to_git=1.0)
+    remover.join()
+    assert "email" not in license._section(config.load_config())
 
 
 def test_activate_stores_the_seat_and_the_license(server, mx, capsys):

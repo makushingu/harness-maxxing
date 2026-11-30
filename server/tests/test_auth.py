@@ -359,3 +359,13 @@ def test_pseudo_for_the_boot_loader_only_when_signed_in(client):
     assert client.get("/api/auth/state").json()["name"] == "Neo"
     client.cookies.clear()                                  # a signed-out browser never learns it
     assert client.get("/api/auth/state").json()["name"] == ""
+
+
+def test_a_signins_file_without_a_devices_object_is_kept_too(mx):
+    """{"devices": []} parses as an object but is no list: announced as kept, it was overwritten without a copy."""
+    from maxxing import config
+    security.make_cookie()
+    security.signins_path().write_text('{"devices": []}')
+    security.make_cookie()
+    kept = config.damaged_copy_of(security.signins_path())
+    assert kept and kept.read_text() == '{"devices": []}'

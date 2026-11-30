@@ -233,6 +233,19 @@ def test_a_failed_protection_stops_the_install(tmp_path):
     assert "rc=0" in r.stdout and "continuing without it" in r.stdout
 
 
+def test_a_missing_fail2ban_package_is_installed_not_a_silent_exit(tmp_path):
+    """The package check of fail2ban ran `exit 1` in the installer's own shell: a missing package ended the whole
+    installation in silence instead of trying to install it, and the firewall step never ran."""
+    stubs = ('apt_get() { return 0; }; systemctl() { return 0; }; apt-config() { echo; }; '
+             'fail2ban-client() { return 1; }; ssh_key_only() { :; }; ssh_ports() { echo 22; }; '
+             'systemd-detect-virt() { return 1; }; ufw() { echo "Status: inactive"; }; manifest() { :; }; sleep() { :; }; '
+             f'pkg_installed() {{ return 1; }}; pkg_install() {{ echo "$*" >> {tmp_path}/installed; return 1; }}; ')
+    base = (f'WORK={tmp_path}; EXISTING=0; PRIOR=0; FIREWALL=1; ACCESS=local; PUBLIC_OTHER=""; HAS_DOCKER=0; ')
+    r = sh(stubs + base + 'F2B_PKGS="fail2ban python3-systemd"; ALLOW_UNPROTECTED=1; secure_server; echo "rc=$?"')
+    assert "rc=0" in r.stdout and "NOT protected: firewall" in r.stdout
+    assert "fail2ban python3-systemd" in (tmp_path / "installed").read_text()
+
+
 def test_a_proxy_in_docker_is_named_for_what_it_is():
     # docker-proxy is only Docker's port forwarder: the messages name the proxy behind it (#42)
     r = sh('WEB_BUSY=docker-proxy; web_busy_name; echo; web_busy_docker && echo docker; '

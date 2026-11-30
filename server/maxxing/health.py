@@ -308,7 +308,8 @@ def issue_id(issue: dict, ref: bool = True) -> str:
 
 def _read_seen() -> dict[str, float]:
     d = config.read_json(_seen_path(), {})
-    return {k: float(v) for k, v in d.items() if isinstance(v, (int, float))} if isinstance(d, dict) else {}
+    return ({k: float(v) for k, v in d.items() if isinstance(v, (int, float)) and math.isfinite(v)}
+            if isinstance(d, dict) else {})                 # Infinity in a damaged file: never "seen forever"
 
 
 def _apply_seen(issues: list[dict]) -> None:
@@ -322,7 +323,7 @@ def _apply_seen(issues: list[dict]) -> None:
             at = seen.get(i["id"])
             if at is None and i.get("ref"):                 # a mark made before ids held the ref: carried over
                 at = seen.get(issue_id(i, ref=False))
-            i["seen"] = at is not None and now - at < SEEN_TTL_S
+            i["seen"] = at is not None and 0 <= now - at < SEEN_TTL_S   # a mark in the future: clock set back
             if i["seen"]:
                 keep[i["id"]] = at
         if keep != seen:

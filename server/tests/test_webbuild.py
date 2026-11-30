@@ -331,6 +331,20 @@ def test_a_swap_cut_between_its_renames_puts_the_build_back(ui):
     assert webbuild.build_dir().is_dir() and not old.exists()
 
 
+def test_a_build_after_a_cut_swap_keeps_the_served_build_for_rollback(ui):
+    """A build that came before any page was served (custom build, rebuild after an update) deleted web-dist.old:
+    the build that was served then, so a rollback showed another UI."""
+    clone = ui["clone"]
+    _edit(clone)
+    assert webbuild.build()["ok"]
+    webbuild.build_dir().rename(webbuild.build_dir().with_name("web-dist.old"))     # stopped after the first rename
+    _edit(clone, "<p>third</p>\n")
+    assert webbuild.build()["ok"]
+    assert (webbuild._prev_dir() / "index.html").read_text() == "<p>mine</p>\n"
+    _edit(clone)
+    assert _served() == "<p>mine</p>\n"
+
+
 def test_edited_sources_do_not_rerun_the_git_context_on_every_recheck(ui, monkeypatch):
     import threading
     clone = ui["clone"]
