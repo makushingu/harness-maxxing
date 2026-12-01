@@ -4869,6 +4869,7 @@ export const zh: Record<keyof typeof en, string> = {
   "browser.blocked#one": "1 个被拦截的地址",
   "browser.ask.title": "Claude 需要你：",
   "browser.ask.skip": "跳过",
+  "browser.fit": "适应",
   "browser.bar.on": "Claude 正在使用浏览器",
   "browser.bar.watch": "查看",
   "browser.newTab": "新标签页",

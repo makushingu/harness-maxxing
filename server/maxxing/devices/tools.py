@@ -261,8 +261,13 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             return {"content": [_text("No device is available to this session.")]}
         return {"content": [_text("Devices:\n" + "\n".join(_describe(d) for d in mine))]}
     ref = str(args.get("device") or "").strip()
-    dev = next((d for d in mine if d["id"] == ref), None) or next(
-        (d for d in mine if d["name"].casefold() == ref.casefold()), None)
+    dev = next((d for d in mine if d["id"] == ref), None)
+    if dev is None:
+        named = [d for d in mine if d["name"].casefold() == ref.casefold()]
+        if len(named) > 1:                              # never act on the first of two devices of that name
+            return _err(f"{ref[:60]!r} is the name of several devices: " + ", ".join(d["id"] for d in named)
+                        + " - use the id.")
+        dev = named[0] if named else None
     if dev is None:
         return _err(f"No device {ref[:60]!r} for this session: call `devices` to see the ones you may use.")
     did = dev["id"]

@@ -108,6 +108,29 @@ html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] 
     display: none;
   }
 }
+/* Cards shown between a session's thread and its composer (permissions, "Claude needs you" of the browser and of a
+   device) on a phone. Their text gets the width of the card, the buttons go to the next line: before, the text was
+   squeezed into a narrow column (flex-1 = no width of its own) and one request took half the screen. */
+@media (max-width: 767px) {
+  :is([data-testid='session-browser-ask'], [data-testid='session-device-ask']) > span {
+    flex-basis: calc(100% - 1.375rem);
+  }
+  :is([data-testid='session-browser-ask'], [data-testid='session-device-ask']) > button:first-of-type {
+    margin-left: 1.375rem;
+  }
+}
+
+/* Typing in that session's composer with the on-screen keyboard up: the cards take at most a fifth of what is left on
+   screen and scroll inside, so the composer always stays above the keyboard (they never shrank before: a long request
+   pushed the composer under the keyboard, iOS above all). */
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within)
+  :is([data-testid='session-browser'], [data-testid='session-devices'], [data-testid='session-approvals']) {
+  flex-shrink: 1;
+  min-height: 0;
+  max-height: max(3.5rem, calc(var(--vvh, 100dvh) * 0.2));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 /* Phone, tabs view: the tab bar under the session header stays on screen, except while the session's message box has
    the focus with the keyboard up (typing): it folds away, and comes back when the keyboard goes, even if the box keeps
    the focus (html[data-kbd-open]: lib/mobile-viewport.ts). */

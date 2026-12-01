@@ -26,7 +26,7 @@ export function ApprovalCards({ session }: { session: Session | undefined }) {
   // At most 40 % of the screen's height (30 % on a phone sideways, where one card would be more): the thread and the
   // composer stay in sight, the cards scroll inside.
   return (
-    <div className="mx-auto grid max-h-[40dvh] w-full auto-rows-max [@media(max-height:500px)]:max-h-[30dvh] max-w-(--mx-read,860px) shrink-0 gap-2 overflow-y-auto overscroll-contain px-3 pb-2">
+    <div className="mx-auto grid max-h-[40dvh] w-full auto-rows-max [@media(max-height:500px)]:max-h-[30dvh] max-w-(--mx-read,860px) shrink-0 gap-2 overflow-y-auto overscroll-contain px-3 pb-2" data-testid="session-approvals">
       {cards.map((a) => (
         <ApprovalCard key={a.id} approval={a} />
       ))}

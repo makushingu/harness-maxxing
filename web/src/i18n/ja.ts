@@ -4869,6 +4869,7 @@ export const ja: Record<keyof typeof en, string> = {
   "browser.blocked#one": "ブロックされたアドレス：1件",
   "browser.ask.title": "Claude からのお願い：",
   "browser.ask.skip": "スキップ",
+  "browser.fit": "合わせる",
   "browser.bar.on": "Claude がブラウザーを使用中",
   "browser.bar.watch": "見る",
   "browser.newTab": "新しいタブ",

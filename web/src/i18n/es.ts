@@ -4869,6 +4869,7 @@ export const es: Record<keyof typeof en, string> = {
   "browser.blocked#one": "1 dirección bloqueada",
   "browser.ask.title": "Claude te necesita:",
   "browser.ask.skip": "Omitir",
+  "browser.fit": "Ajustar",
   "browser.bar.on": "Claude está usando el navegador",
   "browser.bar.watch": "Ver",
   "browser.newTab": "Nueva pestaña",

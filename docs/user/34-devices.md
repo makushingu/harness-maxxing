@@ -70,7 +70,8 @@ The command and the QR code contain a **code** that works once, for 15 minutes. 
 click away.
 
 When a device uses a code, a **New device** card appears at the top of Settings -> Devices, with its name, its system
-and the address it came from. Claude cannot use it until you press **Accept**. If you do not recognise it, press
+and the address it came from (a name another device already has gets a number: "Android phone 2"). Claude cannot use it
+until you press **Accept**. If you do not recognise it, press
 **Refuse**: it is disconnected and forgets your server. A card that gets no answer goes away after 15 minutes.
 
 ## What Claude may do

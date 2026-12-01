@@ -12,8 +12,6 @@ export type Tone = 'ok' | 'warn' | 'error'
 export type AuthState = {
   setup_required: boolean
   authenticated: boolean
-  /** The pseudo (Settings -> Profile), empty when signed out: the boot loader's line (index.html). */
-  name?: string
   version: string
   onboarding_completed: boolean
   language: Language
