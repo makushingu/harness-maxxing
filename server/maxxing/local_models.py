@@ -45,6 +45,19 @@ PROBE_PORTS = {8080: "LocalAI / llama.cpp", 1234: "LM Studio", 9931: "llama.cpp"
 KIND_OF_CAP = {"image": "image", "video": "image", "embeddings": "embeddings", "rerank": "embeddings",
                "tts": "voice", "transcript": "voice", "sound_generation": "voice"}
 LIST_TTL = 5.0
+# The Suggestions card of the page (installed by a session, which may adjust): one list, refreshed with the releases.
+# `gb`: download size (weights + encoders), `engine`: the usual one for it, `use`: the label shown.
+SUGGESTIONS = [
+    {"name": "qwen3:0.6b", "kind": "text", "gb": 0.5, "use": "tiny", "engine": "Ollama"},
+    {"name": "llama3.2:3b", "kind": "text", "gb": 2.0, "use": "chat", "engine": "Ollama"},
+    {"name": "qwen3:4b", "kind": "text", "gb": 2.5, "use": "chat", "engine": "Ollama"},
+    {"name": "qwen2.5-coder:7b", "kind": "text", "gb": 4.7, "use": "code", "engine": "Ollama"},
+    {"name": "qwen3:8b", "kind": "text", "gb": 5.2, "use": "chat", "engine": "Ollama"},
+    {"name": "nomic-embed-text", "kind": "embeddings", "gb": 0.3, "use": "embeddings", "engine": "Ollama"},
+    {"name": "sd-1.5-ggml", "kind": "image", "gb": 1.6, "use": "light", "engine": "LocalAI"},
+    {"name": "flux.2-klein-4b", "kind": "image", "gb": 5.3, "use": "quality", "engine": "LocalAI"},
+    {"name": "Z-Image-Turbo", "kind": "image", "gb": 6.7, "use": "quality", "engine": "LocalAI"},
+]
 
 
 def enabled() -> bool:
@@ -223,6 +236,13 @@ def machine() -> dict:
     return {"ram_gb": round(ram, 1), "gpu": gpu, "os": platform.system().lower(), "cpus": os.cpu_count() or 0}
 
 
+def suggestions(ram_gb: float, have: set[str]) -> list[dict]:
+    """SUGGESTIONS with `fits` (the memory holds it: about 1.6x its size + 1 GB) and `installed` (found by the scan)."""
+    norm = {h.lower().removesuffix(":latest") for h in have}
+    return [{**x, "fits": not ram_gb or x["gb"] * 1.6 + 1 <= ram_gb, "installed": x["name"].lower() in norm}
+            for x in SUGGESTIONS]
+
+
 def kind_of(model_id: str, caps: list[str] | None = None) -> str:
     """text, image, embeddings or voice: from the server's capabilities when it gives them, else from the name."""
     for c in caps or []:
@@ -360,6 +380,7 @@ async def status() -> dict:
     await asyncio.to_thread(ensure_default_key)
     d = await discover()
     out.update(models=[{k: v for k, v in x.items() if k != "base"} for x in d["models"]],
-               servers=d["servers"], backends=backends(), keys=list_keys(), machine=machine(),
+               servers=d["servers"], backends=backends(), keys=list_keys(), machine=(m := machine()),
+               suggestions=suggestions(m["ram_gb"], {x["id"] for x in d["models"]}),
                voice=await asyncio.to_thread(harness_voice))
     return out

@@ -235,6 +235,10 @@ def test_the_page_says_what_each_model_does_and_shows_the_voice_of_harness(on, l
                      "whisper-1": "voice"}
     assert [x["source"].split(" (")[0] for x in s["servers"]] == ["Ollama", "LocalAI"]
     assert set(s["voice"]) == {"dictation", "reading"}
+    sugg = {x["name"]: x for x in s["suggestions"]}
+    assert sugg["llama3.2:3b"]["installed"] and sugg["sd-1.5-ggml"]["installed"] and sugg["nomic-embed-text"]["installed"]
+    assert not sugg["qwen3:4b"]["installed"] and {x["kind"] for x in s["suggestions"]} == {"text", "embeddings", "image"}
+    assert lm.suggestions(4.0, set())[0]["fits"] and not [x for x in lm.suggestions(4.0, set()) if x["name"] == "qwen3:8b"][0]["fits"]
     assert "install" not in s and "pulls" not in s                 # installing is a session's job, never this API
 
 

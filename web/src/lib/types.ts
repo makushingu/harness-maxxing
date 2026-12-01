@@ -1921,6 +1921,8 @@ export interface LocalModel {
 export interface LocalKey { id: string; name: string; hint: string; default: boolean; created: number; last_used: number | null }
 export interface LocalServer { source: string; base: string; ok: boolean; count: number; added: boolean }
 export type LocalKind = 'text' | 'image' | 'embeddings' | 'voice'
+/** A model the Suggestions card offers (installed by a session). */
+export interface LocalSuggestion { name: string; kind: LocalKind; gb: number; use: string; engine: string; fits: boolean; installed: boolean }
 /** The voice models Harness itself uses (Settings -> Voice), shown on the Local models page. */
 export interface LocalHarnessVoice {
   dictation: { engine: string; ready: boolean; installed: boolean; loaded: string | null; model: string | null; models: { id: string; size_mb: number; present: boolean }[]; install?: { state?: string } | null } | null
@@ -1936,5 +1938,6 @@ export interface LocalModelsStatus {
   backends?: string[]
   keys?: LocalKey[]
   machine?: { ram_gb: number; gpu: boolean; os: string; cpus: number }
+  suggestions?: LocalSuggestion[]
   voice?: LocalHarnessVoice
 }

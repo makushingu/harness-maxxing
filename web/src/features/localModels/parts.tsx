@@ -124,6 +124,39 @@ export function AskSession({ st, title, description, asks, testid }: { st: Local
   )
 }
 
+/** Suggestions: models that suit this kind, with their size and whether this server's memory holds them; "Install"
+ *  opens a session draft that names the model (the session may adjust it if it changed). */
+export function Suggestions({ st, kinds }: { st: LocalModelsStatus; kinds: string[] }) {
+  const t = useT()
+  const navigate = useNavigate()
+  const topic = useHarnessTopic()
+  const list = (st.suggestions || []).filter((x) => kinds.includes(x.kind))
+  if (!list.length) return null
+  return (
+    <SettingsCard title={t('local.sugg.title')} description={t('local.sugg.desc', { ram: st.machine?.ram_gb ?? '?' })}>
+      <div className="divide-y" data-testid="local-suggestions">
+        {list.map((x) => (
+          <div key={x.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+            <span className="font-mono text-[13px]">{x.name}</span>
+            <Badge variant="muted">{t(`local.use.${x.use}` as 'local.use.chat')}</Badge>
+            <span className="flex-1 text-[12px] text-muted-foreground">{x.gb} GB · {x.engine}</span>
+            {x.installed ? (
+              <Badge variant="success">{t('local.sugg.installed')}</Badge>
+            ) : (
+              <>
+                {!x.fits && <Badge variant="warning">{t('local.sugg.tooBig')}</Badge>}
+                <Button size="sm" variant={x.fits ? 'outline' : 'ghost'} onClick={() => navigate(draftUrl(topic, sessionPrompt(st, t('local.sugg.ask', { name: x.name, gb: x.gb, engine: x.engine }))))}>
+                  <MessageSquarePlus /> {t('local.sugg.install')}
+                </Button>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </SettingsCard>
+  )
+}
+
 /** A list of models (text or images); removing one goes through a session too. */
 export function Models({ st, models, title, empty }: { st: LocalModelsStatus; models: LocalModel[]; title: string; empty: string }) {
   const t = useT()

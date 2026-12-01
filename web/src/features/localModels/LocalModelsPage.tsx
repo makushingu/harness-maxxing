@@ -14,7 +14,7 @@ import { Badge, Button, EmptyState, Skeleton, StatusDot } from '@/components/ui'
 import { Callout } from '@/features/common'
 import { Page } from '@/components/shell/Page'
 import { PageList } from '@/components/shell/PageList'
-import { Access, AskSession, Keys, Models, Servers } from './parts'
+import { Access, AskSession, Keys, Models, Servers, Suggestions } from './parts'
 import { VoicePanel } from './VoicePanel'
 
 type Tab = 'overview' | 'text' | 'images' | 'voice' | 'access' | 'servers'
@@ -193,6 +193,7 @@ export default function LocalModelsPage() {
           <div className="grid gap-4">
             <NoGpu st={st} />
             <Models st={st} models={textModels(st)} title={t('local.models.text')} empty={t('local.models.none')} />
+            <Suggestions st={st} kinds={['text', 'embeddings']} />
             <AskSession st={st} title={t('local.ask.title')} description={t('local.ask.textDesc')} testid="local-ask-text"
               asks={[t('local.ask.textStart'), t('local.ask.textCode'), t('local.ask.textEmbed')]} />
           </div>
@@ -200,6 +201,7 @@ export default function LocalModelsPage() {
           <div className="grid gap-4">
             <NoGpu st={st} images />
             <Models st={st} models={imageModels(st)} title={t('local.models.images')} empty={t('local.models.noneImages')} />
+            <Suggestions st={st} kinds={['image']} />
             <AskSession st={st} title={t('local.ask.title')} description={t('local.ask.imagesDesc')} testid="local-ask-images"
               asks={[t('local.ask.imagesStart'), t('local.ask.imagesBetter')]} />
             {imageModels(st).length > 0 && <Access st={st} images />}

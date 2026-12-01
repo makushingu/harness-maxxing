@@ -49,6 +49,10 @@ send it: Claude picks the engine and the model that suit the machine (usually Ol
 server without a graphics card), installs them closed to the internet, and checks that the page sees them. The bin
 icon of a model opens a draft to remove it, the same way.
 
+**Suggestions** (Text and Images tabs) lists a few models that suit each kind, with their download size and **Too big
+for the memory** when this server cannot hold them; **Install** opens a draft that names the model (the session may
+propose a newer version). Installed ones are marked **Installed**.
+
 ## Text
 
 **Text models** lists every chat, code and embeddings model found: Ollama's (with their size, and **In memory** for

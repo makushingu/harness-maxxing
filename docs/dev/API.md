@@ -1012,7 +1012,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/local-models` | `{on, url, local_url, vault_key}`; when on also `models [{id, server: ollama\|openai, source, kind: text\|image\|embeddings\|voice, size, family, params, quant, loaded}]`, `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os, cpus}`, `voice {dictation, reading}` (Harness's own voice models). Makes the default key on first call. |
+| GET | `/api/local-models` | `{on, url, local_url, vault_key}`; when on also `models [{id, server: ollama\|openai, source, kind: text\|image\|embeddings\|voice, size, family, params, quant, loaded}]`, `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os, cpus}`, `suggestions [{name, kind, gb, use, engine, fits, installed}]` (the Suggestions card), `voice {dictation, reading}` (Harness's own voice models). Makes the default key on first call. |
 | GET | `/api/local-models/key` | `{value}` the default key from the vault (`LOCAL_MODELS_API_KEY`), `""` when it no longer matches |
 | POST | `/api/local-models/keys` | `{name}` -> `{key, value}` (value shown once); 400 `too_many_keys` (50) |
 | POST | `/api/local-models/keys/default` | a new default key (the old one stops) -> `{key, value}` |
