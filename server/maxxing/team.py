@@ -1061,6 +1061,9 @@ def _fetch(frm: str, cid: str, mid: str, f: dict) -> None:
         _save(doc)
 
 
+_DOWNLOAD_TMP = re.compile(r"\.[0-9a-f]{8}\.part$")
+
+
 def fail_stale_downloads() -> None:
     """At start-up: a received file still pending was being downloaded when the server stopped, nothing resumes it."""
     with _lock:
@@ -1076,11 +1079,14 @@ def fail_stale_downloads() -> None:
             _save(doc)
         kept = {str(x["path"]) for c in doc["chats"] for m in c.get("messages") or []
                 for x in m.get("files") or [] if x.get("path")}
-    # the .part file and the empty file reserved for a download the restart cut
+    # the download's own temporary file (X.<8 hex>.part, see teampeer.fetch_file) and the empty file reserved for a
+    # download the restart cut; a file of a message (even one named draft.part) always stays
     root = config.workspace() / "team" / "attachments"
     for f in root.glob("*/*") if root.is_dir() else []:
         try:
-            if f.is_file() and (f.name.endswith(".part") or (f.stat().st_size == 0 and str(f) not in kept)):
+            if str(f) in kept or not f.is_file():
+                continue
+            if _DOWNLOAD_TMP.search(f.name) or f.stat().st_size == 0:
                 f.unlink(missing_ok=True)
         except OSError:
             log.exception("team: cleaning %s", f)
