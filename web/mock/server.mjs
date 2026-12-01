@@ -2261,6 +2261,21 @@ R('GET', '/api/sessions/:id/turns/:n', ({ params }) => {
   return { turn: { ...turn, steps_dropped: 0, steps: [model(0.4, 61000), tool(3.1, 'Read', 'Read drafts/article.md'), tool(4.9, 'Bash', 'npm run lint', { error: true, duration_s: 6.2 }),
     model(11.6, 64500), tool(14.2, 'Edit', 'Edit drafts/article.md'), { kind: 'note', at: at + 15, level: 'info', text: 'Context compacted' }, model(16, 66200)] } }
 })
+// Engines (Settings -> Engine): the reference engine and two beta ones, to look at the "What changes" box.
+const ENGINE_BASE = { vendor: 'x', auth: ['subscription'], resume: true, steer: true, inject: true, aside: true, plan_mode: true, approvals: true,
+  modes: ['bypass', 'acceptEdits', 'default', 'plan', 'sandbox', 'ask'], sandbox: 'native', rules: 'native', memory: 'native', skills: true, mcp: true,
+  cost: 'reported', quotas: true, effort: ['low', 'high'], models: 'default', images: true, thinking: true, agents: true, oneshot: true,
+  subagents: true, ask_user: true, voice: true, via: [], installed: '1.0.0', pinned: '1.0.0', settings: { model: '', small_model: '', favorites: [] },
+  providers: [], needs: [], ready: true, installing: false, signed_in: true, login: '' }
+const ENGINES = [
+  { ...ENGINE_BASE, id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', status: 'ready' },
+  { ...ENGINE_BASE, id: 'opencode', label: 'OpenCode', vendor: 'OpenCode', status: 'beta', rules: 'sandbox', inject: false, aside: false, plan_mode: false,
+    approvals: false, modes: ['bypass', 'sandbox'], cost: 'estimated', quotas: false, images: false, subagents: false, ask_user: false, via: ['openrouter'], models: 'provider' },
+  { ...ENGINE_BASE, id: 'codex', label: 'Codex', vendor: 'OpenAI', status: 'beta', rules: 'sandbox', inject: false, aside: false, plan_mode: false,
+    approvals: false, modes: ['bypass', 'sandbox'], cost: 'estimated', quotas: false, login: 'device', note: ['Needs bubblewrap on the server.'] },
+]
+R('GET', '/api/engines', () => ({ active: 'claude-code', default: 'claude-code', engines: ENGINES, problems: {} }))
+R('GET', '/api/engines/:id/impact', ({ params }) => ({ engine: params.id, plan_sessions: 2, agents: 1, agents_boxed: 0, modes: ['ask'], aside: false }))
 R('GET', '/api/usage', () => ({ available: true, plan: 'Max', source: 'api', seen_at: now(),
   five_hour: { pct: +meters().five.toFixed(1), resets_at: now() + 2 * HOUR }, seven_day: { pct: +meters().week.toFixed(1), resets_at: now() + 3 * DAY } }))
 // MOCK_FEATURES=all: three agents in acme (two in blog, one in seo) for the Office and the rail's agent preview card;

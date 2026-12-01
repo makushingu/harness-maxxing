@@ -1923,7 +1923,8 @@ export interface JarvisStatus {
 }
 
 /** Engines (GET /api/engines): the capability matrix and each engine's state. */
-export type EngineStatus = 'ready' | 'preview' | 'planned'
+/** `beta`: a secondary engine (what differs from Claude Code is declared); `preview` is its old name. */
+export type EngineStatus = 'ready' | 'beta' | 'preview' | 'planned'
 export type Engine = {
   id: string
   label: string
@@ -1938,10 +1939,12 @@ export type Engine = {
   approvals: boolean
   modes: string[]
   sandbox: 'native' | 'none'
+  /** Deny rules and "Protect the secrets": `native` = applied by the engine itself, `sandbox` = only in Sandbox mode (Harness's sandbox). */
+  rules: 'native' | 'sandbox'
   memory: 'native' | 'injected'
   skills: boolean
   mcp: boolean
-  cost: 'reported' | 'tokens' | 'none'
+  cost: 'reported' | 'tokens' | 'estimated' | 'none'
   quotas: boolean
   effort: string[]
   models: 'default' | 'provider'
@@ -1971,8 +1974,8 @@ export type Engine = {
   signed_in?: boolean
   /** 'device': it signs in to its own subscription by device code (/api/engines/<id>/login); '' = no sign-in of its own. */
   login?: 'device' | ''
-  /** What its module says of its limits (English), shown when the interface has no text of its own for this engine. */
-  note?: string
+  /** What its module says of its limits (English), shown as they are after the generated lines of the box. */
+  note?: string | string[]
 }
 /** ONE active engine for the whole of Harness; `default`: the engine of an installation that never chose. */
 export type EnginesState = { active: string; default: string; engines: Engine[]; problems?: Record<string, string> }
