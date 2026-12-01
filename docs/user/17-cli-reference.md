@@ -73,15 +73,15 @@ lists the **workspace upgrade notes** of the versions installed (`<code>/docs/up
 instructions for Claude to adapt your workspace. The easiest path is the topic `system/harness` (`system/update` on older servers):
 say "update" and Claude checks, explains, updates after your yes, then applies these notes.
 
-**Signed versions (optional for now).** A published version can carry the signature of its publishers. With
-`"update_verify_signature": "stable"` in `/var/lib/claude-maxxing/config.json`, a server that follows the published
+**Signed versions.** Every published version carries the signature of one of its publishers. By default
+(`"update_verify_signature": "stable"` in `/var/lib/claude-maxxing/config.json`), a server that follows the published
 versions (branch `stable`) installs a new version only when its tag is signed by one of the keys shipped with the
 version already installed (`server/maxxing/release-signers`), checked before anything changes. Otherwise the update
 stops (exit code `1`, a warning in the notifications feed and on Telegram) and the current version keeps running.
 `true` asks for a signature on every branch (also `beta` and `main`, whose commits are not signed: add your own
 keys with `gpg --import` or `gpg.ssh.allowedSignersFile`). In the mode `"stable"`, a server without `ssh-keygen` or
-with a git older than 2.34 cannot check: it says so and updates. Off by default until every published version is
-signed; `maxxing doctor` and Settings -> Security tell whether the check is on.
+with a git older than 2.34 cannot check: it says so and updates. `false` turns the check off;
+`maxxing doctor` and Settings -> Security tell whether the check is on.
 
 ## maxxing license
 
