@@ -62,7 +62,8 @@ export function CreateProjectTopic({ onCreated, submitLabel }: { onCreated?: (t:
         try {
           await createProject.mutateAsync({ name: pSlug, description: description.trim() || undefined })
         } catch (err) {
-          if (!(isApiError(err) && err.status === 409)) throw Object.assign(err as Error, { field: 'project' })
+          // only an existing project is used as is: a reserved name (Jarvis) is an error of the project field
+          if (!isApiError(err, 'exists')) throw Object.assign(err as Error, { field: 'project' })
         }
       }
       try {

@@ -1300,3 +1300,8 @@ def test_openai_a_failed_offer_leaves_no_rejection_behind():
     assert "opened.catch(() => {})" in connect
     early = connect[connect.index("try {"):connect.index("dc.onclose")]
     assert "catch (e)" in early and "window.clearTimeout(openTimer)" in early and "createOffer" in early
+
+
+def test_a_reserved_project_name_is_an_error_not_a_project_to_reuse():
+    src = (WEB / "features" / "workspace" / "CreateProjectTopic.tsx").read_text(encoding="utf-8")
+    assert "err.status === 409" not in src and "if (!isApiError(err, 'exists')) throw" in src
