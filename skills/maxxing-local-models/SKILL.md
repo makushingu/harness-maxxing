@@ -24,7 +24,8 @@ You pick the engine and the model that suit the machine. What the page sees, and
   `sd-server`...). ComfyUI or Automatic1111 alone are not served by the gateway.
 
 Usual choices (check the facts on the engine's site first, they change):
-- **Text**: Ollama (`curl -fsSL https://ollama.com/install.sh | sh`, then `ollama pull <name>`). No graphics card:
+- **Text**: Ollama (download its script `https://ollama.com/install.sh` to a file, read it, run it with `sh`;
+  then `ollama pull <name>`). No graphics card:
   up to about 8B, and size the model to the memory (about 1.6x its download + 1 GB). Ollama serves 4,096 tokens of
   context by default: set `OLLAMA_CONTEXT_LENGTH` (for example 16384) in its service when a client needs more.
 - **Images**: LocalAI is the simplest on Linux without a graphics card (its install script checks the download; run it

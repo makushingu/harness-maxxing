@@ -1018,6 +1018,9 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | POST | `/api/local-models/keys/default` | a new default key (the old one stops) -> `{key, value}` |
 | DELETE | `/api/local-models/keys/{id}` | 404 `not_found` |
 | PUT | `/api/local-models/backends` | `{urls: [http(s)://host:port[/v1]]}` (20 max) -> `{backends}`; 400 `bad_url` |
+| GET | `/api/local-models/v1/models` | public, key = permission (see Gateway below): OpenAI list of every model found |
+| POST | `/api/local-models/v1/{path}` | public, key = permission (see Gateway below): relayed to the server that has the body's `model` |
+
 Installing an engine, downloading or removing a model is not an API: the page opens a session draft (skill `maxxing-local-models`).
 
 Mutations need the feature on (409 `off`).

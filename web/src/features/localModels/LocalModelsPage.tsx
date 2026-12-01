@@ -75,7 +75,7 @@ function NoGpu({ st, images }: { st: LocalModelsStatus; images?: boolean }) {
 
 function Tile({ icon: Icon, title, badge, lines, onOpen, testid }: { icon: LucideIcon; title: string; badge: string; lines: { ok: boolean; text: string }[]; onOpen: () => void; testid: string }) {
   return (
-    <button type="button" onClick={onOpen} className="grid gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:bg-accent/50" data-testid={testid}>
+    <button type="button" onClick={onOpen} className="grid gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:bg-accent" data-testid={testid}>
       <span className="flex items-center gap-2.5">
         <span className="flex size-8 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary"><Icon className="size-4" /></span>
         <span className="flex-1 text-[15px] font-semibold">{title}</span>
