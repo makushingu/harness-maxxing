@@ -1,20 +1,54 @@
-// The blocks of the Local models page (LocalModelsPage.tsx): the address and the default key, the keys, the servers, a
-// list of models, and "Ask a session" (installing an engine, adding or removing a model is a session's job: a draft
+// The blocks of the Local models page (LocalModelsPage.tsx): the address and the default key, the keys, the engines, a
+// list of models, the request that tries a kind, and "Ask a session" (installing an engine, adding or removing a model is a session's job: a draft
 // opens in system/harness with the machine and what the scan found).
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Copy, Eye, EyeOff, KeyRound, MessageSquarePlus, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useLang, useT } from '@/i18n'
 import { fetchLocalKey, useLocalBackends, useNewDefaultLocalKey, useNewLocalKey, useRevokeLocalKey } from '@/lib/queries'
-import type { LocalModel, LocalModelsStatus } from '@/lib/types'
+import type { LocalKind, LocalModel, LocalModelsStatus } from '@/lib/types'
 import { fmtBytes, fmtRelative } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { Badge, Button, CodeBlock, CopyButton, Input, confirm } from '@/components/ui'
 import { Callout } from '@/features/common'
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import { SettingsCard } from '@/pages/settings/sections/ui'
 import { useHarnessTopic } from '@/pages/settings/sections/harnessTopic'
 
-export function Access({ st, images }: { st: LocalModelsStatus; images?: boolean }) {
+/** The request that tries a model of `kind` at the gateway (`k`: the key, or $LOCAL_MODELS_API_KEY). */
+export function sampleRequest(url: string, kind: LocalKind, model: string, k: string) {
+  const head = (path: string) => `curl ${url}/${path} \\\n  -H "Authorization: Bearer ${k}"`
+  const json = (path: string, body: object) => `${head(path)} \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'`
+  switch (kind) {
+    case 'image':
+      return json('images/generations', { model, prompt: 'a lighthouse at dawn', size: '512x512' })
+    case 'embeddings':
+      return json('embeddings', { model, input: 'Hello' })
+    case 'transcript':
+      return `${head('audio/transcriptions')} \\\n  -F model=${model} \\\n  -F file=@recording.ogg`
+    case 'tts':
+      return `${json('audio/speech', { model, input: 'Hello', response_format: 'mp3' })} \\\n  --output hello.mp3`
+    case 'vision':
+      return json('chat/completions', {
+        model,
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'What is in this image?' }, { type: 'image_url', image_url: { url: 'https://example.com/photo.jpg' } }] }],
+      })
+    default:
+      return json('chat/completions', { model, messages: [{ role: 'user', content: 'Hello' }] })
+  }
+}
+
+/** "Try it" on a tab: the request for one of its models, with the default key's name. */
+export function Example({ st, kind, model }: { st: LocalModelsStatus; kind: LocalKind; model: string }) {
+  const t = useT()
+  return (
+    <SettingsCard title={t('local.example.title')} description={t('local.example.desc', { name: st.vault_key })}>
+      <CodeBlock code={sampleRequest(st.url || st.local_url, kind, model, `$${st.vault_key}`)} language="bash" />
+    </SettingsCard>
+  )
+}
+
+export function Access({ st }: { st: LocalModelsStatus }) {
   const t = useT()
   const [key, setKey] = React.useState('')
   const [shown, setShown] = React.useState(false)
@@ -28,11 +62,7 @@ export function Access({ st, images }: { st: LocalModelsStatus; images?: boolean
   }
   const masked = def ? `hm-local-••••••••••••${def.hint}` : ''
   const textModel = st.models?.find((m) => m.kind === 'text')?.id || 'llama3.2:3b'
-  const imageModel = st.models?.find((m) => m.kind === 'image')?.id || 'sd-1.5-ggml'
-  const sample = (k: string) =>
-    images
-      ? `curl ${url}/images/generations \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${imageModel}", "prompt": "a lighthouse at dawn", "size": "512x512"}'`
-      : `curl ${url}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${textModel}", "messages": [{"role": "user", "content": "Hello"}]}'`
+  const sample = (k: string) => sampleRequest(url, 'text', textModel, k)
   return (
     <SettingsCard title={t('local.access.title')} description={t('local.access.desc')}>
       <div className="grid gap-4" data-testid="local-models-access">
@@ -157,22 +187,39 @@ export function Suggestions({ st, kinds }: { st: LocalModelsStatus; kinds: strin
   )
 }
 
-/** A list of models (text or images); removing one goes through a session too. */
-export function Models({ st, models, title, empty }: { st: LocalModelsStatus; models: LocalModel[]; title: string; empty: string }) {
+/** The models of one kind; removing one goes through a session too. `codeFilter`: the "All / Code" switch (text). */
+export function Models({ st, models, title, empty, codeFilter }: { st: LocalModelsStatus; models: LocalModel[]; title: string; empty: string; codeFilter?: boolean }) {
   const t = useT()
   const navigate = useNavigate()
   const topic = useHarnessTopic()
+  const [code, setCode] = React.useState(false)
+  const canFilter = codeFilter && models.some((m) => m.code) && models.some((m) => !m.code)
+  const list = canFilter && code ? models.filter((m) => m.code) : models
   return (
-    <SettingsCard title={models.length ? `${title} · ${models.length}` : title}>
-      {models.length ? (
+    <SettingsCard
+      title={models.length ? `${title} · ${models.length}` : title}
+      actions={canFilter ? (
+        <div className="flex gap-1" role="group">
+          {[false, true].map((c) => (
+            <Button key={String(c)} size="sm" variant="ghost" aria-pressed={code === c} className={cn(code === c && 'bg-accent text-foreground')} onClick={() => setCode(c)}>
+              {c ? t('local.use.code') : t('local.models.all')}
+            </Button>
+          ))}
+        </div>
+      ) : undefined}
+    >
+      {list.length ? (
         <div className="divide-y" data-testid="local-models-list">
-          {models.map((m) => (
+          {list.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
               <span className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">{m.id}</span>
               <Badge variant="muted">{m.source}</Badge>
-              {m.kind === 'embeddings' && <Badge variant="muted">{t('local.use.embeddings')}</Badge>}
+              {m.code && <Badge variant="muted">{t('local.use.code')}</Badge>}
+              {m.used && <Badge variant="outline">{t('local.models.used')}</Badge>}
               {m.loaded && <Badge variant="success">{t('local.models.loaded')}</Badge>}
-              <span className="flex-1 text-[12px] text-muted-foreground">{[m.params, m.quant, m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · ')}</span>
+              <span className="flex-1 text-[12px] text-muted-foreground">
+                {[m.params, m.quant, m.size ? fmtBytes(m.size) : '', m.voices ? t('local.models.voices', { count: m.voices.length }) : ''].filter(Boolean).join(' · ')}
+              </span>
               <Button size="sm" variant="ghost" aria-label={t('local.models.remove')} title={t('local.models.remove')}
                 onClick={() => navigate(draftUrl(topic, sessionPrompt(st, t('local.ask.remove', { name: m.id, source: m.source }))))}>
                 <Trash2 />
@@ -187,22 +234,23 @@ export function Models({ st, models, title, empty }: { st: LocalModelsStatus; mo
   )
 }
 
-export function Servers({ st }: { st: LocalModelsStatus }) {
+/** Where the models run: Harness itself (its voice models), the engines found here, the machines added by hand. */
+export function Engines({ st }: { st: LocalModelsStatus }) {
   const t = useT()
   const save = useLocalBackends()
   const [url, setUrl] = React.useState('')
   const others = st.servers!
   return (
-    <SettingsCard title={t('local.servers.title')} description={t('local.servers.desc')}>
+    <SettingsCard title={t('local.engines.title')} description={t('local.engines.desc')}>
       <div className="grid gap-3">
         {others.length > 0 && (
           <div className="divide-y">
             {others.map((s) => (
-              <div key={s.base} className="flex flex-wrap items-center gap-3 py-2 text-[13px]">
-                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{s.added ? s.base : s.source}</span>
-                {s.ok ? <Badge variant="success">{t('local.servers.models', { count: s.count })}</Badge> : <Badge variant="warning">{t('local.servers.down')}</Badge>}
+              <div key={s.source + s.base} className="flex flex-wrap items-center gap-3 py-2 text-[13px]">
+                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{s.added ? s.base : s.source === 'Harness' ? t('local.engines.harness') : s.source}</span>
+                {s.ok ? <Badge variant="success">{t('local.engines.models', { count: s.count })}</Badge> : <Badge variant="warning">{t('local.engines.down')}</Badge>}
                 {s.added && (
-                  <Button size="sm" variant="ghost" aria-label={t('local.servers.remove')} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>
+                  <Button size="sm" variant="ghost" aria-label={t('local.engines.remove')} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>
                 )}
               </div>
             ))}
@@ -212,8 +260,8 @@ export function Servers({ st }: { st: LocalModelsStatus }) {
           e.preventDefault()
           if (url.trim()) save.mutate([...st.backends!, url.trim()], { onSuccess: () => setUrl('') })
         }}>
-          <Input className="max-w-sm font-mono" placeholder="http://100.64.0.2:11434" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t('local.servers.add')} />
-          <Button size="sm" variant="outline" type="submit" disabled={!url.trim() || save.isPending}><Plus /> {t('local.servers.add')}</Button>
+          <Input className="max-w-sm font-mono" placeholder="http://100.64.0.2:11434" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t('local.engines.add')} />
+          <Button size="sm" variant="outline" type="submit" disabled={!url.trim() || save.isPending}><Plus /> {t('local.engines.add')}</Button>
         </form>
       </div>
     </SettingsCard>

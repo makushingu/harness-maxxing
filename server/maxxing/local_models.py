@@ -1,15 +1,17 @@
 """Local models (the Local models page, config `local_models_feature`, off by default): every AI model that runs on
-this server, found by a scan, one address and API keys to use the served ones from anywhere this Harness answers, and
-the voice models Harness itself uses (dictation, reading aloud: voice.py, tts.py), shown on the same page.
+this server, found by a scan, with one address and API keys to use them from anywhere this Harness answers: the
+models of the engines (Ollama, LocalAI, any OpenAI-compatible server) and the voice models of Harness itself
+(dictation: voice.py, reading aloud: tts.py), served the same way.
 
 - Scan: Ollama (`/api/tags`, `/api/ps`, OLLAMA_URL), the usual ports of OpenAI-compatible servers on 127.0.0.1
   (LocalAI / llama.cpp 8080, LM Studio 1234, vLLM 8000...: `/v1/models`), and the servers of `local_models_backends`.
-  What a model does (`kind`: text, image, embeddings, voice) comes from `/v1/models/capabilities` when the server has
-  it (LocalAI), else from its name.
+  What a model does (`kind`, one of KINDS) comes from the capabilities the server reports (LocalAI's
+  `/v1/models/capabilities`, Ollama's `/api/show`), else from its name.
 - Installing an engine, downloading or removing a model is not done here: the page opens a session that does it (skill
   maxxing-local-models), free to pick the engine that suits the machine. This module only reads.
 - Gateway (api/local_models.py): /api/local-models/v1/<path>, public, the key is the permission. The request goes to
-  the server that has the `model` of its body. The engines' own admin routes (pull, delete) are never exposed.
+  the server that has the `model` of its body; `harness/...` models (audio/transcriptions, audio/speech) are run
+  here. The engines' own admin routes (pull, delete) are never exposed.
 - Keys: `<state>/local_models.json` keeps only their SHA-256 (0600). The default key is created when the feature is
   first used; its value goes to the Keys vault as LOCAL_MODELS_API_KEY (sessions, crons and scripts read it).
 """
@@ -41,11 +43,21 @@ MAX_BACKENDS = 20
 GATEWAY = "/api/local-models/v1"
 # OpenAI-compatible servers looked for on this machine (127.0.0.1 only): port -> name shown
 PROBE_PORTS = {8080: "LocalAI / llama.cpp", 1234: "LM Studio", 9931: "llama.cpp", 8000: "vLLM", 8090: "LocalAI"}
-# What a model does, from the capabilities a server reports (LocalAI's /v1/models/capabilities)
-KIND_OF_CAP = {"image": "image", "video": "image", "embeddings": "embeddings", "rerank": "embeddings",
-               "tts": "voice", "transcript": "voice", "sound_generation": "voice"}
+# What a model does (`kind`), from the capabilities a server reports (LocalAI's /v1/models/capabilities, Ollama's
+# /api/show): the first match wins, a model with capabilities but none of these is a text model.
+KINDS = ("text", "vision", "embeddings", "image", "transcript", "tts", "video")
+CAP_KIND = (("video", "video"), ("image", "image"), ("upscale", "image"), ("transcript", "transcript"),
+            ("tts", "tts"), ("sound_generation", "tts"), ("embeddings", "embeddings"), ("embedding", "embeddings"),
+            ("rerank", "embeddings"), ("vision", "vision"))
+CODE_WORDS = ("coder", "code", "codestral", "devstral", "starcoder")
 LIST_TTL = 5.0
-# The Suggestions card of the page (installed by a session, which may adjust): one list, refreshed with the releases.
+HARNESS = "harness/"                 # the voice models of Harness itself (voice.py, tts.py), served by the gateway too
+# Names some clients send whatever the server: served by the voice of Harness when no engine has a model of that name
+AUDIO_ALIASES = {"whisper-1": "transcript", "gpt-4o-transcribe": "transcript", "gpt-4o-mini-transcribe": "transcript",
+                 "tts-1": "tts", "tts-1-hd": "tts", "gpt-4o-mini-tts": "tts"}
+AUDIO_TYPES = {"mp3": "audio/mpeg", "opus": "audio/ogg", "aac": "audio/aac", "flac": "audio/flac", "wav": "audio/wav",
+               "pcm": "audio/pcm"}
+# The Suggestions cards of the page (installed by a session, which may adjust): one list, refreshed with the releases.
 # `gb`: download size (weights + encoders), `engine`: the usual one for it, `use`: the label shown.
 SUGGESTIONS = [
     {"name": "qwen3:0.6b", "kind": "text", "gb": 0.5, "use": "tiny", "engine": "Ollama"},
@@ -53,12 +65,20 @@ SUGGESTIONS = [
     {"name": "qwen3:4b", "kind": "text", "gb": 2.5, "use": "chat", "engine": "Ollama"},
     {"name": "qwen2.5-coder:7b", "kind": "text", "gb": 4.7, "use": "code", "engine": "Ollama"},
     {"name": "qwen3:8b", "kind": "text", "gb": 5.2, "use": "chat", "engine": "Ollama"},
+    {"name": "moondream", "kind": "vision", "gb": 1.7, "use": "tiny", "engine": "Ollama"},
+    {"name": "qwen2.5vl:3b", "kind": "vision", "gb": 3.2, "use": "vision", "engine": "Ollama"},
+    {"name": "gemma3:4b", "kind": "vision", "gb": 3.3, "use": "vision", "engine": "Ollama"},
     {"name": "nomic-embed-text", "kind": "embeddings", "gb": 0.3, "use": "embeddings", "engine": "Ollama"},
+    {"name": "bge-m3", "kind": "embeddings", "gb": 1.2, "use": "multilingual", "engine": "Ollama"},
+    {"name": "bge-reranker-v2-m3", "kind": "embeddings", "gb": 0.6, "use": "rerank", "engine": "LocalAI"},
     {"name": "sd-1.5-ggml", "kind": "image", "gb": 1.6, "use": "light", "engine": "LocalAI"},
     {"name": "flux.2-klein-4b", "kind": "image", "gb": 5.3, "use": "quality", "engine": "LocalAI"},
     {"name": "Z-Image-Turbo", "kind": "image", "gb": 6.7, "use": "quality", "engine": "LocalAI"},
+    {"name": "harness/whisper-small", "kind": "transcript", "gb": 0.5, "use": "fast", "engine": "Harness"},
+    {"name": "harness/whisper-medium", "kind": "transcript", "gb": 1.5, "use": "accurate", "engine": "Harness"},
+    {"name": "harness/piper", "kind": "tts", "gb": 0.2, "use": "fast", "engine": "Harness"},
+    {"name": "kokoro", "kind": "tts", "gb": 0.4, "use": "quality", "engine": "LocalAI"},
 ]
-
 
 def enabled() -> bool:
     return bool(config.load_config().get("local_models_feature", False))
@@ -244,18 +264,31 @@ def suggestions(ram_gb: float, have: set[str]) -> list[dict]:
 
 
 def kind_of(model_id: str, caps: list[str] | None = None) -> str:
-    """text, image, embeddings or voice: from the server's capabilities when it gives them, else from the name."""
-    for c in caps or []:
-        if c in KIND_OF_CAP:
-            return KIND_OF_CAP[c]
+    """One of KINDS: from the server's capabilities when it gives them, else from the name."""
+    if caps:
+        return next((k for c, k in CAP_KIND if c in caps), "text")
     n = model_id.lower()
-    if "embed" in n or "rerank" in n:
+    if any(w in n for w in ("embed", "rerank", "bge-", "e5-")):
         return "embeddings"
-    if any(w in n for w in ("whisper", "piper", "kokoro", "tts")):
-        return "voice"
+    if "whisper" in n:
+        return "transcript"
+    if any(w in n for w in ("piper", "kokoro", "tts", "bark")):
+        return "tts"
+    if any(w in n for w in ("video", "ltx-", "wan2")):
+        return "video"
     if any(w in n for w in ("stable-diffusion", "sd-1.5", "sdxl", "flux", "z-image")):
         return "image"
+    if any(w in n for w in ("llava", "-vl", "vl:", "vision", "moondream", "minicpm-v")):
+        return "vision"
     return "text"
+
+
+def _model(mid: str, source: str, base: str, server: str, kind: str, **kw: Any) -> dict:
+    out = {"id": mid, "server": server, "source": source, "base": base, "kind": kind, "size": 0, "family": "",
+           "params": "", "quant": "", "loaded": None, "used": False,
+           "code": kind in ("text", "vision") and any(w in mid.lower() for w in CODE_WORDS)}
+    out.update(kw)
+    return out
 
 
 # ---- discovery ---------------------------------------------------------------------------------
@@ -270,6 +303,15 @@ async def _get(client: httpx.AsyncClient, url: str) -> Any:
         return None
 
 
+async def _caps(client: httpx.AsyncClient, base: str, name: str) -> list[str]:
+    try:
+        r = await client.post(f"{base}/api/show", json={"model": name})
+        caps = r.json().get("capabilities") if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        caps = None
+    return [c for c in caps if isinstance(c, str)] if isinstance(caps, list) else []
+
+
 async def _ollama(client: httpx.AsyncClient) -> tuple[dict, list[dict]]:
     base = ollama_url()
     ver, tags, ps = await asyncio.gather(_get(client, f"{base}/api/version"), _get(client, f"{base}/api/tags"),
@@ -278,15 +320,15 @@ async def _ollama(client: httpx.AsyncClient) -> tuple[dict, list[dict]]:
     info = {"installed": installed, "running": bool(ver), "version": (ver or {}).get("version", ""),
             "url": base}
     loaded = {m.get("name") for m in (ps or {}).get("models", []) if isinstance(m, dict)}
+    found = [m for m in ((tags or {}).get("models", []) if isinstance(tags, dict) else [])
+             if isinstance(m, dict) and isinstance(m.get("name"), str) and m["name"]]
+    caps = await asyncio.gather(*[_caps(client, base, m["name"]) for m in found])
     models = []
-    for m in (tags or {}).get("models", []) if isinstance(tags, dict) else []:
-        if not isinstance(m, dict) or not m.get("name"):
-            continue
+    for m, c in zip(found, caps):
         d = m.get("details") or {}
-        models.append({"id": m["name"], "server": "ollama", "source": "Ollama", "base": base, "kind": kind_of(m["name"]),
-                       "size": m.get("size") or 0, "family": d.get("family", ""),
-                       "params": d.get("parameter_size", ""), "quant": d.get("quantization_level", ""),
-                       "loaded": m["name"] in loaded})
+        models.append(_model(m["name"], "Ollama", base, "ollama", kind_of(m["name"], c), size=m.get("size") or 0,
+                             family=d.get("family", ""), params=d.get("parameter_size", ""),
+                             quant=d.get("quantization_level", ""), loaded=m["name"] in loaded))
     return info, models
 
 
@@ -299,9 +341,7 @@ async def _openai(client: httpx.AsyncClient, base: str, source: str) -> list[dic
     out = []
     for m in data["data"]:
         if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]:
-            out.append({"id": m["id"], "server": "openai", "source": source, "base": base, "size": 0,
-                        "kind": kind_of(m["id"], by_id.get(m["id"])),
-                        "family": "", "params": "", "quant": "", "loaded": None})
+            out.append(_model(m["id"], source, base, "openai", kind_of(m["id"], by_id.get(m["id"]))))
     return out
 
 
@@ -314,6 +354,7 @@ async def discover(fresh: bool = False) -> dict:
     added = [(u, u) for u in backends()]
     async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=0.8)) as client:
         results = await asyncio.gather(_ollama(client), *[_openai(client, b, s) for b, s in probes + added])
+    own_voice = await asyncio.to_thread(harness_models)
     info, models = results[0]
     seen = {m["id"] for m in models}
     servers = [{"source": "Ollama", "base": info["url"], "ok": info["running"], "count": len(models),
@@ -328,6 +369,9 @@ async def discover(fresh: bool = False) -> dict:
                 models.append(m)
         servers.append({"source": source, "base": base, "ok": found is not None, "count": len(found or []),
                         "added": is_added})
+    if own_voice:
+        models += own_voice
+        servers.append({"source": "Harness", "base": "", "ok": True, "count": len(own_voice), "added": False})
     data = {"ollama": info, "models": models, "servers": servers}
     _cache.update(at=time.monotonic(), data=data)
     return data
@@ -338,37 +382,79 @@ def forget() -> None:
 
 
 async def route(model: str) -> dict | None:
-    """The model `model` (with its server's base URL), looked up again once when it is not known."""
+    """The model `model` (with its server's base URL), looked up again once when it is not known; the usual OpenAI
+    audio names (AUDIO_ALIASES) go to the voice of Harness when no engine has them."""
     for fresh in (False, True):
-        for m in (await discover(fresh))["models"]:
+        models = (await discover(fresh))["models"]
+        for m in models:
             if m["id"] == model:
                 return m
+    if model in AUDIO_ALIASES:
+        own = [m for m in models if m["server"] == "harness" and m["kind"] == AUDIO_ALIASES[model]]
+        return next((m for m in own if m["used"]), own[-1] if own else None)
     return None
 
 
-# ---- the voice models of Harness (dictation, reading aloud): shown, managed in Settings -> Voice -----------
-def harness_voice() -> dict:
-    out: dict[str, Any] = {"dictation": None, "reading": None}
+# ---- the voice models of Harness (dictation: voice.py, reading aloud: tts.py), listed and served like the others ----
+def harness_models() -> list[dict]:
+    """The Whisper models downloaded for dictation (once faster-whisper is installed) and Piper (once a voice is)."""
+    out: list[dict] = []
     try:
         from . import voice
-        v = voice.status()
-        loc = v.get("local") or {}
-        out["dictation"] = {"engine": (v.get("settings") or {}).get("engine", "off"), "ready": bool(v.get("ready")),
-                            "installed": bool(loc.get("installed")), "loaded": loc.get("loaded"),
-                            "model": (v.get("settings") or {}).get("model"),
-                            "models": loc.get("models") or [], "install": v.get("install")}
+        if voice.local_installed():
+            s = voice.settings()
+            for name in voice.MODELS:
+                if voice.model_present(name):
+                    out.append(_model(f"{HARNESS}whisper-{name}", "Harness", "", "harness", "transcript",
+                                      size=voice.MODEL_SIZE_MB[name] * 1_000_000, family="whisper",
+                                      loaded=voice._model_name == name and voice._model is not None,
+                                      used=s.get("engine") == "local" and s.get("model") == name))
     except Exception:  # noqa: BLE001 - the page still shows the rest
-        log.exception("voice status")
+        log.exception("voice models")
     try:
         from . import tts
-        t = tts.status()
-        names = {c["id"]: c for c in t.get("catalogue") or []}
-        out["reading"] = {"engine": t.get("engine", "piper"), "ready": bool(t.get("ready")),
-                          "voices": [{"id": v, "name": names.get(v, {}).get("name", v), "lang": names.get(v, {}).get("lang", "")}
-                                     for v in t.get("voices") or []], "install": t.get("install")}
+        voices = tts.installed_voices() if tts.piper_bin().is_file() else []
+        if voices:
+            out.append(_model(f"{HARNESS}piper", "Harness", "", "harness", "tts", family="piper", used=True,
+                              voices=voices))
     except Exception:  # noqa: BLE001
-        log.exception("tts status")
+        log.exception("tts voices")
     return out
+
+
+def harness_transcribe(src: Path, model_id: str, language: str | None, fmt: str) -> tuple[str | dict, str]:
+    """Blocking: /v1/audio/transcriptions with a Whisper model of Harness -> (body, media type). Raises VoiceError."""
+    from . import voice
+    out = voice.transcribe_file(src, language or None, engine="local", model=model_id.removeprefix(f"{HARNESS}whisper-"))
+    if fmt == "text":
+        return out["text"], "text/plain"
+    if fmt == "verbose_json":
+        return {"task": "transcribe", "text": out["text"], "language": out.get("language") or "",
+                "duration": out.get("duration_s") or 0}, "application/json"
+    return {"text": out["text"]}, "application/json"
+
+
+def harness_speech(text: str, voice_id: str | None, speed: float, fmt: str) -> bytes:
+    """Blocking: /v1/audio/speech with Piper -> the audio in `fmt` (AUDIO_TYPES). Raises VoiceError."""
+    import subprocess
+
+    from . import tts, voice
+    r = tts.synth(text, voice_id if voice_id in tts.installed_voices() else None, speed)
+    wav = tts.out_dir() / r["file"]
+    try:
+        if fmt == "wav":
+            return wav.read_bytes()
+        args = {"mp3": ["-f", "mp3"], "opus": ["-c:a", "libopus", "-f", "ogg"], "aac": ["-c:a", "aac", "-f", "adts"],
+                "flac": ["-f", "flac"], "pcm": ["-f", "s16le", "-ac", "1", "-ar", "24000"]}[fmt]
+        p = subprocess.run([voice.ffmpeg_bin() or "ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(wav), *args,
+                            "pipe:1"], capture_output=True, timeout=120)
+        if p.returncode != 0 or not p.stdout:
+            raise voice.VoiceError(500, "encode_failed", f"ffmpeg could not make {fmt}: ask for wav")
+        return p.stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        raise voice.VoiceError(500, "encode_failed", str(e)[:200]) from None
+    finally:
+        wav.unlink(missing_ok=True)
 
 
 # ---- status (the page) --------------------------------------------------------------------------
@@ -381,6 +467,5 @@ async def status() -> dict:
     d = await discover()
     out.update(models=[{k: v for k, v in x.items() if k != "base"} for x in d["models"]],
                servers=d["servers"], backends=backends(), keys=list_keys(), machine=(m := machine()),
-               suggestions=suggestions(m["ram_gb"], {x["id"] for x in d["models"]}),
-               voice=await asyncio.to_thread(harness_voice))
+               suggestions=suggestions(m["ram_gb"], {x["id"] for x in d["models"]}))
     return out

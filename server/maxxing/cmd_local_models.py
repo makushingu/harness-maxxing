@@ -1,6 +1,6 @@
 """`maxxing local-models` - the AI models that run on this server (the Local models page), from a terminal.
 
-    maxxing local-models status [--json]     every model found (text, image, embeddings, voice), the address, the keys
+    maxxing local-models status [--json]     every model found (text, vision, embeddings, image, transcript, tts, video), the address, the keys
     maxxing local-models url                 the address to give an OpenAI / Anthropic client (+ the local one)
     maxxing local-models key                 the default API key (also in the Keys vault: $LOCAL_MODELS_API_KEY)
     maxxing local-models key new NAME        another key (shown once)
@@ -60,7 +60,7 @@ def _handler(a) -> int:
         print(f"On this server: {st['local_url']}")
         print(f"Models ({len(st['models'])}):")
         for m in st["models"]:
-            extra = " · ".join(x for x in (m["params"], m["quant"], _size(m["size"]), "loaded" if m["loaded"] else "") if x)
+            extra = " · ".join(x for x in (m["params"], m["quant"], _size(m["size"]), "loaded" if m["loaded"] else "", "used by Harness" if m.get("used") else "") if x)
             print(f"  {m['id']:<36} {m.get('kind', 'text'):<10} {m['source']:<20} {extra}")
         for s in st["servers"]:
             if s["added"] and not s["ok"]:

@@ -1909,7 +1909,7 @@ export interface JarvisStatus {
 // ---- Local models (api/local_models.py) ----
 export interface LocalModel {
   id: string
-  server: 'ollama' | 'openai'
+  server: 'ollama' | 'openai' | 'harness'
   source: string
   kind: LocalKind
   size: number
@@ -1917,17 +1917,18 @@ export interface LocalModel {
   params: string
   quant: string
   loaded: boolean | null
+  /** Harness itself uses it (the dictation model chosen in Settings -> Voice, Piper for reading aloud). */
+  used: boolean
+  /** A text model made for code (from its name). */
+  code: boolean
+  /** Piper: the voices installed. */
+  voices?: string[]
 }
 export interface LocalKey { id: string; name: string; hint: string; default: boolean; created: number; last_used: number | null }
 export interface LocalServer { source: string; base: string; ok: boolean; count: number; added: boolean }
-export type LocalKind = 'text' | 'image' | 'embeddings' | 'voice'
+export type LocalKind = 'text' | 'vision' | 'embeddings' | 'image' | 'transcript' | 'tts' | 'video'
 /** A model the Suggestions card offers (installed by a session). */
 export interface LocalSuggestion { name: string; kind: LocalKind; gb: number; use: string; engine: string; fits: boolean; installed: boolean }
-/** The voice models Harness itself uses (Settings -> Voice), shown on the Local models page. */
-export interface LocalHarnessVoice {
-  dictation: { engine: string; ready: boolean; installed: boolean; loaded: string | null; model: string | null; models: { id: string; size_mb: number; present: boolean }[]; install?: { state?: string } | null } | null
-  reading: { engine: string; ready: boolean; voices: { id: string; name: string; lang: string }[]; install?: { state?: string } | null } | null
-}
 export interface LocalModelsStatus {
   on: boolean
   url: string
@@ -1939,5 +1940,4 @@ export interface LocalModelsStatus {
   keys?: LocalKey[]
   machine?: { ram_gb: number; gpu: boolean; os: string; cpus: number }
   suggestions?: LocalSuggestion[]
-  voice?: LocalHarnessVoice
 }

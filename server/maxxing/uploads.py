@@ -108,6 +108,9 @@ class UploadGuard:
             return await self.app(scope, receive, send)
         if scope["path"].startswith("/api/hooks/"):     # public webhooks (a phone sending a photo): the token is the
             return await self.app(scope, receive, send)  # permission, bodylimit.py caps the body (webhooks.py max_mb)
+        if scope["path"].startswith("/api/local-models/v1/"):   # the local models gateway (an audio file to transcribe):
+            return await self.app(scope, receive, send)        # its API key, checked before the body is read
+                                                               # (api/local_models.py); bodylimit.py caps the body
         from . import security
         from starlette.requests import Request
         if not security.is_authenticated(Request(scope)):

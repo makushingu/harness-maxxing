@@ -430,6 +430,9 @@ See [Jarvis](36-jarvis.md).
 | `maxxing voice status [--json]` | voice messages: engine, model, readiness |
 | `maxxing voice set [--engine] [--model] [--language]` | change the voice settings |
 | `maxxing voice download [model]` | download a local speech model |
+| `maxxing voice install [model]` | local dictation: install faster-whisper if needed, then download the model |
+| `maxxing voice remove <model>` | delete a downloaded speech model |
+| `maxxing voice tts-install [voice…]` | reading aloud: install Piper if needed, then the voices (default: French and English) |
 | `maxxing voice transcribe <file>` | transcribe an audio file with the configured engine |
 
 ## Installer

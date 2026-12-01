@@ -2,6 +2,7 @@
 page routes."""
 import json
 import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -38,6 +39,9 @@ class FakeOllama(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/api/show":                 # what a model does (not a request of the gateway)
+            caps = {"nomic-embed-text:latest": ["embedding"]}.get(body.get("model"), ["completion", "tools"])
+            return self._json({"capabilities": caps})
         SEEN.append({"path": self.path, "body": body, "auth": self.headers.get("Authorization"),
                      "key": self.headers.get("x-api-key")})
         if self.path == "/v1/chat/completions" and body.get("stream"):
@@ -75,7 +79,11 @@ class FakeLocalAI(FakeOllama):
         self._json({"error": "no"}, 404)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/v1/audio/transcriptions":
+            SEEN.append({"path": self.path, "type": self.headers.get("Content-Type"), "raw": raw})
+            return self._json({"text": "from localai"})
+        body = json.loads(raw or b"{}")
         SEEN.append({"path": self.path, "body": body})
         if self.path == "/models/apply":
             return self._json({"uuid": "j1", "status": "/models/jobs/j1"})
@@ -228,18 +236,83 @@ def test_backends_are_checked_and_listed(on):
                       "added": True}]
 
 
-def test_the_page_says_what_each_model_does_and_shows_the_voice_of_harness(on, localai):
+def test_the_page_says_what_each_model_does(on, localai):
     s = on.get("/api/local-models").json()
-    kinds = {m["id"]: m["kind"] for m in s["models"]}
+    kinds = {m["id"]: m["kind"] for m in s["models"] if m["server"] != "harness"}
     assert kinds == {"llama3.2:3b": "text", "nomic-embed-text:latest": "embeddings", "sd-1.5-ggml": "image",
-                     "whisper-1": "voice"}
-    assert [x["source"].split(" (")[0] for x in s["servers"]] == ["Ollama", "LocalAI"]
-    assert set(s["voice"]) == {"dictation", "reading"}
+                     "whisper-1": "transcript"}
+    assert [x["source"].split(" (")[0] for x in s["servers"] if x["source"] != "Harness"] == ["Ollama", "LocalAI"]
+    assert "voice" not in s
     sugg = {x["name"]: x for x in s["suggestions"]}
     assert sugg["llama3.2:3b"]["installed"] and sugg["sd-1.5-ggml"]["installed"] and sugg["nomic-embed-text"]["installed"]
-    assert not sugg["qwen3:4b"]["installed"] and {x["kind"] for x in s["suggestions"]} == {"text", "embeddings", "image"}
+    assert not sugg["qwen3:4b"]["installed"]
+    assert {x["kind"] for x in s["suggestions"]} == set(lm.KINDS) - {"video"}
     assert lm.suggestions(4.0, set())[0]["fits"] and not [x for x in lm.suggestions(4.0, set()) if x["name"] == "qwen3:8b"][0]["fits"]
     assert "install" not in s and "pulls" not in s                 # installing is a session's job, never this API
+
+
+def test_kind_from_capabilities_then_from_the_name():
+    assert lm.kind_of("x", ["chat", "vision", "tools"]) == "vision"
+    assert lm.kind_of("x", ["chat", "tools"]) == "text"
+    assert lm.kind_of("x", ["rerank"]) == "embeddings"
+    assert lm.kind_of("x", ["sound_generation"]) == "tts"
+    assert lm.kind_of("x", ["video"]) == "video"
+    names = {"qwen2.5vl:3b": "vision", "llava:7b": "vision", "bge-m3": "embeddings", "whisper-large-v3": "transcript",
+             "kokoro": "tts", "ltx-video": "video", "flux.2-klein-4b": "image", "qwen2.5-coder:7b": "text"}
+    assert {n: lm.kind_of(n) for n in names} == names
+    assert lm._model("qwen2.5-coder:7b", "Ollama", "", "ollama", "text")["code"]
+    assert not lm._model("llama3.2:3b", "Ollama", "", "ollama", "text")["code"]
+
+
+@pytest.fixture
+def harness_voice(monkeypatch):
+    """Whisper `small` downloaded and chosen for dictation, Piper with one voice; transcription and speech faked."""
+    from maxxing import tts, voice
+    monkeypatch.setattr(voice, "local_installed", lambda: True)
+    monkeypatch.setattr(voice, "model_present", lambda n: n == "small")
+    monkeypatch.setattr(voice, "settings", lambda: {"engine": "local", "model": "small"})
+    monkeypatch.setattr(tts, "installed_voices", lambda: ["fr_FR-tom-medium"])
+    monkeypatch.setattr(tts, "piper_bin", lambda: Path(__file__))
+    calls = []
+    monkeypatch.setattr(lm, "harness_transcribe", lambda src, mid, lang, fmt: (
+        calls.append((mid, lang, fmt, src.read_bytes())) or ({"text": "bonjour"}, "application/json")))
+    monkeypatch.setattr(lm, "harness_speech", lambda text, v, speed, fmt: calls.append((text, v, fmt)) or b"RIFFwav")
+    lm.forget()
+    return calls
+
+
+def test_the_voice_of_harness_is_listed_and_served_like_the_other_models(on, harness_voice):
+    s = on.get("/api/local-models").json()
+    own = {m["id"]: m for m in s["models"] if m["server"] == "harness"}
+    assert set(own) == {"harness/whisper-small", "harness/piper"}
+    assert own["harness/whisper-small"]["kind"] == "transcript" and own["harness/whisper-small"]["used"]
+    assert own["harness/piper"]["kind"] == "tts" and own["harness/piper"]["voices"] == ["fr_FR-tom-medium"]
+    assert {x["name"]: x["installed"] for x in s["suggestions"]}["harness/whisper-small"]
+    assert any(x["source"] == "Harness" and x["count"] == 2 for x in s["servers"])
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    ids = [m["id"] for m in anon.get("/api/local-models/v1/models", headers=h).json()["data"]]
+    assert "harness/piper" in ids
+    r = anon.post("/api/local-models/v1/audio/transcriptions", headers=h,
+                  data={"model": "whisper-1", "language": "fr"}, files={"file": ("a.ogg", b"OGG", "audio/ogg")})
+    assert r.status_code == 200 and r.json() == {"text": "bonjour"}
+    assert harness_voice[-1] == ("harness/whisper-small", "fr", "json", b"OGG")      # whisper-1: the chosen model
+    r = anon.post("/api/local-models/v1/audio/speech", headers=h,
+                  json={"model": "harness/piper", "input": "Salut", "voice": "alloy", "response_format": "wav"})
+    assert r.status_code == 200 and r.content == b"RIFFwav" and r.headers["content-type"] == "audio/wav"
+    assert anon.post("/api/local-models/v1/audio/speech", headers=h,
+                     json={"model": "harness/piper", "input": "x", "response_format": "ogg"}).status_code == 400
+    r = anon.post("/api/local-models/v1/chat/completions", headers=h, json={"model": "harness/piper", "messages": []})
+    assert r.status_code == 400 and "audio/speech" in r.json()["error"]["message"]
+
+
+def test_a_transcription_goes_to_the_engine_that_has_the_model(on, localai):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    r = _anon(on).post("/api/local-models/v1/audio/transcriptions", headers=h,
+                       data={"model": "whisper-1"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert r.status_code == 200 and r.json() == {"text": "from localai"}
+    assert SEEN[-1]["type"].startswith("multipart/form-data") and b"RIFF" in SEEN[-1]["raw"]
 
 
 def test_no_install_download_or_remove_routes(on):
@@ -255,3 +328,19 @@ def test_the_gateway_relays_images_to_localai(on, localai):
                        json={"model": "sd-1.5-ggml", "prompt": "a cat"})
     assert r.status_code == 200 and r.json()["model"] == "sd-1.5-ggml"
     assert SEEN[-1]["path"] == "/v1/images/generations"
+
+
+def test_a_session_installs_the_voice_of_harness_from_the_shell(client, monkeypatch, capsys):
+    """`maxxing voice install|tts-install|remove`: what the Dictation and Voice tabs ask a session to run."""
+    from maxxing import cli, tts, voice
+    done = []
+    monkeypatch.setattr(voice, "local_installed", lambda: bool(done))
+    monkeypatch.setattr(voice, "model_present", lambda n: ("model", n) in done)
+    monkeypatch.setattr(voice, "_install_deps", lambda: done.append("deps"))
+    monkeypatch.setattr(voice, "_download_subprocess", lambda n: done.append(("model", n)))
+    assert cli.main(["voice", "install", "base"]) == 0
+    assert done == ["deps", ("model", "base")] and "harness/whisper-base" in capsys.readouterr().out
+    assert cli.main(["voice", "install", "base"]) == 0 and done == ["deps", ("model", "base")]   # nothing twice
+    assert cli.main(["voice", "tts-install", "nope"]) == 2 and "unknown voice" in capsys.readouterr().err
+    monkeypatch.setattr(tts, "install", lambda v: tts._install.update(state="done") or {"voices": v or ["fr_FR-tom-medium"]})
+    assert cli.main(["voice", "tts-install"]) == 0 and "fr_FR-tom-medium" in capsys.readouterr().out

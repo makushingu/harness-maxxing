@@ -11,10 +11,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`
   (`maxxing local-models`), config `local_models_feature` (off) + `local_models_backends`, state
   `<state>/local_models.json` (key hashes, 0600), vault key `LOCAL_MODELS_API_KEY` (default key). Web
-  `features/localModels/` (page `/local-models` in the sidebar, switch in Features: text, images, voice, address and
-  keys, servers), i18n group `local`. Read only: installing an engine or a model = a
-  session draft (skill `maxxing-local-models`); gateway also relays `/v1/images/generations`; model `kind` from
-  `/v1/models/capabilities`. CLI `maxxing local-models server add|rm URL`. Skill
+  `features/localModels/` (page `/local-models` in the sidebar, switch in Features: one tab per use - text, vision, search,
+  images, dictation, voice, video once found - then address and keys, engines), i18n group `local`. Read only: installing an engine or a model = a
+  session draft (skill `maxxing-local-models`); gateway also relays `/v1/images/generations` and `/v1/audio/{transcriptions,speech}` (multipart
+  let through by `uploads.UploadGuard`, the key checked first); model `kind` (`KINDS`) from LocalAI
+  `/v1/models/capabilities` / Ollama `/api/show`. Harness's own Whisper and Piper listed as `harness/whisper-<size>`,
+  `harness/piper` and served by the gateway (`voice.transcribe_file(model=)`, `tts.synth`); `maxxing voice install|remove|
+  tts-install` for the sessions. CLI `maxxing local-models server add|rm URL`. Skill
   `maxxing-local-models`, docs `docs/user/40-local-models.md`, API.md#local-models, INTERNALS.md. Workspace template:
   rows in `CLAUDE.md` and the help index (copied only when missing: upgrade note to write at release). Tests
   `tests/test_local_models.py` (fake Ollama, fake LocalAI).

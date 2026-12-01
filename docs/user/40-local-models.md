@@ -8,16 +8,12 @@ and gives you
 **one address and API keys** to use them from anywhere your Harness is reachable: your laptop, your phone, n8n, a
 script, another app. They are free to use, and nothing leaves your server.
 
-Two kinds of local models:
+Every model is shown **by use**, and every one of them answers at the same address with your key, whatever runs it
+([Ollama](https://ollama.com), [LocalAI](https://localai.io), llama.cpp, LM Studio, vLLM, or Harness itself for the
+voice).
 
-- **served with an API key**: **text** models (chat, code, embeddings) and **image** models, whatever runs them
-  ([Ollama](https://ollama.com), [LocalAI](https://localai.io), llama.cpp, LM Studio, vLLM...). Any app with your
-  address and a key uses them;
-- **used by Harness only**: the **voice** models (dictation with Whisper, reading aloud with Piper) that Harness runs
-  for the mic, Telegram voice notes, Listen and the voice mode. They are not served with the key.
-
-Local models are good for the small, repetitive jobs: translating, summarizing, sorting, extracting, embeddings, a
-private chat, images for a draft. They do not replace Claude in your sessions.
+Local models are good for the small, repetitive jobs: translating, summarizing, sorting, extracting, searching your
+documents, a private chat, images for a draft, dictation. They do not replace Claude in your sessions.
 
 ## Turning it on
 
@@ -28,11 +24,20 @@ then has its entry in the sidebar.
 
 The list on the left of the page:
 
-- **Overview**: this server (memory, processor, graphics card), the state of each kind (which engine serves it,
-  number of models), the address, and where the voice models are set up;
-- **Text**, **Images** (served with an API key);
-- **Voice** (used by Harness only);
-- **Address and keys**, **Servers**.
+- **Overview**: this server (memory, processor, graphics card), one tile per use (which engine serves it, how many
+  models), and the address;
+- **Models**, one entry per use, with the number of models and a dot (green: something is installed, grey: nothing yet):
+  - **Text**: chat, writing, code (the **Code** filter keeps the models made for code);
+  - **Vision**: text models that also read images (screenshots, photos, scanned documents);
+  - **Search**: embedding and rerank models, to search your documents by meaning (RAG);
+  - **Images**: image generation;
+  - **Dictation**: speech to text (Whisper);
+  - **Voice**: reading text aloud (Piper, Kokoro...);
+  - **Video**: only once an engine serves a video model (they answer on their engine, not yet at the address);
+- **Use them**: **Address and keys**, **Engines**.
+
+Every use has the same tab: its **Models**, **Suggestions**, **Ask a session**, and **Try it** (the request that calls
+one of its models, once there is one).
 
 ### Without a graphics card
 
@@ -42,44 +47,43 @@ makes it a matter of seconds. The page says it where it matters.
 
 ## Installing: a session does it
 
-The page reads; it never installs by itself. **Ask a session** (in the Text and Images tabs) opens a session draft in
-the topic `system/harness`, with this server's memory, processor, graphics card and what was found, and a request
-("Install a text model suited to this server", "Install image generation with a light model", or your own). Read it,
-send it: Claude picks the engine and the model that suit the machine (usually Ollama for text, LocalAI for images on a
-server without a graphics card), installs them closed to the internet, and checks that the page sees them. The bin
-icon of a model opens a draft to remove it, the same way.
+The page reads; it never installs by itself. **Ask a session** opens a session draft in the topic `system/harness`,
+with this server's memory, processor, graphics card and what was found, and a request ("Install a text model suited to
+this server", "Install local dictation (Whisper)", or your own). Read it, send it: Claude picks the engine and the
+model that suit the machine (usually Ollama for text, vision and search, LocalAI for images on a server without a
+graphics card, Harness's own Whisper and Piper for dictation and voice), installs them closed to the internet, and
+checks that the page sees them. The bin icon of a model opens a draft to remove it, the same way.
 
-**Suggestions** (Text and Images tabs) lists a few models that suit each kind, with their download size and **Too big
-for the memory** when this server cannot hold them; **Install** opens a draft that names the model (the session may
-propose a newer version). Installed ones are marked **Installed**.
+**Suggestions** lists a few models for each use, with their download size and **Too big for the memory** when this
+server cannot hold them; **Install** opens a draft that names the model (the session may propose a newer version).
+Installed ones are marked **Installed**.
 
-## Text
+Each model shows the engine that serves it, its size, **In memory** for the Ollama models loaded right now, and **Used
+by Harness** for the one Harness itself uses.
 
-**Text models** lists every chat, code and embeddings model found: Ollama's (with their size, and **In memory** for
-the ones loaded right now), and the ones of LocalAI, LM Studio, llama.cpp, vLLM or another machine (see **Servers**).
+## Dictation and voice
 
-## Images
-
-**Image models** lists every image model found. An image model is served when its engine answers like OpenAI
-(`/v1/images/generations`): LocalAI does, for example. Once a model is there, the tab shows how to call it:
+Harness has its own voice models: Whisper for dictation (the mic of the message box, Telegram voice notes, the voice
+mode) and Piper for reading aloud (Listen, voice replies). They are listed like the others, as `harness/whisper-small`
+or `harness/piper`, and they answer at the address too: your other apps can transcribe and speak with them.
 
 ```bash
-curl https://ui.example.com/api/local-models/v1/images/generations \
+curl https://ui.example.com/api/local-models/v1/audio/transcriptions \
   -H "Authorization: Bearer $LOCAL_MODELS_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "sd-1.5-ggml", "prompt": "a lighthouse at dawn", "size": "512x512"}'
+  -F model=harness/whisper-small \
+  -F file=@recording.ogg
 ```
 
-## Voice
+```bash
+curl https://ui.example.com/api/local-models/v1/audio/speech \
+  -H "Authorization: Bearer $LOCAL_MODELS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "harness/piper", "input": "Hello", "response_format": "mp3"}' \
+  --output hello.mp3
+```
 
-The voice models Harness runs for itself:
-
-- **Dictation (Whisper)**: the models downloaded, the one chosen, the one in memory;
-- **Reading aloud (Piper)**: the voices installed.
-
-**Install** sets up what is missing; the engine, the model and the voices are chosen in **Settings -> Voice**. A voice
-model found on one of your servers (LocalAI's Whisper, for example) is listed below them: that one is served with the
-key like the others.
+Apps that ask for `whisper-1` or `tts-1` get them too, when no engine has a model of that name. The top of the
+**Dictation** and **Voice** tabs says which model Harness uses; which one it uses is chosen in **Settings -> Voice**.
 
 ## Address and keys
 
@@ -101,22 +105,23 @@ curl https://ui.example.com/api/local-models/v1/chat/completions \
 Apps that speak the Anthropic API: base URL = the address without `/v1`, the key as `x-api-key`.
 
 What the address answers: the list of models (`GET /v1/models`), chat (`/v1/chat/completions`, `/v1/messages`),
-`/v1/completions`, `/v1/responses`, `/v1/embeddings` and `/v1/images/generations`, streamed answers included.
+`/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/transcriptions` and
+`/v1/audio/speech`, streamed answers included.
 Installing, downloading or removing a model is never possible with a key.
 
 The default key is made when you turn the page on. **New key** makes another one, for one app or one person: it is
 shown once, copy it then. **Revoke** stops only that key. Each key shows when it was last used.
 
-## Servers
+## Engines
 
 Ollama, and the OpenAI-compatible engines running on this server on their usual port (LocalAI, llama.cpp, LM Studio,
-vLLM) are found by themselves. **Add a server** adds another machine or port by its OpenAI-compatible address (for example a computer with a graphics card on
+vLLM) are found by themselves, and Harness itself is listed when its voice models are installed. **Add a machine** adds another machine or port by its OpenAI-compatible address (for example a computer with a graphics card on
 your private network: `http://100.64.0.2:11434`).
 
 ## From the terminal
 
 ```
-maxxing local-models status                      # models (text, image...), servers, address, keys
+maxxing local-models status                      # models (text, vision, image...), engines, address, keys
 maxxing local-models key                         # the default key
 maxxing local-models server add http://127.0.0.1:7860   # serve an engine on another port
 ```

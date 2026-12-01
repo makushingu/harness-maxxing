@@ -1012,7 +1012,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/local-models` | `{on, url, local_url, vault_key}`; when on also `models [{id, server: ollama\|openai, source, kind: text\|image\|embeddings\|voice, size, family, params, quant, loaded}]`, `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os, cpus}`, `suggestions [{name, kind, gb, use, engine, fits, installed}]` (the Suggestions card), `voice {dictation, reading}` (Harness's own voice models). Makes the default key on first call. |
+| GET | `/api/local-models` | `{on, url, local_url, vault_key}`; when on also `models [{id, server: ollama\|openai\|harness, source, kind: text\|vision\|embeddings\|image\|transcript\|tts\|video, size, family, params, quant, loaded, used (Harness itself uses it), code (a code model, from its name), voices? (Piper)}]` (the voice models of Harness are `harness/whisper-<size>` and `harness/piper`), `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os, cpus}`, `suggestions [{name, kind, gb, use, engine, fits, installed}]` (the Suggestions cards). Makes the default key on first call. |
 | GET | `/api/local-models/key` | `{value}` the default key from the vault (`LOCAL_MODELS_API_KEY`), `""` when it no longer matches |
 | POST | `/api/local-models/keys` | `{name}` -> `{key, value}` (value shown once); 400 `too_many_keys` (50) |
 | POST | `/api/local-models/keys/default` | a new default key (the old one stops) -> `{key, value}` |
@@ -1027,11 +1027,17 @@ Mutations need the feature on (409 `off`).
 
 **Gateway** (public; the key is the permission: `Authorization: Bearer <key>` or `x-api-key: <key>`; body cap 32 MB):
 `GET /api/local-models/v1/models` (OpenAI list of every model found), `POST /api/local-models/v1/{chat/completions,
-completions, embeddings, responses, messages, messages/count_tokens, images/generations}` relayed as is (streams unbuffered) to
-`<server>/v1/<path>` of the server that has the body's `model`. Only `content-type`, `accept`, `anthropic-version` and
+completions, embeddings, responses, messages, messages/count_tokens, images/generations, audio/transcriptions,
+audio/speech}` relayed as is (streams unbuffered) to `<server>/v1/<path>` of the server that has the body's `model` (the
+form field `model` for the multipart `audio/transcriptions`). The voice models of Harness run here instead:
+`harness/whisper-<size>` on `audio/transcriptions` (`file`, `language`, `response_format` json|text|verbose_json) and
+`harness/piper` on `audio/speech` (`input` <= 4000 characters, `voice` = an installed Piper voice, else picked from the
+text's language, `speed`, `response_format` mp3|opus|aac|flac|wav|pcm, default mp3); `whisper-1`, `gpt-4o-transcribe`,
+`gpt-4o-mini-transcribe`, `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` go to them when no engine has a model of that name. Only `content-type`, `accept`, `anthropic-version` and
 `anthropic-beta` are forwarded (never the key). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
-`not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`), 404
-`model_not_found`, 502 `server_unreachable`.
+`not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`, a Harness voice model on the wrong path, a bad audio field), 404
+`model_not_found`, 502 `server_unreachable`; the voice of Harness answers its own errors (409 `tts_not_ready`, 503
+`not_installed`...).
 
 ## Mail
 

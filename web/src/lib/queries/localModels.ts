@@ -32,7 +32,3 @@ export function useLocalBackends() {
   return useMut((urls: string[]) => api.put<{ backends: string[] }>('/api/local-models/backends', { urls }), { invalidate: [keys.all] })
 }
 
-/** The voice models of Harness (Settings -> Voice): install dictation (faster-whisper) or reading aloud (Piper). */
-export function useInstallHarnessVoice() {
-  return useMut((what: 'dictation' | 'reading') => api.post<unknown>(what === 'dictation' ? '/api/voice/install' : '/api/voice/tts/install', {}), { invalidate: [keys.all, ['voice']] })
-}
