@@ -53,3 +53,30 @@ def test_tracebacks_and_uvicorn_records_are_redacted():
     finally:
         uv.handlers.clear()
         uv.propagate = True
+
+
+def test_malformed_call_does_not_print_the_raw_args(capsys):
+    import io
+    token = "sk-ant-oat01-" + "Q" * 40
+    out = io.StringIO()
+    h = logging.StreamHandler(out)
+    h.addFilter(logs.RedactSecrets())
+    lg = logging.getLogger("maxxing.test_logs_malformed")
+    lg.addHandler(h)
+    lg.propagate = False
+    try:
+        lg.warning("bad %s %s", token)          # one argument missing
+    finally:
+        lg.removeHandler(h)
+    err = capsys.readouterr().err
+    assert "Q" * 20 not in out.getvalue() and "Q" * 20 not in err
+    assert "bad %s %s" in out.getvalue() and "sk-ant-oat01-<redacted>" in out.getvalue()
+
+
+def test_redact_more_formats():
+    secret = "Z" * 40
+    for raw in (f"Authorization: Bearer {secret}", f"{{'authorization': 'Bearer {secret}'}}",
+                f"xai-{secret}", f"AIza{secret[:35]}", f"/bot123456789%3AAA{secret}/getMe",
+                f"url bot123456789:AA{secret}", f"MY_KEY_sk-{secret}", f"x_ghp_{secret}"):
+        assert secret[:20] not in logs.redact(raw), raw
+    assert logs.redact("task-" + "a" * 30) == "task-" + "a" * 30      # a word ending in "sk-" is not a key

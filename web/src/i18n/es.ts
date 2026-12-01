@@ -5212,6 +5212,7 @@ export const es: Record<keyof typeof en, string> = {
   "devices.agent.title": "Dispositivos",
   "devices.agent.none": "Ningún dispositivo permite aún el proyecto de este agente (Ajustes -> Dispositivos -> Quién puede usarlo).",
   "devices.agent.hint": "Los dispositivos que este agente puede usar. Desactivados por defecto.",
+  "devices.agent.byAccess": "Activado en el acceso del dispositivo (Ajustes -> Dispositivos -> Quién puede usarlo), que nombra a este agente.",
   "tl.in": "en {where}",
   "tl.read": "Lee",
   "tl.write": "Escribe",

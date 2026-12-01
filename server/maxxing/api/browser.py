@@ -26,6 +26,7 @@ Signed in:
   GET  /api/browser/owner?path=               a project / topic / agent: its own block, what it gets (inherited),
                                               `sites` (a sandboxed agent's domains, null = any public site)
   PUT  /api/browser/owner                     {path, enabled?, profile? (an agent), inherit?: [enabled|profile]}
+  POST /api/browser/owner/domains             {path, host} add a site to an agent's stored domains (kept as they are)
   POST /api/browser/waiting/{sid}             {action: resume|retry|dismiss} a turn stopped by a down exit
   GET  /api/browser/asks?session=&path=       pending `ask_human` requests
   POST /api/browser/asks/{id}                 {action: done|skip, note?}
@@ -52,7 +53,7 @@ from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
 from .. import agents, browser, bus, config
-from ..browser import asks, exits, navs, pool as pool_mod, replays, unit
+from ..browser import asks, domains, exits, navs, pool as pool_mod, replays, unit
 from ..security import COOKIE, cookie_valid, hold_socket, loopback as _loopback, require_auth
 
 log = logging.getLogger("maxxing.api.browser")
@@ -545,6 +546,28 @@ async def put_owner(body: OwnerIn) -> dict:
     except (browser.BrowserError, agents.AgentError) as e:
         raise _err(e) from None
     bus.invalidate("browser", "agents", "workspace")
+    return await asyncio.to_thread(_owner_view, owner)
+
+
+class DomainIn(BaseModel):
+    path: str = Field(max_length=300)
+    host: str = Field(max_length=253)
+
+
+@router.post("/owner/domains", dependencies=AUTH)
+async def add_owner_domain(body: DomainIn) -> dict:
+    """Add one site to an agent's domains: appended to the stored list (wildcards, addresses kept), never rebuilt
+    from `sites`, which is the cleaned view of it."""
+    owner = _owner(body.path)
+    if not owner.startswith("agent:"):
+        raise HTTPException(400, detail={"error": "bad_path", "message": "Only an agent has domains"})
+    try:
+        await asyncio.to_thread(domains.add, browser.owner_path(owner), body.host)
+    except ValueError as e:
+        raise HTTPException(400, detail={"error": "bad_site", "message": str(e)}) from None
+    except agents.AgentError as e:
+        raise _err(e) from None
+    bus.invalidate("browser", "agents")
     return await asyncio.to_thread(_owner_view, owner)
 
 

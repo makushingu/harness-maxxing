@@ -67,6 +67,8 @@
   /* accent (overridden per data-accent) */
   --primary: oklch(0.58 0.2 258);
   --primary-foreground: oklch(0.985 0 0);
+  /* the accent as text, a thin border or an icon on the page: darker where the accent is too light (amber, clay) */
+  --primary-text: var(--primary);
   --ring: var(--primary);
 
   --shadow-pop: 0 10px 38px -10px rgb(0 0 0 / 0.35), 0 10px 20px -15px rgb(0 0 0 / 0.2);
@@ -168,6 +170,9 @@ html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-tabs] > * 
 [data-accent='green'] { --accent-h: 142; --primary: oklch(0.58 0.18 142); --primary-foreground: oklch(0.99 0 0); }
 [data-accent='amber'] { --accent-h: 95; --primary: oklch(0.8 0.17 95); --primary-foreground: oklch(0.22 0.04 95); }
 [data-accent='rose'] { --accent-h: 30; --primary: oklch(0.6 0.22 30); --primary-foreground: oklch(0.99 0 0); }
+/* light amber / clay on white: 1.9:1 / 2.8:1 as text, so the text shade is darker (4.5:1 or more) */
+[data-accent='clay']:not(.dark) { --primary-text: oklch(0.52 0.15 55); }
+[data-accent='amber']:not(.dark) { --primary-text: oklch(0.53 0.12 90); }
 .dark[data-accent='blue'] { --primary: oklch(0.66 0.18 256); }
 .dark[data-accent='clay'] { --primary: oklch(0.76 0.16 62); --primary-foreground: oklch(0.2 0.03 55); }
 .dark[data-accent='violet'] { --primary: oklch(0.66 0.23 313); }
@@ -345,6 +350,7 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);

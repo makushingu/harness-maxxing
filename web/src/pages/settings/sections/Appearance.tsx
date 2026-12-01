@@ -23,6 +23,8 @@ export const ACCENT_SWATCH: Record<Accent, string> = {
   amber: 'oklch(0.83 0.17 95)',
   rose: 'oklch(0.64 0.22 30)',
 }
+/** Swatches too light for a white check (1.7:1 to 2.8:1): a dark one instead. */
+const LIGHT_SWATCH = new Set<Accent>(['clay', 'green', 'amber'])
 
 /** Pick a font: each choice is written in its own font; interface fonts are grouped by style. */
 function FontButton({ label, stack, active, onClick }: { label: string; stack: string; active: boolean; onClick: () => void }) {
@@ -36,7 +38,7 @@ function FontButton({ label, stack, active, onClick }: { label: string; stack: s
       style={{ fontFamily: stack }}
       className={cn(
         'h-8 rounded-md border px-3 text-[13px] outline-none transition focus-visible:ring-2 focus-visible:ring-ring max-md:h-10',
-        active ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+        active ? 'border-primary-text bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
     >
       {label}
@@ -91,7 +93,7 @@ function AccentPicker() {
             )}
             style={{ background: ACCENT_SWATCH[a] }}
           >
-            {accent === a && <Check className="size-4 text-white drop-shadow" strokeWidth={3} />}
+            {accent === a && <Check className={cn('size-4', LIGHT_SWATCH.has(a) ? 'text-black/80' : 'text-white drop-shadow')} strokeWidth={3} />}
           </button>
         </Tooltip>
       ))}
@@ -152,7 +154,7 @@ function ThemeTile({ active, onClick, preview, name, note, desc }: { active: boo
           </span>
           <span className="line-clamp-2 text-xs text-muted-foreground">{desc}</span>
         </div>
-        {active && <Check className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={3} />}
+        {active && <Check className="mt-0.5 size-4 shrink-0 text-primary-text" strokeWidth={3} />}
       </div>
     </button>
   )
@@ -213,7 +215,7 @@ function ThemePicker() {
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>{t('appearance.moreThemes')}</span>
-        <button type="button" onClick={() => ask(t('appearance.askPrompt'))} className="font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center">
+        <button type="button" onClick={() => ask(t('appearance.askPrompt'))} className="font-medium text-primary-text underline-offset-4 outline-none hover:underline focus-visible:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center">
           {t('appearance.ask')}
         </button>
       </div>

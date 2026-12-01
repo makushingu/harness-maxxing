@@ -1162,7 +1162,7 @@ function Profile({ agent: a }: { agent: AgentDetail }) {
       <BrokenBanner agent={a} />
       <SandboxBanner agent={a} />
       <AgentBrowserCard path={a.path} who={a.display_name} title={t('agents.panel.browser')} />
-      <AgentDevicesCard path={a.path} devices={a.devices || []} />
+      <AgentDevicesCard path={a.path} devices={a.devices || []} sandbox={!!a.sandbox} />
 
       <PanelSection title={t('agents.panel.role')}>
         <RoleEditor agent={a} />

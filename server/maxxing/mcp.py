@@ -200,6 +200,10 @@ USERINFO_RE = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://([^
 ENV_ARG_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")     # NAME of a NAME=value argument (docker -e, env)
 SECRET_FLAG_RE = re.compile(r"(?:key|token|secret|pass|password|auth|credentials?|cookie|bearer)\Z", re.I)
 HEADER_ARG_RE = re.compile(r"\A\s*([A-Za-z0-9-]+)\s*:(.*)\Z", re.S)
+SECRET_FLAG_FULL_RE = re.compile(r"--(?:pw|pwd|pat|passwd|passphrase)\Z", re.I)    # names the suffix rule misses
+SHORT_SECRET_FLAGS = ("-p", "-k")       # -p password / -k key, but also -p port or package: judged on the value
+# after -p / -k: a port, a package (mcp-remote, @scope/pkg), a path, a host or an address is not a secret
+PLAIN_SHORT_VALUE_RE = re.compile(r"\d+|[a-z]+(?:-[a-z]+)+|.*[/@.:].*", re.S)
 
 
 def _has_userinfo(v: str) -> bool:
@@ -210,7 +214,8 @@ def _has_userinfo(v: str) -> bool:
 def _secret_args(args: Any) -> list[bool]:
     """Which command-line arguments carry a literal secret: a token, a login in an address, `--api-key=value`,
     `NAME=value` / `-e NAME=value` (docker, env) or `Authorization: value` with a secret-looking name, the value after `--token` / `--api-key`, or a non-plain
-    header after `-H` / `--header`."""
+    header after `-H` / `--header`, the value of `--pw` / `--pat` / `--passwd`, and the value after `-p` / `-k` unless it
+    reads as a port, a package, a path or an address."""
     out, after = [], ""
     for a in map(str, _list(args)):
         name, eq, value = a.partition("=")
@@ -221,22 +226,25 @@ def _secret_args(args: Any) -> list[bool]:
             secret = not (header and header.group(1).lower() in PLAIN_HEADERS) and not _only_refs(a)
         elif after == "value":
             secret = not _only_refs(a)
+        elif after == "short":
+            secret = not a.startswith("-") and not PLAIN_SHORT_VALUE_RE.fullmatch(a) and not _only_refs(a)
         elif after == "env" or (eq and ENV_ARG_RE.match(name)):     # docker -e NAME=value, env NAME=value
             secret = bool(SECRET_NAME_RE.search(name)) and not _only_refs(value)
         elif name in ("-e", "--env") and eq:                          # --env=NAME=value
             inner, _, value = value.partition("=")
             secret = bool(SECRET_NAME_RE.search(inner)) and not _only_refs(value)
         elif a.startswith("-") and eq:
-            secret = bool(SECRET_NAME_RE.search(name)) and not _only_refs(value)
+            secret = bool(SECRET_NAME_RE.search(name) or SECRET_FLAG_FULL_RE.match(name)) and not _only_refs(value)
         elif header and not a.startswith("-"):
             secret = bool(SECRET_NAME_RE.search(header.group(1))) and not _only_refs(header.group(2))
         else:
             secret = False
         out.append(secret)
         flag = a.startswith("-") and not eq
-        value_flag = flag and not a.lower().startswith("--no-") and SECRET_FLAG_RE.search(a)
+        value_flag = flag and not a.lower().startswith("--no-") and (SECRET_FLAG_RE.search(a)
+                                                                     or SECRET_FLAG_FULL_RE.match(a))
         after = ("header" if a in ("-H", "--header") else "env" if a in ("-e", "--env")
-                 else "value" if value_flag else "")
+                 else "value" if value_flag else "short" if a in SHORT_SECRET_FLAGS else "")
     return out
 
 

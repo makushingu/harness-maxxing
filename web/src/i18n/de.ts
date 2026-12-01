@@ -5212,6 +5212,7 @@ export const de: Record<keyof typeof en, string> = {
   "devices.agent.title": "Geräte",
   "devices.agent.none": "Noch kein Gerät erlaubt das Projekt dieses Agents (Einstellungen -> Geräte -> Wer es nutzen darf).",
   "devices.agent.hint": "Die Geräte, die dieser Agent nutzen darf. Standardmäßig gesperrt.",
+  "devices.agent.byAccess": "Aktiviert im Zugriff des Geräts (Einstellungen -> Geräte -> Wer es nutzen darf), der diesen Agent nennt.",
   "tl.in": "in {where}",
   "tl.read": "Liest",
   "tl.write": "Schreibt",

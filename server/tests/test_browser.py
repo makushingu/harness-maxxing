@@ -734,6 +734,21 @@ def test_a_sandboxed_agent_browses_only_its_domains(client, topic, mx):
     assert browser.agent_sites(f"agent:{A}") == []                            # no domain: no page
 
 
+def test_adding_a_domain_from_the_live_view_keeps_the_stored_list(client, topic, mx):
+    """The bar of the live view adds one site: wildcards, addresses and internal names of the list stay as stored
+    (`sites` is only the cleaned view of it)."""
+    from maxxing import agents
+    _agent(client)
+    stored = ["*.example.com", "10.0.0.5", "intranet", "api.github.com", "*.github.com"]
+    agents._save(A, {**agents.load(A), "sandbox": True, "domains": stored})
+    r = client.post("/api/browser/owner/domains", json={"path": A, "host": "new.org"})
+    assert r.status_code == 200, r.text
+    assert agents.load(A)["domains"] == stored + ["new.org"]
+    assert "new.org" in r.json()["sites"]
+    assert client.post("/api/browser/owner/domains", json={"path": A, "host": "not a site"}).status_code == 400
+    assert client.post("/api/browser/owner/domains", json={"path": T, "host": "new.org"}).status_code == 400
+
+
 def test_the_sites_of_a_turn_are_fixed_when_it_starts(client, topic, mx):
     """A sandboxed run: its domains, written in its turn file (no agent read per page); the owner's conversation
     (not sandboxed) and sessions: any public site."""
