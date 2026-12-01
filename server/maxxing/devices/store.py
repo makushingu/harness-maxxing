@@ -345,7 +345,8 @@ def log_action(device: str, tool: str, args: dict, ok: bool, ms: int, session: s
     p = home() / "actions.jsonl"
     try:
         with _alock:
-            lines = [ln for ln in p.read_text().split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
+            # errors="replace": one bad byte must not stop the log for good (UnicodeDecodeError is a ValueError)
+            lines = [ln for ln in p.read_text(errors="replace").split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
             fd, tmp = tempfile.mkstemp(prefix=".actions.", dir=p.parent)
             try:
                 with os.fdopen(fd, "w") as f:
