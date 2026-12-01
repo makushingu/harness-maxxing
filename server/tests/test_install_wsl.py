@@ -35,3 +35,24 @@ def test_the_windows_script_runs_the_same_installer_as_root_with_systemd_on():
     conf = next(line for line in PS1.splitlines() if line.strip().startswith("$conf ="))
     assert conf.count('"') == 2                       # Windows PowerShell 5 drops double quotes passed to a program
     assert "Register-ScheduledTask" in PS1 and "sleep infinity" in PS1
+
+
+def test_doctor_knows_wsl(tmp_path):
+    from maxxing import cmd_core
+    (tmp_path / "osr").write_text("6.6.87.2-microsoft-standard-WSL2\n")
+    none = tmp_path / "no-systemd"
+    c = cmd_core.check_wsl(str(tmp_path / "osr"), str(none))
+    assert c and c["level"] == cmd_core.WARN and "wsl.conf" in c["fix"]
+    none.mkdir()
+    c = cmd_core.check_wsl(str(tmp_path / "osr"), str(none))
+    assert c and c["level"] == cmd_core.INFO and "Harness Maxxing (WSL)" in c["detail"]
+    (tmp_path / "osr").write_text("7.0.0-30-generic\n")
+    assert cmd_core.check_wsl(str(tmp_path / "osr"), str(none)) is None
+
+
+def test_windows_uninstall_script_undoes_the_installer():
+    un = (ROOT / "uninstall.ps1").read_text()
+    assert "maxxing uninstall" in un and "Unregister-ScheduledTask" in un and "--unregister" in un
+    assert "wsl-install.json" in un and "wsl-install.json" in PS1
+    assert "--proto '=https' --tlsv1.2" in PS1
+    assert '"stable"' in PS1.split("HM_BRANCH) {")[1][:80]

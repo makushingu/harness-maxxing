@@ -150,8 +150,13 @@ ffmpeg, jq, ripgrep, imagemagick and poppler; without it, it tells you the line 
 
 What a Mac does not have: the **sandbox mode** (it relies on bubblewrap, which is Linux only - sessions there run
 with your own rights, in mode ask or bypass), domain access with automatic HTTPS, and the server hardening
-(firewall, fail2ban). Attaching a file to a mail from a session is not available there yet. It runs while your
-session on the Mac is open: for a server that is always on, use a Linux server.
+(firewall, fail2ban). Attaching a file to a mail from a session is not available there yet.
+
+When it runs: the launchd agent belongs to your account, so Harness Maxxing **starts when you sign in** to the Mac
+(not when the Mac boots) and stops when you sign out. While the Mac sleeps, nothing runs: no session, no scheduled
+job, no Telegram message; they resume when it wakes (a job that was due during the sleep is not replayed). To keep
+it reachable, change the energy settings of the Mac (System Settings -> Battery or Energy: prevent automatic sleeping
+when the display is off) or run `caffeinate -s` in a terminal. For a server that is always on, use a Linux server.
 
 `maxxing doctor`, `maxxing update` and `maxxing uninstall` work as on Linux; to restart the service by hand:
 `launchctl kickstart -k gui/$(id -u)/com.harness-maxxing.server`.
@@ -170,7 +175,7 @@ The script does what is missing, and can be run again at any time:
 1. turns WSL on - the first time only, from a PowerShell opened **as administrator**, followed by a restart of
    Windows; run the same command again after it;
 2. installs an Ubuntu 24.04 distribution in WSL (or uses the one you name: `$env:HM_DISTRO = "Debian"` before the
-   command) and turns systemd on in it;
+   command; Ubuntu, Debian, Fedora and Arch based distributions work, as on Linux) and turns systemd on in it;
 3. runs the Linux installer inside it, as root: the same one as on a server, with **local** access;
 4. adds a Windows task, "Harness Maxxing (WSL)", that starts the distribution when you sign in and keeps it
    running - Windows stops a WSL distribution nobody uses, and Harness Maxxing with it
@@ -182,9 +187,18 @@ A terminal inside it: `wsl -d Ubuntu-24.04 -u root`; every `maxxing` command of 
 
 It runs while your Windows session is open: for a server that is always on, use a Linux server. To reach it from
 your phone or another computer, install Tailscale **inside** the distribution and run the installer again with
-`ACCESS=tailscale`. To remove it: `wsl -d Ubuntu-24.04 -u root -- maxxing uninstall`, then
-`Unregister-ScheduledTask -TaskName "Harness Maxxing (WSL)"` (and `wsl --unregister Ubuntu-24.04` to delete the
-distribution with everything in it).
+`ACCESS=tailscale`. To remove it, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/makushingu/harness-maxxing/stable/uninstall.ps1 | iex
+```
+
+It asks before each step: `maxxing uninstall` inside the distribution (your workspace is kept unless you say
+otherwise there), the "Harness Maxxing (WSL)" task, and - only when `install.ps1` created the distribution, and only
+if you type its name - the distribution itself with everything in it. WSL stays installed.
+
+`maxxing doctor` knows it runs under WSL: it checks that systemd is on and reminds you of the task that keeps the
+distribution running.
 
 ## Install without root
 
