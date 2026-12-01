@@ -514,6 +514,17 @@ def test_scope_of_projects_and_agents(dv, topic):
     assert [d["id"] for d in devices.visible(A)] == [did]
 
 
+def test_a_refused_live_view_is_told_why_so_the_page_stops_reconnecting(dv):
+    from starlette.websockets import WebSocketDisconnect
+    for path, code in (("/api/devices/nope/live?t=bad", 4403),
+                       ("/api/devices/nope/live?t=" + dv.post("/api/devices/live-token").json()["token"], 4404)):
+        # accepted then closed (not refused at the handshake: the browser would get 1006 and retry)
+        with dv.websocket_connect(path) as lv:
+            with pytest.raises(WebSocketDisconnect) as e:
+                lv.receive_text()
+        assert e.value.code == code
+
+
 def test_the_person_takes_over_and_hands_back(dv):
     p = _pair(dv)
     did = p["device_id"]
