@@ -1,0 +1,13 @@
+{
+  "id": "acme-api",
+  "env": {"MAXXING_ACME_API_FAKE": "{engine}/fake_model.py"},
+  "plain": "hello",
+  "tool": "TOOL please",
+  "slow": "SLOW work",
+  "tool_kinds": ["write"],
+  "cost_kind": "estimated",
+  "interrupted": ["interrupted"],
+  "shell": "SHELL: {cmd}",
+  "calls": null,
+  "forget": "delete:engines/acme-api/home/threads/*.json"
+}

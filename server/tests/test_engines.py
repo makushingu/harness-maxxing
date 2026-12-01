@@ -895,6 +895,7 @@ def test_codex_cost_is_estimated_at_list_prices():
 # ---- what an engine says it can do holds: budgets, end of turn, the start command, interrupts ---------------------
 def test_a_budget_is_refused_when_the_engine_cannot_price_the_turn(cx, mx):
     from maxxing.engines import codex
+    codex._prices_mem.update(at=0, models=None)          # the catalogue another test's folder left in memory
     assert engines.unsupported("codex", agent=True, budget=True, model="gpt-6-luna") == ""      # a list price
     why = engines.unsupported("codex", agent=True, budget=True, model="gpt-9-unpriced")
     assert "a budget" in why and "cannot put a price" in why
