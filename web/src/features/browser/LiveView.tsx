@@ -496,15 +496,15 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
             draggable={false}
             className="block h-auto max-h-full w-auto max-w-full cursor-default touch-none select-none"
             onPointerDown={(e) => {
-              if (e.pointerType === 'touch') return // fingers: useLiveTouch
+              if (e.pointerType === 'touch' && coarse) return // fingers on a phone / tablet: useLiveTouch
               e.preventDefault()
               pane.current?.focus()
               ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
               send({ t: 'mouse', type: 'down', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })
             }}
-            onPointerUp={(e) => e.pointerType !== 'touch' && send({ t: 'mouse', type: 'up', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })}
+            onPointerUp={(e) => !(e.pointerType === 'touch' && coarse) && send({ t: 'mouse', type: 'up', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })}
             onPointerMove={(e) => {
-              if (e.pointerType === 'touch') return
+              if (e.pointerType === 'touch' && coarse) return
               const now = performance.now()
               if (now - lastMove.current < 40) return
               lastMove.current = now
@@ -646,7 +646,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
         {coarse && running && <input {...touch.proxyProps} />}
         {touch.zoomed && (
           <button type="button" className="absolute right-2 bottom-2 z-10 rounded-full border bg-background/90 px-3 py-1.5 text-[12px] font-medium shadow-md" onClick={touch.fit} data-testid="browser-zoom-fit">
-            {t('files.fit')}
+            {t('browser.fit')}
           </button>
         )}
         {frame && running && !me && b?.busy && !ask && (

@@ -4850,6 +4850,7 @@ export const de: Record<keyof typeof en, string> = {
   "browser.blocked#one": "1 blockierte Adresse",
   "browser.ask.title": "Claude braucht dich:",
   "browser.ask.skip": "Überspringen",
+  "browser.fit": "Anpassen",
   "browser.bar.on": "Claude nutzt den Browser",
   "browser.bar.watch": "Zuschauen",
   "browser.newTab": "Neuer Tab",

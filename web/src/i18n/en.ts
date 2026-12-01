@@ -4904,6 +4904,7 @@ export const en = {
   'browser.blocked#one': '1 blocked address',
   'browser.ask.title': 'Claude needs you:',
   'browser.ask.skip': 'Skip',
+  'browser.fit': 'Fit',
   'browser.bar.on': 'Claude is using the browser',
   'browser.bar.watch': 'Watch',
   'browser.newTab': 'New tab',
