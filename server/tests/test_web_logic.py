@@ -1254,3 +1254,13 @@ def test_the_device_view_ignores_the_late_close_of_the_previous_devices_socket()
     cleanup = src[src.index("closed = true"):src.index("}, [id])")]
     assert cleanup.index("sock.onmessage = sock.onclose = null") < cleanup.index("sock.close()")
     assert "setSt(null)" in cleanup and "setSrc('')" in cleanup
+
+
+def test_a_drag_that_ends_off_the_device_picture_stops_at_its_edge_instead_of_tapping(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "point.ts", """
+        const r = { left: 100, top: 0, width: 200, height: 400 }
+        return [m.picturePoint(200, 200, r, 1080, 2160), m.picturePoint(50, 200, r, 1080, 2160),
+                m.picturePoint(50, 500, r, 1080, 2160, true)]""")
+    assert out == [{"x": 540, "y": 1080, "sw": 1080, "sh": 2160}, None, {"x": 0, "y": 2160, "sw": 1080, "sh": 2160}]
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "const p1 = at(e.clientX, e.clientY, true)" in src

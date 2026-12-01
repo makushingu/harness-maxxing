@@ -10,6 +10,7 @@ import type { Device, DeviceAsk } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button, Input, Select, Spinner } from '@/components/ui'
 import { keyInput } from './keys'
+import { picturePoint } from './point'
 
 type State = { device: Device; me: boolean; asks: DeviceAsk[] }
 type Input_ = { a: string; x?: number; y?: number; x2?: number; y2?: number; sw?: number; sh?: number; button?: string; double?: boolean; dx?: number; dy?: number; text?: string; keys?: string; ms?: number }
@@ -89,14 +90,10 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     send({ t: 'input', ...m })
   }
   /** a point of the picture shown -> pixels of the picture (its natural size), as the device expects */
-  const at = (cx: number, cy: number) => {
+  const at = (cx: number, cy: number, clamp = false) => {
     const el = img.current
     if (!el || !el.naturalWidth) return null
-    const r = el.getBoundingClientRect()
-    const x = Math.round(((cx - r.left) / r.width) * el.naturalWidth)
-    const y = Math.round(((cy - r.top) / r.height) * el.naturalHeight)
-    if (x < 0 || y < 0 || x > el.naturalWidth || y > el.naturalHeight) return null
-    return { x, y, sw: el.naturalWidth, sh: el.naturalHeight }
+    return picturePoint(cx, cy, el.getBoundingClientRect(), el.naturalWidth, el.naturalHeight, clamp)
   }
 
   const d = st?.device
@@ -116,7 +113,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     down.current = null
     if (!s || !online) return
     const p0 = at(s.x, s.y)
-    const p1 = at(e.clientX, e.clientY)
+    const p1 = at(e.clientX, e.clientY, true)   // a drag that ends off the picture stops at its edge
     if (!p0) return
     const moved = Math.hypot(e.clientX - s.x, e.clientY - s.y) > DRAG_PX
     const ms = Date.now() - s.at
