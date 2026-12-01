@@ -240,6 +240,16 @@ export function WebhookMade({ hook }: { hook: AgentWebhookResult['hook'] }) {
         </code>
         <CopyButton text={hook.url} />
       </div>
+      {hook.new_secret && (
+        <FormField label={t('agents.hook.newSecret')} hint={t('agents.hook.newSecretHint')}>
+          <div className="flex items-center gap-2 rounded-md border bg-muted px-3 py-2">
+            <code className="min-w-0 flex-1 font-mono text-xs break-all" data-testid="agent-hook-secret">
+              <Sensitive>{hook.new_secret}</Sensitive>
+            </code>
+            <CopyButton text={hook.new_secret} />
+          </div>
+        </FormField>
+      )}
       {hook.kind !== 'generic' &&
         (saved ? (
           <Callout tone="success">{t('agents.hook.secretSaved')}</Callout>

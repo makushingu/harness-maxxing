@@ -156,6 +156,7 @@ class WebhookIn(BaseModel):
     prompt: Optional[str] = None
     levels: Optional[list[str]] = None
     match: Optional[str] = None
+    unsigned: bool = False               # generic: the service cannot sign its calls (else a secret is made)
 
 
 class CronIn(BaseModel):
@@ -326,7 +327,7 @@ def test_trigger(project: str, topic: str, name: str, tid: str):
 def add_webhook(project: str, topic: str, name: str, body: WebhookIn):
     with _errors():
         return agents.add_webhook(agents.agent_path(project, topic, name), body.kind, body.prompt or "", body.levels or [],
-                                  body.match or "")
+                                  body.match or "", unsigned=body.unsigned)
 
 
 @router.post("/{project}/{topic}/{name}/crons")

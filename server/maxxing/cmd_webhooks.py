@@ -86,7 +86,8 @@ def _line(h: dict) -> str:
     page = "webhook" if h["trigger"]["kind"] == "in" else "event"
     last = h.get("last_call")
     last_txt = f"{last['status']} {_when(last['at'])}" if last else "never called"
-    extra = "  [needs its signing secret]" if h.get("needs_secret") else ""
+    extra = "  [needs its signing secret]" if h.get("needs_secret") else \
+        "  [no secret: anyone with its URL can call it]" if h.get("open") and not h["trigger"].get("unsigned") else ""
     return f"{h['id']}  {state}  {page:<7}  {h['name']}  - {webhooks.describe(h)}  - {last_txt}{extra}"
 
 
@@ -118,6 +119,9 @@ def _handler(a) -> int:
             print(f"created {h['id']}: {webhooks.describe(h)}")
             if h["url"]:
                 print(f"URL: {h['url']}")
+            if h.get("new_secret"):
+                print(f"Signing secret (shown once): {h['new_secret']}\nThe caller signs each call with X-Signature: "
+                      "sha256=<HMAC-SHA256 of the body>; a caller that cannot sign: trigger.unsigned true.")
             if h.get("needs_secret"):
                 print(f"Calls are refused until its signing secret is set: maxxing webhooks secret {h['id']} (value on stdin)")
             return 0

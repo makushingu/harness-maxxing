@@ -1,0 +1,65 @@
+"""A new generic webhook is signed by default: a secret is made (given back once) unless the caller says it
+cannot sign; a generic hook without a secret is listed as `open`."""
+import hashlib
+import hmac
+import json
+
+from maxxing import feedhooks, webhooks
+
+
+def _tok(url: str) -> str:
+    return url.rsplit("/", 1)[1]
+
+
+def _sig(secret: str, body: bytes) -> dict:
+    return {"X-Signature": "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()}
+
+
+def test_a_new_generic_webhook_gets_a_secret_and_refuses_unsigned_calls(mx):
+    h = webhooks.create({"name": "form", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    sec = h["new_secret"]
+    assert len(sec) >= 30 and h["has_secret"] and not h["open"]
+    assert "new_secret" not in webhooks.public(webhooks.get(h["id"]))          # shown once, never again
+    body = json.dumps({"a": 1}).encode()
+    assert webhooks.receive(_tok(h["url"]), "POST", {}, {}, body)["status"] == 401
+    ok = webhooks.receive(_tok(h["url"]), "POST", {"Content-Type": "application/json", **_sig(sec, body)}, {}, body)
+    assert ok["status"] in (200, 202)
+
+
+def test_a_given_secret_is_kept_and_not_given_back(mx):
+    h = webhooks.create({"name": "mine", "trigger": {"kind": "in"}, "action": {"kind": "store"}}, secret="s3cr3t")
+    assert h["has_secret"] and "new_secret" not in h
+
+
+def test_unsigned_is_a_choice_and_is_not_warned_about(mx):
+    h = webhooks.create({"name": "ifttt", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    assert "new_secret" not in h and h["open"] and h["trigger"]["unsigned"] is True
+    assert webhooks.receive(_tok(h["url"]), "POST", {}, {}, b"{}")["status"] in (200, 202)
+
+
+def test_an_older_generic_hook_without_secret_still_works_and_is_open(mx):
+    h = webhooks.create({"name": "old", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    hooks = webhooks._load()
+    hooks[0]["trigger"].pop("unsigned")                     # as written before this version
+    webhooks._save(hooks)
+    p = webhooks.public(webhooks.get(h["id"]))
+    assert p["open"] and not p["trigger"].get("unsigned")
+    assert webhooks.receive(_tok(h["url"]), "POST", {}, {}, b"{}")["status"] in (200, 202)
+
+
+def test_unsigned_only_applies_to_generic_hooks(mx):
+    h = webhooks.create({"name": "st", "trigger": {"kind": "in", "source": "stripe", "unsigned": True},
+                         "action": {"kind": "store"}})
+    assert "unsigned" not in h["trigger"] and h["needs_secret"] and "new_secret" not in h
+
+
+def test_a_feed_generic_hook_is_signed_by_default(mx):
+    h = feedhooks.create("forms", "generic")
+    assert h["new_secret"] and h["has_secret"] and not h["open"]
+    status, _ = feedhooks.deliver(_tok(h["url"]), {}, b'{"title": "x"}')
+    assert status == 401
+    u = feedhooks.create("uptime", "generic", unsigned=True)
+    assert "new_secret" not in u and u["open"] and u["unsigned"]
+    assert feedhooks.create("st", "stripe").get("new_secret") is None
+
+

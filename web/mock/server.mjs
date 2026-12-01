@@ -2191,6 +2191,24 @@ R('POST', '/api/memory/review/:pid/:action', ({ params }) => {
   else MOCK_REVIEW.list = MOCK_REVIEW.list.filter((x) => x !== it)
   return { result: params.action === 'accept' ? 'added' : params.action === 'undo' ? 'taken back' : 'rejected' }
 })
+// Settings -> Webhooks: one older generic hook without a secret (open), new ones as the server makes them
+function mockHook(b, id) {
+  const tr = { methods: ['POST'], max_mb: 10, reply: 'now', source: 'generic', ...(b.trigger || {}) }
+  const secret = !!b.secret || (tr.source === 'generic' && !tr.unsigned)
+  if (tr.source !== 'generic') delete tr.unsigned
+  return { id, name: b.name, description: b.description || '', enabled: true, created: now(), owner: null, trigger: tr, action: b.action || { kind: 'store' },
+    queue: { parallel: 1, max_waiting: 50 }, report: b.report || 'fail', url: `https://ui.example.com/api/in/${id}tok`, has_secret: secret, has_sign: false,
+    needs_secret: false, open: tr.source === 'generic' && !secret, last_call: null, calls_24h: 0, waiting: 0 }
+}
+const mockHooks = () => (S.mockHooks ??= [mockHook({ name: 'Old form', trigger: { kind: 'in', source: 'generic', unsigned: false }, action: { kind: 'store' } }, 'w_old1')].map((h) => ({ ...h, has_secret: false, open: true })))
+R('GET', '/api/webhooks', () => ({ hooks: mockHooks(), feed_hooks: [], https: true }))
+R('GET', '/api/webhooks/:id/calls', () => ({ calls: [] }))
+R('GET', '/api/webhooks/:id/data', () => ({ rows: [], stats: { rows: 0, today: 0, days: [], last_id: 0 } }))
+R('POST', '/api/webhooks', ({ body }) => {
+  const h = mockHook(body, 'w_' + Math.random().toString(16).slice(2, 10))
+  mockHooks().push(h)
+  return h.has_secret && !body.secret ? { ...h, new_secret: 'mock-made-secret-0123456789abcdef' } : h
+})
 // the day's spend of the mock is fixed: $8.40
 R('GET', '/api/stats/budget', () => ({ usd_per_day: S.settings.daily_budget_usd || 0, spent_today: 8.4, reached: !!S.settings.daily_budget_usd && S.settings.daily_budget_usd <= 8.4 }))
 function mockTokenStats() {

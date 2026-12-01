@@ -155,7 +155,7 @@ export function useTestAgentTrigger() {
 }
 export function useAddAgentWebhook() {
   return useMut(
-    ({ path, ...b }: { path: string; kind: AgentWebhookKind; prompt?: string; levels?: FeedLevel[]; match?: string }) =>
+    ({ path, ...b }: { path: string; kind: AgentWebhookKind; prompt?: string; levels?: FeedLevel[]; match?: string; unsigned?: boolean }) =>
       api.post<AgentWebhookResult>(agentUrl(path, '/webhook'), b),
     { invalidate: [agentKeys.all, qk.feed.all] },
   )

@@ -311,7 +311,7 @@ def test_webhook_unknown_token_rejected_before_reading(client, monkeypatch):
 
 
 def test_webhook_body_capped(client):
-    h = feedhooks.create("big", "generic")
+    h = feedhooks.create("big", "generic", unsigned=True)
     url = "/api/hooks/" + h["url"].rsplit("/", 1)[-1]
     client.cookies.clear()
     big = b"x" * (feedhooks.MAX_BODY + 1)

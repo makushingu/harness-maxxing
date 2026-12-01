@@ -3255,7 +3255,7 @@ def flush_due() -> int:
 
 # ---- webhooks made for an agent: a feed hook + a feed trigger on its source ----------------------------
 def add_webhook(path: str, kind: str = "generic", prompt: str = "", levels: list[str] | None = None,
-                match: str = "", box: bool = True) -> dict:
+                match: str = "", box: bool = True, unsigned: bool = False) -> dict:
     """Create a feed hook named after the agent and a feed trigger on it -> {agent, hook}. A trigger whose webhook
     was deleted gets the new one (never a second trigger on the same events). box: a free agent's first outside
     source turns its sandbox on (_auto_box); False when the owner just chose Free (`create --no-sandbox`)."""
@@ -3277,7 +3277,7 @@ def add_webhook(path: str, kind: str = "generic", prompt: str = "", levels: list
             n += 1
             name = f"{base[:40 - len(str(n)) - 1].rstrip('-.')}-{n}"       # the base is cut, never the suffix
         try:
-            hook = feedhooks.create(name, kind)
+            hook = feedhooks.create(name, kind, unsigned=unsigned)   # generic: a signing secret unless unsigned
         except Exception as e:                          # FeedError: bad kind...
             raise AgentError(getattr(e, "status", 400), getattr(e, "code", "bad_hook"), str(e)) from None
         t = {"kind": "feed", "source": hook["name"], "levels": levels or [], "match": match, "prompt": prompt,

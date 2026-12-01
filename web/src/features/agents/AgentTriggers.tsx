@@ -12,7 +12,7 @@ import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   Button, confirm, CopyButton, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent,
-  DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, FormField, Input, Select, Sensitive, Switch, Textarea, toast,
+  DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, FormField, Input, Label, Select, Sensitive, Switch, Textarea, toast,
   useContextMenu, WithContextMenu,
 } from '@/components/ui'
 import { Callout } from '@/features/common'
@@ -423,17 +423,19 @@ function WebhookDialog({ open, onOpenChange, agent: a }: { open: boolean; onOpen
   const add = useAddAgentWebhook()
   const boxedNote = useSandboxAutoNote()
   const [kind, setKind] = React.useState<AgentWebhookKind>('generic')
+  const [unsigned, setUnsigned] = React.useState(false)
   const [prompt, setPrompt] = React.useState('')
   const [made, setMade] = React.useState<AgentWebhookResult['hook'] | null>(null)
   React.useEffect(() => {
     if (open) {
       setKind('generic')
+      setUnsigned(false)
       setPrompt('')
       setMade(null)
       add.reset()
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-  const save = () => add.mutate({ path: a.path, kind, prompt: prompt.trim() }, { onSuccess: (r) => (boxedNote(r.agent), setMade(r.hook)) })
+  const save = () => add.mutate({ path: a.path, kind, prompt: prompt.trim(), unsigned: kind === 'generic' && unsigned }, { onSuccess: (r) => (boxedNote(r.agent), setMade(r.hook)) })
   return (
     <FormDialog
       open={open}
@@ -450,6 +452,15 @@ function WebhookDialog({ open, onOpenChange, agent: a }: { open: boolean; onOpen
           <FormField label={t('agents.hook.kind')}>
             <WebhookKindSelect value={kind} onChange={setKind} />
           </FormField>
+          {kind === 'generic' && (
+            <div className="flex items-start justify-between gap-4">
+              <div className="grid gap-0.5">
+                <Label htmlFor="agent-hook-unsigned">{t('agents.hook.unsigned')}</Label>
+                <p className="text-[13px] text-muted-foreground">{t('agents.hook.unsignedHint')}</p>
+              </div>
+              <Switch id="agent-hook-unsigned" checked={unsigned} onCheckedChange={setUnsigned} />
+            </div>
+          )}
           <FormField label={t('agents.trigger.prompt')} hint={t('agents.trigger.promptHint')}>
             <Textarea minRows={2} maxRows={8} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('agents.trigger.promptPlaceholder')} />
           </FormField>

@@ -41,7 +41,9 @@ senders or with these words); keep the state needed for dedupe; never post secre
 ## Webhooks through the API (local, with the admin cookie) or the UI
 These notification webhooks keep working and keep their URL; Settings -> Webhooks lists them (read-only). For a new
 one, a `maxxing webhooks add` hook with action `notify` does the same from the CLI (skill `maxxing-webhooks`).
-`POST /api/feed/hooks {name, kind: stripe|shopify|github|generic, secret?}` -> `{url, ...}`.
+`POST /api/feed/hooks {name, kind: stripe|shopify|github|generic, secret?, unsigned?}` -> `{url, ...}`. A generic
+source without `secret` gets one made for it, given back ONCE as `new_secret` (give it to the user with the URL);
+`unsigned: true` only for a sender that cannot sign (then anyone with the URL can post).
 Where the user finds things:
 - Stripe: Developers -> Webhooks -> Add endpoint -> URL; events `checkout.session.completed`,
   `charge.refunded`, `invoice.payment_failed`, `charge.dispute.created`; then copy the signing secret

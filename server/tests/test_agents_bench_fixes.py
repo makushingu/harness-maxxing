@@ -77,7 +77,7 @@ def test_a_deleted_agent_takes_its_webhook_with_it(client, topic):
     from maxxing import feedhooks
     _on(client)
     _create(client)
-    hook = client.post("/api/agents/acme/blog/writer/webhook", json={"kind": "generic"}).json()["hook"]
+    hook = client.post("/api/agents/acme/blog/writer/webhook", json={"kind": "generic", "unsigned": True}).json()["hook"]
     token = hook["url"].rsplit("/", 1)[-1]
     assert feedhooks.deliver(token, {}, b'{"title": "x"}')[0] == 200
     assert client.delete("/api/agents/acme/blog/writer").status_code == 200
@@ -205,3 +205,12 @@ def test_agent_model_names_match_the_server_setting():
         with pytest.raises(agents.AgentError):
             agents._model(bad, True)
         assert agents._model(bad, False) == ""
+
+
+def test_an_agent_generic_webhook_is_signed_unless_the_service_cannot_sign(client, topic):
+    from maxxing import feedhooks
+    _on(client)
+    _create(client)
+    hook = client.post("/api/agents/acme/blog/writer/webhook", json={"kind": "generic"}).json()["hook"]
+    assert hook["new_secret"] and hook["has_secret"]
+    assert feedhooks.deliver(hook["url"].rsplit("/", 1)[-1], {}, b'{"title": "x"}')[0] == 401

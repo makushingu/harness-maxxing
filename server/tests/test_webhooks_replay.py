@@ -87,7 +87,7 @@ def test_replayed_github_delivery_with_a_new_id_is_a_duplicate(mx):
 def test_simultaneous_duplicate_delivery_is_not_a_500(mx, monkeypatch):
     """Two copies of one event at the same time (sender retry): the check passes for both, the unique index
     refuses the second insert - that copy is a duplicate, not a server error."""
-    tok = _token(feedhooks.create("gen", "generic"))
+    tok = _token(feedhooks.create("gen", "generic", unsigned=True))
     real_conn = feed._conn
 
     class Racy:
@@ -150,7 +150,7 @@ def test_a_signed_generic_body_replayed_posts_once_within_a_day(mx, monkeypatch)
     monkeypatch.setattr(feed.time, "time", lambda: later)
     assert feedhooks.deliver(tok, _generic(body), body)[1]["duplicate"] is False
     # without a secret nothing changes: the token is the only permission, every POST counts
-    open_tok = _token(feedhooks.create("open", "generic"))
+    open_tok = _token(feedhooks.create("open", "generic", unsigned=True))
     assert [feedhooks.deliver(open_tok, {}, body)[1]["duplicate"] for _ in range(2)] == [False, False]
 
 

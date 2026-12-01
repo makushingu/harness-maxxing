@@ -47,7 +47,7 @@ def _listing() -> dict:
     feed_hooks = []
     with contextlib.suppress(Exception):
         for h in feedhooks.list_hooks():
-            feed_hooks.append({k: h.get(k) for k in ("id", "name", "kind", "url", "has_secret", "created")}
+            feed_hooks.append({k: h.get(k) for k in ("id", "name", "kind", "url", "has_secret", "created", "open", "unsigned")}
                               | {"agent": owners.get(h["id"])})
     public = (config.load_config().get("public_url") or "").startswith("https://")
     return {"hooks": webhooks.list_hooks(), "feed_hooks": feed_hooks, "https": public}

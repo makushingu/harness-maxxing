@@ -345,7 +345,7 @@ export type AgentInput = {
 }
 export type AgentRunResult = { started: boolean; /** the new session (its id in older answers) */ session?: Session | string; reason?: string; /** a reply: the session of that message went on */ continued?: boolean }
 export type AgentWebhookKind = 'generic' | 'stripe' | 'shopify' | 'github'
-export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean } }
+export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean; /** Generic: the signing secret made for it, shown once. */ new_secret?: string } }
 export type NameBody = { name: string; description?: string }
 export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
 
@@ -567,14 +567,14 @@ export type FeedEvent = {
 export type FeedList = { events: FeedEvent[]; more: boolean; unread: number; unread_errors?: number; pending?: number; sources: { source: string; total: number; unread: number; unread_errors?: number }[] }
 export type FeedRule = 'auto' | 'off' | 'silent' | 'loud'
 export type FeedHookKind = 'stripe' | 'shopify' | 'github' | 'generic'
-export type FeedHook = { id: string; name: string; kind: FeedHookKind; created: number; url: string; has_secret: boolean }
+export type FeedHook = { id: string; name: string; kind: FeedHookKind; created: number; url: string; has_secret: boolean; open?: boolean; unsigned?: boolean }
 export type FeedSource = { source: string; label: string; builtin: boolean; rule: FeedRule; own_thread: boolean }
 export type FeedSettings = { telegram: boolean; push: 'all' | 'asks' | 'off'; health: boolean; sources: FeedSource[]; hooks: FeedHook[]; kinds: FeedHookKind[]; rules: FeedRule[] }
 
 /* ---------------------------------------------------------------- Webhooks & events (Settings -> Automate) */
 export type WebhookSource = 'stripe' | 'shopify' | 'github' | 'generic' | 'phone'
 export type WebhookTrigger =
-  | { kind: 'in'; source: WebhookSource; methods: ('GET' | 'POST')[]; max_mb: number; reply: 'now' | 'wait'; filter?: { events?: string[]; branch?: string } }
+  | { kind: 'in'; source: WebhookSource; methods: ('GET' | 'POST')[]; max_mb: number; reply: 'now' | 'wait'; filter?: { events?: string[]; branch?: string }; /** Generic: chosen without a signing secret (the caller cannot sign). */ unsigned?: boolean }
   | { kind: 'event'; on: 'feed'; source?: string; levels?: string[]; contains?: string }
   | { kind: 'event'; on: 'agent' | 'cron'; agent?: string; cron?: string; when: 'any' | 'ok' | 'fail' }
 export type WebhookAction =
@@ -620,12 +620,16 @@ export type Webhook = {
   has_secret: boolean
   has_sign: boolean
   needs_secret: boolean
+  /** Generic without a secret: anyone holding its URL can call it. */
+  open?: boolean
+  /** Only in the answer of a creation: the signing secret made for it, never shown again. */
+  new_secret?: string
   last_call: WebhookCall | null
   calls_24h: number
   waiting: number
   data?: WebhookDataStats
 }
-export type FeedHookRef = { id: string; name: string; kind: FeedHookKind; url: string; has_secret: boolean; created: number; agent: string | null }
+export type FeedHookRef = { id: string; name: string; kind: FeedHookKind; url: string; has_secret: boolean; created: number; agent: string | null; open?: boolean; unsigned?: boolean }
 export type WebhooksPayload = { hooks: Webhook[]; feed_hooks: FeedHookRef[]; https: boolean }
 export type WebhookRow = { id: number; at: number; call: string; data: unknown; fields?: Record<string, unknown> }
 export type WebhookData = { rows: WebhookRow[]; stats: WebhookDataStats }

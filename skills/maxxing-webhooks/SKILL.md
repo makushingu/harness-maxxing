@@ -173,8 +173,8 @@ Building the Shortcut (Shortcuts app -> + ): (1) *Receive* Images from the Share
 Result*) of the Contents of URL. Android: Tasker *HTTP Request* (POST, multipart file, same header); an NFC tag can run
 the Shortcut / Tasker task. A text-only Shortcut can use GET with parameters (`methods: ["GET","POST"]`).
 
-**Tally / Typeform -> a task**: generic source, no secret (their signatures are not this format: the URL token is the
-permission; keep it private), action `shell` with a python script that reads `$MAXXING_WEBHOOK_PAYLOAD` and appends a
+**Tally / Typeform -> a task**: generic source with `"unsigned": true` in the trigger (their signatures are not this
+format: the URL token is the permission; keep it private), action `shell` with a python script that reads `$MAXXING_WEBHOOK_PAYLOAD` and appends a
 task to `{{WORKSPACE}}/tasks.json` exactly as the `maxxing-tasks` skill says (read, keep unknown fields, atomic
 replace). Tally: `data.formName`, `data.fields[] {label, value}`; Typeform: `form_response.definition.title`,
 `form_response.answers[]`. Put the answers in `notes` as plain text. Tally: Form -> Integrations -> Webhooks; Typeform:
@@ -195,7 +195,7 @@ Slack incoming webhook: body `{"text": "*{{title}}*\n{{body}}"}`. ntfy: `url` `h
 (`body: raw`, `retries: 0` so the caller does not wait for retries): the caller gets n8n's "Respond to Webhook" answer.
 Harness -> n8n on its own: an event (`on: agent` / `cron` / `feed`) + `call` with `body: json` and `sign: true` (n8n
 can check `X-Harness-Signature`). Back from n8n / Make / Zapier: a second generic hook (`notify`, `store` or `shell`) whose
-URL they POST to, optionally signed with `X-Signature: sha256=<HMAC hex of the body>` once you set its secret.
+URL they POST to, signed with `X-Signature: sha256=<HMAC hex of the body>` (the secret made at creation).
 
 **UptimeRobot alert -> restart a service**: UptimeRobot -> Integrations -> Webhook, POST value
 `{"monitor": "*monitorFriendlyName*", "alert": "*alertTypeFriendlyName*"}`, send as JSON. Generic hook + `shell`:
@@ -211,8 +211,11 @@ the payload.
   and phone keys go through `maxxing webhooks secret` (stdin) or the page. Never print, log or store them.
 - The URL token is the permission: give the URL to the user for the service only, never post it publicly; leaked ->
   `maxxing webhooks rotate <id>` (then update the service).
-- Always set a signing secret when the service offers one. A generic hook without a secret accepts anyone who knows the
-  URL: keep its action harmless (store, notify) or check the content in the script.
+- Always set a signing secret when the service offers one. A new generic hook gets one by default: `maxxing webhooks
+  add` prints it once (`new_secret` in the API answer), give it to the user with the URL; it is never shown again.
+  Only for a service that cannot sign (IFTTT, UptimeRobot, Tally, Typeform, a plain form) put `"unsigned": true` in the
+  trigger: it then accepts anyone who knows the URL, so keep its action harmless (store, notify) or check the content
+  in the script. A generic hook without a secret is listed as `open` (a warning in Settings -> Webhooks).
 - The command runs with the server's rights (root): keep it to what was asked.
 
 ## Limits and debug

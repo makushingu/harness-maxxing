@@ -405,6 +405,19 @@ function HookDetails({ hook, kind, now, https, onFix, onEdit }: { hook: Webhook;
           {t('webhooks.needsSecretDesc')}
         </Callout>
       )}
+      {hook.open && !(hook.trigger.kind === 'in' && hook.trigger.unsigned) && (
+        <Callout
+          tone="warning"
+          action={
+            <Button size="sm" variant="outline" onClick={() => setSecret(true)}>
+              <KeyRound />
+              {t('webhooks.setSecret')}
+            </Button>
+          }
+        >
+          {t('webhooks.openDesc')}
+        </Callout>
+      )}
       {kind === 'in' && hook.url && (
         <div className="grid gap-1.5">
           <div className="flex min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-1 pl-3 font-mono text-[13px]">
@@ -882,6 +895,19 @@ function FeedHookDetails({ hook, https, page, needsSecret }: { hook: FeedHookRef
           }
         >
           {t('feed.noSecretWarn')}
+        </Callout>
+      )}
+      {hook.open && !hook.unsigned && (
+        <Callout
+          tone="warning"
+          action={
+            <Button size="sm" variant="outline" onClick={() => setSecret(true)}>
+              <KeyRound />
+              {t('webhooks.setSecret')}
+            </Button>
+          }
+        >
+          {t('webhooks.openDesc')}
         </Callout>
       )}
       <div className="grid gap-1.5">

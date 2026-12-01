@@ -56,6 +56,7 @@ class HookIn(BaseModel):
     name: str
     kind: str
     secret: str = ""
+    unsigned: bool = False      # generic: the caller cannot sign (else a secret is made and given back once)
 
 
 class HookPatch(BaseModel):
@@ -126,7 +127,7 @@ async def put_settings(body: SettingsIn):
 
 @router.post("/hooks")
 async def create_hook(body: HookIn):
-    return await _call(feedhooks.create, body.name, body.kind, body.secret)
+    return await _call(feedhooks.create, body.name, body.kind, body.secret, body.unsigned)
 
 
 @router.patch("/hooks/{hid}")
