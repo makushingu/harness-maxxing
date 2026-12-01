@@ -218,3 +218,24 @@ def test_an_unreadable_video_is_probed_once_and_simultaneous_probes_share_one(tm
     for t in ts:
         t.join()
     assert runs.count(str(other)) == 1
+
+
+def test_a_missing_ffprobe_is_not_remembered_and_an_audio_cover_is_no_video(mx, monkeypatch):
+    import shutil
+    d = mx["ws"]
+    clip = d / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=1", "-c:v", "mpeg4",
+                    str(clip)], check=True)
+    real = shutil.which
+    monkeypatch.setattr(videos.shutil, "which", lambda n: None)
+    with pytest.raises(videos.VideoError):
+        videos.probe(clip)
+    monkeypatch.setattr(videos.shutil, "which", real)             # ffmpeg installed since: no restart needed
+    assert videos.probe(clip)["height"] == 240
+    cover, song = d / "cover.png", d / "song.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=640x640:d=1", "-frames:v", "1",
+                    str(cover)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-i", str(cover), "-map", "0", "-map",
+                    "1", "-c:a", "aac", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic", str(song)], check=True)
+    with pytest.raises(videos.VideoError):
+        videos.probe(song)
