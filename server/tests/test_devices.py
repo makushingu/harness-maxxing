@@ -1047,3 +1047,30 @@ def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
                                                                          request=httpx.Request("GET", url)))
     assert dist.app_file("linux-amd64") == cache and cache.read_bytes() == data and len(calls) >= 2
+
+
+def test_a_picture_larger_than_asked_is_refused(monkeypatch):
+    from maxxing.devices import tools
+
+    class H:
+        def __init__(self, ans): self.ans = ans
+        async def request(self, did, msg, **kw): return self.ans
+
+    for ans in ({"jpeg": "x" * 100, "w": 8000, "h": 6000}, {"jpeg": "x" * 100, "w": 1280, "h": 90000},
+                {"jpeg": "x" * (tools.SHOT_MAX_DATA + 1), "w": 1280, "h": 720}):
+        monkeypatch.setattr(tools, "hub", lambda ans=ans: H(ans))
+        with pytest.raises(tools.DeviceError) as e:
+            asyncio.run(tools._shot("d", crop={"crop": {}}))
+        assert e.value.code == "bad_answer"
+    monkeypatch.setattr(tools, "hub", lambda: H({"jpeg": "x" * 100, "w": 1280, "h": 2800}))
+    assert asyncio.run(tools._shot("d", crop={"crop": {}}))[1:] == (1280, 2800)
+
+
+def test_only_ask_human_may_wait_long_for_the_server(monkeypatch):
+    from maxxing import devices_mcp
+    seen = []
+    monkeypatch.setattr(devices_mcp, "server", lambda method, params, timeout=None: seen.append(timeout) or {})
+    monkeypatch.setattr(devices_mcp, "out", lambda msg: None)
+    for name in ("screenshot", "ask_human"):
+        devices_mcp._call(1, "tools/call", {"name": name, "arguments": {}})
+    assert seen == [devices_mcp.CALL_TIMEOUT_S, devices_mcp.ASK_TIMEOUT_S] and devices_mcp.CALL_TIMEOUT_S <= 300
