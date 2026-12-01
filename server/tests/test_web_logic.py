@@ -1190,3 +1190,10 @@ def test_the_live_view_ignores_the_late_close_of_its_previous_socket():
     assert onclose.index("if (ws.current !== s) return") < onclose.index("ws.current = null")
     cleanup = src[src.index("stop = true"):]
     assert cleanup.index("s.onclose = s.onmessage = null") < cleanup.index("s.close()")
+
+
+def test_the_browser_window_asks_again_to_move_the_persons_browser_after_a_close_or_a_failure():
+    src = (WEB / "features" / "browser" / "BrowserWindow.tsx").read_text(encoding="utf-8")
+    effect = src[src.index("const moved = React.useRef('')"):src.index("const id = person")]
+    assert "if (!open) moved.current = ''" in effect
+    assert "onError: () => (moved.current = '')" in effect
