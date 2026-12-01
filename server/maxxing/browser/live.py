@@ -691,6 +691,9 @@ class Watcher:
                 await self.cdp.send_nowait("Page.navigateToHistoryEntry", {"entryId": entries[i]["id"]}, s)
         elif t == "reload":
             await self.cdp.send_nowait("Page.reload", None, s)
+        elif t in ("fields", "reveal"):                # a touch screen: where the text fields are (live_fields)
+            from . import live_fields
+            return await live_fields.handle(self.cdp, s, t)
         else:
             return "unknown event"
         return None

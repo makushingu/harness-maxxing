@@ -24,6 +24,7 @@ import { AsleepScene } from './AsleepScene'
 import { DomainBar } from './DomainBar'
 import { pasteChunks } from './paste'
 import { QuickMenu, type Quality } from './QuickMenu'
+import { useLiveTouch } from './useLiveTouch'
 
 const QUALITY_KEY = 'mx.browser.quality'
 
@@ -32,7 +33,7 @@ type LiveState = { browser: BrowserState | null; me: boolean; asks: BrowserAsk[]
 type Pace = { fps: number; kb: number; delay: number | null }
 
 /** The WebSocket of the live view: pictures + state; reconnects while mounted. */
-function useLive(active: boolean, profile: string, nav: string, quality: Quality, onFrame?: () => void) {
+function useLive(active: boolean, profile: string, nav: string, quality: Quality, onFrame?: () => void, onMsg?: (d: { t?: string }) => void) {
   const q = React.useRef(quality)
   q.current = quality
   const [frame, setFrame] = React.useState(false)
@@ -44,6 +45,8 @@ function useLive(active: boolean, profile: string, nav: string, quality: Quality
   const url = React.useRef<string | null>(null)
   const frameCb = React.useRef(onFrame)
   frameCb.current = onFrame
+  const msgCb = React.useRef(onMsg)
+  msgCb.current = onMsg
   // the pace, for the status bar: pictures in the last 2 s, their mean size, the delay after an input
   const pace = React.useRef({ times: [] as number[], bytes: [] as number[], inputAt: 0, delay: null as number | null })
   const drawing = React.useRef(false)
@@ -95,6 +98,7 @@ function useLive(active: boolean, profile: string, nav: string, quality: Quality
             else if (d.t === 'error') setError(String(d.text || ''))
             // the text selected on the page (Ctrl/⌘+C on the picture): into the person's clipboard
             else if (d.t === 'copied' && d.text) navigator.clipboard?.writeText(String(d.text)).catch(() => {})
+            else msgCb.current?.(d)
           } catch {
             /* not ours */
           }
@@ -191,12 +195,13 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
     if (w.dx || w.dy) flushRef.current()
   }, [])
   const compact = useCompact()
+  const liveMsg = React.useRef((_d: { t?: string }) => {})
   // the picture: auto (adapts to the network), smooth (lighter) or sharp; kept in this browser
   const [quality, setQuality] = React.useState<Quality>(() => {
     const v = localStorage.getItem(QUALITY_KEY)
     return v === 'auto' || v === 'low' || v === 'high' ? v : compact ? 'low' : 'auto'
   })
-  const { frame, imgRef, state, error, setError, connected, send, readPace } = useLive(true, profile, nav, quality, onFrame)
+  const { frame, imgRef, state, error, setError, connected, send, readPace } = useLive(true, profile, nav, quality, onFrame, (d) => liveMsg.current(d))
   const changeQuality = (v: Quality) => {
     setQuality(v)
     localStorage.setItem(QUALITY_KEY, v)
@@ -317,6 +322,10 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
   }
   // Claude is acting on the tab shown: a first click takes over instead of clicking the page
   const veil = !!frame && running && !me && (b?.busy || (!!ask && shared))
+  // fingers on the picture: tap = click (and the keyboard on a text field), drag = scroll, pinch = zoom
+  const coarse = React.useMemo(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches, [])
+  const touch = useLiveTouch(pane, imgEl, send, coarse && running && !veil)
+  liveMsg.current = touch.onMessage
   const blank = running && !!front && !front.asleep && (front.url === 'about:blank' || front.url === '')
   const secure = (b?.page?.url || '').startsWith('https://')
   const drive = (d: Record<string, unknown>) => running && send(d)
@@ -487,13 +496,15 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
             draggable={false}
             className="block h-auto max-h-full w-auto max-w-full cursor-default touch-none select-none"
             onPointerDown={(e) => {
+              if (e.pointerType === 'touch') return // fingers: useLiveTouch
               e.preventDefault()
               pane.current?.focus()
               ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
               send({ t: 'mouse', type: 'down', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })
             }}
-            onPointerUp={(e) => send({ t: 'mouse', type: 'up', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })}
+            onPointerUp={(e) => e.pointerType !== 'touch' && send({ t: 'mouse', type: 'up', ...xy(e), button: button(e.button), clicks: e.detail || 1, ...mods(e) })}
             onPointerMove={(e) => {
+              if (e.pointerType === 'touch') return
               const now = performance.now()
               if (now - lastMove.current < 40) return
               lastMove.current = now
@@ -630,6 +641,12 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
             <span className={cn('inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground shadow-pop', !ask && 'pointer-coarse:hidden')}>
               <MousePointerClick className="size-4" /> {t('browser.clickToTake')}
             </span>
+          </button>
+        )}
+        {coarse && running && <input {...touch.proxyProps} />}
+        {touch.zoomed && (
+          <button type="button" className="absolute right-2 bottom-2 z-10 rounded-full border bg-background/90 px-3 py-1.5 text-[12px] font-medium shadow-md" onClick={touch.fit} data-testid="browser-zoom-fit">
+            {t('files.fit')}
           </button>
         )}
         {frame && running && !me && b?.busy && !ask && (
