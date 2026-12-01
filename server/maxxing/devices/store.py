@@ -199,7 +199,12 @@ def pair(code: str, info: dict, ip: str = "") -> dict:
         while did in taken:
             did = "dev_" + secrets.token_hex(4)
         now = time.time()
-        dev = {"id": did, "name": _text(info.get("name"), NAME_MAX) or default_name(os_name), "os": os_name,
+        name = base = _text(info.get("name"), NAME_MAX) or default_name(os_name)
+        names, n = {str(x.get("name") or "").casefold() for x in d["devices"]}, 1
+        while name.casefold() in names:                 # two "Android phone": the second is "Android phone 2"
+            n += 1
+            name = f"{base[:NAME_MAX - len(str(n)) - 1]} {n}"
+        dev = {"id": did, "name": name, "os": os_name,
                "kind": kind_of(os_name), "arch": _text(info.get("arch"), 16), "version": _text(info.get("version"), 32),
                "caps": [_text(c, 16) for c in (info.get("caps") or [])[:10] if isinstance(c, str)],
                "token_hash": _hash(token), "created": now, "last_seen": now, "confirmed": False,
@@ -340,7 +345,8 @@ def log_action(device: str, tool: str, args: dict, ok: bool, ms: int, session: s
     p = home() / "actions.jsonl"
     try:
         with _alock:
-            lines = [ln for ln in p.read_text().split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
+            # errors="replace": one bad byte must not stop the log for good (UnicodeDecodeError is a ValueError)
+            lines = [ln for ln in p.read_text(errors="replace").split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
             fd, tmp = tempfile.mkstemp(prefix=".actions.", dir=p.parent)
             try:
                 with os.fdopen(fd, "w") as f:

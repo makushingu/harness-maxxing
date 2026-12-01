@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import secrets
 import time
+from pathlib import Path
 
 import pytest
 from conftest import wait_idle
@@ -395,11 +396,43 @@ def test_a_download_that_raises_is_marked_failed(client, sent, monkeypatch):
     team._save(doc)
     d = team.files_dir()
     (d / "big.bin").write_bytes(b"")                    # reserved for the download
-    (d / "big.bin.part").write_bytes(b"half")
+    (d / "big.bin.0a1b2c3d.part").write_bytes(b"half")  # teampeer.fetch_file's own temporary name
     team.fail_stale_downloads()
     f = team.messages(dm)["messages"][0]["files"][0]
     assert f.get("failed") and not f.get("pending")
-    assert not (d / "big.bin").exists() and not (d / "big.bin.part").exists()
+    assert not (d / "big.bin").exists() and not (d / "big.bin.0a1b2c3d.part").exists()
+
+
+def test_a_message_file_named_part_survives_the_restart(client, sent, monkeypatch):
+    def got(frm, fid, dest, *a, **k):
+        dest.write_bytes(b"draft")
+        return True
+    dm, mid = _received_file(monkeypatch, got)
+    d = team.files_dir()
+    doc = team._load()                                  # a file received as "draft.part"
+    f = doc["chats"][0]["messages"][0]["files"][0]
+    Path(f["path"]).rename(d / "draft.part")
+    f["path"], f["name"] = str(d / "draft.part"), "draft.part"
+    team._save(doc)
+    team.fail_stale_downloads()
+    assert (d / "draft.part").read_bytes() == b"draft"
+
+
+def test_two_files_of_the_same_id_from_a_contact_leave_no_orphan(client, sent, monkeypatch):
+    import time
+    def got(frm, fid, dest, *a, **k):
+        dest.write_bytes(b"abc")
+        return True
+    monkeypatch.setattr(teampeer, "fetch_file", got)
+    dm = team.dm_id(ME, LEA)
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {
+        "id": "m_0000000b", "at": time.time(), "kind": "text", "text": "see",
+        "files": [{"id": "f0", "name": "a.txt", "size": 3}, {"id": "f0", "name": "b.txt", "size": 3}]}})
+    _wait(lambda: not any(f.get("pending") for m in team.messages(dm)["messages"] for f in m["files"]))
+    files = team.messages(dm)["messages"][0]["files"]
+    assert len(files) == 1
+    on_disk = sorted(str(p) for p in team.files_dir().iterdir() if p.is_file())
+    assert on_disk == [files[0]["path"]]
 
 
 def test_reading_typing_and_seen_do_not_reload_or_rewrite_team_json(client, sent, monkeypatch):

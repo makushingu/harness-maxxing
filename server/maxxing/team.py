@@ -831,8 +831,10 @@ def _remote_message(frm_pid: str, raw: dict) -> dict:
     raw_files = raw.get("files") or []
     if not isinstance(raw_files, list):
         raise ValueError("files must be a list")
+    seen: set[str] = set()
     for f in raw_files[:FILES_MAX]:
-        if isinstance(f, dict) and f.get("id"):
+        if isinstance(f, dict) and f.get("id") and str(f["id"])[:40] not in seen:   # one id, one file: never an orphan
+            seen.add(str(f["id"])[:40])
             name = _safe_name(f.get("name"))
             size = max(int(_finite(f.get("size"), 0)), 0)
             files.append({"path": "", "name": name, "size": size,
@@ -1061,6 +1063,9 @@ def _fetch(frm: str, cid: str, mid: str, f: dict) -> None:
         _save(doc)
 
 
+_DOWNLOAD_TMP = re.compile(r"\.[0-9a-f]{8}\.part$")
+
+
 def fail_stale_downloads() -> None:
     """At start-up: a received file still pending was being downloaded when the server stopped, nothing resumes it."""
     with _lock:
@@ -1076,11 +1081,14 @@ def fail_stale_downloads() -> None:
             _save(doc)
         kept = {str(x["path"]) for c in doc["chats"] for m in c.get("messages") or []
                 for x in m.get("files") or [] if x.get("path")}
-    # the .part file and the empty file reserved for a download the restart cut
+    # the download's own temporary file (X.<8 hex>.part, see teampeer.fetch_file) and the empty file reserved for a
+    # download the restart cut; a file of a message (even one named draft.part) always stays
     root = config.workspace() / "team" / "attachments"
     for f in root.glob("*/*") if root.is_dir() else []:
         try:
-            if f.is_file() and (f.name.endswith(".part") or (f.stat().st_size == 0 and str(f) not in kept)):
+            if str(f) in kept or not f.is_file():
+                continue
+            if _DOWNLOAD_TMP.search(f.name) or f.stat().st_size == 0:
                 f.unlink(missing_ok=True)
         except OSError:
             log.exception("team: cleaning %s", f)

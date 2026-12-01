@@ -870,3 +870,23 @@ def test_cli_status_with_a_damaged_history_date(gh, ws, capsys):
     hp.parent.mkdir(parents=True, exist_ok=True)
     hp.write_text(json.dumps({"at": "2026-11-30", "ok": True, "files": 3}) + "\n")
     assert cli.main(["backup", "status"]) == 0
+
+
+def test_history_written_from_several_threads_at_once_keeps_every_line(mx_state):
+    import threading
+    backup._history_path().parent.mkdir(parents=True, exist_ok=True)
+    errors: list[BaseException] = []
+
+    def write(t: int) -> None:
+        for i in range(40):
+            try:
+                backup._record({"at": t * 100 + i, "ok": True})
+            except BaseException as e:                  # noqa: BLE001 - the test counts them
+                errors.append(e)
+    threads = [threading.Thread(target=write, args=(t,)) for t in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(backup.history(1000)) == min(160, backup.HISTORY_MAX)

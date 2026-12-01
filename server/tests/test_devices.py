@@ -1074,3 +1074,24 @@ def test_only_ask_human_may_wait_long_for_the_server(monkeypatch):
     for name in ("screenshot", "ask_human"):
         devices_mcp._call(1, "tools/call", {"name": name, "arguments": {}})
     assert seen == [devices_mcp.CALL_TIMEOUT_S, devices_mcp.ASK_TIMEOUT_S] and devices_mcp.CALL_TIMEOUT_S <= 300
+
+
+def test_two_devices_of_the_same_name_a_tool_never_picks_the_first(dv):
+    a = _pair(dv, name="Android phone")["device_id"]
+    b = _pair(dv, name="android phone")["device_id"]
+    names = {d["id"]: d["name"] for d in dv.get("/api/devices").json()["devices"]}
+    assert names[a] == "Android phone" and names[b] == "android phone 2"     # pairing never reuses a name
+    with store._lock:                                   # an older install may already hold two of the same name
+        d = store.load()
+        next(x for x in d["devices"] if x["id"] == b)["name"] = "Android phone"
+        store.save(d)
+    r = _call(dv, "sessdup", "screenshot", {"device": "android PHONE"})
+    assert r.get("isError") and "several devices" in _text(r) and a in _text(r) and b in _text(r)
+
+
+def test_a_damaged_actions_log_does_not_stop_the_log(dv):
+    p = store.home() / "actions.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b'{"at": 1, "tool": "old"}\n\xff\xfe broken\n')
+    store.log_action("dev_x", "click", {"x": 1}, True, 3)
+    assert json.loads(p.read_text(errors="replace").strip().split("\n")[-1])["tool"] == "click"
