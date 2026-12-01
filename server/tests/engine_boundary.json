@@ -1,38 +1,122 @@
 {
- "server/maxxing/agent_guard.py": 1,
- "server/maxxing/agent_templates.py": 8,
- "server/maxxing/agents.py": 4,
- "server/maxxing/api/__init__.py": 1,
- "server/maxxing/api/claude.py": 3,
- "server/maxxing/api/extensions.py": 1,
- "server/maxxing/approval_mcp.py": 5,
- "server/maxxing/approvals.py": 1,
- "server/maxxing/claude_auth.py": 1,
- "server/maxxing/claude_models.py": 2,
- "server/maxxing/claude_update.py": 1,
- "server/maxxing/cmd_core.py": 4,
- "server/maxxing/cmd_devices.py": 1,
- "server/maxxing/config.py": 4,
- "server/maxxing/crons.py": 2,
- "server/maxxing/deps.py": 2,
- "server/maxxing/devices/__init__.py": 1,
- "server/maxxing/health.py": 2,
- "server/maxxing/importer.py": 2,
- "server/maxxing/jarvis.py": 1,
- "server/maxxing/packs.py": 1,
- "server/maxxing/providers.py": 1,
- "server/maxxing/sessions/spawn.py": 1,
- "server/maxxing/sessions/store.py": 1,
- "server/maxxing/team.py": 2,
- "server/maxxing/vault.py": 3,
- "web/src/features/agents/AgentSettings.tsx": 2,
- "web/src/features/crons/CronEditor.tsx": 1,
- "web/src/features/import/ImportWizard.tsx": 1,
- "web/src/lib/queries/keys.ts": 1,
- "web/src/lib/queries/mcp.ts": 1,
- "web/src/lib/types.ts": 3,
- "web/src/pages/onboarding/index.tsx": 1,
- "web/src/pages/sessions/Widgets.tsx": 2,
- "web/src/pages/sessions/toolLabel.ts": 1,
- "web/src/pages/sessions/util.ts": 4
+ "server/maxxing/agent_guard.py": {
+  "n": 1,
+  "why": "Not the engine: `claude` is the name of a cache folder among the programs' folders a sandboxed agent may read back."
+ },
+ "server/maxxing/agent_templates.py": {
+  "n": 7,
+  "why": "Agent templates are written in Harness's rule syntax, which keeps the reference engine's tool names (WebFetch, Bash(curl:*)): documented format, not renamed."
+ },
+ "server/maxxing/agents.py": {
+  "n": 4,
+  "why": "Rules saved before tool kinds existed (old names still read), costs of journals written before the contract (total_cost_usd), and `kind: \"claude\"`, the stored name of a prompt job."
+ },
+ "server/maxxing/api/__init__.py": {
+  "n": 1,
+  "why": "Not the engine: `claude` is the name of the API module of the Claude account pages (api/claude.py)."
+ },
+ "server/maxxing/api/claude.py": {
+  "n": 3,
+  "why": "The API of Claude Code's own account page (sign-in, usage, test): only reached from that engine's cards. To move into the gateway with claude_auth / claude_models / claude_update."
+ },
+ "server/maxxing/approval_mcp.py": {
+  "n": 5,
+  "why": "The approval server is Claude Code's permission prompt tool: approvals exist with that engine only (CAPS approvals). To move into the gateway."
+ },
+ "server/maxxing/approvals.py": {
+  "n": 1,
+  "why": "A docstring that shows Harness's rule syntax, which keeps the reference engine's tool names."
+ },
+ "server/maxxing/claude_auth.py": {
+  "n": 1,
+  "why": "Claude Code's sign-in module, outside engines/ for historical reasons: reached through its driver only. To move into the gateway."
+ },
+ "server/maxxing/claude_models.py": {
+  "n": 2,
+  "why": "Claude Code's model list, read with its credentials: reached through its driver only. To move into the gateway."
+ },
+ "server/maxxing/claude_update.py": {
+  "n": 1,
+  "why": "Claude Code's self-update: reached through its driver only. To move into the gateway."
+ },
+ "server/maxxing/cmd_core.py": {
+  "n": 4,
+  "why": "Not the engine: `kind: \"claude\"` is the stored name of a prompt job, and `claude` the name of a program in the list of dependencies."
+ },
+ "server/maxxing/config.py": {
+  "n": 3,
+  "why": "The default engine's id, and comments that name the variables two of Claude Code's own settings set."
+ },
+ "server/maxxing/crons.py": {
+  "n": 2,
+  "why": "A script job may call the reference engine's CLI: its environment comes from that engine's module. To go through the driver."
+ },
+ "server/maxxing/deps.py": {
+  "n": 2,
+  "why": "Not the engine: `claude` is the name of a program in the list of dependencies the installer keeps up to date."
+ },
+ "server/maxxing/health.py": {
+  "n": 2,
+  "why": "The health check names the two variables that sign Claude Code in from the environment. To go through the driver's account()."
+ },
+ "server/maxxing/importer.py": {
+  "n": 2,
+  "why": "Not the engine: `claude-code` is one of the agents whose memory can be IMPORTED (Settings -> Import), not the engine that runs."
+ },
+ "server/maxxing/jarvis.py": {
+  "n": 1,
+  "why": "Costs of journals written before the contract (total_cost_usd) are still read."
+ },
+ "server/maxxing/packs.py": {
+  "n": 1,
+  "why": "Not the engine: `kind: \"claude\"` is the stored name of a prompt job."
+ },
+ "server/maxxing/providers.py": {
+  "n": 1,
+  "why": "Not the engine: ANTHROPIC_API_KEY is the variable of a key PROVIDER (Anthropic API), which several engines read."
+ },
+ "server/maxxing/sessions/spawn.py": {
+  "n": 1,
+  "why": "The path of a sign-in file hidden from sessions, in the list of what a turn's environment never exposes."
+ },
+ "server/maxxing/sessions/store.py": {
+  "n": 1,
+  "why": "A docstring about journals written before the contract (total_cost_usd)."
+ },
+ "server/maxxing/vault.py": {
+  "n": 3,
+  "why": "Not the engine: names of environment variables no vault key may take (they would redirect or sign in a program), vendors' included."
+ },
+ "web/src/features/agents/AgentSettings.tsx": {
+  "n": 2,
+  "why": "The labels of the rule kinds are the tool names users know from the reference engine (Bash, WebFetch); the values saved are kinds."
+ },
+ "web/src/features/crons/CronEditor.tsx": {
+  "n": 1,
+  "why": "Not the engine: `claude` is the stored name of a prompt job's kind."
+ },
+ "web/src/features/import/ImportWizard.tsx": {
+  "n": 1,
+  "why": "Not the engine: `claude-code` is one of the agents whose memory can be imported."
+ },
+ "web/src/lib/queries/keys.ts": {
+  "n": 1,
+  "why": "Not the engine: the query key of the Claude account page's status."
+ },
+ "web/src/lib/types.ts": {
+  "n": 3,
+  "why": "Rule tools saved before kinds existed are still read, and `claude-code` as an agent to import from."
+ },
+ "web/src/pages/onboarding/index.tsx": {
+  "n": 1,
+  "why": "Not the engine: `claude` is the id of the wizard's sign-in step (each engine shows its own card in it)."
+ },
+ "web/src/pages/sessions/toolLabel.ts": {
+  "n": 1,
+  "why": "A nicer title for one tool of the reference engine (BashOutput), inside the generic label of the `shell` kind."
+ },
+ "web/src/pages/sessions/util.ts": {
+  "n": 3,
+  "why": "MCP tool names are stripped of their server prefix, whatever form the engine gives it (`mcp__server__tool` among them)."
+ }
 }

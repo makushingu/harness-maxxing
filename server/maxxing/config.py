@@ -117,7 +117,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "browser": {},                     # its settings (maxxing/browser DEFAULTS: sites, sign-ins, asks, sleep)
     "devices_feature": False,          # Settings -> Features: Devices (Claude uses the user's computers and phones)
     "engine": "claude-code",           # Settings -> Engine: THE engine of the whole of Harness (engines.active)
-    "engines": {},                     # per engine settings: {"opencode": {"model", "small_model", "favorites"}}
+    "engines": {},                     # per engine settings: {<engine id>: {"model", "small_model", "favorites"}}
     "providers": {},                   # Settings -> Providers: {"openrouter": {"key": "<vault entry>"}}
     "jarvis_feature": False,           # Settings -> Features: Jarvis (one assistant who runs Harness: jarvis.py)
     "jarvis": {},                      # its settings (jarvis.DEFAULTS: model, root, ask_first, internals, daily, brief, dream)

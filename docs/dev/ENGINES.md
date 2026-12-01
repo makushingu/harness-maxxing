@@ -57,7 +57,7 @@ translates it; an engine keeps its own features, settings and limits. What diffe
 tool names or its prices.** Claude Code is a driver like the others, and no engine imitates another one.
 
 - A ratchet enforces it: `server/tests/test_engine_boundary.py` counts, file by file, the places outside the two
-  folders that still know an engine (`tests/engine_boundary.json`, section 8). A file may only know **less** than its
+  folders that still know an engine (`tests/engine_boundary.json`, section 8, with the reason of each). A file may only know **less** than its
   count: a new leak, or a new file in the list, fails the test. After a cleanup, lower the counts with
   `cd server && uv run python tests/test_engine_boundary.py --write` and commit the list.
 - The same file has `test_no_capability_is_a_silent_promise`: every key of `CAPS` is either enforced by the server
@@ -887,26 +887,25 @@ fake's shapes, update the fake and the translation (`Turn.on`) if a tool, a fiel
 
 ## 8. What is still engine-specific outside the gateway
 
-Not everything is behind the contract yet. `server/tests/engine_boundary.json` counts, file by file, the places
-outside `server/maxxing/engines/` and `web/src/engines/` that still know one engine (an id, a module, a CLI word, a
-tool name, an environment variable, a vendor file). The count may **only go down** (section 1, the boundary rule).
-Today: **73 places in 36 files**, by family:
+Not everything is behind the contract yet. `server/tests/engine_boundary.json` lists, file by file, the places outside
+`server/maxxing/engines/` and `web/src/engines/` where the pattern of the boundary test matches (an id or a module of
+a shipped engine, a CLI word, a tool name, an environment variable, a vendor file), each file **with the reason** it is
+still there (`{"n": places, "why": "..."}`): the file itself is the reference, the test refuses a line without a
+reason, and the count may **only go down** (section 1, the boundary rule). The ids and modules are read from
+`engines.SHIPPED`, so a new shipped engine is covered without a change to the test.
 
-| Family | Files (places) | Why it is still there |
-|---|---|---|
-| Old journals and costs | `sessions/store.py` (1), `jarvis.py` (1), `agents.py` (4) | files written before the contract hold Claude Code's own fields (`total_cost_usd`) |
-| Environment names and deny lists | `vault.py` (3), `health.py` (2), `providers.py` (1), `sessions/spawn.py` (1), `api/extensions.py` (1), `config.py` (4) | names of a vendor's variables and sign-in file kept out of reach of sessions, extensions and the vault; the default engine id and its tuning variables |
-| Claude account | `claude_auth.py` (1), `claude_models.py` (2), `claude_update.py` (1), `api/claude.py` (3), `cmd_core.py` (4), `deps.py` (2) | Claude Code's sign-in page, its model list and its self-update; the doctor and the install of its CLI |
-| The CLI named in a command or a path | `agent_guard.py` (1), `api/__init__.py` (1), `packs.py` (1) | a program name in a path or a list of commands |
-| Tool names in stored definitions | `agent_templates.py` (8), `approvals.py` (1), `approval_mcp.py` (5), `cmd_devices.py` (1) | agent templates and approvals written with Claude Code's tool names (`WebFetch`, `mcp__...`) |
-| Prompts and comments naming the CLI | `crons.py` (2), `team.py` (2), `devices/__init__.py` (1) | texts that say `claude -p` where the engine's own call is meant |
-| Import of another agent's data | `importer.py` (2) | lists the agents it can import from, Claude Code among them |
-| Interface | `web/src/lib/types.ts` (3), `lib/queries/{keys,mcp}.ts` (1 + 1), `pages/sessions/{util (4),toolLabel (1),Widgets (2)}`, `pages/onboarding/index.tsx` (1), `features/{agents/AgentSettings (2),crons/CronEditor (1),import/ImportWizard (1)}` | the kinds of old tool names, the Claude sign-in step, the import wizard |
+Today: **62 places in 30 files**, in four families:
 
-The modules `claude_auth`, `claude_models` and `claude_update` outside `engines/` are Claude Code's account modules:
-they are only reached through the driver (`account()`, `doctor()`, `record_auth`, `record_limits`) or the Claude-only
-pages. Reducing the list is welcome work: move the knowledge behind a method of `contract.Engine` or a module name read
-from the registry, lower the count, commit `engine_boundary.json`.
+| Family | Places | What it is | What to do |
+|---|---|---|---|
+| Not the engine | 19 | a word the pattern cannot tell apart: `kind: "claude"` (the stored name of a prompt job), `claude` as a program of the dependency list or a folder name, `claude-code` as an agent to IMPORT from, `ANTHROPIC_API_KEY` as a provider's variable, names in a deny list of environment variables | nothing; renaming the stored job kind would need a migration of every installation's jobs |
+| Harness's rule syntax and old names | 17 | agent templates and rules written with the reference engine's tool names (`WebFetch`, `Bash(curl:*)`), rules saved before kinds existed, the labels of the rule kinds in an agent's settings | the syntax is Harness's documented format (section 7.1); the labels could become kind names |
+| Claude Code's account, outside the gateway | 16 | `claude_auth.py`, `claude_models.py`, `claude_update.py`, `api/claude.py`, `approval_mcp.py`, and two callers (`crons.py`, `health.py`) that read its environment directly | move the modules under `engines/` and the callers behind the driver (`account()`, `account_env()`): a file move, to do when no other branch edits them |
+| Others | 10 | journals written before the contract (`total_cost_usd`), the default engine's id and two comments in `config.py`, a sign-in path hidden from sessions, the prefixes of MCP tool names, one tool title | stays (old data must still be read) |
+
+Reducing the list is welcome work: move the knowledge behind a method of `contract.Engine` or a module name read from
+the registry, then `cd server && uv run python tests/test_engine_boundary.py --write` (the reasons are kept; a new file
+gets an empty one, which the test refuses until it is written) and commit `engine_boundary.json`.
 
 ## 9. Accounts
 

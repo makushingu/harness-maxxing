@@ -1,6 +1,6 @@
 """Devices: Claude uses the user's own computers and phones (computer use), the user watches and takes over.
 
-    session (claude -p) --stdio MCP--> devices_mcp.py --loopback HTTP + the turn's token--> POST /api/devices/mcp/<sid>
+    session (the engine) --stdio MCP--> devices_mcp.py --loopback HTTP + the turn's token--> POST /api/devices/mcp/<sid>
        server: devices/ (store, hub, tools) --WS /api/devices/ws (out of the device, Bearer)--> Harness Link
     UI: Settings -> Devices, WS /api/devices/<id>/live (pictures + the person's input)
 

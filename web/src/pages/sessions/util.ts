@@ -32,7 +32,7 @@ const CONTEXT_MAX = 200_000
  * 3. the window known for the last turn's model;
  * 4. a fallback: 200k, or 1M once the tokens already exceed 200k.
  */
-export function contextWindow(
+export function windowOf(
   tokens: number,
   reported: number | null | undefined,
   opts: { chosen?: string | null; real?: string | null; windows?: Record<string, number | null | undefined> } = {},

@@ -5,7 +5,7 @@ import { useT } from '@/i18n'
 import { useActiveEngine, useChatModels, useClaudeStatus } from '@/lib/queries'
 import { Badge, confirm, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, StatusDot, Tooltip } from '@/components/ui'
 import { EFFORTS, type Effort, type Session } from '@/lib/types'
-import { contextWindow, fmtTokens, modelLabel } from './util'
+import { windowOf, fmtTokens, modelLabel } from './util'
 
 /** `openrouter/z-ai/glm-4.6` -> `glm-4.6`; a Claude id stays (modelLabel names it). */
 function shortModel(id: string): string {
@@ -182,7 +182,7 @@ export function CompactGauge({ tokens, window: reported, model, realModel, setti
   const { data: claude } = useClaudeStatus()
   if (!tokens) return null
   const windows = Object.fromEntries((claude?.models || []).map((m) => [m.id, m.context_window]))
-  const win = contextWindow(tokens, reported, { chosen: model || claude?.default_model || null, real: realModel, windows })
+  const win = windowOf(tokens, reported, { chosen: model || claude?.default_model || null, real: realModel, windows })
   const at = compactAt(setting ?? claude?.auto_compact_tokens, win) // `setting`: the session's own threshold (Jarvis)
   const max = at ?? win
   const pct = Math.round(Math.min(1, tokens / max) * 100)

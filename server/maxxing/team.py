@@ -2,7 +2,7 @@
 
 Config `team_page` (off by default). The chats live in `<state>/team/team.json` and are also sent to the other
 members' servers by `teampeer` (connections, signing, delivery); their events come back through `apply_remote()`. Nothing written in a chat ever reaches Claude by itself:
-the user clicks "Summarize" (one `claude -p` call without tools on the messages shown) or "Send to a session" on a
+the user clicks "Summarize" (one short call to the engine, without tools, on the messages shown) or "Send to a session" on a
 message (the text goes to a session as a normal web message, quoted and labelled with its author).
 
 Document: {"me": "me", "chats": [{id, kind: dm|group, name,
@@ -610,7 +610,7 @@ def set_muted(cid: str, muted: bool) -> dict:
         return _summary(chat, doc)
 
 
-# ---- summary (one claude -p call, no tools) -----------------------------------------------------------------
+# ---- summary (one short call to the engine, no tools) -----------------------------------------------------------------
 SUMMARY_PROMPT = (
     "You summarize a chat between humans (friends or colleagues working together, each with their own AI assistant). "
     "Write everything in the language of the chat, section titles included. Markdown, short: a one-line gist, then "
