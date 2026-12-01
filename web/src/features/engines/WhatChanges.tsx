@@ -1,0 +1,54 @@
+// "What changes with <engine>": the box of a beta engine's tab (and, compact, of the confirmation that switches
+// Harness to it). Every line is GENERATED from the engine's capabilities, never written per engine: a new engine gets
+// its box for free and the box cannot drift from the table below it. What the engine's module adds (`note`) comes after.
+import { AlertTriangle, Info } from 'lucide-react'
+import { useT, type TKey } from '@/i18n'
+import type { Engine } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+/** A secondary engine: what differs from Claude Code is declared. (`preview` is the old name of `beta`.) */
+export const isBeta = (e: Pick<Engine, 'status'>): boolean => e.status === 'beta' || e.status === 'preview'
+
+/** The sentences of the box, from the capabilities alone; `strong` = the one that must not be missed (first). */
+export function whatChangesKeys(e: Engine): { key: TKey; strong?: boolean }[] {
+  const out: { key: TKey; strong?: boolean }[] = []
+  if (e.rules === 'sandbox') out.push({ key: 'engines.diff.rules', strong: true })
+  if (!e.approvals || !e.plan_mode || !['default', 'plan', 'ask'].every((m) => e.modes.includes(m))) out.push({ key: 'engines.diff.modes' })
+  if (!e.inject && !e.aside) out.push({ key: 'engines.diff.injectAside' })
+  else if (!e.inject) out.push({ key: 'engines.diff.inject' })
+  else if (!e.aside) out.push({ key: 'engines.diff.aside' })
+  if (!e.subagents) out.push({ key: 'engines.diff.subagents' })
+  if (!e.images) out.push({ key: 'engines.diff.images' })
+  if (!e.ask_user) out.push({ key: 'engines.diff.ask_user' })
+  if (e.cost === 'estimated') out.push({ key: 'engines.diff.costEstimated' })
+  else if (e.cost === 'none') out.push({ key: 'engines.diff.costNone' })
+  if (!e.quotas) out.push({ key: 'engines.diff.quotas' })
+  out.push({ key: 'engines.diff.same' })
+  return out
+}
+
+export function WhatChanges({ e, compact }: { e: Engine; compact?: boolean }) {
+  const t = useT()
+  if (!isBeta(e)) return null
+  const notes = (Array.isArray(e.note) ? e.note : e.note ? [e.note] : []).filter(Boolean)
+  const lines = whatChangesKeys(e)
+  const item = (text: string, key: string, strong?: boolean) => (
+    <li key={key} className={cn('flex gap-2', strong && 'rounded-md border border-warning/35 bg-warning/8 p-2.5 font-medium text-foreground')}>
+      {strong ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" /> : <span className="mt-[0.45em] size-1 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />}
+      <span className="min-w-0">{text}</span>
+    </li>
+  )
+  const list = (
+    <ul className={cn('grid gap-1.5 text-muted-foreground', compact ? 'text-xs' : 'text-[13px]')}>
+      {lines.map((l) => item(t(l.key, { engine: e.label }), l.key, l.strong))}
+      {notes.map((n, i) => item(n, `note${i}`))}
+    </ul>
+  )
+  if (compact) return <span className="grid gap-1.5" data-testid="engine-what-changes"><span className="font-medium text-foreground">{t('engines.diff.title', { engine: e.label })}</span>{list}</span>
+  return (
+    <section className="grid gap-3 rounded-lg border bg-fill-1 p-4" data-testid="engine-what-changes">
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><Info className="size-4 text-muted-foreground" />{t('engines.diff.title', { engine: e.label })}</h3>
+      {list}
+    </section>
+  )
+}

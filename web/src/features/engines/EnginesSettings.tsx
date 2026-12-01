@@ -17,6 +17,7 @@ import { Callout, SettingRow } from '@/features/common'
 import { ENGINE_UI } from '@/engines'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { ProvidersSettingsSection } from './ProvidersSettings'
+import { isBeta, WhatChanges } from './WhatChanges'
 
 export function EngineSettingsSection() {
   const t = useT()
@@ -60,7 +61,7 @@ export function EngineSettingsSection() {
 
 function StatusBadge({ e }: { e: Engine }) {
   const t = useT()
-  return <Badge variant={e.status === 'ready' ? 'success' : e.status === 'preview' ? 'warning' : 'muted'}>{t(`engines.status.${e.status}` as TKey)}</Badge>
+  return <Badge variant={e.status === 'ready' ? 'success' : isBeta(e) ? 'warning' : 'muted'}>{t(`engines.status.${isBeta(e) ? 'beta' : e.status}` as TKey)}</Badge>
 }
 
 function needsText(t: ReturnType<typeof useT>, e: Engine): string {
@@ -93,6 +94,7 @@ function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
       description: (
         <span className="grid gap-2">
           <span>{t('engines.switch.desc', { engine: e.label, from: active.label })}</span>
+          {isBeta(e) && <WhatChanges e={e} compact />}
           {/* /impact failed: say it, an empty list would read as "nothing refused" */}
           {!imp && <span className="text-warning">{t('engines.switch.unknown', { engine: e.label })}</span>}
           {refused.length > 0 && (
@@ -136,10 +138,9 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
   const install = useInstallEngine()
   const busy = install.isPending || e.installing
   const ui = ENGINE_UI[e.id]
-  // what this engine cannot do yet: its own text when the interface has one, else what its module says (`note`)
-  const limits = tDyn(t, `engines.${e.id}.limits`, e.note || '')
   return (
     <div className="grid gap-6" data-testid={`engine-panel-${e.id}`}>
+      <WhatChanges e={e} />
       <SettingsCard
         title={<span className="flex flex-wrap items-center gap-2">{e.label} <StatusBadge e={e} /></span>}
         description={t(`engines.about.${e.id}` as TKey)}
@@ -183,11 +184,6 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
             </div>
           )}
           {e.login === 'device' && !!e.installed && <DeviceSignIn e={e} />}
-          {limits && (
-            <div className="py-3">
-              <Callout tone="info">{limits}</Callout>
-            </div>
-          )}
         </div>
       </SettingsCard>
       {ui?.account && (
