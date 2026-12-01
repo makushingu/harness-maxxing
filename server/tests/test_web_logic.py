@@ -230,7 +230,7 @@ def test_html_to_text_of_a_long_page_takes_linear_time(tmp_path):
 
 def test_the_context_window_and_the_draft_attachments_read_stored_data_with_their_types():
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")
-    body = util[util.index("export function contextWindow"):util.index("export function modelLabel")]
+    body = util[util.index("export function windowOf"):util.index("export function modelLabel")]
     assert "Object.hasOwn(windows" in body and not re.search(r"windows\[(chosen|real)\]", body)   # `constructor` is not a window
     store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")
     atts = store[store.index("export function loadAtts"):store.index("export function saveAtts")]

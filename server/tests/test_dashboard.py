@@ -296,7 +296,8 @@ def test_reduced_motion_drops_the_entrance_delays():
     # delays must go too, or the dots and bars stay invisible for that long
     from pathlib import Path
     css = (Path(__file__).resolve().parents[2] / "web/src/styles/globals.css").read_text()
-    block = css.split("@media (prefers-reduced-motion: reduce)", 1)[1].split("\n}\n", 1)[0]
+    # the global block (other, one-line blocks of the same media query come before it)
+    block = css.split("@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after {", 1)[1].split("\n}\n", 1)[0]
     assert "animation-delay: 0ms !important" in block
 
 
