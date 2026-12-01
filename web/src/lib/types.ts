@@ -992,6 +992,7 @@ export type Settings = {
   browser_feature?: boolean
   /** Settings -> Features: Devices (Claude uses the person's computers and phones running Harness Link) */
   devices_feature?: boolean
+  local_models_feature?: boolean
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
@@ -1903,4 +1904,36 @@ export interface JarvisStatus {
   open: number
   asks: number
   conversations: { id: string; title: string; updated: number; state: string; current: boolean }[]
+}
+
+// ---- Local models (api/local_models.py) ----
+export interface LocalModel {
+  id: string
+  server: 'ollama' | 'openai'
+  source: string
+  size: number
+  family: string
+  params: string
+  quant: string
+  loaded: boolean | null
+  removable: boolean
+}
+export interface LocalKey { id: string; name: string; hint: string; default: boolean; created: number; last_used: number | null }
+export interface LocalServer { source: string; base: string; ok: boolean; count: number; added: boolean }
+export interface LocalPull { status: string; completed: number; total: number; error: string; done: boolean }
+export interface LocalModelsStatus {
+  on: boolean
+  url: string
+  local_url: string
+  vault_key: string
+  library: string
+  ollama?: { installed: boolean; running: boolean; version: string; url: string }
+  models?: LocalModel[]
+  servers?: LocalServer[]
+  backends?: string[]
+  keys?: LocalKey[]
+  machine?: { ram_gb: number; gpu: boolean; os: string }
+  suggestions?: { name: string; gb: number; use: string; fits: boolean }[]
+  pulls?: Record<string, LocalPull>
+  install?: { running: boolean; error: string; log: string; command: string; download: string }
 }

@@ -110,6 +110,7 @@ UI; the server CLI is `maxxing`:
 | `maxxing heavy COMMAND…` | run a long CPU-hungry command (ffmpeg, a build, a compression) after the UI and the sessions when the processor is full; same output and exit code |
 | `maxxing browser status\|enable\|show PATH\|set PATH on\|off` | the Harness Browser (Settings -> Features, skill `maxxing-browser`): a Chromium on this server for pages without an API (sign-ins, forms, clicks); on for every project's sessions unless turned off, an agent only once its owner turns it on; its tools come at the next message. The user finds it in Settings -> Browser (profiles, connections), Ctrl+K "my browser" (their own browser) and **Watch** above the message box (this session's) |
 | `maxxing devices list\|add\|confirm\|mode\|screen\|access\|rename\|remove\|enable\|disable` | Devices (Settings -> Features, skill `maxxing-devices`): the user's own computers and Android phones running Harness Link, that Claude sees and drives with its `mcp__harness-devices__*` tools (several screens: `devices` lists them, the `screen` tool switches); the user adds, accepts and watches them in Settings -> Devices |
+| `maxxing local-models status\|url\|key\|pull\|rm\|install\|enable\|disable` | Local models (Settings -> Features, skill `maxxing-local-models`): the AI models of this server (Ollama & co.) behind one address and API keys; scripts read the default key as `$LOCAL_MODELS_API_KEY` |
 | `maxxing pdf IN.html OUT.pdf` | print an HTML page (or URL) to PDF |
 | `maxxing setup-link` / `maxxing password` | first sign-in link / change the UI password |
 
@@ -189,6 +190,7 @@ under the answer: diff, Undo a file, commit, push, pull request); a branch and a
 | `maxxing-mcp` | add, connect or remove an MCP server (a service's tools for Claude), for every session or one topic |
 | `maxxing-theme` | a theme (other colours, a brand's look, a wallpaper behind the glass), install one from Community, a theme that looks wrong |
 | `maxxing-devices` | Claude does something on the user's computer or phone (Harness Link), adds a device, a device is offline, view only or on the wrong screen |
+| `maxxing-local-models` | a local, free or private model (Ollama), an API key for the models of this server, a script or job that uses one |
 | `maxxing-browser` | Claude opens a site, signs in or fills in a form (Harness Browser), its tools are missing, a page is refused or a connection is down |
 | `maxxing-agents` | create or configure an agent (a lasting role in a topic, started by a schedule, a webhook, the feed, Telegram or another agent, with a budget) |
 | `maxxing-customize` | change the product itself and keep it through updates; adapt customizations when an update conflicts |

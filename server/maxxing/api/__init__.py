@@ -44,6 +44,7 @@ ROUTERS = [
     "git",
     "mcp",
     "infra",
+    "local_models",
     "team",
     "teampeer",
     "agents",

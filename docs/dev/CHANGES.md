@@ -7,6 +7,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Local models (`feat/local-models`): `maxxing/local_models.py`, `api/local_models.py` (page routes + public gateway
+  `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`
+  (`maxxing local-models`), config `local_models_feature` (off) + `local_models_backends`, state
+  `<state>/local_models.json` (key hashes, 0600), vault key `LOCAL_MODELS_API_KEY` (default key). Web
+  `features/localModels/` (Settings -> Local models, switch in Features), i18n group `local`. Skill
+  `maxxing-local-models`, docs `docs/user/40-local-models.md`, API.md#local-models, INTERNALS.md. Workspace template:
+  rows in `CLAUDE.md` and the help index (copied only when missing: upgrade note to write at release). Tests
+  `tests/test_local_models.py` (fake Ollama).
+
 - PR #193 (g0shtj0sh): phone, `globals.css`: `session-browser-ask` / `session-device-ask` text on a full row (`flex-basis`), buttons on the next line; with `html[data-kbd-open]` and the column's `[data-kbd-box]` focused, `session-browser` / `session-devices` / `session-approvals` (new testid in Approvals.tsx) shrink to `max(3.5rem, 20 % of --vvh)` and scroll. Bench /root/work/tmp/pw/pr193.mjs (iPhone 13, keyboard 330 px: composer bottom 448 -> 326 for a 334 px view).
 
 - PR #194 (g0shtj0sh): live view touch, `features/browser/useLiveTouch.ts` (tap = click, long press = right click, drag = wheel + fling, pinch = CSS `scale`/`translate` of the img, `browser.fit`), hidden proxy input focused in the tap when it lands in a field of `{"t":"fields"}` (`browser/live_fields.py`, main frame, polled every 1.5 s while usable), `{"t":"reveal"}` scrolls the focused field into view; `live-touch.css` ends `browser-window` at `--kbd-inset`. Only with `(pointer: coarse)`: the img's pointer handlers skip touch only then (a touchscreen laptop keeps the old mouse behaviour). Tests `tests/test_live_fields.py`.
