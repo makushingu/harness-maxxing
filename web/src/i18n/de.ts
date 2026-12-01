@@ -4718,7 +4718,7 @@ export const de: Record<keyof typeof en, string> = {
   "pr.askReviewTip": "Eine Sitzung im Plan-Modus liest ihn und entwirft das Review: Du veröffentlichst es",
   "pr.needCodeMode": "Benötigt den Code-Modus (Einstellungen -> Funktionen -> Sitzungen)",
   "pr.needClone": "Klone zuerst {repo} in ein Thema: Die Sitzung arbeitet dort",
-  "pr.reviewPrompt": "Prüfe die Pull Request #{n} \"{title}\" von {repo}: Ihr Branch ist dieser Ordner, vergleiche ihn mit `origin/{base}` (`git diff origin/{base}...HEAD`). Ändere keine Datei und veröffentliche nichts. Suche nach Bugs, riskantem Code und dem, was fehlt (Tests, Doku). Beende deine Antwort mit einem ```pr-review-Block mit JSON: {\"repo\": \"{repo}\", \"number\": {n}, \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <line in the new version>, \"body\": \"…\"}]}. Ich lese es und veröffentliche es.",
+  "pr.reviewPrompt": "Prüfe den Pull Request #{n} „{title}“ von {repo}: Sein Branch ist dieser Ordner, vergleiche ihn mit `origin/{base}` (`git diff origin/{base}...HEAD`). Ändere keine Datei und veröffentliche nichts. Suche nach Bugs, riskantem Code und dem, was fehlt (Tests, Doku). Beende deine Antwort mit einem ```pr-review-Block mit JSON: {\"repo\": \"{repo}\", \"number\": {n}, \"sha\": \"{sha}\", \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <Zeile in der neuen Version>, \"body\": \"…\"}]}. Ich lese ihn durch und veröffentliche ihn.",
   "pr.draftTitle": "Von Claude entworfenes Review",
   "pr.event.COMMENT": "Kommentieren",
   "pr.event.APPROVE": "Genehmigen",

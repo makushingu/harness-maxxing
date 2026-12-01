@@ -1197,3 +1197,15 @@ def test_the_browser_window_asks_again_to_move_the_persons_browser_after_a_close
     effect = src[src.index("const moved = React.useRef('')"):src.index("const id = person")]
     assert "if (!open) moved.current = ''" in effect
     assert "onError: () => (moved.current = '')" in effect
+
+
+def test_a_claude_review_is_published_with_the_commit_it_read_and_never_approves_without_it(tmp_path):
+    sha = "a" * 40
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "prReview.ts", f"""
+        const r = (o) => m.parseReview(JSON.stringify({{ repo: 'o/n', number: 7, summary: 's', ...o }}))
+        const a = r({{ event: 'APPROVE', sha: '{sha}' }}), b = r({{ event: 'APPROVE' }}), c = r({{ event: 'APPROVE', sha: 'HEAD' }})
+        return [a.sha, a.event, m.reviewEvents(a), b.sha ?? null, b.event, m.reviewEvents(b), c.sha ?? null]""")
+    assert out == [sha, "APPROVE", ["COMMENT", "APPROVE", "REQUEST_CHANGES"], None, "COMMENT", ["COMMENT", "REQUEST_CHANGES"], None]
+    block = (WEB / "features" / "code" / "PrReviewBlock.tsx").read_text(encoding="utf-8")
+    assert "r.comments, r.sha)" in block
+    assert "sha: pr.head_sha })" in (WEB / "features" / "code" / "PrPane.tsx").read_text(encoding="utf-8")

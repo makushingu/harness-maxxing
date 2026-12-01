@@ -1,6 +1,6 @@
 // A ```pr-review block in a conversation: the review Claude wrote for a pull request ("Ask Claude to review" in the PR
 // view). Nothing is sent by Claude: the user reads it, may change the verdict, then publishes it on GitHub in one click.
-//   {"repo": "owner/name", "number": 7, "event": "COMMENT", "summary": "…", "comments": [{"path": "a.ts", "line": 12, "body": "…"}]}
+//   {"repo": "owner/name", "number": 7, "sha": "<head commit read>", "event": "COMMENT", "summary": "…", "comments": [{"path": "a.ts", "line": 12, "body": "…"}]}
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, GitPullRequest, Loader2, Send } from 'lucide-react'
@@ -8,24 +8,8 @@ import { Button, CodeBlock, Select, Sensitive, toast } from '@/components/ui'
 import { errorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { openPr, prApi, prKeys, type DraftComment, type ReviewEvent } from './prApi'
-
-type Review = { repo: string; number: number; event: ReviewEvent; summary: string; comments: DraftComment[] }
-const EVENTS: ReviewEvent[] = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES']
-const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
-
-function parse(code: string): Review | null {
-  try {
-    const j = JSON.parse(code) as Partial<Review>
-    if (typeof j.repo !== 'string' || !REPO_RE.test(j.repo) || !Number.isInteger(j.number)) return null
-    const comments = (Array.isArray(j.comments) ? j.comments : [])
-      .filter((c): c is DraftComment => !!c && typeof c.path === 'string' && Number.isInteger(c.line) && typeof c.body === 'string' && !!c.body.trim())
-      .slice(0, 100)
-    return { repo: j.repo, number: j.number as number, event: EVENTS.includes(j.event as ReviewEvent) ? (j.event as ReviewEvent) : 'COMMENT', summary: typeof j.summary === 'string' ? j.summary : '', comments }
-  } catch {
-    return null
-  }
-}
+import { openPr, prApi, prKeys, type ReviewEvent } from './prApi'
+import { parseReview, reviewEvents } from './prReview'
 
 const sentKey = (code: string) => {
   let h = 0
@@ -36,15 +20,16 @@ const sentKey = (code: string) => {
 function PrReviewBlock({ code, className }: { code: string; className?: string }) {
   const t = useT()
   const qc = useQueryClient()
-  const r = React.useMemo(() => parse(code), [code])
+  const r = React.useMemo(() => parseReview(code), [code])
   const [event, setEvent] = React.useState<ReviewEvent>(r?.event ?? 'COMMENT')
+  const events = r ? reviewEvents(r) : []
   const [busy, setBusy] = React.useState(false)
   const [sent, setSent] = React.useState(() => localStorage.getItem(sentKey(code)) === '1')
   if (!r) return <CodeBlock code={code} className={className} />
   const publish = async () => {
     setBusy(true)
     try {
-      await prApi.review(r.repo, r.number, event, r.summary, r.comments)
+      await prApi.review(r.repo, r.number, event, r.summary, r.comments, r.sha)
       localStorage.setItem(sentKey(code), '1')
       setSent(true)
       void qc.invalidateQueries({ queryKey: prKeys.one(r.repo, r.number) })
@@ -80,7 +65,7 @@ function PrReviewBlock({ code, className }: { code: string; className?: string }
           <span className="inline-flex items-center gap-1 text-[13px] text-success"><Check className="size-4" />{t('pr.published')}</span>
         ) : (
           <>
-            <Select value={event} onValueChange={(v) => setEvent(v as ReviewEvent)} options={EVENTS.map((e) => ({ value: e, label: t(`pr.event.${e}`) }))} aria-label={t('pr.eventLabel')} className="h-8 w-auto" />
+            <Select value={event} onValueChange={(v) => setEvent(v as ReviewEvent)} options={events.map((e) => ({ value: e, label: t(`pr.event.${e}`) }))} aria-label={t('pr.eventLabel')} className="h-8 w-auto" />
             <Button size="sm" onClick={() => void publish()} disabled={busy} data-testid="pr-review-publish">
               {busy ? <Loader2 className="animate-spin" /> : <Send />}
               {t('pr.publish')}

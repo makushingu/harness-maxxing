@@ -953,8 +953,9 @@ GitHub accepts (writes: one that can write, else `403 no_write`; GitHub refusing
 | GET | `/api/git/pull/check-log` | `?repo=github:owner/name&id=<check id>` | `{log}` — the end of the log of a GitHub Actions job (a check with `job: true`), up to its last `##[error]`, without timestamps and colours, 6 000 characters at most · `404 no_log` (expired, or no token may read Actions) |
 | POST | `/api/git/pull/check-rerun` | `{repo, id}` | `{ok}` — runs that GitHub Actions job again · `403 no_write` |
 
-A ` ```pr-review ` block in a message (`{"repo", "number", "event", "summary", "comments":[{path, line, body}]}`) is
-drawn as a review card with **Publish on GitHub** (the review `POST` above, on the user's click). Text from GitHub
+A ` ```pr-review ` block in a message (`{"repo", "number", "sha", "event", "summary", "comments":[{path, line, body}]}`) is
+drawn as a review card with **Publish on GitHub** (the review `POST` above, on the user's click, with the block's `sha`:
+refused when the pull request moved since; a block without `sha` cannot approve). Text from GitHub
 shown in the PR view never turns into such a card.
 
 ## Terminal

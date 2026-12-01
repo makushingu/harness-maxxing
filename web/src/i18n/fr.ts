@@ -4752,7 +4752,7 @@ export const fr: Record<keyof typeof en, string> = {
   'pr.askReviewTip': "Une session en mode plan la lit et rédige la relecture : c’est vous qui la publiez",
   'pr.needCodeMode': "Demande le Mode code (Réglages → Fonctionnalités → Sessions)",
   'pr.needClone': "Clonez d’abord {repo} dans un topic : la session y travaille",
-  'pr.reviewPrompt': "Relis la pull request #{n} « {title} » de {repo} : sa branche est ce dossier, compare-la avec `origin/{base}` (`git diff origin/{base}...HEAD`). Ne modifie aucun fichier et ne publie rien. Cherche les bugs, le code risqué et ce qui manque (tests, doc). Termine ta réponse par un bloc ```pr-review contenant du JSON : {\"repo\": \"{repo}\", \"number\": {n}, \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <ligne dans la nouvelle version>, \"body\": \"…\"}]}. Je le relirai et le publierai.",
+  'pr.reviewPrompt': "Relis la pull request #{n} « {title} » de {repo} : sa branche est ce dossier, compare-la avec `origin/{base}` (`git diff origin/{base}...HEAD`). Ne modifie aucun fichier et ne publie rien. Cherche les bugs, le code risqué et ce qui manque (tests, doc). Termine ta réponse par un bloc ```pr-review contenant du JSON : {\"repo\": \"{repo}\", \"number\": {n}, \"sha\": \"{sha}\", \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <ligne dans la nouvelle version>, \"body\": \"…\"}]}. Je le relirai et le publierai.",
   'pr.draftTitle': "Relecture rédigée par Claude",
   'pr.event.COMMENT': "Commenter",
   'pr.event.APPROVE': "Approuver",

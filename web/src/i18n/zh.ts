@@ -4718,7 +4718,7 @@ export const zh: Record<keyof typeof en, string> = {
   "pr.askReviewTip": "计划模式的会话会阅读并起草审阅意见：由你来发布",
   "pr.needCodeMode": "需要代码模式（设置 -> 功能 -> 会话）",
   "pr.needClone": "请先将 {repo} 克隆到某个主题中：会话将在那里工作",
-  "pr.reviewPrompt": "审阅 {repo} 的拉取请求 #{n}「{title}」：其分支就是此文件夹，请与 `origin/{base}` 比较（`git diff origin/{base}...HEAD`）。不要修改任何文件，也不要发布任何内容。查找漏洞、有风险的代码以及缺失的部分（测试、文档）。在回答末尾附上一个包含 JSON 的 ```pr-review 代码块：{\"repo\": \"{repo}\", \"number\": {n}, \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <新版本中的行号>, \"body\": \"…\"}]}。我会阅读后发布。",
+  "pr.reviewPrompt": "审查 {repo} 的拉取请求 #{n}「{title}」：其分支就是此文件夹，请与 `origin/{base}` 对比（`git diff origin/{base}...HEAD`）。不要修改任何文件，也不要发布任何内容。查找 bug、有风险的代码以及缺失的部分（测试、文档）。请在回答末尾附上一个包含 JSON 的 ```pr-review 代码块：{\"repo\": \"{repo}\", \"number\": {n}, \"sha\": \"{sha}\", \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <新版本中的行号>, \"body\": \"…\"}]}。我会先阅读再发布。",
   "pr.draftTitle": "Claude 起草的审阅意见",
   "pr.event.COMMENT": "评论",
   "pr.event.APPROVE": "批准",

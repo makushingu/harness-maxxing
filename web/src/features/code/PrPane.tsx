@@ -536,7 +536,7 @@ function ActionBar({ pr }: { pr: Pull }) {
   const session = async (reviewMode: boolean) => {
     setBusy(reviewMode ? 'review' : 'work')
     try {
-      const msg = reviewMode ? t('pr.reviewPrompt', { n: pr.number, title: pr.title, base: pr.base, repo: pr.full }) : undefined
+      const msg = reviewMode ? t('pr.reviewPrompt', { n: pr.number, title: pr.title, base: pr.base, repo: pr.full, sha: pr.head_sha }) : undefined
       const s = await prApi.session(pr.full, pr.number, reviewMode, msg)
       // working on it: the composer starts with what the PR is, the user says what to do
       if (!reviewMode) prefillDraft(s.id, t('pr.workDraft', { n: pr.number, title: pr.title, repo: pr.full, head: pr.head, base: pr.base }))
