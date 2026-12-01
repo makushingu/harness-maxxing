@@ -63,12 +63,12 @@ export function EngineSettingsSection() {
                   e.status === 'planned' && 'opacity-60',
                 )}
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm font-medium">{e.label}</span>
+                <span className="truncate text-sm font-medium">{e.label}</span>
+                <span className="truncate text-xs text-muted-foreground">{e.vendor}</span>
+                <span className="flex min-w-0 items-center justify-between gap-1.5">
+                  <TileState e={e} active={e.id === st.active} />
                   {isBeta(e) && <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] font-medium uppercase text-warning">{t('engines.status.beta')}</span>}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">{e.vendor}</span>
-                <TileState e={e} active={e.id === st.active} />
               </button>
             )
           })}
@@ -92,7 +92,7 @@ function TileState({ e, active }: { e: Engine; active: boolean }) {
           ? ['bg-muted-foreground/40', t('engines.tile.missing')]
           : ['bg-warning', t('engines.tile.setup')]
   return (
-    <span className={cn('flex items-center gap-1.5 text-xs', active ? 'font-medium text-primary' : 'text-muted-foreground')}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 text-xs', active ? 'font-medium text-primary' : 'text-muted-foreground')}>
       <span className={cn('size-1.5 shrink-0 rounded-full', dot)} /> <span className="truncate">{text}</span>
     </span>
   )
