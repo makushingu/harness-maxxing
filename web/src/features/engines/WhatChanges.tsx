@@ -1,10 +1,13 @@
 // "What changes with <engine>": the box of a beta engine's tab (and, compact, of the confirmation that switches
 // Harness to it). Every line is GENERATED from the engine's capabilities, never written per engine: a new engine gets
 // its box for free and the box cannot drift from the table below it. What the engine's module adds (`note`) comes after.
-import { AlertTriangle, Info } from 'lucide-react'
+import { Link } from 'react-router'
+import { AlertTriangle, BookOpen, Info } from 'lucide-react'
 import { useT, type TKey } from '@/i18n'
 import type { Engine } from '@/lib/types'
 import { cn } from '@/lib/utils'
+
+const REPO_URL = 'https://github.com/makushingu/harness-maxxing'
 
 /** A secondary engine: what differs from Claude Code is declared. (`preview` is the old name of `beta`.) */
 export const isBeta = (e: Pick<Engine, 'status'>): boolean => e.status === 'beta' || e.status === 'preview'
@@ -49,6 +52,14 @@ export function WhatChanges({ e, compact }: { e: Engine; compact?: boolean }) {
     <section className="grid gap-3 rounded-lg border bg-fill-1 p-4" data-testid="engine-what-changes">
       <h3 className="flex items-center gap-2 text-sm font-semibold"><Info className="size-4 text-muted-foreground" />{t('engines.diff.title', { engine: e.label })}</h3>
       {list}
+      {/* beta = compatibility still to gain: say that help is welcome, and where the details are */}
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground" data-testid="engine-contribute">
+        <span>
+          {t('engines.diff.contribute', { engine: e.label })}{' '}
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-primary hover:underline">GitHub</a>
+        </span>
+        <Link to="/docs/engines" className="inline-flex items-center gap-1 text-primary hover:underline"><BookOpen className="size-3.5" /> {t('engines.diff.docs')}</Link>
+      </p>
     </section>
   )
 }

@@ -5271,6 +5271,8 @@ export const es: Record<keyof typeof en, string> = {
   "engines.diff.costNone": "No se muestra ningún coste, así que se rechaza un presupuesto.",
   "engines.diff.quotas": "No se muestra el uso de tu plan.",
   "engines.diff.same": "Todo lo demás funciona igual (memoria, skills, servidores MCP, tareas programadas, agentes, Telegram). {engine} conserva sus propias funciones y ajustes: Harness no los desactiva.",
+  "engines.diff.contribute": "¿Falta algo o algo no funciona con {engine}? Las pull requests que mejoren su compatibilidad son bienvenidas:",
+  "engines.diff.docs": "Guía de motores",
   "engines.cap.rules": "Reglas de denegación y protección de secretos",
   "engines.problems": "No se pudieron cargar estos módulos de motor (nada se omitió en silencio):",
   "engines.val.subscription": "suscripción",

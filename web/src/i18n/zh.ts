@@ -5271,6 +5271,8 @@ export const zh: Record<keyof typeof en, string> = {
   "engines.diff.costNone": "不显示费用，因此预算会被拒绝。",
   "engines.diff.quotas": "不显示你的套餐用量。",
   "engines.diff.same": "其余功能完全一致（记忆、技能、MCP 服务器、定时任务、智能体、Telegram）。{engine} 保留自己的功能和设置：Harness 不会将其关闭。",
+  "engines.diff.contribute": "{engine} 缺少功能或无法正常使用？欢迎提交 Pull Request 来改进其兼容性：",
+  "engines.diff.docs": "引擎指南",
   "engines.cap.rules": "拒绝规则和密钥保护",
   "engines.problems": "以下引擎模块无法加载（没有任何内容被静默跳过）：",
   "engines.val.subscription": "订阅",

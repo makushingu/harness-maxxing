@@ -1,0 +1,1 @@
+import{D as e}from"./index-CeAAtrD6.js";var t=null;function n(e){let n=typeof e==`string`?e.indexOf(`?`):-1,r=n<0?null:new URLSearchParams(e.slice(n+1)).get(`prompt`);r&&(t=r)}function r(e){let n=t===e;return t=null,n}var i=(t,r)=>{let i=`/sessions?new=1&path=${encodeURIComponent(t)}&prompt=${encodeURIComponent(e(r))}`;return n(i),i};export{i as n,r,n as t};
