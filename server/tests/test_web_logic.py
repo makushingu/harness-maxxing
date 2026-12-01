@@ -1114,12 +1114,12 @@ def test_a_writing_command_behind_sudo_env_timeout_or_nice_is_not_folded_as_a_re
     out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """return [
         'sudo sort -o x a', 'env sort -o x a', 'timeout 5 xxd -r a b', 'nice fd -x rm', "sudo sed -n 'w out' f",
         'sudo uniq in out', 'sudo tree -o x', 'sudo journalctl --vacuum-time=1s', 'command sort -o x a',
-        'env -u HOME LC_ALL=C sort -o x a', 'sudo cat f'].map((c) => m.toolKind('Bash', { command: c }))""")
+        'env -u HOME LC_ALL=C sort -o x a', 'sudo cat f'].map((c) => m.toolKind('Bash', 'shell', { command: c }))""")
     assert out == ["other"] * 10 + ["read"]
 
 
 def test_sed_that_writes_or_runs_and_sort_or_xxd_writing_a_file_are_not_folded_as_reads(tmp_path):
-    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """const k = (c) => m.toolKind('Bash', { command: c })
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """const k = (c) => m.toolKind('Bash', 'shell', { command: c })
         return [['sed -n wout f', 'sed -e 1wout f', 'sed "s/a/touch x/e" f', 'sed -Ei s/a/Z/ e', 'sort --outp=x a',
                  'sort --o=x a', 'xxd in out', "sed -n '$w out' f", "sed 's/a/b/gw out' f", "sed '1e date' f",
                  'sed -f script.sed f', 'sed -ixe1p f'].map(k),
@@ -1144,7 +1144,7 @@ def test_two_quick_show_earlier_clicks_add_two_pages(tmp_path):
 
 def test_the_danger_check_stays_fast_on_a_long_line_after_git_push(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
-        const d = (c) => m.toolLabel('Bash', { command: c }, (k) => k, (p) => p).danger
+        const d = (c) => m.toolLabel('Bash', 'shell', { command: c }, (k) => k, (p) => p).danger
         const long = 'git push' + ' '.repeat(800000) + 'x'
         const t0 = performance.now(); const slow = d(long); const ms = performance.now() - t0
         return [slow, ms < 150, d('git push  --force origin main'), d('git push origin main')]""")
@@ -1153,7 +1153,7 @@ def test_the_danger_check_stays_fast_on_a_long_line_after_git_push(tmp_path):
 
 def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
-        const d = (c) => m.toolLabel('Bash', { command: c }, (k) => k, (p) => p).danger
+        const d = (c) => m.toolLabel('Bash', 'shell', { command: c }, (k) => k, (p) => p).danger
         return [['git push origin +main', 'git push -uf origin main', 'git push -fu origin main',
                  'git push origin --delete feat', 'git push -d origin feat', 'git push origin :main',
                  'find . -name "*.log" -delete'].map(d),
