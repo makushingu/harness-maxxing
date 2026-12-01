@@ -504,3 +504,14 @@ def test_show_all_still_caps_a_minified_line(repo):
     d = codediff.diff(repo, codediff.head_sha(repo), codediff.snapshot(repo), "min.js", full=True)
     assert not d["cut"] and d["lines"] == 1
     assert len(d["hunks"][0]["lines"][0]["s"]) <= codediff.MAX_LINE_CHARS + 2
+
+
+def test_a_silent_git_is_killed_after_its_timeout(repo):
+    """git blocked on a FIFO writes nothing: the read must not wait forever, the timeout still applies."""
+    import time
+    os.mkfifo(repo / ".git" / "packed-refs")
+    t0 = time.monotonic()
+    with pytest.raises(GitError) as e:
+        codediff._git_capped(repo, "for-each-ref", chars=1000, timeout=2)
+    assert e.value.code == "git_timeout"
+    assert time.monotonic() - t0 < 6

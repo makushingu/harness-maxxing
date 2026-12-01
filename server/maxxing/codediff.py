@@ -88,12 +88,18 @@ def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, en
         except ValueError:
             raise GitError(400, "bad_argument", "a git argument contains a NUL byte") from None
         buf, n, cut = bytearray(), 0, False
+        # read1() blocks while git writes nothing: the timer kills a silent git, then the read returns
+        timer = threading.Timer(timeout, p.kill)
+        timer.daemon = True
+        timer.start()
         try:
             while True:
                 if time.monotonic() > deadline:
                     raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s")
                 chunk = p.stdout.read1(256 * 1024)
                 if not chunk:
+                    if time.monotonic() > deadline:
+                        raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s")
                     break
                 buf += chunk
                 n += chunk.count(b"\n")
@@ -101,6 +107,7 @@ def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, en
                     cut = True
                     break
         finally:
+            timer.cancel()
             if p.poll() is None:
                 p.kill()
             p.stdout.close()
