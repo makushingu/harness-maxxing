@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import type { ChatModels, EngineLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
+import type { ChatModels, EngineAccounts, EngineLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
 // Engines (api/engines.py): ONE active engine for the whole of Harness. The bus topic `engines` refreshes every key
@@ -82,4 +82,20 @@ export function useCancelEngineLogin(id: string) {
 
 export function useStartEngineLogin(id: string) {
   return useMut(() => api.post<EngineLogin>(`/api/engines/${id}/login`, {}), { invalidate: [['engines', 'login', id]] })
+}
+
+
+// Several subscription accounts of an engine (Settings -> Providers). Every change refreshes the engines' state too.
+export function useEngineAccounts(id: string, enabled = true) {
+  return useQuery({ queryKey: ['engines', 'accounts', id], queryFn: () => api.get<EngineAccounts>(`/api/engines/${id}/accounts`), enabled })
+}
+
+export function useAccountAction(id: string) {
+  const opts = { invalidate: [engineKeys.all] }
+  return {
+    begin: useMut((label: string) => api.post<EngineAccounts>(`/api/engines/${id}/accounts`, { label }), opts),
+    use: useMut((aid: string) => api.post<EngineAccounts>(`/api/engines/${id}/accounts/${aid}/use`, {}), opts),
+    rename: useMut((v: { aid: string; label: string }) => api.patch<EngineAccounts>(`/api/engines/${id}/accounts/${v.aid}`, { label: v.label }), opts),
+    remove: useMut((aid: string) => api.del<EngineAccounts>(`/api/engines/${id}/accounts/${aid}`), opts),
+  }
 }

@@ -112,7 +112,8 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
 - **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Codex or OpenCode (previews) with
   a ChatGPT subscription or a provider's key (OpenRouter, Anthropic, OpenAI); a capability matrix says what each engine
   does, what it cannot do is greyed and refused with the reason; the sandbox, an agent's forbidden tools, skills and MCP servers work
-  the same on every engine (`maxxing engines`; adapters: `docs/dev/ENGINES.md`).
+  the same on every engine (`maxxing engines`; adapters: `docs/dev/ENGINES.md`); several subscription accounts per
+  engine, with an optional automatic switch at the usage limit.
 - **Jarvis** (optional) - one assistant to talk to who runs Harness: it creates projects and topics, hands work to
   sessions and agents, gets their answers back by itself (work board), gives a morning brief and tidies its memory
   every night (`maxxing jarvis`).

@@ -971,6 +971,8 @@ export type Settings = {
   /** ...and once reached, your own messages and "Run now" stop too (default off) */
   daily_budget_hard?: boolean
   limit_retry?: boolean
+  /** Settings -> Providers: a usage limit switches to another subscription account of the engine (default off) */
+  account_auto_switch?: boolean
   limit_retry_delay_s?: number
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
   alert_spend_factor?: number
@@ -1974,6 +1976,9 @@ export type Engine = {
   signed_in?: boolean
   /** 'device': it signs in to its own subscription by device code (/api/engines/<id>/login); '' = no sign-in of its own. */
   login?: 'device' | ''
+  /** It can hold several subscription accounts (/api/engines/<id>/accounts), and how many are stored. */
+  accounts?: boolean
+  account_count?: number
   /** What its module says of its limits (English), shown as they are after the generated lines of the box. */
   note?: string | string[]
 }
@@ -2002,6 +2007,14 @@ export type Provider = {
   usage?: { used: number; limit: number | null; remaining: number | null; free_tier: boolean } | null
 }
 export type ProvidersState = { providers: Provider[]; keys: string[] }
+
+/** GET /api/engines/<id>/accounts (never a credential). */
+export interface EngineAccounts {
+  accounts: { id: string; label: string; active: boolean; limited_until: number; added: number }[]
+  auto: boolean
+  can_add: boolean
+  pending: boolean
+}
 
 export interface EngineLogin {
   state: 'idle' | 'waiting' | 'done' | 'failed'

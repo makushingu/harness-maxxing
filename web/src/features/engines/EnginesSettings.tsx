@@ -387,7 +387,7 @@ function Matrix() {
 
 /** An engine's own subscription: a device code (no browser on a server) - open the link, type the code, done.
  *  Its texts are the engine's own when the interface has some (`engines.<id>.signin`...), else the generic ones. */
-function DeviceSignIn({ e }: { e: Engine }) {
+export function DeviceSignIn({ e, onDone }: { e: Engine; onDone?: () => void }) {
   const t = useT()
   const start = useStartEngineLogin(e.id)
   const cancel = useCancelEngineLogin(e.id)
@@ -397,8 +397,11 @@ function DeviceSignIn({ e }: { e: Engine }) {
   const st = asked ? data || start.data : undefined
   const qc = useQueryClient()
   React.useEffect(() => {
-    if (st?.state === 'done') qc.invalidateQueries({ queryKey: ['engines'] })
-  }, [st?.state, qc])
+    if (st?.state === 'done') {
+      qc.invalidateQueries({ queryKey: ['engines'] })
+      onDone?.()
+    }
+  }, [st?.state, qc, onDone])
   const waiting = st?.state === 'waiting'
   return (
     <SettingRow
