@@ -2,10 +2,11 @@
 speaks like a given CLI. Each fake CLI is a few lines (`tests/fake_qwen.py`...): its flavor, from real runs of the
 real CLI, then `fake_acp.main(FLAVOR)`.
 
-A flavor (every key but `name`, `version` and `home_env` is optional):
+A flavor (every key but `name`, `version` and `home_env` / `home` is optional):
   name, version     "qwen", "0.29.1" (`--version` prints the version)
   acp(argv)         True when the command line is its ACP command (else it fails like a CLI used wrongly)
-  home_env          the variable of its home ($X/sessions holds the sessions; $X/<instructions> its instructions)
+  home_env          the variable of its home ($X/sessions holds the sessions; $X/<instructions> its instructions),
+                    or home(argv) when its home is given on its command line
   instructions      the instructions file in its home ("AGENTS.md")
   key_env           a variable it needs: without it session/new fails "Authentication required"
   auth              an auth method that must be selected (`authenticate`) before a session
@@ -78,7 +79,7 @@ def main(fl: dict) -> int:
         return 1
     name = fl["name"].upper()
     store = Path(os.environ.get(f"FAKE_{name}_DIR") or f"/tmp/fake-{fl['name']}-{os.getuid()}")
-    home = Path(os.environ.get(fl["home_env"]) or store / "home")
+    home = Path(fl["home"](a) if fl.get("home") else os.environ.get(fl["home_env"]) or store / "home")
     store.mkdir(parents=True, exist_ok=True)
     sessions = home / "sessions"
     sessions.mkdir(parents=True, exist_ok=True)

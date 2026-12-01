@@ -77,6 +77,11 @@ def _setup_dsh(mx, mp) -> None:
     mp.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
 
 
+def _activate_gemini(mx) -> None:
+    vault.put("MY_GEMINI", "gemini-test")
+    config.update_config(providers={"gemini": {"key": "MY_GEMINI"}}, engine="antigravity")
+
+
 def _setup_acp(name: str, model: str):
     """An engine on the shared fake ACP agent (tests/fake_acp.py): its fake, its folder, its model's list price."""
     def setup(mx, mp) -> None:
@@ -152,6 +157,10 @@ ENGINES = [
      "calls": _calls_of("fake-dsh"), "resumed": lambda c: "--session-id" in c["argv"], "per_message": True,
      "forget": forget_by_marker("fake-dsh")},
     _acp("qwen", "qwen/qwen3-coder-next", "estimated", "write_file"),
+    _acp("copilot", "openai/gpt-4.1-mini", "estimated", "create"),
+    _acp("vibe", "mistralai/devstral-2512", "estimated", "write_file"),
+    _acp("grok", "x-ai/grok-4.3", "estimated", "write"),
+    _acp("antigravity", "google/gemini-3.8-flash", "estimated", "write_file", activate=_activate_gemini),
     # not shipped engines: the templates of docs/dev, found in the workspace's `engines/` folder
     S.load(DOCS / "engine-template"),
     S.load(DOCS / "engine-template-api"),

@@ -15,7 +15,8 @@ never moves anything.
 keeps its own features and settings (Codex keeps its memory, OpenCode its scheduler). What differs is **declared**:
 
 - **Claude Code** is the reference and the default (status **Ready**): everything Harness offers works with it.
-- **Codex** (OpenAI), **OpenCode** (open source), **Kimi Code** (Moonshot AI) and **DeepSeek Harness** (DeepSeek)
+- **Codex** (OpenAI), **OpenCode** (open source), **Kimi Code** (Moonshot AI), **DeepSeek Harness** (DeepSeek),
+  **Qwen Code** (Alibaba), **GitHub Copilot CLI**, **Mistral Vibe**, **Grok Build** (xAI) and **Antigravity** (Google)
   are **Beta**: they work, but some things differ, and Settings -> Engine says which ones in a box, **What changes
   with Codex** (or another engine), generated from the table of capabilities below, so it cannot drift from what
   Harness really does.
@@ -33,9 +34,11 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   approvals, side questions, your rules in every mode). Pick it unless you have a reason not to.
 - **Codex**: you already pay for ChatGPT, or want OpenAI models. Beta.
 - **OpenCode**: you want any model of any provider (free OpenRouter models included) with an API key. Beta.
-- **Kimi Code** or **DeepSeek Harness**: you want the agent Moonshot AI or DeepSeek built for their own models. Beta,
-  through an OpenRouter key for now; the table below does not list them, the **Compare** tab of Settings -> Engine
-  does, and each has its page.
+- **Kimi Code**, **DeepSeek Harness**, **Qwen Code**, **Mistral Vibe**, **Grok Build** or **Antigravity**: you want
+  the agent Moonshot AI, DeepSeek, Alibaba, Mistral AI, xAI or Google built for their own models; **GitHub Copilot
+  CLI**: you want GitHub's agent. Beta, with a key for now (OpenRouter; a Gemini API key for Antigravity), not yet
+  with their own subscriptions; the table below does not list them, the **Compare** tab of Settings -> Engine does,
+  and each has its page.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other tabs and switch back at any time.
@@ -104,7 +107,7 @@ When an engine cannot do something Harness asks for, it says so: the action is g
 for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
 turn still runs without them.
 
-Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness). Several subscription accounts of one engine: [Accounts](engine-accounts).
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot), [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity). Several subscription accounts of one engine: [Accounts](engine-accounts).
 
 ## Rules and the Sandbox
 

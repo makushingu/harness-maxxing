@@ -72,10 +72,11 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   See [Devices](devices).
 - **Engines** (Settings -> Engine): the coding agent that does the work, the same for the whole of Harness. Claude
   Code by default, or Codex (ChatGPT subscription or OpenAI key) and OpenCode (any model with a provider's key, free
-  OpenRouter models included), Kimi Code and DeepSeek Harness, all in beta: what differs from Claude Code is listed in Settings -> Engine. **Switch all of Harness to …** first lists what that engine would
+  OpenRouter models included), Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build and Antigravity, all in beta: what differs from Claude Code is listed in Settings -> Engine. **Switch all of Harness to …** first lists what that engine would
   refuse; what it cannot do stays greyed with the reason. Subscriptions and keys are chosen in Settings -> Providers. See [Engines](engines) and the page of each engine:
   [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi),
-  [DeepSeek Harness](engine-deepseek-harness). Several subscription
+  [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot),
+  [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity). Several subscription
   accounts per engine, with an automatic switch at the usage limit: [Accounts](engine-accounts).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night

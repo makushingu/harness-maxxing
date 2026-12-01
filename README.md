@@ -109,7 +109,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
 - **Devices** (optional) - Claude uses your own computers (Windows, Mac, Linux) and Android phones through the
   Harness Link app: screen, clicks, typing, apps; View only or Control per device, chosen projects and agents, watched
   live (take over, hand back); Claude asks you for passwords and codes (`maxxing devices`).
-- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Codex, OpenCode, Kimi Code or DeepSeek Harness (beta) with
+- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Codex, OpenCode, Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build or Antigravity (beta) with
   a ChatGPT subscription or a provider's key (OpenRouter, Anthropic, OpenAI); a capability matrix says what each engine
   does, what it cannot do is greyed and refused with the reason; Harness runs each engine as it is and declares what differs;
   skills and MCP servers are shared, and the rules of a beta engine hold inside the Sandbox (`maxxing engines`; adapters: `docs/dev/ENGINES.md`);

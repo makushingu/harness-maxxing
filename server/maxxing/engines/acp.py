@@ -153,6 +153,11 @@ class Turn(helper.Turn):
     def _reply(self, what: str, msg: dict) -> None:
         err, res = msg.get("error"), msg.get("result") or {}
         text = str((err or {}).get("message") or "")
+        data = (err or {}).get("data")
+        if isinstance(data, dict) and (data.get("details") or data.get("message")):
+            # "Internal error": what the provider said (a refused key, an unknown model) is in the error's data
+            said = str(data.get("details") or data.get("message")).strip()
+            text = said if said.startswith(text) or text.lower() in ("", "internal error") else f"{text}: {said}"
         if what == "initialize":
             if err:
                 return self._fail(text or "it refused the protocol")
@@ -170,7 +175,7 @@ class Turn(helper.Turn):
             if err:
                 return self._fail(text or "it could not open the session")
             self.thread = res.get("sessionId") or self.thread
-            self._todo = list(self.before_prompt()) if self.allows() else []
+            self._todo = list(self.before_prompt())
             self._next_step()
         elif what.startswith("before "):
             if err:                          # it would then ask before each tool: answered "allow" (below)
@@ -209,8 +214,9 @@ class Turn(helper.Turn):
     # -- what a module may give ---------------------------------------------------------------------------------------
     def before_prompt(self) -> list[tuple[str, dict]]:
         """The requests to send once the session is open, before the message: [(method, params)] (the session id is
-        added). By default the module's MODE. Not sent for a short internal call (`allows`)."""
-        return [("session/set_mode", {"modeId": self.MODE})] if self.MODE else []
+        added). By default the module's MODE, which a short internal call does not get (`allows`): a module that
+        gives its own keeps that rule for what makes the agent ask nothing."""
+        return [("session/set_mode", {"modeId": self.MODE})] if self.MODE and self.allows() else []
 
     def name_of(self, up: dict) -> str:
         """The name of the tool of a tool call (the key of TOOLS). By default its title."""

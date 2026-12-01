@@ -116,7 +116,7 @@ RESTORE_FROM="${RESTORE_FROM:-}"
 RESTORE_TOKEN="${RESTORE_TOKEN:-}"
 CLAUDE_TOKEN="${CLAUDE_TOKEN:-}"
 ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
-ENGINE="${ENGINE:-}"       # claude-code (default) | codex | opencode | kimi | deepseek-harness: the engine every session runs on
+ENGINE="${ENGINE:-}"       # claude-code (default) | codex | opencode | kimi | deepseek-harness | qwen | copilot | vibe | grok | antigravity: the engine every session runs on
 VOICE_GIVEN="${VOICE:+1}"   # set by the caller (not the default): a small server asks before taking it
 VOICE="${VOICE:-local}"
 SOURCE_DIR="${SOURCE_DIR:-}"
@@ -531,7 +531,7 @@ check_inputs() {
   case "$ANON_COUNT" in ask|0|1) ;; *) die "ANON_COUNT must be ask, 1 or 0" ;; esac
   case "$TOOLS" in background|foreground|0) ;; *) die "TOOLS must be background, foreground or 0" ;; esac
   case "$SWAP" in auto|0|1) ;; *) die "SWAP must be auto, 1 or 0" ;; esac
-  case "$ENGINE" in ''|claude-code|codex|opencode|kimi|deepseek-harness) ;; *) die "ENGINE must be claude-code, codex, opencode, kimi or deepseek-harness (got '$ENGINE')" ;; esac
+  case "$ENGINE" in ''|claude-code|codex|opencode|kimi|deepseek-harness|qwen|copilot|vibe|grok|antigravity) ;; *) die "ENGINE must be claude-code, codex, opencode, kimi, deepseek-harness, qwen, copilot, vibe, grok or antigravity (got '$ENGINE')" ;; esac
   [ -z "$SOURCE_DIR" ] || safe_path SOURCE_DIR "$SOURCE_DIR"
   safe_path CACHE_DIR "$CACHE_DIR"; not_system_dir CACHE_DIR "$CACHE_DIR"
   [ -z "$TIMEZONE" ] || valid_tz_name "$TIMEZONE" || die "TIMEZONE is not a time zone name (got '$TIMEZONE')"
@@ -559,7 +559,7 @@ Harness Maxxing installer
   curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash -s -- --check   look at this server first, change nothing
 Variables: LICENSE LICENSE_API REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS(domain|tailscale|local)
            FIREWALL(auto|1|0) SSH_HARDEN(auto|1|0) SYSTEM_CLOCK(auto|follow|keep) DOMAIN TIMEZONE ASSUME_YES=1 RESTORE_FROM RESTORE_TOKEN
-           ENGINE(claude-code|codex|opencode|kimi|deepseek-harness) CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
+           ENGINE(claude-code|codex|opencode|kimi|deepseek-harness|qwen|copilot|vibe|grok|antigravity) CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
 USAGE
 }
 

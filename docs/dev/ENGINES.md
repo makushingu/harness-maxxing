@@ -72,8 +72,8 @@ tool names or its prices.** Claude Code is a driver like the others, and no engi
 `driver`, `unsupported`, `limits`, `quick`, `mcp_store`), `rules.py` (tool rules), `helper.py` (the shared half of the
 helper engines and their driver base `HelperEngine`), `__main__.py` (`python -m maxxing.engines <id>`, the helper of
 any engine), `claude_code.py` (Claude Code's driver; with `claude_costfix.py`, `claude_tokenreport.py`,
-`claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py`, `codex.py`, `kimi.py` and
-`deepseek_harness.py`, `acp.py` (the shared half of an engine whose CLI is an Agent Client Protocol agent, 5.2),
+`claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py`, `codex.py`, `kimi.py`,
+`deepseek_harness.py`, `qwen.py`, `copilot.py`, `vibe.py`, `grok.py` and `antigravity.py`, `acp.py` (the shared half of an engine whose CLI is an Agent Client Protocol agent, 5.2),
 `pricelist.py` (list prices for an engine that says tokens, 7.4), `sandbox.py` (the walls, appendix A),
 `mcp_bridge.py` and `skills.py` (what a helper engine is given, section 7).
 
@@ -451,16 +451,36 @@ starts one: read what you drop in, as you would any script.
   (`engine.py`, `loop.py`, `fake_model.py`). The same two, plus the loop (history, tools, interrupt, prices); the
   template has three tools and no MCP client. Its README lists what a loop must do itself and what it gets for free.
 
-- **An ACP agent** (a CLI that serves the Agent Client Protocol on stdin/stdout, `<cli> acp`: Kimi Code, DeepSeek
-  Harness, Gemini CLI and others): `class Turn(acp.Turn)` with `argv` only, plus `MODE` (its "ask nothing" mode),
-  `TOOLS` (its tool names) and `LOST` when its error text for an unknown session differs. `engines/acp.py` does the
+- **An ACP agent** (a CLI that serves the Agent Client Protocol on stdin/stdout, `<cli> acp`: Kimi Code, Qwen Code,
+  Copilot CLI, Mistral Vibe, Grok Build, Antigravity and others): `class Turn(acp.Turn)` with `argv` only, plus `MODE`
+  (its "ask nothing" mode), `TOOLS` (its tool names) and `LOST` when its error text for an unknown session differs. `engines/acp.py` does the
   handshake (`initialize`, `session/new` or `session/load`, `session/set_mode`, `session/prompt`), translates
   `session/update` (text and thought chunks joined into blocks, tool calls with ACP's kinds, a history replayed by a
   load ignored), gives the turn's MCP servers in `mcpServers`, answers permission requests (allowed; refused for a
   short internal call), cancels with `session/cancel` and tells a lost session before any event. Prefer it to a
   print mode that takes the message on its command line. ACP gives the size of the context, not the tokens of each
-  call nor a cost: `COST_KIND = "none"` unless the module prices the turn another way. `kimi.py` is the example
-  (about 150 lines, most of them its tool names and its environment).
+  call nor a cost: `COST_KIND = "none"` unless the module prices the turn another way. `kimi.py` is the smallest
+  example, `qwen.py` the model of an agent that says its tokens (about 150 lines, most of them its tool names and its
+  environment).
+  Agents differ in the details, and each difference has its hook in `acp.Turn` (never a change of the shared client
+  for one agent):
+
+  | The agent... | Hook |
+  |---|---|
+  | must have an auth method selected even with its key in the environment | `AUTH` (`authenticate`; never a sign-in) |
+  | is told to ask nothing by an option, or needs its model selected in the session | `before_prompt()` -> `[(method, params)]`; a module that gives its own keeps the rule "not for a short internal call" (`allows()`) for what makes it ask nothing |
+  | is told to ask nothing by a flag | `argv`, only when `self.allows()` |
+  | names its tools elsewhere than in the title, or not at all | `name_of(update)` |
+  | names its MCP tools its own way, or passes them through a tool of its own | `tool(name, kind, raw)` |
+  | asks the user a question as a permission request | `question(msg)` -> answered "cancelled" |
+  | says the tokens of each model call | `self.tokens(contract.usage(...))` from `on()` |
+  | says the tokens of the turn in the prompt's reply | `replied(result)` -> `self.total(contract.usage(...))` |
+  | can have its tokens priced | `price()` (`pricelist.cost`), `COST_KIND = "estimated"` |
+  | says a provider error as an answer, not as an error | `on()` -> `self._fail(text, close=False)`, on a sign that a real answer never has |
+
+  A permission is allowed **once**, never "always" (some agents then write a settings file in the folder). The detail
+  of a JSON-RPC error (`data.details` / `data.message`) is what the user reads when the message is only "Internal
+  error". The fakes of these agents are flavors of one fake ACP agent (`tests/fake_acp.py`).
 
 All are the same to Harness: `helper.py` starts the program (inside Harness's walls in Sandbox mode), one run per
 message, and reads its JSON lines. Two driver styles exist: a **helper program** (recommended: a module built on
@@ -586,7 +606,12 @@ The settings of an engine are `engines.<id>.{model, small_model, favorites}` (`e
 - **Memory, MCP, tools**: `instructions(run)` (the whole text for an engine that reads its instructions from one
   file: the folder's CLAUDE.md, its imports, the turn's own, the skills, the MCP servers to reconnect),
   `imported_files(cwd)`, `servers_of(run)` (7.3), `machine()`, `npm_install`, `node_version`, `version_of`,
-  `safe_name`, `emit`.
+  `safe_name`, `emit`; `thread_home(run)` / `forget_home(run)` (a home per Harness thread, for a CLI that keeps its
+  sessions and one global instructions file in its home).
+- **The functions modules write the same way**: `helper.fill(globals())` at the end of a module gives it `home`,
+  `binary` (`BIN_ENV`, else `BIN_PATH` under its home), `version`, `model_setting`, `model_of`, `models` (its
+  `VENDOR_MODELS` in the catalogue of its default model's provider), `info` and `main`, each only when the module did
+  not define it.
 - **Two hooks of `Turn`** for a CLI that does not read one message and print lines: `feed()` (what it reads on its
   stdin once started: by default the message, then the end of input) and `seen(line)` (by default `start()` then
   `on(line)`; override it when a line may come before the engine really started, such as "unknown session").
@@ -800,10 +825,29 @@ thinking, tools, the folder's memory, a resume, an interrupt then a resume, a lo
 - **Not done**: MCP servers (`mcp: False`: its MCP client is configured by plugins, not tried), the DeepSeek account
   and a DeepSeek key, effort levels, images.
 
-### 6.7 Not planned
+### 6.7 Five more ACP agents (`beta`)
 
-Gemini CLI: Google moved consumer accounts to another CLI (June 2026); Gemini models are reachable through OpenCode
-with a key.
+All built on `engines/acp.py` like Kimi Code, each tried with real turns (the folder's memory, a shell command, a file
+written, a resume, a lost session, an interrupt then a resume, an MCP server, a provider error). A home per thread,
+the key and the model by environment (nothing written), "ask nothing" only for a real turn, self-update and telemetry
+off, `cost: "estimated"` (tokens at list prices). **None has its vendor's subscription sign-in yet**: not tried, so
+not offered (`auth: ["api_key"]`).
+
+| Engine | CLI (pinned) | Runs with | Asks nothing by | Tokens said | Its own |
+|---|---|---|---|---|---|
+| `qwen` Qwen Code | `@qwen-code/qwen-code` (npm, Node 22+, 300 MB), `qwen --acp` | OpenRouter (`OPENAI_*`) | mode `yolo` | per model call (`_meta.usage` of a chunk) | `settings.json` in its home: one instructions file (it would read CLAUDE.md, AGENTS.md and QWEN.md at once), MCP tools listed at once, no auto-memory; `QWEN_CODE_NO_RELAUNCH` (it would start a child of itself) |
+| `copilot` GitHub Copilot CLI | `@github/copilot` (npm, 225 MB + 330 MB unpacked once in a shared cache), `copilot --acp` | OpenRouter ("bring your own key": `COPILOT_PROVIDER_*`), no GitHub sign-in | option `allow_all` | per turn (prompt reply) | every `GITHUB*` / `GH_*` / `COPILOT*` variable removed; reads the folder's CLAUDE.md, imports and skills itself (`memory: "native"`: only the rest is written to its instructions); no tool name on the wire (`name_of` from the input's fields); its notices are chunks without a message id; an ephemeral call opens in an empty folder; proprietary licence (installed from npm, unmodified) |
+| `vibe` Mistral Vibe | `mistral-vibe` (PyPI, Python 3.12+, a venv of its own by `uv` or the system Python, 450 MB), `vibe-acp` | OpenRouter (`VIBE_PROVIDERS` / `VIBE_MODELS` as JSON) | mode `auto-approve` | per turn (prompt reply) | MCP tools behind its own search (`search_tool_functions`, kind `other`); relative file paths made absolute; a provider that never answers is waited for 12 minutes (its timeout) |
+| `grok` Grok Build | `@xai-official/grok` (npm; `install()` decompresses the program once, 200 MB, shared), `grok agent stdio` | OpenRouter (`XAI_API_KEY` + `GROK_*_BASE_URL`) | flag `--always-approve` | per turn (prompt reply `_meta.usage`), no context size | an unknown model is answered by another one: refused after `session/new` (`currentModelId`); MCP tools through `use_tool` (translated to `mcp__<server>__<tool>`); an unknown session is "Path not found." with `data.code`; its log keeps the key's last characters: removed after each run |
+| `antigravity` Antigravity | Google's release file (a static program, sha512 pinned per platform, 271 MB), `agy acp` | a Gemini API key (provider `gemini`, `GEMINI_API_KEY`); Gemini models only | flag `--dangerously-skip-permissions` | per turn (prompt reply) | `AUTH = "gemini-api-key"`; data moved by `--gemini-dir` (HOME untouched); `session/set_model` after every new or loaded session; a model call that failed is an answer starting with its warning sign; priced as `google/<model>` without the thinking level |
+
+Google's terms for Antigravity (read on 1 December 2026) allow a client to drive the unmodified CLI over ACP and
+forbid extracting its sign-in tokens, proxying its models and pooling accounts: to read again before a Google account
+sign-in is added.
+
+### 6.8 Not planned
+
+Cursor CLI: it serves ACP, but only with a Cursor account (no key of another provider), so it could not be tried.
 
 ## 7. What every engine shares
 

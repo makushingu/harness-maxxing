@@ -32,6 +32,8 @@ KEY_PROVIDERS: list[dict] = [
      "url": "https://console.anthropic.com/settings/keys"},
     {"id": "openai", "label": "OpenAI API", "kind": "key", "env": "OPENAI_API_KEY", "quota": "",
      "url": "https://platform.openai.com/api-keys"},
+    {"id": "gemini", "label": "Google Gemini API", "kind": "key", "env": "GEMINI_API_KEY", "quota": "",
+     "url": "https://aistudio.google.com/apikey"},
 ]
 
 
