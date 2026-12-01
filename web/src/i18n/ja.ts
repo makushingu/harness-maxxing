@@ -4731,7 +4731,7 @@ export const ja: Record<keyof typeof en, string> = {
   "pr.askReviewTip": "プランモードのセッションが読み込み、レビューを下書きします。公開するのはあなたです",
   "pr.needCodeMode": "コードモードが必要です（設定 → 機能 → セッション）",
   "pr.needClone": "先に {repo} をトピックにクローンしてください：セッションはそこで作業します",
-  "pr.reviewPrompt": "{repo} のプルリクエスト #{n}「{title}」をレビューしてください。そのブランチがこのフォルダーです。`origin/{base}` と比較してください（`git diff origin/{base}...HEAD`）。ファイルは変更せず、何も公開しないでください。バグ、リスクのあるコード、不足しているもの（テスト、ドキュメント）を探してください。回答の最後に、JSON を含む ```pr-review ブロックを付けてください：{\"repo\": \"{repo}\", \"number\": {n}, \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <新しいバージョンでの行>, \"body\": \"…\"}]}。私が読んで公開します。",
+  "pr.reviewPrompt": "{repo} のプルリクエスト #{n}「{title}」をレビューしてください。そのブランチがこのフォルダです。`origin/{base}` と比較してください（`git diff origin/{base}...HEAD`）。ファイルは一切変更せず、何も公開しないでください。バグ、リスクのあるコード、不足している点（テスト、ドキュメント）を探してください。回答の最後に、JSON を含む ```pr-review ブロックを付けてください：{\"repo\": \"{repo}\", \"number\": {n}, \"sha\": \"{sha}\", \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <新しいバージョンでの行>, \"body\": \"…\"}]}。私が内容を確認して公開します。",
   "pr.draftTitle": "Claude が下書きしたレビュー",
   "pr.event.COMMENT": "コメント",
   "pr.event.APPROVE": "承認",

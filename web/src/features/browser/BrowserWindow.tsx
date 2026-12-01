@@ -34,9 +34,11 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
   const move = useBrowserNavigator()
   const moved = React.useRef('')
   React.useEffect(() => {
+    // asked once per opening: closed, or refused, it is asked again (the person's browser may have moved meanwhile)
+    if (!open) moved.current = ''
     if (!open || !person || !pid || !me || me.profile === pid || moved.current === pid) return
     moved.current = pid
-    move.mutate({ profile: pid })
+    move.mutate({ profile: pid }, { onError: () => (moved.current = '') })
   }, [open, person, pid, me, move])
   const id = person ? (me && me.profile === pid ? 'me' : undefined) : asked
   const livePid = pid

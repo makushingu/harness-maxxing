@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import codediff, config, gitview
 from ..gitsafe import GitError
@@ -547,7 +547,7 @@ def _topic_of(clone: Path) -> str | None:
 
 class PrSessionIn(BaseModel):
     repo: str                              # github:owner/name
-    number: int
+    number: int = Field(strict=True, ge=1)  # true is not pull request #1
     review: bool = False                   # Claude reviews (plan mode) instead of working on it
     message: Optional[str] = None          # the first message (written by the UI in the user's language)
     clone: Optional[str] = None            # which local clone, when there are several
@@ -593,7 +593,7 @@ async def pr_session(body: PrSessionIn):
 
 class FixChecksIn(BaseModel):
     repo: str                              # github:owner/name
-    number: int
+    number: int = Field(strict=True, ge=1)  # true is not pull request #1
 
 
 def _fix_checks(body: FixChecksIn) -> dict:

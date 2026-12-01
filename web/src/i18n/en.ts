@@ -4783,7 +4783,7 @@ export const en = {
   'pr.askReviewTip': "A session in plan mode reads it and drafts the review: you publish it",
   'pr.needCodeMode': "Needs Code mode (Settings -> Features -> Sessions)",
   'pr.needClone': "Clone {repo} into a topic first: the session works there",
-  'pr.reviewPrompt': "Review pull request #{n} \"{title}\" of {repo}: its branch is this folder, compare it with `origin/{base}` (`git diff origin/{base}...HEAD`). Change no file and publish nothing. Look for bugs, risky code and what is missing (tests, docs). End your answer with a ```pr-review block holding JSON: {\"repo\": \"{repo}\", \"number\": {n}, \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <line in the new version>, \"body\": \"…\"}]}. I will read it and publish it.",
+  'pr.reviewPrompt': "Review pull request #{n} \"{title}\" of {repo}: its branch is this folder, compare it with `origin/{base}` (`git diff origin/{base}...HEAD`). Change no file and publish nothing. Look for bugs, risky code and what is missing (tests, docs). End your answer with a ```pr-review block holding JSON: {\"repo\": \"{repo}\", \"number\": {n}, \"sha\": \"{sha}\", \"event\": \"COMMENT\" | \"APPROVE\" | \"REQUEST_CHANGES\", \"summary\": \"…\", \"comments\": [{\"path\": \"…\", \"line\": <line in the new version>, \"body\": \"…\"}]}. I will read it and publish it.",
   'pr.draftTitle': "Review drafted by Claude",
   'pr.event.COMMENT': "Comment",
   'pr.event.APPROVE': "Approve",

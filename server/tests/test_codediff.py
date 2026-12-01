@@ -94,6 +94,17 @@ def test_a_diff_gives_hunks_with_line_numbers(repo):
     assert ("-", 2, None, "two") in lines and ("+", None, 2, "TWO") in lines and ("+", None, 4, "four") in lines
 
 
+def test_a_diff_keeps_its_line_numbers_when_the_repository_suppresses_blank_context(repo):
+    (repo / "b.txt").write_text("a\n\nb\nc\n\nd\n")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-qm", "b")
+    _git(repo, "config", "diff.suppressBlankEmpty", "true")
+    (repo / "b.txt").write_text("a\n\nb\nC\n\nd\n")
+    d = codediff.diff(repo, "HEAD", codediff.snapshot(repo), "b.txt")
+    lines = [(l["t"], l["o"], l["n"], l["s"]) for h in d["hunks"] for l in h["lines"]]
+    assert ("-", 4, None, "c") in lines and ("+", None, 4, "C") in lines and (" ", 5, 5, "") in lines
+
+
 def test_a_diff_never_runs_the_repository_textconv(repo, tmp_path):
     """A `diff.<name>.textconv` program named by `.git/config` + `.git/info/attributes` is not run by a diff."""
     flag = tmp_path / "ran"
@@ -476,3 +487,13 @@ def test_views_opened_together_photograph_the_tree_once(repo, monkeypatch):
     monkeypatch.setattr(codediff, "SNAP_TTL", 0)      # and once it is old
     (repo / "new.txt").write_text("n\n")
     assert "new.txt" in [f["path"] for f in codediff.view(repo, "uncommitted")["files"]]
+
+
+def test_a_pull_request_number_must_be_a_real_number():
+    from pydantic import ValidationError
+    from maxxing.api.code import FixChecksIn, PrSessionIn
+    for model in (FixChecksIn, PrSessionIn):
+        assert model(repo="github:a/b", number=7).number == 7
+        for bad in (True, 0, "7"):
+            with pytest.raises(ValidationError):
+                model(repo="github:a/b", number=bad)

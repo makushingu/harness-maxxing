@@ -433,7 +433,7 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
 | POST | `/api/mcp` | `{name, where:"" \| "projects/…", type:"http"\|"sse"\|"stdio", url?, command?, args?, headers?, env?}` | `{id, exposed:[vault keys now exposed]}` · `400 bad_name\|bad_url\|bad_command\|bad_type\|bad_where\|too_long` (a value over 8192 characters, or 32768 in all), `404 folder_missing`, `409 exists` |
 | DELETE | `/api/mcp?id=` | – | `{ok}` |
 | POST | `/api/mcp/login` | `{id}` | `{login, url}` - runs `claude mcp login --no-browser` in a pseudo-terminal; replaces an attempt already open for that server · `400 no_login_url`, `404 folder_missing\|not_found` (no such server), `429 too_many_logins` (4 attempts of other servers open), `500 no_claude\|cli_failed` |
-| POST | `/api/mcp/login/{login}` | `{redirect}` (the localhost callback URL) | `{ok, message}` · `400 bad_redirect\|login_failed`, `404 login_expired` (also cancelled meanwhile), `409 busy` (already being finished), `504 timeout` |
+| POST | `/api/mcp/login/{login}` | `{redirect}` (the localhost callback URL, 8,192 characters at most) | `{ok, message}` · `400 bad_redirect\|login_failed`, `404 login_expired` (also cancelled meanwhile), `409 busy` (already being finished), `504 timeout` |
 | DELETE | `/api/mcp/login/{login}` | – | `{ok}` |
 
 ## Devices
@@ -953,8 +953,9 @@ GitHub accepts (writes: one that can write, else `403 no_write`; GitHub refusing
 | GET | `/api/git/pull/check-log` | `?repo=github:owner/name&id=<check id>` | `{log}` — the end of the log of a GitHub Actions job (a check with `job: true`), up to its last `##[error]`, without timestamps and colours, 6 000 characters at most · `404 no_log` (expired, or no token may read Actions) |
 | POST | `/api/git/pull/check-rerun` | `{repo, id}` | `{ok}` — runs that GitHub Actions job again · `403 no_write` |
 
-A ` ```pr-review ` block in a message (`{"repo", "number", "event", "summary", "comments":[{path, line, body}]}`) is
-drawn as a review card with **Publish on GitHub** (the review `POST` above, on the user's click). Text from GitHub
+A ` ```pr-review ` block in a message (`{"repo", "number", "sha", "event", "summary", "comments":[{path, line, body}]}`) is
+drawn as a review card with **Publish on GitHub** (the review `POST` above, on the user's click, with the block's `sha`:
+refused when the pull request moved since; a block without `sha` cannot approve). Text from GitHub
 shown in the PR view never turns into such a card.
 
 ## Terminal

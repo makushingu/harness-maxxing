@@ -49,6 +49,7 @@ URL_RE = re.compile(r"https?://[^\s\x07\x1b'\"<>]+")
 CLI_TIMEOUT = 60
 LOGIN_TTL = 15 * 60
 MAX_LOGINS = 4                        # connection attempts open at once (each keeps a claude process)
+REDIRECT_MAX = 8192                   # a pasted return address: a longer one would fill the pty and block its write
 GC_EVERY = 30                                       # s between two sweeps of abandoned OAuth logins
 # Marks of `claude mcp list` (they changed between versions: ✓ then ✔); the words decide when the mark is unknown.
 STATES = {"✓": "connected", "✔": "connected", "!": "needs_auth", "⚠": "needs_auth", "✗": "failed", "✘": "failed",
@@ -977,6 +978,8 @@ def login_finish(key: str, redirect: str, wait: float = 60.0) -> dict:
         lg = _logins.get(key)
         if lg is None or lg.closed.is_set():
             raise McpError(404, "login_expired", "this connection attempt expired: start again")
+        if len(redirect) > REDIRECT_MAX:
+            raise McpError(400, "bad_redirect", "this address is too long: paste only the address of the page you landed on")
         if not redirect.isascii() or not redirect.isprintable() or not re.match(r"\Ahttps?://\S+\Z", redirect):
             raise McpError(400, "bad_redirect", "paste the full address of the page you landed on")
         if lg.finishing:

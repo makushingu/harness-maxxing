@@ -1,8 +1,8 @@
 // How fast this device downloads from the server, for Auto video quality (videoQuality.ts).
 // Measured while a video plays (MediaPlayer: seconds of media gained per second x the source's bitrate). Only a sample
 // taken while the buffer runs low is the connection's real speed (the browser then downloads flat out); with a full
-// buffer it only fetches what it plays, so that sample is a floor: it clears an older, lower measure but never lowers
-// the quality. Kept 30 min per kind of connection (Wi-Fi and 4G differ). Without a
+// buffer it only fetches what it plays, so that sample is a floor: it raises an older, lower measure (which stays a
+// measure: the connection is at least that fast) but never lowers the quality, and alone it tells nothing. Kept 30 min per kind of connection (Wi-Fi and 4G differ). Without a
 // measure, the browser's own hint (Chromium: navigator.connection.downlink, below its 10 Mbit/s cap) or nothing: Auto then plays the original
 // and steps down on the first stall. "Data saver" on = a light connection.
 
@@ -37,13 +37,13 @@ export function netSpeed(): number | null {
 }
 
 /** A new sample (bits per second). `real`: taken while the buffer ran low (30 % of it goes into the kept measure);
- *  else a floor, kept only when above the measure. */
+ *  else a floor, kept only when above the measure (a real measure it raises stays real). */
 export function addNetSample(bps: number, real: boolean) {
   if (!(bps >= 0) || !Number.isFinite(bps)) return
   const prev = stored()
   let next: { bps: number; real: boolean }
   if (real) next = { bps: prev?.real ? prev.bps * 0.7 + bps * 0.3 : bps, real: true }
-  else if (!prev || bps > prev.bps) next = { bps, real: false }
+  else if (!prev || bps > prev.bps) next = { bps, real: !!prev?.real }
   else return
   try {
     localStorage.setItem(KEY, JSON.stringify({ bps: Math.round(next.bps), real: next.real, at: Date.now(), kind: kind() }))

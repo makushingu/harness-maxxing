@@ -491,7 +491,8 @@ def test_a_toggle_shortcut_held_down_runs_once(tmp_path):
       fire(ev({})); for (let i = 0; i < 7; i++) fire(ev({ repeat: true }))
       fire(ev({ key: '+' })); fire(ev({ key: '+', repeat: true }))
       return [toggled, zoom]""", prelude="globalThis.L = []\nglobalThis.window = { addEventListener: (_, f) => L.push(f), "
-                                         "removeEventListener() {} }\n")
+                                         "removeEventListener() {} }\n",
+      swap={"import { matchStep } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
     assert out == [1, 2]                                  # zoom keys still repeat
 
 
@@ -1160,3 +1161,114 @@ def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path
                  'git push --follow-tags origin main', 'find . -name "*.log"'].map(d)]""")
     assert out[0] == [True] * 7
     assert out[1] == [False] * 5
+
+
+def test_a_symbol_shortcut_matches_when_the_layout_types_it_with_altgr_option_or_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
+        const ev = (key, o = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+        return [m.matchStep(ev('\\\\', { ctrlKey: true }), 'mod+\\\\'),                          // US
+                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true }), 'mod+\\\\'),            // AZERTY / QWERTZ AltGr
+                m.matchStep(ev('\\\\', { metaKey: true, altKey: true, shiftKey: true }), 'mod+\\\\'),  // French Mac
+                m.matchStep(ev('\\\\'), 'mod+\\\\'),                                              // no Ctrl / Cmd
+                m.matchStep(ev('k', { ctrlKey: true, altKey: true }), 'mod+k'),                 // a letter keeps its check
+                m.matchStep(ev('P', { shiftKey: true }), 'shift+p'), m.matchStep(ev('p'), 'shift+p')]""")
+    assert out == [True, True, True, False, False, True, False]
+
+
+def test_a_long_paste_into_the_live_view_is_sent_whole_in_pieces_cut_between_characters(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "paste.ts", """
+        const text = 'a' + '\\u{1F600}'.repeat(3500)                 // 7001 UTF-16 units
+        const parts = m.pasteChunks(text)
+        const lone = parts.some((p) => /[\\uD800-\\uDBFF]$/.test(p) || /^[\\uDC00-\\uDFFF]/.test(p))
+        return [parts.join('') === text, parts.every((p) => p.length <= 2000), lone, m.pasteChunks('x'.repeat(200000)).join('').length]""")
+    assert out == [True, True, False, 100000]
+
+
+def test_the_live_view_ignores_the_late_close_of_its_previous_socket():
+    src = (WEB / "features" / "browser" / "LiveView.tsx").read_text(encoding="utf-8")
+    onclose = src[src.index("s.onclose = () => {"):]
+    assert onclose.index("if (ws.current !== s) return") < onclose.index("ws.current = null")
+    cleanup = src[src.index("stop = true"):]
+    assert cleanup.index("s.onclose = s.onmessage = null") < cleanup.index("s.close()")
+
+
+def test_the_browser_window_asks_again_to_move_the_persons_browser_after_a_close_or_a_failure():
+    src = (WEB / "features" / "browser" / "BrowserWindow.tsx").read_text(encoding="utf-8")
+    effect = src[src.index("const moved = React.useRef('')"):src.index("const id = person")]
+    assert "if (!open) moved.current = ''" in effect
+    assert "onError: () => (moved.current = '')" in effect
+
+
+def test_a_claude_review_is_published_with_the_commit_it_read_and_never_approves_without_it(tmp_path):
+    sha = "a" * 40
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "prReview.ts", f"""
+        const r = (o) => m.parseReview(JSON.stringify({{ repo: 'o/n', number: 7, summary: 's', ...o }}))
+        const a = r({{ event: 'APPROVE', sha: '{sha}' }}), b = r({{ event: 'APPROVE' }}), c = r({{ event: 'APPROVE', sha: 'HEAD' }})
+        return [a.sha, a.event, m.reviewEvents(a), b.sha ?? null, b.event, m.reviewEvents(b), c.sha ?? null]""")
+    assert out == [sha, "APPROVE", ["COMMENT", "APPROVE", "REQUEST_CHANGES"], None, "COMMENT", ["COMMENT", "REQUEST_CHANGES"], None]
+    block = (WEB / "features" / "code" / "PrReviewBlock.tsx").read_text(encoding="utf-8")
+    assert "r.comments, r.sha)" in block
+    assert "sha: pr.head_sha })" in (WEB / "features" / "code" / "PrPane.tsx").read_text(encoding="utf-8")
+
+
+def test_a_floor_above_a_real_speed_measure_raises_it_instead_of_erasing_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "netSpeed.ts", """
+        const store = new Map()
+        globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }
+        const a = []
+        m.addNetSample(8e6, true); a.push(m.netSpeed())
+        m.addNetSample(9e6, false); a.push(m.netSpeed())
+        m.addNetSample(5e6, false); a.push(m.netSpeed())
+        store.clear(); m.addNetSample(9e6, false); a.push(m.netSpeed())
+        return a""")
+    assert out == [8e6, 9e6, 9e6, None]
+
+
+def test_a_shared_audio_no_player_shows_is_dropped_when_it_fails_while_playing(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "sharedAudio.ts", """
+        globalThis.Audio = class extends EventTarget {
+          paused = true; ended = false; src = ''
+          removeAttribute() { this.src = '' }
+          load() {}
+        }
+        const a = m.takeAudio('/x.mp3'); a.src = '/x.mp3'; a.paused = false
+        m.releaseAudio('/x.mp3')
+        a.dispatchEvent(new Event('error'))                  // the network went away, still "playing"
+        const b = m.takeAudio('/x.mp3')
+        return [a.src, a === b]""")
+    assert out == ["", False]
+
+
+def test_a_shortcut_with_shift_on_a_driven_computer_keeps_its_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
+        return [k('T', { ctrlKey: true, shiftKey: true }), k('t', { ctrlKey: true }), k('A', { shiftKey: true }),
+                k('Tab', { shiftKey: true }), k('Shift', { shiftKey: true })]""")
+    assert out == [{"a": "key", "keys": "ctrl+shift+t"}, {"a": "key", "keys": "ctrl+t"}, {"a": "type", "text": "A"},
+                   {"a": "key", "keys": "shift+tab"}, None]
+
+
+def test_the_device_view_ignores_the_late_close_of_the_previous_devices_socket():
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "if (ws.current === s) ws.current = null" in src
+    cleanup = src[src.index("closed = true"):src.index("}, [id])")]
+    assert cleanup.index("sock.onmessage = sock.onclose = null") < cleanup.index("sock.close()")
+    assert "setSt(null)" in cleanup and "setSrc('')" in cleanup
+
+
+def test_a_drag_that_ends_off_the_device_picture_stops_at_its_edge_instead_of_tapping(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "point.ts", """
+        const r = { left: 100, top: 0, width: 200, height: 400 }
+        return [m.picturePoint(200, 200, r, 1080, 2160), m.picturePoint(50, 200, r, 1080, 2160),
+                m.picturePoint(50, 500, r, 1080, 2160, true)]""")
+    assert out == [{"x": 540, "y": 1080, "sw": 1080, "sh": 2160}, None, {"x": 0, "y": 2160, "sw": 1080, "sh": 2160}]
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "const p1 = at(e.clientX, e.clientY, true)" in src
+
+
+def test_the_agent_card_delay_is_not_restarted_by_moving_inside_the_same_link():
+    src = (WEB / "features" / "agents" / "AgentHover.tsx").read_text(encoding="utf-8")
+    over = src[src.index("onPointerOver={(e) => {"):src.index("onPointerLeave=")]
+    assert "if (!(openTimer.current && pending.current === link)) show(link, PREVIEW_DELAY_MS)" in over
+    show = src[src.index("const show = (el: HTMLAnchorElement"):src.index("const hide =")]
+    assert "pending.current = el" in show

@@ -1,6 +1,7 @@
 // Global keyboard shortcuts. Listed in the help dialog (`?`). Pages can add their own with
 // useHotkey(); add them to PAGE_SHORTCUTS docs in DESIGN.md.
 import * as React from 'react'
+import { matchStep } from './hotkeyMatch'
 
 function isEditable(el: EventTarget | null): boolean {
   const e = el as HTMLElement | null
@@ -22,22 +23,7 @@ export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, op
     const steps = combo.toLowerCase().split(' ')
     let idx = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const match = (e: KeyboardEvent, step: string) => {
-      // '+' itself (zoom in): typed with Shift on most layouts, and not a separator here.
-      if (step === '+') return e.key === '+' && !e.metaKey && !e.ctrlKey && !e.altKey
-      const parts = step.split('+')
-      const key = parts.pop()!
-      const mod = parts.includes('mod')
-      const shift = parts.includes('shift')
-      const alt = parts.includes('alt')
-      const isMod = e.metaKey || e.ctrlKey
-      if (mod !== isMod) return false
-      if (alt !== e.altKey) return false
-      const k = e.key.toLowerCase()
-      if (key === '?') return k === '?'
-      if (shift !== e.shiftKey) return false
-      return k === key
-    }
+    const match = matchStep
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
       const hasMod = steps[0].includes('mod+')

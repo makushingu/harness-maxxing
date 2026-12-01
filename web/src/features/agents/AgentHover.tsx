@@ -38,10 +38,12 @@ export function AgentHover({ className, children }: { className?: string; childr
   const [at, setAt] = React.useState<{ href: string; el: HTMLAnchorElement } | null>(null)
   const openTimer = React.useRef<number | undefined>(undefined)
   const closeTimer = React.useRef<number | undefined>(undefined)
+  const pending = React.useRef<HTMLAnchorElement | null>(null)   // the link openTimer opens the card of
   const stop = () => {
     window.clearTimeout(openTimer.current)
     window.clearTimeout(closeTimer.current)
     openTimer.current = undefined
+    pending.current = null
   }
   React.useEffect(() => stop, [])
   // The link's native tooltip (its `title`) would show over the card: set aside while the card is up.
@@ -57,7 +59,14 @@ export function AgentHover({ className, children }: { className?: string; childr
     const next = { href: el.getAttribute('href') || '', el }
     if (!delay) setAt(next)
     // card already up: follow the pointer after a short beat (links only crossed on the way are not loaded)
-    else openTimer.current = window.setTimeout(() => setAt(next), at ? PREVIEW_SWITCH_MS : delay)
+    else {
+      pending.current = el
+      openTimer.current = window.setTimeout(() => {
+        openTimer.current = undefined
+        pending.current = null
+        setAt(next)
+      }, at ? PREVIEW_SWITCH_MS : delay)
+    }
   }
   const hide = (delay = PREVIEW_CLOSE_MS) => {
     stop()
@@ -76,8 +85,10 @@ export function AgentHover({ className, children }: { className?: string; childr
         if (e.pointerType !== 'mouse' || !inBox(e.target)) return
         const link = agentOf(e.target)
         if (link && on && canHover()) {
-          if (at?.el !== link) show(link, PREVIEW_DELAY_MS)
-          else stop()
+          // crossing from one child of the link to another (avatar <-> name) keeps the delay already running
+          if (at?.el !== link) {
+            if (!(openTimer.current && pending.current === link)) show(link, PREVIEW_DELAY_MS)
+          } else stop()
         } else if (at || openTimer.current) hide()
       }}
       onPointerLeave={(e) => e.pointerType !== 'touch' && hide()}
