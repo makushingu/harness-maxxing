@@ -487,3 +487,13 @@ def test_views_opened_together_photograph_the_tree_once(repo, monkeypatch):
     monkeypatch.setattr(codediff, "SNAP_TTL", 0)      # and once it is old
     (repo / "new.txt").write_text("n\n")
     assert "new.txt" in [f["path"] for f in codediff.view(repo, "uncommitted")["files"]]
+
+
+def test_a_pull_request_number_must_be_a_real_number():
+    from pydantic import ValidationError
+    from maxxing.api.code import FixChecksIn, PrSessionIn
+    for model in (FixChecksIn, PrSessionIn):
+        assert model(repo="github:a/b", number=7).number == 7
+        for bad in (True, 0, "7"):
+            with pytest.raises(ValidationError):
+                model(repo="github:a/b", number=bad)
