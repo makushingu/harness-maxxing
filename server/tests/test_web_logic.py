@@ -491,7 +491,8 @@ def test_a_toggle_shortcut_held_down_runs_once(tmp_path):
       fire(ev({})); for (let i = 0; i < 7; i++) fire(ev({ repeat: true }))
       fire(ev({ key: '+' })); fire(ev({ key: '+', repeat: true }))
       return [toggled, zoom]""", prelude="globalThis.L = []\nglobalThis.window = { addEventListener: (_, f) => L.push(f), "
-                                         "removeEventListener() {} }\n")
+                                         "removeEventListener() {} }\n",
+      swap={"import { matchStep } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
     assert out == [1, 2]                                  # zoom keys still repeat
 
 
@@ -1160,3 +1161,15 @@ def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path
                  'git push --follow-tags origin main', 'find . -name "*.log"'].map(d)]""")
     assert out[0] == [True] * 7
     assert out[1] == [False] * 5
+
+
+def test_a_symbol_shortcut_matches_when_the_layout_types_it_with_altgr_option_or_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
+        const ev = (key, o = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+        return [m.matchStep(ev('\\\\', { ctrlKey: true }), 'mod+\\\\'),                          // US
+                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true }), 'mod+\\\\'),            // AZERTY / QWERTZ AltGr
+                m.matchStep(ev('\\\\', { metaKey: true, altKey: true, shiftKey: true }), 'mod+\\\\'),  // French Mac
+                m.matchStep(ev('\\\\'), 'mod+\\\\'),                                              // no Ctrl / Cmd
+                m.matchStep(ev('k', { ctrlKey: true, altKey: true }), 'mod+k'),                 // a letter keeps its check
+                m.matchStep(ev('P', { shiftKey: true }), 'shift+p'), m.matchStep(ev('p'), 'shift+p')]""")
+    assert out == [True, True, True, False, False, True, False]
