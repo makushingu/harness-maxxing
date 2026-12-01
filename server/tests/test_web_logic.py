@@ -1222,3 +1222,18 @@ def test_a_floor_above_a_real_speed_measure_raises_it_instead_of_erasing_it(tmp_
         store.clear(); m.addNetSample(9e6, false); a.push(m.netSpeed())
         return a""")
     assert out == [8e6, 9e6, 9e6, None]
+
+
+def test_a_shared_audio_no_player_shows_is_dropped_when_it_fails_while_playing(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "sharedAudio.ts", """
+        globalThis.Audio = class extends EventTarget {
+          paused = true; ended = false; src = ''
+          removeAttribute() { this.src = '' }
+          load() {}
+        }
+        const a = m.takeAudio('/x.mp3'); a.src = '/x.mp3'; a.paused = false
+        m.releaseAudio('/x.mp3')
+        a.dispatchEvent(new Event('error'))                  // the network went away, still "playing"
+        const b = m.takeAudio('/x.mp3')
+        return [a.src, a === b]""")
+    assert out == ["", False]
