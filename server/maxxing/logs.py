@@ -27,11 +27,13 @@ class RedactSecrets(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             msg = record.getMessage()
-        except Exception:  # noqa: BLE001 - a broken record is not our problem
-            return True
-        clean = redact(msg)
-        if clean != msg:
-            record.msg, record.args = clean, None
+        except Exception:  # noqa: BLE001 - a malformed call (wrong number of args): logging would print the raw args
+            msg = None
+            record.msg, record.args = redact(f"{record.msg} {record.args!r}"), None
+        if msg is not None:
+            clean = redact(msg)
+            if clean != msg:
+                record.msg, record.args = clean, None
         if record.exc_info and not record.exc_text:     # the handler formats the traceback later, unfiltered
             try:
                 record.exc_text = logging.Formatter().formatException(record.exc_info)

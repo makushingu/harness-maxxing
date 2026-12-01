@@ -53,3 +53,21 @@ def test_tracebacks_and_uvicorn_records_are_redacted():
     finally:
         uv.handlers.clear()
         uv.propagate = True
+
+
+def test_malformed_call_does_not_print_the_raw_args(capsys):
+    import io
+    token = "sk-ant-oat01-" + "Q" * 40
+    out = io.StringIO()
+    h = logging.StreamHandler(out)
+    h.addFilter(logs.RedactSecrets())
+    lg = logging.getLogger("maxxing.test_logs_malformed")
+    lg.addHandler(h)
+    lg.propagate = False
+    try:
+        lg.warning("bad %s %s", token)          # one argument missing
+    finally:
+        lg.removeHandler(h)
+    err = capsys.readouterr().err
+    assert "Q" * 20 not in out.getvalue() and "Q" * 20 not in err
+    assert "bad %s %s" in out.getvalue() and "sk-ant-oat01-<redacted>" in out.getvalue()
