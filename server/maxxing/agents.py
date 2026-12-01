@@ -2129,10 +2129,9 @@ def gate(path: str, owner: bool = False) -> str | None:
     a = load(path)
     if not a["enabled"]:
         return "disabled"
-    if not owner:
-        from . import budget
-        if budget.reached():                            # the server's daily budget: triggers wait for tomorrow
-            return "limit"
+    from . import budget
+    if budget.reached() if not owner else budget.hard_block():   # the server's daily budget: triggers wait for
+        return "limit"                                  # tomorrow (the owner too when `daily_budget_hard` is on)
     lim = a["limits"]
     if lim["usd_per_day"]:
         spent = day_cost(path)

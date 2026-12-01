@@ -131,6 +131,40 @@ def test_agent_triggers_wait_but_the_owner_is_answered(client, topic):
     assert agents.gate(A) is None
 
 
+def test_the_hard_option_stops_the_owner_too(client, topic):
+    """`daily_budget_hard`: once the budget is reached the owner's messages, a first message, Run now and a message to
+    an agent are refused with the way to lift it; off (the default) they all run as before."""
+    assert client.get("/api/settings").json()["daily_budget_hard"] is False
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    _budget(client, 1)
+    _spend(topic, 2.0)
+    assert client.post(f"/api/sessions/{s['id']}/messages", json={"text": "hi"}).status_code == 200
+    r = client.put("/api/settings", json={"daily_budget_hard": True})
+    assert r.status_code == 200 and r.json()["daily_budget_hard"] is True
+    r = client.post(f"/api/sessions/{s['id']}/messages", json={"text": "hi"})
+    assert r.status_code == 429 and r.json()["error"] == "daily_budget_reached"
+    assert "Settings -> Usage" in r.json()["message"] and "1.00 $" in r.json()["message"]
+    assert client.post("/api/sessions", json={"path": topic, "message": "first"}).status_code == 429
+    assert client.post("/api/sessions", json={"path": topic}).status_code == 200     # no message: nothing runs
+    from maxxing.sessions import service
+    import pytest
+    with pytest.raises(service.SessionError):                    # `maxxing sessions send` from a shell
+        service.relay_message(s["id"], "from a shell", None)
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise"})
+    r = crons.run_job(j["id"])                                   # "Run now"
+    assert r["ok"] and r["session_id"] is None and "Settings -> Usage" in r["output_tail"]
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    client.post("/api/agents", json={"topic_path": topic, "name": "writer", "display_name": "Writer",
+                                     "description": "You write the blog posts."})
+    assert agents.gate(A, owner=True) == "limit"
+    _budget(client, 5)                                           # raised: everything runs again
+    assert client.post(f"/api/sessions/{s['id']}/messages", json={"text": "hi"}).status_code == 200
+    _budget(client, 1)
+    client.put("/api/settings", json={"daily_budget_hard": False})            # option off: as before
+    assert client.post(f"/api/sessions/{s['id']}/messages", json={"text": "hi again"}).status_code == 200
+    assert agents.gate(A, owner=True) is None
+
+
 def test_a_group_still_answers_its_owner(client, topic):
     from test_agent_groups import G, W, _idle, _setup
     _setup(client)

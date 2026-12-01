@@ -404,6 +404,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
         workspace.topic_dir(p)
     except ValueError as e:
         raise SessionError(400, "bad_path", str(e)) from None
+    if message and (message or "").strip():
+        _owner_budget(source)
     files = _check_attachments(attachments)
     audio = _check_voice(voice_path)
     given = (title or "").strip()[:120]
@@ -513,6 +515,7 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     kind = cron | agent | feed | mail | group | manual | cli | github | system (shown as a card, runner._sender).
     `shown`: the part of the text for the owner, when the rest is instructions for Claude (the card shows it)."""
     _require(sid)
+    _owner_budget(source)
     files = _check_attachments(attachments)
     audio = _check_voice(voice_path)
     if not (text or "").strip() and not files and not audio:
@@ -536,6 +539,15 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
 
 
 OWNER_SOURCES = ("web", "telegram")                  # a message typed by the owner (not a session, agent, cron)
+
+
+def _owner_budget(source: str) -> None:
+    """The owner's own message (web, Telegram, `maxxing sessions send` from a shell) is refused while the daily budget
+    is reached and `daily_budget_hard` is on (budget.hard_block): 429 `daily_budget_reached`, with how to lift it."""
+    if source in OWNER_SOURCES or source == "cli":
+        from .. import budget
+        if why := budget.hard_block():
+            raise SessionError(429, "daily_budget_reached", why)
 MAX_HOPS = 3                                           # session -> session -> ... (agents count too)
 
 

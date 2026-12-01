@@ -119,6 +119,9 @@ function BudgetCard() {
           }}
         />
       </SettingRow>
+      <SettingRow label={t('stats.budgetHard')} description={t('stats.budgetHardDesc')} htmlFor="mx-budget-hard">
+        <Switch id="mx-budget-hard" data-testid="budget-hard" checked={!!settings?.daily_budget_hard} disabled={!settings} onCheckedChange={(v) => save.mutate({ daily_budget_hard: v })} />
+      </SettingRow>
       {b && b.usd_per_day > 0 && (
         <div className="mt-4 grid gap-1.5" data-testid="budget-today">
           <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -126,7 +129,7 @@ function BudgetCard() {
             <span className="tabular-nums">{t('stats.budgetSpent', { spent: b.spent_today.toFixed(2), limit: b.usd_per_day.toFixed(2) })}</span>
           </div>
           <ProgressBar value={pct} tone={b.reached ? 'error' : pct >= 80 ? 'warn' : undefined} label={t('stats.budgetToday')} />
-          {b.reached && <p className="text-xs text-muted-foreground">{t('stats.budgetReached')}</p>}
+          {b.reached && <p className="text-xs text-muted-foreground">{t(settings?.daily_budget_hard ? 'stats.budgetReachedHard' : 'stats.budgetReached')}</p>}
         </div>
       )}
     </SettingsCard>

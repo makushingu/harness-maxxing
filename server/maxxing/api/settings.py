@@ -19,13 +19,13 @@ router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depe
 
 KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "jarvis_feature",
         "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "nav_badges_hidden",
-        "daily_budget_usd", "limit_retry", "limit_retry_delay_s", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors")
+        "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
 BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar entries with a counter badge
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
 FLAGS = ("presentation_default", "usage_widget", "tasks_page", "git_page", "code_mode", "infra_page", "team_page",
          "agents_page", "mail_page", "browser_feature", "devices_feature", "jarvis_feature", "maxxing_mode",
-         "donation_hidden")
+         "donation_hidden", "daily_budget_hard")
 _ROUTE = re.compile(r"^/(x/[a-z0-9][a-z0-9-]{0,47}|[a-z0-9-]{0,40})\Z")   # a page (/sessions) or a pinned extension page (/x/<id>)
 _URL = config.PUBLIC_URL_RE
 
@@ -56,6 +56,7 @@ class SettingsIn(BaseModel):
     nav_badges_hidden: Optional[list[Literal[BADGE_PAGES]]] = None  # type: ignore[valid-type]  # Features: pages whose badge is off
     # strict: a JSON true is not 1 (a budget of $1, a delay of 1 s)
     daily_budget_usd: Optional[StrictFloat] = None  # Settings -> Usage: dollars a day for the whole server, 0 = none
+    daily_budget_hard: Optional[bool] = None      # ...once reached, the owner's messages and Run now stop too
     limit_retry: Optional[bool] = None            # Settings -> Usage: a run stopped by the usage limit starts again
     limit_retry_delay_s: Optional[StrictInt] = None  # ...this many seconds after the reset (0-3600)
     alert_spend_factor: Optional[StrictFloat] = None  # Settings -> Usage -> Alerts: today = N usual days, 0 = off
@@ -426,7 +427,7 @@ def put_settings(body: SettingsIn):
             topics += ["crons", "tasks"]
         if "usage_widget" in changes:
             topics.append("extensions")
-        if "daily_budget_usd" in changes:             # its alert opens or closes now, not at the next turn end
+        if "daily_budget_usd" in changes or "daily_budget_hard" in changes:     # its alert opens or closes now, not at the next turn end
             budget.check_quietly()
         if "cpu_priorities" in changes:               # the slices' weights now (the server runs as root)
             from .. import cmd_core

@@ -954,6 +954,8 @@ export type Settings = {
   presentation_default?: boolean
   /** Settings -> Usage: $ per day for the whole server (0 = no budget); once reached, scheduled jobs and agents wait for the next day */
   daily_budget_usd?: number
+  /** ...and once reached, your own messages and "Run now" stop too (default off) */
+  daily_budget_hard?: boolean
   limit_retry?: boolean
   limit_retry_delay_s?: number
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */

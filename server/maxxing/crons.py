@@ -1311,6 +1311,8 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
     from . import agents, budget
     if auto and budget.reached():
         return _skipped(budget.SKIP_TEXT)
+    if not auto and (why := budget.hard_block()):               # "Run now" with the option "stops my messages" on
+        return _skipped(why)
     when = dt.datetime.now(tz()).strftime("%Y-%m-%d %H:%M")
     title = f"{job['name']} - {when}"
     timeout = _timeout(job)
