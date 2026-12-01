@@ -4196,6 +4196,7 @@ export const en = {
   'mail.acc.incoming': 'Incoming (IMAP)',
   'mail.acc.outgoing': 'Outgoing (SMTP)',
   'mail.acc.port': 'Port',
+  'mail.acc.badPort': 'A port is a number from 1 to 65535.',
   'mail.acc.security': 'Security',
   'mail.acc.tlsNone': 'None',
   'mail.acc.username': 'User name',
