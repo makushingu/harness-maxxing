@@ -251,3 +251,20 @@ def test_a_huge_changed_file_is_never_hashed_and_a_slow_hash_is_no_error(code, m
     monkeypatch.setattr(codediff, "_git", slow)
     (clone / "small.txt").write_text("x")
     assert verify.tree_print(clone)["sha"]
+
+
+def test_more_changed_files_than_the_cache_holds_are_hashed_once(code, monkeypatch):
+    from maxxing import codediff
+    _, clone = code
+    monkeypatch.setattr(verify, "_HASHES_MAX", 50)
+    monkeypatch.setattr(verify, "_hashes", {("/elsewhere", f"f{i}"): ((), "x") for i in range(30)})
+    for i in range(80):
+        (clone / f"u{i}.txt").write_text(str(i))
+    hashed, real = [], codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (hashed.extend(a[3:]) or real(r, *a, **k))
+                        if a[0] == "hash-object" else real(r, *a, **k))
+    first = verify.tree_print(clone)
+    assert len(hashed) >= 80
+    hashed.clear()
+    assert verify.tree_print(clone) == first and hashed == []          # the second poll hashes nothing again
+    assert not any(k[0] == "/elsewhere" for k in verify._hashes)       # the other repository made room
