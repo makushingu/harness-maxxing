@@ -42,6 +42,7 @@ LIGHT_BITRATE = 6_000_000
 VIDEO_CACHE_MAX = 4 * 1024**3
 COPY_KEEP_S = 30 * 60                  # a copy played this recently is never removed (it may be playing right now)
 PROBE_TIMEOUT_S = 15
+SLOW_PROBE_KEEP_S = 10 * 60
 ENCODE_TIMEOUT_S = 3 * 3600
 PART_STALE_S = 3600                    # a copy in progress writes all the time: older is a dead one
 MAX_QUEUED = 20                        # copies waiting behind the running one (one encode at a time)
@@ -114,28 +115,45 @@ def probe(p: Path) -> dict:
     version; `width` / `height` as coded, `rotation` 90 / 270 = shown sideways)."""
     key = _ident(p)
     with _lock:
-        hit = _probes.get(key)
-        one = _probing.setdefault(key, threading.Lock())
-    if hit is None:
-        with one:                                   # one ffprobe per file version: the other callers wait for it
-            with _lock:
-                hit = _probes.get(key)
-            if hit is None:
-                try:
-                    hit = _probe(p)
-                except _NoProbe:                    # not cached: installing ffmpeg works without a restart
-                    with _lock:
-                        _probing.pop(key, None)
-                    raise
-                except VideoError as e:             # an unreadable file is not probed again at every opening
-                    hit = e
+        hit = _fresh(key)
+        one = _probing.setdefault(key, threading.Lock()) if hit is None else None
+    if one is not None:
+        try:
+            with one:                               # one ffprobe per file version: the other callers wait for it
                 with _lock:
-                    if len(_probes) > 500:
-                        _probes.clear()
-                    _probes[key] = hit
-                    _probing.pop(key, None)
+                    hit = _fresh(key)
+                if hit is None:
+                    try:
+                        hit = _probe(p)
+                    except _NoProbe:                # not cached: installing ffmpeg works without a restart
+                        raise
+                    except subprocess.TimeoutExpired:   # a huge or broken file: not probed again by every caller
+                        hit = _SlowProbe("the video took too long to read")
+                    except VideoError as e:         # an unreadable file is not probed again at every opening
+                        hit = e
+                    with _lock:
+                        if len(_probes) > 500:
+                            _probes.clear()
+                        _probes[key] = hit
+        finally:
+            with _lock:
+                _probing.pop(key, None)
     if isinstance(hit, VideoError):
         raise VideoError(str(hit))
+    return hit
+
+
+class _SlowProbe(VideoError):
+    """ffprobe passed PROBE_TIMEOUT_S: tried again only after SLOW_PROBE_KEEP_S."""
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.at = time.monotonic()
+
+
+def _fresh(key: str) -> dict | VideoError | None:
+    hit = _probes.get(key)
+    if isinstance(hit, _SlowProbe) and time.monotonic() - hit.at > SLOW_PROBE_KEEP_S:
+        return None
     return hit
 
 

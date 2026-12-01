@@ -239,3 +239,27 @@ def test_a_missing_ffprobe_is_not_remembered_and_an_audio_cover_is_no_video(mx, 
                     "1", "-c:a", "aac", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic", str(song)], check=True)
     with pytest.raises(videos.VideoError):
         videos.probe(song)
+
+
+def test_a_probe_that_times_out_is_not_run_again_by_every_caller(tmp_path, monkeypatch):
+    import subprocess
+    from maxxing import videos
+    runs = []
+
+    def run(cmd, *a, **k):
+        runs.append(cmd[-1])
+        raise subprocess.TimeoutExpired(cmd, videos.PROBE_TIMEOUT_S)
+    monkeypatch.setattr(videos.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(videos.subprocess, "run", run)
+    monkeypatch.setattr(videos, "_probes", {})
+    monkeypatch.setattr(videos, "_probing", {})
+    slow = tmp_path / "slow.mp4"
+    slow.write_bytes(b"x" * 100)
+    for _ in range(5):
+        with pytest.raises(videos.VideoError, match="too long"):
+            videos.probe(slow)
+    assert runs == [str(slow)] and videos._probing == {}
+    monkeypatch.setattr(videos, "SLOW_PROBE_KEEP_S", -1)        # tried again later
+    with pytest.raises(videos.VideoError):
+        videos.probe(slow)
+    assert len(runs) == 2 and videos._probing == {}
