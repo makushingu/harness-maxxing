@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
 import { AsleepScene } from './AsleepScene'
 import { DomainBar } from './DomainBar'
+import { pasteChunks } from './paste'
 import { QuickMenu, type Quality } from './QuickMenu'
 
 const QUALITY_KEY = 'mx.browser.quality'
@@ -467,7 +468,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
           if (!running || veil) return
           const text = e.clipboardData.getData('text/plain')
           e.preventDefault()
-          if (text) send({ t: 'text', text: text.slice(0, 2000) })
+          for (const part of pasteChunks(text)) send({ t: 'text', text: part })
         }}
         onKeyUp={(e) => {
           if (!running || veil) return

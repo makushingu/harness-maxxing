@@ -178,7 +178,7 @@ default, or DuckDuckGo or Bing (**Settings -> Browser -> How it works -> Search 
 browser driven by Claude to prove it is not a robot, the other two do not). A new tab has the same search box in its middle.
 
 - **Copy and paste**: Ctrl+C (⌘C) on the page copies its selected text to your clipboard; Ctrl+V pastes yours into
-  the page.
+  the page (up to 100,000 characters).
 - **A file for the page** (a photo, a PDF to send): click its file button on the page, then **Choose a file** in the
   bar that shows; the file goes from your device to that page only. Claude can give a page a file of its own project
   or topic folder (never one elsewhere on the server).
