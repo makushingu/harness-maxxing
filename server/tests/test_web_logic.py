@@ -1292,3 +1292,11 @@ def test_gemini_never_sends_on_a_socket_that_is_not_set_up():
     tools = src[src.index("private async tools("):src.index("private send(obj")]
     assert "this.ws === ws" in tools and "[Tool results]" in tools
     assert "this.flushOutbox()" in src[src.index("private async reconnect("):]
+
+
+def test_openai_a_failed_offer_leaves_no_rejection_behind():
+    src = (WEB / "features" / "voice" / "call" / "openai.ts").read_text(encoding="utf-8")
+    connect = src[src.index("const opened = new Promise"):src.index("live = true")]
+    assert "opened.catch(() => {})" in connect
+    early = connect[connect.index("try {"):connect.index("dc.onclose")]
+    assert "catch (e)" in early and "window.clearTimeout(openTimer)" in early and "createOffer" in early
