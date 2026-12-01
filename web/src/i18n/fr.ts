@@ -5307,6 +5307,7 @@ export const fr: Record<keyof typeof en, string> = {
   'engines.diff.costNone': "Aucun coût n'est affiché, donc un budget est refusé.",
   'engines.diff.quotas': "L'usage de votre forfait n'est pas affiché.",
   'engines.diff.same': "Tout le reste fonctionne pareil (mémoire, skills, serveurs MCP, tâches planifiées, agents, Telegram). {engine} garde ses propres fonctions et réglages : Harness ne les désactive pas.",
+  'engines.diff.beta': "{engine} est en bêta : quelques fonctions ne marchent pas comme avec Claude Code. Dépliez pour voir lesquelles.",
   'engines.diff.contribute': "Un manque ou un bug avec {engine} ? Les pull requests qui améliorent sa compatibilité sont les bienvenues :",
   'engines.diff.docs': "Guide des moteurs",
   'engines.cap.rules': "Règles de refus et protection des secrets",

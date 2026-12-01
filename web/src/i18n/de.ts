@@ -5271,6 +5271,7 @@ export const de: Record<keyof typeof en, string> = {
   "engines.diff.costNone": "Es werden keine Kosten angezeigt, daher wird ein Budget abgelehnt.",
   "engines.diff.quotas": "Die Nutzung deines Tarifs wird nicht angezeigt.",
   "engines.diff.same": "Alles andere funktioniert genauso (Gedächtnis, Skills, MCP-Server, geplante Jobs, Agents, Telegram). {engine} behält seine eigenen Funktionen und Einstellungen: Harness schaltet sie nicht ab.",
+  "engines.diff.beta": "{engine} ist in der Beta: Einige Dinge funktionieren nicht wie mit Claude Code. Aufklappen, um zu sehen, welche.",
   "engines.diff.contribute": "Fehlt etwas oder funktioniert etwas nicht mit {engine}? Pull Requests, die die Kompatibilität verbessern, sind willkommen:",
   "engines.diff.docs": "Leitfaden zu Engines",
   "engines.cap.rules": "Ablehnungsregeln und Schutz von Geheimnissen",

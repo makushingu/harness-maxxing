@@ -1,8 +1,9 @@
 // "What changes with <engine>": the box of a beta engine's tab (and, compact, of the confirmation that switches
 // Harness to it). Every line is GENERATED from the engine's capabilities, never written per engine: a new engine gets
 // its box for free and the box cannot drift from the table below it. What the engine's module adds (`note`) comes after.
+import * as React from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, BookOpen, Info } from 'lucide-react'
+import { AlertTriangle, BookOpen, ChevronDown, Info } from 'lucide-react'
 import { useT, type TKey } from '@/i18n'
 import type { Engine } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -32,6 +33,7 @@ export function whatChangesKeys(e: Engine): { key: TKey; strong?: boolean }[] {
 
 export function WhatChanges({ e, compact }: { e: Engine; compact?: boolean }) {
   const t = useT()
+  const [open, setOpen] = React.useState(false)   // folded: the tab shows that it is a beta and where the guide is
   if (!isBeta(e)) return null
   const notes = (Array.isArray(e.note) ? e.note : e.note ? [e.note] : []).filter(Boolean)
   const lines = whatChangesKeys(e)
@@ -50,8 +52,15 @@ export function WhatChanges({ e, compact }: { e: Engine; compact?: boolean }) {
   if (compact) return <span className="grid gap-1.5" data-testid="engine-what-changes"><span className="font-medium text-foreground">{t('engines.diff.title', { engine: e.label })}</span>{list}</span>
   return (
     <section className="grid gap-3 rounded-lg border bg-fill-1 p-4" data-testid="engine-what-changes">
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><Info className="size-4 text-muted-foreground" />{t('engines.diff.title', { engine: e.label })}</h3>
-      {list}
+      <button type="button" className="flex items-start gap-2 text-left" aria-expanded={open} data-testid="engine-what-changes-toggle" onClick={() => setOpen((v) => !v)}>
+        <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm font-semibold">{t('engines.diff.title', { engine: e.label })}</span>
+          <span className="text-[13px] text-muted-foreground">{t('engines.diff.beta', { engine: e.label })}</span>
+        </span>
+        <ChevronDown className={cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && list}
       {/* beta = compatibility still to gain: say that help is welcome, and where the details are */}
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground" data-testid="engine-contribute">
         <span>

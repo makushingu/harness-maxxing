@@ -5325,6 +5325,7 @@ export const en = {
   'engines.diff.costNone': "No cost is shown, so a budget is refused.",
   'engines.diff.quotas': "The usage of your plan is not shown.",
   'engines.diff.same': "Everything else works the same (memory, skills, MCP servers, scheduled jobs, agents, Telegram). {engine} keeps its own features and settings: Harness does not switch them off.",
+  'engines.diff.beta': "{engine} is in beta: a few things do not work as with Claude Code. Open to see which.",
   'engines.diff.contribute': "Something missing or not working with {engine}? Pull requests that improve its compatibility are welcome:",
   'engines.diff.docs': "Engines guide",
   'engines.cap.rules': "Deny rules and secret protection",

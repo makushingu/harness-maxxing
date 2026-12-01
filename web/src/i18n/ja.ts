@@ -5271,6 +5271,7 @@ export const ja: Record<keyof typeof en, string> = {
   "engines.diff.costNone": "コストは表示されないため、予算は拒否されます。",
   "engines.diff.quotas": "プランの使用状況は表示されません。",
   "engines.diff.same": "それ以外はすべて同じように動作します（メモリ、スキル、MCP サーバー、定期ジョブ、エージェント、Telegram）。{engine} は独自の機能と設定を保持します。Harness はそれらをオフにしません。",
+  "engines.diff.beta": "{engine}はベータ版です。Claude Codeとは動作が異なる機能がいくつかあります。開くと詳細を確認できます。",
   "engines.diff.contribute": "{engine} で足りない機能や動作しない点がありますか？互換性を改善するプルリクエストを歓迎します：",
   "engines.diff.docs": "エンジンガイド",
   "engines.cap.rules": "拒否ルールとシークレット保護",
