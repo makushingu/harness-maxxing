@@ -862,3 +862,11 @@ def test_a_settings_file_nested_too_deep_never_stops_a_restore(tmp_path):
     assert changed and json.loads(out)["trust_members"] is False      # as a new group: no trust between members
     agent = b'{"a":' * 200000 + b"1" + b"}" * 200000
     assert bk._keep_local_rules("projects/p/topics/t/agents/a/agent.json", agent, tmp_path / "x")[1] is False
+
+
+def test_cli_status_with_a_damaged_history_date(gh, ws, capsys):
+    from maxxing import backup, cli
+    hp = backup._history_path()
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    hp.write_text(json.dumps({"at": "2026-11-30", "ok": True, "files": 3}) + "\n")
+    assert cli.main(["backup", "status"]) == 0

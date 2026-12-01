@@ -20,6 +20,10 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
   const trustRef = React.useRef(trust)
   trustRef.current = trust
   const done = React.useRef(false)
+  // a typed code: the poll waits while it is checked, and a poll answered after it was typed is ignored (the server
+  // used the request for the code: the poll would say "expired" before the code's own "approved")
+  const typing = React.useRef(false)
+  const typed = React.useRef(0)
   const deadline = React.useRef(Date.now() + challenge.expires_in * 1000)
   const finish = React.useCallback(
     (err: string | null) => {
@@ -43,18 +47,25 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
     let stop = false
     let timer: ReturnType<typeof setTimeout>
     const tick = async () => {
-      try {
-        const r = await pollTwoFactor(challenge.challenge, undefined, trustRef.current)
-        if (r.status === 'approved') return finish(null)
-        if (typeof r.expires_in === 'number') {
-          setLeft(r.expires_in)
-          deadline.current = Date.now() + r.expires_in * 1000
+      const seen = typed.current
+      if (!typing.current) {
+        try {
+          const r = await pollTwoFactor(challenge.challenge, undefined, trustRef.current)
+          if (typed.current === seen) {
+            if (r.status === 'approved') return finish(null)
+            if (typeof r.expires_in === 'number') {
+              setLeft(r.expires_in)
+              deadline.current = Date.now() + r.expires_in * 1000
+            }
+          }
+        } catch (e) {
+          if (typed.current === seen) {
+            if (outcome(e)) return
+            // signed out meanwhile, or the server keeps failing past the end of the request: the wait ends
+            if (isApiError(e, 'auth_required')) return finish(errorMessage(e))
+            if (Date.now() > deadline.current + 2 * POLL_MS) return finish(t('twofa.expired'))
+          }
         }
-      } catch (e) {
-        if (outcome(e)) return
-        // signed out meanwhile, or the server keeps failing past the end of the request: the wait ends
-        if (isApiError(e, 'auth_required')) return finish(errorMessage(e))
-        if (Date.now() > deadline.current + 2 * POLL_MS) return finish(t('twofa.expired'))
       }
       if (!stop && !done.current) timer = setTimeout(tick, POLL_MS)
     }
@@ -78,6 +89,8 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
     if (c.length !== 6 && c.length !== 16) return setCodeError(t('twofa.codeLength'))
     setChecking(true)
     setCodeError(null)
+    typing.current = true
+    typed.current += 1
     try {
       const r = await pollTwoFactor(challenge.challenge, c, trust)
       if (r.status === 'approved') finish(null)
@@ -85,6 +98,7 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
       if (!outcome(err)) setCodeError(isApiError(err, 'bad_code') ? t('twofa.badCode') : isApiError(err, 'codes_paused') ? t('twofa.codesPaused') : errorMessage(err))
       setCode('')
     } finally {
+      typing.current = false
       setChecking(false)
     }
   }

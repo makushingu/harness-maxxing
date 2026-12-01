@@ -528,19 +528,19 @@ def _apply(path: Path) -> dict[str, Any]:
         # back, so Apply again does not merge the same memory twice
         made: list[Path] = []
         before: dict[Path, bytes] = {}
+        report_dir = root / "imports" / plan["stamp"]
+        report = report_dir / "IMPORT_REPORT.md"
         try:
             _write_items(plan, zf, root, new_levels, skill_dirs, written, merged, renamed_files, made, before)
+            _mkdirs(report_dir, made)                        # the report too: a full disk here also puts all back
+            made.append(report)
+            report.write_text(_report(plan, created_projects, created_topics, written, merged, renamed_files,
+                                      skill_dirs))
+            path.unlink(missing_ok=True)
         except BaseException as e:
-            for f in reversed(made):
-                with contextlib.suppress(OSError):
-                    f.unlink()
-                d = f.parent                                 # a skill folder left would make the retry "-imported"
-                while d != root and root in d.parents:
-                    try:
-                        d.rmdir()
-                    except OSError:
-                        break
-                    d = d.parent
+            for f in reversed(made):                         # the files, then the folders this import made (only
+                with contextlib.suppress(OSError):           # those: an empty folder the user had stays); a skill
+                    f.rmdir() if f.is_dir() and not f.is_symlink() else f.unlink()  # folder left would make "-imported"
             for f, old in before.items():
                 with contextlib.suppress(OSError):
                     f.write_bytes(old)
@@ -549,16 +549,24 @@ def _apply(path: Path) -> dict[str, Any]:
                 raise ImportFailed(507, "write_failed", f"the import could not be written ({e.strerror or e}): "
                                    "nothing was changed, free some space and apply it again") from None
             raise
-    report_dir = root / "imports" / plan["stamp"]
-    report_dir.mkdir(parents=True, exist_ok=True)
-    report = report_dir / "IMPORT_REPORT.md"
-    report.write_text(_report(plan, created_projects, created_topics, written, merged, renamed_files, skill_dirs))
-    path.unlink(missing_ok=True)
     bus.invalidate("workspace", "files")
     return {"ok": True, "projects": created_projects, "topics": created_topics, "files": len(written),
             "merged": merged, "renamed": renamed_files, "skills": sorted(skill_dirs.values()),
             "aside": plan["aside"], "secrets": plan["secrets"], "skipped": plan["skipped"],
             "folder": str(report_dir.relative_to(root)), "report": str(report.relative_to(root))}
+
+
+def _mkdirs(d: Path, made: list[Path]) -> None:
+    """Make the folder d and record in made each folder that did not exist, the outermost first."""
+    missing = []
+    while not d.exists() and not d.is_symlink() and d.parent != d:
+        missing.append(d)
+        d = d.parent
+    if not d.is_dir():                                   # a file in the way of a folder
+        raise NotADirectoryError(str(d))
+    for m in reversed(missing):
+        m.mkdir()
+        made.append(m)
 
 
 def _undo_levels(projects: list[str], topics: list[str]) -> None:
@@ -592,7 +600,7 @@ def _write_items(plan: dict, zf, root: Path, new_levels: set[str], skill_dirs: d
             dest = root / ".claude" / "skills" / skill_dirs[name] / PurePosixPath(*PurePosixPath(item["dest"]).parts[3:])
         try:
             _check_dest(dest, root)
-            dest.parent.mkdir(parents=True, exist_ok=True)
+            _mkdirs(dest.parent, made)
             if dest.is_dir():
                 raise IsADirectoryError(str(dest))
         except (OSError, ValueError):

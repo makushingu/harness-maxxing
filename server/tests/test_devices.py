@@ -373,6 +373,7 @@ def test_claude_switches_the_screen_itself(dv, capsys):
         wait_for(lambda: dev.display == 1, 6)                                       # told by the ticker
         assert cli.main(["devices", "screen", "mac", "main"]) == 0 and store.get(did)["display"] == -1
         assert cli.main(["devices", "screen", "mac", "x"]) == 1
+        assert cli.main(["devices", "screen", "mac", "²"]) == 1                     # isdigit() says yes, int() no
 
 
 # ---- tools -------------------------------------------------------------------------------------------------------------
@@ -631,6 +632,44 @@ def test_the_mcp_script_answers_alone(mx):
     assert out[0]["result"]["serverInfo"]["name"] == "harness-devices"
     assert any(o.get("id") == 2 and o["result"]["tools"] == [] for o in out)
 
+
+
+def test_the_mcp_script_answers_a_bad_request_and_survives_a_deep_line(mx):
+    script = Path(__file__).resolve().parent.parent / "maxxing" / "devices_mcp.py"
+    lines = ["[" * 200_000 + "]" * 200_000, '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', "42",
+             '{"jsonrpc":"2.0","id":9}', '{"jsonrpc":"2.0","id":7,"method":"ping"}']
+    r = subprocess.run([sys.executable, "-I", str(script)], input="\n".join(lines) + "\n",
+                       capture_output=True, text=True, timeout=30,
+                       env={"MAXXING_DEVICES_URL": "http://127.0.0.1:9/api/devices/mcp/x", "PATH": "/usr/bin:/bin"})
+    out = [json.loads(x) for x in r.stdout.splitlines()]
+    assert [o.get("error", {}).get("code") for o in out] == [-32700, -32600, -32600, -32600, None], out
+    assert out[3]["id"] == 9 and out[4]["id"] == 7
+
+
+def test_a_name_of_two_devices_is_never_resolved_to_the_first(mx, capsys):
+    from maxxing import cli, devices
+    p = store._path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    dev = {"os": "linux", "mode": "view", "confirmed": True, "scope": ["*"], "created": 1}
+    p.write_text(json.dumps({"devices": [{**dev, "id": "dev_00000001", "name": "Laptop"},
+                                         {**dev, "id": "dev_00000002", "name": "Phone"}], "invites": []}))
+    with pytest.raises(devices.DevicesError) as e:
+        store.update("dev_00000002", name="laptop")
+    assert e.value.status == 409
+    assert cli.main(["devices", "rename", "Phone", "LAPTOP"]) == 1
+    data = json.loads(p.read_text())
+    data["devices"][1]["name"] = "laptop"                       # two of the same name (paired so, or by hand)
+    p.write_text(json.dumps(data))
+    assert cli.main(["devices", "remove", "LAPTOP"]) == 1 and "use the id" in capsys.readouterr().err
+    assert len(store.devices()) == 2
+
+
+def test_the_actions_log_keeps_a_last_line_without_a_newline(mx, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "home", lambda: tmp_path)
+    (tmp_path / "actions.jsonl").write_text('{"a":1}\n{"a":3}')         # a cut write: no final newline
+    store.log_action("d1", "click", {"x": 1}, True, 3)
+    kept = (tmp_path / "actions.jsonl").read_text().splitlines()
+    assert kept[:2] == ['{"a":1}', '{"a":3}'] and len(kept) == 3
 
 # ---- runner, CLI, guards, doctor -----------------------------------------------------------------------------------------
 def test_a_turn_gets_the_devices_only_when_one_is_visible(dv):

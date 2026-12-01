@@ -118,8 +118,11 @@ class Child:
 
     async def _write(self, msg: dict) -> None:
         assert self.proc.stdin is not None
-        self.proc.stdin.write((json.dumps(msg) + "\n").encode())
-        await self.proc.stdin.drain()
+        try:
+            self.proc.stdin.write((json.dumps(msg) + "\n").encode())
+            await self.proc.stdin.drain()
+        except OSError as e:                         # the child died (a crash, OOM): the pool starts a new one
+            raise RuntimeError(f"the browser tools stopped ({e})") from None
 
     async def notify(self, method: str, params: dict | None = None) -> None:
         await self._write({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})
@@ -135,7 +138,8 @@ class Child:
         finally:
             self._wait.pop(rid, None)
         if "error" in msg:
-            raise RuntimeError(str((msg["error"] or {}).get("message") or msg["error"]))
+            err = msg["error"]
+            raise RuntimeError(str((err.get("message") if isinstance(err, dict) else None) or err))
         return msg.get("result") or {}
 
     async def stop(self) -> None:
@@ -155,7 +159,7 @@ def shipped_tools() -> list[dict]:
     for f in (browser.home() / "tools.json", Path(__file__).with_name("tools.json")):
         try:
             d = json.loads(f.read_text())
-            if d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list) and d["tools"]:
+            if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list) and d["tools"]:
                 return d["tools"]
         except (OSError, ValueError):
             pass

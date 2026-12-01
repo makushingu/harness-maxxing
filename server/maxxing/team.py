@@ -739,11 +739,25 @@ def _attach(paths: list[str]) -> list[dict]:
     for raw, src in zip(paths or [], srcs):        # every file checked before the first copy
         if not src.is_file():
             raise TeamError(400, "bad_file", f"No such file: {raw}")
+    from fastapi import HTTPException
+    from . import uploads
     from .api.sessions import reserve_path
+    try:                                           # the limits of the Team page: upload_max_mb and the free space
+        sizes = [src.stat().st_size for src in srcs]
+        for size in sizes:
+            uploads.check_room(files_dir(), size)
+        reserve = uploads.limits()[1]
+        if uploads.free_bytes(files_dir()) - sum(sizes) < reserve:   # all of them together
+            raise uploads.disk_full(reserve)
+    except HTTPException as e:
+        raise TeamError(e.status_code, e.detail["error"], e.detail["message"]) from None
+    except OSError as e:
+        raise TeamError(400, "bad_file", f"Cannot read a file: {e}") from None
     out: list[dict] = []
     try:
         for src in srcs:
             dest, fd = reserve_path(files_dir(), _safe_name(src.name))
+            os.fchmod(fd, 0o600)                   # a private file stays private once copied
             os.close(fd)
             out.append({"path": str(dest)})
             shutil.copyfile(src, dest)

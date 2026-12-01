@@ -265,6 +265,8 @@ def update(device_id: str, name: str | None = None, mode: str | None = None, sco
             n = _text(name, NAME_MAX)
             if not n:
                 raise DevicesError(422, "invalid", "A device needs a name")
+            if any(x is not dev and str(x.get("name") or "").casefold() == n.casefold() for x in d["devices"]):
+                raise DevicesError(409, "name_taken", f"Another device is already called {n!r}")
             dev["name"] = n
         if mode is not None:
             if mode not in MODES:
@@ -294,11 +296,18 @@ def touch(device_id: str, **kw: Any) -> None:
 
 
 def resolve(ref: str) -> dict | None:
-    """A device by id, or by name (case-insensitive) - what the CLI and Claude may give."""
+    """A device by id, or by name (case-insensitive) - what the CLI and Claude may give. Two devices of that name:
+    DevicesError 409, never the first one found (`devices remove` would remove the wrong one)."""
     all_ = devices()
     r = (ref or "").strip()
-    return next((x for x in all_ if x["id"] == r), None) or next(
-        (x for x in all_ if x["name"].casefold() == r.casefold()), None)
+    by_id = next((x for x in all_ if x["id"] == r), None)
+    if by_id:
+        return by_id
+    named = [x for x in all_ if x["name"].casefold() == r.casefold()]
+    if len(named) > 1:
+        raise DevicesError(409, "ambiguous", f"{r!r} is the name of several devices: " +
+                           ", ".join(x["id"] for x in named) + " - use the id")
+    return named[0] if named else None
 
 
 def public(dev: dict) -> dict:
@@ -331,7 +340,7 @@ def log_action(device: str, tool: str, args: dict, ok: bool, ms: int, session: s
     p = home() / "actions.jsonl"
     try:
         with _alock:
-            lines = p.read_text().split("\n")[-(MAX_ACTIONS):-1] if p.exists() else []
+            lines = [ln for ln in p.read_text().split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
             fd, tmp = tempfile.mkstemp(prefix=".actions.", dir=p.parent)
             try:
                 with os.fdopen(fd, "w") as f:

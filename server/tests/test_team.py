@@ -699,3 +699,31 @@ def test_a_received_file_is_marked_failed_when_free_space_cannot_be_read(client,
     dm, mid = _received_file(monkeypatch, lambda *a, **k: called.append(1) or True)
     assert _wait(lambda: not any(f.get("pending") for m in team.messages(dm)["messages"] for f in m["files"]), 100)
     assert not called and team._queued[0] == 0
+
+
+def test_team_send_file_follows_the_upload_limits_and_keeps_a_private_file_private(monkeypatch, tmp_path):
+    import os
+    from maxxing import team, uploads
+    monkeypatch.setattr(team, "files_dir", lambda: tmp_path / "teamfiles")
+    (tmp_path / "teamfiles").mkdir()
+    monkeypatch.setattr(uploads, "limits", lambda: (1 * uploads.MB, 0))
+    big = tmp_path / "big.bin"
+    big.write_bytes(b"x" * (3 * uploads.MB))
+    with pytest.raises(team.TeamError) as e:
+        team._attach([str(big)])
+    assert e.value.status == 413 and not list((tmp_path / "teamfiles").iterdir())
+    monkeypatch.setattr(uploads, "free_bytes", lambda p: 2 * uploads.MB)
+    monkeypatch.setattr(uploads, "limits", lambda: (0, 1 * uploads.MB))
+    with pytest.raises(team.TeamError) as e:
+        team._attach([str(big)])
+    assert e.value.status == 507
+    monkeypatch.setattr(uploads, "limits", lambda: (0, 0))
+    src = tmp_path / "a.txt"
+    src.write_text("hi")
+    src.chmod(0o600)
+    old = os.umask(0o022)
+    try:
+        out = team._attach([str(src)])
+    finally:
+        os.umask(old)
+    assert os.stat(out[0]["path"]).st_mode & 0o077 == 0

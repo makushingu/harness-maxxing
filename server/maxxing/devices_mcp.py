@@ -50,8 +50,11 @@ def server(method: str, params: dict) -> dict:
         raise RuntimeError(f"devices: {text}") from None
     except (OSError, ValueError) as e:
         raise RuntimeError(f"the server of Harness Maxxing did not answer ({e})") from None
+    if not isinstance(msg, dict):
+        raise RuntimeError("the server of Harness Maxxing gave an answer that is not an object")
     if "error" in msg:
-        raise RuntimeError(str((msg["error"] or {}).get("message") or msg["error"]))
+        err = msg["error"]
+        raise RuntimeError(str((err.get("message") if isinstance(err, dict) else None) or err))
     return msg.get("result") or {}
 
 
@@ -63,11 +66,13 @@ def out(msg: dict) -> None:
 
 
 def handle(m: Any) -> None:
-    if not isinstance(m, dict):
-        return
+    if not isinstance(m, dict):                   # a batch, a number...: an answer, never silence
+        return out({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}})
     mid, method, params = m.get("id"), m.get("method"), m.get("params") or {}
     if mid is None:
         return
+    if not isinstance(method, str):
+        return out({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "invalid request"}})
     if method == "initialize":
         return out({"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": (params.get("protocolVersion") if isinstance(params, dict) else None) or PROTOCOL,
@@ -108,7 +113,7 @@ def main() -> None:
             continue
         try:
             handle(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):      # RecursionError: a line nested too deep
             out({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
     end = time.time() + 5                     # stdin closed: the quick answers still go out, a long wait does not
     for t in list(_running):

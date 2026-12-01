@@ -43,7 +43,8 @@ class Tabs:
         tabs = d.get("tabs") if isinstance(d, dict) else None
         for t in tabs[-MAX_ASLEEP:] if isinstance(tabs, list) else []:
             if isinstance(t, dict) and t.get("key") and str(t.get("url") or "").startswith(("http://", "https://")):
-                self.items[str(t["key"])] = {**_clean(t), "asleep": True, "target": None}
+                t = _clean(t)                           # its key cut to the length it is found by
+                self.items[t["key"]] = {**t, "asleep": True, "target": None}
 
     def file(self):
         return browser.tabs_dir() / f"{self.pid}.json"

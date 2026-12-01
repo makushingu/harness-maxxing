@@ -123,6 +123,10 @@ def probe(p: Path) -> dict:
             if hit is None:
                 try:
                     hit = _probe(p)
+                except _NoProbe:                    # not cached: installing ffmpeg works without a restart
+                    with _lock:
+                        _probing.pop(key, None)
+                    raise
                 except VideoError as e:             # an unreadable file is not probed again at every opening
                     hit = e
                 with _lock:
@@ -135,21 +139,27 @@ def probe(p: Path) -> dict:
     return hit
 
 
+class _NoProbe(VideoError):
+    pass
+
+
 def _probe(p: Path) -> dict:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        raise VideoError("ffprobe is not installed")
+        raise _NoProbe("ffprobe is not installed")
     # every stream (not only v:0): an audio stream tells a short silent clip (played like a GIF) from a video
     r = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS,
                         "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate:"
-                        "stream_tags=rotate:stream_side_data=rotation:format=duration,bit_rate",
+                        "stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic:format=duration,bit_rate",
                         "-of", "json", str(p)], capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
     try:
         data = json.loads(r.stdout or "{}")
     except ValueError:
         data = {}
     streams = data.get("streams") or []
-    s = next((x for x in streams if x.get("codec_type") == "video" and x.get("height")), {})
+    # the cover of an audio file (attached_pic) is a "video" stream of one picture: never the video
+    s = next((x for x in streams if x.get("codec_type") == "video" and x.get("height")
+              and not (x.get("disposition") or {}).get("attached_pic")), {})
     if not s.get("height"):
         raise VideoError("no video stream")
     fmt = data.get("format") or {}

@@ -57,7 +57,7 @@ export function useForgetBrowsers() {
   return useMut(() => api.post<Ok>('/api/auth/two-factor/forget-browsers'), {})
 }
 
-const secondFactorKey = ['auth', 'second-factor'] as const
+export const secondFactorKey = ['auth', 'second-factor'] as const
 const browsersKey = ['auth', 'devices'] as const
 
 export function useSecondFactor() {
