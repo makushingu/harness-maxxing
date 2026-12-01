@@ -63,8 +63,8 @@ if [ "$(uname -s 2>/dev/null)" = Darwin ] && [ "${MAXXING_INSTALL_LIB:-0}" != 1 
   [ -z "${BASH_SOURCE[0]:-}" ] || _mac="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/install-macos.sh"
   if [ -z "$_mac" ] || [ ! -f "$_mac" ]; then
     _mac=$(mktemp "${TMPDIR:-/tmp}/hm-install-macos.XXXXXX")
-    curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/${REPO:-makushingu/harness-maxxing}/${BRANCH:-main}/install-macos.sh" -o "$_mac" \
-      || { echo "could not download the macOS installer (branch ${BRANCH:-main})" >&2; exit 1; }
+    curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/${REPO:-makushingu/harness-maxxing}/${BRANCH:-stable}/install-macos.sh" -o "$_mac" \
+      || { echo "could not download the macOS installer (branch ${BRANCH:-stable})" >&2; exit 1; }
   fi
   exec bash "$_mac" "$@" </dev/null
 fi

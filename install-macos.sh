@@ -12,14 +12,14 @@
 #
 # Written for the bash 3.2 and the BSD tools of macOS: no associative array, no GNU option.
 #
-# Settings (environment, all optional): PORT (8787), BRANCH (main), REPO, SOURCE_DIR (a local copy of the code),
+# Settings (environment, all optional): PORT (8787), BRANCH (stable), REPO, SOURCE_DIR (a local copy of the code),
 #   TOOLS (1 = Node.js, Chromium, Remotion, Scrapling installed now - the default -, 0 = later: maxxing deps update),
 #   CLAUDE_TOKEN / ANTHROPIC_API_KEY (stored in the keys of Harness Maxxing).
 # Remove: maxxing uninstall
 set -euo pipefail
 
 PORT="${PORT:-8787}"
-BRANCH="${BRANCH:-main}"
+BRANCH="${BRANCH:-stable}"
 REPO="${REPO:-makushingu/harness-maxxing}"
 SOURCE_DIR="${SOURCE_DIR:-}"
 TOOLS="${TOOLS:-1}"

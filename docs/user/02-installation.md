@@ -162,7 +162,7 @@ On Windows 10 (version 2004 or later) and Windows 11, Harness Maxxing runs insid
 Windows. In PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/makushingu/harness-maxxing/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/makushingu/harness-maxxing/stable/install.ps1 | iex
 ```
 
 The script does what is missing, and can be run again at any time:
