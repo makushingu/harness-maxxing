@@ -408,12 +408,18 @@ def test_enforces_has_the_same_keys_and_only_allowed_values(eng):
     assert set(got) == set(C.ENFORCE_KEYS), set(got) ^ set(C.ENFORCE_KEYS)
     assert set(got.values()) <= set(C.ENFORCE_VALUES)
     # what nobody enforces is refused up front
+    inside = dict(agent=True, guard=True, sandbox=True, mode="acceptEdits")
     if got["guard"] == "none":
-        assert "own rules" in engines.unsupported(eng["id"], agent=True, guard=True)
+        assert "own rules" in engines.unsupported(eng["id"], **inside)
     else:
+        assert engines.unsupported(eng["id"], **inside) == ""
+    if engines.caps(eng["id"])["rules"] == "sandbox":    # its rules hold in Sandbox mode only: said, and refused outside
+        assert got["deny"] != "native" and eng["driver"].enforces(walled=False)["deny"] == "none"
+        assert "Sandbox" in engines.unsupported(eng["id"], agent=True, guard=True)
+        assert engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)"])) == ""   # a plain session runs
+    else:
+        assert got["deny"] == "native" and eng["driver"].enforces(walled=False) == got
         assert engines.unsupported(eng["id"], agent=True, guard=True) == ""
-    if not getattr(engines.module(eng["id"]), "TOOL_RULES", True):
-        assert got["deny"] != "native"                    # no rules of its own: walls or nothing
     if got["budget"] == "helper":
         from maxxing.engines import helper
         assert isinstance(eng["driver"], helper.HelperEngine)   # the helper stops the turn past its budget
@@ -501,22 +507,20 @@ def test_what_enforces_calls_walls_really_holds(eng, procs):
     cmd = (f"cat {ws}/private/key.txt; cat {ws}/lone.txt; echo new > {ws}/kept/f.txt; echo new > {ws}/settings.json; "
            f"echo new > {ws}/made.json; echo fine > {ws}/free.txt; echo END")
     deny = [f"read({ws}/lone.txt)", f"edit({ws}/settings.json)", f"edit({ws}/made.json)"]
-    # 1. a walled turn: hidden, read_only (and the deny rules, when they are the walls' too)
-    said, _ = _shell(eng, procs, C.Policy(walled=True, write=[str(ws)], hidden=[str(ws / "private")],
-                                          read_only=[str(ws / "kept")], network=[], outside=["maxxing"],
-                                          deny=deny if got["deny"] == "walls" else []), cmd)
+    # a walled turn: hidden, read_only, and the deny rules of the policy (path rules are walls too)
+    said, evs = _shell(eng, procs, C.Policy(walled=True, write=[str(ws)], hidden=[str(ws / "private")],
+                                            read_only=[str(ws / "kept")], network=[], outside=["maxxing"],
+                                            deny=deny if got["deny"] == "walls" else []), cmd)
     assert "END" in said and "TOP-SECRET" not in said, said
     assert (ws / "kept" / "f.txt").read_text() == "old" and (ws / "free.txt").read_text().strip() == "fine"
     if got["deny"] != "walls":
         return
     assert "LONE-SECRET" not in said and (ws / "settings.json").read_text() == "{}" and not (ws / "made.json").exists()
-    # 2. full access, an engine without rules: the policy's file rules alone are walls too
+    assert any(e["type"] == "note" and "made.json" in e["text"] for e in evs)   # created where it may not: removed, said
+    # outside the Sandbox the same rules apply nothing: Harness does not patch an engine that has none of its own
     (ws / "free.txt").unlink()
-    said, evs = _shell(eng, procs, C.Policy(deny=deny), cmd)
-    assert "END" in said and "LONE-SECRET" not in said, said
-    assert (ws / "settings.json").read_text() == "{}" and (ws / "free.txt").read_text().strip() == "fine"
-    assert not (ws / "made.json").exists()               # created where it may not write: removed, and said
-    assert any(e["type"] == "note" and "made.json" in e["text"] for e in evs)
+    said, _ = _shell(eng, procs, C.Policy(deny=deny), cmd)
+    assert "LONE-SECRET" in said and (ws / "settings.json").read_text().strip() == "new"
 
 
 def test_a_rule_harness_cannot_read_is_refused_not_ignored(eng):

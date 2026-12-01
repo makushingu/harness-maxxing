@@ -2,9 +2,12 @@
 real bubblewrap walls (skipped where bubblewrap / socat are missing)."""
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import socket
 import subprocess
+import time
 
 import pytest
 
@@ -42,12 +45,12 @@ def test_walls_read_the_policy_of_the_turn():
     assert w["deny_read"] == ["/x"] and w["allow_read"] == ["/x/ok"] and w["write"] == ["/w"]
     assert w["deny_write"] == ["/w/lock"] and w["domains"] == ["example.com"] and w["outside"] == ["maxxing"]
     assert sandbox.walls_of(_spec()) is None                                       # no sandbox, no forbidden tool
-    w = sandbox.walls_of(_spec(tools_off=["WebFetch", "WebSearch"]))               # a wall of its own
-    assert w["write"] is None and w["domains"] == [] and w["no_web_tool"]
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"]), tools_off=["WebFetch", "WebSearch"]))
+    assert w["write"] == ["/w"] and w["domains"] == [] and w["no_web_tool"]        # a wall of its own on top
     w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"]), tools_off=["Write", "Edit"]))
     assert w["write"] == [] and w["domains"] is None                                # writing forbidden: read only
-    w = sandbox.walls_of(_spec(C.Policy(deny=[rules.rule("write"), rules.rule("edit")])))   # the policy's own deny
-    assert w["write"] == []
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"], deny=[rules.rule("write"), rules.rule("edit")])))
+    assert w["write"] == []                                                         # the policy's own deny
     assert sandbox.walls_of(_spec(C.Policy(walled=True, network=None)))["domains"] is None   # any site
 
 
@@ -87,7 +90,7 @@ def test_real_walls(tmp_path):
 
 
 def test_mcp_only_is_a_wall_and_mcp_is_never_unenforceable():
-    w = sandbox.walls_of(_spec(tools_off=["mcp__acme__send"]))
+    w = sandbox.walls_of(_spec(C.Policy(walled=True), tools_off=["mcp__acme__send"]))
     assert w is not None and w["mcp_off"] == ["acme"]
     assert sandbox.unenforceable(["mcp__acme", "mcp__b__x", rules.mcp("c")]) == []
     assert sandbox.mcp_allowed(_spec(tools_off=["mcp__a_b"]), {"a.b": {}, "c": {}}) == {"c": {}}
@@ -307,32 +310,6 @@ def test_the_relay_starts_only_the_turn_s_own_mcp_servers(tmp_path):
         r.close()
 
 
-@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
-def test_light_walls_hide_the_secrets_and_nothing_else(tmp_path):
-    """An engine without tool rules under "Protect the secrets": the files hidden, its `maxxing` outside, and
-    otherwise the access of a session with full access (local sockets, writing anywhere)."""
-    import os
-    topic, state = tmp_path / "topic", tmp_path / "state"
-    for d in (topic, state, state / "secret-files"):
-        d.mkdir()
-    (state / "secrets.json").write_text('{"K": "v"}')
-    (state / "secret-files" / "f").write_text("s")
-    bin_dir, outside = _fake_cli(tmp_path)
-    w = sandbox.light([str(state / "secrets.json"), str(state / "secret-files")])
-    assert sandbox.walls_of(_spec(C.Policy(deny=[rules.read(str(state / "secrets.json"))])), protect=True) == \
-        sandbox.light([str(state / "secrets.json")])                    # derived from the policy: the same walls
-    sh = (f"cat {state}/secrets.json 2>/dev/null; ls {state}/secret-files | wc -l; touch {tmp_path}/free && echo wrote; "
-          "python3 -c \"import socket; socket.socket(socket.AF_UNIX); print('unix-ok')\"; "
-          "maxxing x >/dev/null 2>&1; echo cli=$?")
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
-    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), env=env,
-                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    out = p.communicate(timeout=60)[0].split()
-    assert out == ["0", "wrote", "unix-ok", "cli=3"], out                   # cat: nothing; the CLI ran outside
-    assert "v" not in "".join(out)
-    assert (outside / "ran").exists() and (state / "secrets.json").read_text() == '{"K": "v"}'
-
-
 def test_protected_files_come_from_the_deny_rules_but_ssh(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     deny = [rules.read(f"{tmp_path}/state/secrets.json"), rules.edit(f"{tmp_path}/state/secrets.json"),
@@ -344,13 +321,64 @@ def test_protected_files_come_from_the_deny_rules_but_ssh(monkeypatch, tmp_path)
     assert sandbox.protected(C.Policy()) == []
 
 
-def test_the_walls_of_an_engine_without_rules_hide_the_protected_files_too():
-    p = C.Policy(walled=True, hidden=["/h"], deny=[rules.read("/srv/state/secrets.json")])
-    assert sandbox.walls_of(_spec(p), protect=True)["deny_read"] == ["/h", "/srv/state/secrets.json"]
-    assert sandbox.walls_of(_spec(p))["deny_read"] == ["/h"]                  # an engine with rules refuses them itself
-    w = sandbox.walls_of(_spec(C.Policy(deny=[rules.read("/srv/state/secrets.json")]), tools_off=["WebFetch", "WebSearch"]),
-                         protect=True)
-    assert w["deny_read"] == ["/srv/state/secrets.json"] and w["domains"] == [] and not w.get("light")
+def test_a_turn_outside_the_sandbox_has_no_walls_whatever_its_rules():
+    """The deny rules of a turn are applied by the walls of Sandbox mode and by nothing else: no half-walls that hide
+    a few files and let `/proc/1/root` show them."""
+    deny = [rules.read("/srv/state/secrets.json"), rules.edit("/ws/x"), rules.rule("write"), rules.rule("edit")]
+    assert sandbox.walls_of(_spec(C.Policy(deny=deny))) is None
+    assert sandbox.walls_of(_spec(C.Policy(deny=deny), tools_off=["WebFetch", "WebSearch"])) is None
+    p = C.Policy(walled=True, hidden=["/h"], deny=[rules.read("/srv/state/secrets.json"), rules.edit("/ws/lock.json")])
+    w = sandbox.walls_of(_spec(p))                       # in the Sandbox the policy's path rules are walls too
+    assert w["deny_read"] == ["/h", "/srv/state/secrets.json"] and w["deny_write"] == ["/ws/lock.json"]
+    assert not hasattr(sandbox, "light")
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_hidden_file_stays_hidden_through_proc_1_root(tmp_path):
+    """Inside the walls the pid namespace has its own init: `/proc/1/root` is the sandbox's root, not the server's."""
+    topic, secret = tmp_path / "topic", tmp_path / "secret"
+    for d in (topic, secret):
+        d.mkdir()
+    (secret / "k").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_read=[str(secret)])
+    sh = f"cat {secret}/k 2>/dev/null; cat /proc/1/root{secret}/k 2>/dev/null; ls /proc/1/root{secret} 2>/dev/null; echo END"
+    assert _box(w, sh, topic) == ["END"]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_what_does_not_exist_yet_cannot_be_planted_for_a_later_session(mx):
+    """A walled turn that may write a topic cannot create `.mcp.json`, `.claude/settings.json`, `agent.json`... that
+    a later session outside the sandbox would load; the empty mount points are removed after it."""
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    (topic / "agents" / "bot").mkdir(parents=True)
+    sh = (f"touch {topic}/work && echo work-ok; touch {topic}/.mcp.json 2>/dev/null && echo mcp-OPEN || echo mcp-ro; "
+          f"mkdir -p {topic}/.claude 2>/dev/null; touch {topic}/.claude/settings.json 2>/dev/null && echo claude-OPEN "
+          f"|| echo claude-ro; touch {topic}/agents/bot/agent.json 2>/dev/null && echo agent-OPEN || echo agent-ro")
+    out = _box(_w(write=[str(topic)], domains=[]), sh, topic)
+    assert out == ["work-ok", "mcp-ro", "claude-ro", "agent-ro"], out
+    for _ in range(50):                                                  # (the mount points go when the engine ends)
+        if [p.name for p in sorted(topic.iterdir())] == ["agents", "work"]:
+            break
+        time.sleep(0.1)
+    assert [p.name for p in sorted(topic.iterdir())] == ["agents", "work"]          # no empty file left behind
+    assert not (topic / "agents" / "bot" / "agent.json").exists()
+
+
+def test_a_killed_turns_empty_mount_points_are_removed_by_the_next_one(mx):
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / ".mcp.json").write_text("")                                   # left by a helper that was killed
+    (topic / ".maxxing.json").write_text('{"permission_mode": "sandbox"}')   # (not empty: the owner's, never touched)
+    ledger = sandbox._holes_dir() / "999999999-1.json"
+    ledger.write_text(json.dumps({"pid": 999999999, "paths": [str(topic / ".mcp.json"), str(topic / ".maxxing.json")]}))
+    sandbox.sweep_stale()
+    assert not (topic / ".mcp.json").exists() and (topic / ".maxxing.json").read_text()
+    assert not ledger.exists()
+    mine = sandbox._holes_dir() / f"{os.getpid()}-7.json"                  # a turn of a live process is left alone
+    (topic / ".mcp.json").write_text("")
+    mine.write_text(json.dumps({"pid": os.getppid(), "paths": [str(topic / ".mcp.json")]}))
+    sandbox.sweep_stale()
+    assert (topic / ".mcp.json").exists() and mine.exists()
 
 
 def test_remote_mcp_hosts_are_let_through_the_proxy():

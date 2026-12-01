@@ -207,8 +207,11 @@ def test_forbidden_mcp_servers_are_never_given(claude_home, mx):
     spec.policy.deny = [rules.mcp("crm")]                          # forbidden by the policy: the same
     out, _ = mcp_bridge.servers(spec, "/", "codex")
     assert set(out) == {"notes"}
-    w = sandbox.walls_of(_spec(mx, servers, tools_off=["mcp__acme"]))   # alone, still a wall (the engine is boxed)
-    assert w is not None and w["mcp_off"] == ["acme"] and w["write"] is None and w["domains"] is None
+    assert sandbox.walls_of(_spec(mx, servers, tools_off=["mcp__acme"])) is None   # outside the Sandbox: no walls
+    walled = _spec(mx, servers, tools_off=["mcp__acme"])
+    walled.policy.walled = True
+    w = sandbox.walls_of(walled)                                         # in it, the server is off for the walls too
+    assert w is not None and w["mcp_off"] == ["acme"] and w["domains"] is None
 
 
 def test_marks_survive_turns_writing_at_once(mx):

@@ -4,6 +4,7 @@ over reads what it missed. What every engine must do is in test_engine_conforman
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import shutil
@@ -128,11 +129,8 @@ def test_memory_imports_and_the_levels_above_are_given_as_instructions(client, t
     files = cfg["instructions"]
     assert str((tdir / "memory.md").resolve()) in files          # the topic's `@memory.md`
     assert any("prompts" in f for f in files)                    # --append-system-prompt (levels above, notes)
-    deny = cfg["permissions"]                                    # Claude Code's deny rules: secrets, .maxxing.json
-    assert {"action": "edit", "resource": f"{mx['ws']}/**/.maxxing.json", "effect": "deny"} in deny
-    assert any(r["action"] == "read" and r["resource"].startswith("/") for r in deny)
-    assert cfg["automations"] is False                           # its own scheduler: out of Harness's crons and guards
-    assert {"action": "generate_image", "resource": "*", "effect": "deny"} in deny   # billed apart from the turn
+    # OpenCode is not configured to behave like Claude Code: no permission rule, none of its switches turned off
+    assert "permissions" not in cfg and set(cfg) == {"instructions"}, cfg
 
 
 needs_bwrap = pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap/socat")
@@ -316,44 +314,63 @@ def test_providers_api_lists_the_vault_and_selects_a_key(client):
     assert providers.engine_env(config.load_config(), "opencode")["OPENROUTER_API_KEY"] == "x"
 
 
-def test_path_rules_are_written_the_way_opencode_matches_them(tmp_path):
-    from maxxing.engines import opencode
-    root = str(tmp_path / "ws" / "acme" / "blog")
-    assert opencode.resources("/srv/state/secrets.json", root) == ["/srv/state/secrets.json"]          # outside
-    assert opencode.resources(f"{root}/notes/key.txt", root) == [f"{root}/notes/key.txt", "notes/key.txt"]
-    ws = f"{tmp_path}/ws/**/.maxxing.json"                                                            # around it
-    assert opencode.resources(ws, root) == [ws, "**/.maxxing.json", ".maxxing.json"]
-
-
-def test_opencode_permissions_come_from_the_rules_and_the_policy_of_the_turn(tmp_path, mx):
+def test_opencode_is_given_no_permission_rules_but_a_short_call_gets_few_tools(tmp_path, mx):
     from maxxing.engines import helper, opencode, rules
     spec = contract.TurnSpec(
         session="s", cwd=str(tmp_path), only_kinds=["read"], add_dirs=["/data"],
-        tools_off=["WebFetch", "Bash(rm:*)", "mcp__acme__send", rules.rule("subagent"), "mcp__devices"],
-        policy=contract.Policy(deny=[rules.read("/srv/state/secrets.json"), rules.edit("/ws/**/.maxxing.json"),
-                                     rules.rule("ask_user")]))
+        tools_off=["WebFetch", "Bash(rm:*)"], policy=contract.Policy(deny=[rules.read("/srv/state/secrets.json")]))
     rules_ = opencode.config_for(helper.Run(eng=opencode, spec=spec, cwd=str(tmp_path), tid="t",
                                             model="a/b"))["permissions"]
     deny = {(r["action"], r["resource"]) for r in rules_ if r["effect"] == "deny"}
     assert {("shell", "*"), ("edit", "*"), ("glob", "*"), ("webfetch", "*"), ("subagent", "*")} <= deny   # only_kinds
-    assert ("shell", "rm *") in deny and ("acme_send", "*") in deny and ("devices_*", "*") in deny
-    assert ("question", "*") in deny                                          # the policy's whole-kind rule
-    assert ("read", "/srv/state/secrets.json") in deny and ("read", "*") not in deny
-    assert any(a == "edit" and r.endswith(".maxxing.json") for a, r in deny)
+    assert ("read", "*") not in deny and len(deny) == len(rules_) - 1           # nothing from the rules of the turn
     assert {"action": "external_directory", "resource": "/data/**", "effect": "allow"} in rules_
-    assert rules_.index({"action": "external_directory", "resource": "/data/**", "effect": "allow"}) < \
-        rules_.index({"action": "read", "resource": "/srv/state/secrets.json", "effect": "deny"})   # denied paths last
+    spec.only_kinds, spec.add_dirs = None, []                                   # a normal turn: no permissions at all
+    assert "permissions" not in opencode.config_for(helper.Run(eng=opencode, spec=spec, cwd=str(tmp_path), tid="t",
+                                                               model="a/b"))
 
 
-def test_what_an_engine_cannot_enforce_is_refused_up_front():
+def test_rules_hold_inside_the_sandbox_only_on_these_engines():
     from maxxing.engines import rules
     for eid in ("opencode", "codex"):
-        assert "own rules" in engines.unsupported(eid, agent=True, guard=True)     # no hook before each tool call
-    assert engines.unsupported("claude-code", agent=True, guard=True) == ""
-    assert "forbidding shell" in engines.unsupported("codex", agent=True, tools=([], [rules.shell("rm:*")]))
-    assert engines.unsupported("codex", agent=True, tools=([], [rules.read("/srv/s.json"), rules.rule("write"),
-                                                                 rules.rule("edit")])) == ""       # walls
-    assert engines.unsupported("opencode", agent=True, tools=(["Bash(rm:*)"], [rules.shell("x")])) == ""   # its own
+        assert engines.caps(eid)["rules"] == "sandbox" and engines.caps(eid)["status"] == "beta"
+        # a plain session (no agent) runs outside the Sandbox whatever the global deny rules say, and enforces() agrees
+        glob = [rules.read("/srv/state/secrets.json"), rules.edit("/ws/**/.maxxing.json"), rules.shell("rm:*")]
+        assert engines.unsupported(eid, tools=([], glob)) == ""
+        assert engines.driver(eid).enforces(walled=False)["deny"] == "none"
+        assert engines.driver(eid).enforces()["deny"] == "walls"
+        # an agent's own restrictions are refused outside it, with the two ways out
+        for kw in ({"tools": (["WebFetch"], [])}, {"guard": True}, {"own_deny": [rules.read("/x")]},
+                   {"tools": ([], [rules.read("/x")]), "own_deny": [rules.read("/x")]}):
+            why = engines.unsupported(eid, agent=True, **kw)
+            assert "outside the Sandbox" in why and "turn on the Sandbox for this agent" in why \
+                and "use an engine that applies rules" in why, (kw, why)
+        assert engines.unsupported(eid, agent=True, tools=([], [rules.read("/x")])) == ""      # (Harness's own)
+        # in the Sandbox: path rules are the walls', what a wall cannot say is refused
+        assert engines.unsupported(eid, agent=True, sandbox=True, mode="acceptEdits",
+                                   tools=([], [rules.read("/srv/s.json"), rules.rule("write"), rules.rule("edit")])) == ""
+        assert "forbidding shell" in engines.unsupported(eid, agent=True, sandbox=True,
+                                                         tools=([], [rules.shell("rm:*")]))
+        assert "forbidding WebFetch" in engines.unsupported(eid, agent=True, sandbox=True, tools=(["WebFetch"], []))
+        assert "own rules" in engines.unsupported(eid, agent=True, sandbox=True, guard=True)   # no hook before a call
+        assert "not a rule" in engines.unsupported(eid, tools=([], ["shell (rm:*)"]))          # a typo: every engine
+    assert engines.caps("claude-code")["rules"] == "native"
+    assert engines.unsupported("claude-code", agent=True, guard=True, tools=(["Bash(rm:*)"], [])) == ""
+    assert engines.driver("claude-code").enforces(walled=False)["deny"] == "native"
+    assert engines.limits("codex", rules=True) == ["Codex does not apply the deny rules or Protect the secrets "
+                                                   "outside Sandbox mode."]
+    assert engines.limits("claude-code", rules=True) == []
+
+
+def test_a_preview_module_is_a_beta_one_and_a_module_may_say_nothing_of_its_rules(tmp_path, monkeypatch):
+    assert engines._status("preview") == "beta" and engines._status("ready") == "ready"      # noqa: SLF001
+    mod = type("M", (), {"ID": "xx", "LABEL": "X", "Driver": engines.driver("codex").__class__,
+                         "CAPS": {**engines.caps("codex"), "status": "preview", "rules": "maybe"}})
+    assert "rules" in engines._check(mod, "x")                                               # noqa: SLF001
+    mod.CAPS["rules"] = "sandbox"
+    assert engines._check(mod, "x") == ""                                                    # noqa: SLF001
+    mod.CAPS["status"] = "nope"
+    assert "status" in engines._check(mod, "x")                                              # noqa: SLF001
 
 
 def test_nothing_calls_claude_code_behind_the_active_engine():
@@ -367,31 +384,37 @@ def test_nothing_calls_claude_code_behind_the_active_engine():
 
 
 @needs_bwrap
-def test_an_agent_runs_on_opencode_with_its_rules_and_inside_its_sandbox(client, topic, oc, mx):
+def test_an_agent_with_rules_is_refused_outside_the_sandbox_and_runs_inside_it_on_opencode(client, topic, oc, mx):
     from maxxing import agents
     _on()
     assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
     r = client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes.",
-                                         "sandbox": False, "permission_mode": "bypass",
-                                         "disallowed_tools": ["WebFetch", "Bash(rm:*)"]})
+                                         "sandbox": False, "permission_mode": "bypass"})
     assert r.status_code == 200, r.text
     a = topic + "/agents/writer"
-    run = agents.fire(a, trigger="manual", prompt="hello agent", source="command line")
+    run = agents.fire(a, trigger="manual", prompt="hello agent", source="command line")       # no rule of its own: runs
     done = wait_idle(client, run["session"]["id"])
     assert done["state"] == "idle", done
-    c = _calls(oc)[-1]
     assert "Fake OpenCode answer to:" in "".join(_texts(client, run["session"]["id"]))
-    rules = c["config"]["permissions"]
-    assert {"action": "webfetch", "resource": "*", "effect": "deny"} in rules
-    assert {"action": "shell", "resource": "rm *", "effect": "deny"} in rules
-    assert _claude(mx) == []                                         # never on Claude Code
+    assert "permissions" not in _calls(oc)[-1]["config"] and _calls(oc)[-1]["box"]["proxy"] is None
+    # a forbidden tool outside the Sandbox: refused with the reason and the two ways out, never half applied
+    client.patch("/api/agents/acme/blog/writer", json={"disallowed_tools": ["WebFetch", "WebSearch", "Bash(rm:*)"]})
+    run = agents.fire(a, trigger="manual", prompt="again", source="command line")
+    done = wait_idle(client, run["session"]["id"])
+    assert done["state"] == "error" and len(_calls(oc)) == 1
+    assert any("outside the Sandbox" in n and "turn on the Sandbox for this agent" in n and
+               "use an engine that applies rules" in n for n in _notes(client, run["session"]["id"]))
+    # in its sandbox the web wall holds (a shell rule cannot be a wall: refused), the files are the walls' too
     client.patch("/api/agents/acme/blog/writer", json={"sandbox": True})
-    assert _calls(oc)[-1]["box"]["proxy"] is None                    # no sandbox, no walls: the server's network
+    run = agents.fire(a, trigger="manual", prompt="again", source="command line")
+    wait_idle(client, run["session"]["id"])
+    assert any("forbidding Bash" in n for n in _notes(client, run["session"]["id"])) and len(_calls(oc)) == 1
+    client.patch("/api/agents/acme/blog/writer", json={"disallowed_tools": ["WebFetch", "WebSearch"]})
     run = agents.fire(a, trigger="manual", prompt="again", source="command line")
     done = wait_idle(client, run["session"]["id"])
     assert done["state"] == "idle", _notes(client, run["session"]["id"])
     box = _calls(oc)[-1]["box"]
-    assert box["state_hidden"] and box["proxy"].startswith("http://127.0.0.1:")   # its domains only, by the proxy
+    assert box["state_hidden"] and box["proxy"].startswith("http://127.0.0.1:")   # no site but its provider's
     assert _claude(mx) == [] and len(_calls(oc)) == 2
 
 
@@ -721,7 +744,7 @@ def test_an_ephemeral_turn_is_given_what_it_asks_for_and_nothing_else(oc, cx, mx
     rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", ephemeral=True, thread="", only_kinds=[],
                          instructions="Answer in one word.", model="gpt-6-luna")
     prof = _calls(cx)[-1]["profile"]
-    assert prof["developer_instructions"] == "Answer in one word." and prof["web_search"] == "disabled"
+    assert prof["developer_instructions"] == "Answer in one word." and "web_search" not in prof
 
 
 def test_codex_sign_in_by_code(cx, mx, monkeypatch):
@@ -749,13 +772,18 @@ def test_codex_sign_in_by_code(cx, mx, monkeypatch):
 
 
 @needs_bwrap
-def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx):
+def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
     _openai()
     assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
     assert client.post("/api/agents", json={"topic_path": topic, "name": "writer", "description": "Writes.",
                                             "sandbox": False, "permission_mode": "bypass",
                                             "disallowed_tools": ["WebFetch"]}).status_code == 200
+    run = agents.fire(topic + "/agents/writer", trigger="manual", prompt="hi", source="command line")
+    wait_idle(client, run["session"]["id"])
+    assert any("outside the Sandbox" in n for n in _notes(client, run["session"]["id"]))   # no sandbox: refused
+    assert _calls(cx) == []
+    client.patch("/api/agents/acme/blog/writer", json={"sandbox": True})
     run = agents.fire(topic + "/agents/writer", trigger="manual", prompt="hi", source="command line")
     wait_idle(client, run["session"]["id"])
     assert any("forbidding WebFetch" in n for n in _notes(client, run["session"]["id"]))   # WebSearch still allowed
@@ -765,7 +793,7 @@ def test_codex_forbidden_tools_become_walls_or_are_refused(client, topic, cx, mx
     done = wait_idle(client, run["session"]["id"])
     assert done["state"] == "idle", _notes(client, run["session"]["id"])
     c = _calls(cx)[-1]
-    assert c["profile"]["web_search"] == "disabled" and c["box"]["proxy"]     # no web: neither tool nor site
+    assert "web_search" not in c["profile"] and c["box"]["proxy"]               # the wall is the network, not a switch
 
 
 def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(client, topic, cx, mx):
@@ -817,7 +845,7 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
     assert "codex" in mcp_bridge.marks()["old"]
     assert client.get("/api/mcp").json()["servers"][1]["engine_auth"] == ["Codex"]
     if shutil.which("bwrap") and shutil.which("socat"):
-        config.update_config(protect_secrets=True)              # its files hidden: its local servers run outside
+        config.update_config(permission_mode="sandbox")             # walls: its local servers run outside
         s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
         assert wait_idle(client, s["id"])["state"] == "idle"
         c = _calls(cx)[-1]
@@ -829,23 +857,29 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
 
 
 @needs_bwrap
-def test_codex_under_protect_the_secrets_cannot_read_them_but_its_maxxing_can(client, topic, cx, mx):
-    """Codex has no rules to refuse a file with: under "Protect the secrets" (on by default) the vault is hidden from
-    it - a `cat` gets nothing - while its `maxxing` runs outside and still sees the keys; the rest stays full access."""
+def test_codex_hides_the_secrets_in_sandbox_mode_only_and_says_so_once(client, topic, cx, mx):
+    """Codex has no rules to refuse a file with: "Protect the secrets" is applied by the walls of Sandbox mode (a `cat`
+    gets nothing while its `maxxing` runs outside and still sees the keys) and by nothing else - a plain session runs
+    with the engine as it is, and the first turn says so (once)."""
     _openai()
-    s = client.post("/api/sessions", json={"path": topic, "message":
-                    f"SHELL: cat {mx['state']}/secrets.json; echo; maxxing keys list"}).json()
+    cat = f"SHELL: cat {mx['state']}/secrets.json; echo; maxxing keys list"
+    s = client.post("/api/sessions", json={"path": topic, "message": cat}).json()      # protect_secrets on (default)
+    done = wait_idle(client, s["id"])
+    assert done["state"] == "idle", _notes(client, s["id"])
+    assert "sk-openai-test" in "".join(_texts(client, s["id"]))                    # not applied outside the Sandbox
+    note = "Codex does not apply the deny rules or Protect the secrets outside Sandbox mode."
+    assert _notes(client, s["id"]).count(note) == 1
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
+    _turns(client, s["id"], 2)
+    assert _notes(client, s["id"]).count(note) == 1                                # said once, not at every message
+    assert not [a for a in _calls(cx)[-1]["argv"] if str(a).startswith("features.")]   # its own switches: untouched
+    config.update_config(permission_mode="sandbox")                                # Sandbox mode: the walls apply
+    s = client.post("/api/sessions", json={"path": topic, "message": cat}).json()
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", _notes(client, s["id"])
     said = "".join(_texts(client, s["id"]))
-    assert "sk-openai-test" not in said and "MY_OPENAI" in said, said        # hidden from it, seen by its CLI
-    argv = _calls(cx)[-1]["argv"]
-    for f in ("apps", "plugins", "browser_use", "computer_use", "hooks", "image_generation", "daemon_auto_start"):
-        assert f"features.{f}=false" in argv                                  # its own ways around Harness, off
-    config.update_config(protect_secrets=False)
-    s = client.post("/api/sessions", json={"path": topic, "message": f"SHELL: cat {mx['state']}/secrets.json"}).json()
-    wait_idle(client, s["id"])
-    assert "sk-openai-test" in "".join(_texts(client, s["id"]))               # off: as Claude Code's shell
+    assert "sk-openai-test" not in said and "MY_OPENAI" in said, said              # hidden from it, seen by its CLI
+    assert note not in _notes(client, s["id"])
 
 
 def test_codex_cost_is_estimated_at_list_prices():
@@ -856,3 +890,92 @@ def test_codex_cost_is_estimated_at_list_prices():
     assert codex.cost_of("gpt-6-luna", u, table) == round(400 * 2e-6 + 800 * 2e-7 + 40 * 1e-5, 6)
     assert codex.cost_of("openai/gpt-6-luna", u, table) > 0                  # its OpenRouter id
     assert codex.cost_of("unknown", u, table) == 0.0 and codex.cost_of("", u, table) == 0.0
+
+
+# ---- what an engine says it can do holds: budgets, end of turn, the start command, interrupts ---------------------
+def test_a_budget_is_refused_when_the_engine_cannot_price_the_turn(cx, mx):
+    from maxxing.engines import codex
+    assert engines.unsupported("codex", agent=True, budget=True, model="gpt-6-luna") == ""      # a list price
+    why = engines.unsupported("codex", agent=True, budget=True, model="gpt-9-unpriced")
+    assert "a budget" in why and "cannot put a price" in why
+    assert engines.unsupported("codex", agent=True, budget=True, model="openrouter/openai/gpt-6-luna") == ""
+    assert engines.unsupported("opencode", agent=True, budget=True, model="openrouter/x/y") == ""   # it reports dollars
+    assert engines.unsupported("claude-code", agent=True, budget=True, model="sonnet") == ""
+    assert engines.unsupported("codex", agent=True, budget=False, model="gpt-9-unpriced") == ""    # no budget: fine
+    (codex.codex_home()).mkdir(parents=True, exist_ok=True)                                      # a ChatGPT plan
+    (codex.codex_home() / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"refresh_token": "r"}}))
+    assert "cannot put a price" in engines.unsupported("codex", agent=True, budget=True, model="gpt-6-luna")
+    assert engines.unsupported("codex", agent=True, budget=True, model="openrouter/openai/gpt-6-luna") == ""
+    # a turn the engine could not price says "cost unknown", never 0 dollars
+    rc, evs, _ = _helper("codex", mx, mx["ws"], "hi", model="gpt-9-unpriced")
+    res = _results(evs)[-1]
+    assert res["ok"] and res["cost_kind"] == "none" and "cost_usd" not in res
+
+
+@pytest.mark.parametrize("eng,model", [("opencode", "openrouter/openrouter/free"), ("codex", "gpt-6-luna")])
+def test_an_exit_without_the_end_of_the_turn_is_a_failed_turn(oc, cx, mx, eng, model):
+    _key()
+    rc, evs, _ = _helper(eng, mx, mx["ws"], "NOEND please", model=model)
+    res = _results(evs)[-1]
+    assert not res["ok"] and res["stop_reason"] == "error" and rc == 1
+    assert "ended without a result" in res["errors"][0]
+    rc, evs, _ = _helper(eng, mx, mx["ws"], "fine", model=model, thread="t-2")   # the same engine, a whole turn
+    assert _results(evs)[-1]["ok"] and rc == 0
+
+
+@pytest.mark.parametrize("eng", ["opencode", "codex"])
+def test_a_start_command_with_a_field_this_version_does_not_know_is_refused(oc, cx, mx, eng):
+    import subprocess
+    import sys
+    for bad in ({"policy": {"walled": True, "deny_everything": ["x"]}}, {"future_restriction": True}):
+        start = json.loads(contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t")))
+        start["spec"].update(bad)
+        p = subprocess.run([sys.executable, "-m", f"maxxing.engines.{eng}"], input=json.dumps(start) + "\n",
+                           cwd=mx["ws"], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+        field = "deny_everything" if "policy" in bad else "future_restriction"
+        assert p.returncode == 1 and field in p.stderr and "not run" in p.stderr, (p.returncode, p.stderr)
+        res = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")][-1]
+        assert res["type"] == "result" and not res["ok"] and field in res["errors"][0]
+    with pytest.raises(contract.SpecError):
+        contract.Policy.from_json({"walled": True, "nope": 1})
+    assert contract.Policy.from_json({"walled": True}).walled
+
+
+def test_an_answer_command_is_said_not_ignored_and_an_event_is_stamped_and_checked(oc, mx):
+    import subprocess
+    import sys
+    start = contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t-9",
+                                                 model="openrouter/openrouter/free", mcp_strict=True))
+    p = subprocess.run([sys.executable, "-m", "maxxing.engines.opencode"],
+                       input=start + contract.cmd_answer("a1", True) + contract.cmd_message("hi"),
+                       cwd=mx["ws"], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    evs = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    assert any(e["type"] == "note" and e["level"] == "error" and "asks nothing" in e["text"] for e in evs)
+    from maxxing.engines import helper
+    import io
+    import contextlib
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        helper.emit({"type": "note", "text": "no version"})            # stamped
+        helper.emit({"v": 2, "type": "note"})                          # no text: not an event
+        helper.emit({"v": 2, "type": "weird"})
+    assert json.loads(out.getvalue()) == {"v": 2, "type": "note", "text": "no version"}
+    assert err.getvalue().count("event dropped") == 2 and "unknown type" in err.getvalue()
+
+
+def test_an_interrupt_that_arrives_before_its_turn_exists_still_stops_it(oc, mx):
+    """A message and a Stop in the same breath: the turn is made already interrupted, the CLI never runs."""
+    import subprocess
+    import sys
+    before = len(_calls(oc))
+    start = contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t-7",
+                                                 model="openrouter/openrouter/free", mcp_strict=True))
+    p = subprocess.run([sys.executable, "-m", "maxxing.engines.opencode"],
+                       input=start + contract.cmd_message("hello") + contract.cmd_interrupt(),
+                       cwd=mx["ws"], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "MAXXING_STATE": str(mx["state"])})
+    res = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")][-1]
+    assert res["type"] == "result" and res["stop_reason"] == "interrupted" and not res["ok"], p.stdout
+    assert len(_calls(oc)) == before and p.returncode == 0
