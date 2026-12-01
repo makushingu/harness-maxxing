@@ -962,6 +962,8 @@ export type Settings = {
   alert_spend_factor?: number
   alert_turn_usd?: number
   alert_tool_errors?: boolean
+  /** ...a window of the Claude plan (5 hours, 7 days) is this % used (0 = off, default 80) */
+  plan_alert_pct?: number
   usage_widget: boolean
   /** Settings -> Features: the Tasks page (/tasks), its sidebar entry and dashboard widget (off when new) */
   tasks_page?: boolean

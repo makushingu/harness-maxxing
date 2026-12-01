@@ -137,6 +137,7 @@ function BudgetCard() {
 }
 
 const SPEND_FACTORS = [0, 2, 3, 5, 10]
+const PLAN_PCTS = [0, 50, 70, 80, 90, 95]
 
 /** Usage alerts: the feed says when a day, an agent or a turn leaves the usual range (server/maxxing/usage_alerts.py;
  *  config `alert_spend_factor`, `alert_turn_usd`, `alert_tool_errors`). Nothing is stopped: that is the budgets' job. */
@@ -153,6 +154,8 @@ function AlertsCard() {
     if (!Number.isFinite(n) || n < 0 || n > 100000 || Math.round(n * 100) / 100 === saved) return
     save.mutate({ alert_turn_usd: Math.round(n * 100) / 100 })
   }
+  const plan = s?.plan_alert_pct ?? 80
+  const plans = PLAN_PCTS.includes(plan) ? PLAN_PCTS : [...PLAN_PCTS, plan].sort((a, b) => a - b)
   const factors = SPEND_FACTORS.includes(factor) ? SPEND_FACTORS : [...SPEND_FACTORS, factor].sort((a, b) => a - b)
   return (
     <SettingsCard title={t('stats.alerts')} description={t('stats.alertsDesc')}>
@@ -180,6 +183,17 @@ function AlertsCard() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
+        />
+      </SettingRow>
+      <SettingRow label={t('stats.alertPlan')} description={t('stats.alertPlanDesc')} htmlFor="mx-alert-plan">
+        <Select
+          id="mx-alert-plan"
+          data-testid="alert-plan"
+          className="w-36"
+          disabled={!s}
+          value={String(plan)}
+          onValueChange={(v) => save.mutate({ plan_alert_pct: Number(v) })}
+          options={plans.map((p) => ({ value: String(p), label: p ? t('stats.alertPlanFrom', { n: p }) : t('stats.alertOff') }))}
         />
       </SettingRow>
       <SettingRow label={t('stats.alertErrors')} description={t('stats.alertErrorsDesc')} htmlFor="mx-alert-errors">

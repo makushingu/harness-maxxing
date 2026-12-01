@@ -8,6 +8,9 @@ Looked at when a turn ends (api/stats._turn_end), three causes, each with its ow
 - **an expensive turn** (`alert_turn_usd`, 0 = off): one turn cost at least this amount;
 - **a turn whose tools failed** (`alert_tool_errors`, on by default): at least ERRORS_MIN tool calls of the turn
   failed, and at least half of them - Claude kept trying something that does not work.
+- **the Claude plan's window** (`plan_alert_pct`, 80 by default, 0 = off): the 5-hour or the 7-day window of a
+  subscription is used at least that much. Read from the `rate_limit_event` Claude Code already prints in the stream
+  (claude_auth.record_limits -> `plan_check`: no extra call); once per window and reset time, not per day.
 One event per cause and per day (per session and turn for the last two): never a second one for the same thing.
 Nothing is stopped: that is the budgets' job (budget.py, agents.py). Costs are the ones of the Usage page (the price
 Claude Code reports: real money with an API key, the price of the same tokens on a subscription).
@@ -27,6 +30,8 @@ from .sessions import store
 
 log = logging.getLogger("maxxing.usage_alerts")
 
+PLAN_PCT_DEFAULT = 80
+PLAN_WINDOWS = (("five_hour", "5-hour"), ("seven_day", "7-day"))
 FACTOR_DEFAULT = 3.0
 FACTOR_MIN, FACTOR_MAX = 1.5, 100.0
 TURN_USD_MAX = 100000.0
@@ -42,11 +47,13 @@ OPEN = [{"id": "open", "label": "Open", "style": "link"}]
 
 
 def settings() -> dict:
-    """{spend_factor, turn_usd, tool_errors}: what is on, with the values in use (a damaged value = its default)."""
+    """{spend_factor, turn_usd, tool_errors, plan_pct}: what is on, with the values in use (a damaged value = its
+    default)."""
     cfg = config.load_config()
     return {"spend_factor": _number(cfg.get("alert_spend_factor"), FACTOR_DEFAULT, FACTOR_MIN, FACTOR_MAX),
             "turn_usd": _number(cfg.get("alert_turn_usd"), 0.0, 0.01, TURN_USD_MAX),
-            "tool_errors": cfg.get("alert_tool_errors", True) is not False}
+            "tool_errors": cfg.get("alert_tool_errors", True) is not False,
+            "plan_pct": _number(cfg.get("plan_alert_pct"), float(PLAN_PCT_DEFAULT), 1.0, 100.0)}
 
 
 def _number(raw, default: float, low: float, high: float) -> float:
@@ -211,6 +218,60 @@ def _turn(session: dict, result: dict | None, s: dict) -> None:
                       f"“{_title(session)}”: {failed} of its last {shown} tool calls failed ({total} in the turn). "
                       "The ⚙ under the answer -> Turn details lists them.", "warning", "system",
                       _session_url(session), dedupe=f"usage:errors:{sid}:{turn}", actions=OPEN)
+
+
+def _plan_said(key: str) -> bool:
+    """True the first time `key` (window + reset time) is said; the last PLAN_KEPT are remembered, even when the
+    notification was deleted from the feed."""
+    p = config.state_dir() / "plan_alerts.json"
+    with _said_lock:
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            d = []
+        d = [x for x in d if isinstance(x, str)] if isinstance(d, list) else []
+        if key in d:
+            return False
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d[-PLAN_KEPT + 1:] + [key]))
+        tmp.replace(p)
+        return True
+
+
+PLAN_KEPT = 20
+
+
+def plan_check(windows: dict, now: float | None = None) -> None:
+    """`windows` = {five_hour|seven_day: {utilization 0..1, resets_at}} as claude_auth.record_limits keeps them: one
+    event in the feed the first time a window reaches `plan_alert_pct` (once per window and reset time)."""
+    pct_at = settings()["plan_pct"]
+    if not pct_at:
+        return
+    from . import feed
+    now = time.time() if now is None else now
+    for key, label in PLAN_WINDOWS:
+        w = windows.get(key)
+        if not isinstance(w, dict) or not isinstance(w.get("utilization"), (int, float)):
+            continue
+        pct = float(w["utilization"]) * 100
+        reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) and not isinstance(w.get("resets_at"), bool) else None
+        if not math.isfinite(pct) or pct < pct_at or (reset is not None and reset <= now):
+            continue
+        if not _plan_said(f"{key}:{round(reset / 3600) if reset else store.day_of(now)}"):
+            continue
+        from datetime import datetime
+        when = ""
+        if reset:
+            try:
+                from zoneinfo import ZoneInfo
+                z = ZoneInfo(config.load_config().get("timezone") or "UTC")
+                when = f" It resets at {datetime.fromtimestamp(reset, z):%a %H:%M}."
+            except Exception:  # noqa: BLE001
+                when = ""
+        feed.post(f"Claude plan: the {label} window is at {pct:.0f} %",
+                  f"The {label} limit of your Claude plan is {pct:.0f} % used (alert from {pct_at:.0f} %, Settings -> "
+                  f"Usage).{when} Scheduled jobs and agents stop when it is full.", "warning", "system", URL,
+                  dedupe=f"usage:plan:{key}:{round(reset / 3600) if reset else store.day_of(now)}", actions=OPEN)
 
 
 def enabled() -> bool:

@@ -115,6 +115,9 @@ set first. Nothing is stopped by an alert (a budget does that); each one is said
 - **A turn that keeps failing** (on): at least 8 tool calls of a turn failed, and at least half of them: Claude kept
   trying something that does not work. The notification opens the session; **Turn details** (the ⚙ under the
   answer) lists the calls.
+- **Claude plan almost full** (on, from 80 %): the 5-hour or the 7-day window of your Claude plan reaches that share
+  (50, 70, 80, 90, 95 %, or **Off**). One notification per window, saying when it resets; it opens Settings -> Usage.
+  Read from the answers Claude already gives, so it costs nothing and exists only on a subscription.
 
 ## Logs
 

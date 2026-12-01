@@ -41,9 +41,35 @@ def test_defaults_and_setting(client, topic):
     assert client.put("/api/settings", json={"alert_spend_factor": True}).status_code == 422      # true is not 1
     s = client.put("/api/settings", json={"alert_spend_factor": 0, "alert_turn_usd": 2.5, "alert_tool_errors": False}).json()
     assert (s["alert_spend_factor"], s["alert_turn_usd"], s["alert_tool_errors"]) == (0.0, 2.5, False)
-    assert usage_alerts.settings() == {"spend_factor": 0.0, "turn_usd": 2.5, "tool_errors": False}
+    assert usage_alerts.settings() == {"spend_factor": 0.0, "turn_usd": 2.5, "tool_errors": False, "plan_pct": 80.0}
     config.update_config(alert_spend_factor="lots", alert_turn_usd=float("nan"))                 # edited by hand
     assert usage_alerts.settings()["spend_factor"] == 3.0 and usage_alerts.settings()["turn_usd"] == 0.0
+
+
+def test_the_plan_window_alert_is_said_once_per_window(client, topic):
+    from maxxing import claude_auth
+    assert client.get("/api/settings").json()["plan_alert_pct"] == 80
+    r = client.put("/api/settings", json={"plan_alert_pct": 101})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_plan_alert_pct"
+    assert client.put("/api/settings", json={"plan_alert_pct": True}).status_code == 422
+    reset = time.time() + 3 * 3600
+    ev = lambda f, w: {"unifiedWindows": {"five_hour": {"utilization": f, "resetsAt": reset},          # noqa: E731
+                                          "seven_day": {"utilization": w, "resetsAt": reset + 5 * DAY}}}
+    claude_auth.record_limits(ev(0.79, 0.2))                   # under the threshold: nothing
+    assert _events("claude plan") == []
+    claude_auth.record_limits(ev(0.83, 0.2))
+    claude_auth.record_limits(ev(0.9, 0.2))                    # same window: not again
+    claude_auth.record_limits(ev(0.9, 0.2))
+    evs = _events("claude plan")
+    assert len(evs) == 1 and "5-hour" in evs[0]["title"] and "83 %" in evs[0]["title"] and evs[0]["url"] == "/settings/usage"
+    claude_auth.record_limits(ev(0.9, 0.95))                   # the week is another window
+    assert len(_events("claude plan")) == 2
+    reset += 5 * 3600                                          # next 5-hour window: said again
+    claude_auth.record_limits({"unifiedWindows": {"five_hour": {"utilization": 0.85, "resetsAt": reset}}})
+    assert len(_events("claude plan")) == 3
+    client.put("/api/settings", json={"plan_alert_pct": 0})   # off
+    claude_auth.record_limits({"unifiedWindows": {"five_hour": {"utilization": 0.99, "resetsAt": reset + 7 * 3600}}})
+    assert len(_events("claude plan")) == 3
 
 
 def test_an_unusual_day_is_said_once(client, topic):
