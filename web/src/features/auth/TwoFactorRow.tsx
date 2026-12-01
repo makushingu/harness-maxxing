@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { qk, useForgetBrowsers, useSetTwoFactor } from '@/lib/queries'
+import { qk, secondFactorKey, useForgetBrowsers, useSetTwoFactor } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import { useT } from '@/i18n'
 import type { TwoFactorChallenge } from '@/lib/types'
@@ -109,6 +109,10 @@ export function TwoFactorRow({ on, id = 'tg-2fa' }: { on: boolean; id?: string }
               onDone={(err) => {
                 setChallenge(null)
                 qc.invalidateQueries({ queryKey: qk.telegram.all })
+                // what the approval changed: the second factor and the security report (Settings -> Security)
+                qc.invalidateQueries({ queryKey: secondFactorKey })
+                qc.invalidateQueries({ queryKey: qk.authState })
+                qc.invalidateQueries({ queryKey: ['system', 'security'] })
                 if (err === null) toast.success(t('twofa.enabled'))
                 else if (err) toast.error(err)
               }}
