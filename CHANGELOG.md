@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 
 ## Unreleased
 
+## 2.0.0-alpha.180 - 2026-12-01
+
 Changed:
 - **Mac and Windows installs follow the published versions.** The macOS installer and `install.ps1` now install the `stable` branch like Linux (they took the work in progress before); the Windows command now points to `.../stable/install.ps1`.
 - **Windows: `uninstall.ps1`** removes Harness Maxxing from its WSL distribution, the "Harness Maxxing (WSL)" task and, only on your explicit yes and only if the installer created it, the distribution. `install.ps1` also accepts Fedora and Arch based distributions and downloads over HTTPS only.

@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+## 2.0.0-alpha.180 - 2026-12-01
+
 - Installers: default branch `stable` in `install-macos.sh`, `install.ps1` (`HM_BRANCH`) and the macOS hand-off of `install.sh`; `install.ps1` curl with `--proto '=https' --tlsv1.2`, apt/dnf/pacman for curl, writes `%LOCALAPPDATA%\HarnessMaxxing\wsl-install.json` (`distro`, `created`) read by the new `uninstall.ps1`.
 - `install.sh`: `align_tz` uses `$CRON_SVC`; `firewalld_on` removes the default-zone services except ssh and dhcpv6-client (only when we turn firewalld on); `pkg_install` pacman prints a notice (fd 3 when the spinner is on) before the `-Syu` fallback.
 - `cmd_core`: `is_wsl()` / `check_wsl()` (id `wsl`, WARN when systemd is off, INFO reminder otherwise); hints of `check_crontab`, `check_timezone`, `check_disk` per platform (mac, user mode); `cmd_uninstall` also recognises the macOS wrapper (`Harness Maxxing command`).
