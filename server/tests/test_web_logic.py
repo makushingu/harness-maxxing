@@ -1264,3 +1264,11 @@ def test_a_drag_that_ends_off_the_device_picture_stops_at_its_edge_instead_of_ta
     assert out == [{"x": 540, "y": 1080, "sw": 1080, "sh": 2160}, None, {"x": 0, "y": 2160, "sw": 1080, "sh": 2160}]
     src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
     assert "const p1 = at(e.clientX, e.clientY, true)" in src
+
+
+def test_the_agent_card_delay_is_not_restarted_by_moving_inside_the_same_link():
+    src = (WEB / "features" / "agents" / "AgentHover.tsx").read_text(encoding="utf-8")
+    over = src[src.index("onPointerOver={(e) => {"):src.index("onPointerLeave=")]
+    assert "if (!(openTimer.current && pending.current === link)) show(link, PREVIEW_DELAY_MS)" in over
+    show = src[src.index("const show = (el: HTMLAnchorElement"):src.index("const hide =")]
+    assert "pending.current = el" in show
