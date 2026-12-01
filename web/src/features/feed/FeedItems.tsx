@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowUpRight, Bell, Check, CheckCheck, CheckCircle2, CircleAlert, Eye, Info, MoreHorizontal, Settings2, Trash2, TriangleAlert, X } from 'lucide-react'
-import { useDeleteFeedEvent, useFeed, useFeedAct, useMarkFeedRead } from '@/lib/queries'
+import { feedReadUpto, useDeleteFeedEvent, useFeed, useFeedAct, useMarkFeedRead } from '@/lib/queries'
 import type { FeedAction, FeedEvent, FeedLevel } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -203,7 +203,7 @@ export function FeedPanel({ className }: { className?: string }) {
           </button>
         )}
         <Tooltip content={t('feed.markAllRead')}>
-          <Button variant="ghost" size="icon-sm" className="size-7" disabled={!unread} onClick={() => read.mutate({ all: true, upto: data?.events.length ? Math.max(...data.events.map((e) => e.id)) : undefined })} aria-label={t('feed.markAllRead')}>
+          <Button variant="ghost" size="icon-sm" className="size-7" disabled={!unread} onClick={() => read.mutate({ all: true, ...feedReadUpto(data?.events ?? []) })} aria-label={t('feed.markAllRead')}>
             <CheckCheck />
           </Button>
         </Tooltip>

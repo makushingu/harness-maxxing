@@ -137,7 +137,7 @@ function buildState(scenario) {
     loginFails: [], // timestamps
     lockUntil: 0,
     onboarding_completed: ready,
-    settings: { timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, donation_hidden: false,
+    settings: { timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false,
       ...Object.fromEntries(PAGE_FLAGS.map((k) => [k, MOCK_ALL])), sidebar_order: [], nav_badges_hidden: [] },
     claude: {
       installed: true, version: '2.4.1',
@@ -1145,7 +1145,7 @@ function R(method, pattern, handler, opts = {}) {
 }
 
 /* ---- auth */
-R('GET', '/api/auth/state', ({ authed }) => ({ setup_required: S.setup_required, authenticated: authed, version: VERSION, onboarding_completed: S.onboarding_completed, language: S.settings.language }), { public: true })
+R('GET', '/api/auth/state', ({ authed }) => ({ setup_required: S.setup_required, authenticated: authed, version: VERSION, onboarding_completed: S.onboarding_completed, language: S.settings.language, name: '' }), { public: true })
 
 R('POST', '/api/auth/setup', ({ body, res }) => {
   if (!S.setup_required) fail(409, 'already_setup', 'Setup has already been completed')
@@ -2051,7 +2051,7 @@ R('GET', '/api/settings', () => S.settings)
 R('PUT', '/api/settings', ({ body }) => {
   if (body.language !== undefined && !UI_LANGS.includes(body.language)) fail(422, 'invalid', `language must be one of ${UI_LANGS.join(', ')}`)
   if (body.public_url !== undefined && body.public_url && !/^https?:\/\//.test(body.public_url)) fail(422, 'invalid', 'public_url must start with http(s)://')
-  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
+  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'archive_keep_days', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
   return S.settings
 })
 /* ---- feedback: checked first (a word decides here: "bug" or "idea" is sent, "model" or "API" is for this
@@ -2191,6 +2191,24 @@ R('POST', '/api/memory/review/:pid/:action', ({ params }) => {
   else MOCK_REVIEW.list = MOCK_REVIEW.list.filter((x) => x !== it)
   return { result: params.action === 'accept' ? 'added' : params.action === 'undo' ? 'taken back' : 'rejected' }
 })
+// Settings -> Webhooks: one older generic hook without a secret (open), new ones as the server makes them
+function mockHook(b, id) {
+  const tr = { methods: ['POST'], max_mb: 10, reply: 'now', source: 'generic', ...(b.trigger || {}) }
+  const secret = !!b.secret || (tr.source === 'generic' && !tr.unsigned)
+  if (tr.source !== 'generic') delete tr.unsigned
+  return { id, name: b.name, description: b.description || '', enabled: true, created: now(), owner: null, trigger: tr, action: b.action || { kind: 'store' },
+    queue: { parallel: 1, max_waiting: 50 }, report: b.report || 'fail', url: `https://ui.example.com/api/in/${id}tok`, has_secret: secret, has_sign: false,
+    needs_secret: false, open: tr.source === 'generic' && !secret, last_call: null, calls_24h: 0, waiting: 0 }
+}
+const mockHooks = () => (S.mockHooks ??= [mockHook({ name: 'Old form', trigger: { kind: 'in', source: 'generic', unsigned: false }, action: { kind: 'store' } }, 'w_old1')].map((h) => ({ ...h, has_secret: false, open: true })))
+R('GET', '/api/webhooks', () => ({ hooks: mockHooks(), feed_hooks: [], https: true }))
+R('GET', '/api/webhooks/:id/calls', () => ({ calls: [] }))
+R('GET', '/api/webhooks/:id/data', () => ({ rows: [], stats: { rows: 0, today: 0, days: [], last_id: 0 } }))
+R('POST', '/api/webhooks', ({ body }) => {
+  const h = mockHook(body, 'w_' + Math.random().toString(16).slice(2, 10))
+  mockHooks().push(h)
+  return h.has_secret && !body.secret ? { ...h, new_secret: 'mock-made-secret-0123456789abcdef' } : h
+})
 // the day's spend of the mock is fixed: $8.40
 R('GET', '/api/stats/budget', () => ({ usd_per_day: S.settings.daily_budget_usd || 0, spent_today: 8.4, reached: !!S.settings.daily_budget_usd && S.settings.daily_budget_usd <= 8.4 }))
 function mockTokenStats() {
@@ -2263,8 +2281,12 @@ function mockAgents() {
       { last_run: { id: 'm2', at: t - 3 * HOUR, kind: 'result', text: 'Fixed 7 typos in drafts/2026-10-payment-methods.md and flagged one claim without a source.', ok: true }, thread_unread: 1 }),
     base('seo', 'rank-watch', 'Rank Watch', 'Checks the rankings of the 40 tracked keywords every morning.', { color: 'blue', skin: 'brown', hair: 'bun', hair_color: 'black', face: 'smile', accessory: 'headphones' },
       { last_run: { id: 'm3', at: t - 20 * HOUR, kind: 'result', text: 'Two keywords moved into the top 3: "speed up checkout" and "cart abandonment".', ok: true } }),
-  ]
+    base('seo', 'audit', 'Site Audit', 'Crawls the site every night and lists broken links.', { color: 'violet', skin: 'light', hair: 'short', hair_color: 'red', face: 'focused', accessory: 'none' },
+      { last_run: { id: 'm4', at: t - 2 * HOUR, kind: 'result', text: 'The crawl stopped: the site answered 503.', ok: false } }),
+  ].map((a) => ({ ...a, ...(agentSeen[a.path] || {}) }))
 }
+// POST /seen: what the user marked as read (thread, and failed runs with `errors`)
+const agentSeen = {}
 /* ---- Jarvis (/jarvis, MOCK_FEATURES=all): its conversation (a session of jarvis/main) and its work board */
 const JARVIS_PATH = 'projects/jarvis/topics/main'
 let jarvisSid = ''
@@ -2297,6 +2319,11 @@ R('GET', '/api/agents/:project/:topic/:name', ({ params }) => {
   return { ...a, crons: [], webhooks: [], trigger_stats: {} }
 })
 R('GET', '/api/agents/:project/:topic/:name/thread', () => ({ messages: [] }))
+R('POST', '/api/agents/:project/:topic/:name/seen', ({ params, body }) => {
+  const path = `${topicPath(params.project, params.topic)}/agents/${params.name}`
+  agentSeen[path] = { ...(agentSeen[path] || {}), thread_unread: 0, ...(body?.errors ? { failed_seen: true } : {}) }
+  return { ok: true }
+})
 R('GET', '/api/agents/layout', () => ({ projects: [], colors: {}, agents: {} }))
 // MOCK_FEATURES=all: three chats (a DM with unread messages, a quiet DM, a group) for the Team bubbles.
 const TEAM = (() => {

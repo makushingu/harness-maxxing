@@ -11,10 +11,17 @@ message once), prices their usage (`PRICES`, list prices per million tokens) and
 `result` would (cost_usd, tokens, days): the budget, the agent page and Stats then count it. `estimated_usd` in
 the meta keeps what was estimated. Done once per turn (the `mx_done` line is remembered). Claude Code still saves
 the cost of a turn stopped by SIGTERM in its thread: the next `--resume` reports it in its total, so the estimate
-is kept in `thread_cost.estimated` and taken off that next turn (store.turn_cost). STDLIB ONLY.
+is kept in `thread_cost.estimated` and taken off that next turn (store.turn_cost).
+
+Output tokens: the `output` of a `usage` event can be a PARTIAL snapshot taken while the call was still being written
+(Claude Code: 412 tokens where its `result` says 6 953), so a turn that never reached its `result` would be charged a
+fraction of its real output. Each call's output is therefore also ESTIMATED from what the call wrote (the text,
+reasoning and tool calls that follow its `usage` event in the journal) by its engine (`Engine.estimate_output`),
+and the larger is kept.
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
 
@@ -32,15 +39,29 @@ def cost_of(usage: dict, model: str, engine: str = "") -> float:
     return float(engines.driver(engine or engines.DEFAULT).estimate_cost(model, usage) or 0.0)
 
 
+def _written(ev: dict) -> int:
+    """Characters of an event of the model's own output (a text, a thought, the name and input of a tool call)."""
+    t = ev.get("type")
+    if t in ("assistant", "thinking"):
+        return len(str(ev.get("text") or ""))
+    if t == "tool_use":
+        return len(str(ev.get("name") or "")) + len(json.dumps(ev.get("input") or {}, ensure_ascii=False))
+    return 0
+
+
 def last_turn(lines, at: float | None = None, engine: str = "") -> tuple[dict | None, dict, float]:
     """The ended turn of a journal (its lines after the last `mx_user`, or after the one sent at `at` - meta
     last_turn.at - when a message queued meanwhile already started) -> (its `mx_done` line, None unless the turn
     ended without a `result` - its timeout, a crash - and was not stopped by the owner; its usage {input, output,
     cache_read, cache_write} summed over every call to the model; its estimated cost). Old (raw) and current
-    journals alike: `journal.events` gives one `usage` event per call, sub-agents included (an old journal only: the runner stores none)."""
-    calls: list[tuple[dict, str]] = []
+    journals alike: `journal.events` gives one `usage` event per call, sub-agents included (an old journal only: the
+    runner stores none)."""
+    from . import engines
+    calls: list[list] = []                              # [usage event, model, characters written by the call]
+    now: dict[bool, list | None] = {False: None, True: None}    # the call being written: the model's, a sub-agent's
     done, result, mine = None, False, False
-    for ev in journal.events(lines, ("mx_user", "mx_done", "usage", "result"), sub=True):
+    for ev in journal.events(lines, ("mx_user", "mx_done", "usage", "result", "assistant", "thinking", "tool_use"),
+                             sub=True):
         t = ev.get("type")
         if t == "mx_user":
             if ev.get("injected") is True:
@@ -48,6 +69,7 @@ def last_turn(lines, at: float | None = None, engine: str = "") -> tuple[dict | 
             if mine:
                 break                                   # the next message's turn: the one at `at` is over
             calls, done, result = [], None, False
+            now = {False: None, True: None}
             v = ev.get("at") if at else None
             mine = bool(at) and abs((float(v) if isinstance(v, (int, float)) else 0.0) - float(at)) < 1e-3
         elif t == "result":
@@ -55,9 +77,14 @@ def last_turn(lines, at: float | None = None, engine: str = "") -> tuple[dict | 
         elif t == "mx_done":
             done = ev
         elif t == "usage":
-            calls.append((ev, str(ev.get("model") or "")))
+            now[bool(ev.get("sub"))] = [ev, str(ev.get("model") or ""), 0]
+            calls.append(now[bool(ev.get("sub"))])
+        elif now[bool(ev.get("sub"))] is not None:      # what follows a `usage` event up to the next is that call's
+            now[bool(ev.get("sub"))][2] += _written(ev)
     if done is None or result or done.get("stopped"):
         return None, {}, 0.0                            # a stop or a steer by the owner: not a lost turn
+    drv = engines.driver(engine or engines.DEFAULT)
+    calls = [({**u, "output": drv.estimate_output(chars, int(u.get("output") or 0))}, model) for u, model, chars in calls]
     usage = {k: sum(int(u.get(k) or 0) for u, _ in calls) for k in USAGE_KEYS}
     return done, usage, round(sum((cost_of(u, model, engine) for u, model in calls), 0.0), 6)
 

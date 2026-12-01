@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from maxxing import cmd_core, depcheck
+from maxxing.engines import contract
 
 
 def test_lockfile_readers(tmp_path):
@@ -53,15 +54,72 @@ def test_skill_listing(tmp_path, monkeypatch):
         d = tmp_path / "skills" / f"s{i}"
         d.mkdir(parents=True)
         d.joinpath("SKILL.md").write_text(f"---\nname: s{i}\ndescription: {'x' * 4000}\n  more words\nlicense: MIT\n---\nbody\n")
+    hidden = tmp_path / "skills" / "h"
+    hidden.mkdir()
+    hidden.joinpath("SKILL.md").write_text("---\nname: h\ndescription: only by /h\ndisable-model-invocation: true\n---\n")
     st = depcheck.skill_listing([tmp_path / "skills", tmp_path / "none"])
-    assert st["count"] == 3 and st["chars"] == 3 * (2 + 4000 + 11)
+    assert st["count"] == 3 and st["chars"] == 3 * (2 + 4000 + 11)       # the hidden one is not listed: not counted
     monkeypatch.setattr(cmd_core, "skills_target", lambda: tmp_path / "none")
+    monkeypatch.setattr(cmd_core.config, "claude_dir", lambda: tmp_path / "claude")
     c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
     assert c is None                                                   # no skills in the workspace
     (tmp_path / "ws" / ".claude").mkdir(parents=True)
     (tmp_path / "ws" / ".claude" / "skills").symlink_to(tmp_path / "skills")
     c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
-    assert c["level"] == "info" and "3 skills" in c["title"] and "disable-model-invocation" in c["fix"]
+    assert c["level"] == "ok" and "3 skills" in c["title"]             # big, but no session says it was cut
+
+
+def _listing(claude, text, name="a.jsonl"):
+    import json
+    d = claude / "projects" / "-p"
+    d.mkdir(parents=True, exist_ok=True)
+    att = {"type": "attachment", "attachment": {"type": "skill_listing", "isInitial": True, "content": text}}
+    (d / name).write_text('{"type":"user"}\n' + json.dumps(att) + "\n")
+
+
+def test_skill_listing_reads_what_the_last_session_got(tmp_path, monkeypatch):
+    claude = tmp_path / "claude"
+    assert depcheck.last_listing(claude / "projects") is None
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron\n- mine (x)\n- rare")
+    claude.joinpath("settings.json").write_text('{"skillOverrides": {"rare": "name-only"}}')
+    live = depcheck.last_listing(claude / "projects")
+    assert live["count"] == 4 and live["dropped"] == ["maxxing-cron", "mine"]   # "name-only" by choice: not dropped
+    monkeypatch.setattr(cmd_core, "skills_target", lambda: tmp_path / "none")
+    monkeypatch.setattr(cmd_core.config, "claude_dir", lambda: claude)
+    c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
+    assert c["level"] == "info" and "2 without their description" in c["title"]
+    assert "maxxing-cron, mine" in c["detail"] and "skill_listing_fraction" in c["fix"]
+    _listing(claude, "Skills:\n- memory: Update memory", "b.jsonl")
+    import os
+    os.utime(claude / "projects" / "-p" / "a.jsonl", (1, 1))            # the newest session got them all
+    c = cmd_core.check_skill_listing({"workspace": str(tmp_path / "ws")})
+    assert c["level"] == "ok" and "1 skills listed in the last session" in c["title"]
+
+
+def test_turns_raise_the_skill_listing_budget(tmp_path, monkeypatch):
+    import json
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: claude_code.turn_settings(contract.Policy(), cfg).get("skillListingBudgetFraction")  # noqa: E731
+    assert frac({}) == claude_code.SKILL_LISTING_FRACTION == 0.03
+    assert frac({"skill_listing_fraction": 0.05}) == 0.05
+    assert frac({"skill_listing_fraction": 0}) is None                  # 0 = Claude Code's own budget
+    assert frac({"skill_listing_fraction": "bad"}) == 0.03
+    tmp_path.joinpath("settings.json").write_text('{"skillListingBudgetFraction": 0.01}')
+    assert frac({}) is None                                             # the user's own setting wins
+
+
+def test_skill_listing_fraction_true_one_or_huge_is_not_the_whole_context(tmp_path, monkeypatch):
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: claude_code.turn_settings(contract.Policy(), cfg).get("skillListingBudgetFraction")  # noqa: E731
+    assert frac({"skill_listing_fraction": True}) == 0.03               # true is not 1.0
+    assert frac({"skill_listing_fraction": 1}) is None
+    assert frac({"skill_listing_fraction": "1"}) is None
+    assert frac({"skill_listing_fraction": 0.2}) == 0.2
+    assert frac({"skill_listing_fraction": 10 ** 400}) == 0.03          # no OverflowError: the turn still starts
 
 
 def test_memory_check(tmp_path, monkeypatch):
@@ -120,3 +178,29 @@ def test_answers_are_capped_in_size_and_time(monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_transcript_gone_between_the_list_and_its_date_does_not_hide_the_listing(tmp_path):
+    import os
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+    os.symlink(claude / "projects" / "-p" / "gone.jsonl", claude / "projects" / "-p" / "b.jsonl")
+    live = depcheck.last_listing(claude / "projects")
+    assert live is not None and live["dropped"] == ["maxxing-cron"]
+
+
+def test_a_settings_json_nested_too_deep_does_not_stop_every_turn(tmp_path, monkeypatch):
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
+    tmp_path.joinpath("settings.json").write_text("[" * 100000 + "]" * 100000)
+    assert claude_code.turn_settings(contract.Policy(), {})["skillListingBudgetFraction"] == 0.03
+
+
+def test_skill_overrides_not_a_dict_still_reads_the_listing(tmp_path):
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+    for over in ('["maxxing-cron"]', '"maxxing-cron"'):
+        claude.joinpath("settings.json").write_text('{"skillOverrides": %s}' % over)
+        live = depcheck.last_listing(claude / "projects")
+        assert live is not None and live["dropped"] == ["maxxing-cron"]

@@ -21,7 +21,7 @@ def _tok(h: dict) -> str:
 
 
 def _shell(name: str, command: str, **trigger) -> dict:
-    return {"name": name, "trigger": {"kind": "in", **trigger}, "action": {"kind": "shell", "command": command}}
+    return {"name": name, "trigger": {"kind": "in", "unsigned": True, **trigger}, "action": {"kind": "shell", "command": command}}
 
 
 def _rec(hid: str, cid: str) -> dict | None:
@@ -161,7 +161,7 @@ def test_a_full_queue_answers_503(client, mx):
 
 
 def test_store_keeps_rows_and_exports_csv(client):
-    h = client.post("/api/webhooks", json={"name": "sales", "trigger": {"kind": "in"},
+    h = client.post("/api/webhooks", json={"name": "sales", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "store", "fields": {"amount": "data.amount"}, "keep": 2}}).json()
     for n in (1, 2, 3):
         _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"data": {"amount": n}, "who": "a"}).json()["call"])
@@ -205,7 +205,7 @@ def sink():
 def test_call_relays_signs_and_answers_the_caller(client, sink, monkeypatch):
     monkeypatch.setattr(webhooks.time, "sleep", lambda s: None)
     _Sink.fail_first = 1
-    h = client.post("/api/webhooks", json={"name": "relay", "trigger": {"kind": "in", "reply": "wait"},
+    h = client.post("/api/webhooks", json={"name": "relay", "trigger": {"kind": "in", "reply": "wait", "unsigned": True},
                                            "action": {"kind": "call", "url": sink, "sign": True}}).json()
     r = client.post(f"/api/hooks/{_tok(h)}", json={"a": 1})
     assert r.status_code == 201 and r.json() == {"echo": True}
@@ -219,7 +219,7 @@ def test_call_relays_signs_and_answers_the_caller(client, sink, monkeypatch):
 def test_call_template_escapes_json_and_reads_vault_keys(client, sink, monkeypatch):
     from maxxing import vault
     vault.put("SINK_TOKEN", "s3cr3t")
-    h = client.post("/api/webhooks", json={"name": "tpl", "trigger": {"kind": "in"},
+    h = client.post("/api/webhooks", json={"name": "tpl", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "call", "url": sink, "headers": {"Authorization": "Bearer {{key:SINK_TOKEN}}"},
                                                       "body": '{"content": "{{title}} / {{n}} / {{payload.n}}"}'}}).json()
     rec = _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"title": 'say "hi"\n', "n": 3}).json()["call"])
@@ -230,7 +230,7 @@ def test_call_template_escapes_json_and_reads_vault_keys(client, sink, monkeypat
 
 
 def test_notify_uses_the_feed_parsers(client):
-    h = client.post("/api/webhooks", json={"name": "shop", "trigger": {"kind": "in", "source": "generic"},
+    h = client.post("/api/webhooks", json={"name": "shop", "trigger": {"kind": "in", "source": "generic", "unsigned": True},
                                            "action": {"kind": "notify"}}).json()
     _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"title": "Hello", "level": "warning"}).json()["call"])
     ev = feed.list_events(source="shop")["events"][0]
@@ -311,9 +311,9 @@ def test_validation():
         webhooks._clean({"name": "x", "trigger": {"kind": "in", "source": "stripe", "methods": ["GET"]},
                          "action": {"kind": "shell", "command": "true"}})
     with pytest.raises(webhooks.WebhookError):
-        webhooks._clean({"name": "x", "trigger": {"kind": "in"}, "action": {"kind": "shell", "command": "a\nb"}})
+        webhooks._clean({"name": "x", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "shell", "command": "a\nb"}})
     with pytest.raises(webhooks.WebhookError):
-        webhooks._clean({"name": "x", "trigger": {"kind": "in"}, "action": {"kind": "call", "url": "http://{{host}}/x"}})
+        webhooks._clean({"name": "x", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "call", "url": "http://{{host}}/x"}})
     with pytest.raises(webhooks.WebhookError):
         webhooks._clean({"name": "x", "trigger": {"kind": "event", "on": "nope"}, "action": {"kind": "store"}})
     h = webhooks._clean({"name": "x", "trigger": {"kind": "event", "on": "agent"}, "action": {"kind": "call", "url": "https://a.example/x", "body": "raw"}})
@@ -321,7 +321,7 @@ def test_validation():
 
 
 def test_feed_webhooks_still_work_and_are_listed(client):
-    fh = feedhooks.create("legacy", "generic")
+    fh = feedhooks.create("legacy", "generic", unsigned=True)
     r = client.post(f"/api/hooks/{fh['url'].rsplit('/', 1)[-1]}", json={"title": "old"})
     assert r.status_code == 200 and feed.list_events(source="legacy")["events"][0]["title"] == "old"
     listed = client.get("/api/webhooks").json()["feed_hooks"]
@@ -374,7 +374,7 @@ def test_unauthenticated_management_is_refused(client):
 
 
 def test_remove_cleans_everything(mx):
-    h = webhooks.create({"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    h = webhooks.create({"name": "s", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
     webhooks.test(h["id"], inline=True)
     webhooks.remove(h["id"])
     assert not (webhooks._dir("data") / f"{h['id']}.db").exists() and not (mx["state"] / "webhooks" / "calls" / h["id"]).exists() \
@@ -409,14 +409,14 @@ def test_a_phone_hook_made_generic_drops_its_hashed_key(client, mx):
     h = client.post("/api/webhooks", json=_shell("p2", "true", source="phone")).json()
     client.post(f"/api/webhooks/{h['id']}/secret", json={"secret": "k3y"})
     assert config.load_secrets()["webhooks"][h["id"]]["secret"].startswith("sha256:")
-    r = client.patch(f"/api/webhooks/{h['id']}", json={"trigger": {"kind": "in", "source": "generic"}})
+    r = client.patch(f"/api/webhooks/{h['id']}", json={"trigger": {"kind": "in", "source": "generic", "unsigned": True}})
     assert r.status_code == 200, r.text
     assert not r.json().get("has_secret")      # never the key's hash as the HMAC secret: a new one is set
     assert "secret" not in config.load_secrets()["webhooks"][h["id"]]
 
 
 def test_a_worker_that_cannot_start_gives_its_slot_back(mx, monkeypatch):
-    h = webhooks.create({"name": "t", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    h = webhooks.create({"name": "t", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
     d = webhooks.Dispatcher()
     monkeypatch.setattr(webhooks, "dispatcher", d)
     real = threading.Thread.start

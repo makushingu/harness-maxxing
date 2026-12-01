@@ -28,7 +28,10 @@ def _configure(p) -> None:
 
 
 def _when(at) -> str:
-    return dt.datetime.fromtimestamp(float(at)).strftime("%Y-%m-%d %H:%M") if at else "-"
+    try:
+        return dt.datetime.fromtimestamp(float(at)).strftime("%Y-%m-%d %H:%M") if at else "-"
+    except (TypeError, ValueError, OverflowError, OSError):    # a damaged history line
+        return "-"
 
 
 def _handler(a) -> int:

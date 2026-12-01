@@ -411,10 +411,11 @@ def main() -> int:
         sid = o["resume"]
         if "RESUME_FAIL" in prompt or not (STORE / sid).exists():
             err = f"No conversation found with session ID: {sid}"
-            sys.stderr.write(err + "\n")
+            if "RESUME_FAIL0" not in prompt:
+                sys.stderr.write(err + "\n")
             if o["format"] == "stream-json":
                 emit(result(sid, model, "", ok=False, errors=[err]))
-            return 1
+            return 0 if "RESUME_FAIL0" in prompt else 1   # Claude Code 2.1.3xx: exit 0, the error in the result only
     else:
         sid = o["session_id"] or str(uuid.uuid4())
         if o["session_id"] and (STORE / sid).exists():

@@ -90,7 +90,8 @@ def _run(m: dict, csid: str, cwd: str, cfg: dict, question: str, first: bool = F
     t0 = time.time()
     res = engines.driver(engines.thread_engine(m)).fork_ask(
         csid, ASK_PREFACE + question, cwd=cwd, model=model, policy=walls, env_extra=menv,
-        keys=agent.get("keys") if agent else None, path=str(m.get("path") or ""), timeout=ASK_TIMEOUT_S)
+        keys=agent.get("keys") if agent else None, path=str(m.get("path") or ""), timeout=ASK_TIMEOUT_S,
+        tools_off=list(agent.get("tools_off") or []), budget_usd=agent.get("budget_usd"))   # its limits stay
     if res.get("timeout"):
         raise SessionError(504, "timeout", f"No answer after {ASK_TIMEOUT_S} s.")
     if res.get("spawn_failed"):

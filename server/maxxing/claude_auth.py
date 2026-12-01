@@ -8,6 +8,7 @@ and a background verification (api/claude.py, at most every CHECK_EVERY_S). The 
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -16,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
+
+log = logging.getLogger("maxxing.claude_auth")
 
 CHECK_EVERY_S = 6 * 3600
 ENDS_WARN_S = 10 * 86400            # a stored sign-in that ends within this is told (Claude Code warns from 10 days too)
@@ -207,6 +210,11 @@ def record_limits(info: object) -> None:
     if len(data) == 1:
         return
     _write(limits_file(), data)
+    try:                                                # the plan alert (Settings -> Usage -> Alerts): no extra call
+        from . import usage_alerts
+        usage_alerts.plan_check(data)
+    except Exception:  # noqa: BLE001 - an alert never breaks a turn
+        log.exception("plan alert failed")
 
 
 def limits(now: float | None = None) -> dict | None:

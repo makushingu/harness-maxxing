@@ -31,6 +31,7 @@ export class GeminiVoice implements Voice {
   private failures = 0
   private muted = false // tapped: the rest of the current reply is not played
   private replying = false // a reply of the model is coming (between its first part and turnComplete)
+  private outbox: unknown[] = [] // sent while reconnecting: goes once the new connection is set up
 
   constructor(
     private c: Cloud,
@@ -125,6 +126,7 @@ export class GeminiVoice implements Voice {
         const recap = this.handle ? null : this.relay.recap()
         if (recap) (this.ws as WebSocket | null)?.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: recap }] }], turnComplete: false } }))
         this.failures = 0
+        this.flushOutbox()
         break
       } catch (e) {
         // a handle refused (expired): start again without it, from the recap
@@ -186,6 +188,7 @@ export class GeminiVoice implements Voice {
   }
 
   private async tools(calls: FnCall[]) {
+    const ws = this.ws
     this.flushCaptions()
     this.ev.phase('thinking')
     const functionResponses = []
@@ -198,7 +201,23 @@ export class GeminiVoice implements Voice {
       }
       functionResponses.push({ id: fc.id, name: fc.name, response: { result } })
     }
-    this.ws?.send(JSON.stringify({ toolResponse: { functionResponses } }))
+    if (this.ws === ws) this.send({ toolResponse: { functionResponses } })
+    // asked by a connection that is gone: the new one never knew these calls, it gets their results as text
+    else this.send(userText(`[Tool results]\n${functionResponses.map((r) => `${r.name}: ${r.response.result}`).join('\n')}`))
+  }
+
+  /** Sent now on a set-up connection, else kept for the next one (reconnecting): never on a socket that is not open
+   * (InvalidStateError) nor lost. */
+  private send(obj: unknown) {
+    const ws = this.ws
+    if (this.ready && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj))
+    else if (!this.closed) this.outbox.push(obj)
+  }
+
+  private flushOutbox() {
+    const q = this.outbox
+    this.outbox = []
+    for (const o of q) this.send(o)
   }
 
   private play(b64: string) {
@@ -250,7 +269,7 @@ export class GeminiVoice implements Voice {
   }
 
   private sendEvent(text: string) {
-    this.ws?.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }))
+    this.send(userText(text))
     this.ev.phase('thinking')
   }
 
@@ -286,4 +305,8 @@ export class GeminiVoice implements Voice {
     }
     void this.out?.close().catch(() => {})
   }
+}
+
+function userText(text: string) {
+  return { clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }
 }

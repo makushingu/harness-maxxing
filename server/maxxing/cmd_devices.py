@@ -21,6 +21,7 @@ ID: the device id (dev_…) or its name.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 
@@ -152,7 +153,7 @@ def _handler(a) -> int:
             return 0
         if cmd == "screen":
             want = a.screen.strip().lower()
-            if want != "main" and not want.lstrip("-").isdigit():
+            if want != "main" and not re.fullmatch(r"-?[0-9]+", want):   # isdigit() takes "²", int() does not
                 print("screen: a number (maxxing devices list) or main", file=sys.stderr)
                 return 1
             n = -1 if want == "main" else int(want)

@@ -26,6 +26,7 @@ Click **New job** and fill in:
 | Reuse session | Claude: keep one session across runs (it accumulates context) instead of a new session each time |
 | Permission mode | Claude: what Claude may do in this job. *Same as the topic (or the global setting)* by default; pick a stricter one for a job that reads content from outside - see [Settings and keys](settings-and-keys#permission-mode). Unattended: what the mode does not allow is refused (in **Ask me**, the request goes to the notifications and Telegram, and is denied without an answer) |
 | Report | Telegram report: never, on failure (default), always |
+| Budget per run | Claude: the most this job may spend in one run, in dollars. Empty = no cap (the default). Claude stops the run once it has spent that much; the history, the notifications and the Telegram report then say *stopped (budget per run reached)* and the run is not started again. Not for an [agent](agents)'s schedule: its own daily budget decides |
 | Timeout | maximum duration (default 1 hour) |
 | Retries after a failure | shell: try a failed command again, up to 5 times (none by default) |
 
@@ -159,7 +160,7 @@ An [agent](agents)'s schedule is a job of this page too: its link opens the agen
 
 **Daily budget of the server.** With a budget in **Settings -> Usage**, a scheduled prompt job that comes due
 once the day's budget is reached is skipped (its history says so) and runs again the next day. **Run now** and
-the command jobs (no Claude) always run.
+the command jobs (no Claude) always run, unless you switch on *The daily budget also stops my messages* there.
 
 ### Memory and time limits
 

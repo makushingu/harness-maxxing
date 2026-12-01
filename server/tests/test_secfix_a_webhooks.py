@@ -58,7 +58,7 @@ def test_a_stripe_retry_of_the_same_event_does_not_run_the_action_again(client, 
 
 
 def test_the_csv_export_never_starts_a_cell_like_a_formula(client):
-    h = client.post("/api/webhooks", json={"name": "form", "trigger": {"kind": "in"},
+    h = client.post("/api/webhooks", json={"name": "form", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "store", "fields": {"name": "name", "n": "n"}}}).json()
     for name in ('=HYPERLINK("http://evil.example","x")', "+1", "-2", "@SUM(A1)", "Alice"):
         _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"name": name, "n": -5}).json()["call"])

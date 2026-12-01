@@ -57,7 +57,7 @@ export function useForgetBrowsers() {
   return useMut(() => api.post<Ok>('/api/auth/two-factor/forget-browsers'), {})
 }
 
-const secondFactorKey = ['auth', 'second-factor'] as const
+export const secondFactorKey = ['auth', 'second-factor'] as const
 const browsersKey = ['auth', 'devices'] as const
 
 export function useSecondFactor() {
@@ -99,6 +99,7 @@ export function useLogout() {
     onSuccess: () => {
       qc.clear()
       forgetAllDrafts()
+      try { localStorage.removeItem('mx-name') } catch { /* private mode */ } // the boot loader's pseudo (index.html)
       window.location.assign('/login')
     },
   })

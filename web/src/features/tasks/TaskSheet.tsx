@@ -7,7 +7,7 @@ import { ArrowUpRight, Check, FileQuestion, Play, Settings2, Trash2, Wrench, X }
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { api, errorMessage, seg } from '@/lib/api'
-import { fmtDate } from '@/lib/format'
+import { clip, fmtDate } from '@/lib/format'
 import { qk, usePatchTask, useDeleteTask, useSettings, useTopics } from '@/lib/queries'
 import type { Task, TaskInput, TaskPriority, TaskProject, TaskStatus } from '@/lib/types'
 import {
@@ -521,7 +521,7 @@ function TaskWorkLine({ task }: { task: Task }) {
   const w = task.work
   const start = () => {
     // the task waits in the composer of a new session of its topic: nothing is sent before the user sends it
-    const notes = task.notes.trim().slice(0, 6000)
+    const notes = clip(task.notes.trim(), 6000)
     giveTask(`new:${topic}`, task.id, task.title)
     navigate(draftUrl(topic, notes ? `${task.title}\n\n${notes}` : task.title))
   }

@@ -150,6 +150,8 @@ def _configure(p) -> None:
     s.add_argument("--prompt", default="", help="what to do with each event (default: handle it per the role)")
     s.add_argument("--levels", default="", help="only these levels, comma-separated (info,success,warning,error)")
     s.add_argument("--match", default="", help="only events containing these words")
+    s.add_argument("--unsigned", action="store_true",
+                   help="generic: the service cannot sign its calls (else a signing secret is made and printed once)")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("watch", help="start an agent on feed events of a source")
     s.add_argument("agent")
@@ -338,6 +340,7 @@ def _create(a) -> int:
             hook = agents.add_webhook(r["path"], tpl["webhook"]["kind"], tpl["webhook"]["prompt"], [], "",
                                       box=not a.no_sandbox)["hook"]
             extra["webhook"] = hook.get("url")
+            extra["webhook_secret"] = hook.get("new_secret") or ""
         except Exception as e:  # noqa: BLE001
             print(f"webhook not added: {e}", file=sys.stderr)
     try:
@@ -360,6 +363,8 @@ def _create(a) -> int:
             print(f"schedule: {tpl['cron']['schedule']}")
         if extra.get("webhook"):
             print(f"webhook URL: {extra['webhook']}")
+            if extra.get("webhook_secret"):
+                print(f"webhook signing secret (shown once): {extra['webhook_secret']}")
         if tpl and tpl.get("needs"):
             print(f"to connect: {tpl['needs']}")
         if not agents.feature_on():
@@ -643,13 +648,16 @@ def _handler(a) -> int:
             print(json.dumps({"cron": job.get("id")}) if a.json else f"schedule added: {job.get('id')} ({a.schedule}, {_zone()})")
             return 0
         if a.agents_cmd == "webhook":
-            w = agents.add_webhook(path, a.kind, a.prompt, _levels(a.levels), a.match)
+            w = agents.add_webhook(path, a.kind, a.prompt, _levels(a.levels), a.match, unsigned=a.unsigned)
             hook, boxed = w["hook"], bool(w["agent"].get("sandbox_auto"))
             if a.json:
-                print(json.dumps({**{k: hook.get(k) for k in ("id", "name", "kind", "url")},
+                print(json.dumps({**{k: hook.get(k) for k in ("id", "name", "kind", "url", "new_secret") if k in hook},
                                   **({"sandbox_auto": True} if boxed else {})}))
             else:
                 print(f"webhook added: source {hook['name']}\nURL: {hook.get('url')}")
+                if hook.get("new_secret"):
+                    print(f"signing secret (shown once): {hook['new_secret']}\nThe caller signs each call with "
+                          "X-Signature: sha256=<HMAC-SHA256 of the body>.")
                 if boxed:
                     print(agents.SANDBOX_AUTO_NOTE)
                 if a.kind != "generic":

@@ -13,6 +13,8 @@ import hashlib
 import json
 import logging
 import os
+import re
+import secrets
 import signal
 import subprocess
 import threading
@@ -28,9 +30,12 @@ TIMEOUT = 20 * 60
 TAIL = 6000                 # characters of the output shown and sent to Claude
 LOG_MAX = 2_000_000         # bytes of the output kept on disk
 COMMAND_MAX = 500
+HASH_MAX = 256 << 20        # bytes: a bigger changed file (a dump, a disk image) is known by its stat, never read whole
 _lock = threading.Lock()
 _running: dict[str, subprocess.Popen | None] = {}
+_stop_wanted: set[str] = set()   # Stop while a run is being prepared (None in _running): it never starts
 STATES = ("running", "passed", "failed", "stopped")
+MARK = "MAXXING_VERIFY_RUN"  # in the environment of the command: what it started, even detached, is found again
 
 
 def _key(folder: Path) -> str:
@@ -90,34 +95,76 @@ def suggest(repo: Path) -> list[str]:
     return out[:4]
 
 
+_hashes: dict[tuple[str, str], tuple[tuple, str]] = {}     # (repo, file) -> (its stat, its blob id)
+_HASHES_MAX = 50_000
+
+
+def _trim_hashes(repo: str, keep: dict) -> None:
+    """Forget what this repository no longer has changed, then, past the cap, the oldest entries of the other
+    repositories: never the files of the pass under way (clearing them made every poll hash them all again)."""
+    for k in [k for k in _hashes if k[0] == repo and k[1] not in keep]:
+        del _hashes[k]
+    if len(_hashes) > _HASHES_MAX:
+        for k in [k for k in _hashes if k[0] != repo][:len(_hashes) - _HASHES_MAX]:
+            del _hashes[k]
+
+
 def _changed_print(repo: Path) -> str:
     """What the changed and untracked files hold, read from the disk (not git's stat cache, which can miss a rewrite of
     the same size in the same second): a hash of each regular file, the target of a link."""
     out, files = [], []
-    names = codediff._git(repo, "diff", "--name-only", "-z", "HEAD", check=False).split("\0") + \
-        codediff._git(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False).split("\0")
+    names = [os.fsdecode(n) for n in                 # bytes: a name that is not UTF-8 (caf\xe9.txt) stays findable
+             codediff._run(repo, "diff", "--name-only", "-z", "HEAD", check=False, raw=True).stdout.split(b"\0") +
+             codediff._run(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False, raw=True).stdout.split(b"\0")]
     for name in dict.fromkeys(names):
         f = repo / name
         if not name or not f.exists() and not f.is_symlink():
             continue
         if f.is_symlink():
             out.append(f"{name} -> {os.readlink(f)}")
+        elif name.endswith("/") and f.is_dir():      # a repository of its own inside (not a submodule): git lists
+            try:                                     # only "vendor/", so its commit and its changes stand for it
+                inner = tree_print(f)
+                out.append(f"{name} {inner['sha']} {inner['print']}")
+            except (GitError, OSError):
+                out.append(f"{name} ?")
         elif f.is_file():                            # never a fifo or a device: reading one would hang
             files.append(name)
-    for i in range(0, len(files), 200):
-        out.append(codediff._git(repo, "hash-object", "--no-filters", "--", *files[i:i + 200], check=False))
+    stats, todo = {}, []
+    for name in files:
+        try:
+            st = (repo / name).stat()
+        except OSError:
+            continue
+        # ctime moves on every write and cannot be set back (touch -d sets the mtime only): a rewrite of the same
+        # size in the same second still gets hashed again
+        stats[name] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_mode)
+        got = _hashes.get((str(repo), name))
+        if st.st_size > HASH_MAX:                # hashing it would pass the git time limit on every poll
+            _hashes[(str(repo), name)] = (stats[name], "stat:" + ":".join(map(str, stats[name][:4])))
+        elif not got or got[0] != stats[name]:
+            todo.append(name)
+    _trim_hashes(str(repo), stats)
+    for i in range(0, len(todo), 200):
+        part = todo[i:i + 200]
+        try:
+            shas = codediff._git(repo, "hash-object", "--no-filters", "--", *part, check=False).split()
+        except GitError:                         # too slow (a slow disk): these files show as unknown, not an error
+            shas = []
+        if len(shas) == len(part):
+            _hashes.update({(str(repo), n): (stats[n], sha) for n, sha in zip(part, shas)})
+    for name in stats:
+        got = _hashes.get((str(repo), name))
+        out.append(f"{name} {stats[name][4]:o} {got[1] if got and got[0] == stats[name] else '?'}")
     return "\n".join(out)
 
 
 def tree_print(repo: Path) -> dict:
     """What a run verified: the commit, and a print of what differs from it in the working tree."""
-    status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False).stdout
-    diff = untracked = ""
-    if status.strip():
-        diff = codediff._run(repo, "diff", "--binary", "HEAD", check=False).stdout      # a binary's bytes too
-        untracked = _changed_print(repo)
+    status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False, raw=True).stdout
+    changed = _changed_print(repo) if status.strip() else ""   # the content of each changed file: no whole patch
     return {"sha": codediff.head_sha(repo), "clean": not status.strip(),
-            "print": hashlib.sha1((status + "\0" + diff + "\0" + untracked).encode("utf-8", "replace")).hexdigest()}
+            "print": hashlib.sha1(status + b"\0" + os.fsencode(changed)).hexdigest()}
 
 
 def _write(folder: Path, data: dict) -> None:
@@ -150,11 +197,12 @@ def last(repo: Path, tail: bool = True) -> dict | None:
     if not isinstance(d, dict) or d.get("state") not in STATES:
         return None                                  # damaged: as if it never ran
     d["command"] = str(d.get("command") or "")
-    if d.get("state") == "running" and _key(repo) not in _running:
-        d["state"] = "stopped"                       # the server restarted during the run
+    if d.get("state") == "running" and _key(repo) not in _running and not _orphans(d):
+        d["state"] = "stopped"                       # the server restarted during the run, and the command ended
     now = tree_print(repo)
     d["fresh"] = d.get("sha") == now["sha"] and d.get("print") == now["print"] and d.get("command") == command(repo)
     d.pop("print", None)
+    d.pop("token", None)
     if tail and d["state"] != "running":
         d["tail"] = _tail(repo)
     return d
@@ -209,11 +257,19 @@ class _Log:
 
 def _run(folder: Path, cmd: str, base: dict) -> None:
     key, state, code, out = _key(folder), "failed", None, None
+    token = base.get("token") or secrets.token_hex(8)
     try:
         out = _Log(_file(folder, "log"), f"$ {cmd}\n")
+        if key in _stop_wanted:
+            out.write("\n[stopped before it started]\n")
+            state = "stopped"
+            return
         p = subprocess.Popen(["/bin/sh", "-c", cmd], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, start_new_session=True, env={**os.environ, "CI": "1"})
+                             stdin=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "CI": "1", MARK: token})
         _running[key] = p
+        if key in _stop_wanted:                      # Stop came while it was being launched
+            _kill(p, token)
         reader = threading.Thread(target=out.pump, args=(p.stdout,), name=f"verify-out-{key[:8]}", daemon=True)
         reader.start()
         try:
@@ -221,13 +277,13 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
         except subprocess.TimeoutExpired:
             out.write(f"\n[stopped after {TIMEOUT // 60} minutes]\n")
         finally:
-            _kill(p)                                     # what the command left behind (watchers, servers)
+            _kill(p, token)                              # what the command left behind (watchers, servers)
         if code is None:
             p.wait()
         reader.join(5)                                   # a process that kept the output open: not waited for
         if code is not None:
             out.write(f"\n[exit {code}]\n")
-        state = "passed" if code == 0 else "failed"
+        state = "stopped" if key in _stop_wanted else "passed" if code == 0 else "failed"
     except OSError as e:
         log.info("verification of %s failed: %s", folder, e)
     finally:
@@ -235,6 +291,7 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
             out.close()
         _write(folder, {**base, "state": state, "exit": code, "ended": time.time()})
         _running.pop(key, None)
+        _stop_wanted.discard(key)
         from . import bus
         bus.invalidate("sessions")
 
@@ -245,15 +302,16 @@ def start(repo: Path) -> dict:
         raise GitError(400, "no_command", "this repository has no verification command yet")
     key = _key(repo)
     with _lock:
-        if key in _running:
+        if key in _running or _orphans(_saved(repo)):
             raise GitError(409, "running", "the verification is already running")
         _running[key] = None
     try:
-        base = {"command": cmd, "started": time.time(), **tree_print(repo)}
+        base = {"command": cmd, "started": time.time(), "token": secrets.token_hex(8), **tree_print(repo)}
         _write(repo, {**base, "state": "running"})
         threading.Thread(target=_run, args=(repo, cmd, base), name=f"verify-{key[:8]}", daemon=True).start()
     except Exception:
         _running.pop(key, None)
+        _stop_wanted.discard(key)
         raise
     return last(repo) or {}
 
@@ -278,10 +336,27 @@ def _descendants(pid: int) -> list[int]:
     return out
 
 
-def _kill(p: subprocess.Popen) -> None:
+def _marked(token: str) -> list[int]:
+    """The processes started by the run whose MARK is `token`: they inherit it, even after a setsid and once the
+    command itself exited (its children then belong to init: _descendants no longer sees them)."""
+    want, out = f"{MARK}={token}".encode() + b"\0", []
+    if not token:
+        return out
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            if want in (d / "environ").read_bytes():
+                out.append(int(d.name))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _kill(p: subprocess.Popen, token: str = "") -> None:
     """The command's process group, and - while it runs - every process it started that moved to a group of its
-    own (once it exited, its pid may belong to another process: only its group is killed)."""
+    own (once it exited, its pid may belong to another process: only its group is killed), and every process that
+    still carries the run's mark (a daemon started with setsid that outlived the command)."""
     tree = _descendants(p.pid) if p.poll() is None else []
+    tree += [c for c in _marked(token) if c not in tree and c != os.getpid()]
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except OSError:
@@ -299,10 +374,43 @@ def _kill(p: subprocess.Popen) -> None:
             pass
 
 
+def _saved(repo: Path) -> dict:
+    try:
+        d = json.loads(_file(repo, "json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _orphans(d: dict) -> list[int]:
+    """A run still "running" on disk that this server does not hold (it restarted: the command lives on in its own
+    session) -> the processes still marked with its token."""
+    tok = d.get("token")
+    return [c for c in _marked(tok) if c != os.getpid()] if d.get("state") == "running" and isinstance(tok, str) else []
+
+
 def stop(repo: Path) -> None:
-    p = _running.get(_key(repo))
+    key = _key(repo)
+    p = _running.get(key)
     if p is not None:
         _kill(p)
+        return
+    if key in _running:                              # still being prepared (the print of the tree): never starts
+        _stop_wanted.add(key)
+        return
+    d = _saved(repo)
+    left = _orphans(d)
+    if not left:
+        return
+    for c in left:                                   # the command of a run started before a restart
+        try:
+            g = os.getpgid(c)
+            if g != os.getpgrp():                    # never the server's own group
+                os.killpg(g, signal.SIGKILL)
+            os.kill(c, signal.SIGKILL)
+        except OSError:
+            pass
+    _write(repo, {**d, "state": "stopped", "ended": time.time()})
 
 
 def failure_message(repo: Path) -> str:
@@ -311,7 +419,7 @@ def failure_message(repo: Path) -> str:
     if not d or d["state"] not in ("failed", "stopped"):
         raise GitError(409, "not_failed", "the last verification did not fail")
     def plain(text: str) -> str:                     # nothing printed closes the frame
-        return text.replace("</verify-output", "<\\/verify-output")
+        return re.sub(r"(?i)<\s*/\s*verify-output", "<\\/verify-output", text)
     tail = plain(d.get("tail") or "")
     return (f"[Harness, verification of this repository]\n\nThe verification command `{plain(d['command'])}` failed"
             + (f" (exit {d['exit']})" if d.get("exit") is not None else "") + f" in {repo}.\n\n"

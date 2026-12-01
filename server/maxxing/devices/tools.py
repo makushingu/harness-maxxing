@@ -18,6 +18,7 @@ from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
 
 SHOT_MAX_W = 1280
 SHOT_QUALITY = 60                    # the picture goes up the device's upload link: smaller is faster
+SHOT_MAX_DATA = 4_000_000            # base64 characters of one picture: more is not the picture asked for
 SETTLE_S = 0.4
 MAX_TEXT = 4000
 MAX_TREE_NODES = 300
@@ -185,6 +186,9 @@ async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None) -> 
     w, h = int(w), int(h)
     if w <= 0 or h <= 0:
         raise DeviceError("bad_answer", "the device sent no picture")
+    if w > max_w or h > 4 * max_w or len(data) > SHOT_MAX_DATA:     # an old or broken app ignored max_w
+        raise DeviceError("bad_answer", f"the device sent a picture of {w}x{h} px, larger than asked "
+                                        "(update Harness Link on it)")
     if not crop:
         _screen_seen(did, r.get("sw_screen"), r.get("sh_screen"))
     return data, w, h

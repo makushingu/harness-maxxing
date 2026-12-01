@@ -342,3 +342,52 @@ def test_an_alert_in_emoji_fits_in_one_telegram_message():
     assert "(cut, open it to see all)" in shown and gateway._alert_cut(ev)
     short = {**ev, "title": "Done", "attachments": [], "resolution": "ok", "body": "😀" * 1500}
     assert not gateway._alert_cut(short) and gateway._alert_html(short).count("😀") == 1500
+
+
+async def _spoken_answer(api, tg, svc, monkeypatch, mode: str, first: str = "Plan the launch", voice_note: bool = False):
+    """A session started from Telegram, answered with `mode` in Settings -> Voice: the (fake) voice notes sent."""
+    from maxxing import tts, voice
+    ogg = config.state_dir("voice") / "note.ogg"
+    ogg.write_bytes(b"OggS-fake")
+    made: list[str] = []
+
+    def note(text, voice_id=None, speed=1.0, lang=None, limit=1500):
+        made.append(text)
+        return {"file": "note.ogg", "seconds": 3.4, "voice": "fr_FR-tom-medium", "cut": False}
+
+    monkeypatch.setattr(tts, "voice_note", note)
+    monkeypatch.setattr(tts, "out_dir", lambda: ogg.parent)
+    voice.update_settings(telegram_reply=mode)
+    await _link_simple(api, tg)
+    if voice_note:                                   # the user's message was a voice note (it is only transcribed in real life)
+        real = gateway.Gateway._track
+        monkeypatch.setattr(gateway.Gateway, "_track", lambda self, *a, **k: real(self, *a, **{**k, "heard": True}))
+    sid, _ = await _start(tg, svc, first)
+    svc.finish(sid, "Here is the plan")
+    await wait_for(lambda: any(p.get("text") == "Here is the plan" for p in tg.sent()), what="answer")
+    await asyncio.sleep(0.5)
+    return made, tg.sent("sendVoice")
+
+
+async def test_no_voice_note_answer_by_default(api, tg, svc, monkeypatch):
+    made, sent = await _spoken_answer(api, tg, svc, monkeypatch, "off")
+    assert made == [] and sent == []
+
+
+async def test_mode_voice_answers_a_voice_note_with_a_voice_note_and_a_typed_message_with_text(api, tg, svc, monkeypatch):
+    made, sent = await _spoken_answer(api, tg, svc, monkeypatch, "voice")
+    assert made == [] and sent == []                              # a typed message: the text is enough
+
+
+async def test_mode_voice_after_a_voice_note(api, tg, svc, monkeypatch):
+    made, sent = await _spoken_answer(api, tg, svc, monkeypatch, "voice", voice_note=True)
+    assert made == ["Here is the plan"] and len(sent) == 1
+
+
+async def test_the_answer_goes_as_a_voice_note_too(api, tg, svc, monkeypatch):
+    made, sent = await _spoken_answer(api, tg, svc, monkeypatch, "all")
+    assert made == ["Here is the plan"] and len(sent) == 1
+    v = sent[0]
+    assert v["voice"] == {"filename": "note.ogg", "size": 9} and v["duration"] == 3 and v["disable_notification"]
+    assert not (config.state_dir("voice") / "note.ogg").exists()   # the file is removed once sent
+    assert any(p.get("text") == "Here is the plan" for p in tg.sent())   # the text came first, in full

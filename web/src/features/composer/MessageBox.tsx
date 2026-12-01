@@ -134,6 +134,8 @@ export function MessageBox(p: MessageBoxProps) {
           onMouseDown={(e) => {
             boxRest.onMouseDown?.(e)
             if (e.defaultPrevented || e.button !== 0 || p.closed) return
+            // a portaled menu of the bar (model picker…) bubbles here through React, not the DOM: not the box
+            if (!e.currentTarget.contains(e.target as Node)) return
             const ta = e.currentTarget.querySelector('textarea')
             if (!ta || e.target === ta) return
             // something of its own in the box (a button, a file, a menu): not the text (the page around does not count)

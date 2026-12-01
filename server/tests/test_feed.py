@@ -83,14 +83,15 @@ def test_rules_and_telegram_routing(client, mx, monkeypatch):
 def test_webhooks_signatures_and_parsing(client, mx):
     hooks = {}
     for kind, secret in (("stripe", "whsec_test"), ("shopify", "shpss"), ("github", "ghs"), ("generic", "")):
-        r = client.post("/api/feed/hooks", json={"name": f"my-{kind}", "kind": kind, "secret": secret})
+        r = client.post("/api/feed/hooks", json={"name": f"my-{kind}", "kind": kind, "secret": secret,
+                                                 "unsigned": kind == "generic"})
         assert r.status_code == 200, r.text
         hooks[kind] = r.json()
         assert "/api/hooks/" in hooks[kind]["url"] and hooks[kind]["has_secret"] == bool(secret)
     assert client.post("/api/feed/hooks", json={"name": "my-stripe", "kind": "stripe"}).status_code == 409
-    assert client.post("/api/feed/hooks", json={"name": "crons", "kind": "generic"}).status_code == 409
+    assert client.post("/api/feed/hooks", json={"name": "crons", "kind": "generic", "unsigned": True}).status_code == 409
     for name in ("mail", "infra", "agents"):             # sources the product posts to by itself
-        assert client.post("/api/feed/hooks", json={"name": name, "kind": "generic"}).status_code == 409
+        assert client.post("/api/feed/hooks", json={"name": name, "kind": "generic", "unsigned": True}).status_code == 409
     assert client.post("/api/feed/hooks", json={"name": "x", "kind": "paypal"}).status_code == 400
     path = {k: "/api/hooks/" + h["url"].rsplit("/", 1)[-1] for k, h in hooks.items()}
 
@@ -143,7 +144,7 @@ def test_webhooks_signatures_and_parsing(client, mx):
 
 
 def test_webhook_rate_limit(client, mx, monkeypatch):
-    h = feedhooks.create("bursty", "generic")
+    h = feedhooks.create("bursty", "generic", unsigned=True)
     monkeypatch.setattr(feedhooks, "RATE", 3)
     url = "/api/hooks/" + h["url"].rsplit("/", 1)[-1]
     client.cookies.clear()                                    # webhooks come from outside: no session
@@ -217,7 +218,7 @@ def test_sources_created_at_the_same_time_are_all_kept(mx):
 
 
 def test_a_lone_surrogate_in_a_webhook_is_stored_not_a_500(client, mx):
-    tok = feedhooks.create("gen", "generic")["url"].rsplit("/", 1)[1]
+    tok = feedhooks.create("gen", "generic", unsigned=True)["url"].rsplit("/", 1)[1]
     r = client.post(f"/api/hooks/{tok}", content=b'{"title": "a\\ud800b", "body": "x\\udfff"}',
                     headers={"Content-Type": "application/json"})
     assert r.status_code == 200
@@ -225,7 +226,7 @@ def test_a_lone_surrogate_in_a_webhook_is_stored_not_a_500(client, mx):
 
 
 def test_a_deeply_nested_webhook_body_is_a_400(client, mx):
-    tok = feedhooks.create("gen", "generic")["url"].rsplit("/", 1)[1]
+    tok = feedhooks.create("gen", "generic", unsigned=True)["url"].rsplit("/", 1)[1]
     assert feedhooks.deliver(tok, {}, b"[" * 200000) == (400, {"error": "bad_json"})
 
 
@@ -418,7 +419,7 @@ def test_a_hook_secret_that_is_not_utf8_is_refused(client):
     r = client.post("/api/feed/hooks", content=json.dumps({"name": "s", "kind": "generic", "secret": "a\ud800"}), headers=h)
     assert r.status_code == 400 and r.json()["error"] == "bad_secret"
     assert feedhooks.list_hooks() == []
-    hid = client.post("/api/feed/hooks", json={"name": "s", "kind": "generic"}).json()["id"]
+    hid = client.post("/api/feed/hooks", json={"name": "s", "kind": "generic", "unsigned": True}).json()["id"]
     assert client.patch(f"/api/feed/hooks/{hid}", content=json.dumps({"secret": "\ud800"}), headers=h).status_code == 400
     assert client.patch(f"/api/feed/hooks/{hid}", json={"secret": "ok"}).json()["has_secret"] is True
 
@@ -516,3 +517,17 @@ def test_mark_all_as_read_leaves_the_events_that_came_after_the_page(client, mx)
     assert client.post("/api/feed/read", json={"source": "shop", "upto": upto}).json()["unread"] == 1
     assert not feed.get(late["id"])["read"]
     assert client.post("/api/feed/read", json={"all": True}).json()["unread"] == 0
+
+
+def test_upto_marks_a_grouped_event_bumped_after_the_page_loaded(client):
+    a = feed.post("disk", "1", level="warning", source="mon", group="g")
+    feed.post("other", "x", source="mon")
+    shown = client.get("/api/feed").json()["events"]                           # what the page shows
+    upto, upto_at = max(e["id"] for e in shown), max(e["at"] for e in shown)
+    time.sleep(0.01)
+    feed.post("disk", "2 (new)", level="warning", source="mon", group="g")   # repeated: same id, newer date
+    ida = a["id"] if isinstance(a, dict) else a
+    assert feed.get(ida)["count"] == 2
+    r = client.post("/api/feed/read", json={"all": True, "upto": upto, "upto_at": upto_at})
+    assert r.status_code == 200 and r.json()["unread"] == 1
+    assert not feed.get(ida)["read"]                                         # the repeat never seen stays unread

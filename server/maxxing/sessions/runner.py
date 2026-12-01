@@ -95,6 +95,7 @@ TOPIC_SANDBOX_ERROR = ("The sandbox of this topic cannot run on this server: run
 SANDBOX_ERROR = ("The agent's sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root, or turn the "
                  "sandbox off in the agent settings (missing: ")
 BUDGET_ERROR = "Daily budget of the agent reached: turn stopped (Agent settings -> Limits)."
+CRON_BUDGET_ERROR = "Run budget of {usd} $ reached: turn stopped (the job's Budget per run, Settings -> Crons)."
 LATENCY_KEPT = 20                                     # per session: seconds to the first event / answer
 
 
@@ -133,7 +134,8 @@ class Attempt:
     stopped: bool = False
     timed_out: bool = False
     warn_due: bool = False                             # the time limit is near: tell Claude once (TIME_WARN)
-    warned: bool = False
+    warned: bool = False                               # the warning was tried (only once)
+    warn_sent: bool = False                            # ... and written to Claude: its answer is still to come
     held: list[str] = field(default_factory=list)   # lines held back while a resume may fail
     t0: float = 0.0                                    # claude process started
     start_s: float | None = None                       # -> its first event (Claude Code ready)
@@ -592,10 +594,13 @@ class Runner:
             "folder": str(approvals_dir()), "session": self.sid,
             "agent_path": str(meta.get("path") or "") if agent else "",
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
+        budget = agent.get("budget_usd")                # an agent's cap, or a scheduled job's budget per run
+        if budget is None and not agent and meta.get("budget_usd"):
+            budget = cron_cap(meta, self.sid)           # the thread's running total counts: the cap starts above it
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
                                   tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard),
-                                  budget=agent.get("budget_usd") is not None)
+                                  budget=budget is not None)
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
@@ -661,7 +666,7 @@ class Runner:
                 mode=spawn.engine_mode(mode), system=system, subagents=subagents,
                 mcp_configs=[f for f in (*mcp.files, approval, web, dev) if f], mcp_strict=mcp.strict,
                 approval_tool=approval_mcp.PROMPT_TOOL if approval else "",
-                tools_free=free, tools_off=list(agent.get("tools_off") or []), budget_usd=agent.get("budget_usd"),
+                tools_free=free, tools_off=list(agent.get("tools_off") or []), budget_usd=budget,
                 add_dirs=list(agent.get("add_dirs") or []),
                 subagent_model=subagent_model(agent, cfg, model), compact_window=max(config.int_setting(cfg, "auto_compact_tokens"), 0) or None,
                 stream=STREAM_INPUT, policy=policy, env=env, keys=agent.get("keys") if agent else None,
@@ -714,7 +719,7 @@ class Runner:
         if a.handover:
             self.keep_proc = True
         self.warm_proc = a.warm
-        if fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover \
+        if fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover \
                 and self._start_failure(a) == "thread_exists":
             # the thread was created by an earlier turn killed before Harness recorded it: go on in it
             store.update(self.sid, fresh=False)
@@ -722,7 +727,7 @@ class Runner:
             a = self.attempt(spec_of(mcp_plan, csid, False), prompt, timeout_s, hold=True,
                              prev_total=store.thread_prev_cost(meta, csid), prev_est=store.thread_estimated(meta, csid))
             a.fresh = False
-        if not fresh and a.rc != 0 and not a.saw_init and not a.stopped and not a.handover \
+        if not fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover \
                 and self._start_failure(a) == "thread_lost":
             csid = self.driver.new_thread(self.sid)
             store.update(self.sid, csid=csid, fresh=True)
@@ -1065,7 +1070,7 @@ class Runner:
                 if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
                     # not after a time warning: Claude may not have read it yet, its answer would be taken for the
                     # answer to the next message
-                    if self.warm_turn and not a.warned and pr.alive() and not self.stop_flag.is_set():
+                    if self.warm_turn and not a.warn_sent and pr.alive() and not self.stop_flag.is_set():
                         for h in a.held:               # the turn is over: Claude waits for the next message
                             self._write_line(h)
                         a.held = []
@@ -1106,6 +1111,7 @@ class Runner:
         mins = max(1, round(lead / 60))
         if pr.stream and not pr.turn_done and not pr.stdin.closed and pr.alive() and not self.stop_flag.is_set() \
                 and not self.steer_pending and pr.stdin.send(self.driver.encode_message(TIME_WARN.format(m=mins))):
+            a.warn_sent = True
             self.note(f"About {mins} min left before the time limit: the turn was asked to wrap up.")
 
     def _queued(self) -> bool:
@@ -1309,8 +1315,9 @@ class Runner:
                    or f"{engines.caps(self.engine)['label']} exited with code {a.rc}")[-300:]
             if a.oom and not a.timed_out:
                 err = OOM_ERROR
-            elif res.get("stop_reason") == "budget":             # the budget left of an agent folder
-                err = BUDGET_ERROR
+            elif res.get("stop_reason") == "budget":             # the budget left of an agent folder, or a job's per run
+                cap = float((store.read(self.sid) or {}).get("budget_usd") or 0)
+                err = BUDGET_ERROR if not cap else CRON_BUDGET_ERROR.format(usd=f"{cap:g}")
         if not (a.stopped and not a.timed_out) and self.thread == self.engine:   # the engine's own sign-in state
             auth_err = self._auth_error(a, ok)
             if auth_err:
@@ -1584,6 +1591,12 @@ def _approval_timeout(timeout_s: object) -> int:
         return max(30, int(float(timeout_s)))       # type: ignore[arg-type]
     except (TypeError, ValueError):
         return int(approval_mcp.DEFAULT_TIMEOUT_S)
+
+
+def cron_cap(meta: dict, sid: str) -> float:
+    """The budget cap of a scheduled job's turn: its budget per run above what its thread already holds (an engine
+    counts the thread's running total when a thread is resumed: a reused session would stop at once)."""
+    return float(meta.get("budget_usd") or 0) + store.thread_prev_cost(meta, meta.get("csid") or sid)
 
 
 def approval_config(sid: str, path: str, timeout_s: object) -> str:
@@ -1910,6 +1923,12 @@ def _lines_until_exit(p: subprocess.Popen) -> Iterator[str]:
             if time.monotonic() - gone >= STDOUT_GRACE_S:
                 print("claude exited but its output stayed open (a background program): turn ended", file=sys.stderr)
                 return
+
+
+def _failed_start(a: Attempt) -> bool:
+    """The turn did not start: a non-zero exit, or an exit 0 whose result is an error (an engine may report "no such
+    thread" that way); what the failure was is the driver's to say (`start_failure`)."""
+    return a.rc != 0 or bool(isinstance(a.result, dict) and a.result.get("ok") is False)
 
 
 def main(argv: list[str]) -> int:

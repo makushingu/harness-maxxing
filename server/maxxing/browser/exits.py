@@ -918,6 +918,10 @@ _wcache: tuple[float, list[dict]] = (0.0, [])
 _wlock = config.ProcessLock("browser-waiting")  # waiting.json: read, change, write (routes, the runner, the watch)
 
 
+def _text(v: object) -> bool:
+    return isinstance(v, str) and bool(v)
+
+
 def _waiters() -> list[dict]:
     """The turns waiting for an exit (read again only when the file changed: the session list asks for each)."""
     global _wcache
@@ -929,8 +933,8 @@ def _waiters() -> list[dict]:
     if mtime != _wcache[0]:
         try:
             d = json.loads(f.read_text())
-            items = [w for w in d if isinstance(w, dict) and w.get("session") and w.get("exit")] \
-                if isinstance(d, list) else []
+            items = [w for w in d if isinstance(w, dict) and _text(w.get("session")) and _text(w.get("exit"))] \
+                if isinstance(d, list) else []          # a list as session (a hand edit) would break every lookup
         except (OSError, ValueError, RecursionError):   # RecursionError: JSON nested too deep
             items = []
         _wcache = (mtime, items)

@@ -20,13 +20,15 @@ import { DropBar, ProjectMenu, useAgentsLayout, useReorder, type AgentsLayoutApi
 import { SilentMark, useAgentMenu } from './AgentMenu'
 
 export type AgentState = 'waiting' | 'unread' | 'running' | 'failed' | 'active' | 'off'
+/** Its last run failed and that was not marked as read. */
+export const failedUnseen = (a: Agent) => a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen
 /** One state per agent, the most pressing first. */
 export function agentState(a: Agent): AgentState {
   if ((a.waiting || 0) > 0) return 'waiting'
   if ((a.thread_unread || 0) > 0) return 'unread'
   if ((a.running_now || 0) > 0) return 'running'
   if (!a.enabled) return 'off'
-  if (a.last_run?.kind === 'result' && a.last_run.ok === false) return 'failed'
+  if (failedUnseen(a)) return 'failed'
   return 'active'
 }
 
@@ -112,7 +114,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
   }, [matchingRooms, filter])
   const markAll = useMarkAllSeen()
   const unread = {
-    agents: matching.filter((a) => a.thread_unread).map((a) => a.path),
+    agents: matching.filter((a) => a.thread_unread || failedUnseen(a)).map((a) => a.path), // failed runs too
     groups: matchingRooms.filter((g) => g.unread).map((g) => g.path),
   }
 
@@ -300,7 +302,7 @@ function GroupRow({ group: g, rise: r }: { group: AgentGroup; rise: Rise }) {
         )}
       </span>
       <span className="grid min-w-0 flex-1">
-        <span className={cn('truncate text-sm', unread ? 'font-semibold' : 'font-medium')}>
+        <span className={cn('truncate text-sm max-md:text-[15px]', unread ? 'font-semibold' : 'font-medium')}>
           <Sensitive length={8}>{g.display_name}</Sensitive>
         </span>
         {speaker ? (
@@ -375,7 +377,7 @@ function AgentRow({ agent: a, index, layout, rise: r }: { agent: Agent; index: n
       </span>
       <span className="grid min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">
-          <span className={cn('truncate text-sm', unread > 0 || state === 'waiting' ? 'font-semibold' : 'font-medium', state === 'off' && 'text-muted-foreground')}>
+          <span className={cn('truncate text-sm max-md:text-[15px]', unread > 0 || state === 'waiting' ? 'font-semibold' : 'font-medium', state === 'off' && 'text-muted-foreground')}>
             <Sensitive length={8}>{a.display_name}</Sensitive>
           </span>
           <SilentMark agent={a} />

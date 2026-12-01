@@ -1,6 +1,9 @@
 // Touch screens: no page zoom, and keep the layout steady around the on-screen keyboard (iOS home-screen apps above all).
 // - html[data-kbd] while a field has the focus: the tab bar steps aside and the bottom insets drop to 0
 //   (the keyboard covers the home indicator), so nothing floats above the keys.
+// - html[data-kbd-open] while the keyboard is really on screen: the visual viewport is more than KBD_MIN px shorter
+//   than the tallest it was at this width. A field keeps the focus when the keyboard is put away (Android's back
+//   button, iOS's Done): what folds away for typing (the tabs, the place row) comes back with that, not on the blur.
 // - --kbd-inset = how much of the layout viewport the keyboard hides at the bottom (iOS does not resize the
 //   page for it, Android does and the value stays 0): bottom sheets sit on top of the keyboard instead of under it.
 // - iOS scrolls the whole document to show a focused field and sometimes leaves it there once the keyboard
@@ -11,6 +14,8 @@ import { PINCH_ATTR } from './touch-zoom'
 
 const FIELD = 'input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=file],[type=color]), textarea, select'
 const isField = (el: Element | null) => el instanceof HTMLElement && (el.matches(FIELD) || el.isContentEditable)
+/** A keyboard is 200 px high at least; the address bar of a phone browser that hides or shows moves ~60 px. */
+const KBD_MIN = 150
 
 /** iOS Safari ignores `user-scalable=no` in a browser tab: its pinch is cancelled here (gesture events, and any
  *  move with two fingers). Android follows the viewport and `touch-action`. A surface marked `data-pinch` (image,
@@ -45,6 +50,12 @@ export function useMobileViewport() {
     const vv = window.visualViewport
     let frame = 0
     let timer = 0
+    let full = 0 // the tallest visual viewport seen at this width (no keyboard)
+    let width = 0
+    const markOpen = () => {
+      const open = root.hasAttribute('data-kbd') && !!vv && full - vv.height > KBD_MIN
+      if (open !== root.hasAttribute('data-kbd-open')) root.toggleAttribute('data-kbd-open', open)
+    }
     const settle = () => {
       if (!root.hasAttribute('data-kbd') && (window.scrollY || window.scrollX)) window.scrollTo(0, 0)
     }
@@ -54,6 +65,12 @@ export function useMobileViewport() {
       const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
       root.style.setProperty('--kbd-inset', `${inset}px`)
       root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
+      if (window.innerWidth !== width) {
+        width = window.innerWidth // turned: another tallest height
+        full = vv.height
+      }
+      full = Math.max(full, vv.height)
+      markOpen()
       if (inset < 40) settle()
     }
     const onViewport = () => {
@@ -63,6 +80,7 @@ export function useMobileViewport() {
       if (!isField(e.target as Element)) return
       window.clearTimeout(timer)
       root.setAttribute('data-kbd', '')
+      markOpen()
     }
     const onFocusOut = () => {
       // The focus may jump straight to the next field: decide once it has landed.
@@ -70,6 +88,7 @@ export function useMobileViewport() {
       timer = window.setTimeout(() => {
         if (isField(document.activeElement)) return
         root.removeAttribute('data-kbd')
+        markOpen()
         settle()
       }, 120)
     }
@@ -98,6 +117,7 @@ export function useMobileViewport() {
       window.removeEventListener('pageshow', onVisible)
       window.removeEventListener('orientationchange', onViewport)
       root.removeAttribute('data-kbd')
+      root.removeAttribute('data-kbd-open')
     }
   }, [])
 }

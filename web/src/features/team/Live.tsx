@@ -7,6 +7,7 @@ import { teamPresence, useTeam } from '@/lib/queries'
 import { useUI } from '@/stores/ui'
 import { isCompact } from '@/stores/media'
 import { playChime, showSystemNotification } from '@/features/notify/useDoneNotifier'
+import { clip } from '@/lib/format'
 import { chatTitle, personOf } from './people'
 import { useTeamUI } from './store'
 import { dropMessagePopup, messagePopupChats, showMessagePopup } from './MessagePopup'
@@ -58,7 +59,7 @@ function useMessageNotifier() {
       if (!away && onScreen(c.id)) continue
       const title = chatTitle(team, c)
       const who = c.kind === 'group' ? `${personOf(team, c.last!.author).name.split(' ')[0]} : ` : ''
-      const body = who + (c.last!.kind === 'poll' ? `📊 ${c.last!.text}` : `${c.last!.files ? '📎 ' : ''}${c.last!.text}`).slice(0, 160)
+      const body = who + clip(c.last!.kind === 'poll' ? `📊 ${c.last!.text}` : `${c.last!.files ? '📎 ' : ''}${c.last!.text}`, 160)
       const open = () => (bubbles && !location.pathname.startsWith('/team') ? useTeamUI.getState().openChat(c.id) : navigate(`/team?chat=${encodeURIComponent(c.id)}`))
       rang = true
       if (away && showSystemNotification(title, body, open, `mx-team-${c.id}`)) continue

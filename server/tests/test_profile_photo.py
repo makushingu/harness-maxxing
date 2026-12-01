@@ -89,7 +89,7 @@ class _Resp:
     def __exit__(self, *a):
         return False
 
-    def iter_bytes(self, n):
+    def iter_bytes(self, n=None):
         yield self._data
 
 
@@ -320,3 +320,17 @@ def test_sharing_the_profile_with_many_group_members_writes_team_json_once(clien
     assert len(writes) == 1
     out = teampeer._load()["outbox"]
     assert len(out) == 301 and len({o["id"] for o in out}) == 301
+
+
+def test_jpeg_with_stray_byte_before_sof_slips_past_the_pixel_limit(mx):
+    """A stray byte between two markers made dimensions() give up (None = small) while libjpeg skips it and
+    decodes the whole image: the byte is skipped the same way, so the size limit holds."""
+    app0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof = b"\xff\xc0\x00\x11\x08" + (5000).to_bytes(2, "big") + (5000).to_bytes(2, "big") + b"\x03" + b"\x00" * 9
+    jpeg = b"\xff\xd8" + app0 + b"\x00" + sof + b"\xff\xd9"
+    assert profile_photo.dimensions(jpeg) == (5000, 5000) and profile_photo.oversized(jpeg)
+    try:
+        profile_photo.save(jpeg)
+        raise AssertionError("a 5000 px JPEG was accepted")
+    except ValueError as e:
+        assert str(e) == "too_large"

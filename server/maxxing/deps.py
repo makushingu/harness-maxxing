@@ -1007,6 +1007,8 @@ def drop_other_libc(modules: Path, libc: str | None = None) -> list[str]:
         except (OSError, ValueError):
             continue
         want = data.get("libc") if isinstance(data, dict) else None
+        if isinstance(want, str):                      # npm reads "libc": "musl" as ["musl"] (like os and cpu)
+            want = [want]
         if isinstance(want, list) and want and not _libc_ok(want, libc):
             shutil.rmtree(pkg.parent, ignore_errors=True)
             if not pkg.parent.exists():
@@ -1183,8 +1185,12 @@ def clean(dry: bool = False, caches: bool = False, leftovers: bool = True) -> li
     """See _clean; the real run waits for no update (raises Busy while one runs)."""
     if dry:
         return _clean(True, caches, leftovers)
+    from . import cleanup                  # its scan of the last minute must not count this space again
     with run_lock(wait=False):
-        return _clean(False, caches, leftovers)
+        try:
+            return _clean(False, caches, leftovers)
+        finally:
+            cleanup.forget()
 
 
 def _clean(dry: bool, caches: bool, leftovers: bool) -> list[dict]:

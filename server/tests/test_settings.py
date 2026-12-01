@@ -9,9 +9,9 @@ from maxxing import config
 def test_get_defaults(client, org):
     s = client.get("/api/settings").json()
     assert s == {"timezone": "UTC", "language": "en", "public_url": "", "files_root": str(org.tmp),
-                 "presentation_default": False, "daily_budget_usd": 0.0, "limit_retry": True, "limit_retry_delay_s": 60, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "jarvis_feature": False,
+                 "presentation_default": False, "daily_budget_usd": 0.0, "daily_budget_hard": False, "limit_retry": True, "limit_retry_delay_s": 60, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "plan_alert_pct": 80, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "jarvis_feature": False,
                  "maxxing_mode": False,
-                 "memory_max_lines": 100, "cpu_priorities": True, "result_line_hidden": [], "donation_hidden": False, "sidebar_order": [],
+                 "memory_max_lines": 100, "archive_keep_days": 90, "cpu_priorities": True, "result_line_hidden": [], "donation_hidden": False, "sidebar_order": [],
                  "nav_badges_hidden": []}
 
 
@@ -200,3 +200,10 @@ def test_a_damaged_value_shown_cleaned_does_not_block_every_other_setting(client
     r = client.put("/api/settings", json={**shown, "cpu_priorities": not shown["cpu_priorities"]})
     assert r.status_code == 200, r.text
     assert config.load_config()["cpu_priorities"] is (not shown["cpu_priorities"])
+
+
+def test_archive_keep_days_is_checked(client, org):
+    assert client.put("/api/settings", json={"archive_keep_days": 4000}).status_code == 400
+    assert client.put("/api/settings", json={"archive_keep_days": -1}).status_code == 400
+    assert client.put("/api/settings", json={"archive_keep_days": 0}).json()["archive_keep_days"] == 0
+    assert client.put("/api/settings", json={"archive_keep_days": 30}).json()["archive_keep_days"] == 30

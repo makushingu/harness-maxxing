@@ -64,6 +64,17 @@ Language) if you always speak the same one, or for very short or noisy notes.
 - **Record a test** in Settings -> Voice shows the transcript, the detected language and the time it
   took.
 
+## Listen to an answer
+**Right click** an answer (a **long press** on a phone) -> **Listen**. Harness reads it aloud with Piper, the voice of
+this server (the one of the voice mode: install it from Settings -> Voice -> Voice mode), in the language of the answer
+- English, French, German, Spanish or Chinese - with the voice you chose for that language, else the default one. The
+voice is downloaded the first time a language is read (about 60 MB; the message tells you and offers to install it).
+- It starts after a second or two and goes on while the rest is prepared; a card with **Stop** shows while it reads
+  (or choose *Stop listening* in the menu again). Starting another answer stops the first.
+- Code blocks, tables and addresses are skipped, links are read as their text. Only the first 6 000 characters are read.
+- **Japanese** has no voice: the only free one forbids commercial use, so the item says so and does nothing.
+- **Settings -> Voice -> Spoken answers -> Listen item** hides the item.
+
 ## On Telegram
 Send a **voice note** or a **round video note** in a session thread (an audio file sent as a file - music, a recording - is passed as an attachment, not transcribed):
 1. the bot replies with `🎤 <transcript>`,
@@ -72,6 +83,13 @@ Send a **voice note** or a **round video note** in a session thread (an audio fi
 3. Claude answers as usual.
 
 If voice messages are off, the bot replies with a short hint instead.
+
+**The bot can answer by voice too** (off by default): Settings -> Voice -> Spoken answers -> *Answer with a voice note
+on Telegram*. *After a voice note of mine* answers a voice note with a voice note (a typed message gets text only);
+*Always* adds a voice note to every answer. The text comes first, in full, then the voice note (sent without a
+second notification). A long answer is spoken from its start - about a minute and a half - and the text has the rest.
+Code blocks and addresses are skipped. It uses the local voice of Settings -> Voice -> Voice mode (Piper must be
+installed there), in the language of the answer; nothing is sent if the voice is not ready.
 
 ## Voice mode (talk with Harness)
 The **voice mode** button (sound waves, in the bar of a session, or next to *Send* on an agent's page) starts a call. A voice answers you at once and
@@ -94,8 +112,9 @@ Everything handed over appears in the session as your messages, so nothing happe
 - **Settings -> Voice -> Voice mode** also chooses the voice:
   - **On this server** (default): free and private. It hears you with the engine above, talks with a Claude model
     (Sonnet by default: better decisions; Haiku answers faster) and speaks with Piper (install it from the card:
-    about 150 MB). Choose its **voice** (several French and English voices, each downloaded when chosen) and its
-    **speed**.
+    about 150 MB). Choose its **voice** (French, English, German, Spanish and Chinese voices, each downloaded when chosen: about 60 MB,
+    Chinese 210 MB) and its **speed**. The voice always matches the language of what it says. There is **no Japanese
+    voice**: the only free one forbids commercial use, so Japanese text is not read aloud (use a cloud voice for a call in Japanese).
   - **Cloud (realtime)**: OpenAI Realtime or Gemini Live, under a second, very natural, about 1 to 5 cents a minute
     on your own key, with the same rules. Harness finds the keys in the Keys vault (`OPENAI_API_KEY`,
     `GEMINI_API_KEY`, or any key whose name contains OPENAI / GEMINI) and asks which one to use when there are

@@ -574,6 +574,40 @@ export function loadQuotes(k: string): string[] {
     return []
   }
 }
+// The note typed under each quote (keyed by the quote's text), kept with the draft too.
+export function loadQuoteNotes(k: string): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(`${draftKey(k)}:qnotes`) || '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n === 'string' && n)) as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+export function saveQuoteNotes(k: string, notes: Record<string, string>) {
+  try {
+    const kept = Object.fromEntries(Object.entries(notes).filter(([, n]) => n.trim()))
+    if (Object.keys(kept).length) localStorage.setItem(`${draftKey(k)}:qnotes`, JSON.stringify(kept))
+    else localStorage.removeItem(`${draftKey(k)}:qnotes`)
+  } catch {
+    /* quota / private mode */
+  }
+}
+// the quotes card folded (the box writes the message, not the note of the shown quote): kept over a reload
+export function loadQuotesFolded(k: string): boolean {
+  try {
+    return localStorage.getItem(`${draftKey(k)}:qfold`) === '1'
+  } catch {
+    return false
+  }
+}
+export function saveQuotesFolded(k: string, folded: boolean) {
+  try {
+    if (folded) localStorage.setItem(`${draftKey(k)}:qfold`, '1')
+    else localStorage.removeItem(`${draftKey(k)}:qfold`)
+  } catch {
+    /* quota / private mode */
+  }
+}
 export function saveQuotes(k: string, quotes: string[]) {
   try {
     if (quotes.length) localStorage.setItem(`${draftKey(k)}:quotes`, JSON.stringify(quotes))
@@ -613,7 +647,7 @@ export function saveAtts(k: string, atts: DraftAtt[]) {
  * back into the composer. */
 /** `tagged`: its id was sent with it (`client_id`), the server keeps it; older entries are checked on their text. */
 /** `page`: the page load that sent it (an open tab's sends are not left over, see `leftOutbox`). */
-export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; attachments: string[]; tagged?: boolean; page?: string }
+export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; tagged?: boolean; page?: string }
 const outboxKey = (k: string) => `${draftKey(k)}:out`
 function readOutbox(k: string): OutboxEntry[] {
   try {
@@ -629,6 +663,7 @@ function readOutbox(k: string): OutboxEntry[] {
         text: e.text,
         body: typeof e.body === 'string' ? e.body : e.text,
         quotes: strings(e.quotes),
+        ...(e.notes && typeof e.notes === 'object' && !Array.isArray(e.notes) ? { notes: Object.fromEntries(Object.entries(e.notes).filter(([, n]) => typeof n === 'string')) as Record<string, string> } : {}),
         attachments: strings(e.attachments),
         ...(e.tagged === true ? { tagged: true } : {}),
         ...(typeof e.page === 'string' ? { page: e.page } : {}),
@@ -691,7 +726,7 @@ export async function leftOutbox(k: string): Promise<OutboxEntry[]> {
 
 /* ---------------------------------------------------------------- Seeds (a message brought back into a composer) */
 /** What a message puts back in a composer: Edit on a stopped message, "New session from this message". */
-export type Seed = { text: string; quotes: string[]; attachments: string[] }
+export type Seed = { text: string; quotes: string[]; notes?: Record<string, string>; attachments: string[] }
 const SEED_EVENT = 'mx-seed'
 const seeds = new Map<string, Seed>()
 /** Hands `seed` to the composer of draft `k`: applied at once if it is open, else when it mounts. */

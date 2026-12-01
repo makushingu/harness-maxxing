@@ -299,6 +299,9 @@ async def device_ws(ws: WebSocket):
             dev = await _wait_confirmation(ws, dev["id"], early)
             if dev is None:
                 return
+        elif (stale := _waiting.pop(dev["id"], None)) is not None:   # an older socket still waiting for the OK
+            with contextlib.suppress(Exception):                     # would replace this one in the hub
+                await stale.close(code=4000)
         await hub().serve(ws, dev, [raw for _, raw in early])
     except WebSocketDisconnect:
         pass
@@ -332,7 +335,7 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
             if loop.time() >= due:
                 dev = await asyncio.to_thread(store.get, device_id)
                 if dev is not None and dev.get("confirmed"):
-                    return dev
+                    return dev if _waiting.get(device_id) is ws else None
                 if dev is None:
                     with contextlib.suppress(Exception):
                         await ws.send_text('{"t":"unpair"}')
@@ -368,11 +371,14 @@ async def live(ws: WebSocket, device_id: str):
     """Pictures of the device (binary JPEG, ~3 a second while watched) + its state (text JSON); the person's input
     ({"t":"input", a, x, y, ... in pixels of the picture shown, sw/sh = its size}: the device is theirs while they use
     it), {"t":"take"}, {"t":"release", "done": true|"skip"|false, "note"}. The signed-in cookie AND a live token."""
+    # refusals are closes after the accept: closed before it, the browser only sees 1006 and keeps reconnecting
     if not _live.take(ws.query_params.get("t", "")) or not cookie_valid(ws.cookies.get(COOKIE)):
+        await ws.accept()
         await ws.close(code=4403)
         return
     dev = await asyncio.to_thread(store.get, device_id)
     if dev is None or not dev.get("confirmed"):
+        await ws.accept()
         await ws.close(code=4404)
         return
     await ws.accept()

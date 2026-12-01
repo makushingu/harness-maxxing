@@ -7,7 +7,7 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parents[2] / "web" / "src"
 # only the session being typed in; :focus-within of the whole box, not :focus of the text: a tap on Send moves the
 # focus to the button first, the box grew back and the button moved away from under the finger (tap lost)
-TYPING = r"html\[data-kbd\] \[data-col\]:has\(\[data-kbd-box\]:focus-within\)"
+TYPING = r"html\[data-kbd-open\] \[data-col\]:has\(\[data-kbd-box\]:focus-within\)"  # keyboard really up (lib/mobile-viewport.ts)
 
 
 def _rule(css: str, marker: str) -> str:

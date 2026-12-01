@@ -21,6 +21,9 @@ def _shopify(body: bytes, wid: str, topic: str = "orders/create") -> dict:
 
 
 ORDER = json.dumps({"id": 42, "name": "#1001", "total_price": "59.90", "currency": "EUR"}).encode()
+PAID = json.dumps({"id": 42, "name": "#1001", "total_price": "59.90", "currency": "EUR",
+                   "financial_status": "paid"}).encode()
+CANCELLED = json.dumps({"id": 42, "name": "#1001", "cancelled_at": "2026-11-30T10:00:00Z"}).encode()
 
 
 def test_replayed_shopify_delivery_with_a_new_id_is_a_duplicate(mx):
@@ -35,25 +38,41 @@ def test_shopify_topics_of_one_order_each_post_once(mx):
     """An order paid at once: Shopify sends the same body as orders/create and orders/paid - both are shown,
     and inventing topics on a replay posts at most one more event."""
     tok = _token(feedhooks.create("shop", "shopify", "shpss"))
-    assert feedhooks.deliver(tok, _shopify(ORDER, "w1"), ORDER)[1]["duplicate"] is False
-    assert feedhooks.deliver(tok, _shopify(ORDER, "w2", "orders/paid"), ORDER)[1]["duplicate"] is False
-    assert feedhooks.deliver(tok, _shopify(ORDER, "w3", "orders/paid"), ORDER)[1]["duplicate"] is True
-    made_up = [feedhooks.deliver(tok, _shopify(ORDER, f"x{i}", f"made/up{i}"), ORDER)[1]["duplicate"] for i in range(4)]
+    assert feedhooks.deliver(tok, _shopify(PAID, "w1"), PAID)[1]["duplicate"] is False
+    assert feedhooks.deliver(tok, _shopify(PAID, "w2", "orders/paid"), PAID)[1]["duplicate"] is False
+    assert feedhooks.deliver(tok, _shopify(PAID, "w3", "orders/paid"), PAID)[1]["duplicate"] is True
+    made_up = [feedhooks.deliver(tok, _shopify(PAID, f"x{i}", f"made/up{i}"), PAID)[1]["duplicate"] for i in range(4)]
     assert made_up == [False, True, True, True]
 
 
 def test_replayed_shopify_delivery_cannot_link_outside_shopify(mx):
     """X-Shopify-Shop-Domain is not signed: a replay with another domain gets no link and stays a duplicate."""
     tok = _token(feedhooks.create("shop", "shopify", "shpss"))
-    evil = {**_shopify(ORDER, "w1", "orders/cancelled"), "X-Shopify-Shop-Domain": "evil.example"}
-    assert feedhooks.deliver(tok, evil, ORDER)[1]["duplicate"] is False
+    evil = {**_shopify(CANCELLED, "w1", "orders/cancelled"), "X-Shopify-Shop-Domain": "evil.example"}
+    assert feedhooks.deliver(tok, evil, CANCELLED)[1]["duplicate"] is False
     assert feed.list_events(source="shop")["events"][0]["url"] in ("", None)
-    good = {**_shopify(ORDER, "w2"), "X-Shopify-Shop-Domain": "Acme.myshopify.com"}
-    assert feedhooks.deliver(tok, good, ORDER)[1]["duplicate"] is False
+    good = {**_shopify(CANCELLED, "w2"), "X-Shopify-Shop-Domain": "Acme.myshopify.com"}
+    assert feedhooks.deliver(tok, good, CANCELLED)[1]["duplicate"] is False
     urls = {e["url"] for e in feed.list_events(source="shop")["events"]}
     assert "https://acme.myshopify.com/admin/orders/42" in urls and not any("evil" in (u or "") for u in urls)
-    again = {**_shopify(ORDER, "w3"), "X-Shopify-Shop-Domain": "other.myshopify.com"}
-    assert feedhooks.deliver(tok, again, ORDER)[1]["duplicate"] is True
+    again = {**_shopify(CANCELLED, "w3"), "X-Shopify-Shop-Domain": "other.myshopify.com"}
+    assert feedhooks.deliver(tok, again, CANCELLED)[1]["duplicate"] is True
+
+
+def test_a_signed_body_replayed_under_another_topic_is_ignored(mx):
+    """X-Shopify-Topic is not signed: an orders/create body sent again as orders/cancelled, orders/paid or
+    refunds/create does not post a cancelled / paid / refund event."""
+    tok = _token(feedhooks.create("shop", "shopify", "shpss"))
+    body = json.dumps({"id": 42, "name": "#1001", "cancelled_at": None, "financial_status": "pending"}).encode()
+    assert feedhooks.deliver(tok, _shopify(body, "w1"), body)[1]["duplicate"] is False
+    for i, topic in enumerate(("orders/cancelled", "orders/paid", "refunds/create", "inventory_levels/update")):
+        st, out = feedhooks.deliver(tok, _shopify(body, f"r{i}", topic), body)
+        assert st == 200 and out.get("ignored") is True, topic
+    titles = [e["title"] for e in feed.list_events(source="shop")["events"]]
+    assert len(titles) == 1 and titles[0].startswith("New order #1001")
+    refund = json.dumps({"id": 7, "order_id": 42, "refund_line_items": []}).encode()
+    assert feedhooks.deliver(tok, _shopify(refund, "f1", "refunds/create"), refund)[1]["duplicate"] is False
+    assert feedhooks.deliver(tok, _shopify(refund, "f2", "orders/cancelled"), refund)[1].get("ignored") is True
 
 
 def test_replayed_github_delivery_with_a_new_id_is_a_duplicate(mx):
@@ -68,7 +87,7 @@ def test_replayed_github_delivery_with_a_new_id_is_a_duplicate(mx):
 def test_simultaneous_duplicate_delivery_is_not_a_500(mx, monkeypatch):
     """Two copies of one event at the same time (sender retry): the check passes for both, the unique index
     refuses the second insert - that copy is a duplicate, not a server error."""
-    tok = _token(feedhooks.create("gen", "generic"))
+    tok = _token(feedhooks.create("gen", "generic", unsigned=True))
     real_conn = feed._conn
 
     class Racy:
@@ -131,7 +150,7 @@ def test_a_signed_generic_body_replayed_posts_once_within_a_day(mx, monkeypatch)
     monkeypatch.setattr(feed.time, "time", lambda: later)
     assert feedhooks.deliver(tok, _generic(body), body)[1]["duplicate"] is False
     # without a secret nothing changes: the token is the only permission, every POST counts
-    open_tok = _token(feedhooks.create("open", "generic"))
+    open_tok = _token(feedhooks.create("open", "generic", unsigned=True))
     assert [feedhooks.deliver(open_tok, {}, body)[1]["duplicate"] for _ in range(2)] == [False, False]
 
 

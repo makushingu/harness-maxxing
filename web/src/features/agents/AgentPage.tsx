@@ -405,11 +405,17 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
     const first = msgs[0]
     if (!more || loadingOlder || !first) return
     setLoadingOlder(true)
+    const shown = msgs // the live page may move on during the request: what it pushed out is kept below
     fetchAgentThreadBefore(a.path, first.at, THREAD_PAGE)
       .then((r) => {
         keep.current = box.current?.scrollHeight ?? null
         if (r.messages.length < THREAD_PAGE) setOlderDone(true)
-        setOlder((o) => [...r.messages, ...o])
+        const live = new Set(prevLatest.current.map((m) => m.id))
+        const gone = shown.filter((m) => !live.has(m.id)).map(({ waiting: _, ...m }) => m)
+        setOlder((o) => {
+          const seen = new Set<string>()
+          return [...r.messages, ...o, ...gone].filter((m) => !seen.has(m.id) && !!seen.add(m.id))
+        })
       })
       .catch(() => setOlderDone(true))
       .finally(() => setLoadingOlder(false))
@@ -1159,7 +1165,7 @@ function Profile({ agent: a }: { agent: AgentDetail }) {
       <BrokenBanner agent={a} />
       <SandboxBanner agent={a} />
       <AgentBrowserCard path={a.path} who={a.display_name} title={t('agents.panel.browser')} />
-      <AgentDevicesCard path={a.path} devices={a.devices || []} />
+      <AgentDevicesCard path={a.path} devices={a.devices || []} sandbox={!!a.sandbox} />
 
       <PanelSection title={t('agents.panel.role')}>
         <RoleEditor agent={a} />

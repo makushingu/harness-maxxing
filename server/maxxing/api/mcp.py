@@ -6,7 +6,7 @@ import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import bus, mcp
 from ..security import require_auth
@@ -88,7 +88,7 @@ async def login_start(body: LoginIn):
 
 
 class FinishIn(BaseModel):
-    redirect: str
+    redirect: str = Field(max_length=mcp.REDIRECT_MAX)
 
 
 @router.post("/api/mcp/login/{key}")

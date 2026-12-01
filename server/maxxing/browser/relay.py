@@ -180,7 +180,8 @@ class Cdp:
                     continue
                 if not isinstance(m, dict):                      # "id" in a string would be true, .get would not
                     continue
-                f = self._wait.pop(m.get("id"), None) if "id" in m else None
+                mid = m.get("id")
+                f = self._wait.pop(mid, None) if isinstance(mid, int) else None   # {"id": [1]} is unhashable
                 if f is not None:
                     if not f.done():
                         f.set_result(m)
@@ -225,8 +226,10 @@ class Cdp:
         finally:
             self._wait.pop(cid, None)          # a timeout, a cancel or a failed send: the socket may live for hours
         if "error" in m:
-            raise RuntimeError(str((m["error"] or {}).get("message") or m["error"]))
-        return m.get("result") or {}
+            e = m["error"]
+            raise RuntimeError(str((e.get("message") if isinstance(e, dict) else None) or e))
+        r = m.get("result")
+        return r if isinstance(r, dict) else {}
 
     async def send_nowait(self, method: str, params: dict | None = None, session: str | None = None) -> None:
         self._id += 1

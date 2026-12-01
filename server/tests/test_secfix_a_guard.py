@@ -188,6 +188,24 @@ def test_a_side_question_in_an_agent_session_keeps_the_agents_walls(client, topi
     assert "sandbox" not in settings()
 
 
+def test_a_side_question_in_an_agent_session_keeps_its_forbidden_tools_and_budget(client, topic, tmp_path, monkeypatch):
+    from maxxing import config
+    from maxxing.sessions import aside
+    _on(client)
+    _create(client, disallowed_tools=["WebFetch", "Bash"], allowed_tools=["Read"], limits={"usd_per_day": 2.0})
+    seen = tmp_path / "argv"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {seen}\ncat >/dev/null\necho '{{\"result\": \"hi\"}}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
+    m = {"id": "s", "model": "", "path": A, "env": {"MAXXING_AGENT": A}}
+    assert aside._run(m, "c", str(tmp_path), config.load_config(), "q")["answer"] == "hi"
+    argv = seen.read_text().splitlines()
+    assert argv[argv.index("--disallowedTools") + 1] == "WebFetch,Bash"
+    assert 0 < float(argv[argv.index("--max-budget-usd") + 1]) <= 2.0
+    assert "--allowedTools" not in argv
+
+
 def test_a_handover_to_a_new_group_session_is_marked_before_its_first_turn(client, topic, mx, monkeypatch):
     """Members not trusted: the hand-over is outside text. The first turn of the member's new session reads that mark
     from another process, so it is written before the message is sent."""

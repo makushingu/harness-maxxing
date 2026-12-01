@@ -32,6 +32,7 @@ import secrets
 import socket
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -279,18 +280,29 @@ def peers() -> dict:
         return _load()["peers"]
 
 
+def _invisible_free(s: str) -> str:
+    """s without its format characters (zero-width spaces, BOM, direction marks...): they show nothing."""
+    return "".join(c for c in s if unicodedata.category(c) != "Cf")
+
+
+def _name_key(name: str) -> str:
+    """How a name looks on screen: compatibility forms folded (full-width letters...), invisible characters dropped,
+    case and spaces ignored."""
+    return " ".join(_invisible_free(unicodedata.normalize("NFKC", name)).split()).casefold()
+
+
 def people() -> dict:
     """Contacts as Team people (accepted ones, and members of shared groups), keyed by person id."""
     out = {}
     now = time.time()
     peers = _peek()["peers"]
-    contacts = {str(p.get("name") or "").casefold() for p in peers.values() if p.get("status") == "accepted"} - {""}
+    contacts = {_name_key(str(p.get("name") or "")) for p in peers.values() if p.get("status") == "accepted"} - {""}
     for addr, p in peers.items():
         if not _known(p):
             continue                # a group member with a request not answered yet stays in its groups
         seen = now - float(p.get("last_seen") or 0)
-        name = p.get("name") or urlsplit(addr).hostname
-        if p.get("status") != "accepted" and name.casefold() in contacts:
+        name = str(p.get("name") or "") or urlsplit(addr).hostname or ""
+        if p.get("status") != "accepted" and _name_key(name) in contacts:
             # its name was given by a group's creator: never shown as the exact name of one of my contacts
             name = f"{name} ({urlsplit(addr).hostname})"
         out[pid(addr)] = {"name": name, "emoji": p.get("emoji", ""),
@@ -325,7 +337,7 @@ def _profile() -> dict:
 def _clean_profile(p: dict) -> dict:
     p = p if isinstance(p, dict) else {}
     photo = str(p.get("photo") or "")          # the version of its photo (servers before 2.0.0a132 send none)
-    return {"name": " ".join(str(p.get("name") or "").split())[:32], "emoji": str(p.get("emoji") or "")[:8],
+    return {"name": " ".join(_invisible_free(str(p.get("name") or "")).split())[:32], "emoji": str(p.get("emoji") or "")[:8],
             "color": str(p.get("color") or "")[:12], "photo": photo if profile_photo.VERSION.fullmatch(photo) else ""}
 
 
@@ -983,7 +995,7 @@ def fetch_photo(person: str, version: str) -> bytes | None:
                 return None
             data = bytearray()
             end = time.monotonic() + PHOTO_DEADLINE
-            for chunk in r.iter_bytes(1 << 16):
+            for chunk in r.iter_bytes():                # each network read: checked as it comes, never 64 KB later
                 data += chunk
                 if len(data) > profile_photo.PHOTO_MAX or time.monotonic() > end:
                     return None
@@ -1011,7 +1023,7 @@ def fetch_file(address: str, fid: str, dest: Path, max_bytes: int, chat: str, re
                 return False
             n = checked = 0
             with open(tmp, "xb") as out:
-                for chunk in r.iter_bytes(1 << 16):
+                for chunk in r.iter_bytes():            # each network read: a drip of bytes is checked as it comes
                     n += len(chunk)
                     now = time.monotonic()
                     if (max_bytes and n > max_bytes) or now > end or n < (now - start - FETCH_GRACE) * FETCH_MIN_RATE:

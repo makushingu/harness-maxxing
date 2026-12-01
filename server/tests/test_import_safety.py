@@ -284,3 +284,81 @@ def test_a_secret_in_the_name_of_a_skipped_file_is_not_shown(client, mx):
     assert r.status_code == 200, r.text
     assert token not in r.text
     assert token not in (mx["ws"] / r.json()["report"]).read_text()
+
+
+def test_an_import_that_fails_while_writing_changes_nothing_and_can_be_applied_again(client, mx, monkeypatch):
+    """A full disk half-way: the memory already merged was appended a second time by the next Apply."""
+    import pathlib
+    workspace.create_project("demo")
+    workspace.create_topic("demo", "blog")
+    mem = workspace.root() / "projects" / "demo" / "topics" / "blog" / "memory.md"
+    mem.write_text("# Topic blog - memory\n\n- mine\n")
+    original = mem.read_text()
+    up = client.post("/api/import/upload", files={"file": ("x.zip", _zip({
+        "projects/demo/topics/blog/memory.md": "- UNIQUE-LINE\n", "projects/demo/topics/blog/plan.md": "1. plan\n",
+        "projects/fresh/notes.md": "x\n",
+        "skills/note-tool/SKILL.md": "---\nname: note-tool\ndescription: Notes.\n---\nx\n"}),
+        "application/zip")})
+    assert up.status_code == 200, up.text
+    real = pathlib.Path.write_bytes
+
+    def full(self, data):
+        if self.name == "plan.md":
+            raise OSError(28, "No space left on device")
+        return real(self, data)
+    with monkeypatch.context() as m:
+        m.setattr(pathlib.Path, "write_bytes", full)
+        r = client.post(f"/api/import/{up.json()['id']}/apply")
+    assert r.status_code == 507 and "write_failed" in r.text, r.text
+    assert mem.read_text() == original
+    assert not (workspace.root() / "projects" / "fresh").exists()
+    assert not (workspace.root() / ".claude" / "skills" / "note-tool").exists()
+    r = client.post(f"/api/import/{up.json()['id']}/apply")
+    assert r.status_code == 200, r.text
+    assert mem.read_text().count("UNIQUE-LINE") == 1
+    assert (workspace.root() / ".claude" / "skills" / "note-tool" / "SKILL.md").is_file()     # not "-imported"
+
+
+def _apply_failing_on(client, monkeypatch, files, name, method="write_bytes"):
+    import pathlib
+    up = client.post("/api/import/upload", files={"file": ("x.zip", _zip(files), "application/zip")})
+    assert up.status_code == 200, up.text
+    real = getattr(pathlib.Path, method)
+
+    def full(self, *a, **k):
+        if self.name == name:
+            raise OSError(28, "No space left on device")
+        return real(self, *a, **k)
+    with monkeypatch.context() as m:
+        m.setattr(pathlib.Path, method, full)
+        r = client.post(f"/api/import/{up.json()['id']}/apply")
+    return up.json()["id"], r
+
+
+def test_a_failed_report_puts_the_import_back_and_a_retry_merges_once(client, mx, monkeypatch):
+    workspace.create_project("demo")
+    workspace.create_topic("demo", "blog")
+    mem = workspace.root() / "projects" / "demo" / "topics" / "blog" / "memory.md"
+    mem.write_text("# Topic blog - memory\n\n- mine\n")
+    original = mem.read_text()
+    uid, r = _apply_failing_on(client, monkeypatch, {"projects/demo/topics/blog/memory.md": "- UNIQUE-LINE\n",
+                                                     "projects/demo/topics/blog/plan.md": "1. plan\n"},
+                               "IMPORT_REPORT.md", "write_text")
+    assert r.status_code == 507 and "write_failed" in r.text, r.text
+    assert mem.read_text() == original
+    assert not (workspace.root() / "projects" / "demo" / "topics" / "blog" / "plan.md").exists()
+    r = client.post(f"/api/import/{uid}/apply")
+    assert r.status_code == 200, r.text
+    assert mem.read_text().count("UNIQUE-LINE") == 1
+
+
+def test_a_failed_import_keeps_an_empty_folder_the_user_already_had(client, mx, monkeypatch):
+    workspace.create_project("demo")
+    workspace.create_topic("demo", "blog")
+    docs = workspace.root() / "projects" / "demo" / "topics" / "blog" / "docs"
+    docs.mkdir()
+    _, r = _apply_failing_on(client, monkeypatch, {"projects/demo/topics/blog/docs/a.md": "a\n",
+                                                   "projects/demo/topics/blog/docs/new/b.md": "b\n",
+                                                   "projects/demo/topics/blog/z_fail.md": "z\n"}, "z_fail.md")
+    assert r.status_code == 507, r.text
+    assert docs.is_dir() and not (docs / "a.md").exists() and not (docs / "new").exists()

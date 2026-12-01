@@ -440,7 +440,8 @@ class Pool:
         on = browser.active_for(browser.owner_path(owner))
         if not on:
             return _error("The browser is off for this folder (its settings, or Settings -> Features).")
-        if name not in {t.get("name") for t in cdm.offered(cdm.shipped_tools())} and cdm.shipped_tools():
+        shipped = cdm.shipped_tools()
+        if name in cdm.BLOCKED_TOOLS or shipped and name not in {t.get("name") for t in cdm.offered(shipped)}:
             return _error(f"Unknown browser tool {name}")
         p = browser.profile(pid)
         if p is None:
@@ -972,7 +973,7 @@ class Pool:
         return out
 
     def summary(self) -> dict:
-        """All profiles at a glance (the sidebar line, the page's list)."""
+        """All profiles at a glance (the page's list, a session's browser line)."""
         used, total = self.server_mem
         running = self.running()
         return {"running": [b.pid for b in running], "mem": sum(b.mem for b in running),

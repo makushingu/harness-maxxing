@@ -8,12 +8,18 @@ from __future__ import annotations
 import logging
 import re
 
+_NB = r"(?<![A-Za-z0-9])"     # not \b: a key right after "_" (MY_KEY_sk-...) must still match
+
 _PATTERNS = [
-    (re.compile(r"/bot\d+:[A-Za-z0-9_-]+"), "/bot<redacted>"),                      # Telegram bot token
-    (re.compile(r"\b\d{6,}:AA[A-Za-z0-9_-]{30,}"), "<telegram-token>"),
-    (re.compile(r"\b(sk-ant-[a-z]+\d*-)[A-Za-z0-9_-]{16,}"), r"\1<redacted>"),      # Anthropic keys / OAuth tokens
-    (re.compile(r"\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}"), r"\1<redacted>"),   # GitHub tokens
-    (re.compile(r"\b(gsk_|sk-)[A-Za-z0-9_-]{20,}"), r"\1<redacted>"),               # Groq / OpenAI keys
+    (re.compile(r"/bot\d+(?::|%3A)[A-Za-z0-9_-]+", re.I), "/bot<redacted>"),        # Telegram bot token in a URL
+    (re.compile(r"bot\d{6,}(?::|%3A)[A-Za-z0-9_-]{30,}", re.I), "bot<redacted>"),
+    (re.compile(_NB + r"\d{6,}(?::|%3A)AA[A-Za-z0-9_-]{30,}", re.I), "<telegram-token>"),
+    (re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{16,}"), r"\1<redacted>"),      # Authorization: Bearer <token>
+    (re.compile(_NB + r"(sk-ant-[a-z]+\d*-)[A-Za-z0-9_-]{16,}"), r"\1<redacted>"),   # Anthropic keys / OAuth tokens
+    (re.compile(_NB + r"(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}"), r"\1<redacted>"),  # GitHub tokens
+    (re.compile(_NB + r"(gsk_|sk-)[A-Za-z0-9_-]{20,}"), r"\1<redacted>"),            # Groq / OpenAI keys
+    (re.compile(_NB + r"(xai-)[A-Za-z0-9]{20,}"), r"\1<redacted>"),                   # xAI keys
+    (re.compile(_NB + r"(AIza)[0-9A-Za-z_-]{35}"), r"\1<redacted>"),                  # Google API keys
 ]
 
 
@@ -27,11 +33,13 @@ class RedactSecrets(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             msg = record.getMessage()
-        except Exception:  # noqa: BLE001 - a broken record is not our problem
-            return True
-        clean = redact(msg)
-        if clean != msg:
-            record.msg, record.args = clean, None
+        except Exception:  # noqa: BLE001 - a malformed call (wrong number of args): logging would print the raw args
+            msg = None
+            record.msg, record.args = redact(f"{record.msg} {record.args!r}"), None
+        if msg is not None:
+            clean = redact(msg)
+            if clean != msg:
+                record.msg, record.args = clean, None
         if record.exc_info and not record.exc_text:     # the handler formats the traceback later, unfiltered
             try:
                 record.exc_text = logging.Formatter().formatException(record.exc_info)

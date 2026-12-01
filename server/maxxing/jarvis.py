@@ -431,7 +431,17 @@ def _read_work() -> dict:
     if not isinstance(w, dict) or not isinstance(w.get("items"), list):
         w = {"next": 1, "items": []}
     w["items"] = [i for i in w["items"] if isinstance(i, dict)]     # a hand-edited or damaged file: never a 500
+    ids = [i["id"] for i in w["items"] if type(i.get("id")) is int]
+    nxt = w.get("next") if type(w.get("next")) is int else 1
+    w["next"] = max(nxt, max(ids, default=0) + 1)                 # never an id given twice
     return w
+
+
+def _hops(v: object) -> int:
+    try:
+        return max(1, int(v or 1))
+    except (TypeError, ValueError, OverflowError):
+        return 1
 
 
 def _write_work(w: dict) -> None:
@@ -453,12 +463,12 @@ def register(sid: str, path: str, title: str, brief: str, hops: int = 1, to: str
         for i in w["items"]:
             if sid and i.get("session") == sid and i.get("state") != "closed":
                 i.update(state="running", updated=time.time(), brief=(brief or i.get("brief") or "")[:2000],
-                         hops=max(int(i.get("hops") or 1), hops))
+                         hops=max(_hops(i.get("hops")), _hops(hops)))
                 _write_work(w)
                 return i
-        item = {"id": int(w.get("next") or 1), "session": sid, "path": path, "title": (title or "")[:200],
+        item = {"id": w["next"], "session": sid, "path": path, "title": (title or "")[:200],
                 "brief": (brief or "")[:2000], "state": "running", "created": time.time(), "updated": time.time(),
-                "hops": max(1, int(hops)), "to": to or "", "result": "", "cost": 0.0, "question": False, "turns": 0,
+                "hops": _hops(hops), "to": to or "", "result": "", "cost": 0.0, "question": False, "turns": 0,
                 **({"kind": kind} if kind else {}), **({"fresh": fresh[:300]} if fresh else {})}
         w["next"] = item["id"] + 1
         w["items"].append(item)
@@ -709,10 +719,20 @@ def on_turn_end(session: dict, result: dict | None) -> None:
 def _brief_done() -> None:
     with _lock:
         st = _read_state()
-        if "brief_retry" in st or "brief_retry_at" in st:
-            st.pop("brief_retry", None)
-            st.pop("brief_retry_at", None)
+        if "brief_retry" in st or "brief_retry_at" in st or "brief_retry_day" in st:
+            for k in ("brief_retry", "brief_retry_at", "brief_retry_day"):
+                st.pop(k, None)
             _write_state(st)
+
+
+def _brief_retries(st: dict, now: float) -> int:
+    """The retries of today's brief so far: a flag left from another day counts for nothing."""
+    if st.get("brief_retry_day") != _day(now):
+        return 0
+    try:
+        return max(0, int(st.get("brief_retry") or 0))
+    except (TypeError, ValueError, OverflowError):  # 1e400 in a hand-edited state.json
+        return 0
 
 
 def _brief_failed(why: str = "") -> None:
@@ -720,12 +740,13 @@ def _brief_failed(why: str = "") -> None:
     BRIEF_RETRY_S later, BRIEF_RETRIES times; then the owner is told (feed, Telegram) instead of a silent morning."""
     with _lock:
         st = _read_state()
-        n = int(st.get("brief_retry") or 0) + 1
+        now = time.time()
+        n = _brief_retries(st, now) + 1
         if n <= BRIEF_RETRIES:
-            st.update(brief_retry=n, brief_retry_at=time.time() + BRIEF_RETRY_S, last_brief="")
+            st.update(brief_retry=n, brief_retry_at=now + BRIEF_RETRY_S, brief_retry_day=_day(now), last_brief="")
         else:
-            st.pop("brief_retry", None)
-            st.pop("brief_retry_at", None)
+            for k in ("brief_retry", "brief_retry_at", "brief_retry_day"):
+                st.pop(k, None)
         _write_state(st)
     if n > BRIEF_RETRIES:
         try:
@@ -818,6 +839,7 @@ def brief(now: float | None = None) -> dict:
     if reason in ("budget", "limit", "busy", "rate"):     # a budget says no: Jarvis does not spend around it
         _brief_failed(str(__import__("maxxing.agents", fromlist=["SKIP_TEXT"]).SKIP_TEXT.get(reason, reason)))
         return conv
+    _brief_done()                                         # Jarvis makes it itself: no retry left for tomorrow
     return conversation(BRIEF_TEXT.format(when=when), source="cron", sender=BRIEF_SENDER)
 
 
@@ -891,9 +913,10 @@ def tick(now: float | None = None) -> str:
     try:
         if _due(s["dream"], st.get("last_dream"), now):
             return "dream" if dream(now, force=False) else "quiet"
+        retries = _brief_retries(st, now)
         if _due(s["brief"], st.get("last_brief"), now) and now >= float(st.get("brief_retry_at") or 0):
             # a retry: the conversation opened after the brief's time is the brief's own, not the owner talking
-            if not st.get("brief_retry") and _opened_after_brief(st, s["brief"], now):
+            if not retries and _opened_after_brief(st, s["brief"], now):
                 st["last_brief"] = _day(now)    # the owner just started talking today
                 _write_state(st)
                 return ""
@@ -994,8 +1017,8 @@ def digest(since_h: float | None = None, now: float | None = None) -> str:
     except Exception:  # noqa: BLE001
         out.append("- (unavailable)")
     out += ["", "## Work board (open)", ""]
-    out += [f"- #{i['id']} [{i['state']}{', asks' if i.get('question') else ''}] {i['path']} · {i['title']}"
-            for i in work("open")[:30]] or ["- none"]
+    out += [f"- #{i.get('id')} [{i.get('state')}{', asks' if i.get('question') else ''}] {_flat(i.get('path'))}"
+            f" · {_flat(i.get('title'))}" for i in work("open")[:30]] or ["- none"]
     return "\n".join(out)
 
 

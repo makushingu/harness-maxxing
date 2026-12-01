@@ -12,7 +12,8 @@ secrets.json (`feed_hooks: {id: {token, secret}}`). The hook's name is the event
 A secret set on a hook is always checked. Stripe, Shopify and GitHub hooks (SIGNED_KINDS) REFUSE every
 delivery until their secret is set (401 secret_required + one folded "security" feed warning): the hook
 can be created first because Stripe only shows the signing secret once the endpoint (its URL) exists.
-A generic hook without a secret accepts any POST with the token.
+A new generic hook gets a secret by default (made here, given back once as `new_secret`) unless the caller says it
+cannot sign (`unsigned`); a generic hook without a secret accepts any POST with the token (`open` in the list).
 Payloads are data: they never run anything.
 """
 from __future__ import annotations
@@ -60,7 +61,8 @@ def hook_url(token: str) -> str:
 
 def public(h: dict, store: dict | None = None) -> dict:
     s = (store if store is not None else _store()).get(h["id"]) or {}
-    return {**h, "url": hook_url(s.get("token", "")), "has_secret": bool(s.get("secret"))}
+    return {**h, "url": hook_url(s.get("token", "")), "has_secret": bool(s.get("secret")),
+            "open": h.get("kind") == "generic" and not s.get("secret")}
 
 
 def list_hooks() -> list[dict]:
@@ -75,8 +77,9 @@ def _check_secret(secret: str | None) -> None:
         raise FeedError(400, "bad_secret", "The secret contains an invalid character") from None
 
 
-def create(name: str, kind: str, secret: str = "") -> dict:
+def create(name: str, kind: str, secret: str = "", unsigned: bool = False) -> dict:
     _check_secret(secret)
+    made = "" if (secret or "").strip() or kind != "generic" or unsigned else _secrets.token_urlsafe(24)
     if kind not in KINDS:
         raise FeedError(400, "bad_kind", f"Kind: {', '.join(KINDS)}")
     source = feed.clean_source(name or kind)
@@ -87,11 +90,13 @@ def create(name: str, kind: str, secret: str = "") -> dict:
         if any(h["name"] == source for h in hooks):
             raise FeedError(409, "exists", f"A source named {source!r} already exists")
         h = {"id": _secrets.token_hex(4), "name": source, "kind": kind, "created": time.time()}
+        if kind == "generic" and unsigned and not (secret or "").strip():
+            h["unsigned"] = True                            # chosen: the caller cannot sign, the URL alone is the key
         store = _store()
-        store[h["id"]] = {"token": _secrets.token_urlsafe(24), "secret": (secret or "").strip()}
+        store[h["id"]] = {"token": _secrets.token_urlsafe(24), "secret": (secret or "").strip() or made}
         _save_store(store)
         feed.save_settings(hooks=hooks + [h])
-    return public(h, store)
+    return public(h, store) | ({"new_secret": made} if made else {})
 
 
 def update(hid: str, secret: str | None = None, regenerate: bool = False) -> dict:
@@ -313,8 +318,26 @@ def _stripe(p: dict, h: dict) -> Event | None:
 _SHOP_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com")
 
 
+def _fits_topic(topic: str, p: dict) -> bool:
+    """X-Shopify-Topic is not signed: a captured body replayed under another topic must still say what the topic
+    says (an order is cancelled only if cancelled_at is set...), otherwise it is ignored."""
+    if topic.startswith("orders/") and ("order_id" in p or "inventory_item_id" in p):   # a refund or stock body
+        return False
+    if topic == "orders/paid":
+        return str(p.get("financial_status") or "") in ("paid", "partially_paid")
+    if topic == "orders/cancelled":
+        return bool(p.get("cancelled_at"))
+    if topic == "refunds/create":
+        return bool(p.get("order_id")) and ("refund_line_items" in p or "transactions" in p)
+    if topic == "inventory_levels/update":
+        return "inventory_item_id" in p
+    return True
+
+
 def _shopify(p: dict, h: dict) -> Event | None:
     topic = h.get("x-shopify-topic", "")
+    if not _fits_topic(topic, p):
+        return None
     shop = str(h.get("x-shopify-shop-domain", "")).lower()
     shop = shop if _SHOP_RE.fullmatch(shop) else ""    # this header is not signed: a link only to a Shopify admin
     did = h.get("x-shopify-webhook-id") or h.get("x-shopify-event-id")

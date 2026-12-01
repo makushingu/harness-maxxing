@@ -1,6 +1,6 @@
 """macOS: what the server reads from /proc and asks systemd on Linux, the Mac way. There Harness Maxxing is always
 installed by a normal user (config.user_mode()), its service is a launchd agent of that user
-(~/Library/LaunchAgents/com.harness-maxxing.server.plist, written by install.sh), turns and jobs are plain
+(~/Library/LaunchAgents/com.harness-maxxing.server.plist, written by install-macos.sh), turns and jobs are plain
 processes, and there is no sandbox mode (bubblewrap is Linux only)."""
 from __future__ import annotations
 

@@ -743,6 +743,35 @@ def j_verify(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_webhook_secret(r: Run) -> None:
+    """A new generic webhook comes with a signing secret; "cannot sign" sends none; an older open one is warned about."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    r.go(pg, "/settings/webhooks")
+    pg.locator('[data-hook-id="w_old1"] button').first.click()
+    pg.get_by_text("No signing secret: anyone who has its URL can call it").wait_for()
+    for name, unsigned in (("Signed form", False), ("Uptime", True)):
+        pg.locator('[data-testid="hook-new"]').click()
+        ed = pg.locator('[data-testid="hook-editor"]')
+        ed.locator('[data-testid="hook-name"]').fill(name)
+        if unsigned:
+            ed.locator('[data-testid="hook-unsigned"]').click()
+            if ed.locator('[data-testid="hook-secret"]').count():
+                raise Failure("the secret field stays when the service cannot sign")
+        ed.locator('[data-testid="hook-command"]').fill("/bin/true")
+        ed.locator('[data-testid="hook-save"]').click()
+        ed.locator('[data-testid="hook-url"]').wait_for()
+        shown = ed.locator('[data-testid="hook-new-secret"]').count()
+        if shown != (0 if unsigned else 1):
+            raise Failure(f"{name}: the secret made for it is {'shown' if shown else 'not shown'} with its URL")
+        ed.get_by_role("button", name="Done").click()
+        ed.wait_for(state="hidden")
+    got = {h["name"]: h for h in r.mock.call("GET", "/api/webhooks")["hooks"]}
+    if not got["Signed form"]["has_secret"] or got["Uptime"]["has_secret"] or not got["Uptime"]["trigger"].get("unsigned"):
+        raise Failure(f"signed / unsigned not as chosen: {got['Signed form']['has_secret']}, {got['Uptime']['trigger']}")
+    r.healthy(pg)
+
+
 def j_merge_gate(r: Run) -> None:
     """A repository that holds its merges: in the PR view the merge is "Merge anyway" until the verification passed
     and another model accepted the commit; then it is the plain merge."""
@@ -784,7 +813,7 @@ JOURNEYS = {
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
-    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "sign-out": j_sign_out,
 }
 

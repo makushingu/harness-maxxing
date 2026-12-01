@@ -201,7 +201,8 @@ def test_a_fresh_turn_of_claude_code_is_one_stream_json_command(mx, monkeypatch)
     a = plan.argv
     assert a[1:5] == ["-p", "--output-format", "stream-json", "--verbose"] and plan.cwd == "/w"
     assert _flag(a, "--permission-mode") == ["acceptEdits"] and "--dangerously-skip-permissions" not in a
-    assert json.loads(_flag(a, "--settings")[0]) == {"permissions": {"deny": ["Read(//s)"]}}
+    assert json.loads(_flag(a, "--settings")[0]) == {"permissions": {"deny": ["Read(//s)"]},
+                                                    "skillListingBudgetFraction": claude_code.SKILL_LISTING_FRACTION}
     (note,) = _flag(a, "--append-system-prompt")
     assert note.startswith(claude_code.FOREGROUND_AGENTS) and note.endswith("NOTE")
     assert _flag(a, "--model") == ["sonnet"] and _flag(a, "--effort") == ["high"]

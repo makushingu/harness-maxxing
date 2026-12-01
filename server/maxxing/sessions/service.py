@@ -74,9 +74,17 @@ def _effective(meta: dict) -> dict:
     sid = meta["id"]
     if meta.get("state") != "running" or store.runner_alive(sid, meta):
         return meta
+    respawn = False
     try:
         with store.edit(sid) as m:
-            if m.get("state") == "running" and not store.runner_alive(sid, m):
+            if m.get("state") == "running" and not store.runner_alive(sid, m) and m.get("warm_until") \
+                    and not m.get("pid") and m.get("queue"):
+                # a message queued for a runner keeping its Claude (_enqueue), that died before taking it: the
+                # message was never sent, a new runner takes it (once: warm_until is gone)
+                m.pop("warm_until", None)
+                m.update(spawned_at=time.time(), updated=time.time(), error=None)
+                respawn = True
+            elif m.get("state") == "running" and not store.runner_alive(sid, m):
                 if spawn.unit_end_reason(m.get("unit")) == "oom":
                     error = "The turn was stopped: the server ran out of memory."
                     text = ("The turn was stopped: the server ran out of memory (a command used too much RAM; "
@@ -87,9 +95,13 @@ def _effective(meta: dict) -> dict:
                     text = "The turn process ended unexpectedly (server reboot or crash)."
                 m.update(state="error", pid=None, spawned_at=None, updated=time.time(), error=error)
                 store.append_log(sid, {"type": "mx_note", "level": "error", "at": time.time(), "text": text})
-            return dict(m)
+            out = dict(m)
     except KeyError:
         return meta
+    if respawn:
+        _spawn(sid)
+        out = store.read(sid) or out
+    return out
 
 
 def _waiting_items(m: dict) -> list:
@@ -378,9 +390,10 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                    permission_mode: str = "", auto_title: bool = False, voice_path: str | None = None,
                    client_id: str | None = None, silent_ok: bool = False, ref: str | None = None,
                    effort: str | None = None, worktree: dict | None = None, call: str | None = None,
-                   sender: dict | None = None, shown: str | None = None, push: bool = True) -> dict:
+                   sender: dict | None = None, shown: str | None = None, push: bool = True,
+                   budget_usd: float | None = None) -> dict:
     """Its turns run on the active engine of the moment (Settings -> Engine), like every session's.
-    `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
+    `budget_usd`: a scheduled job's cap per run (runner.py); `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
     `worktree` = {repo, base?, prepare?, copy_env?, pr?}: the session works on a separate copy (worktrees.py),
     made before its first turn.
     `sender`, `shown`: as send_message's, for the first message.
@@ -392,6 +405,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
         workspace.topic_dir(p)
     except ValueError as e:
         raise SessionError(400, "bad_path", str(e)) from None
+    if message and (message or "").strip():
+        _owner_budget(source)
     files = _check_attachments(attachments)
     audio = _check_voice(voice_path)
     given = (title or "").strip()[:120]
@@ -402,6 +417,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                           permission_mode=permission_mode)
     if not push:
         meta["push"] = False
+    if budget_usd:
+        meta["budget_usd"] = float(budget_usd)
     automatic, has_text = auto_title or not given, bool((message or "").strip())
     if effort:
         meta["effort"] = effort
@@ -499,6 +516,7 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     kind = cron | agent | feed | mail | group | manual | cli | github | system (shown as a card, runner._sender).
     `shown`: the part of the text for the owner, when the rest is instructions for Claude (the card shows it)."""
     _require(sid)
+    _owner_budget(source)
     files = _check_attachments(attachments)
     audio = _check_voice(voice_path)
     if not (text or "").strip() and not files and not audio:
@@ -522,6 +540,15 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
 
 
 OWNER_SOURCES = ("web", "telegram")                  # a message typed by the owner (not a session, agent, cron)
+
+
+def _owner_budget(source: str) -> None:
+    """The owner's own message (web, Telegram, `maxxing sessions send` from a shell) is refused while the daily budget
+    is reached and `daily_budget_hard` is on (budget.hard_block): 429 `daily_budget_reached`, with how to lift it."""
+    if source in OWNER_SOURCES or source == "cli":
+        from .. import budget
+        if why := budget.hard_block():
+            raise SessionError(429, "daily_budget_reached", why)
 MAX_HOPS = 3                                           # session -> session -> ... (agents count too)
 
 
@@ -849,6 +876,10 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
             m["effort"] = effort
         if archived is not None:
             m["archived"] = bool(archived)
+            if archived:
+                m["archived_at"] = time.time()       # the age the nightly clean-up counts from (archive_keep_days)
+            else:
+                m.pop("archived_at", None)
         if notify is not None:
             m["notify"] = bool(notify)
         if push is not None:
@@ -871,7 +902,10 @@ def approve_plan(sid: str, text: str = "") -> dict:
     (a message shown as the user's `text`). -> {queued, session}"""
     _require(sid)
     with store.edit(sid) as m:
+        was_ready = bool(m.get("plan_ready"))
         m["plan_mode"], m["plan_ready"] = False, False
+    if not was_ready:                                # approved already (a double click, another tab): queued once
+        return {"queued": False, "session": get_session(sid)}
     queued = _enqueue(sid, _item((text or "").strip() or "Plan approved.", [], "web", plan_approved=True))
     return {"queued": queued, "session": get_session(sid)}
 
@@ -889,6 +923,45 @@ def delete_session(sid: str) -> None:
     _models_seen.pop(sid, None)
     opened.forget(sid)
     bus.invalidate("sessions", "workspace")
+
+
+ARCHIVE_KEEP_MAX = 3650
+
+
+def archive_keep_days(cfg: dict | None = None) -> int:
+    """Config `archive_keep_days`: archived sessions older than this go to the trash; 0 = never (default 90)."""
+    v = (cfg if cfg is not None else config.load_config()).get("archive_keep_days", 90)
+    try:
+        return max(0, min(ARCHIVE_KEEP_MAX, int(v)))
+    except (TypeError, ValueError):
+        return 90
+
+
+def purge_archived(days: int | None = None, now: float | None = None) -> list[str]:
+    """Archived sessions untouched for `days` (since archived and since their last turn) -> the trash, where they stay
+    restorable for trash.KEEP_DAYS. Favorites, running or queued sessions and separate copies (worktree) stay."""
+    days = archive_keep_days() if days is None else days
+    if days <= 0:
+        return []
+    cutoff, gone = (now or time.time()) - days * 86400, []
+    for sid in store.list_ids():
+        m = store.read(sid) or {}
+        if not m.get("archived") or m.get("favorite") or m.get("worktree") or m.get("state") == "running" or m.get("queue"):
+            continue
+        try:
+            last = max(float(m.get("archived_at") or 0), float(m.get("updated") or 0), float(m.get("created") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not last or last >= cutoff:
+            continue
+        try:
+            delete_session(sid)
+            gone.append(sid)
+        except KeyError:
+            pass
+        except Exception:                                   # one session never stops the others
+            log.exception("moving the archived session %s to the trash failed", sid)
+    return gone
 
 
 def mark_seen(sid: str, seen: bool = True) -> None:

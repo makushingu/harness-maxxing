@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================================
-#  Harness Maxxing - one-line installer (Ubuntu / Debian with systemd, x86_64 or arm64)
+#  Harness Maxxing - one-line installer (Linux with systemd: Ubuntu, Debian, Fedora, Arch; a Mac and Windows are handled by install-macos.sh and install.ps1, x86_64 or arm64)
 #
 #  As root: the whole server is set up (packages, service, HTTPS, firewall). As a normal user, without sudo:
 #  everything in ~/.harness-maxxing and ~/maxxing, a service of your own systemd, this machine only, and nothing
@@ -63,8 +63,8 @@ if [ "$(uname -s 2>/dev/null)" = Darwin ] && [ "${MAXXING_INSTALL_LIB:-0}" != 1 
   [ -z "${BASH_SOURCE[0]:-}" ] || _mac="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/install-macos.sh"
   if [ -z "$_mac" ] || [ ! -f "$_mac" ]; then
     _mac=$(mktemp "${TMPDIR:-/tmp}/hm-install-macos.XXXXXX")
-    curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/${REPO:-makushingu/harness-maxxing}/${BRANCH:-main}/install-macos.sh" -o "$_mac" \
-      || { echo "could not download the macOS installer (branch ${BRANCH:-main})" >&2; exit 1; }
+    curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/${REPO:-makushingu/harness-maxxing}/${BRANCH:-stable}/install-macos.sh" -o "$_mac" \
+      || { echo "could not download the macOS installer (branch ${BRANCH:-stable})" >&2; exit 1; }
   fi
   exec bash "$_mac" "$@" </dev/null
 fi
@@ -1024,11 +1024,11 @@ align_tz() {
   [ "$TIMEZONE" = "$cur" ] && return 0
   [ "$SYSTEM_CLOCK" = keep ] && return 0
   if timedatectl set-timezone "$TIMEZONE" 2>/dev/null; then
-    systemctl restart cron >/dev/null 2>&1 || true
+    systemctl restart "$CRON_SVC" >/dev/null 2>&1 || true
     manifest "timezone $cur"
     ok "system time zone set to $TIMEZONE (was $cur), cron restarted"
   else
-    warn "could not set the system time zone - run: timedatectl set-timezone $TIMEZONE && systemctl restart cron"
+    warn "could not set the system time zone - run: timedatectl set-timezone $TIMEZONE && systemctl restart $CRON_SVC"
   fi
 }
 
@@ -1101,7 +1101,12 @@ pkg_refresh() {
 pkg_install() {
   case "$PKG_MGR" in
     dnf) (umask 022; dnf install -y -q --setopt=install_weak_deps=False "$@" || dnf install -y -q "$@") ;;
-    pacman) (umask 022; pacman -S --needed --noconfirm "$@" || pacman -Syu --needed --noconfirm "$@") ;;
+    pacman)
+      (umask 022; pacman -S --needed --noconfirm "$@") && return 0
+      # the whole system is brought up to date (pacman -Syu): said out loud, on the screen and not only in the log
+      local _m="pacman could not find the packages in its list: the whole system is now updated (pacman -Syu), as Arch requires; this can take a few minutes"
+      if { true >&3; } 2>/dev/null; then warn "$_m" >&3; else warn "$_m"; fi
+      (umask 022; pacman -Syu --needed --noconfirm "$@") ;;
     *) apt_get install -y -qq --no-install-recommends "$@" || apt_get install -y -qq "$@" ;;
   esac
 }
@@ -1131,7 +1136,10 @@ ubuntu_universe() {
 # installs it. The base ones are needed (the installation stops), the others only switch features off.
 user_packages() {
   local p n missing=() opt_missing=()
-  for p in $BASE_PKGS; do pkg_installed "$p" || missing+=("$p"); done
+  for p in $BASE_PKGS; do
+    case "$p" in bubblewrap|socat) pkg_installed "$p" || opt_missing+=("$p"); continue ;; esac   # only the Sandbox mode
+    pkg_installed "$p" || missing+=("$p")
+  done
   for p in $TOOL_PKGS $BROWSER_PKGS; do
     for n in ${p//:/ }; do pkg_installed "$n" && continue 2; done
     opt_missing+=("${p%%:*}")
@@ -1485,7 +1493,10 @@ firewalld_here() {
 }
 
 # firewalld_on - Fedora and its family: their own firewall instead of ufw. Everything closed but SSH (its real ports),
-# 80/443 for a domain, and the Tailscale interface trusted. Prints what is open; fails when firewalld is not running.
+# 80/443 for a domain, and the Tailscale interface trusted: the services Fedora opens in its default zone (cockpit
+# 9090 on Fedora Server, samba-client, mdns...) are removed from it, except ssh and dhcpv6-client (the server would lose
+# its IPv6 address). Only here, where firewalld was not the firewall before: an active firewalld is never touched.
+# Prints what is open; fails when firewalld is not running.
 firewalld_on() {
   local p ports open
   ports=$(ssh_ports)
@@ -1494,6 +1505,13 @@ firewalld_on() {
   for p in 1 2 3 4 5 6 7 8 9 10; do [ "$(firewall-cmd --state 2>/dev/null)" = running ] && break; sleep 1; done
   [ "$(firewall-cmd --state 2>/dev/null)" = running ] || return 1
   for p in $ports; do firewall-cmd -q --permanent --add-port="$p/tcp" || return 1; done
+  local zone svc
+  zone=$(firewall-cmd --get-default-zone 2>/dev/null || true)
+  if [ -n "$zone" ]; then
+    for svc in $(firewall-cmd --permanent --zone="$zone" --list-services 2>/dev/null); do
+      case "$svc" in ssh|dhcpv6-client) ;; *) firewall-cmd -q --permanent --zone="$zone" --remove-service="$svc" || true ;; esac
+    done
+  fi
   open="SSH $(echo "$ports" | tr ' \n' '//' | sed 's#/$##')"
   if [ "$ACCESS" = domain ]; then
     firewall-cmd -q --permanent --add-service=http --add-service=https || return 1
@@ -1554,7 +1572,7 @@ secure_server() {
   fi
   ssh_key_only
   # shellcheck disable=SC2086
-  if { for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done; } || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
+  if ( for p in $F2B_PKGS; do pkg_installed "$p" || exit 1; done ) || pkg_install $F2B_PKGS >>"$WORK/apt.log" 2>&1; then
     rm -f /etc/fail2ban/jail.d/agent-maxxing.local                   # name used by early 2.0.0a5 builds
     local ours=/etc/fail2ban/jail.d/harness-maxxing.local
     if [ ! -f "$ours" ] \
@@ -2139,6 +2157,7 @@ service_wait() { # the server answers (up to ~3 min: first start on a 1 vCPU / 1
 
 setup_user_service() {
   mkdir -p "$WORKSPACE" "$(dirname "$UNIT")"
+  chmod 700 "$WORKSPACE"          # memory, attachments, tasks: never readable by the other accounts of a shared machine
   user_unit_text > "$UNIT"
   systemctl --user daemon-reload
   systemctl --user enable "$SERVICE" >/dev/null 2>&1

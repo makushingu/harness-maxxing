@@ -94,6 +94,17 @@ def test_a_diff_gives_hunks_with_line_numbers(repo):
     assert ("-", 2, None, "two") in lines and ("+", None, 2, "TWO") in lines and ("+", None, 4, "four") in lines
 
 
+def test_a_diff_keeps_its_line_numbers_when_the_repository_suppresses_blank_context(repo):
+    (repo / "b.txt").write_text("a\n\nb\nc\n\nd\n")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-qm", "b")
+    _git(repo, "config", "diff.suppressBlankEmpty", "true")
+    (repo / "b.txt").write_text("a\n\nb\nC\n\nd\n")
+    d = codediff.diff(repo, "HEAD", codediff.snapshot(repo), "b.txt")
+    lines = [(l["t"], l["o"], l["n"], l["s"]) for h in d["hunks"] for l in h["lines"]]
+    assert ("-", 4, None, "c") in lines and ("+", None, 4, "C") in lines and (" ", 5, 5, "") in lines
+
+
 def test_a_diff_never_runs_the_repository_textconv(repo, tmp_path):
     """A `diff.<name>.textconv` program named by `.git/config` + `.git/info/attributes` is not run by a diff."""
     flag = tmp_path / "ran"
@@ -429,3 +440,67 @@ def test_commit_of_chosen_files_leaves_the_other_staged_files(repo):
     codediff.commit(repo, "Only a", ["a.txt"])
     assert _git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["a.txt"]
     assert _git(repo, "diff", "--cached", "--name-only").split() == ["keep.txt"]
+
+
+def test_the_diff_for_a_commit_message_stops_git_at_its_limit(repo, monkeypatch):
+    big = "".join(f"line {i} of a big generated file\n" for i in range(200_000))
+    (repo / "big.txt").write_text(big)
+    (repo / "a.txt").write_text("one\n2\nthree\n")
+    now = codediff.snapshot(repo)
+    head = codediff.head_sha(repo)
+    whole = len(codediff.raw_diff(repo, head, now))
+    real = codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (_ for _ in ()).throw(AssertionError("read whole"))
+                        if a and a[0] == "diff" else real(r, *a, **k))
+    d = codediff.raw_diff(repo, head, now, 40_000)
+    assert whole > 1_000_000 and len(d) == 40_000
+    assert "big.txt" in d.split("\n\n", 1)[0] and "a.txt" in d.split("\n\n", 1)[0]     # the stat comes first
+
+
+def test_a_huge_file_diff_stops_git_even_when_everything_is_asked(repo, monkeypatch):
+    (repo / "big.txt").write_text("".join(f"line {i}\n" for i in range(300_000)))
+    now, head = codediff.snapshot(repo), codediff.head_sha(repo)
+    real = codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (_ for _ in ()).throw(AssertionError("read whole"))
+                        if a and a[0] == "diff" else real(r, *a, **k))
+    d = codediff.diff(repo, head, now, "big.txt")
+    assert d["cut"] and d["lines"] == codediff.MAX_DIFF_LINES
+    monkeypatch.setattr(codediff, "MAX_FULL_LINES", 50_000)
+    d = codediff.diff(repo, head, now, "big.txt", full=True)
+    assert d["cut"] and 40_000 < d["lines"] <= 50_000
+    small = codediff.diff(repo, head, codediff.snapshot(repo), "a.txt", full=True)
+    assert not small["cut"]
+
+
+def test_views_opened_together_photograph_the_tree_once(repo, monkeypatch):
+    (repo / "a.txt").write_text("one\nTWO\nthree\n")
+    calls = []
+    real = codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[0]) or real(r, *a, **k))
+    v1 = codediff.view(repo, "uncommitted")
+    v2 = codediff.view(repo, "uncommitted")
+    assert v1["files"] == v2["files"] and calls.count("add") == 1 and calls.count("diff") == 2, calls
+    _git(repo, "add", "a.txt")                        # the index changed: a new photo
+    (repo / "keep.txt").write_text("changed\n")
+    codediff.view(repo, "uncommitted")
+    assert calls.count("add") == 2
+    monkeypatch.setattr(codediff, "SNAP_TTL", 0)      # and once it is old
+    (repo / "new.txt").write_text("n\n")
+    assert "new.txt" in [f["path"] for f in codediff.view(repo, "uncommitted")["files"]]
+
+
+def test_a_pull_request_number_must_be_a_real_number():
+    from pydantic import ValidationError
+    from maxxing.api.code import FixChecksIn, PrSessionIn
+    for model in (FixChecksIn, PrSessionIn):
+        assert model(repo="github:a/b", number=7).number == 7
+        for bad in (True, 0, "7"):
+            with pytest.raises(ValidationError):
+                model(repo="github:a/b", number=bad)
+
+
+def test_show_all_still_caps_a_minified_line(repo):
+    (repo / "min.js").write_text("v" * 300_000)
+    d = codediff.diff(repo, codediff.head_sha(repo), codediff.snapshot(repo), "min.js", full=True)
+    assert not d["cut"] and d["lines"] == 1
+    assert len(d["hunks"][0]["lines"][0]["s"]) <= codediff.MAX_LINE_CHARS + 2

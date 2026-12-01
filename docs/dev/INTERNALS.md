@@ -218,7 +218,9 @@ Python modules call each other only through these functions. Keep signatures sta
   one without a secret stays allowed (Stripe shows its whsec only once the endpoint URL exists).
   `BODY_DEDUPE` (shopify, github): their delivery-id headers are not covered by the signature, so `deliver` replaces
   the parser's dedupe with `_replay_key` = `sha256:<topic>:<sha256(body)>` (Shopify: a known topic of
-  `_SHOPIFY_TOPICS`, else `other`; GitHub: no topic). Stripe signs a timestamp (5 min tolerance) and keeps the event
+  `_SHOPIFY_TOPICS`, else `other`; GitHub: no topic). X-Shopify-Topic is not signed either: `_fits_topic` ignores a
+  body that does not match its topic (orders/cancelled needs `cancelled_at`, orders/paid a paid `financial_status`,
+  refunds/create an `order_id` + refund lines). Stripe signs a timestamp (5 min tolerance) and keeps the event
   id. `feed.post` turns the unique-index `IntegrityError` of a concurrent identical dedupe into a duplicate (None).
 - Telegram `Gateway.authorized(chat, user)`: chat == `telegram.chat_id` AND user in `telegram.user_ids` (an empty
   list authorizes nobody; `_try_link` always records the linking account and refuses a message without `from`).

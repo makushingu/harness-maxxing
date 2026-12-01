@@ -109,7 +109,7 @@ def test_status_defaults_and_settings(client, monkeypatch):
     monkeypatch.setattr(voice, "ram_gb", lambda: 2.0)
     s = client.get("/api/voice").json()
     assert s["settings"] == {"engine": "off", "model": "base", "language": "auto", "auto_send": False, "direct": True,
-                             "mic": True, "call": True}
+                             "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert s["ready"] is False and s["reason"] == "off" and s["ffmpeg"] is True
     assert s["local"]["recommended"] == "base" and [m["id"] for m in s["local"]["models"]] == list(voice.MODELS)
     assert s["keys"] == {"groq": False, "openai": False} and s["install"]["state"] == "idle"
@@ -119,7 +119,7 @@ def test_status_defaults_and_settings(client, monkeypatch):
     r = client.put("/api/voice/settings", json={"engine": "groq", "model": "tiny", "language": "FR", "auto_send": True})
     assert r.status_code == 200, r.text
     assert r.json()["settings"] == {"engine": "groq", "model": "tiny", "language": "fr", "auto_send": True, "direct": True,
-                                     "mic": True, "call": True}
+                                     "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert config.load_config()["voice"]["engine"] == "groq"
     s = client.get("/api/voice").json()
     assert s["ready"] is False and s["reason"] == "no_key"

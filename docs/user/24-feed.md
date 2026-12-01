@@ -76,8 +76,10 @@ it in the service.
   use a script (below).
 - Set the **signing secret** the service gives you. Stripe, Shopify and GitHub sources **refuse every event
   until the secret is set** (a warning appears in the feed); with Stripe you get the secret only after adding
-  the URL there, so create the source, add the URL in Stripe, then paste the secret. A *Generic JSON* source
-  works without a secret, but then anyone who learns the URL could send fake events. Open the webhook on Settings -> Webhooks: *Send a test*, and in the **⋯** menu
+  the URL there, so create the source, add the URL in Stripe, then paste the secret. A new *Generic JSON* source
+  gets a signing secret made for it, shown once with its URL; only for a sender that cannot sign (IFTTT,
+  UptimeRobot) choose *This service cannot sign its calls*: then anyone who learns the URL could send fake events,
+  and an older source without a secret shows a warning with *Set the signing secret*. Open the webhook on Settings -> Webhooks: *Send a test*, and in the **⋯** menu
   *Set the signing secret*, *New URL* (the old one stops working), *Delete*. On Settings -> Feed, its source
   says *Comes from a webhook*.
 - A delivery sent twice (services retry) appears once, even when both copies arrive at the same moment. For Shopify

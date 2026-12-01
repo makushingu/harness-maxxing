@@ -138,7 +138,9 @@ def _write(d: dict) -> None:
 
 
 def load() -> list[dict]:
-    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")]
+    """The proposals; an entry without its id, state, level, action or path (a hand edit) is left out."""
+    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")
+            and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path"))]
 
 
 def _save(items: list[dict]) -> None:
@@ -321,7 +323,10 @@ def history(limit: int = 50) -> list[dict]:
         skill = it["level"] == "skill"
         if skill:
             k = it.get("skill") or {}
-            f = Path(str(k.get("folder"))) if it["action"] == "remove" else skill_file(it["path"], k).parent
+            try:
+                f = Path(str(k.get("folder"))) if it["action"] == "remove" else skill_file(it["path"], k).parent
+            except ValueError:
+                f = None
         else:
             f = levels(it["path"]).get(it["level"])
         try:
@@ -341,7 +346,10 @@ def history(limit: int = 50) -> list[dict]:
 
 def decide(pid: str, action: str) -> str:
     """The owner's click in Settings -> Memory: the same as the notification's button, which is then closed."""
-    said = apply(pid) if action == "accept" else undo(pid) if action == "undo" else reject(pid)
+    try:
+        said = apply(pid) if action == "accept" else undo(pid) if action == "undo" else reject(pid)
+    except Exception as e:  # noqa: BLE001 - a folder deleted or replaced since: said, like the notification's button
+        said = f"not written: {e}"
     try:
         from . import feed
         feed.resolve(f"memory:{pid}", said[:1].upper() + said[1:], read=True, notify=False)
@@ -448,6 +456,11 @@ def skill_name(skill: dict) -> str:
 
 
 def skill_file(path: str, skill: dict) -> Path:
+    """Where the skill of the folder `path` (relative to the workspace) goes; ValueError when that is outside it."""
+    ws = config.workspace().resolve()
+    folder = (ws / path.strip("/")).resolve()
+    if folder != ws and ws not in folder.parents:
+        raise ValueError(f"{path!r} is not a folder of the workspace")
     return config.workspace() / path.strip("/") / ".claude" / "skills" / skill_name(skill) / "SKILL.md"
 
 

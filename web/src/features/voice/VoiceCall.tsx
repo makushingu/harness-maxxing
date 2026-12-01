@@ -276,7 +276,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
           aria-label={phase === 'speaking' ? t('vmode.tapSkip') : label}
         >
           <AudioLines className={cn('size-3.5 shrink-0', (phase === 'speaking' || phase === 'thinking' || phase === 'connecting' || running) && 'animate-pulse')} />
-          <span className="max-w-40 truncate">{label}</span>
+          <span className="max-w-40 truncate max-sm:hidden">{label}</span>
           {(phase === 'listening' || phase === 'hearing') && <LevelMeter level={level} className="h-4 max-sm:hidden" />}
         </button>
       </Tooltip>

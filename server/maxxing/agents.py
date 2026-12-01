@@ -1205,6 +1205,9 @@ def _invalidate() -> None:
     bus.invalidate("agents", "workspace")
 
 
+_create_lock = config.ProcessLock("agents-create")
+
+
 def create(topic_path: str, name: str, fields: dict | None = None) -> dict:
     from . import workspace
     m = re.fullmatch(r"projects/([a-z0-9][a-z0-9-]{0,47})/topics/([a-z0-9][a-z0-9-]{0,47})", (topic_path or "").strip("/"))
@@ -1220,27 +1223,29 @@ def create(topic_path: str, name: str, fields: dict | None = None) -> dict:
     path = agent_path(project, topic, name)
     if folder(path).exists():
         raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}")
-    if len(names(project, topic)) >= MAX_PER_TOPIC:
-        raise AgentError(409, "too_many", f"At most {MAX_PER_TOPIC} agents per topic")
     f = dict(fields or {})
     description = _utf8(str(f.pop("description", "") or ""))
     # a new agent is free like a session (Libre); one that reads outside text from the start (a mailbox, the
     # feed) is protected (its sandbox): what it reads may carry orders. The owner's conversation can change it.
     data = clean({"sandbox": reads_outside(f), **f, "created": time.time()}, strict=True, own=path)
     _new_chain_sources_exist({}, data)
-    try:
-        folder(path).mkdir(parents=True)
-    except FileExistsError:                             # created by a request at the same moment
-        raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}") from None
-    try:
-        workspace._init_level(folder(path), "agent", str(data.get("name") or name), description)
-        for ext in ("json", "jsonl"):                   # an older agent of that name left its thread: not this one's
-            _state_file(path, ext).unlink(missing_ok=True)
-        _save(path, data)
-        _git_exclude(tdir)
-    except BaseException:                               # a half-made folder would keep the name taken
-        shutil.rmtree(folder(path), ignore_errors=True)
-        raise
+    # the count and the new folder together: creations at the same moment never pass the cap all at once
+    with _create_lock:
+        if len(names(project, topic)) >= MAX_PER_TOPIC:
+            raise AgentError(409, "too_many", f"At most {MAX_PER_TOPIC} agents per topic")
+        try:
+            folder(path).mkdir(parents=True)
+        except FileExistsError:                         # created by a request at the same moment
+            raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}") from None
+        try:
+            workspace._init_level(folder(path), "agent", str(data.get("name") or name), description)
+            for ext in ("json", "jsonl"):               # an older agent of that name left its thread: not this one's
+                _state_file(path, ext).unlink(missing_ok=True)
+            _save(path, data)
+            _git_exclude(tdir)
+        except BaseException:                           # a half-made folder would keep the name taken
+            shutil.rmtree(folder(path), ignore_errors=True)
+            raise
     if data["sandbox"]:
         from . import agent_guard
         agent_guard.ensure_profile()
@@ -1927,14 +1932,17 @@ def _runs_last_hour(path: str, msgs: list[dict] | None = None) -> int:
 
 
 def status(path: str, metas: list[dict] | None = None) -> dict:
-    """{cost_today, runs_last_hour, last_run, running_now, running_sessions, thread_unread, waiting, alerts, chat_session}.
+    """{cost_today, runs_last_hour, last_run, failed_seen, running_now, running_sessions, thread_unread, waiting, alerts, chat_session}.
     metas: the agent's session metas when the caller has them (list_agents: one pass for every agent)."""
     metas = _metas(path) if metas is None else metas
     msgs = thread(path, 500)
     last = next((m for m in reversed(msgs) if m.get("kind") in ("result", "skip")          # a line without a
                  and isinstance(m.get("at"), (int, float)) and math.isfinite(m["at"])), None)  # valid date: skipped
     running = [m for m in metas if m.get("state") == "running"]
-    seen = float(_read_state(path).get("seen_at") or 0)
+    st = _read_state(path)
+    seen = float(st.get("seen_at") or 0)
+    failed_seen = bool(last and last.get("kind") == "result" and last.get("ok") is False
+                       and last["at"] <= float(st.get("errors_seen_at") or 0))
     waiting = 0
     if running:
         from . import approvals
@@ -1944,7 +1952,7 @@ def status(path: str, metas: list[dict] | None = None) -> dict:
                       for m in running if m.get("id"))
     waiting += pending_changes(path)                # the manager's settings changes outlive its turn
     return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path, msgs),
-            "last_run": last, "running_now": len(running),
+            "last_run": last, "failed_seen": failed_seen, "running_now": len(running),
             "running_sessions": [{"id": m.get("id"), "title": m.get("title") or "",
                                   "started": m.get("spawned_at") or m.get("updated")} for m in running],
             "thread_unread": 0 if silent(path) else sum(1 for m in msgs if m.get("kind") == "result"
@@ -2001,10 +2009,17 @@ def telegram_reply_to(path: str, telegram_id: Any, chat: Any = None) -> str | No
     return m.get(_tg_key(telegram_id, chat)) if isinstance(m, dict) else None
 
 
-def mark_seen(path: str) -> None:
-    """The user read the agent's thread: its results stop counting as unread (and their sessions fold away)."""
+def mark_seen(path: str, errors: bool = False) -> None:
+    """The user read the agent's thread: its results stop counting as unread (and their sessions fold away).
+    errors: marked as read on purpose (its menu, Mark all as read): its last failed run stops showing as failed
+    (`failed_seen`) and the open "run failed" notification ends. Opening the agent does not: it keeps the red dot."""
+    now = time.time()
     with _edit_state(path) as st:
-        st["seen_at"] = time.time()
+        st["seen_at"] = now
+        if errors:
+            st["errors_seen_at"] = now
+    if errors:
+        _alerts_end(path, ("failed",), "Marked as read")
     _invalidate_thread(path)
     tidy(path)
 
@@ -2112,10 +2127,9 @@ def gate(path: str, owner: bool = False) -> str | None:
     a = load(path)
     if not a["enabled"]:
         return "disabled"
-    if not owner:
-        from . import budget
-        if budget.reached():                            # the server's daily budget: triggers wait for tomorrow
-            return "limit"
+    from . import budget
+    if budget.reached() if not owner else budget.hard_block():   # the server's daily budget: triggers wait for
+        return "limit"                                  # tomorrow (the owner too when `daily_budget_hard` is on)
     lim = a["limits"]
     if lim["usd_per_day"]:
         spent = day_cost(path)
@@ -2674,8 +2688,10 @@ def _limit_alert(path: str, reason: str) -> None:
         log.exception("agent %s: feed alert", path)
 
 
-def _turn_alert(path: str, session: dict, ok: bool, text: str) -> None:
-    """A failed run -> one open event per agent (repeats fold into it: "x3"); the next good run ends it."""
+def _turn_alert(path: str, session: dict, ok: bool, text: str, at: float | None = None) -> None:
+    """A failed run -> one open event per agent (repeats fold into it: "x3"); the next good run ends it.
+    at: the date of the run's result in the thread; marked as read since (mark_seen while the agents after it still
+    ran): no event, the failure was already read."""
     from . import feed
     from .sessions.runner import SANDBOX_ERROR
     if ok:
@@ -2687,6 +2703,8 @@ def _turn_alert(path: str, session: dict, ok: bool, text: str) -> None:
         if not feed.find(SANDBOX_REF):
             feed.post("Agents cannot run in their sandbox", text[:600], "error", ALERT_SOURCE, "/docs/agents",
                       ref=SANDBOX_REF, agent=path, actions=OPEN)
+        return
+    if isinstance(at, (int, float)) and at <= float(_read_state(path).get("errors_seen_at") or 0):
         return
     _alert(path, "failed", f"{_display(path)}: the run failed", text[:600], "error",
            _page(path, f"/runs/{session['id']}"), group=f"failed:{path}")
@@ -2809,7 +2827,7 @@ def on_turn_end(session: dict, result: dict | None) -> None:
         except Exception:  # noqa: BLE001
             log.exception("agent %s: usage limit retry", path)
     try:
-        _turn_alert(path, session, ok, text)
+        _turn_alert(path, session, ok, text, msg.get("at") if isinstance(msg, dict) else None)
     except Exception:  # noqa: BLE001 - the feed is a nicety here
         log.exception("agent %s: feed alert", path)
     try:
@@ -3235,7 +3253,7 @@ def flush_due() -> int:
 
 # ---- webhooks made for an agent: a feed hook + a feed trigger on its source ----------------------------
 def add_webhook(path: str, kind: str = "generic", prompt: str = "", levels: list[str] | None = None,
-                match: str = "", box: bool = True) -> dict:
+                match: str = "", box: bool = True, unsigned: bool = False) -> dict:
     """Create a feed hook named after the agent and a feed trigger on it -> {agent, hook}. A trigger whose webhook
     was deleted gets the new one (never a second trigger on the same events). box: a free agent's first outside
     source turns its sandbox on (_auto_box); False when the owner just chose Free (`create --no-sandbox`)."""
@@ -3257,7 +3275,7 @@ def add_webhook(path: str, kind: str = "generic", prompt: str = "", levels: list
             n += 1
             name = f"{base[:40 - len(str(n)) - 1].rstrip('-.')}-{n}"       # the base is cut, never the suffix
         try:
-            hook = feedhooks.create(name, kind)
+            hook = feedhooks.create(name, kind, unsigned=unsigned)   # generic: a signing secret unless unsigned
         except Exception as e:                          # FeedError: bad kind...
             raise AgentError(getattr(e, "status", 400), getattr(e, "code", "bad_hook"), str(e)) from None
         t = {"kind": "feed", "source": hook["name"], "levels": levels or [], "match": match, "prompt": prompt,

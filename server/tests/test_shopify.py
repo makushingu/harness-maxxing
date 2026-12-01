@@ -156,3 +156,97 @@ def test_latest_order_time_uses_the_configured_timezone():
     # 22:30 UTC is 00:30 the next day in Paris, the day the counters count it on
     assert c["blocks"][0]["items"][1]["value"] == 1
     assert c["blocks"][2]["items"][0]["subtitle"] == "2026-10-13 00:30"
+
+
+def test_a_next_page_without_a_new_cursor_is_not_counted_again(monkeypatch):
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(json.loads(req.content)["variables"]["after"])
+        cursor = None if len(calls) == 1 else "same"
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": True, "endCursor": cursor}, "edges": [_order(f"#{len(calls)}", 0, 5)]}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    data = shopify.fetch("myshop.myshopify.com", "shpat_test", dt.date(2026, 10, 1))
+    assert len(data["orders"]) == 1 and data["truncated"] is True and len(calls) == 1
+    calls.clear()
+
+    def repeat(req: httpx.Request):
+        calls.append(1)
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": True, "endCursor": "same"}, "edges": [_order(f"#{len(calls)}", 0, 5)]}}})
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(repeat), **kw))
+    data = shopify.fetch("myshop.myshopify.com", "shpat_test", dt.date(2026, 10, 1))
+    assert len(data["orders"]) == 2 and len(calls) == 2
+
+
+def test_the_cached_card_follows_a_language_change(mx, monkeypatch):
+    from maxxing import config
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(1)
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False}, "edges": [_order("#1", 0, 5)]}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    config.update_config(language="en")
+    en = shopify.card()["blocks"][0]["items"][0]["label"]
+    config.update_config(language="fr")
+    fr = shopify.card()["blocks"][0]["items"][0]["label"]
+    assert en == "Revenue today" and fr == shopify._T["fr"]["Revenue today"] and len(calls) == 2
+    assert shopify.card()["blocks"][0]["items"][0]["label"] == fr and len(calls) == 2       # still cached per language
+
+
+def test_huge_amounts_never_put_inf_in_the_card():
+    data = {"shop": "S", "currency": "EUR", "orders": [
+        {"name": f"#{i}", "at": "2026-10-12T09:00:00Z", "total": shopify._amount("1e308"), "fulfilled": True}
+        for i in range(2)] + [{"name": "#3", "at": "2026-10-12T08:00:00Z", "total": shopify._amount("12.5"),
+                               "fulfilled": True}]}
+    c = shopify.build_card(data, dt.date(2026, 10, 12), ZoneInfo("UTC"))
+    json.dumps(c, allow_nan=False)
+    assert c["blocks"][1]["series"][0]["points"][-1] == ["2026-10-12", 12.5]
+
+
+def test_an_unknown_timezone_falls_back_to_utc(mx, monkeypatch):
+    from maxxing import config
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    real_load = config.load_config
+    monkeypatch.setattr(config, "load_config", lambda *a, **k: {**real_load(*a, **k), "timezone": "Europe/Pariss"})
+
+    def handler(req: httpx.Request):
+        return httpx.Response(200, json={"data": {"shop": {"name": "S", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False}, "edges": []}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    assert shopify.card(force=True)["title"] == "Shopify · S"
+
+
+def test_concurrent_refreshes_on_a_cold_cache_fetch_the_store_once(mx, monkeypatch):
+    import threading
+    shopify._cache.update(at=0, key=None, card=None)
+    vault.put("SHOPIFY_STORE", "myshop.myshopify.com")
+    vault.put("SHOPIFY_ADMIN_TOKEN", "shpat_test")
+    calls = []
+
+    def handler(r):
+        calls.append(1)
+        time.sleep(0.3)
+        return httpx.Response(200, json={"data": {"shop": {"name": "Shop", "currencyCode": "EUR"}, "orders": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None}, "edges": []}}})
+    real = httpx.Client
+    monkeypatch.setattr(shopify.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    cards = []
+    threads = [threading.Thread(target=lambda: cards.append(shopify.card())) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(cards) == 8 and all(c["title"] == "Shopify · Shop" for c in cards)
+    assert len(calls) == 1

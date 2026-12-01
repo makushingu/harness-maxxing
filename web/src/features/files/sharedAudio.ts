@@ -2,7 +2,7 @@
 // renders what is near the view, a column switch unmounts it): their <audio> element is not in React's tree but
 // owned here, one per file, outside the DOM (an Audio element plays without being attached). A player mounted
 // again for that file takes the same element back and shows where it is. An element no player shows any more is
-// dropped as soon as it is paused or ends.
+// dropped as soon as it is paused, ends or fails (a network error while it played off screen).
 
 type Entry = { el: HTMLAudioElement; users: number }
 const live = new Map<string, Entry>()
@@ -26,6 +26,8 @@ export function takeAudio(key: string): HTMLAudioElement {
     }
     el.addEventListener('pause', idle)
     el.addEventListener('ended', idle)
+    el.addEventListener('error', idle)
+    el.addEventListener('emptied', idle)
     live.set(key, entry)
     e = entry
   }

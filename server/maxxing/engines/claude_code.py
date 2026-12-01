@@ -175,6 +175,41 @@ def compact_window_env(limit: int | None) -> int | None:
     return max(COMPACT_WINDOW_MIN, min(COMPACT_WINDOW_MAX, max(limit, 100000) + COMPACT_WINDOW_MARGIN))
 
 
+# Claude Code lists every skill (name + description) in each prompt within 1% of the context window (x4 characters):
+# 8,000 on a 200k model, where its own skills already take ~6,000 and those of Harness lose their description (picked
+# 13 times in 16 instead of 16, bench of 30/11). 3% fits them all; it is a ceiling, a listing costs only its length.
+SKILL_LISTING_FRACTION = 0.03
+SKILL_LISTING_MAX = 0.2                     # above: the list would crowd out the conversation, Claude Code's own is used
+
+
+def skill_listing_fraction(cfg: dict) -> float:
+    """The `skillListingBudgetFraction` of the turns: config `skill_listing_fraction` (0 = Claude Code's own), unless
+    the user's ~/.claude/settings.json sets it (theirs wins)."""
+    raw = cfg.get("skill_listing_fraction", SKILL_LISTING_FRACTION)
+    try:                                    # true is not a number here (float(True) = the whole context)
+        frac = SKILL_LISTING_FRACTION if isinstance(raw, bool) else float(raw or 0)
+    except (TypeError, ValueError, OverflowError):
+        frac = SKILL_LISTING_FRACTION
+    if not 0 < frac <= SKILL_LISTING_MAX:
+        return 0
+    try:
+        from maxxing import config
+        if "skillListingBudgetFraction" in _json.loads((config.claude_dir() / "settings.json").read_text()):
+            return 0
+    except (OSError, ValueError, TypeError, RecursionError):  # a settings.json nested too deep: read every turn
+        pass
+    return frac
+
+
+def turn_settings(policy: C.Policy, cfg: dict) -> dict:
+    """The `--settings` object of a turn: its policy, and the share of the context given to the skill listing."""
+    s = policy_settings(policy)
+    frac = skill_listing_fraction(cfg)
+    if frac:
+        s["skillListingBudgetFraction"] = frac
+    return s
+
+
 def settings_args(settings: dict) -> list[str]:
     """`--settings` for a turn of Claude Code (policy_settings). One flag only."""
     text = _json.dumps(settings, separators=(",", ":"))
@@ -461,6 +496,12 @@ def _user(ev: dict) -> list[dict]:
     return out
 
 
+def _usd(x: float) -> str:
+    """A budget cap as Claude Code gets it: cents, or four decimals when a thread's running total sits above the cents
+    (a scheduled job's cap)."""
+    return f"{x:.2f}" if abs(x * 100 - round(x * 100)) < 1e-6 else f"{x:.4f}"
+
+
 def _result(ev: dict) -> dict:
     u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
     mu = {k: v for k, v in (ev.get("modelUsage") if isinstance(ev.get("modelUsage"), dict) else {}).items()
@@ -707,6 +748,10 @@ PRICES: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
 )
 
 
+CHARS_PER_TOKEN = 4.0       # rough size of a token in characters (English text, code, JSON)
+HIDDEN_PER_MESSAGE = 300    # reasoning tokens of a message that the stream hides (measured median ~320, p10 107, p90 563)
+
+
 def price(model: str) -> tuple[float, float, float, float]:
     m = (model or "").lower()
     return next(p for k, p in PRICES if k in m)
@@ -906,7 +951,7 @@ class Driver(C.Engine):
         from maxxing import config, engines, providers
         cfg = config.load_config()
         b = [*engines.command(self.id), "-p", "--output-format", "stream-json", "--verbose"]
-        b += permission_args(spec.mode)[0] + settings_args(policy_settings(spec.policy))
+        b += permission_args(spec.mode)[0] + settings_args(turn_settings(spec.policy, cfg))
         # one flag only: Claude Code keeps the last of several
         b += ["--append-system-prompt", "\n\n".join(
             x for x in ("" if cfg.get("background_agents") else FOREGROUND_AGENTS, spec.system) if x)]
@@ -919,7 +964,7 @@ class Driver(C.Engine):
         if spec.tools_off:
             b += ["--disallowedTools", ",".join(_native_all(spec.tools_off))]
         if spec.budget_usd is not None:                  # Claude Code stops the turn itself once it is spent
-            b += ["--max-budget-usd", f"{spec.budget_usd:.2f}"]
+            b += ["--max-budget-usd", _usd(spec.budget_usd)]
         for d in spec.add_dirs:
             b += ["--add-dir", d]
         b += ["--strict-mcp-config"] if spec.mcp_strict else []
@@ -984,7 +1029,7 @@ class Driver(C.Engine):
 
     def quick(self, prompt: str, *, system: str = "", model: str = "", tools=(), add_dirs=(), append_system: str = "",
               policy: C.Policy | None = None, timeout: float = 90, cwd: str = "", env_extra: dict | None = None) -> dict:
-        from maxxing import engines, providers
+        from maxxing import config, engines, providers
         cmd = [*engines.command(self.id), "-p", "--output-format", "json", "--no-session-persistence",
                "--strict-mcp-config", "--disable-slash-commands"]
         cmd += ["--model", providers.cli_model(self.id, model)] if model else []
@@ -999,13 +1044,19 @@ class Driver(C.Engine):
         return self._oneshot(cmd, prompt, cwd, self._env(model, env_extra), timeout)
 
     def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "", policy: C.Policy | None = None,
-                 env_extra: dict | None = None, keys=None, path: str = "", timeout: float = 120) -> dict:
+                 env_extra: dict | None = None, keys=None, path: str = "", timeout: float = 120,
+                 tools_off: list[str] | None = None, budget_usd: float | None = None) -> dict:
         """A question asked on a copy of the thread, read-only, nothing saved (CAPS `aside`). `cost` is the copy's
-        running total: it starts from the thread's."""
-        from maxxing import engines, providers
+        running total: it starts from the thread's. An agent's forbidden tools and spending cap carry over (never its
+        allowed tools: a question pre-allows nothing)."""
+        from maxxing import config, engines, providers
         cmd = [*engines.command(self.id), "-p", "--output-format", "json", *permission_args("plan")[0],
                "--resume", thread, "--fork-session", "--no-session-persistence",
-               *settings_args(policy_settings(policy or C.Policy()))]
+               *settings_args(turn_settings(policy or C.Policy(), config.load_config()))]
+        if tools_off:
+            cmd += ["--disallowedTools", ",".join(_native_all(tools_off))]
+        if budget_usd is not None:
+            cmd += ["--max-budget-usd", _usd(budget_usd)]
         cmd += ["--model", providers.cli_model(self.id, model)] if model else []
         return self._oneshot(cmd, question, cwd, self._env(model, env_extra, "plan", keys, path), timeout)
 
@@ -1100,6 +1151,15 @@ class Driver(C.Engine):
 
     def estimate_cost(self, model: str, usage: dict) -> float:
         return cost_of(usage, model)
+
+    def estimate_output(self, chars: int, reported: int) -> int:
+        """The `output_tokens` of a streamed message are a PARTIAL snapshot taken when its first line was written
+        (measured on real sessions: 412 tokens where the final `result` says 6 953). A call is therefore also
+        estimated from what it wrote at ~CHARS_PER_TOKEN characters per token, plus HIDDEN_PER_MESSAGE tokens of
+        reasoning that the stream never shows; the larger is kept (measured on 445 real turns: the whole estimate
+        reaches ~80 % of the real output, where the snapshots gave 3 %)."""
+        est = (int(chars / CHARS_PER_TOKEN + 0.999) if chars else 0) + HIDDEN_PER_MESSAGE
+        return max(reported, est)
 
     def converse(self, system: str, model: str = "", cwd: str = "") -> C.Conversation:
         return Talk(self, system, model, cwd)

@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
 import { AsleepScene } from './AsleepScene'
 import { DomainBar } from './DomainBar'
+import { pasteChunks } from './paste'
 import { QuickMenu, type Quality } from './QuickMenu'
 
 const QUALITY_KEY = 'mx.browser.quality'
@@ -121,6 +122,7 @@ function useLive(active: boolean, profile: string, nav: string, quality: Quality
         draw(next)
       }
       s.onclose = () => {
+        if (ws.current !== s) return   // an older socket closing late: the current one is not touched
         setConnected(false)
         ws.current = null
         if (!stop) timer = setTimeout(open, Math.min(15000, 1000 * 2 ** retry++))
@@ -130,8 +132,13 @@ function useLive(active: boolean, profile: string, nav: string, quality: Quality
     return () => {
       stop = true
       clearTimeout(timer)
-      ws.current?.close()
+      const s = ws.current
       ws.current = null
+      if (s) {
+        // closed late (after the next effect opened its socket): its handlers must not touch the new one
+        s.onclose = s.onmessage = null
+        s.close()
+      }
       if (url.current) URL.revokeObjectURL(url.current)
       if (waiting.current) URL.revokeObjectURL(waiting.current)
       url.current = waiting.current = null
@@ -461,7 +468,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
           if (!running || veil) return
           const text = e.clipboardData.getData('text/plain')
           e.preventDefault()
-          if (text) send({ t: 'text', text: text.slice(0, 2000) })
+          for (const part of pasteChunks(text)) send({ t: 'text', text: part })
         }}
         onKeyUp={(e) => {
           if (!running || veil) return

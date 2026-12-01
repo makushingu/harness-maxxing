@@ -79,6 +79,8 @@
               // A browser that never picked a theme shows the server's look at once (mirrors Root.tsx adoptLook).
               var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
               var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
+              // The pseudo for the next loader's line (signed in only; signed out: forgotten).
+              if (a) { if (a.authenticated && a.name) localStorage.setItem('mx-name', a.name); else localStorage.removeItem('mx-name'); }
               var l = a && a.look;
               if (l && !own) {
                 var r = document.documentElement;
@@ -119,6 +121,10 @@
       #mxl .mi { opacity: 1; transform: translateX(100%); }
       #mxl svg { width: 100%; height: 100%; display: block; }
       #mxl .sw { left: -60px; top: -30px; width: 46px; height: 172px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.3), rgba(255,255,255,0)); transform: rotate(18deg); opacity: 0; animation: mxb-s 1.4s cubic-bezier(.4,0,.6,1) .5s infinite; }
+      /* A short line under the logo (picked at random, in the interface's language; see the loader script). */
+      #mxq { position: fixed; left: 0; right: 0; top: 50%; margin-top: 78px; padding: 0 24px; text-align: center; font: 500 15px/1.4 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: -.01em; color: rgba(0,0,0,.55); animation: mxb-q .5s ease-out .25s backwards; }
+      html.dark #mxq { color: rgba(255,255,255,.6); }
+      @keyframes mxb-q { from { opacity: 0; transform: translateY(4px); } }
       @keyframes mxb-t { from { opacity: 0; transform: scale(.86); } }
       @keyframes mxb-f { from { opacity: 0; } }
       @keyframes mxb-g { 50% { opacity: .17; } }
@@ -127,6 +133,7 @@
       @media (prefers-reduced-motion: reduce) {
         #mxl .g, #mxl .tile, #mxl .sh, #mxl .sw, #mxl .hl { animation: none; }
         #mxl .sw, #mxl .hl { display: none; }
+        #mxq { animation: none; }
       }
     </style>
   </head>
@@ -174,6 +181,35 @@
           mouth = '<svg viewBox="0 0 512 512"><g fill="none" stroke="#1d1e24"><path d="M110 243Q246 264 380 232" stroke-width="15"/><path d="M384 227Q452 168 540 86" stroke-width="9" stroke-linecap="round"/><rect x="-9" y="-12" width="18" height="24" rx="5" stroke="#d6d9df" stroke-width="4" transform="translate(381 231) rotate(-32)"/></g></svg>';
         box.innerHTML = '<div class="y"><div class="hw"><div class="hl"></div></div><div class="sh"></div><div class="tile"></div><div class="k">' + h +
           '<div class="sol"></div><div class="fx">' + face + '</div><div class="mw"><div class="mi">' + mouth + '</div></div><div class="swr"><div class="sw"></div><div class="sw" style="animation-delay:1.2s"></div></div></div></div>';
+        // A line under the logo, at random, in the interface's language; "{n}" = the pseudo (only when there is one).
+        try {
+          // g: any time; n: night, m: early morning, d/a/s: morning/afternoon/evening (the user's clock);
+          // f: first loads, r: a regular, t: many loads today (a count kept in this browser).
+          var Q = {
+            en: { g: ['Keep pushing! Keep pushing!', 'Go Harness Maxxing!', 'Keep pushing, {n}!', 'Strength and honor', 'For the AGI! Oops...', 'Get to work!', 'Ready for a new project?'], n: ['Still up?', 'Still awake?', 'Time to sleep!'], m: ['Up already?'], d: ['What are we working on today?'], a: ['What are we working on this afternoon?'], s: ['What are we working on tonight?'], t: ['Not tired of waking me up?'], r: ["I'm here and ready!"], f: ['Here I go!'] },
+            fr: { g: ['Keep pushing ! Keep pushing !', 'Go Harness Maxxing !', 'Keep pushing {n} !', 'Force et honneur', "Pour l'AGI ! Oups...", 'Va bosser !', 'Prêt pour un nouveau projet ?'], n: ['Encore debout ?', 'Encore réveillé ?', 'Faut dormir !'], m: ['Déjà réveillé ?'], d: ["On bosse sur quoi aujourd'hui ?"], a: ['On bosse sur quoi cet aprem ?'], s: ['On bosse sur quoi ce soir ?'], t: ["T'en as pas marre de me réveiller ?"], r: ['Je suis là et prêt !'], f: ['Je me lance !'] },
+            es: { g: ['¡Sigue dándole! ¡Sigue dándole!', '¡Vamos, Harness Maxxing!', '¡Sigue dándole, {n}!', 'Fuerza y honor', '¡Por la AGI! Ups...', '¡A trabajar!', '¿Listo para un nuevo proyecto?'], n: ['¿Sigues en pie?', '¿Sigues despierto?', '¡Hay que dormir!'], m: ['¿Ya despierto?'], d: ['¿En qué trabajamos hoy?'], a: ['¿En qué trabajamos esta tarde?'], s: ['¿En qué trabajamos esta noche?'], t: ['¿No te cansas de despertarme?'], r: ['¡Aquí estoy y listo!'], f: ['¡Allá voy!'] },
+            de: { g: ['Bleib dran! Bleib dran!', 'Los, Harness Maxxing!', 'Bleib dran, {n}!', 'Kraft und Ehre', 'Für die AGI! Hoppla...', 'Ab an die Arbeit!', 'Bereit für ein neues Projekt?'], n: ['Noch auf den Beinen?', 'Noch wach?', 'Ab ins Bett!'], m: ['Schon wach?'], d: ['Woran arbeiten wir heute?'], a: ['Woran arbeiten wir heute Nachmittag?'], s: ['Woran arbeiten wir heute Abend?'], t: ['Hast du es nicht satt, mich zu wecken?'], r: ['Ich bin da und bereit!'], f: ['Los geht’s!'] },
+            zh: { g: ['继续冲！继续冲！', '冲吧，Harness Maxxing！', '{n}，继续冲！', '力量与荣耀', '为了 AGI！哎呀……', '干活去！', '准备好开始新项目了吗？'], n: ['还没睡？', '还醒着？', '该睡觉了！'], m: ['已经起床了？'], d: ['今天做点什么？'], a: ['今天下午做点什么？'], s: ['今晚做点什么？'], t: ['老叫醒我，你不烦吗？'], r: ['我在，随时待命！'], f: ['我出发啦！'] },
+            ja: { g: ['その調子！その調子！', '行け、Harness Maxxing！', '{n}さん、その調子！', '力と名誉を', 'AGIのために！おっと……', '仕事しよう！', '新しいプロジェクトの準備はいい？'], n: ['まだ起きてるの？', 'まだ寝てないの？', 'もう寝なきゃ！'], m: ['もう起きたの？'], d: ['今日は何をする？'], a: ['今日の午後は何をする？'], s: ['今夜は何をする？'], t: ['何度も起こして、飽きない？'], r: ['ここにいるよ、準備OK！'], f: ['行ってきます！'] }
+          }, ui = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {}, nav = (navigator.language || '').toLowerCase().slice(0, 2),
+            nm = (localStorage.getItem('mx-name') || '').slice(0, 32), L = Q[ui.language] || Q[nav] || Q.en,
+            dt = new Date(), hr = dt.getHours(), day = dt.toDateString(),
+            bc = (localStorage.getItem('mx-boots') || '').split('|'), tot = (+bc[2] || 0) + 1, today = bc[0] === day ? (+bc[1] || 0) + 1 : 1,
+            ctx = (hr < 5 ? L.n : hr < 8 ? L.m.concat(L.d) : hr < 12 ? L.d : hr < 18 ? L.a : hr < 22 ? L.s : L.s.concat(L.n[0])).concat(tot <= 3 ? L.f : today >= 10 ? L.t : L.r),
+            seen = JSON.parse(localStorage.getItem('mx-q') || '[]'),
+            pick = function (l) { l = l.filter(function (q) { return seen.indexOf(q) < 0; }); return l[Math.floor(Math.random() * l.length)]; },
+            gen = L.g.filter(function (q) { return nm || q.indexOf('{n}') < 0; }), qt, qe = d.createElement('div');
+          localStorage.setItem('mx-boots', day + '|' + today + '|' + tot);
+          qe.id = 'mxq';
+          // Half the time a line of the moment, else one of any time (the pseudo ones only when there is a pseudo);
+          // never one of the last 5 shown, so it changes on every load.
+          qt = Math.random() < .5 ? pick(ctx) || pick(gen) : pick(gen) || pick(ctx);
+          if (!qt) { seen = seen.slice(-1); qt = pick(gen.concat(ctx)); }
+          localStorage.setItem('mx-q', JSON.stringify(seen.concat(qt).slice(-5)));
+          qe.textContent = qt.replace('{n}', nm);
+          ov.appendChild(qe);
+        } catch (e) {}
         var y = box.firstChild, hw = y.firstChild, sh = hw.nextSibling, k = y.lastChild, sol = k.querySelector('.sol'), fx = k.querySelector('.fx'), mw = k.querySelector('.mw'), sw = k.lastChild; // two light bands half a turn apart: one is always crossing
         // The accent gradient as an image shared by every pixel (each shows its own part of it) and the merged body.
         function paint(a) {

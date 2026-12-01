@@ -50,7 +50,8 @@ API_MODELS = {"groq": "whisper-large-v3-turbo", "openai": "gpt-4o-mini-transcrib
 # off = transcribe first into the composer to review it (auto_send then sends the transcript without review).
 # mic / call: the mic button (dictation, voice messages) and the voice mode button of the message boxes.
 DEFAULTS = {"engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True,
-            "mic": True, "call": True}
+            "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
+TELEGRAM_REPLIES = ("off", "voice", "all")   # the bot also sends its answer as a voice note: never / after a voice note / always
 
 # Tests: httpx transport for the API engines (httpx.MockTransport).
 http_transport: Any = None
@@ -84,6 +85,9 @@ def settings() -> dict:
     out["direct"] = bool(out["direct"])
     out["mic"] = out["mic"] is not False
     out["call"] = out["call"] is not False
+    out["listen"] = out["listen"] is not False
+    if out["telegram_reply"] not in TELEGRAM_REPLIES:
+        out["telegram_reply"] = "off"
     return out
 
 
@@ -104,7 +108,9 @@ def update_settings(**kw: Any) -> dict:
         raise VoiceError(400, "invalid_model", f"model must be one of {', '.join(MODELS)}")
     if "language" in changes:
         changes["language"] = normalise_language(changes["language"])
-    for k in ("auto_send", "direct", "mic", "call"):
+    if "telegram_reply" in changes and changes["telegram_reply"] not in TELEGRAM_REPLIES:
+        raise VoiceError(400, "invalid_telegram_reply", f"telegram_reply must be one of {', '.join(TELEGRAM_REPLIES)}")
+    for k in ("auto_send", "direct", "mic", "call", "listen"):
         if k in changes:
             changes[k] = bool(changes[k])
     if changes:

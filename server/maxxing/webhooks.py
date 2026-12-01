@@ -22,7 +22,9 @@ Secrets (secrets.json "webhooks"): {id: {token, secret, sign}} - never in hooks.
 
 The URL token is the permission. A Stripe / Shopify / GitHub hook refuses every call until its signing secret is
 set (as the feed's webhooks: feedhooks.py, whose checks are reused here); a generic hook checks an HMAC when it has
-a secret, a phone hook a `Bearer` key. The calls of a hook run one at a time by default (`queue.parallel`), at most
+a secret, a phone hook a `Bearer` key. A new generic hook gets a signing secret by default (created here and given
+back once as `new_secret` when the caller sent none), unless `trigger.unsigned` says the caller cannot sign; a
+generic hook without a secret is `open` (anyone holding its URL can call it) and the list warns about it. The calls of a hook run one at a time by default (`queue.parallel`), at most
 `queue.max_waiting` wait (then 503). A call is recorded before it runs, so a restart resumes it.
 """
 from __future__ import annotations
@@ -249,6 +251,8 @@ def _clean_trigger(t: Any) -> dict:
                "reply": _choice(t.get("reply"), ("now", "wait"), "now", "trigger.reply"),
                "filter": {k: v for k, v in {"events": _strs(flt.get("events"), 20, 80, "trigger.filter.events"),
                                             "branch": _text(flt.get("branch"), 100, "trigger.filter.branch")}.items() if v}}
+        if source == "generic" and t.get("unsigned"):
+            out["unsigned"] = True        # chosen: the caller cannot sign (IFTTT, UptimeRobot...), the URL alone is the key
         return out
     on = _choice(t.get("on"), EVENTS, "", "trigger.on")
     if not on:
@@ -392,6 +396,7 @@ def public(h: dict, store: dict | None = None, stats: bool = True) -> dict:
         out["calls_24h"] = sum(1 for r in recs if r.get("at", 0) >= day and r.get("status") != "ignored")
         out["waiting"] = sum(1 for r in recs if r.get("status") == "queued")
         out["needs_secret"] = h["trigger"]["kind"] == "in" and h["trigger"]["source"] in SIGNED and not s.get("secret")
+        out["open"] = h["trigger"]["kind"] == "in" and h["trigger"]["source"] == "generic" and not s.get("secret")
         if h["action"]["kind"] == "store":
             out["data"] = data_stats(h["id"])
     return out
@@ -412,8 +417,11 @@ def create(spec: dict, secret: str | None = None) -> dict:
         h["id"] = "w_" + _secrets.token_hex(4)
         store = _store()
         s: dict = {}
+        made = ""
         if h["trigger"]["kind"] == "in":
             s["token"] = _secrets.token_urlsafe(24)
+            if not secret and h["trigger"]["source"] == "generic" and not h["trigger"].get("unsigned"):
+                secret = made = _secrets.token_urlsafe(24)      # signed by default: given back once, below
             if secret:
                 s["secret"] = _key_hash(secret) if _is_phone(h) else secret
         if h["action"]["kind"] == "call" and h["action"].get("sign"):
@@ -422,7 +430,7 @@ def create(spec: dict, secret: str | None = None) -> dict:
         _save_store(store, hooks + [h])
         _save(hooks + [h])
     _changed()
-    return public(h)
+    return public(h) | ({"new_secret": made} if made else {})
 
 
 def update(hid: str, spec: dict) -> dict:

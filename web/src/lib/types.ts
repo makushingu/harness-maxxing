@@ -12,6 +12,8 @@ export type Tone = 'ok' | 'warn' | 'error'
 export type AuthState = {
   setup_required: boolean
   authenticated: boolean
+  /** The pseudo (Settings -> Profile), empty when signed out: the boot loader's line (index.html). */
+  name?: string
   version: string
   onboarding_completed: boolean
   language: Language
@@ -182,6 +184,8 @@ export type Agent = {
   cost_today?: number
   runs_last_hour?: number
   last_run?: AgentMessage | null
+  /** its last run failed and the user marked that as read (menu, Mark all as read): no longer shown as failed */
+  failed_seen?: boolean
   running_now?: number
   running_sessions?: { id: string; title: string; started?: number }[]
   /** the conversation the owner's next message goes on in (`chat`), null = a new one */
@@ -341,7 +345,7 @@ export type AgentInput = {
 }
 export type AgentRunResult = { started: boolean; /** the new session (its id in older answers) */ session?: Session | string; reason?: string; /** a reply: the session of that message went on */ continued?: boolean }
 export type AgentWebhookKind = 'generic' | 'stripe' | 'shopify' | 'github'
-export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean } }
+export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean; /** Generic: the signing secret made for it, shown once. */ new_secret?: string } }
 export type NameBody = { name: string; description?: string }
 export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
 
@@ -573,14 +577,14 @@ export type FeedEvent = {
 export type FeedList = { events: FeedEvent[]; more: boolean; unread: number; unread_errors?: number; pending?: number; sources: { source: string; total: number; unread: number; unread_errors?: number }[] }
 export type FeedRule = 'auto' | 'off' | 'silent' | 'loud'
 export type FeedHookKind = 'stripe' | 'shopify' | 'github' | 'generic'
-export type FeedHook = { id: string; name: string; kind: FeedHookKind; created: number; url: string; has_secret: boolean }
+export type FeedHook = { id: string; name: string; kind: FeedHookKind; created: number; url: string; has_secret: boolean; open?: boolean; unsigned?: boolean }
 export type FeedSource = { source: string; label: string; builtin: boolean; rule: FeedRule; own_thread: boolean }
 export type FeedSettings = { telegram: boolean; push: 'all' | 'asks' | 'off'; health: boolean; sources: FeedSource[]; hooks: FeedHook[]; kinds: FeedHookKind[]; rules: FeedRule[] }
 
 /* ---------------------------------------------------------------- Webhooks & events (Settings -> Automate) */
 export type WebhookSource = 'stripe' | 'shopify' | 'github' | 'generic' | 'phone'
 export type WebhookTrigger =
-  | { kind: 'in'; source: WebhookSource; methods: ('GET' | 'POST')[]; max_mb: number; reply: 'now' | 'wait'; filter?: { events?: string[]; branch?: string } }
+  | { kind: 'in'; source: WebhookSource; methods: ('GET' | 'POST')[]; max_mb: number; reply: 'now' | 'wait'; filter?: { events?: string[]; branch?: string }; /** Generic: chosen without a signing secret (the caller cannot sign). */ unsigned?: boolean }
   | { kind: 'event'; on: 'feed'; source?: string; levels?: string[]; contains?: string }
   | { kind: 'event'; on: 'agent' | 'cron'; agent?: string; cron?: string; when: 'any' | 'ok' | 'fail' }
 export type WebhookAction =
@@ -626,12 +630,16 @@ export type Webhook = {
   has_secret: boolean
   has_sign: boolean
   needs_secret: boolean
+  /** Generic without a secret: anyone holding its URL can call it. */
+  open?: boolean
+  /** Only in the answer of a creation: the signing secret made for it, never shown again. */
+  new_secret?: string
   last_call: WebhookCall | null
   calls_24h: number
   waiting: number
   data?: WebhookDataStats
 }
-export type FeedHookRef = { id: string; name: string; kind: FeedHookKind; url: string; has_secret: boolean; created: number; agent: string | null }
+export type FeedHookRef = { id: string; name: string; kind: FeedHookKind; url: string; has_secret: boolean; created: number; agent: string | null; open?: boolean; unsigned?: boolean }
 export type WebhooksPayload = { hooks: Webhook[]; feed_hooks: FeedHookRef[]; https: boolean }
 export type WebhookRow = { id: number; at: number; call: string; data: unknown; fields?: Record<string, unknown> }
 export type WebhookData = { rows: WebhookRow[]; stats: WebhookDataStats }
@@ -752,6 +760,8 @@ export type Cron = {
   reuse_session: boolean
   /** '' = the topic's mode, else the global one. */
   permission_mode?: CronPermissionMode
+  /** Claude job: most it may spend per run in dollars (0 = no cap). */
+  budget_usd?: number
   enabled: boolean
   notify: CronNotify
   timeout_s: number
@@ -958,12 +968,16 @@ export type Settings = {
   presentation_default?: boolean
   /** Settings -> Usage: $ per day for the whole server (0 = no budget); once reached, scheduled jobs and agents wait for the next day */
   daily_budget_usd?: number
+  /** ...and once reached, your own messages and "Run now" stop too (default off) */
+  daily_budget_hard?: boolean
   limit_retry?: boolean
   limit_retry_delay_s?: number
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
   alert_spend_factor?: number
   alert_turn_usd?: number
   alert_tool_errors?: boolean
+  /** ...a window of the Claude plan (5 hours, 7 days) is this % used (0 = off, default 80) */
+  plan_alert_pct?: number
   usage_widget: boolean
   /** Settings -> Features: the Tasks page (/tasks), its sidebar entry and dashboard widget (off when new) */
   tasks_page?: boolean
@@ -994,6 +1008,8 @@ export type Settings = {
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
   memory_max_lines: number
+  /** Archived sessions untouched for this many days go to the trash on the nightly pass (0 = never, default 90). */
+  archive_keep_days: number
   /** Parts of the line under each answer that are hidden (every browser of the installation). */
   result_line_hidden?: ResultField[]
   /** Settings -> About: hide the donation links of What's new, Feedback and License (every browser). */

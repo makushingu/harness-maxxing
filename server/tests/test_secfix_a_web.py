@@ -105,3 +105,9 @@ def test_the_outbox_shows_every_recipient():
         line = card[:card.index(who)].rsplit("<span className=", 2)[1]
         assert line.startswith('"wrap-anywhere"'), who
     assert card.count('className="truncate') == 1                             # the subject only
+
+
+def test_an_extension_page_left_never_navigates_nor_arms_a_prompt():
+    page = _fn(_src("pages", "ext", "index.tsx"), "    const ctx: ExtensionContext = {", "\n    }\n")
+    nav = page[page.index("navigate: (to) =>"):]
+    assert nav.index("if (cancelled) return") < nav.index("armPrompt(to)") < nav.index("latest.current.navigate(to)")

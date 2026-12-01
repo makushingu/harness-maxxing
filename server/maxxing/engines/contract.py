@@ -589,9 +589,10 @@ class Engine:
 
     def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "", policy: "Policy | None" = None,
                  env_extra: dict | None = None, keys: list[str] | None = None, path: str = "",
-                 timeout: float = 120) -> dict:
+                 timeout: float = 120, tools_off: list[str] | None = None, budget_usd: float | None = None) -> dict:
         """A question asked on a copy of the thread, read-only, nothing saved (CAPS `aside`): same result as `quick`,
-        `cost` being the copy's running total. Only for an engine whose CAPS say `aside`."""
+        `cost` being the copy's running total. `tools_off`, `budget_usd`: an agent's forbidden tools and spending cap
+        (as in TurnSpec), kept for its side questions. Only for an engine whose CAPS say `aside`."""
         raise NotImplementedError
 
     def enforces(self) -> dict[str, str]:
@@ -688,6 +689,12 @@ class Engine:
         """The price in dollars of tokens (`contract.usage`) at the engine's list prices, for a turn that ended
         without a reported cost (killed, crashed): 0.0 when the engine has no price list (tokens only are counted)."""
         return 0.0
+
+    def estimate_output(self, chars: int, reported: int) -> int:
+        """The output tokens of one call to the model of a turn that ended without a result, given the `reported`
+        ones of its usage event (a snapshot taken while the engine was still writing) and the `chars` it wrote (text,
+        reasoning and tool calls that the journal kept). The default trusts what was reported."""
+        return reported
 
     def stopped_cost_saved(self, rc: int) -> bool:
         """True when a turn stopped with this exit code has its cost in the thread's next reported total."""

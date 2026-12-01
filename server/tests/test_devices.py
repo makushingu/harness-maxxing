@@ -373,6 +373,7 @@ def test_claude_switches_the_screen_itself(dv, capsys):
         wait_for(lambda: dev.display == 1, 6)                                       # told by the ticker
         assert cli.main(["devices", "screen", "mac", "main"]) == 0 and store.get(did)["display"] == -1
         assert cli.main(["devices", "screen", "mac", "x"]) == 1
+        assert cli.main(["devices", "screen", "mac", "²"]) == 1                     # isdigit() says yes, int() no
 
 
 # ---- tools -------------------------------------------------------------------------------------------------------------
@@ -513,6 +514,17 @@ def test_scope_of_projects_and_agents(dv, topic):
     assert [d["id"] for d in devices.visible(A)] == [did]
 
 
+def test_a_refused_live_view_is_told_why_so_the_page_stops_reconnecting(dv):
+    from starlette.websockets import WebSocketDisconnect
+    for path, code in (("/api/devices/nope/live?t=bad", 4403),
+                       ("/api/devices/nope/live?t=" + dv.post("/api/devices/live-token").json()["token"], 4404)):
+        # accepted then closed (not refused at the handshake: the browser would get 1006 and retry)
+        with dv.websocket_connect(path) as lv:
+            with pytest.raises(WebSocketDisconnect) as e:
+                lv.receive_text()
+        assert e.value.code == code
+
+
 def test_the_person_takes_over_and_hands_back(dv):
     p = _pair(dv)
     did = p["device_id"]
@@ -631,6 +643,44 @@ def test_the_mcp_script_answers_alone(mx):
     assert out[0]["result"]["serverInfo"]["name"] == "harness-devices"
     assert any(o.get("id") == 2 and o["result"]["tools"] == [] for o in out)
 
+
+
+def test_the_mcp_script_answers_a_bad_request_and_survives_a_deep_line(mx):
+    script = Path(__file__).resolve().parent.parent / "maxxing" / "devices_mcp.py"
+    lines = ["[" * 200_000 + "]" * 200_000, '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', "42",
+             '{"jsonrpc":"2.0","id":9}', '{"jsonrpc":"2.0","id":7,"method":"ping"}']
+    r = subprocess.run([sys.executable, "-I", str(script)], input="\n".join(lines) + "\n",
+                       capture_output=True, text=True, timeout=30,
+                       env={"MAXXING_DEVICES_URL": "http://127.0.0.1:9/api/devices/mcp/x", "PATH": "/usr/bin:/bin"})
+    out = [json.loads(x) for x in r.stdout.splitlines()]
+    assert [o.get("error", {}).get("code") for o in out] == [-32700, -32600, -32600, -32600, None], out
+    assert out[3]["id"] == 9 and out[4]["id"] == 7
+
+
+def test_a_name_of_two_devices_is_never_resolved_to_the_first(mx, capsys):
+    from maxxing import cli, devices
+    p = store._path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    dev = {"os": "linux", "mode": "view", "confirmed": True, "scope": ["*"], "created": 1}
+    p.write_text(json.dumps({"devices": [{**dev, "id": "dev_00000001", "name": "Laptop"},
+                                         {**dev, "id": "dev_00000002", "name": "Phone"}], "invites": []}))
+    with pytest.raises(devices.DevicesError) as e:
+        store.update("dev_00000002", name="laptop")
+    assert e.value.status == 409
+    assert cli.main(["devices", "rename", "Phone", "LAPTOP"]) == 1
+    data = json.loads(p.read_text())
+    data["devices"][1]["name"] = "laptop"                       # two of the same name (paired so, or by hand)
+    p.write_text(json.dumps(data))
+    assert cli.main(["devices", "remove", "LAPTOP"]) == 1 and "use the id" in capsys.readouterr().err
+    assert len(store.devices()) == 2
+
+
+def test_the_actions_log_keeps_a_last_line_without_a_newline(mx, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "home", lambda: tmp_path)
+    (tmp_path / "actions.jsonl").write_text('{"a":1}\n{"a":3}')         # a cut write: no final newline
+    store.log_action("d1", "click", {"x": 1}, True, 3)
+    kept = (tmp_path / "actions.jsonl").read_text().splitlines()
+    assert kept[:2] == ['{"a":1}', '{"a":3}'] and len(kept) == 3
 
 # ---- runner, CLI, guards, doctor -----------------------------------------------------------------------------------------
 def test_a_turn_gets_the_devices_only_when_one_is_visible(dv):
@@ -928,3 +978,103 @@ def test_devices_json_with_entries_that_cannot_be_read_is_copied_before_it_is_re
     assert "_dropped" not in store._path().read_text()
     store.new_invite("linux")                                  # the file is clean now: no second copy
     assert len(list(store._path().parent.glob("devices.json.damaged-*"))) == 1
+
+
+@pytest.mark.parametrize("fail", ["offline", "404"])
+def test_a_failed_download_of_harness_link_is_a_devices_error(mx, monkeypatch, fail):
+    import httpx
+    from maxxing.devices import DevicesError, dist
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "9.9.9", "url": "http://x.invalid/{name}",
+                                                   "files": {"harness-link.apk": "0" * 64}})
+
+    def get(url, **kw):
+        if fail == "offline":
+            raise httpx.ConnectError("network down")
+        return httpx.Response(404, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", get)
+    with pytest.raises(DevicesError) as e:
+        dist.app_file("android")
+    assert (e.value.status, e.value.code) == (502, "download")
+
+
+def test_a_slow_download_does_not_hold_up_another_app_already_cached(mx, monkeypatch):
+    import hashlib
+    import threading
+    import time
+    import httpx
+    from maxxing.devices import dist, home
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    data = b"x" * 1000
+    want = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "1.0", "url": "http://x.invalid/{name}", "files": {
+        "harness-link-linux-amd64": want, "harness-link.apk": want}})
+    cache = home() / "bin" / "1.0-harness-link-linux-amd64"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(data)
+    started = threading.Event()
+
+    def slow(url, **kw):
+        started.set()
+        time.sleep(1.5)
+        return httpx.Response(200, content=data, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", slow)
+    apk = threading.Thread(target=dist.app_file, args=("android",))
+    apk.start()
+    assert started.wait(5)
+    t0 = time.monotonic()
+    assert dist.app_file("linux-amd64") == cache
+    waited = time.monotonic() - t0
+    apk.join()
+    assert waited < 0.5, waited
+    assert (home() / "bin" / "1.0-harness-link.apk").read_bytes() == data
+
+
+def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
+    import hashlib
+    from maxxing.devices import dist, home
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    data = b"y" * 4096
+    want = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "1.1", "url": "http://x.invalid/{name}",
+                                                   "files": {"harness-link-linux-amd64": want}})
+    cache = home() / "bin" / "1.1-harness-link-linux-amd64"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(data)
+    calls, real = [], hashlib.file_digest
+    monkeypatch.setattr(hashlib, "file_digest", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for _ in range(5):
+        assert dist.app_file("linux-amd64") == cache
+    assert len(calls) == 1
+    cache.write_bytes(b"z" * 4096)                 # changed on disk: hashed again, refused, downloaded again
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
+                                                                         request=httpx.Request("GET", url)))
+    assert dist.app_file("linux-amd64") == cache and cache.read_bytes() == data and len(calls) >= 2
+
+
+def test_a_picture_larger_than_asked_is_refused(monkeypatch):
+    from maxxing.devices import tools
+
+    class H:
+        def __init__(self, ans): self.ans = ans
+        async def request(self, did, msg, **kw): return self.ans
+
+    for ans in ({"jpeg": "x" * 100, "w": 8000, "h": 6000}, {"jpeg": "x" * 100, "w": 1280, "h": 90000},
+                {"jpeg": "x" * (tools.SHOT_MAX_DATA + 1), "w": 1280, "h": 720}):
+        monkeypatch.setattr(tools, "hub", lambda ans=ans: H(ans))
+        with pytest.raises(tools.DeviceError) as e:
+            asyncio.run(tools._shot("d", crop={"crop": {}}))
+        assert e.value.code == "bad_answer"
+    monkeypatch.setattr(tools, "hub", lambda: H({"jpeg": "x" * 100, "w": 1280, "h": 2800}))
+    assert asyncio.run(tools._shot("d", crop={"crop": {}}))[1:] == (1280, 2800)
+
+
+def test_only_ask_human_may_wait_long_for_the_server(monkeypatch):
+    from maxxing import devices_mcp
+    seen = []
+    monkeypatch.setattr(devices_mcp, "server", lambda method, params, timeout=None: seen.append(timeout) or {})
+    monkeypatch.setattr(devices_mcp, "out", lambda msg: None)
+    for name in ("screenshot", "ask_human"):
+        devices_mcp._call(1, "tools/call", {"name": name, "arguments": {}})
+    assert seen == [devices_mcp.CALL_TIMEOUT_S, devices_mcp.ASK_TIMEOUT_S] and devices_mcp.CALL_TIMEOUT_S <= 300

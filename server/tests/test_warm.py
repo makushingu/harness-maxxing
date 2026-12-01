@@ -418,3 +418,40 @@ def test_a_turn_told_its_time_is_nearly_up_does_not_keep_its_claude(client, topi
     wait_idle(client, sid, 30)
     a = answers(client, sid)
     assert "Echo: second NOTOOL" in a and not any("About 1 min left" in x for x in a), a
+
+
+def test_warn_not_sent_still_keeps_claude(client, topic, mx, monkeypatch):
+    """The time warning falls due once the turn is over (a background task still runs): it is not written, so the
+    turn's Claude is still kept for the next message."""
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "30")
+    monkeypatch.setenv("MAXXING_TIME_WARN_MIN_S", "0")
+    monkeypatch.setenv("MAXXING_TIME_WARN_LEAD_MIN", "6")
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "3")
+    sid = service.create_session(topic, message="BGTASK:job NOTOOL", timeout_s=8)["id"]
+    wait_for(lambda: (mx["fake_dir"] / "bg-job.done").exists(), 15)
+    wait_for(lambda: warm(sid), 15)
+    assert not any("min left before the time limit" in n for n in notes(client, sid))
+    send(client, sid, "second NOTOOL")
+    s = wait_idle(client, sid, 30)
+    assert s["error"] is None and continued(mx) == [False, True]
+
+
+def test_runner_dies_between_enqueue_and_take(client, topic, mx, monkeypatch):
+    """A message queued for the runner keeping its Claude (no runner started), that dies before taking it: a new
+    runner takes the message, the session does not end in error with it still queued."""
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "60")
+    monkeypatch.setattr(store, "SPAWN_GRACE_S", 8.0)
+    sid = start(client, topic)
+    wait_for(lambda: warm(sid), 15)
+    pids = runner_pids(sid)
+    for p in pids:
+        os.kill(p, signal.SIGSTOP)                    # frozen: it does not look at the queue
+    send(client, sid, "lost? NOTOOL")
+    for p in pids:
+        os.kill(p, signal.SIGKILL)
+        os.kill(p, signal.SIGCONT)
+    wait_for(lambda: not set(pids) & set(runner_pids(sid)), 10)
+    wait_for(lambda: "Echo: lost? NOTOOL" in answers(client, sid), 40)
+    s = wait_idle(client, sid, 20)
+    assert s["error"] is None and s["queue"] == 0
+    assert user_texts(client, sid) == ["first NOTOOL", "lost? NOTOOL"]

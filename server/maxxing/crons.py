@@ -524,7 +524,7 @@ def restore_job(cid: str, topic_path: str | None = None) -> dict:
 DEFAULTS: dict[str, Any] = {
     "name": "", "schedule": "0 5 * * *", "kind": "shell", "command": "", "topic_path": "",
     "prompt": "", "model": "", "reuse_session": False, "enabled": True, "notify": "failure",
-    "timeout_s": DEFAULT_TIMEOUT, "permission_mode": "",     # "" = the topic's / global permission mode
+    "timeout_s": DEFAULT_TIMEOUT, "permission_mode": "", "budget_usd": 0.0,   # budget_usd: cap per run, 0 = none     # "" = the topic's / global permission mode
     "once_at": "", "delete_after": False,     # one-time job: its date (then `schedule` is ""), removed once it ran
     "catch_up": True, "retries": 0,           # make up for a missed run; automatic retries of a shell job
 }
@@ -556,6 +556,12 @@ def _clean(job: dict) -> dict:
         raise CronError("timeout_s must be between 10 s and 7 days", "invalid_timeout")
     for b in ("enabled", "reuse_session", "delete_after", "catch_up"):
         j[b] = bool(j[b])
+    try:
+        j["budget_usd"] = round(float(j["budget_usd"] or 0), 4)
+        if not (j["budget_usd"] == 0 or 0.001 <= j["budget_usd"] <= 10000):     # a cap that rounds to 0 is no cap
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise CronError("budget_usd must be a number of dollars between 0.001 and 10000, or 0 for no cap", "invalid_budget") from None
     try:
         j["retries"] = int(j["retries"])
     except (TypeError, ValueError, OverflowError):
@@ -1288,6 +1294,12 @@ def store_mode(sid: str, mode: str) -> None:
     store.update(sid, permission_mode=mode)
 
 
+def budget_stopped(error: str) -> bool:
+    """The turn was stopped by the job's own cap per run (`budget_usd`): not a failure to try again."""
+    from .sessions import runner
+    return bool(error) and str(error).startswith(runner.CRON_BUDGET_ERROR.partition("{")[0])
+
+
 def _skipped(why: str) -> dict:
     return {"ok": True, "text": f"skipped: {why}", "session_id": None, "error": "", "timed_out": False, "skipped": True}
 
@@ -1296,10 +1308,12 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
     """Run the prompt as a Claude session turn -> {ok, text, session_id, error, timed_out}: `error` is the turn's
     own error (the session's), `text` the whole answer (run_job keeps its start). auto: the run started by itself
     (schedule, catch-up, retry), not "Run now": skipped once the server's daily budget is reached."""
-    from .sessions import service                       # lazy: sessions are owned by core
+    from .sessions import service, store                # lazy: sessions are owned by core
     from . import agents, budget
     if auto and budget.reached():
         return _skipped(budget.SKIP_TEXT)
+    if not auto and (why := budget.hard_block()):               # "Run now" with the option "stops my messages" on
+        return _skipped(why)
     when = dt.datetime.now(tz()).strftime("%Y-%m-%d %H:%M")
     title = f"{job['name']} - {when}"
     timeout = _timeout(job)
@@ -1313,6 +1327,8 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
         prev = (config.read_json(smap_path, {}) or {}).get(job["id"])
         if prev and service.get_session(prev):
             store_mode(prev, job.get("permission_mode") or "")
+            with contextlib.suppress(Exception):
+                store.update(prev, budget_usd=float(job.get("budget_usd") or 0))     # follows the job's current cap
             service.send_message(prev, job["prompt"], source="cron", sender=_sender(job), **silent)
             sid = prev
     if sid is None and agents.is_agent_path(job["topic_path"]):
@@ -1327,7 +1343,7 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
                                    model=job.get("model") or None, source="cron", notify=False,
                                    cron=True, env=env, timeout_s=timeout,
                                    permission_mode=job.get("permission_mode") or "", sender=_sender(job),
-                                   **silent)
+                                   budget_usd=job.get("budget_usd") or None, **silent)
         sid = s["id"]
         if job.get("reuse_session"):
             with _lock:
@@ -1467,7 +1483,7 @@ def limit_retry_at(text: str, now: float) -> float | None:
 def retry_plan(job: dict, *, ok: bool, attempt: int, timed_out: bool, text: str, error: str = "",
                now: float | None = None) -> dict | None:
     """The retry to schedule after a run -> {at, attempt (of the retry), reason} or None (final outcome)."""
-    if ok or timed_out or not job.get("enabled", True):
+    if ok or timed_out or not job.get("enabled", True) or budget_stopped(error):
         return None                                    # a job switched off (Run now on it) is never retried later
     now = time.time() if now is None else now
     if job.get("kind") == "claude":
@@ -1827,6 +1843,10 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
             run["slot"] = slot
         if ok and job["kind"] == "claude" and is_silent(answer):
             run["silent"] = True
+        if not ok and job["kind"] == "claude" and budget_stopped(error):
+            run["budget_stop"] = True                    # said as such: the report, the feed (never tried again)
+            if error not in (answer or ""):
+                run["output_tail"] = _clip_head(f"{error}\n\n{answer or ''}".strip(), OUTPUT_TAIL)
         retry = retry_plan(job, ok=ok, attempt=attempt, timed_out=timed_out, text=answer or tail, error=error,
                            now=now) if tick_alive(now) else None
         if retry:
@@ -1890,7 +1910,8 @@ def _feed(job: dict, run: dict) -> None:
                         f"Attempt {run.get('attempt') or 1} failed, next attempt at {when}.\n\n{body}".strip(),
                         "warning", "crons", url)
         else:
-            feed.system(f"Cron failed: {job['name']}", (f"{more.strip(' ·')}\n\n" if more else "") + body,
+            what = "Cron stopped by its budget" if run.get("budget_stop") else "Cron failed"
+            feed.system(f"{what}: {job['name']}", (f"{more.strip(' ·')}\n\n" if more else "") + body,
                         "error", "crons", url)
 
 
@@ -1918,11 +1939,14 @@ def _notify(job: dict, run: dict, answer: str | None = None) -> None:
     in Telegram); a command's report is the end of its output (where errors are)."""
     _feed(job, run)
     policy = job.get("notify", "failure")
+    if policy == "never" and run.get("budget_stop"):
+        policy = "failure"                              # a cap that cut the run is always said, as a failure is
     if policy == "never" or (policy == "failure" and run["ok"]):
         return
     if run.get("silent") or run.get("retry_at"):
         return                                         # nothing to report / not the final outcome yet
-    status = "OK" if run["ok"] else f"FAILED (code {run['code']})"
+    status = "OK" if run["ok"] else "STOPPED (budget per run reached)" if run.get("budget_stop") \
+        else f"FAILED (code {run['code']})"
     header = f"{status} - {job['name']} ({fmt_duration(run['duration_s'])}){_run_note(run)}"
     claude = job.get("kind") == "claude"
     body = ""

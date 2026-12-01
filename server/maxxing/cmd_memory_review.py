@@ -52,7 +52,11 @@ def _handler(a) -> int:
     if a.action == "learn":
         res = mr.learn(a.path, a.model)
         if a.write:
-            res["written"] = [str(mr.write_skill(a.path.strip("/"), k)) for k in res["skills"]]
+            try:
+                res["written"] = [str(mr.write_skill(a.path.strip("/"), k)) for k in res["skills"]]
+            except ValueError as e:
+                print("failed:", e)
+                return 1
         print(json.dumps(res, indent=1, ensure_ascii=False))
         return 0
     if a.action == "daily":

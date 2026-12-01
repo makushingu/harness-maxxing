@@ -5,6 +5,8 @@
 
 // Only a link of the app itself may type in a composer: it arms its prompt right before it navigates, and Sessions
 // takes it once. A `prompt=` nobody armed (a link in a message, an address opened from outside) is ignored.
+import { wellFormed } from '@/lib/format'
+
 let armed: string | null = null
 /** To call in the click that follows the link `url` (an app route with `prompt=`). */
 export function armPrompt(url: unknown) {
@@ -21,7 +23,7 @@ export function takePrompt(prompt: string): boolean {
 /** A new session of `topic` (projects/<p>/topics/<t>) in Sessions, its composer pre-filled with `prompt`: to navigate
  *  to at once (the prompt is armed here). */
 export const draftUrl = (topic: string, prompt: string) => {
-  const url = `/sessions?new=1&path=${encodeURIComponent(topic)}&prompt=${encodeURIComponent(prompt)}`
+  const url = `/sessions?new=1&path=${encodeURIComponent(topic)}&prompt=${encodeURIComponent(wellFormed(prompt))}`
   armPrompt(url)
   return url
 }

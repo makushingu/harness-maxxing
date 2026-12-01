@@ -491,7 +491,8 @@ def test_a_toggle_shortcut_held_down_runs_once(tmp_path):
       fire(ev({})); for (let i = 0; i < 7; i++) fire(ev({ repeat: true }))
       fire(ev({ key: '+' })); fire(ev({ key: '+', repeat: true }))
       return [toggled, zoom]""", prelude="globalThis.L = []\nglobalThis.window = { addEventListener: (_, f) => L.push(f), "
-                                         "removeEventListener() {} }\n")
+                                         "removeEventListener() {} }\n",
+      swap={"import { matchStep } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
     assert out == [1, 2]                                  # zoom keys still repeat
 
 
@@ -894,3 +895,422 @@ def test_a_card_dropped_between_two_equal_orders_is_not_put_after_the_next_one(t
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts",
                   "return [m.orderBetween(0, 0), m.orderBetween(3, 3), m.orderBetween(1, 2), m.orderBetween(2, undefined)]")
     assert out == [0, 3, 1.5, 3]
+
+
+def test_a_team_preview_never_cuts_an_emoji_in_half(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const s = m.clip('x'.repeat(159) + '😀' + 'y', 160)
+        return [s.length, encodeURIComponent(s).length > 0, m.clip('abc', 2), m.clip('a😀', 3)]""")
+    assert out == [159, True, "ab", "a😀"]
+    live = (WEB / "features" / "team" / "Live.tsx").read_text(encoding="utf-8")
+    assert "const body = who + clip(" in live and ".slice(0, 160)" not in live
+
+
+def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", r"""const cut = ('a'.repeat(5999) + '😀').slice(0, 6000)
+        const ok = (s) => { try { encodeURIComponent(s); return true } catch { return false } }
+        return [ok(cut), ok(m.wellFormed(cut)), m.wellFormed('a😀b'), m.wellFormed('\uDE00x').charCodeAt(0),
+                ok(m.clip('a'.repeat(5999) + '😀', 6000))]""")
+    assert out == [False, True, "a😀b", 0xFFFD, True]
+    edit = (WEB / "features" / "agents" / "EditWithClaude.tsx").read_text(encoding="utf-8")
+    assert "encodeURIComponent(wellFormed(prompt))" in edit
+    sheet = (WEB / "features" / "tasks" / "TaskSheet.tsx").read_text(encoding="utf-8")
+    assert "clip(task.notes.trim(), 6000)" in sheet
+
+
+def test_the_mic_list_unmounted_before_the_permission_answer_leaves_no_listener(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "features" / "voice" / "mic.ts").read_text(encoding="utf-8")
+    (tmp_path / "mic.ts").write_text(src.replace("from 'react'", "from './react.mjs'"))
+    (tmp_path / "react.mjs").write_text(
+        "export const effects = []\nexport const useState = (v) => [v, () => {}]\n"
+        "export const useCallback = (f) => f\nexport const useEffect = (f) => { effects.push(f) }\n")
+    (tmp_path / "main.mjs").write_text("""
+import { useMics } from './mic.ts'
+import { effects } from './react.mjs'
+const answers = []
+let listeners = 0
+const status = { addEventListener() { listeners++ }, removeEventListener() { listeners-- } }
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+  mediaDevices: { enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} },
+  permissions: { query: () => new Promise((res) => answers.push(res)) } } })
+for (let i = 0; i < 5; i++) { useMics(); const cleanup = effects.pop()(); cleanup() }
+answers.forEach((res) => res(status))
+await new Promise((r) => setTimeout(r, 10))
+console.log(JSON.stringify(listeners))
+""")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == 0
+
+
+def test_the_agent_creation_sheet_forgets_how_it_was_opened_once_closed():
+    src = (WEB / "features" / "agents" / "AgentsLayout.tsx").read_text(encoding="utf-8")
+    assert re.search(r"React\.useEffect\(\(\) => \{\s+if \(!creating\) setStart\(null\)\s+\}, \[creating\]\)", src)
+    sheet = (WEB / "features" / "agents" / "CreateAgent.tsx").read_text(encoding="utf-8")
+    assert "if (open) {\n      setWhere(start?.topic || topicPath)\n      setImporting(!!start?.importing)" in sheet
+
+
+def test_an_agent_file_picked_last_is_the_one_imported():
+    src = (WEB / "features" / "agents" / "CreateAgent.tsx").read_text(encoding="utf-8")
+    pick = src[src.index("  const pick = async (f: File | undefined) => {"):]
+    pick = pick[:pick.index("\n  }\n")]
+    assert "const n = ++picked.current" in pick
+    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(")
+    assert pick.index("if (n !== picked.current) return") < pick.index("setName(")
+
+
+def test_a_team_popup_being_answered_is_never_pushed_out_by_new_chats(tmp_path):
+    src = (WEB / "features" / "team" / "MessagePopup.tsx").read_text(encoding="utf-8")
+    keep = src[src.index("function keep(list: Popup[]): Popup[] {"):]
+    keep = keep[:keep.index("\n}\n") + 3].replace("(list: Popup[]): Popup[]", "(list)")
+    (tmp_path / "keep.ts").write_text("const POPUP_CHATS = 3\nexport const writingChats = new Set()\n"
+                                      f"export {keep}", encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "keep.ts", """let list = []
+        const show = (chat) => { list = m.keep([{ chat }, ...list.filter((p) => p.chat !== chat)]) }
+        show('A'); m.writingChats.add('A'); show('B'); show('C'); show('D')
+        const one = list.map((p) => p.chat)
+        m.writingChats.delete('A'); show('E')
+        return [one, list.map((p) => p.chat)]""")
+    assert out == [["D", "C", "A"], ["E", "D", "C"]]
+    assert "keep([{ chat, open, lines: [line] }, ...list])" in src and "writingChats.add(id)" in src
+
+
+def test_closed_eyes_behind_glasses_stay_visible(tmp_path):
+    (tmp_path / "accent.ts").write_text((WEB / "lib" / "accent.ts").read_text(encoding="utf-8"), encoding="utf-8")
+    src = (WEB / "features" / "agents" / "pixels.ts").read_text(encoding="utf-8").replace("'@/lib/accent'", "'./accent.ts'")
+    (tmp_path / "pixels.ts").write_text(src, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "pixels.ts", """const bad = []
+        for (const hair of m.AVATAR_OPTIONS.hair) for (const face of m.AVATAR_OPTIONS.face) for (const sleep of [false, true]) {
+          const p = m.pixelsOf({ ...m.DEFAULT_AVATAR, hair, face, accessory: 'glasses' }, sleep)
+          if (!p.eyes.length || (!sleep && face !== 'sleepy' && face !== 'happy' && face !== 'cheeky' && face !== 'calm' && !p.blink.length)) bad.push(`${hair}/${face}/${sleep}`)
+        }
+        return bad""")
+    assert out == []
+
+
+def test_older_agent_messages_keep_what_the_live_page_pushed_out_during_the_request():
+    src = (WEB / "features" / "agents" / "AgentPage.tsx").read_text(encoding="utf-8")
+    load = src[src.index("  const loadOlder = React.useCallback(() => {"):]
+    load = load[:load.index("\n  }, [")]
+    assert load.index("const shown = msgs") < load.index("fetchAgentThreadBefore(")
+    then = load[load.index(".then((r) => {"):]
+    assert "const live = new Set(prevLatest.current.map((m) => m.id))" in then
+    assert "shown.filter((m) => !live.has(m.id))" in then and "[...r.messages, ...o, ...gone]" in then
+
+
+def test_the_jarvis_page_off_or_loading_keeps_its_header():
+    src = (WEB / "pages" / "jarvis" / "index.tsx").read_text(encoding="utf-8")
+    off = src[src.index("  if (isLoading || !st?.on)"):src.index("  const waiting = st.asks")]
+    assert '<PageHeader leading={badge} title="Jarvis" />' in off
+    assert off.index("<PageHeader") < off.index("<Skeleton") and off.index("<PageHeader") < off.index("<EmptyState")
+
+
+def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
+    src = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
+    bar = src[src.index("{/* toolbar */}"):src.index("<TextZoomControl")]
+    assert "{name}" not in bar
+    meta = bar[bar.index("fmtBytes(size)") - 200:bar.index("fmtRelative(mtime, lang)") + 40]
+    assert "shrink-0" in meta and "whitespace-nowrap" in meta and "truncate" not in meta
+    assert '<span className="max-sm:hidden">' in meta
+
+
+def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
+    assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
+
+
+def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const O = Intl.DateTimeFormat
+        let built = 0
+        Intl.DateTimeFormat = function (...a) { built++; return new O(...a) }
+        const shown = new Set()
+        for (let i = 0; i < 1000; i++) shown.add(m.fmtDate(1794816000 + i, 'en', 'Mars/Base') !== '')
+        Intl.DateTimeFormat = O
+        return [built <= 2, [...shown]]""")
+    assert out == [True, [True]]
+
+
+def test_a_relative_time_switches_unit_on_the_rounded_value(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const now = 1e9
+        const r = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' })
+        const got = [-3590, 86399, 86400 * 29.9, 86400 * 359, -120, 7200].map((d) => m.fmtRelative(now + d, 'en', now))
+        return [got, [r.format(-1, 'hour'), r.format(1, 'day'), r.format(1, 'month'), r.format(1, 'year'),
+                      r.format(-2, 'minute'), r.format(2, 'hour')]]""")
+    assert out[0] == out[1]
+
+
+GUIDE_API_SWAP = {
+    "import { useQuery, useQueryClient } from '@tanstack/react-query'":
+        "const useQuery = (o: any) => o, useQueryClient = () => (globalThis as any).QC",
+    "import { api } from '@/lib/api'": "const api = (globalThis as any).API",
+}
+GUIDE_API_PRELUDE = """
+let data = { index: 0, cards: {} }
+globalThis.QC = { getQueryData: () => data, setQueryData: (_, f) => { data = typeof f === 'function' ? f(data) : f },
+                  invalidateQueries() {} }
+globalThis.server = { index: 0, cards: {} }
+globalThis.later = (ms, f) => new Promise((r, j) => setTimeout(() => { try { r(f()) } catch (e) { j(e) } }, ms))
+globalThis.API = {
+  put: (_, p) => later(p.index === 1 ? 100 : 300, () => (server = { ...server, ...p }, { ...server })),
+  get: () => later(10, () => ({ ...server })),
+}
+"""
+
+
+def test_a_guide_poll_waits_for_a_step_made_while_it_waited(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      const acts = m.useGuideActions(), q = m.useGuide()
+      acts.patch({ index: 1 })
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      await wait(10)
+      const poll = q.queryFn()
+      await wait(40)
+      acts.patch({ index: 2 })
+      return (await poll).index""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == 2
+
+
+def test_a_guide_card_request_that_fails_shows_the_card_failed(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "guide" / "api.ts", """
+      QC.setQueryData(null, { index: 0, cards: { done: { status: 'ready', intro: 'x', at: 1 } } })
+      API.post = () => Promise.reject(new Error('offline'))
+      await m.useGuideActions().cards(['a', 'done'])
+      const c = QC.getQueryData().cards
+      return [c.a.status, c.done.status]""", prelude=GUIDE_API_PRELUDE, swap=GUIDE_API_SWAP)
+    assert out == ["failed", "ready"]
+
+
+def test_a_mousedown_in_a_portaled_toolbar_menu_keeps_its_focus():
+    src = (WEB / "features" / "composer" / "MessageBox.tsx").read_text(encoding="utf-8")
+    down = src[src.index("onMouseDown={(e) => {"):]
+    down = down[:down.index("e.preventDefault()")]
+    assert "if (!e.currentTarget.contains(e.target as Node)) return" in down
+    assert down.index("e.currentTarget.contains(e.target as Node)") < down.index("querySelector('textarea')")
+
+
+def test_a_git_block_reads_limits_quotes_comments_cases_and_yaml_lists(tmp_path):
+    src = (WEB / "features" / "git" / "GitBlock.tsx").read_text(encoding="utf-8")
+    part = tmp_path / "parse.ts"
+    part.write_text(src[src.index("export type GitBlockSpec"):src.index("/** Waits until")], encoding="utf-8")
+    (tmp_path / "run").mkdir()
+    out = _run_ts(tmp_path / "run", part, r"""return [
+        'repo: /r\nlimit: 1e2', 'repo: "/root/my site"  # the shop', 'Repo: /r\nLimit: 1,000',
+        'repo: /r\nbranches:\n  - main\n  - "feat/x"\nhighlight:\n  - ABC123',
+        'repo: /r\nlimit: 12'].map((c) => m.parseGitBlock(c))""")
+    assert out[0]["limit"] == 100
+    assert out[1]["repo"] == "/root/my site"
+    assert out[2]["repo"] == "/r" and out[2]["limit"] == 300
+    assert out[3]["branches"] == ["main", "feat/x"] and out[3]["highlight"] == ["abc123"]
+    assert out[4] == {"repo": "/r", "branches": [], "limit": 12, "highlight": []}
+
+
+def test_a_writing_command_behind_sudo_env_timeout_or_nice_is_not_folded_as_a_read(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """return [
+        'sudo sort -o x a', 'env sort -o x a', 'timeout 5 xxd -r a b', 'nice fd -x rm', "sudo sed -n 'w out' f",
+        'sudo uniq in out', 'sudo tree -o x', 'sudo journalctl --vacuum-time=1s', 'command sort -o x a',
+        'env -u HOME LC_ALL=C sort -o x a', 'sudo cat f'].map((c) => m.toolKind('Bash', { command: c }))""")
+    assert out == ["other"] * 10 + ["read"]
+
+
+def test_sed_that_writes_or_runs_and_sort_or_xxd_writing_a_file_are_not_folded_as_reads(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """const k = (c) => m.toolKind('Bash', { command: c })
+        return [['sed -n wout f', 'sed -e 1wout f', 'sed "s/a/touch x/e" f', 'sed -Ei s/a/Z/ e', 'sort --outp=x a',
+                 'sort --o=x a', 'xxd in out', "sed -n '$w out' f", "sed 's/a/b/gw out' f", "sed '1e date' f",
+                 'sed -f script.sed f', 'sed -ixe1p f'].map(k),
+                ["sed -n '1,50p' f", "sed -n '/error/p' log", "sed 's/a/b/g' f", 'sed -n 10p f', 'xxd -l 64 f',
+                 'sort -u a', "sed -E 's#x#y#' f", "sed -n '/^w/p' f"].map(k)]""")
+    assert out[0] == ["other"] * 12
+    assert out[1] == ["read"] * 8
+
+
+def test_two_quick_show_earlier_clicks_add_two_pages(tmp_path):
+    src = (WEB / "pages" / "sessions" / "Thread.tsx").read_text(encoding="utf-8")
+    load = src[src.index("  const loadEarlier = React.useCallback(() => {"):]
+    load = load[:load.index("\n  }, [")]
+    line = next(x for x in load.splitlines() if "const target =" in x).strip()
+    body = line.replace("const target =", "return").replace("growTo.current", "g")
+    out = _run_ts(tmp_path, SCHEDULE, f"""const PAGE = 120, STEP = 30
+        const click = (from, g) => {{ {body} }}
+        const t1 = click(760, null), t2 = click(Math.max(t1, 760 - STEP), t1)
+        return [t1, t2, click(50, null)]""")
+    assert out == [640, 520, 0]
+
+
+def test_the_danger_check_stays_fast_on_a_long_line_after_git_push(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
+        const d = (c) => m.toolLabel('Bash', { command: c }, (k) => k, (p) => p).danger
+        const long = 'git push' + ' '.repeat(800000) + 'x'
+        const t0 = performance.now(); const slow = d(long); const ms = performance.now() - t0
+        return [slow, ms < 150, d('git push  --force origin main'), d('git push origin main')]""")
+    assert out == [False, True, True, False]
+
+
+def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
+        const d = (c) => m.toolLabel('Bash', { command: c }, (k) => k, (p) => p).danger
+        return [['git push origin +main', 'git push -uf origin main', 'git push -fu origin main',
+                 'git push origin --delete feat', 'git push -d origin feat', 'git push origin :main',
+                 'find . -name "*.log" -delete'].map(d),
+                ['git push origin main', 'git push -u origin feat/x', 'git push origin main:main',
+                 'git push --follow-tags origin main', 'find . -name "*.log"'].map(d)]""")
+    assert out[0] == [True] * 7
+    assert out[1] == [False] * 5
+
+
+def test_a_symbol_shortcut_matches_when_the_layout_types_it_with_altgr_option_or_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
+        const ev = (key, o = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+        return [m.matchStep(ev('\\\\', { ctrlKey: true }), 'mod+\\\\'),                          // US
+                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true }), 'mod+\\\\'),            // AZERTY / QWERTZ AltGr
+                m.matchStep(ev('\\\\', { metaKey: true, altKey: true, shiftKey: true }), 'mod+\\\\'),  // French Mac
+                m.matchStep(ev('\\\\'), 'mod+\\\\'),                                              // no Ctrl / Cmd
+                m.matchStep(ev('k', { ctrlKey: true, altKey: true }), 'mod+k'),                 // a letter keeps its check
+                m.matchStep(ev('P', { shiftKey: true }), 'shift+p'), m.matchStep(ev('p'), 'shift+p')]""")
+    assert out == [True, True, True, False, False, True, False]
+
+
+def test_a_long_paste_into_the_live_view_is_sent_whole_in_pieces_cut_between_characters(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "paste.ts", """
+        const text = 'a' + '\\u{1F600}'.repeat(3500)                 // 7001 UTF-16 units
+        const parts = m.pasteChunks(text)
+        const lone = parts.some((p) => /[\\uD800-\\uDBFF]$/.test(p) || /^[\\uDC00-\\uDFFF]/.test(p))
+        return [parts.join('') === text, parts.every((p) => p.length <= 2000), lone, m.pasteChunks('x'.repeat(200000)).join('').length]""")
+    assert out == [True, True, False, 100000]
+
+
+def test_the_live_view_ignores_the_late_close_of_its_previous_socket():
+    src = (WEB / "features" / "browser" / "LiveView.tsx").read_text(encoding="utf-8")
+    onclose = src[src.index("s.onclose = () => {"):]
+    assert onclose.index("if (ws.current !== s) return") < onclose.index("ws.current = null")
+    cleanup = src[src.index("stop = true"):]
+    assert cleanup.index("s.onclose = s.onmessage = null") < cleanup.index("s.close()")
+
+
+def test_the_browser_window_asks_again_to_move_the_persons_browser_after_a_close_or_a_failure():
+    src = (WEB / "features" / "browser" / "BrowserWindow.tsx").read_text(encoding="utf-8")
+    effect = src[src.index("const moved = React.useRef('')"):src.index("const id = person")]
+    assert "if (!open) moved.current = ''" in effect
+    assert "onError: () => (moved.current = '')" in effect
+
+
+def test_a_claude_review_is_published_with_the_commit_it_read_and_never_approves_without_it(tmp_path):
+    sha = "a" * 40
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "prReview.ts", f"""
+        const r = (o) => m.parseReview(JSON.stringify({{ repo: 'o/n', number: 7, summary: 's', ...o }}))
+        const a = r({{ event: 'APPROVE', sha: '{sha}' }}), b = r({{ event: 'APPROVE' }}), c = r({{ event: 'APPROVE', sha: 'HEAD' }})
+        return [a.sha, a.event, m.reviewEvents(a), b.sha ?? null, b.event, m.reviewEvents(b), c.sha ?? null]""")
+    assert out == [sha, "APPROVE", ["COMMENT", "APPROVE", "REQUEST_CHANGES"], None, "COMMENT", ["COMMENT", "REQUEST_CHANGES"], None]
+    block = (WEB / "features" / "code" / "PrReviewBlock.tsx").read_text(encoding="utf-8")
+    assert "r.comments, r.sha)" in block
+    assert "sha: pr.head_sha })" in (WEB / "features" / "code" / "PrPane.tsx").read_text(encoding="utf-8")
+
+
+def test_a_floor_above_a_real_speed_measure_raises_it_instead_of_erasing_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "netSpeed.ts", """
+        const store = new Map()
+        globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }
+        const a = []
+        m.addNetSample(8e6, true); a.push(m.netSpeed())
+        m.addNetSample(9e6, false); a.push(m.netSpeed())
+        m.addNetSample(5e6, false); a.push(m.netSpeed())
+        store.clear(); m.addNetSample(9e6, false); a.push(m.netSpeed())
+        return a""")
+    assert out == [8e6, 9e6, 9e6, None]
+
+
+def test_a_shared_audio_no_player_shows_is_dropped_when_it_fails_while_playing(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "sharedAudio.ts", """
+        globalThis.Audio = class extends EventTarget {
+          paused = true; ended = false; src = ''
+          removeAttribute() { this.src = '' }
+          load() {}
+        }
+        const a = m.takeAudio('/x.mp3'); a.src = '/x.mp3'; a.paused = false
+        m.releaseAudio('/x.mp3')
+        a.dispatchEvent(new Event('error'))                  // the network went away, still "playing"
+        const b = m.takeAudio('/x.mp3')
+        return [a.src, a === b]""")
+    assert out == ["", False]
+
+
+def test_a_shortcut_with_shift_on_a_driven_computer_keeps_its_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
+        return [k('T', { ctrlKey: true, shiftKey: true }), k('t', { ctrlKey: true }), k('A', { shiftKey: true }),
+                k('Tab', { shiftKey: true }), k('Shift', { shiftKey: true })]""")
+    assert out == [{"a": "key", "keys": "ctrl+shift+t"}, {"a": "key", "keys": "ctrl+t"}, {"a": "type", "text": "A"},
+                   {"a": "key", "keys": "shift+tab"}, None]
+
+
+def test_the_device_view_ignores_the_late_close_of_the_previous_devices_socket():
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "if (ws.current === s) ws.current = null" in src
+    cleanup = src[src.index("closed = true"):src.index("}, [id])")]
+    assert cleanup.index("sock.onmessage = sock.onclose = null") < cleanup.index("sock.close()")
+    assert "setSt(null)" in cleanup and "setSrc('')" in cleanup
+
+
+def test_a_drag_that_ends_off_the_device_picture_stops_at_its_edge_instead_of_tapping(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "point.ts", """
+        const r = { left: 100, top: 0, width: 200, height: 400 }
+        return [m.picturePoint(200, 200, r, 1080, 2160), m.picturePoint(50, 200, r, 1080, 2160),
+                m.picturePoint(50, 500, r, 1080, 2160, true)]""")
+    assert out == [{"x": 540, "y": 1080, "sw": 1080, "sh": 2160}, None, {"x": 0, "y": 2160, "sw": 1080, "sh": 2160}]
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "const p1 = at(e.clientX, e.clientY, true)" in src
+
+
+def test_the_agent_card_delay_is_not_restarted_by_moving_inside_the_same_link():
+    src = (WEB / "features" / "agents" / "AgentHover.tsx").read_text(encoding="utf-8")
+    over = src[src.index("onPointerOver={(e) => {"):src.index("onPointerLeave=")]
+    assert "if (!(openTimer.current && pending.current === link)) show(link, PREVIEW_DELAY_MS)" in over
+    show = src[src.index("const show = (el: HTMLAnchorElement"):src.index("const hide =")]
+    assert "pending.current = el" in show
+
+
+def test_a_mail_port_that_is_not_plain_digits_is_refused_not_replaced(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "mail" / "portTls.ts", """
+        const known = { '465': 'ssl', '587': 'starttls', '993': 'ssl' }
+        return [['', 'abc', '0x3e1', '1e3', '0', '70000', ' 587 ', '0465'].map((v) => m.portNumber(v)),
+                ['0465', '0x3e1', '1e3'].map((v) => m.portTls(v, 'starttls', undefined, known).tls)]""")
+    assert out == [[None, None, None, None, None, None, 587, 465], ["ssl", "starttls", "starttls"]]
+    src = (WEB / "features" / "mail" / "AccountDialog.tsx").read_text()
+    assert "|| 993" not in src and "|| 465" not in src and "portNumber(f.smtp_port)" in src
+
+
+def test_gemini_never_sends_on_a_socket_that_is_not_set_up():
+    src = (WEB / "features" / "voice" / "call" / "gemini.ts").read_text(encoding="utf-8")
+    assert "this.ws?.send(" not in src                  # every message goes through send(), which checks the socket
+    body = src[src.index("private send(obj"):src.index("private flushOutbox")]
+    assert "this.ready" in body and "WebSocket.OPEN" in body and "this.outbox.push" in body
+    tools = src[src.index("private async tools("):src.index("private send(obj")]
+    assert "this.ws === ws" in tools and "[Tool results]" in tools
+    assert "this.flushOutbox()" in src[src.index("private async reconnect("):]
+
+
+def test_openai_a_failed_offer_leaves_no_rejection_behind():
+    src = (WEB / "features" / "voice" / "call" / "openai.ts").read_text(encoding="utf-8")
+    connect = src[src.index("const opened = new Promise"):src.index("live = true")]
+    assert "opened.catch(() => {})" in connect
+    early = connect[connect.index("try {"):connect.index("dc.onclose")]
+    assert "catch (e)" in early and "window.clearTimeout(openTimer)" in early and "createOffer" in early
+
+
+def test_a_reserved_project_name_is_an_error_not_a_project_to_reuse():
+    src = (WEB / "features" / "workspace" / "CreateProjectTopic.tsx").read_text(encoding="utf-8")
+    assert "err.status === 409" not in src and "if (!isApiError(err, 'exists')) throw" in src
+
+
+def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
+    """Same rule as devices.agent_allows: the card must not show off a device the agent can use."""
+    src = WEB / "features" / "devices" / "access.ts"
+    out = _run_ts(tmp_path, src, """const A = 'projects/acme/topics/blog/agents/bot'
+        return [m.agentDevice(['agent:' + A], A, false, [], 'd1'), m.agentDevice(['agent:' + A], A, true, [], 'd1'),
+                m.agentDevice(['agent:' + A], A, true, ['d1'], 'd1'), m.agentDevice(['project:acme'], A, false, [], 'd1')]""")
+    assert out == ["access", "", "switch", ""]

@@ -67,6 +67,8 @@
   /* accent (overridden per data-accent) */
   --primary: oklch(0.58 0.2 258);
   --primary-foreground: oklch(0.985 0 0);
+  /* the accent as text, a thin border or an icon on the page: darker where the accent is too light (amber, clay) */
+  --primary-text: var(--primary);
   --ring: var(--primary);
 
   --shadow-pop: 0 10px 38px -10px rgb(0 0 0 / 0.35), 0 10px 20px -15px rgb(0 0 0 / 0.2);
@@ -90,7 +92,7 @@ html[data-kbd] {
 }
 
 /* Typing in a session's message box on a touch screen (keyboard up): the box takes at most a third of what is left on
-   screen, so the answer stays readable (its text scrolls inside beyond that), and the place row of THAT session steps
+   screen, so the answer stays readable (its text scrolls inside beyond that), and with the keyboard up the place row of THAT session steps
    aside. On a short screen (a phone held sideways) its header steps aside too, or the box and its send button fall
    below the keyboard. Only while that box (or a button of it: a tap on Send moves the focus there before the click)
    has the focus: renaming the session or any other field changes nothing. */
@@ -98,16 +100,17 @@ html[data-kbd] [data-kbd-box]:focus-within [data-kbd-cap] {
   max-height: max(4.5rem, calc(var(--vvh, 100dvh) * 0.3));
   overflow-y: auto !important; /* the autosize sets overflow-y inline from its own maxRows, not from this cap */
 }
-html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
   display: none;
 }
 @media (max-height: 480px) {
-  html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-short-hide] {
+  html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-short-hide] {
     display: none;
   }
 }
 /* Phone, tabs view: the tab bar under the session header stays on screen, except while the session's message box has
-   the focus (typing): it folds away, and comes back when the box loses it. */
+   the focus with the keyboard up (typing): it folds away, and comes back when the keyboard goes, even if the box keeps
+   the focus (html[data-kbd-open]: lib/mobile-viewport.ts). */
 [data-tabs] {
   display: grid;
   grid-template-rows: 1fr;
@@ -118,11 +121,11 @@ html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
   overflow: hidden;
   transition: padding 0.2s ease;
 }
-[data-col]:has([data-kbd-box]:focus-within) [data-tabs] {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-tabs] {
   grid-template-rows: 0fr;
   opacity: 0;
 }
-[data-col]:has([data-kbd-box]:focus-within) [data-tabs] > * {
+html[data-kbd-open] [data-col]:has([data-kbd-box]:focus-within) [data-tabs] > * {
   padding-block: 0;
 }
 /* A phone held sideways (~360 px high): the place rows go, about 90 px were left to read. The tabs stay. */
@@ -167,6 +170,9 @@ html[data-kbd] [data-col]:has([data-kbd-box]:focus-within) [data-kbd-hide] {
 [data-accent='green'] { --accent-h: 142; --primary: oklch(0.58 0.18 142); --primary-foreground: oklch(0.99 0 0); }
 [data-accent='amber'] { --accent-h: 95; --primary: oklch(0.8 0.17 95); --primary-foreground: oklch(0.22 0.04 95); }
 [data-accent='rose'] { --accent-h: 30; --primary: oklch(0.6 0.22 30); --primary-foreground: oklch(0.99 0 0); }
+/* light amber / clay on white: 1.9:1 / 2.8:1 as text, so the text shade is darker (4.5:1 or more) */
+[data-accent='clay']:not(.dark) { --primary-text: oklch(0.52 0.15 55); }
+[data-accent='amber']:not(.dark) { --primary-text: oklch(0.53 0.12 90); }
 .dark[data-accent='blue'] { --primary: oklch(0.66 0.18 256); }
 .dark[data-accent='clay'] { --primary: oklch(0.76 0.16 62); --primary-foreground: oklch(0.2 0.03 55); }
 .dark[data-accent='violet'] { --primary: oklch(0.66 0.23 313); }
@@ -344,6 +350,7 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -392,6 +399,12 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
 @keyframes mx-sheet-right { from { transform: translateX(100%); } }
 @keyframes mx-sheet-left { from { transform: translateX(-100%); } }
 @keyframes mx-fade-out { to { opacity: 0; } }
+/* the quotes card of the composer: the next quote slides in from the right, the previous one from the left */
+@keyframes mx-quote-next { from { opacity: 0; transform: translateX(28px); } }
+@keyframes mx-quote-prev { from { opacity: 0; transform: translateX(-28px); } }
+.mx-quote-next { animation: mx-quote-next 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+.mx-quote-prev { animation: mx-quote-prev 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .mx-quote-next, .mx-quote-prev { animation: none; } }
 @keyframes mx-sheet-down { to { transform: translateY(100%); } }
 @keyframes mx-sheet-right-out { to { transform: translateX(100%); } }
 @keyframes mx-sheet-left-out { to { transform: translateX(-100%); } }

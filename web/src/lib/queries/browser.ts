@@ -39,6 +39,13 @@ export function useBrowserOwner(path: string, enabled = true) {
   })
 }
 
+/** Add one site to an agent's stored domains (the server appends it: the rest of the list is kept as it is). */
+export function useAddAgentDomain() {
+  return useMut((v: { path: string; host: string }) => api.post<BrowserOwner>('/api/browser/owner/domains', v), {
+    invalidate: [browserKeys.all, ['agents', 'one']],
+  })
+}
+
 /** Its own switch / profile; `inherit` gives a key back to its parent. */
 export function useSaveBrowserOwner() {
   return useMut(

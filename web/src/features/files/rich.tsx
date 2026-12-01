@@ -56,7 +56,7 @@ function parseCsv(text: string, delim: string): string[][] {
 function guessDelimiter(text: string, name: string): string {
   if (extOf(name) === 'tsv') return '\t'
   const nl = text.indexOf('\n')
-  const first = text.slice(0, nl < 0 ? 2000 : nl)
+  const first = text.slice(0, nl < 0 ? 2000 : nl).replace(/"[^"]*"/g, '') // a delimiter inside quotes is text
   const count = (d: string) => first.split(d).length - 1
   return [',', ';', '\t', '|'].reduce((best, d) => (count(d) > count(best) ? d : best), ',')
 }
@@ -71,11 +71,13 @@ export function CsvView({ content, name, className }: { content: string; name: s
   const [shown, setShown] = React.useState(ROWS_STEP)
   const [sort, setSort] = React.useState<{ col: number; dir: 1 | -1 } | null>(null)
   const [q, setQ] = React.useState('')
-  const { header, rows } = React.useMemo(() => {
-    const all = parseCsv(content, guessDelimiter(content, name)).filter((r) => r.length > 1 || r[0] !== '')
-    return { header: all[0] ?? [], rows: all.slice(1) }
+  const { header, rows, allCols } = React.useMemo(() => {
+    const text = content.replace(/^\uFEFF/, '') // Excel's "CSV UTF-8" starts with a BOM: the first header kept its quotes
+    const all = parseCsv(text, guessDelimiter(text, name)).filter((r) => r.length > 1 || r[0] !== '')
+    let width = 0 // every row: cells past the 200th row's width were dropped without a word
+    for (const r of all) if (r.length > width) width = r.length
+    return { header: all[0] ?? [], rows: all.slice(1), allCols: width }
   }, [content, name])
-  const allCols = Math.max(header.length, ...rows.slice(0, 200).map((r) => r.length))
   const cols = Math.min(allCols, MAX_COLS)
   const view = React.useMemo(() => {
     const needle = q.trim().toLowerCase()

@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,6 +43,7 @@ LIGHT_BITRATE = 6_000_000
 VIDEO_CACHE_MAX = 4 * 1024**3
 COPY_KEEP_S = 30 * 60                  # a copy played this recently is never removed (it may be playing right now)
 PROBE_TIMEOUT_S = 15
+SLOW_PROBE_KEEP_S = 10 * 60
 ENCODE_TIMEOUT_S = 3 * 3600
 PART_STALE_S = 3600                    # a copy in progress writes all the time: older is a dead one
 MAX_QUEUED = 20                        # copies waiting behind the running one (one encode at a time)
@@ -49,7 +51,9 @@ MAX_QUEUED = 20                        # copies waiting behind the running one (
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mx-video")   # one encode at a time
 _jobs: dict[str, dict] = {}            # cache key -> {state: queued|running|error, progress: 0-1, error}
-_probes: dict[str, dict | VideoError] = {}     # file version -> its probe, or why it cannot be read
+_probes: OrderedDict[str, dict | VideoError] = OrderedDict()   # file version -> its probe, or why it cannot be read
+PROBES_MAX = 500
+_probe_slots = threading.BoundedSemaphore(2)   # ffprobes at once: a folder of videos never takes every thread
 _probing: dict[str, threading.Lock] = {}
 
 
@@ -114,42 +118,72 @@ def probe(p: Path) -> dict:
     version; `width` / `height` as coded, `rotation` 90 / 270 = shown sideways)."""
     key = _ident(p)
     with _lock:
-        hit = _probes.get(key)
-        one = _probing.setdefault(key, threading.Lock())
-    if hit is None:
-        with one:                                   # one ffprobe per file version: the other callers wait for it
-            with _lock:
-                hit = _probes.get(key)
-            if hit is None:
-                try:
-                    hit = _probe(p)
-                except VideoError as e:             # an unreadable file is not probed again at every opening
-                    hit = e
+        hit = _fresh(key)
+        one = _probing.setdefault(key, threading.Lock()) if hit is None else None
+    if one is not None:
+        try:
+            with one:                               # one ffprobe per file version: the other callers wait for it
                 with _lock:
-                    if len(_probes) > 500:
-                        _probes.clear()
-                    _probes[key] = hit
-                    _probing.pop(key, None)
+                    hit = _fresh(key)
+                if hit is None:
+                    try:
+                        with _probe_slots:
+                            hit = _probe(p)
+                    except _NoProbe:                # not cached: installing ffmpeg works without a restart
+                        raise
+                    except subprocess.TimeoutExpired:   # a huge or broken file: not probed again by every caller
+                        hit = _SlowProbe("the video took too long to read")
+                    except VideoError as e:         # an unreadable file is not probed again at every opening
+                        hit = e
+                    with _lock:
+                        _probes[key] = hit
+                        while len(_probes) > PROBES_MAX:   # the least recently used go first
+                            _probes.popitem(last=False)
+        finally:
+            with _lock:
+                _probing.pop(key, None)
     if isinstance(hit, VideoError):
         raise VideoError(str(hit))
     return hit
 
 
+class _SlowProbe(VideoError):
+    """ffprobe passed PROBE_TIMEOUT_S: tried again only after SLOW_PROBE_KEEP_S."""
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.at = time.monotonic()
+
+
+def _fresh(key: str) -> dict | VideoError | None:
+    hit = _probes.get(key)
+    if isinstance(hit, _SlowProbe) and time.monotonic() - hit.at > SLOW_PROBE_KEEP_S:
+        return None
+    if hit is not None:
+        _probes.move_to_end(key)
+    return hit
+
+
+class _NoProbe(VideoError):
+    pass
+
+
 def _probe(p: Path) -> dict:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        raise VideoError("ffprobe is not installed")
+        raise _NoProbe("ffprobe is not installed")
     # every stream (not only v:0): an audio stream tells a short silent clip (played like a GIF) from a video
     r = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS,
                         "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate:"
-                        "stream_tags=rotate:stream_side_data=rotation:format=duration,bit_rate",
+                        "stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic:format=duration,bit_rate",
                         "-of", "json", str(p)], capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
     try:
         data = json.loads(r.stdout or "{}")
     except ValueError:
         data = {}
     streams = data.get("streams") or []
-    s = next((x for x in streams if x.get("codec_type") == "video" and x.get("height")), {})
+    # the cover of an audio file (attached_pic) is a "video" stream of one picture: never the video
+    s = next((x for x in streams if x.get("codec_type") == "video" and x.get("height")
+              and not (x.get("disposition") or {}).get("attached_pic")), {})
     if not s.get("height"):
         raise VideoError("no video stream")
     fmt = data.get("format") or {}

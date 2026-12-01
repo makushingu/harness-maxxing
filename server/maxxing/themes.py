@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, profile_photo
 
 SCHEMA = 1
 BASES = ("solid", "glass")
@@ -45,6 +45,8 @@ MAX_IMAGE = 4 * 1024 * 1024
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".avif": "image/avif"}
 MAX_LOGO = 512 * 1024
+MAX_LOGO_PX = 4096                               # a side: a small file can declare huge dimensions, decoded by every tab
+MAX_IMAGE_PX = 8192
 MAX_CSS = 16 * 1024
 CSS_STAMP = ".css-check.json"                    # {"ui": fingerprint of the app's CSS when the theme's css was checked}
 FILES = ("theme.json", "README.md", "LICENSE")    # copied by install (+ the images the theme names)
@@ -208,11 +210,11 @@ def parse_color(v: str) -> tuple[float, float, float, float] | None:
         except (ValueError, IndexError):
             return None
         parts = parts[:i]
-    elif fn in ("rgba", "hsla") and len(parts) == 4:
-        alpha = _num(parts.pop(), 1.0)
-    if len(parts) != 3:
+    if len(parts) not in (3, 4) or len(parts) == 4 and ("/" in body or fn not in ("rgba", "hsla")):
         return None
     try:
+        if len(parts) == 4:
+            alpha = _num(parts.pop(), 1.0)
         if fn in ("rgb", "rgba"):
             r, g, b = (_num(p, 255.0) for p in parts)
             return (_clip(r), _clip(g), _clip(b), _clip(alpha))
@@ -224,7 +226,7 @@ def parse_color(v: str) -> tuple[float, float, float, float] | None:
             return (*_oklab(L, C * math.cos(math.radians(H)), C * math.sin(math.radians(H))), _clip(alpha))
         if fn == "oklab":
             return (*_oklab(_num(parts[0], 1.0), float(parts[1]), float(parts[2])), _clip(alpha))
-    except ValueError:
+    except (ValueError, OverflowError):                 # OverflowError: oklch(1e120 0 0), cubed
         return None
     return None
 
@@ -356,6 +358,8 @@ _CSS_BANNED = [
     (re.compile(r"@(?!media\b|supports\b|container\b)[a-z-]+", re.I), "only @media, @supports and @container"),
     (re.compile(r"expression\s*\(|javascript:|-moz-binding|behavior\s*:", re.I), "nothing that runs code"),
     (re.compile(r"position\s*:\s*(fixed|var\s*\()", re.I), "no position: fixed nor var() (nothing may cover the app)"),
+    (re.compile(r"(?<![\w.#-])(?:html|body|:root|&)(?:[.#\[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b", re.I),
+     "no ::before nor ::after on the page itself (&, html, body, :root): nothing may cover the app"),
     (re.compile(r"[<\\]"), "no < and no backslash"),
     (re.compile(r"\b(?:if|attr)\s*\(", re.I), "no if() nor attr()"),
     (re.compile(r"z-index\s*:(?!\s*(?:-?\d|auto|inherit|initial|unset|revert)\s*(?:!important\s*)?(?:[;}]|$))",
@@ -496,7 +500,41 @@ def _image(d: Path, name: Any, what: str, warn: list[str], cap: int = MAX_IMAGE)
     if f.stat().st_size > cap:
         warn.append(f"{what}: {name} is over {cap // 1024} KB, ignored")
         return None
+    px = MAX_LOGO_PX if cap == MAX_LOGO else MAX_IMAGE_PX
+    problem = _image_problem(f, px)
+    if problem:
+        warn.append(f"{what}: {name} {problem}, ignored")
+        return None
     return name
+
+
+def _avif_dimensions(data: bytes) -> tuple[int, int] | None:
+    """The largest (width, height) of the 'ispe' boxes of an AVIF (one per image item: grid tiles, thumbnails)."""
+    sizes, i = [], data.find(b"ispe")
+    while i != -1 and i + 16 <= len(data):
+        sizes.append((int.from_bytes(data[i + 8:i + 12], "big"), int.from_bytes(data[i + 12:i + 16], "big")))
+        i = data.find(b"ispe", i + 4)
+    return max(sizes, key=lambda s: s[0] * s[1]) if sizes else None
+
+
+def _image_problem(f: Path, px: int) -> str | None:
+    """Why this image file must not be served (its bytes are not the type its extension says, or it declares more
+    than px on a side), else None. Served with the type of its extension under nosniff: an SVG named .png never."""
+    try:
+        data = f.read_bytes()
+    except OSError:
+        return "cannot be read"
+    want = IMAGE_TYPES[f.suffix.lower()]
+    if want == "image/avif":
+        kind = "image/avif" if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis") else None
+        dims = _avif_dimensions(data) if kind else None
+    else:
+        kind, dims = profile_photo.sniff(data), profile_photo.dimensions(data)
+    if kind != want:
+        return f"is not a {want.split('/')[1]} image"
+    if dims and max(dims) > px:
+        return f"is over {px} px on a side"
+    return None
 
 
 _LOADED: dict[str, tuple[tuple, tuple]] = {}      # folder -> (what it was read from, what load() gave)
@@ -598,7 +636,8 @@ def _load(d: Path) -> tuple[dict | None, list[str], str | None]:
     css = _css(raw.get("css"), warn)
     preview = _image(d, raw.get("preview"), "preview", warn) if raw.get("preview") is not None else (
         "preview.png" if (d / "preview.png").is_file() and not (d / "preview.png").is_symlink()
-        and (d / "preview.png").stat().st_size <= MAX_IMAGE else None)
+        and (d / "preview.png").stat().st_size <= MAX_IMAGE and not _image_problem(d / "preview.png", MAX_IMAGE_PX)
+        else None)
     return {
         "id": tid,
         "schema": SCHEMA,

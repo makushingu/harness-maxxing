@@ -40,6 +40,8 @@ type Form = {
   model: string
   reuse_session: boolean
   permission_mode: CronPermissionMode
+  /** Dollars per run, '' = no cap. */
+  budget: string
   schedule: string
   /** Repeat on `schedule`, or run once at `once_at` ("YYYY-MM-DDTHH:MM" in the server's zone). */
   when: 'repeat' | 'once'
@@ -52,7 +54,7 @@ type Form = {
   timeout: string
   unit: TimeoutUnit
 }
-type Field = 'name' | 'command' | 'topic' | 'prompt' | 'schedule' | 'timeout' | 'form'
+type Field = 'name' | 'command' | 'topic' | 'prompt' | 'schedule' | 'timeout' | 'budget' | 'form'
 
 function initial(seed: EditorSeed, copyName: (n: string) => string, tz?: string): Form {
   if (seed.mode === 'new')
@@ -65,6 +67,7 @@ function initial(seed: EditorSeed, copyName: (n: string) => string, tz?: string)
       model: '',
       reuse_session: false,
       permission_mode: '',
+      budget: '',
       schedule: '0 7 * * *',
       when: 'repeat',
       once_at: defaultOnceAt(tz),
@@ -87,6 +90,7 @@ function initial(seed: EditorSeed, copyName: (n: string) => string, tz?: string)
     model: j.model,
     reuse_session: j.reuse_session,
     permission_mode: j.permission_mode || '',
+    budget: j.budget_usd ? String(j.budget_usd) : '',
     schedule: j.schedule || '0 7 * * *',
     when: j.once_at ? 'once' : 'repeat',
     once_at: j.once_at || defaultOnceAt(tz),
@@ -106,6 +110,7 @@ const CODE_FIELD: Record<string, Field> = {
   invalid_prompt: 'prompt',
   invalid_topic: 'topic',
   invalid_timeout: 'timeout',
+  invalid_budget: 'budget',
   invalid: 'schedule',
   invalid_once: 'schedule',
 }
@@ -179,6 +184,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
     if (f.when === 'once' && !f.once_at) e.schedule = t('crons.err.onceAt')
     const secs = Number(f.timeout) * UNIT_S[f.unit]
     if (!Number.isFinite(secs) || secs < 10 || secs > 7 * 86400) e.timeout = t('crons.err.timeout')
+    if (f.kind === 'claude' && f.budget.trim() && !(Number(f.budget) >= 0.01 && Number(f.budget) <= 10000)) e.budget = t('crons.err.budget')
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -197,7 +203,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
       timeout_s: Math.round(Number(f.timeout) * UNIT_S[f.unit]),
       ...(f.kind === 'shell'
         ? { command: f.command, retries: f.retries }
-        : { topic_path: f.topic_path || '', prompt: f.prompt, model: f.model, reuse_session: f.reuse_session, permission_mode: f.permission_mode }),
+        : { topic_path: f.topic_path || '', prompt: f.prompt, model: f.model, reuse_session: f.reuse_session, permission_mode: f.permission_mode, budget_usd: f.budget.trim() ? Number(f.budget) : 0 }),
     }
     save.mutate(
       { id: seed.mode === 'edit' ? seed.job.id : undefined, ...body },
@@ -291,6 +297,19 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
               ]}
               className="sm:max-w-sm"
               data-testid="cron-permission"
+            />
+          </FormField>
+          <FormField label={t('crons.field.budget')} hint={t('crons.budgetHint')} error={errors.budget}>
+            <Input
+              type="number"
+              min={0.01}
+              step="any"
+              inputMode="decimal"
+              value={f.budget}
+              onChange={(e) => set('budget', e.target.value)}
+              placeholder={t('crons.budgetNone')}
+              className="w-32 tabular-nums"
+              data-testid="cron-budget"
             />
           </FormField>
         </div>

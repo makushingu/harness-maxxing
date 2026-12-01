@@ -142,7 +142,7 @@ export function ChatList({
                 <ChatAvatar team={team} chat={c} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className={cn('truncate text-[14px]', c.unread && !c.muted ? 'font-semibold' : 'font-medium')}>{chatTitle(team, c)}</span>
+                    <span className={cn('truncate text-[14px] max-md:text-[15px]', c.unread && !c.muted ? 'font-semibold' : 'font-medium')}>{chatTitle(team, c)}</span>
                     {c.muted && <BellOff className="size-3 shrink-0 text-muted-foreground" />}
                     {last && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">{when(last.at, lang)}</span>}
                   </span>

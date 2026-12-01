@@ -277,28 +277,55 @@ export const fileQuote = (path: string) => FILE_QUOTE + path
 export const quotedFile = (q: string): string | null => (q.startsWith(FILE_QUOTE) && !q.includes('\n') && q.slice(FILE_QUOTE.length).startsWith('/') ? q.slice(FILE_QUOTE.length).trim() : null)
 
 /** Quotes → Markdown blockquotes (`> ` on every line, blank lines kept as `>`), one block per quote. */
-export function quotesMarkdown(quotes: string[]): string {
-  return quotes.map((q) => q.split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n')).join('\n\n')
+/** Quote notes: what the user wrote about one quote, sent on its own paragraph right under it, after NOTE_MARK. */
+export type QuoteNotes = Record<string, string>
+export const NOTE_MARK = '↳ '
+/** The note of a quote, '' when none: own keys only (a quote "constructor" must not read Object.prototype). */
+export const noteOf = (notes: QuoteNotes, q: string): string => (Object.hasOwn(notes, q) && typeof notes[q] === 'string' ? notes[q] : '')
+
+export function quotesMarkdown(quotes: string[], notes: QuoteNotes = {}): string {
+  return quotes
+    .map((q) => {
+      const block = q.split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n')
+      const note = noteOf(notes, q).trim()
+      // each line of the note after the mark (an empty line would end it)
+      const lines = note.split('\n').map((l) => l.trim()).filter(Boolean)
+      return note ? `${block}\n\n${lines.map((l) => NOTE_MARK + l).join('\n')}` : block
+    })
+    .join('\n\n')
 }
 
-/** Leading blockquotes of a user message (as sent by the composer) → quote texts + the rest of the message. */
-export function splitQuotes(text: string): { quotes: string[]; rest: string } {
-  if (!text.startsWith('>')) return { quotes: [], rest: text }
+/** The user's own text after quotes, as sent: one that starts with the note mark would be read back as the note of the
+ *  last quote (splitQuotes), so it starts with an invisible zero-width space instead. */
+export const ownText = (body: string): string => (body.startsWith(NOTE_MARK.trim()) ? `\u200b${body}` : body)
+
+/** Leading blockquotes of a user message (as sent by the composer) → quote texts, the note under each one (a paragraph
+ *  starting with NOTE_MARK right after it) + the rest of the message. */
+export function splitQuotes(text: string): { quotes: string[]; notes: QuoteNotes; rest: string } {
+  const notes: QuoteNotes = Object.create(null) // a quote "__proto__" is a key like any other, not the prototype
+  if (!text.startsWith('>')) return { quotes: [], notes, rest: text }
   const lines = text.split('\n')
   const quotes: string[] = []
   let cur: string[] | null = null
   let i = 0
+  let inNote = false // the line before was a line of the note of the last quote
   for (; i < lines.length; i++) {
     const l = lines[i]
+    const last = quotes[quotes.length - 1]
+    const isNote: boolean = !cur && quotes.length > 0 && l.startsWith(NOTE_MARK.trim()) && (inNote || !Object.hasOwn(notes, last))
+    inNote = isNote
     if (l.startsWith('>')) (cur ??= []).push(l.replace(/^> ?/, ''))
-    else if (l.trim()) break
+    else if (isNote) {
+      const n = l.slice(NOTE_MARK.trim().length).trim()
+      notes[last] = Object.hasOwn(notes, last) ? `${notes[last]}\n${n}` : n
+    } else if (l.trim()) break
     else if (cur) {
       quotes.push(cur.join('\n').trim())
       cur = null
     }
   }
   if (cur) quotes.push(cur.join('\n').trim())
-  return { quotes: quotes.filter(Boolean), rest: lines.slice(i).join('\n').trim() }
+  return { quotes: quotes.filter(Boolean), notes, rest: lines.slice(i).join('\n').trim() }
 }
 
 /* ---------------------------------------------------------------- Line diff (LCS) */

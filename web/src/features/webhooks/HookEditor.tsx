@@ -41,6 +41,8 @@ type Form = {
   description: string
   source: WebhookSource
   secret: string
+  /** Generic, new hook: the caller cannot sign (no secret, the URL alone lets it in). */
+  unsigned: boolean
   wait: boolean
   on: On
   feedSource: string
@@ -68,6 +70,7 @@ function initial(seed: HookSeed): Form {
     description: '',
     source: 'generic',
     secret: '',
+    unsigned: false,
     wait: false,
     on: 'feed',
     feedSource: '',
@@ -92,6 +95,7 @@ function initial(seed: HookSeed): Form {
   f.report = h.report
   if (tr.kind === 'in') {
     f.source = tr.source
+    f.unsigned = !!tr.unsigned
     f.wait = tr.reply === 'wait'
   } else if (tr.on === 'feed') {
     f.on = 'feed'
@@ -123,7 +127,7 @@ function build(seed: HookSeed, f: Form): { trigger: object; action: object } {
   if (seed.kind === 'in') {
     const was = old?.trigger.kind === 'in' && old.trigger.source === f.source ? old.trigger : null
     const methods = f.source === 'phone' || f.source === 'generic' ? (was?.methods ?? (f.source === 'phone' ? ['GET', 'POST'] : ['POST'])) : ['POST']
-    trigger = { ...(was ?? {}), kind: 'in', source: f.source, methods, reply: f.wait ? 'wait' : 'now' }
+    trigger = { ...(was ?? {}), kind: 'in', source: f.source, methods, reply: f.wait ? 'wait' : 'now', unsigned: f.source === 'generic' && f.unsigned }
   } else if (f.on === 'feed') {
     const was = old?.trigger.kind === 'event' && old.trigger.on === 'feed' ? old.trigger : null
     trigger = { ...(was ?? {}), kind: 'event', on: 'feed', source: f.feedSource.trim(), contains: f.contains.trim() }
@@ -189,6 +193,19 @@ function Ready({ hook, onClose }: { hook: Webhook; onClose: () => void }) {
         </span>
         <CopyButton text={hook.url} label={t('webhooks.copyUrl')} />
       </div>
+      {hook.new_secret && (
+        <div className="grid gap-1.5">
+          <Label>{t('webhooks.form.secret')}</Label>
+          <div className="flex min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-1 pl-3 font-mono text-[13px]">
+            <span className="min-w-0 flex-1 break-all select-all" data-testid="hook-new-secret">
+              <Sensitive length={24}>{hook.new_secret}</Sensitive>
+            </span>
+            <CopyButton text={hook.new_secret} />
+          </div>
+          <p className="text-[13px] text-muted-foreground">{t('webhooks.madeSecretHint')}</p>
+        </div>
+      )}
+      {hook.open && <Callout tone="warning">{t('webhooks.form.unsignedHint')}</Callout>}
       {hook.needs_secret && <Callout tone="warning">{t('webhooks.needsSecretDesc')}</Callout>}
       <DialogFooter>
         <Button onClick={onClose}>{t('common.done')}</Button>
@@ -235,7 +252,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: HookSeed; onCancel: () 
       trigger,
       action,
       report: f.report,
-      ...(seed.mode === 'new' && isIn && f.secret.trim() ? { secret: f.secret.trim() } : {}),
+      ...(seed.mode === 'new' && isIn && f.secret.trim() && !(f.source === 'generic' && f.unsigned) ? { secret: f.secret.trim() } : {}),
     }
     save.mutate(body, {
       onSuccess: onSaved,
@@ -259,10 +276,19 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: HookSeed; onCancel: () 
           <FormField label={t('webhooks.form.source')} hint={t(`webhooks.form.sourceHint.${f.source}` as TKey)}>
             <Select value={f.source} onValueChange={(v) => set('source', v as WebhookSource)} options={SOURCES.map((s) => ({ value: s, label: t(`webhooks.form.src.${s}` as TKey) }))} aria-label={t('webhooks.form.source')} />
           </FormField>
-          {seed.mode === 'new' && (
+          {seed.mode === 'new' && !(f.source === 'generic' && f.unsigned) && (
             <FormField label={t(f.source === 'phone' ? 'webhooks.form.key' : 'webhooks.form.secret')} hint={t(SIGNED.includes(f.source) ? 'webhooks.form.secretSigned' : f.source === 'phone' ? 'webhooks.form.keyHint' : 'webhooks.form.secretHint')}>
-              <SecretInput value={f.secret} onChange={(e) => set('secret', e.target.value)} placeholder={t('webhooks.secretPlaceholder')} />
+              <SecretInput value={f.secret} onChange={(e) => set('secret', e.target.value)} placeholder={t('webhooks.secretPlaceholder')} data-testid="hook-secret" />
             </FormField>
+          )}
+          {seed.mode === 'new' && f.source === 'generic' && (
+            <div className="flex items-start justify-between gap-4 sm:col-span-2">
+              <div className="grid gap-0.5">
+                <Label htmlFor="hook-unsigned">{t('webhooks.form.unsigned')}</Label>
+                <p className="text-[13px] text-muted-foreground">{t('webhooks.form.unsignedHint')}</p>
+              </div>
+              <Switch id="hook-unsigned" checked={f.unsigned} onCheckedChange={(v) => set('unsigned', v)} data-testid="hook-unsigned" />
+            </div>
           )}
         </div>
       ) : (

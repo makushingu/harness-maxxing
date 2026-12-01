@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Bell, Bot, CheckCheck, Clock, Hand, HeartPulse, type LucideIcon, Rss, Server, Settings2, ShieldCheck, Webhook } from 'lucide-react'
-import { useFeedPages, useFeedSettings, useMarkFeedRead } from '@/lib/queries'
+import { feedReadUpto, useFeedPages, useFeedSettings, useMarkFeedRead } from '@/lib/queries'
 import type { FeedEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
@@ -55,7 +55,7 @@ export default function FeedPage() {
 
   const row = (active: boolean) =>
     cn(
-      'flex h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors pointer-coarse:h-11',
+      'flex h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left text-sm max-md:text-[15px] transition-colors pointer-coarse:h-11',
       active ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
     )
   return (
@@ -65,7 +65,7 @@ export default function FeedPage() {
       description={t('feed.pageDesc')}
       actions={
         <>
-          <Button variant="outline" size="sm" disabled={!shownUnread} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), upto: newestId(events) })}>
+          <Button variant="outline" size="sm" disabled={!shownUnread} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), ...feedReadUpto(events) })}>
             <CheckCheck /> <span className="max-lg:sr-only">{t('feed.markAllRead')}</span>
           </Button>
           <Button variant="ghost" size="icon-sm" className="max-md:hidden" onClick={() => navigate('/settings/feed')} aria-label={t('feed.settings')}>
@@ -146,10 +146,6 @@ export default function FeedPage() {
 }
 
 /** The newest event shown: Mark all as read leaves those that came after it. */
-function newestId(events: FeedEvent[]): number | undefined {
-  return events.length ? Math.max(...events.map((e) => e.id)) : undefined
-}
-
 /** The events in days, newest first: by date, not by id (a grouped alert repeated keeps its id, its date is now). */
 function byDay(events: FeedEvent[]) {
   const out: { key: string; at: number; events: FeedEvent[] }[] = []

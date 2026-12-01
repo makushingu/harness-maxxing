@@ -44,8 +44,8 @@ def test_last_turn_prices_a_turn_of_the_contract_without_result():
             _use("claude-opus-5-5", 1_000_000, cw=100_000, out=1000), _use("claude-sonnet-5-5", 2_000_000),
             json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
     done, usage, usd = agent_cost.last_turn(old + turn)
-    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000
-    assert usd == round(0.2 + 0.5 + 0.02 + 0.2, 6)
+    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000 + claude_code.HIDDEN_PER_MESSAGE
+    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)     # the sonnet call: no output reported, the hidden 300 x 10
     assert agent_cost.last_turn(old)[0] is None
     assert agent_cost.last_turn(old + turn[:-1])[0] is None
     stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True})]
@@ -68,8 +68,9 @@ def test_last_turn_prices_a_turn_without_result():
             _asst("s1", "claude-sonnet-5-5", 2_000_000, parent="toolu_x"),        # a sub-agent counts too
             json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
     done, usage, usd = agent_cost.last_turn(old + turn)
-    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000
-    assert usd == round(0.2 + 0.5 + 0.02 + 0.2, 6)      # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1
+    hidden = claude_code.HIDDEN_PER_MESSAGE
+    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000 + hidden
+    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)  # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1, hidden output 300 x 10
     # a turn that reported its cost, one stopped by the owner, one still running: nothing to estimate
     assert agent_cost.last_turn(old)[0] is None
     stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True, "timed_out": False})]
@@ -81,6 +82,30 @@ def test_last_turn_prices_a_turn_without_result():
     assert claude_code.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
     assert claude_code.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
     assert claude_code.price("claude-sonnet-5-5")[2] == 0.1 and claude_code.price("claude-sonnet-5")[2] == 0.2
+
+
+def test_last_turn_estimates_the_output_from_what_the_messages_wrote():
+    """The `output_tokens` of a streamed assistant line is a partial snapshot (412 where the result said 6 953):
+    a turn without result is priced on what it wrote (~4 chars/token) + the hidden reasoning, never below the snapshot."""
+    def line(mid, blocks, out):
+        return json.dumps({"type": "assistant", "message": {"id": mid, "model": "claude-opus-5-5", "content": blocks,
+                           "usage": {"input_tokens": 0, "output_tokens": out, "cache_read_input_tokens": 0}}})
+    hidden = claude_code.HIDDEN_PER_MESSAGE
+    drv = claude_code.Driver()
+    assert drv.estimate_output(800, 0) == 200 + hidden and drv.estimate_output(800, 50_000) == 50_000
+    turn = [json.dumps({"type": "mx_user", "text": "go"}),
+            line("a", [{"type": "thinking", "thinking": ""}], 7),                       # the same message, two lines
+            line("a", [{"type": "text", "text": "z" * 4000}], 12),
+            line("b", [{"type": "text", "text": "hi"}], 50_000),                      # a snapshot above the estimate wins
+            json.dumps({"type": "mx_done", "code": 143, "at": 5})]
+    done, usage, usd = agent_cost.last_turn(turn)
+    assert usage["output"] == 1000 + hidden + 50_000        # a: 4000 characters + hidden; b: its snapshot
+    assert usd == round(usage["output"] * 20 / 1e6, 6)
+    # the same turn written as the events of the contract: what follows a `usage` event is that call's
+    events = [json.dumps({"type": "mx_user", "text": "go"}), _use("claude-opus-5-5", out=7, mid="a"),
+              json.dumps(contract.ev("assistant", text="z" * 4000)), _use("claude-opus-5-5", out=50_000, mid="b"),
+              json.dumps(contract.ev("assistant", text="hi")), json.dumps({"type": "mx_done", "code": 143, "at": 5})]
+    assert agent_cost.last_turn(events)[1]["output"] == usage["output"]
 
 
 def test_last_turn_keeps_the_tokens_before_a_message_added_to_the_turn():

@@ -36,6 +36,7 @@ class CronIn(BaseModel):
     notify: Optional[Literal["never", "failure", "always"]] = None
     timeout_s: Optional[int] = None
     permission_mode: Optional[Literal["", "bypass", "sandbox", "acceptEdits", "default", "ask"]] = None
+    budget_usd: Optional[float] = None
     once_at: Optional[str] = None
     delete_after: Optional[bool] = None
     catch_up: Optional[bool] = None

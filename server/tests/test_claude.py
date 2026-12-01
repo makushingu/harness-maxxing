@@ -105,6 +105,20 @@ def test_onboarding(client, monkeypatch, tmp_path):
     assert client.get("/api/onboarding").json()["completed"] is True
 
 
+def test_onboarding_reads_no_topic_description_and_the_config_once(client, monkeypatch, tmp_path):
+    from maxxing import workspace
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    client.post("/api/workspace/projects", json={"name": "acme"})
+    for name in ("blog", "shop", "docs"):
+        client.post("/api/workspace/projects/acme/topics", json={"name": name})
+    assert workspace.has_topic() is bool(workspace.list_topics()) is True
+    reads, loads, real = [], [], config.load_config
+    monkeypatch.setattr(workspace, "read_description", lambda d: reads.append(d) or "")
+    monkeypatch.setattr(config, "load_config", lambda *a, **k: loads.append(1) or real(*a, **k))
+    assert client.get("/api/onboarding").json()["steps"]["workspace"] is True
+    assert reads == [] and len(loads) <= 2, (reads, len(loads))
+
+
 def test_a_token_that_fails_its_test_keeps_the_one_stored_before(client, mx, monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     import maxxing.api.claude as cl

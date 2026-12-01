@@ -20,6 +20,9 @@ class GitError(Exception):
 SAFE_GIT = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
             "-c", "gpg.program=false", "-c", "gpg.ssh.program=false", "-c", "gpg.x509.program=false",
             "-c", "diff.external=", "-c", "core.quotepath=off",
+            # an empty context line written as "" instead of " " would be skipped by the diff parser, every line
+            # number after it shifted
+            "-c", "diff.suppressBlankEmpty=false",
             # a submodule has its own config (.git/modules/<sub>/config: filters, fsmonitor) that the overrides
             # below never see: status / diff never look inside submodules
             "-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false")

@@ -54,7 +54,7 @@ rules in **one field**, `"css"` of `theme.json`: a string, or a list of lines, a
   starts with `&` (the page), `&.dark` for the dark mode, `&:not(.dark)` for the light one.
 - Refused as a whole, with a warning (the rest of the theme still works): `url()` and other images, `@import`,
   `@font-face` and every at-rule except `@media`, `@supports` and `@container`, `position: fixed`, `if()`, `attr()`,
-  a `z-index` over 9, `<`, backslashes, control characters, unbalanced braces or quotes.
+  `::before` / `::after` on the page itself (`&`, `html`, `body`, `:root`), a `z-index` over 9, `<`, backslashes, control characters, unbalanced braces or quotes.
 - **Unlike the values, these rules may look wrong after an update** (the interface they style changes). So an update
   that changes the interface's CSS **switches them off by itself**: Settings -> Appearance -> Options says "Switched
   off" with a button that asks Harness to check them. Harness looks at the pages with the new version, fixes the
@@ -70,9 +70,9 @@ A theme is a folder `<workspace>/themes/<id>/`:
 ```
 themes/nord/
   theme.json          the theme (required, at most 64 KB)
-  wallpaper.webp      optional, a Glass theme's backdrop (png, jpg, webp or avif, at most 4 MB)
+  wallpaper.webp      optional, a Glass theme's backdrop (png, jpg, webp or avif, at most 4 MB and 8192 px a side)
   wallpaper-dark.webp optional, the backdrop of the dark mode
-  logo.png            optional, a logo shown instead of the Harness one (png, jpg, webp or avif, at most 512 KB)
+  logo.png            optional, a logo shown instead of the Harness one (png, jpg, webp or avif, at most 512 KB and 4096 px a side)
   logo-dark.png       optional, the logo of the dark mode
   preview.png         optional, the picture of its Community listing (the card in Settings is drawn from its colors)
   README.md, LICENSE  optional

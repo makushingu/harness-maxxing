@@ -494,6 +494,8 @@ def empty() -> int:
         _remove(p)
     _drop_orphans(60)
     bus.invalidate("trash")
+    from . import cleanup                  # its scan of the last minute must not count this space again
+    cleanup.forget()
     return len(items)
 
 

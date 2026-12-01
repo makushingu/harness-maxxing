@@ -5,7 +5,9 @@ same tokens would have on a subscription) against one amount in dollars:
 - at 80 % and when it is reached, one event in the Notifications feed (so Telegram, by the feed's rules);
 - once reached, what starts by itself waits for tomorrow: scheduled jobs that run a prompt and the agents' triggers
   are skipped (crons._claude_turn, agents.gate). What the user asks for still runs: their messages in a session or to
-  an agent, "Run now". An agent keeps its own daily budget (agents.py) besides this one.
+  an agent, "Run now" - unless the option `daily_budget_hard` is on (Settings -> Usage): then the owner's messages
+  (web, Telegram, `maxxing sessions send`), a new session's first message, "Run now" and a message to an agent are
+  refused with the way to lift the block (`hard_block`). An agent keeps its own daily budget (agents.py) besides this one.
 The day is the one of the Harness time zone (store.day_of), as for the agents' budgets and the Usage page.
 """
 from __future__ import annotations
@@ -99,6 +101,26 @@ def status() -> dict:
     return {"usd_per_day": lim, "spent_today": spent, "reached": bool(lim) and spent >= lim}
 
 
+def hard() -> bool:
+    """The option "the daily budget also stops my messages" (config `daily_budget_hard`, off by default)."""
+    return config.load_config().get("daily_budget_hard") is True
+
+
+HARD_TEXT = ("Daily budget of the server reached ({spent:.2f} $ of {lim:.2f} $): messages and runs are stopped until "
+             "tomorrow because the option \"The daily budget also stops my messages\" is on. Raise the budget or "
+             "switch that option off in Settings -> Usage.")
+
+
+def hard_block() -> str | None:
+    """Why the owner's own message or "Run now" may not start a turn now (None = it may): the budget is reached and
+    `daily_budget_hard` is on."""
+    if not hard():
+        return None
+    lim = limit()
+    spent = spent_today() if lim else 0.0
+    return HARD_TEXT.format(spent=spent, lim=lim) if lim and spent >= lim else None
+
+
 def reached() -> bool:
     """True while what starts by itself must wait for tomorrow."""
     lim = limit()
@@ -119,8 +141,10 @@ def check() -> None:
     if lim and spent >= lim:
         ev = feed.post("Daily budget reached",
                        f"{spent:.2f} $ spent today for a budget of {lim:.2f} $. Scheduled jobs and agents wait for "
-                       "tomorrow; your own messages still run. Raise the budget in Settings -> Usage to let them "
-                       "run today.", "warning", "system", URL, dedupe=f"budget:{day}:{lim:g}:100", ref=REF,
+                       + ("tomorrow, and so do your own messages (the option is on). Raise the budget or switch the "
+                          "option off in Settings -> Usage." if hard() else
+                          "tomorrow; your own messages still run. Raise the budget in Settings -> Usage to let them "
+                          "run today."), "warning", "system", URL, dedupe=f"budget:{day}:{lim:g}:100", ref=REF,
                        actions=[{"id": "open", "label": "Open", "style": "link"}])
         _open = True if ev else _open
         return

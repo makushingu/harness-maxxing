@@ -103,7 +103,7 @@ source = "Caddy's apt repository, key checked against its fingerprint, apt sourc
 [scrapling]
 title = "Scrapling (web scraping) with Playwright"
 kind = "venv"
-version = "0.5.1"
+version = "0.5.2"
 lock = "templates/scrapling/requirements.txt"
 # one virtualenv per version + lock in {state}/tools/scrapling/<version>-<lock hash>, "current" -> the one in use
 path = "{state}/tools/scrapling"

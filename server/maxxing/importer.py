@@ -520,88 +520,134 @@ def _apply(path: Path) -> dict[str, Any]:
                         workspace.create_topic(pr["name"], t["name"])
                         created_topics.append(f"{pr['name']}/{t['name']}")
         except Exception:                                    # a topic that cannot be made: no half-created project is left behind
-            for t in reversed(created_topics):
-                with contextlib.suppress(Exception):
-                    workspace.delete_topic(*t.split("/"))
-            for name in reversed(created_projects):
-                with contextlib.suppress(Exception):
-                    workspace.delete_project(name)
+            _undo_levels(created_projects, created_topics)
             raise
         new_levels = {f"projects/{p}" for p in created_projects} | {
             f"projects/{t.split('/')[0]}/topics/{t.split('/')[1]}" for t in created_topics}
-        for item in plan["_items"]:
-            try:
-                data = zf.read(item["src"])
-            except _UNREADABLE:
-                raise _unreadable() from None
-            dest = root / item["dest"]
-            if item["kind"] == "skill":                      # a whole skill folder: never mixed with an existing one
-                name = PurePosixPath(item["dest"]).parts[2]
-                if name not in skill_dirs:
-                    target = root / ".claude" / "skills" / name
-                    n = 1
-                    while target.exists():
-                        target = target.with_name(f"{name}-imported" + ("" if n == 1 else f"-{n}"))
-                        n += 1
-                    skill_dirs[name] = target.name
-                dest = root / ".claude" / "skills" / skill_dirs[name] / PurePosixPath(*PurePosixPath(item["dest"]).parts[3:])
-            try:
-                _check_dest(dest, root)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                if dest.is_dir():
-                    raise IsADirectoryError(str(dest))
-            except (OSError, ValueError):
-                plan["skipped"].append({"file": item["src"],
-                                        "reason": "a folder, a file or a link is in the way (not imported)"})
-                continue
-            dparts = PurePosixPath(item["dest"]).parts
-            if dest.name.lower() == "skill.md":              # at any level: a topic can carry its own .claude/skills
-                data = _strip_skill_hooks(data.decode("utf-8", errors="replace")).encode("utf-8")
-            elif dest.name in ("CLAUDE.md", "CLAUDE.local.md", "memory.md") or (
-                    dest.suffix.lower() == ".md" and ".claude" in dparts and "skills" not in dparts):
-                data = _defang_imports(data.decode("utf-8", errors="replace")).encode("utf-8")
-            rel_parent = str(PurePosixPath(item["dest"]).parent)
-            is_md_level = dest.name in ("memory.md", "CLAUDE.md") and item["kind"] in ("project", "topic", "root_memory") \
-                and len(PurePosixPath(item["dest"]).parts) in (1, 3, 5)
-            text = data.decode("utf-8", errors="replace")
-            if is_md_level and dest.exists():
-                fresh = rel_parent in new_levels
-                if dest.name == "CLAUDE.md":
-                    body = text if "@memory.md" in text else text.rstrip() + "\n\n@memory.md\n"
-                    if fresh:
-                        # the text under the first "# " heading is the description shown in the app: without a
-                        # heading in the imported file, the generated one ("# Topic blog") stays above it
-                        head = dest.read_text(errors="replace").splitlines()[:1]
-                        if head and head[0].startswith("# ") and not re.search(r"^# ", text, re.M):
-                            body = head[0] + "\n\n" + body.lstrip()
-                        dest.write_text(body)
-                    else:
-                        dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported instructions", text.replace("@memory.md", "")))
-                elif fresh or _is_template(dest):
-                    head = dest.read_text(errors="replace").strip()
-                    dest.write_text((head + "\n\n" if head else "") + text.strip() + "\n")
-                else:
-                    dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported", text))
-                (written if fresh else merged).append(item["dest"])
-                continue
-            if dest.exists():
-                if dest.read_bytes() == data:
-                    continue
-                new = _free(dest)
-                renamed_files.append({"from": item["dest"], "to": str(new.relative_to(root))})
-                dest = new
-            dest.write_bytes(data)
-            written.append(str(dest.relative_to(root)))
-    report_dir = root / "imports" / plan["stamp"]
-    report_dir.mkdir(parents=True, exist_ok=True)
-    report = report_dir / "IMPORT_REPORT.md"
-    report.write_text(_report(plan, created_projects, created_topics, written, merged, renamed_files, skill_dirs))
-    path.unlink(missing_ok=True)
+        # the files this import made and the text of those it changed: a failed write (a full disk) puts all
+        # back, so Apply again does not merge the same memory twice
+        made: list[Path] = []
+        before: dict[Path, bytes] = {}
+        report_dir = root / "imports" / plan["stamp"]
+        report = report_dir / "IMPORT_REPORT.md"
+        try:
+            _write_items(plan, zf, root, new_levels, skill_dirs, written, merged, renamed_files, made, before)
+            _mkdirs(report_dir, made)                        # the report too: a full disk here also puts all back
+            made.append(report)
+            report.write_text(_report(plan, created_projects, created_topics, written, merged, renamed_files,
+                                      skill_dirs))
+            path.unlink(missing_ok=True)
+        except BaseException as e:
+            for f in reversed(made):                         # the files, then the folders this import made (only
+                with contextlib.suppress(OSError):           # those: an empty folder the user had stays); a skill
+                    f.rmdir() if f.is_dir() and not f.is_symlink() else f.unlink()  # folder left would make "-imported"
+            for f, old in before.items():
+                with contextlib.suppress(OSError):
+                    f.write_bytes(old)
+            _undo_levels(created_projects, created_topics)
+            if isinstance(e, OSError):
+                raise ImportFailed(507, "write_failed", f"the import could not be written ({e.strerror or e}): "
+                                   "nothing was changed, free some space and apply it again") from None
+            raise
     bus.invalidate("workspace", "files")
     return {"ok": True, "projects": created_projects, "topics": created_topics, "files": len(written),
             "merged": merged, "renamed": renamed_files, "skills": sorted(skill_dirs.values()),
             "aside": plan["aside"], "secrets": plan["secrets"], "skipped": plan["skipped"],
             "folder": str(report_dir.relative_to(root)), "report": str(report.relative_to(root))}
+
+
+def _mkdirs(d: Path, made: list[Path]) -> None:
+    """Make the folder d and record in made each folder that did not exist, the outermost first."""
+    missing = []
+    while not d.exists() and not d.is_symlink() and d.parent != d:
+        missing.append(d)
+        d = d.parent
+    if not d.is_dir():                                   # a file in the way of a folder
+        raise NotADirectoryError(str(d))
+    for m in reversed(missing):
+        m.mkdir()
+        made.append(m)
+
+
+def _undo_levels(projects: list[str], topics: list[str]) -> None:
+    from . import workspace
+    for t in reversed(topics):
+        with contextlib.suppress(Exception):
+            workspace.delete_topic(*t.split("/"))
+    for name in reversed(projects):
+        with contextlib.suppress(Exception):
+            workspace.delete_project(name)
+
+
+def _write_items(plan: dict, zf, root: Path, new_levels: set[str], skill_dirs: dict[str, str], written: list[str],
+                 merged: list[str], renamed_files: list[dict], made: list[Path], before: dict[Path, bytes]) -> None:
+    """Write the plan's files; `made` / `before` say what to undo when one write fails."""
+    for item in plan["_items"]:
+        try:
+            data = zf.read(item["src"])
+        except _UNREADABLE:
+            raise _unreadable() from None
+        dest = root / item["dest"]
+        if item["kind"] == "skill":                      # a whole skill folder: never mixed with an existing one
+            name = PurePosixPath(item["dest"]).parts[2]
+            if name not in skill_dirs:
+                target = root / ".claude" / "skills" / name
+                n = 1
+                while target.exists():
+                    target = target.with_name(f"{name}-imported" + ("" if n == 1 else f"-{n}"))
+                    n += 1
+                skill_dirs[name] = target.name
+            dest = root / ".claude" / "skills" / skill_dirs[name] / PurePosixPath(*PurePosixPath(item["dest"]).parts[3:])
+        try:
+            _check_dest(dest, root)
+            _mkdirs(dest.parent, made)
+            if dest.is_dir():
+                raise IsADirectoryError(str(dest))
+        except (OSError, ValueError):
+            plan["skipped"].append({"file": item["src"],
+                                    "reason": "a folder, a file or a link is in the way (not imported)"})
+            continue
+        dparts = PurePosixPath(item["dest"]).parts
+        if dest.name.lower() == "skill.md":              # at any level: a topic can carry its own .claude/skills
+            data = _strip_skill_hooks(data.decode("utf-8", errors="replace")).encode("utf-8")
+        elif dest.name in ("CLAUDE.md", "CLAUDE.local.md", "memory.md") or (
+                dest.suffix.lower() == ".md" and ".claude" in dparts and "skills" not in dparts):
+            data = _defang_imports(data.decode("utf-8", errors="replace")).encode("utf-8")
+        rel_parent = str(PurePosixPath(item["dest"]).parent)
+        is_md_level = dest.name in ("memory.md", "CLAUDE.md") and item["kind"] in ("project", "topic", "root_memory") \
+            and len(PurePosixPath(item["dest"]).parts) in (1, 3, 5)
+        text = data.decode("utf-8", errors="replace")
+        if is_md_level and dest.exists():
+            fresh = rel_parent in new_levels
+            if dest not in before:
+                before[dest] = dest.read_bytes()
+            if dest.name == "CLAUDE.md":
+                body = text if "@memory.md" in text else text.rstrip() + "\n\n@memory.md\n"
+                if fresh:
+                    # the text under the first "# " heading is the description shown in the app: without a
+                    # heading in the imported file, the generated one ("# Topic blog") stays above it
+                    head = dest.read_text(errors="replace").splitlines()[:1]
+                    if head and head[0].startswith("# ") and not re.search(r"^# ", text, re.M):
+                        body = head[0] + "\n\n" + body.lstrip()
+                    dest.write_text(body)
+                else:
+                    dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported instructions", text.replace("@memory.md", "")))
+            elif fresh or _is_template(dest):
+                head = dest.read_text(errors="replace").strip()
+                dest.write_text((head + "\n\n" if head else "") + text.strip() + "\n")
+            else:
+                dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported", text))
+            (written if fresh else merged).append(item["dest"])
+            continue
+        if dest.exists():
+            if dest.read_bytes() == data:
+                continue
+            new = _free(dest)
+            renamed_files.append({"from": item["dest"], "to": str(new.relative_to(root))})
+            dest = new
+        made.append(dest)
+        dest.write_bytes(data)
+        written.append(str(dest.relative_to(root)))
 
 
 def _report(plan: dict, projects: list[str], topics: list[str], written: list[str], merged: list[str],

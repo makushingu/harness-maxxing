@@ -116,7 +116,7 @@ function ProjectEntry({ project, emoji, stats, active, onClick }: { project: Tas
         onClick={onClick}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md pr-8 pl-2.5 pointer-coarse:h-11 pointer-coarse:pr-11 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md pr-8 pl-2.5 pointer-coarse:h-11 pointer-coarse:pr-11 text-left text-sm max-md:text-[15px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
         )}
       >

@@ -77,6 +77,17 @@ export function setReadPos(path: string, pos: ReadPos) {
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     try {
+      // another tab saved its own positions since this one read them: merge (the newest of each path wins)
+      const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
+      if (raw && typeof raw === 'object')
+        for (const [k, v] of Object.entries(raw)) {
+          const mine = m.get(k)
+          const at = (v as { at?: unknown } | null)?.at
+          if (validReadPos(v) && typeof at === 'number' && Number.isFinite(at) && (!mine || at > mine.at)) m.set(k, { ...v, at })
+        }
+      const kept = [...m.entries()].sort((a, b) => a[1].at - b[1].at).slice(-MAX)
+      m.clear()
+      for (const [k, v] of kept) m.set(k, v)
       localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(m)))
     } catch {
       /* full or private mode: the position stays for this tab */
@@ -121,6 +132,12 @@ export function sourceHeadings(text: string): number[] {
     if (!l.trim()) {
       para = -1
       other = false
+    } else if (para >= 0) {
+      // lines that interrupt a paragraph (CommonMark): after them a --- is a rule or a list item, not an underline
+      if (/^ {0,3}(>|[-+*](\s|$)|1[.)](\s|$)|<\/?(address|article|aside|blockquote|details|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|ul)(\s|\/?>|$))/i.test(l)) {
+        para = -1
+        other = true
+      } else if (/^ {0,3}([-*_])( *\1){2,} *$/.test(l)) para = -1
     } else if (para < 0 && !other) {
       if (/^( {4}|\t| {0,3}(([-+*]|\d{1,9}[.)])(\s|$)|[>|]|<[a-zA-Z/!?]))/.test(l)) other = true
       else if (!/^ {0,3}([-*_])( *\1){2,} *$/.test(l)) para = i

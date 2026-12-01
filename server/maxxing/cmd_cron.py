@@ -125,7 +125,7 @@ def _handler(a) -> int:
     for j in jobs:
         last = j["last_run"]
         last_txt = "never run" if not last else (
-            ("ok" if last["ok"] else f"failed ({last['code']})") + " "
+            ("ok" if last["ok"] else "stopped by its budget" if last.get("budget_stop") else f"failed ({last['code']})") + " "
             + _stamp(last["at"], zone))
         state = "on " if j["enabled"] else "off"
         when = str(j["schedule"])
@@ -136,7 +136,8 @@ def _handler(a) -> int:
             last_txt += ", removed after it runs" if j.get("delete_after") else ""
         if j.get("retry_at"):
             last_txt += ", retry at " + _stamp(j["retry_at"], zone)
-        print(f"{j['id']}  {state:<3}  {when:<15} {j['name']}  [{j['kind']}]  {j['human']}  - {last_txt}")
+        cap = ", max %g $/run" % j["budget_usd"] if j.get("budget_usd") else ""
+        print(f"{j['id']}  {state:<3}  {when:<15} {j['name']}  [{j['kind']}{cap}]  {j['human']}  - {last_txt}")
     ext = crons.external_jobs()
     if ext:
         print(f"\n{len(ext)} other crontab line(s) not managed by Harness Maxxing")

@@ -389,3 +389,34 @@ def test_a_bullet_that_carries_its_date_is_not_dated_twice_and_accept_from_setti
     assert it["can"] == ["accept", "refuse"]
     assert client.post(f"/api/memory/review/{it['id']}/accept").json() == {"result": "added"}
     assert "- 2026-11-02: the export takes 30 s\n" in (config.workspace() / A / "memory.md").read_text()
+
+
+def test_accept_in_settings_when_the_memory_cannot_be_written_says_so(mx, monkeypatch):
+    pid = _stored()
+
+    def full(*a, **kw):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(mr, "_apply", full)
+    said = mr.decide(pid, "accept")
+    assert said.startswith("not written")
+
+
+def test_a_proposal_without_its_state_is_left_out(mx, client):
+    good = _stored()
+    d = mr._data()
+    d["proposals"].append({"id": "broken", "level": "global"})
+    mr._write(d)
+    assert mr.reject("broken") == "unknown or already handled"
+    assert mr.decide("broken", "accept") == "unknown or already handled"
+    assert [x["id"] for x in mr.load()] == [good]
+    assert client.get("/api/memory/review").status_code == 200
+
+
+def test_a_skill_is_never_written_outside_the_workspace(mx):
+    skill = {"name": "evil", "description": "d", "steps": ["x"]}
+    for bad in ("../escape", "projects/../../escape", "/../escape"):
+        with pytest.raises(ValueError):
+            mr.write_skill(bad, skill)
+    assert not (config.workspace().parent / "escape").exists()
+    f = mr.write_skill("projects/acme/topics/blog", skill)
+    assert f == config.workspace() / "projects/acme/topics/blog/.claude/skills/evil/SKILL.md" and f.is_file()

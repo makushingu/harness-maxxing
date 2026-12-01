@@ -63,6 +63,8 @@ export const GROUPS = {
   pbox: ['pbox'],
   // "Mark as read / unread" of a session's menu (pages/sessions/Tree.tsx): on its first text asked
   rmark: ['rmark'],
+  // the quotes card above the message box (pages/sessions/Composer.tsx): on its first text asked
+  qcard: ['qcard'],
   // Office documents and the page-by-page PDF reader (features/files/docs.tsx, pdfPages.tsx): on the first one opened
   docs: ['doc'],
   // the sentences of the status line (components/shell/mood.ts): fetched once the shell shows, not before it
@@ -71,6 +73,8 @@ export const GROUPS = {
   cpuwho: ['cpuwho'],
   // the hands-free voice mode of a session (features/voice/VoiceCall.tsx, its card in Settings -> Voice): on its first text asked
   vmode: ['vmode'],
+  // "Listen" (the voice reading an answer, Settings -> Voice -> Spoken answers): on its first text asked
+  listen: ['listen'],
   // "Turn details" of the line under an answer (pages/sessions/TurnDetails.tsx): when that menu is reached
   trace: ['trace'],
   // the plain-language titles of tool calls in a thread (pages/sessions/toolLabel.ts): on the first title shown

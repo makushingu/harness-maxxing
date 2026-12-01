@@ -1,17 +1,18 @@
 // Message composer: autosize textarea, drafts, attachments (button / drop / paste), queue stack, quotes,
 // send / stop. Enter sends, Shift+Enter = newline, Ctrl/⌘+Enter sends, Esc blurs.
 import * as React from 'react'
-import { Clock, CornerDownRight, ListPlus, MessageCircleQuestion, Pencil, Quote, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, CornerDownRight, ListPlus, MessageCircleQuestion, Pencil, Quote, X } from 'lucide-react'
 import { loadGroups, useT } from '@/i18n'
 import { Button, Sensitive, Spinner, Tooltip, toast } from '@/components/ui'
+import { cn } from '@/lib/utils'
 import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
-import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuotes, onSeed, outboxAdd, outboxDone, outboxMove, registerComposer, saveAtts, saveDraft, saveQuotes, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
+import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
 import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, isImage, quotedFile, quotesMarkdown, thumbUrl } from './util'
+import { baseName, isImage, noteOf, ownText, quotedFile, quotesMarkdown, thumbUrl } from './util'
 import { QuotedFile } from './QuotedFile'
 import { pastedFile, pastedName } from './pasteAsFile'
 import { VoiceButton } from '@/features/voice/VoiceButton'
@@ -81,15 +82,35 @@ export const Composer = React.forwardRef<ComposerHandle, {
 }>(function Composer(props, ref) {
   const { colKey, draftKey, topicPath, running, disabledReason, queueCount = 0, queued = [], queueItems = NO_ITEMS, onClearQueue, clearingQueue, onSteer, steering, steerPending, onInject, injectOff, injecting, onTakeQueue, onAsk, askOff, asking, onSend, onStop, stopping, toolbar, notice, placeholder, autoFocus, maxRows = 12 } = props
   const t = useT()
-  const [text, setText] = React.useState(() => loadDraft(draftKey))
+  // the message typed in the box (its draft); while the quotes card is open the box writes the note of the shown quote
+  const [prompt, setPrompt] = React.useState(() => loadDraft(draftKey))
   const [quotes, setQuotes] = React.useState<string[]>(() => loadQuotes(draftKey))
+  // the note under each quote (keyed by its text), sent right under it: typed in the box while the card is open
+  const [notes, setNotes] = React.useState<Record<string, string>>(() => loadQuoteNotes(draftKey))
+  // one quote shown at a time, Previous / Next (or a swipe) to the others; `dir` = the side the shown one came from
+  const [qAt, setQAt] = React.useState<{ i: number; dir: 'next' | 'prev' | null }>(() => ({ i: Math.max(0, quotes.length - 1), dir: null }))
+  const swipe = React.useRef<{ x: number; y: number } | null>(null)
+  // folded: the card shrinks to its header line and the box writes the message again
+  const [quotesFolded, setQuotesFolded] = React.useState(() => loadQuotesFolded(draftKey))
+  const qi = Math.min(qAt.i, Math.max(0, quotes.length - 1))
+  const shownQuote = quotes[qi]
+  const noteFor = quotesFolded ? undefined : shownQuote
+  const text = noteFor !== undefined ? noteOf(notes, noteFor) : prompt
+  const noteRef = React.useRef(noteFor)
+  noteRef.current = noteFor
+  // what the box shows: the note of the shown quote, or the message (stable: read at call time)
+  const setText = React.useCallback((v: React.SetStateAction<string>) => {
+    const q = noteRef.current
+    if (q === undefined) return setPrompt(v)
+    setNotes((cur) => ({ ...cur, [q]: typeof v === 'function' ? v(noteOf(cur, q)) : v }))
+  }, [])
   // files still uploading from a previous visit come back with their progress (see uploads.ts)
   const [atts, setAtts] = React.useState<Att[]>(() => [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: null, preview: null }))])
   const [sending, setSending] = React.useState(false)
   const ta = React.useRef<HTMLTextAreaElement | null>(null)
   const previews = React.useRef(new Set<string>())
-  const live = React.useRef({ text, quotes, atts, draftKey })
-  live.current = { text, quotes, atts, draftKey }
+  const live = React.useRef({ text: prompt, quotes, atts, draftKey })
+  live.current = { text: prompt, quotes, atts, draftKey }
   const mounted = React.useRef(true)
 
   const releasePreview = (preview: string | null) => {
@@ -102,7 +123,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
   React.useEffect(() => {
     const onDraft = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== draftKey) return
-      setText(loadDraft(draftKey))
+      setPrompt(loadDraft(draftKey))
+      setQuotesFolded(true)
       // a link started a request here: ready to finish the sentence (computer only, as autoFocus below)
       if (window.matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => focusAtEnd(ta.current))
     }
@@ -111,7 +133,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
   }, [draftKey])
 
   // A dictation that ended while this box was gone: added to the text shown (which may hold what was just typed).
-  React.useEffect(() => onAppendDraft(draftKey, (t) => setText((cur) => joinDraft(cur, t))), [draftKey])
+  React.useEffect(() => onAppendDraft(draftKey, (t) => setPrompt((cur) => joinDraft(cur, t))), [draftKey])
 
   // Draft key changes (new column → real session): carry the text over.
   const prevKey = React.useRef(draftKey)
@@ -119,6 +141,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
     if (prevKey.current !== draftKey) {
       saveDraft(prevKey.current, '')
       saveQuotes(prevKey.current, [])
+      saveQuoteNotes(prevKey.current, {})
+      saveQuotesFolded(prevKey.current, false)
       saveAtts(prevKey.current, [])
       outboxMove(prevKey.current, draftKey)
       moveUploads(prevKey.current, draftKey)
@@ -136,12 +160,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
     loaded.current = null
     unsaved.current = true
     const id = setTimeout(() => {
-      saveDraft(draftKey, text)
+      saveDraft(draftKey, prompt)
       unsaved.current = false
     }, 250)
     return () => clearTimeout(id)
-  }, [text, draftKey])
+  }, [prompt, draftKey])
   React.useEffect(() => saveQuotes(draftKey, quotes), [quotes, draftKey])
+  React.useEffect(() => saveQuoteNotes(draftKey, notes), [notes, draftKey])
+  React.useEffect(() => saveQuotesFolded(draftKey, quotesFolded && quotes.length > 0), [quotesFolded, quotes.length, draftKey])
   React.useEffect(() => saveAtts(draftKey, toDraftAtts(atts)), [atts, draftKey])
   // The page goes away (reload, update, closed tab): the text typed in the last 250 ms is kept too (quotes and
   // files are stored at once).
@@ -217,12 +243,19 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // Quote (selection in a reply): added once, sent as Markdown blockquotes above the typed text.
   const quote = React.useCallback((q: string) => {
     const v = q.trim()
-    if (v) setQuotes((cur) => (cur.includes(v) ? cur : [...cur, v]))
+    if (!v) return
+    setQuotes((cur) => {
+      const next = cur.includes(v) ? cur : [...cur, v]
+      setQAt({ i: next.indexOf(v), dir: 'next' })     // the quote just added is the one shown
+      return next
+    })
+    setQuotesFolded(false) // the box writes its note
   }, [])
   // A message comes back here (text first, then what was already typed; its quotes and attachments too), cursor at the end.
   const bringBack = React.useCallback((s: Seed) => {
-    if (s.text) setText((cur) => [s.text, cur.trim()].filter(Boolean).join('\n\n'))
+    if (s.text) setPrompt((cur) => [s.text, cur.trim()].filter(Boolean).join('\n\n'))
     if (s.quotes.length) setQuotes((cur) => [...s.quotes.filter((q) => !cur.includes(q)), ...cur])
+    if (s.notes && Object.keys(s.notes).length) setNotes((cur) => ({ ...s.notes, ...cur }))
     if (s.attachments.length)
       setAtts((a) => [
         ...a,
@@ -271,7 +304,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         // already back in the draft (refused, then the page went away before its entry was removed)
         const back = lost.filter((e) => !(e.body && live.current.text.includes(e.body)))
         try {
-          for (const e of [...back].reverse()) bringBack({ text: e.body, quotes: e.quotes, attachments: e.attachments })
+          for (const e of [...back].reverse()) bringBack({ text: e.body, quotes: e.quotes, notes: e.notes, attachments: e.attachments })
         } finally {
           left.forEach((e) => outboxDone(draftKey, e.id)) // removed even if bringing one back failed: never again each load
         }
@@ -300,7 +333,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     } else setTaking(true)
     // Swap the text put in the composer for `next` (the user may have typed after it: that part stays).
     const swapText = (shown: string, next: string) =>
-      setText((cur) => {
+      setPrompt((cur) => {
         if (!shown || !cur.startsWith(shown)) return next ? [next, cur.trim()].filter(Boolean).join('\n\n') : cur
         const rest = cur.slice(shown.length).replace(/^\n\n/, '')
         return [next, rest].filter(Boolean).join('\n\n')
@@ -344,7 +377,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const uploading = atts.some((a) => !a.path && !a.error)
   const failedUpload = atts.find((a) => a.error)
   const ready = atts.filter((a) => a.path)
-  const empty = !text.trim() && ready.length === 0 && quotes.length === 0
+  const empty = !prompt.trim() && ready.length === 0 && quotes.length === 0
   const blocked = disabledReason || uploading || !!failedUpload
   // Send pressed while files are still uploading: the message leaves by itself once they are all up (kept while
   // the composer is away, e.g. another session opened in between: see armedDrafts).
@@ -374,24 +407,28 @@ export const Composer = React.forwardRef<ComposerHandle, {
       setArmed(!armed) // pressed again: not sent automatically any more
       return
     }
-    const typed = text.trim()
+    const typed = prompt.trim()
     const body = voiceText ? (typed ? `${typed}\n\n${voiceText}` : voiceText) : typed
     if (blocked || (!body && ready.length === 0 && quotes.length === 0)) return
     const paths = ready.map((a) => a.path!) as string[]
-    const sent = [quotesMarkdown(quotes), body].filter(Boolean).join('\n\n')
-    const named = usedMentions(body, picked)
+    const keptNotes = Object.fromEntries(quotes.filter((q) => noteOf(notes, q).trim()).map((q) => [q, noteOf(notes, q).trim()]))
+    const sent = [quotesMarkdown(quotes, keptNotes), quotes.length ? ownText(body) : body].filter(Boolean).join('\n\n')
+    const named = usedMentions(sent, picked) // a name written in a quote's note counts too
     const keptPicked = picked
     setPicked([])
-    setText('')
+    setPrompt('')
     const keep = atts
     setAtts([])
     const kept = quotes
     setQuotes([])
+    setNotes({})
+    setQAt({ i: 0, dir: null })
+    setQuotesFolded(false)
     inflight.current++
     setSending(true)
     // Kept until the server answers: a reload in between brings it back (Composer mount, checkSent).
     const k0 = draftKey
-    const outId = outboxAdd(k0, { text: sent, body, quotes: kept, attachments: paths })
+    const outId = outboxAdd(k0, { text: sent, body, quotes: kept, notes: keptNotes, attachments: paths })
     busyStart()
     chain.current = chain.current.then(async () => {
       const ok = await onSend(sent, paths, outId, named.length ? named : undefined).catch(() => false)
@@ -411,14 +448,16 @@ export const Composer = React.forwardRef<ComposerHandle, {
         const restore = (cur: string) => [body, cur].filter(Boolean).join('\n\n')
         const back = (cur: string[]) => [...kept, ...cur.filter((q) => !kept.includes(q))]
         if (mounted.current) {
-          setText(restore)
+          setPrompt(restore)
           setPicked((cur) => [...keptPicked, ...cur])
           setAtts((cur) => [...keep, ...cur])
           setQuotes(back)
+          setNotes((cur) => ({ ...keptNotes, ...cur }))
         } else {
           const files = toDraftAtts(keep)
           saveDraft(draftKey, restore(loadDraft(draftKey)))
           saveQuotes(draftKey, back(loadQuotes(draftKey)))
+          saveQuoteNotes(draftKey, { ...keptNotes, ...loadQuoteNotes(draftKey) })
           saveAtts(draftKey, [...files, ...loadAtts(draftKey).filter((a) => !files.some((f) => f.path === a.path))])
         }
       } else keep.forEach((a) => releasePreview(a.preview))
@@ -475,7 +514,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // until the text changes.
   const [slashOff, setSlashOff] = React.useState<string | null>(null)
   const [expanded, setExpanded] = React.useState<string[]>([])
-  const menu = props.commands && slashOff !== text ? slashItems(text, props.commands, expanded) : null
+  const menu = props.commands && noteFor === undefined && slashOff !== text ? slashItems(text, props.commands, expanded) : null
   // The "@" menu (when no "/" menu): open while an "@name" is typed just before the caret.
   const [caret, setCaret] = React.useState(0)
   const [picked, setPicked] = React.useState<MentionTarget[]>([])
@@ -661,7 +700,15 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const extraQueued = Math.max(0, stackCount - queuedShown.length)
   // The notice (e.g. "plan ready") waits while the queue is shown; the quotes card sits right on top of the box.
   const hasNotice = !!notice && stackCount === 0
-  const removeQuote = (q: string) => setQuotes((cur) => cur.filter((x) => x !== q))
+  const removeQuote = (q: string) => {
+    setQuotes((cur) => cur.filter((x) => x !== q))
+    setNotes(({ [q]: _gone, ...rest }) => rest)
+  }
+  const noteCount = quotes.filter((q) => noteOf(notes, q).trim()).length
+  const goQuote = (d: 1 | -1) => {
+    const i = qi + d
+    if (i >= 0 && i < quotes.length) setQAt({ i, dir: d > 0 ? 'next' : 'prev' })
+  }
   const small = 'h-7 px-2 text-xs max-md:h-8 pointer-coarse:h-10 max-md:pointer-coarse:h-10 pointer-coarse:min-w-10'
 
   const above = (
@@ -747,37 +794,96 @@ export const Composer = React.forwardRef<ComposerHandle, {
         <div className="flex min-h-7 items-center gap-1.5 px-3 pt-1.5 pb-4.5 text-xs text-muted-foreground">{notice}</div>
       </TuckedCard>
       <TuckedCard open={quotes.length > 0}>
-        <div className="flex items-center gap-1.5 px-3 pt-2 text-xs text-muted-foreground">
-          <Quote className="size-3.5 shrink-0 text-primary" />
-          <span className="min-w-0 truncate">{t('sessions.quote.card', { count: quotes.length })}</span>
-          <CloseButton label={t('sessions.quote.clear')} onClick={() => setQuotes([])} />
+        <div className={cn('flex items-center gap-1.5 px-3 pt-2 text-xs text-muted-foreground', quotesFolded && 'pb-4.5')} data-testid="quote-card-head">
+          <Tooltip content={t(quotesFolded ? 'qcard.unfold' : 'qcard.fold')}>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setQuotesFolded((f) => !f)
+                ta.current?.focus({ preventScroll: true })
+              }}
+              aria-expanded={!quotesFolded}
+              data-testid="quote-fold"
+              className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
+            >
+              <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', quotesFolded && '-rotate-90')} />
+              <Quote className="size-3.5 shrink-0 text-primary" />
+              <span className="min-w-0 truncate">
+                {quotes.length > 1 && !quotesFolded ? t('qcard.position', { at: qi + 1, count: quotes.length }) : t('qcard.card', { count: quotes.length })}
+                {noteCount > 0 && ` · ${t('qcard.notes', { count: noteCount })}`}
+              </span>
+            </button>
+          </Tooltip>
+          {quotes.length > 1 && !quotesFolded && (
+            <span className="ml-auto flex items-center gap-0.5">
+              <Tooltip content={t('qcard.prev')}>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => goQuote(-1)} disabled={qi === 0} aria-label={t('qcard.prev')} data-testid="quote-prev" className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-9">
+                  <ChevronLeft className="size-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content={t('qcard.next')}>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => goQuote(1)} disabled={qi === quotes.length - 1} aria-label={t('qcard.next')} data-testid="quote-next" className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-9">
+                  <ChevronRight className="size-4" />
+                </button>
+              </Tooltip>
+            </span>
+          )}
+          <CloseButton label={t('qcard.clear')} onClick={() => { setQuotes([]); setNotes({}) }} />
         </div>
-        <ul className="grid gap-2 px-3 pt-1.5 pb-5">
-          {quotes.slice(0, 3).map((q) => (
-            <li key={q} className="group/quote flex items-start gap-1">
-              {quotedFile(q) ? (
+        {shownQuote !== undefined && !quotesFolded && (
+          <div
+            key={shownQuote}
+            className={cn('grid gap-1.5 overflow-hidden px-3 pt-1.5 pb-5', qAt.dir === 'next' && 'mx-quote-next', qAt.dir === 'prev' && 'mx-quote-prev')}
+            data-testid="quote-shown"
+            data-own-swipe=""
+            onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+            onTouchEnd={(e) => {
+              const s0 = swipe.current
+              swipe.current = null
+              if (!s0) return
+              const dx = e.changedTouches[0].clientX - s0.x
+              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - s0.y) * 1.5) goQuote(dx < 0 ? 1 : -1)
+            }}
+          >
+            <div className="group/quote flex items-start gap-1">
+              {quotedFile(shownQuote) ? (
                 <div className="min-w-0 flex-1 border-l-2 border-primary/60 pl-2">
-                  <QuotedFile path={quotedFile(q)!} className="pr-2" />
+                  <QuotedFile path={quotedFile(shownQuote)!} className="pr-2" />
                 </div>
               ) : (
                 <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-primary/60 pl-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85">
-                  <Sensitive length={16}>{q}</Sensitive>
+                  <Sensitive length={16}>{shownQuote}</Sensitive>
                 </blockquote>
               )}
-              <Tooltip content={t('sessions.quote.remove')}>
+              <Tooltip content={t('qcard.remove')}>
                 <button
                   type="button"
-                  onClick={() => removeQuote(q)}
-                  aria-label={t('sessions.quote.remove')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => removeQuote(shownQuote)}
+                  aria-label={t('qcard.remove')}
                   className="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/quote:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:opacity-100"
                 >
                   <X className="size-3.5" />
                 </button>
               </Tooltip>
-            </li>
-          ))}
-          {quotes.length > 3 && <li className="pl-3.5 text-xs text-muted-foreground">{t('sessions.quote.other', { count: quotes.length - 3 })}</li>}
-        </ul>
+            </div>
+            {prompt.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuotesFolded(true)
+                  ta.current?.focus({ preventScroll: true })
+                }}
+                data-testid="quote-message"
+                className="ml-3 flex min-w-0 items-center gap-1 rounded-md text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="shrink-0">{t('qcard.message')}</span>
+                <span className="min-w-0 truncate"><Sensitive length={16}>{prompt.trim()}</Sensitive></span>
+              </button>
+            )}
+          </div>
+        )}
       </TuckedCard>
     </>
   )
@@ -806,8 +912,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
         onKeyDown,
         onPaste,
         maxRows,
-        placeholder: placeholder || t('sessions.composer.placeholder'),
-        'aria-label': t('sessions.composer.label'),
+        placeholder: noteFor !== undefined ? t('qcard.notePlaceholder') : placeholder || t('sessions.composer.placeholder'),
+        'aria-label': noteFor !== undefined ? t('qcard.noteLabel') : t('sessions.composer.label'),
         'data-kbd-cap': '',
       }}
       onFiles={addFiles}

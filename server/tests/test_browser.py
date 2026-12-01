@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -41,6 +42,12 @@ def test_a_public_address_written_another_way_is_still_an_address():
     from maxxing.browser import rules
     for url in ("https://8.8.8.8./", "https://\uff18.\uff18.\uff18.\uff18/", "https://8.8.8.8\u3002/",
                 "https://1.1.1.1\uff0e/", "https://\uff11\uff13\uff14\uff17\uff14\uff14\uff10\uff17\uff12/"):
+        assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
+
+
+def test_a_public_address_with_a_character_the_browser_ignores_is_still_an_address():
+    from maxxing.browser import rules
+    for url in ("https://8.8.8\u00ad.8/", "https://1.1\u034f.1.1/", "https://8.8.8.8\u200b/"):
         assert rules.page_refusal(url, None) == "Open sites by their name, not by an IP address.", url
 
 
@@ -728,6 +735,21 @@ def test_a_sandboxed_agent_browses_only_its_domains(client, topic, mx):
         ["api.github.com", "example.com"]
     agents._save(A, {**a, "sandbox": True, "domains": []})
     assert browser.agent_sites(f"agent:{A}") == []                            # no domain: no page
+
+
+def test_adding_a_domain_from_the_live_view_keeps_the_stored_list(client, topic, mx):
+    """The bar of the live view adds one site: wildcards, addresses and internal names of the list stay as stored
+    (`sites` is only the cleaned view of it)."""
+    from maxxing import agents
+    _agent(client)
+    stored = ["*.example.com", "10.0.0.5", "intranet", "api.github.com", "*.github.com"]
+    agents._save(A, {**agents.load(A), "sandbox": True, "domains": stored})
+    r = client.post("/api/browser/owner/domains", json={"path": A, "host": "new.org"})
+    assert r.status_code == 200, r.text
+    assert agents.load(A)["domains"] == stored + ["new.org"]
+    assert "new.org" in r.json()["sites"]
+    assert client.post("/api/browser/owner/domains", json={"path": A, "host": "not a site"}).status_code == 400
+    assert client.post("/api/browser/owner/domains", json={"path": T, "host": "new.org"}).status_code == 400
 
 
 def test_the_sites_of_a_turn_are_fixed_when_it_starts(client, topic, mx):
@@ -1570,6 +1592,23 @@ def test_a_profile_picture_is_empty_while_it_sleeps(client, mx):
     assert client.post("/api/browser/profiles/main/files", files={"files": ("a.txt", b"x")}).status_code == 409
 
 
+def test_an_unchanged_picture_is_not_sent_again(client, mx, monkeypatch):
+    from maxxing.browser import pool as pool_mod
+    client.put("/api/settings", json={"browser_feature": True})
+    shot = {"data": b"\xff\xd8jpeg-1"}
+
+    async def thumb(pid, nav, width=480):
+        return shot["data"]
+    monkeypatch.setattr(pool_mod.pool(), "thumb", thumb)
+    r = client.get("/api/browser/profiles/main/picture")
+    assert r.status_code == 200 and r.content == shot["data"] and r.headers["etag"]
+    again = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and not again.content and again.headers["etag"] == r.headers["etag"]
+    shot["data"] = b"\xff\xd8jpeg-2"
+    moved = client.get("/api/browser/profiles/main/picture", headers={"If-None-Match": r.headers["etag"]})
+    assert moved.status_code == 200 and moved.content == shot["data"]
+
+
 # ---- navigators ----------------------------------------------------------------------------------------------------
 def test_the_person_has_one_navigator_on_any_profile(mx):
     """"me" always exists (on main); it moves to another profile; a profile deleted sends it back to main."""
@@ -2325,3 +2364,183 @@ def test_tabs_never_attached_leave_no_waiting_event():
         assert await late == "PX"
         assert w._tab_ev == {}
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("raw", ["1.1.1.11", "8.8.8.88", "http://9.9.9.99/"])
+def test_clean_site_rejects_an_ip_with_a_long_last_octet(raw):
+    from maxxing.browser import rules
+    assert rules.clean_site(raw) is None
+
+
+class _QueueWs:
+    def __init__(self):
+        self.q: asyncio.Queue = asyncio.Queue()
+        self.sent: list = []
+
+    async def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    async def close(self):
+        await self.q.put(None)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        m = await self.q.get()
+        if m is None:
+            raise StopAsyncIteration
+        return m
+
+
+def _cdp_answer(*replies):
+    from maxxing.browser import relay
+
+    async def go():
+        ws = _QueueWs()
+        c = relay.Cdp(ws)
+        t = asyncio.create_task(c.call("Page.enable", timeout=2))
+        await asyncio.sleep(0)
+        for r in replies:
+            await ws.q.put(r)
+        try:
+            return await t
+        finally:
+            await c.close()
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("bad", ['{"id": [1]}', '{"id": {"a": 1}}'])
+def test_cdp_reader_survives_an_unhashable_id(bad):
+    assert _cdp_answer(bad, json.dumps({"id": 1, "result": {"ok": 1}})) == {"ok": 1}
+
+
+@pytest.mark.parametrize("err", ['"boom"', '["boom"]', "1"])
+def test_cdp_call_error_that_is_not_an_object_is_a_runtimeerror(err):
+    with pytest.raises(RuntimeError, match="boom|1"):
+        _cdp_answer('{"id": 1, "error": %s}' % err)
+
+
+def test_cdp_call_result_that_is_not_an_object_is_empty():
+    assert _cdp_answer('{"id": 1, "result": [1, 2]}') == {}
+
+
+def test_a_waiting_turn_with_a_session_that_is_not_text_does_not_break_the_session_list(client):
+    from maxxing import browser
+    from maxxing.browser import exits
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "waiting.json").write_text(
+        '[{"session": ["s1"], "exit": "e"}, {"session": "s2", "exit": {"a": 1}}, {"session": "s3", "exit": "e"}]')
+    exits._wcache = (None, [])
+    assert [w["session"] for w in exits._waiters()] == ["s3"]
+    assert client.get("/api/sessions").status_code == 200
+
+
+async def _fake_child(code: str):
+    from maxxing.browser import cdm
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", code, stdin=asyncio.subprocess.PIPE,
+                                                stdout=asyncio.subprocess.PIPE)
+    return cdm.Child(proc)
+
+
+def test_a_dead_tools_child_or_a_text_error_is_a_runtime_error_the_pool_restarts_on():
+    async def dead():
+        c = await _fake_child("import sys; sys.exit(0)")
+        await c.proc.wait()
+        await asyncio.sleep(0.2)
+        with pytest.raises(RuntimeError):
+            await c.call("tools/call", {"name": "x"}, timeout=3)
+
+    async def text_error():
+        c = await _fake_child("import sys, json\nm = json.loads(sys.stdin.readline())\n"
+                              "print(json.dumps({'id': m['id'], 'error': 'boom'}), flush=True)\nsys.stdin.readline()")
+        try:
+            with pytest.raises(RuntimeError, match="boom"):
+                await c.call("tools/call", {}, timeout=5)
+        finally:
+            await c.stop()
+    asyncio.run(dead())
+    asyncio.run(text_error())
+
+
+@pytest.mark.parametrize("raw", ["[]", '"x"', "null", '{"version": "@", "tools": 5}'])
+def test_a_damaged_tools_list_reads_as_nothing(raw):
+    from maxxing import browser
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "tools.json").write_text(raw.replace("@", str(cdm.unit.CDM_VERSION)))
+    try:
+        assert isinstance(cdm.shipped_tools(), list)
+    finally:
+        (browser.home() / "tools.json").unlink()
+
+
+def test_a_saved_tab_with_a_long_key_is_found_again():
+    from maxxing import browser
+    from maxxing.browser import tabs as tabs_mod
+    t = tabs_mod.Tabs("longkey")
+    browser.tabs_dir().mkdir(parents=True, exist_ok=True)
+    t.file().write_text(json.dumps({"tabs": [{"key": "k" * 30, "url": "https://a.example", "at": 1, "nav": "me"}]}))
+    t.load()
+    (key,) = t.items
+    assert t.items[key]["key"] == key
+
+
+def test_a_blocked_tool_is_refused_even_without_a_tools_list(monkeypatch):
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod
+    seen = []
+    monkeypatch.setattr(cdm, "shipped_tools", lambda: [])
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: seen.append("profile") or None)
+    p = pool_mod.Pool()
+    for name in ("lighthouse_audit", "upload_file", "screencast_start"):
+        res = asyncio.run(p.call("sess01", name, {"outputDirPath": "/etc"}))
+        assert res["isError"] and "Unknown browser tool" in res["content"][0]["text"]
+    assert seen == []
+    assert cdm.clean_args({"uid": "1", "filePaths": ["/root/.ssh/id_rsa"], "outputDirPath": "/etc/cron.d"}) == {"uid": "1"}
+
+
+def test_the_relay_secret_is_never_on_the_command_line(monkeypatch, tmp_path):
+    from maxxing.browser import cdm, unit
+    fake = tmp_path / "node.sh"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp_path}/argv\nprintf "%s" "${cdm.HEADERS_ENV}" > {tmp_path}/env\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(unit, "node_bin", lambda: str(fake))
+    monkeypatch.setattr(unit, "cdm_entry", lambda: fake)
+    with pytest.raises(RuntimeError):
+        asyncio.run(cdm.Child.start("ws://127.0.0.1:1/api/browser/cdp/main", "S3CRET-of-the-turn"))
+    assert "S3CRET" not in (tmp_path / "argv").read_text()
+    assert json.loads((tmp_path / "env").read_text()) == {"X-Browser-Secret": "S3CRET-of-the-turn"}
+    node = shutil.which("node")
+    if node:                                         # node passes it on as --wsHeaders, then forgets it
+        entry = tmp_path / "entry.mjs"
+        entry.write_text(f"console.log(JSON.stringify([process.argv.slice(2), process.env.{cdm.HEADERS_ENV} ?? null]))")
+        out = subprocess.run([node, "-e", cdm.BOOT, str(entry), "--a"], capture_output=True, text=True, timeout=30,
+                             env={**cdm.env(), cdm.HEADERS_ENV: '{"X": "1"}'}).stdout
+        assert json.loads(out) == [["--a", "--wsHeaders", '{"X": "1"}'], None]
+
+
+def test_the_tools_list_is_read_once_and_written_only_when_it_changes(monkeypatch):
+    from maxxing import browser, config
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    f = browser.home() / "tools.json"
+    f.unlink(missing_ok=True)
+    tools = [{"name": "click"}]
+    writes, real_write = [], config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, d, *a, **k: writes.append(p) or real_write(p, d, *a, **k))
+    try:
+        for _ in range(5):
+            cdm.remember_tools(tools)
+        assert len(writes) == 1
+        reads, real_read = [], Path.read_text
+        monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or real_read(self, *a, **k))
+        for _ in range(10):
+            assert cdm.shipped_tools() == tools
+        assert reads == []
+        cdm.remember_tools([{"name": "hover"}])
+        assert len(writes) == 2 and cdm.shipped_tools() == [{"name": "hover"}]
+    finally:
+        f.unlink(missing_ok=True)

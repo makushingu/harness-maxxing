@@ -38,8 +38,10 @@ const Page = React.memo(function Page({
   /** This page's own height / width, known once its picture is there (the first page gives the others' until then). */
   const [shape, setShape] = React.useState<number | null>(null)
   const [src, setSrc] = React.useState<string | null>(null)
-  const [failed, setFailed] = React.useState(false)
+  // the address that failed, not a flag: a zoom or a new version of the file is another address, tried again
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null)
   const want = pdfPageUrl(path, n, w, version)
+  const failed = failedUrl === want
 
   React.useEffect(() => {
     const el = ref.current
@@ -50,17 +52,18 @@ const Page = React.memo(function Page({
   }, [root])
 
   React.useEffect(() => {
-    if (!near || src === want) return
+    if (!near || src === want || failedUrl === want) return
     if (!src) return setSrc(want)
     // A sharper picture (after a zoom) takes the place of the one shown once it is loaded: never a blank page.
     let live = true
     const img = new Image()
     img.onload = () => live && setSrc(want)
+    img.onerror = () => live && setFailedUrl(want)
     img.src = want
     return () => {
       live = false
     }
-  }, [near, want, src])
+  }, [near, want, src, failedUrl])
 
   return (
     <div
@@ -85,7 +88,7 @@ const Page = React.memo(function Page({
               const i = e.currentTarget
               if (i.naturalWidth) setShape(i.naturalHeight / i.naturalWidth)
             }}
-            onError={() => setFailed(true)}
+            onError={() => setFailedUrl(src)}
           />
         )
       )}

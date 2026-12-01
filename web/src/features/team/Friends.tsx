@@ -103,7 +103,7 @@ export function FriendsView({ team, onOpenChat, compact, query }: { team: TeamSt
                   >
                     <PersonAvatar person={p} status />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-medium">{p.name}</span>
+                      <span className="block truncate text-[14px] max-md:text-[15px] font-medium">{p.name}</span>
                       <span className={cn('block truncate text-[12px]', p.status === 'online' ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>{presence(p)}</span>
                     </span>
                     <Button

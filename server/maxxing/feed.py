@@ -17,6 +17,7 @@ import contextlib
 import importlib
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -627,9 +628,10 @@ def watch_id() -> int:
 
 
 def mark_read(ids: list[int] | None = None, source: str | None = None, everything: bool = False,
-              upto: int | None = None) -> int:
+              upto: int | None = None, upto_at: float | None = None) -> int:
     """`upto`: with `everything` or `source`, the newest event the reader saw (Mark all as read): those that came
-    after it stay unread."""
+    after it stay unread. `upto_at`: the date of the newest one shown: a grouped alert repeated since (same id,
+    newer date) stays unread too."""
     source = _utf8(source)                           # a lone surrogate: SQLite cannot take it (UnicodeEncodeError)
     with _conn() as c:
         # open alerts read now: their Telegram message loses its Seen button (update_alert)
@@ -642,6 +644,9 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
             where = f" AND id IN ({','.join('?' * len(args))})"
         if (everything or source) and upto is not None and _id(upto) is not None:
             where, args = where + " AND id<=?", [*args, _id(upto)]
+        if (everything or source) and isinstance(upto_at, (int, float)) and not isinstance(upto_at, bool) \
+                and math.isfinite(upto_at):
+            where, args = where + " AND at<=?", [*args, float(upto_at)]
         out = []
         if everything or source or args:
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
@@ -723,9 +728,11 @@ def rule_for(source: str, level: str, s: dict | None = None) -> str:
 
 def rings_phone(ev: dict, s: dict | None = None) -> bool:
     """Whether an event also goes to the phones (api/push.py, Settings -> Notifications -> Mobile notifications):
-    one waiting for an answer, and with "all" a warning or an error; never one already dealt with."""
+    one waiting for an answer, and with "all" a warning or an error; never one already dealt with. A request of an
+    agent (approval:) read on a computer is still open: the agent waits for its answer, the phone still rings."""
     mode = (s or settings())["push"]
-    if mode == "off" or ev.get("read") or ev.get("resolved"):
+    pending = str(ev.get("ref") or "").startswith("approval:")
+    if mode == "off" or (ev.get("read") and not pending) or ev.get("resolved"):
         return False
     return bool(ev.get("actions")) or (mode == "all" and ev.get("level") in ("warning", "error"))
 

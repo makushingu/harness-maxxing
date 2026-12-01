@@ -156,6 +156,7 @@ class WebhookIn(BaseModel):
     prompt: Optional[str] = None
     levels: Optional[list[str]] = None
     match: Optional[str] = None
+    unsigned: bool = False               # generic: the service cannot sign its calls (else a secret is made)
 
 
 class CronIn(BaseModel):
@@ -306,9 +307,13 @@ def agent_new_chat(project: str, topic: str, name: str):
     return {"ok": agents.new_chat(_existing(project, topic, name))}
 
 
+class SeenIn(BaseModel):
+    errors: bool = False                     # also its last failed run (marked as read on purpose, not by opening it)
+
+
 @router.post("/{project}/{topic}/{name}/seen")
-def agent_seen(project: str, topic: str, name: str):
-    agents.mark_seen(_existing(project, topic, name))
+def agent_seen(project: str, topic: str, name: str, body: SeenIn | None = None):
+    agents.mark_seen(_existing(project, topic, name), errors=bool(body and body.errors))
     return {"ok": True}
 
 
@@ -322,7 +327,7 @@ def test_trigger(project: str, topic: str, name: str, tid: str):
 def add_webhook(project: str, topic: str, name: str, body: WebhookIn):
     with _errors():
         return agents.add_webhook(agents.agent_path(project, topic, name), body.kind, body.prompt or "", body.levels or [],
-                                  body.match or "")
+                                  body.match or "", unsigned=body.unsigned)
 
 
 @router.post("/{project}/{topic}/{name}/crons")

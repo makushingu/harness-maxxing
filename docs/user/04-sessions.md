@@ -462,7 +462,9 @@ The **…** of a session (or a right-click on its header, a long press on a phon
 - **Mark all as read** (the double tick at the top of the list, when sessions are unread; also in the menu of a
   project or a topic, for its sessions only): every unread session is read at once, as in the Agents list.
 - **Archive** hides a session from the list without deleting it: it goes under the **Archived (N)** row of its
-  topic, which unfolds on a click.
+  topic, which unfolds on a click. An archived session untouched for **90 days** goes to the trash during the night (still
+  restorable from it for 30 days); favorites, running sessions and separate copies stay. Settings -> Trash ->
+  *Archived sessions* changes the delay or turns it off (*Never*).
 - **Delete** stops a running turn and removes the session files.
 
 ## Search

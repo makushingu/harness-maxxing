@@ -67,14 +67,24 @@ def _check_strength(pw: str) -> None:
                                          "message": "The password has a character that cannot be stored"}) from None
 
 
+def _pseudo(prof: object) -> str:
+    """The profile's pseudo as Settings -> Profile keeps it (clean_profile): text, 32 characters, no control one."""
+    name = prof.get("name") if isinstance(prof, dict) else None
+    return " ".join(settings_api._CONTROL.sub("", name).split())[:32] if isinstance(name, str) else ""
+
+
 @router.get("/state")
 async def state(request: Request):
     cfg = config.load_config()
+    signed_in = security.is_authenticated(request)
+    prof = cfg.get("profile") if signed_in else None
     return {"setup_required": not security.password_is_set(),
-            "authenticated": security.is_authenticated(request),
+            "authenticated": signed_in,
+            # the pseudo, for the boot loader's line ("Keep pushing <name>!"); never to a signed-out browser
+            "name": _pseudo(prof),
             "version": __version__,
             "onboarding_completed": bool(cfg.get("onboarding_completed")),
-            "language": cfg.get("language", "en"),
+            "language": config.language(cfg.get("language", "en")),   # a hand-edited value: never passed through
             "look": settings_api.look()}
 
 
@@ -301,14 +311,25 @@ async def disconnect_others(request: Request, response: Response):
         security.move_sockets(old, new)
         keep = security.device_id(new)
     await asyncio.to_thread(security.end_other_signins, keep)
+    await _forget_trust(request, response)
     return {"ok": True}
 
 
 @router.delete("/devices/{did}", dependencies=[Depends(security.require_auth)])
-async def disconnect(did: str):
+async def disconnect(did: str, request: Request, response: Response):
     if not await asyncio.to_thread(security.end_signin, did):
         raise HTTPException(404, detail={"error": "not_found", "message": "This browser is not signed in any more"})
+    await _forget_trust(request, response)
     return {"ok": True}
+
+
+async def _forget_trust(request: Request, response: Response) -> None:
+    """A disconnected browser must pass the second step again (its trusted-browser cookie alone is not tied to its
+    sign-in): every trusted browser is forgotten, this one keeps its trust if it had it."""
+    trusted = twofactor.device_trusted(request.cookies.get(twofactor.DEVICE_COOKIE))
+    await asyncio.to_thread(twofactor.forget_devices)
+    if trusted and twofactor.required():
+        twofactor.set_device_cookie(response, request)
 
 
 @router.post("/logout")

@@ -29,9 +29,22 @@ export function showMessagePopup(chat: string, line: Line, open: () => void) {
   usePopups.setState({
     list: old
       ? list.map((p) => (p === old ? { chat, open, lines: [...p.lines, line].slice(-POPUP_LINES) } : p))
-      : [{ chat, open, lines: [line] }, ...list].slice(0, POPUP_CHATS),
+      : keep([{ chat, open, lines: [line] }, ...list]),
   })
   place()
+}
+
+/** The chats with an answer being written (focused box or typed text): never pushed out of the card. */
+const writingChats = new Set<string>()
+
+/** POPUP_CHATS at most: the oldest chat leaves first, never one being answered nor the newest. */
+function keep(list: Popup[]): Popup[] {
+  while (list.length > POPUP_CHATS) {
+    const i = list.findLastIndex((p, j) => j > 0 && !writingChats.has(p.chat))
+    if (i < 0) break
+    list = list.filter((_, j) => j !== i)
+  }
+  return list
 }
 
 /** Puts the card in the stack, or has the stack measure it again (its height changes with its chats and lines). */
@@ -66,7 +79,7 @@ function MessagePopups() {
   const { data: team } = useTeam()
   if (!team) return null
   return (
-    <div className="w-full max-w-[min(356px,calc(100vw-16px))] divide-y rounded-lg border" data-testid="team-popups">
+    <div className="max-h-[calc(100dvh-16px-var(--safe-top)-var(--safe-bottom))] w-full max-w-[min(356px,calc(100vw-16px))] divide-y overflow-y-auto overscroll-contain rounded-lg border" data-testid="team-popups">
       {list.map((p) => {
         const chat = team.chats.find((c) => c.id === p.chat)
         return chat && <MessagePopup key={p.chat} team={team} chat={chat} popup={p} />
@@ -83,6 +96,11 @@ function MessagePopup({ team, chat, popup }: { team: TeamState; chat: TeamChat; 
   const [focus, setFocus] = React.useState(false)
   const writing = focus || !!text
   const id = chat.id
+  React.useEffect(() => {
+    if (!writing) return
+    writingChats.add(id)
+    return () => void writingChats.delete(id)
+  }, [writing, id])
   const last = popup.lines[popup.lines.length - 1]?.at
   // STAY_MS on screen (the clock stops while the page is hidden), again from the start for each new message.
   React.useEffect(() => {

@@ -203,7 +203,7 @@ def test_an_unreadable_video_is_probed_once_and_simultaneous_probes_share_one(tm
             time.sleep(0.2)
         return real(cmd, *a, **k)
     monkeypatch.setattr(videos.subprocess, "run", run)
-    monkeypatch.setattr(videos, "_probes", {})
+    monkeypatch.setattr(videos, "_probes", videos.OrderedDict())
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(os.urandom(3000))
     for _ in range(5):
@@ -218,3 +218,83 @@ def test_an_unreadable_video_is_probed_once_and_simultaneous_probes_share_one(tm
     for t in ts:
         t.join()
     assert runs.count(str(other)) == 1
+
+
+def test_a_missing_ffprobe_is_not_remembered_and_an_audio_cover_is_no_video(mx, monkeypatch):
+    import shutil
+    d = mx["ws"]
+    clip = d / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=1", "-c:v", "mpeg4",
+                    str(clip)], check=True)
+    real = shutil.which
+    monkeypatch.setattr(videos.shutil, "which", lambda n: None)
+    with pytest.raises(videos.VideoError):
+        videos.probe(clip)
+    monkeypatch.setattr(videos.shutil, "which", real)             # ffmpeg installed since: no restart needed
+    assert videos.probe(clip)["height"] == 240
+    cover, song = d / "cover.png", d / "song.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=640x640:d=1", "-frames:v", "1",
+                    str(cover)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-i", str(cover), "-map", "0", "-map",
+                    "1", "-c:a", "aac", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic", str(song)], check=True)
+    with pytest.raises(videos.VideoError):
+        videos.probe(song)
+
+
+def test_a_probe_that_times_out_is_not_run_again_by_every_caller(tmp_path, monkeypatch):
+    import subprocess
+    from maxxing import videos
+    runs = []
+
+    def run(cmd, *a, **k):
+        runs.append(cmd[-1])
+        raise subprocess.TimeoutExpired(cmd, videos.PROBE_TIMEOUT_S)
+    monkeypatch.setattr(videos.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(videos.subprocess, "run", run)
+    monkeypatch.setattr(videos, "_probes", videos.OrderedDict())
+    monkeypatch.setattr(videos, "_probing", {})
+    slow = tmp_path / "slow.mp4"
+    slow.write_bytes(b"x" * 100)
+    for _ in range(5):
+        with pytest.raises(videos.VideoError, match="too long"):
+            videos.probe(slow)
+    assert runs == [str(slow)] and videos._probing == {}
+    monkeypatch.setattr(videos, "SLOW_PROBE_KEEP_S", -1)        # tried again later
+    with pytest.raises(videos.VideoError):
+        videos.probe(slow)
+    assert len(runs) == 2 and videos._probing == {}
+
+
+def test_probes_are_bounded_and_the_cache_keeps_the_recent_ones(tmp_path, monkeypatch):
+    import threading
+    import time
+    from maxxing import videos
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def slow(p):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(0.1)
+        with lock:
+            running[0] -= 1
+        return {"height": 1, "name": p.name}
+    monkeypatch.setattr(videos, "_probe", slow)
+    monkeypatch.setattr(videos, "_probes", videos.OrderedDict())
+    monkeypatch.setattr(videos, "PROBES_MAX", 5)
+    files = []
+    for i in range(8):
+        f = tmp_path / f"v{i}.mp4"
+        f.write_bytes(b"v" * (i + 1))
+        files.append(f)
+    ts = [threading.Thread(target=videos.probe, args=(f,)) for f in files]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert peak[0] <= 2 and len(videos._probes) == 5
+    videos.probe(files[-5])                                     # used again: kept when a new one comes
+    monkeypatch.setattr(videos, "_probe", lambda p: {"height": 1})
+    (tmp_path / "new.mp4").write_bytes(b"n")
+    videos.probe(tmp_path / "new.mp4")
+    assert videos._ident(files[-5]) in videos._probes and videos._ident(files[-4]) not in videos._probes

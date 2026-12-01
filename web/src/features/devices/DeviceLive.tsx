@@ -9,16 +9,14 @@ import { deviceLiveToken, useSaveDevice } from '@/lib/queries'
 import type { Device, DeviceAsk } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button, Input, Select, Spinner } from '@/components/ui'
+import { keyInput } from './keys'
+import { picturePoint } from './point'
 
 type State = { device: Device; me: boolean; asks: DeviceAsk[] }
 type Input_ = { a: string; x?: number; y?: number; x2?: number; y2?: number; sw?: number; sh?: number; button?: string; double?: boolean; dx?: number; dy?: number; text?: string; keys?: string; ms?: number }
 
 const LONG_MS = 550
 const DRAG_PX = 10
-const KEYS: Record<string, string> = {
-  Enter: 'enter', Tab: 'tab', Escape: 'escape', Backspace: 'backspace', Delete: 'delete', ArrowUp: 'up', ArrowDown: 'down',
-  ArrowLeft: 'left', ArrowRight: 'right', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown', ' ': 'space',
-}
 
 export function DeviceLive({ id, onClose, className }: { id: string; onClose?: () => void; className?: string }) {
   const t = useT()
@@ -41,10 +39,11 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
         const { token } = await deviceLiveToken()
         if (closed) return
         const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-        sock = new WebSocket(`${proto}://${location.host}/api/devices/${encodeURIComponent(id)}/live?t=${encodeURIComponent(token)}`)
-        sock.binaryType = 'blob'
-        ws.current = sock
-        sock.onmessage = (ev) => {
+        const s = new WebSocket(`${proto}://${location.host}/api/devices/${encodeURIComponent(id)}/live?t=${encodeURIComponent(token)}`)
+        sock = s
+        s.binaryType = 'blob'
+        ws.current = s
+        s.onmessage = (ev) => {
           if (typeof ev.data === 'string') {
             try {
               const m = JSON.parse(ev.data)
@@ -60,8 +59,8 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
           if (url) URL.revokeObjectURL(url)
           url = next
         }
-        sock.onclose = (ev) => {
-          ws.current = null
+        s.onclose = (ev) => {
+          if (ws.current === s) ws.current = null   // an older device's socket closing late leaves the new one alone
           if (!closed && ev.code !== 4404 && ev.code !== 4403) retry = setTimeout(connect, 2000)
         }
       } catch {
@@ -72,8 +71,16 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     return () => {
       closed = true
       clearTimeout(retry)
-      sock?.close()
+      if (sock) {
+        sock.onmessage = sock.onclose = null
+        sock.close()
+        if (ws.current === sock) ws.current = null
+      }
       if (url) URL.revokeObjectURL(url)
+      // another device: nothing of this one is shown meanwhile
+      setSt(null)
+      setSrc('')
+      setErr('')
     }
   }, [id])
 
@@ -83,14 +90,10 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     send({ t: 'input', ...m })
   }
   /** a point of the picture shown -> pixels of the picture (its natural size), as the device expects */
-  const at = (cx: number, cy: number) => {
+  const at = (cx: number, cy: number, clamp = false) => {
     const el = img.current
     if (!el || !el.naturalWidth) return null
-    const r = el.getBoundingClientRect()
-    const x = Math.round(((cx - r.left) / r.width) * el.naturalWidth)
-    const y = Math.round(((cy - r.top) / r.height) * el.naturalHeight)
-    if (x < 0 || y < 0 || x > el.naturalWidth || y > el.naturalHeight) return null
-    return { x, y, sw: el.naturalWidth, sh: el.naturalHeight }
+    return picturePoint(cx, cy, el.getBoundingClientRect(), el.naturalWidth, el.naturalHeight, clamp)
   }
 
   const d = st?.device
@@ -110,7 +113,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     down.current = null
     if (!s || !online) return
     const p0 = at(s.x, s.y)
-    const p1 = at(e.clientX, e.clientY)
+    const p1 = at(e.clientX, e.clientY, true)   // a drag that ends off the picture stops at its edge
     if (!p0) return
     const moved = Math.hypot(e.clientX - s.x, e.clientY - s.y) > DRAG_PX
     const ms = Date.now() - s.at
@@ -136,14 +139,9 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!online || android) return
-    const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.metaKey && 'cmd'].filter(Boolean) as string[]
-    if (e.key.length === 1 && !mods.length) {
-      input({ a: 'type', text: e.key })
-    } else {
-      const k = KEYS[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : '')
-      if (!k) return
-      input({ a: 'key', keys: [...mods, e.shiftKey && e.key.length > 1 ? 'shift' : '', k].filter(Boolean).join('+') })
-    }
+    const m = keyInput(e)
+    if (!m) return
+    input(m)
     e.preventDefault()
   }
   const handBack = (done: true | 'skip' | false) => {

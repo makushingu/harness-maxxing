@@ -191,6 +191,10 @@ def _num(d, key: str) -> float:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
+def _signins_valid(data: object) -> bool:
+    return isinstance(data, dict) and isinstance(data.get("devices"), dict)
+
+
 def _signins() -> dict:
     """signins.json, read-only (kept while the file is unchanged). No file yet: an installation from before the list."""
     p = signins_path()
@@ -202,7 +206,7 @@ def _signins() -> dict:
     if key is not None and _signins_cache["key"] == key:
         return _signins_cache["data"]
     data = config.read_json(p, None) if key is not None else None
-    if key is not None and not (isinstance(data, dict) and isinstance(data.get("devices"), dict)):
+    if key is not None and not _signins_valid(data):
         log.error("%s is damaged: every browser signed in since the list began must sign in again "
                   "(a copy is kept before the next sign-in rewrites it)", p)
     if not isinstance(data, dict) or not isinstance(data.get("devices"), dict):
@@ -213,7 +217,7 @@ def _signins() -> dict:
 
 
 def _write_signins(data: dict) -> None:
-    config.keep_damaged(signins_path())                       # a damaged list is evidence: never lost (doctor shows it)
+    config.keep_damaged(signins_path(), _signins_valid)       # a damaged list is evidence: never lost (doctor shows it)
     try:
         config._atomic_write(signins_path(), data, 0o600)     # noqa: SLF001
     finally:
