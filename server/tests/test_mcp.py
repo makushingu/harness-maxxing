@@ -394,3 +394,14 @@ def test_login_finish_refuses_a_huge_address_before_writing_it_to_the_cli(env):
         FinishIn(redirect=huge)
     res = mcp.login_finish(st["login"], "http://localhost:4321/callback?code=abc&state=x", wait=10)   # still usable
     assert res
+
+
+def test_short_and_unusual_password_flags_are_masked():
+    from maxxing import mcp
+    hid = mcp._secret_args
+    assert hid(["--pw=hunter2pass", "-p", "s3cretpass"]) == [True, False, True]
+    assert hid(["--pat", "ghp12345", "-k", "secretval", "--passwd", "x1"]) == [False, True, False, True, False, True]
+    # -p / -k also take a port, a package, a path or an address: kept
+    assert hid(["-y", "-p", "mcp-remote", "-p", "8080", "-p", "@scope/pkg", "-k", "https://x.org", "-p", "${PW}"]) == \
+        [False] * 11
+    assert hid(["--compat", "v2"]) == [False, False]
