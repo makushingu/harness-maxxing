@@ -97,7 +97,7 @@ def test_every_catalogue_voice_is_pinned_and_licensed():
         assert d["model"] in tts.SHA256 and all(len(h) == 64 for h in tts.SHA256[d["model"]]), vid
         assert d["model"] in tts.LICENSE, vid
     assert set(tts.DEFAULT_VOICE) == {"fr", "en", "de", "es", "zh"}
-    assert not any("NC" in tts.LICENSE[tts.VOICES[v]["model"]] for v in tts.DEFAULT_VOICE.values() if v != "en_US-ryan-medium")
+    assert not any("NC" in tts.LICENSE[tts.VOICES[v]["model"]] for v in tts.DEFAULT_VOICE.values())   # no default forbids commercial use
 
 
 def test_a_download_with_the_wrong_checksum_is_dropped(tmp_path, monkeypatch):

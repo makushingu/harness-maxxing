@@ -155,7 +155,21 @@ class FakeTelegram:
         if not m:
             return self._err(404, "Not Found")
         tok, method = m.group(1), m.group(2)
-        params = json.loads(body or b"{}") if body else {}
+        ctype = {k.lower(): v for k, v in headers.items()}.get("content-type", "")
+        if ctype.startswith("multipart/"):             # sendVoice...: the fields (the file as its name and size)
+            from email.parser import BytesParser
+            from email.policy import default
+            msg = BytesParser(policy=default).parsebytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + body)
+            params = {}
+            for part in msg.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                if part.get_filename():
+                    params[name] = {"filename": part.get_filename(), "size": len(part.get_payload(decode=True))}
+                else:
+                    v = part.get_content()
+                    params[name] = json.loads(v) if v[:1] in "{[" else (int(v) if v.lstrip("-").isdigit() else v)
+        else:
+            params = json.loads(body or b"{}") if body else {}
         if tok != self.token:
             return self._err(401, "Unauthorized")
         if method != "getUpdates":
@@ -203,6 +217,9 @@ class FakeTelegram:
             return self._ok(True)
         if method in ("sendMessage", "sendChatAction") and tid is not None and self.topics and tid not in self.topics:
             return gone
+        if method in ("sendVoice", "sendDocument"):
+            self.next_msg += 1
+            return self._ok({"message_id": self.next_msg, "chat": {"id": params.get("chat_id")}})
         if method == "sendMessage":
             self.next_msg += 1
             return self._ok({"message_id": self.next_msg, "chat": {"id": params.get("chat_id")},

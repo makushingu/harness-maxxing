@@ -7,6 +7,7 @@ retried once after `retry_after` seconds. The token never appears in raised mess
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import time
@@ -99,6 +100,20 @@ class Client:
                     continue
                 raise
         raise TelegramError(429, "rate limited")                       # pragma: no cover
+
+    async def upload(self, method: str, field: str, path: Path, mime: str = "audio/ogg", http_timeout: float = 120.0,
+                     **params: Any) -> Any:
+        """A Bot API method with one file (sendVoice...): multipart, nested parameters as JSON, never retried
+        (a half-sent file is not sent twice)."""
+        data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else ("true" if v is True else str(v)))
+                for k, v in _payload(params).items() if v is not False}
+        try:
+            with open(path, "rb") as f:
+                resp = await self._http.post(self._url(method), data=data, files={field: (path.name, f, mime)},
+                                             timeout=httpx.Timeout(http_timeout, connect=10.0))
+        except httpx.HTTPError as e:
+            raise TelegramError(0, _scrub(f"{type(e).__name__}: {e}", self.token)) from None
+        return _parse(resp, self.token)
 
     async def download(self, file_id: str, dest: Path, max_bytes: int = 20 * 1024 * 1024) -> Path:
         """getFile + download into `dest` (parents created). Bot API caps downloads at 20 MB."""

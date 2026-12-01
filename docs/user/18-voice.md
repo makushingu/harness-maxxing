@@ -84,6 +84,13 @@ Send a **voice note** or a **round video note** in a session thread (an audio fi
 
 If voice messages are off, the bot replies with a short hint instead.
 
+**The bot can answer by voice too** (off by default): Settings -> Voice -> Spoken answers -> *Answer with a voice note
+on Telegram*. *After a voice note of mine* answers a voice note with a voice note (a typed message gets text only);
+*Always* adds a voice note to every answer. The text comes first, in full, then the voice note (sent without a
+second notification). A long answer is spoken from its start - about a minute and a half - and the text has the rest.
+Code blocks and addresses are skipped. It uses the local voice of Settings -> Voice -> Voice mode (Piper must be
+installed there), in the language of the answer; nothing is sent if the voice is not ready.
+
 ## Voice mode (talk with Harness)
 The **voice mode** button (sound waves, in the bar of a session, or next to *Send* on an agent's page) starts a call. A voice answers you at once and
 talks with you; anything real (look something up, check, change, create...) it hands to the session - the same

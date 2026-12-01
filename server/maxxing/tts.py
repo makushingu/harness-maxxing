@@ -55,7 +55,7 @@ VOICES: dict[str, dict] = {
 }
 # Licence of each model's training data, from its MODEL_CARD in the catalogue (the product is sold under a commercial
 # licence: only voices that allow it are listed. NOT listed: Japanese hi_fi_captain and Chinese xiao_ya (non-commercial),
-# Chinese huayan (licence unknown)). Ryan is CC BY-NC-SA and Tom AGPL: kept for the installs that already use them.
+# Chinese huayan (licence unknown)). Ryan is CC BY-NC-SA and Tom AGPL: kept for the installs that already use them (Joe, CC0, is the English default).
 LICENSE = {
     "fr_FR-tom-medium": "AGPL-3.0", "fr_FR-upmc-medium": "CC BY-SA 4.0", "fr_FR-siwis-medium": "CC BY 4.0",
     "fr_FR-gilles-low": "CC0", "en_US-ryan-medium": "CC BY-NC-SA 4.0 (non-commercial)", "en_US-amy-medium": "see source",
@@ -106,7 +106,7 @@ SHA256: dict[str, tuple[str, str]] = {   # model -> (sha256 of the .onnx, of the
 }
 # Old ids (one model with several speakers was one voice): still accepted in settings.
 ALIASES = {"fr_FR-upmc-medium": "fr_FR-upmc-pierre"}
-DEFAULT_VOICE = {"fr": "fr_FR-tom-medium", "en": "en_US-ryan-medium", "de": "de_DE-thorsten-medium",
+DEFAULT_VOICE = {"fr": "fr_FR-tom-medium", "en": "en_US-joe-medium", "de": "de_DE-thorsten-medium",
                  "es": "es_ES-davefx-medium", "zh": "zh_CN-chaowen-medium"}
 INSTALL_DEFAULT = ("fr", "en")      # installed by the first "Install"; the others on request (63 MB each)
 # Languages of the interface with NO voice we may ship: Piper's only Japanese voice (hi_fi_captain) is CC BY-NC-SA

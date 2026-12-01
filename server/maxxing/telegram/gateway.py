@@ -2083,7 +2083,8 @@ class Gateway:
         update_state(last={"sid": sid, "at": time.time()})
         ref = secrets.token_hex(6)                        # found again in the meta of the turn that runs this message
         # outside the session's own thread (main chat) the status and the answer are replies to the message
-        p = await self._track(sid, chat, thread, ref, reply_to=first.get("message_id") if thread_of(sid) is None else None)
+        p = await self._track(sid, chat, thread, ref, reply_to=first.get("message_id") if thread_of(sid) is None else None,
+                              heard=any(self._is_voice(m) for m in msgs))
         try:
             send = svc.send_message
             if not inspect.iscoroutinefunction(send):
@@ -2110,7 +2111,8 @@ class Gateway:
         sid = (load_state().get("last") or {}).get("sid")
         return await self._open_session(sid) if isinstance(sid, str) and sid else None
 
-    async def _track(self, sid: str, chat: int, thread: int | None, ref: str, reply_to: int | None = None) -> dict:
+    async def _track(self, sid: str, chat: int, thread: int | None, ref: str, reply_to: int | None = None,
+                     heard: bool = False) -> dict:
         """Remember that the turn running the message `ref` of `sid` must be answered in (chat, thread) - as a
         reply to `reply_to` when set; start 'typing' + status."""
         p = self._pending.get(sid)
@@ -2135,6 +2137,7 @@ class Gateway:
                     p["refs"] += [r for r in left["refs"] if r != ref]
         p.update(chat=chat, thread=thread, reply_to=reply_to)
         p["refs"].append(ref)
+        p["heard"] = heard
         p["sending"].add(ref)
         self._replies_save()
         if p.get("task") is None or p["task"].done():
@@ -2312,7 +2315,8 @@ class Gateway:
                         log.exception("telegram status update failed")
                 p["refs"] = [r for r in p["refs"] if r not in done]
                 self._replies_save()
-                await self._answer(sid, session, result, p["chat"], p["thread"], reply_to=p.get("reply_to"))
+                await self._answer(sid, session, result, p["chat"], p["thread"], reply_to=p.get("reply_to"),
+                                   heard=bool(p.get("heard")))
             elif session.get("state") == "error":       # the turn never started (or its runner died)
                 self._untrack(sid)
                 err = session.get("error") or "the turn failed"
@@ -2373,8 +2377,37 @@ class Gateway:
         await self._answer(sid, session, result, chat, tid, silent=not session.get("notify"))
         return True
 
+    async def _speak(self, chat: int, thread: int | None, text: str, heard: bool, reply_to: int | None = None,
+                     bind: dict | None = None) -> None:
+        """Settings -> Voice -> "Answer with a voice note on Telegram" (off by default): the answer, already sent as
+        text, also goes as a voice note (the beginning of a long one: the text has it all) - after a voice note of
+        the user's ("voice"), or always ("all"). Sent without a ping: the text already rang. Never raises: the text is
+        there anyway."""
+        from .. import tts, voice, voicecall
+        mode = voice.settings()["telegram_reply"]
+        if mode == "off" or (mode == "voice" and not heard):
+            return
+        note: dict | None = None
+        try:
+            chosen = await asyncio.to_thread(voicecall.settings)       # the voice and speed of Settings -> Voice mode
+            note = await asyncio.to_thread(tts.voice_note, text, None if chosen["local_voice"] == "auto" else chosen["local_voice"],
+                                           chosen["local_speed"], _lang())
+            params: dict[str, Any] = {"chat_id": chat, "message_thread_id": thread, "duration": int(note["seconds"] + 0.5),
+                                      "disable_notification": True}
+            if reply_to:
+                params["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+            res = await self.client.upload("sendVoice", "voice", tts.out_dir() / note["file"], **params)
+            if bind and isinstance(res, dict) and res.get("message_id"):
+                await asyncio.to_thread(bind_messages, chat, [res["message_id"]], bind)
+        except Exception as e:  # noqa: BLE001 - no voice installed, ffmpeg, Telegram refusing the file...
+            log.info("telegram voice reply not sent: %s", getattr(e, "description", None) or getattr(e, "message", None) or e)
+        finally:
+            if note:
+                (tts.out_dir() / note["file"]).unlink(missing_ok=True)
+
     async def _answer(self, sid: str, session: dict, result: dict | None, chat: int,
-                      thread: int | None, silent: bool = False, reply_to: int | None = None) -> None:
+                      thread: int | None, silent: bool = False, reply_to: int | None = None,
+                      heard: bool = False) -> None:
         svc = _service()
         text = ""
         if svc is not None:
@@ -2390,6 +2423,8 @@ class Gateway:
         if text:
             await self.send_parts(chat, tid, await asyncio.to_thread(fmt.render, text), silent=silent,
                                   reply_to=reply_to, bind=b)
+            if not err:
+                await self._speak(chat, tid, text, heard, reply_to, b)
         if err:
             await self.send_html(chat, tid, "⚠️ " + fmt.escape(str(err)[:3000]), silent=silent,
                                  reply_to=None if text else reply_to, bind=b)
