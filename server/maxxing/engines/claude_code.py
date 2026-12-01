@@ -78,7 +78,7 @@ def through_provider(provider: dict, key: str, name: str) -> dict:
 
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
-    "vendor": "Anthropic", "status": "ready", "auth": ["subscription", "api_key"], "resume": True, "steer":
+    "vendor": "Anthropic", "status": "ready", "rules": "native", "auth": ["subscription", "api_key"], "resume": True, "steer":
     True, "inject": True, "aside": True, "plan_mode": True, "approvals": True, "modes": ["bypass",
     "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "native", "memory": "native", "skills":
     True, "mcp": True, "cost": "reported", "quotas": True, "effort": ["low", "medium", "high", "xhigh", "max"],
@@ -1117,8 +1117,8 @@ class Driver(C.Engine):
         return _json.dumps({"type": "control_response", "response": {
             "subtype": "success", "request_id": ask.get("id"), "response": r}}) + "\n"
 
-    def enforces(self) -> dict[str, str]:
-        """Claude Code applies everything itself: its sandbox, its permission rules, the agent's hook, its budget."""
+    def enforces(self, walled: bool = True) -> dict[str, str]:
+        """Claude Code applies everything itself, in every mode: its sandbox, its permission rules, the agent's hook, its budget."""
         return {"walled": "native", "hidden": "native", "read_only": "native", "network": "native", "deny": "native",
                 "allow": "native", "guard": "native", "budget": "native"}
 

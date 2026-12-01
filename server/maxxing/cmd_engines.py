@@ -50,7 +50,7 @@ def _handler(a) -> int:
             print(json.dumps(st, indent=2))
             return 0
         print(f"Active engine: {st['active']}")
-        rows = ("status", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals", "modes", "sandbox",
+        rows = ("status", "rules", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals", "modes", "sandbox",
                 "memory", "skills", "mcp", "cost", "quotas", "effort", "models", "via", "images", "agents", "oneshot")
         es = st["engines"]
         print(f"{'':12}" + "".join(f"{e['label'][:16]:<18}" for e in es))
@@ -61,6 +61,8 @@ def _handler(a) -> int:
         for e in es:
             if e.get("needs"):
                 print(f"{e['label']}: needs {', '.join(e['needs'])}")
+            for n in e.get("note") or []:
+                print(f"{e['label']}: {n}")
         return 0
     if c == "install":
         mod = engines.module(a.engine)

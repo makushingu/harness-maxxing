@@ -46,6 +46,13 @@ def _providers_of(eid: str, cfg: dict) -> list[dict]:
     return out
 
 
+def notes(mod) -> list[str]:
+    """What changes with an engine, in the module's own words (`NOTE`: a string or a list of short sentences), for an
+    engine the interface has no translated text for (a module dropped in the workspace)."""
+    raw = getattr(mod, "NOTE", None) or []
+    return [str(x).strip()[:300] for x in ([raw] if isinstance(raw, str) else list(raw)) if str(x).strip()][:10]
+
+
 def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     """An engine of the matrix with its state: the same shape for every engine (its module's `info`)."""
     out = {"id": eid, **engines.CAPS[eid], "installed": None, "pinned": None, "needs": [],
@@ -55,7 +62,7 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
     out["login"] = "device" if hasattr(mod, "login_device") else ""     # /api/engines/<id>/login
-    out["note"] = str(getattr(mod, "NOTE", "") or "")                   # its limits in its module's own words
+    out["note"] = notes(mod)                                            # its limits in its module's own words
     for p in out["providers"]:                         # a subscription is connected when its engine is signed in
         if p["kind"] == "subscription":
             p["connected"] = bool(out.get("signed_in"))

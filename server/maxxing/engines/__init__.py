@@ -32,7 +32,11 @@ DEFAULT = "claude-code"
 # engine `planned` is not selectable: its values are the TARGET of its driver (shown greyed in Settings -> Engine),
 # checked again when the driver is written.
 # Where each key is enforced: docs/dev/ENGINES.md section 3 (a key nobody reads is a promise: keep that table true).
-#   status        ready | preview (works, young) | planned (in the matrix, not usable yet)
+#   status        ready | beta (works, young: Settings -> Engine says what changes with it) | planned (in the matrix,
+#                 not usable yet). `preview` in a dropped module is read as `beta`
+#   rules         native (the engine applies Harness's deny rules, "Protect the secrets", an agent's forbidden tools and
+#                 own rules itself, in every mode) | sandbox (only inside Harness's Sandbox mode, by the walls: outside
+#                 it a session runs with no rule applied and an agent that has rules of its own is refused)
 #   auth          how the engine signs in: subscription / api_key
 #   resume        a session goes on in the same thread from one message to the next
 #   steer         a new message can cut the running turn short (Steer)
@@ -65,14 +69,15 @@ DEFAULT = "claude-code"
 # found by `registry()` - there is no list of engines to edit. A module that cannot be loaded, or whose CAPS lack a
 # key, is not an engine: it is named with the reason in `problems()` (maxxing doctor, Settings -> Engine), never
 # skipped in silence.
-CAP_KEYS = ("label", "vendor", "status", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals",
+CAP_KEYS = ("label", "vendor", "status", "rules", "auth", "resume", "steer", "inject", "aside", "plan_mode", "approvals",
             "modes", "sandbox", "memory", "skills", "mcp", "cost", "quotas", "effort", "models", "images",
             "thinking", "agents", "oneshot", "via", "subagents", "ask_user", "voice")
 # No key is a silent promise. ENFORCED: the server refuses or says what the engine cannot do (where, below);
 # the others are SHOWN in the matrix of Settings -> Engine (what the user reads before choosing an engine).
 # tests/test_engine_boundary.py checks both lists against the keys and the UI.
 CAP_ENFORCED = {
-    "status": "active()", "steer": "runner_caps", "inject": "runner_caps", "aside": "sessions/aside.py",
+    "status": "active()", "rules": "unsupported (an agent's own rules), limits (a note), Driver.enforces",
+    "steer": "runner_caps", "inject": "runner_caps", "aside": "sessions/aside.py",
     "plan_mode": "unsupported", "approvals": "unsupported", "modes": "unsupported", "sandbox": "unsupported",
     "agents": "unsupported", "cost": "unsupported (a budget needs a cost)", "oneshot": "quick",
     "models": "model_fits", "via": "model_fits", "effort": "api/engines (the levels offered)",
@@ -96,6 +101,11 @@ def _plugin_files() -> list[Path]:
     return sorted(root.glob(f"*/{PLUGIN_FILE}")) if root.is_dir() else []
 
 
+def _status(v) -> str:
+    """A status as the registry keeps it: `preview` (the word before `beta`) is `beta`."""
+    return "beta" if v == "preview" else v
+
+
 def _check(mod, name: str) -> str:
     """Why a module is not an engine ("" = it is)."""
     for attr in ("ID", "LABEL", "CAPS", "Driver"):
@@ -104,9 +114,13 @@ def _check(mod, name: str) -> str:
     caps_, eid = mod.CAPS, str(mod.ID)
     if not isinstance(caps_, dict) or not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", eid):
         return "`ID` must be lower-case letters, digits and dashes; `CAPS` a dict"
-    missing = [k for k in CAP_KEYS if k not in {**caps_, "label": 1}]
+    missing = [k for k in CAP_KEYS if k not in {**caps_, "label": 1, "rules": 1}]   # (`rules`: a module written before it)
     if missing:
         return "CAPS lack " + ", ".join(missing)
+    if _status(caps_["status"]) not in ("ready", "beta", "planned"):
+        return "CAPS `status` must be ready, beta or planned"
+    if caps_.get("rules", "sandbox") not in ("native", "sandbox"):
+        return "CAPS `rules` must be native or sandbox"
     from maxxing.engines import contract
     drv = mod.Driver
     if not (isinstance(drv, type) and issubclass(drv, contract.Engine)):
@@ -147,7 +161,8 @@ def registry() -> dict[str, dict]:
         if why:
             _REG["problems"][name] = why
             continue
-        caps_[mod.ID] = {"label": mod.LABEL, **mod.CAPS}
+        # (a module without `rules` claims nothing: its rules hold inside the Sandbox only)
+        caps_[mod.ID] = {"label": mod.LABEL, "rules": "sandbox", **mod.CAPS, "status": _status(mod.CAPS["status"])}
         _REG["modules"][mod.ID] = mod
     return caps_
 
@@ -192,7 +207,7 @@ def known(engine: str) -> bool:
 
 
 def usable(engine: str) -> bool:
-    return registry().get(engine, {}).get("status") in ("ready", "preview")
+    return registry().get(engine, {}).get("status") in ("ready", "beta")
 
 
 def caps(engine: str) -> dict:
@@ -345,11 +360,14 @@ def thread_engine(meta: dict) -> str:
 
 
 def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool = False, approvals: bool = False,
-                sandbox: bool = False, tools: tuple = ((), ()), guard: bool = False, budget: bool = False) -> str:
+                sandbox: bool = False, tools: tuple = ((), ()), guard: bool = False, budget: bool = False,
+                own_deny: tuple | list = (), model: str = "") -> str:
     """Why this turn cannot run on `engine` ("" = it can): the turn is refused with that reason, never moved to
     another engine (the user changes the setting, or switches engine).
     `tools`: (the tool rules forbidden to the agent, the policy's deny rules): engines/rules.py. `guard`: the agent
-    has rules of its own to check before each tool call (Policy.guard)."""
+    has rules of its own to check before each tool call (Policy.guard). `own_deny`: the part of the policy's deny
+    rules that is the agent's own (the rest are Harness's: "Protect the secrets", the settings files). `model`: the
+    model of the turn (a budget needs its price)."""
     c = caps(engine)
     from maxxing.engines import rules as R
     bad = [str(r) for r in [*tools[0], *tools[1]] if not R.parse(str(r))[0]]
@@ -358,6 +376,9 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
             " (not a rule Harness can read: `kind`, `kind(pattern)` or a tool's name - docs: Engines, Tool rules)"
     if budget and c["cost"] == "none":         # `budget`: the turn has a spending limit to respect
         return "a budget (this engine reports no cost: the spending of the turn cannot be known)"
+    if budget and not driver(engine).can_price(model):
+        return "a budget (this engine cannot put a price on this turn - a subscription sign-in or a model without a " \
+               "list price: the spending of the turn cannot be known)"
     if plan and not c["plan_mode"]:
         return "plan mode"
     if agent and not c["agents"]:
@@ -366,23 +387,32 @@ def unsupported(engine: str, *, plan: bool = False, mode: str = "", agent: bool 
         return "asking before risky actions (mode Ask, an agent's approvals)"
     if sandbox and c["sandbox"] == "none":
         return "the sandbox"
-    if tools[0] or tools[1]:                  # each driver says what its rules or the walls cannot apply
-        left = driver(engine).unenforceable(list(tools[0]), list(tools[1]))
-        if left:
-            return "forbidding " + ", ".join(left[:5]) + " (this engine cannot apply that rule as written: " \
-                "docs, Engines -> Tool rules)"
-    if guard and driver(engine).enforces().get("guard") == "none":
-        return "an agent's own rules (checked before each tool call)"
+    unwalled = c["rules"] == "sandbox" and not sandbox      # its rules hold inside Harness's Sandbox only
+    if unwalled:
+        if agent and (tools[0] or own_deny or guard):
+            return ("an agent's own restrictions (forbidden tools, files it may not touch, rules checked before each "
+                    "tool call) outside the Sandbox: this engine applies rules only inside Harness's Sandbox - turn on "
+                    "the Sandbox for this agent, or use an engine that applies rules")
+    else:
+        if tools[0] or tools[1]:              # each driver says what its rules or the walls cannot apply
+            left = driver(engine).unenforceable(list(tools[0]), list(tools[1]))
+            if left:
+                return "forbidding " + ", ".join(left[:5]) + " (this engine cannot apply that rule as written: " \
+                    "docs, Engines -> Tool rules)"
+        if guard and driver(engine).enforces().get("guard") == "none":
+            return "an agent's own rules (checked before each tool call)"
     walled = sandbox and c["sandbox"] == "harness" and mode in ("acceptEdits", "default")
     if mode and mode not in c["modes"] and not walled:
         return f"the permission mode {mode}"
     return ""
 
 
-def limits(engine: str, *, images: bool = False, subagents: bool = False, mcp: bool = False) -> list[str]:
+def limits(engine: str, *, images: bool = False, subagents: bool = False, mcp: bool = False,
+           rules: bool = False) -> list[str]:
     """What a turn asks that `engine` does less well than the user may think, said in the session (a note) instead
     of dropped in silence: the turn still runs. `images`: pictures are attached; `subagents`: the topic has agents
-    callable from its sessions; `mcp`: Harness has MCP tools for this turn (the browser, devices, Settings -> MCP)."""
+    callable from its sessions; `mcp`: Harness has MCP tools for this turn (the browser, devices, Settings -> MCP);
+    `rules`: the turn runs outside the Sandbox with deny rules or "Protect the secrets" set."""
     c, label, out = caps(engine), caps(engine)["label"], []
     if images and not c["images"]:
         out.append(f"{label} does not see pictures: the attached ones are given to it as files only.")
@@ -391,6 +421,8 @@ def limits(engine: str, *, images: bool = False, subagents: bool = False, mcp: b
     if mcp and not c["mcp"]:
         out.append(f"{label} takes no MCP server: the Harness Browser, the devices and the servers of Settings -> "
                    "MCP are not available in this turn.")
+    if rules and c["rules"] == "sandbox":
+        out.append(f"{label} does not apply the deny rules or Protect the secrets outside Sandbox mode.")
     return out
 
 

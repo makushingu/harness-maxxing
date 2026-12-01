@@ -597,10 +597,13 @@ class Runner:
         budget = agent.get("budget_usd")                # an agent's cap, or a scheduled job's budget per run
         if budget is None and not agent and meta.get("budget_usd"):
             budget = cron_cap(meta, self.sid)           # the thread's running total counts: the cap starts above it
+        # the agent's own restrictions are told from Harness's global rules ("Protect the secrets", settings files):
+        # an engine that applies rules in its Sandbox only refuses the first outside it, and says it skips the second
+        own = agent.get("policy")
         why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
                                   tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard),
-                                  budget=budget is not None)
+                                  budget=budget is not None, own_deny=list(own.deny) if own else [], model=model)
         unreachable = providers.missing_for(cfg, eng, model)
         if why or unreachable:                          # never run on another engine behind the user's back
             err = (ENGINE_REFUSED.format(label=engines.caps(eng)["label"], why=why) if why else
@@ -636,8 +639,9 @@ class Runner:
             subagents = agent_format.subagents(meta.get("path") or "")
         # what the engine does less well than asked is said in the session, never dropped in silence
         pictures = any(str(p).lower().endswith(IMAGE_EXT) for p in item.get("attachments") or [])
+        unruled = not (box or agent.get("sandbox")) and bool(policy.deny)     # (the rules of this turn, if any)
         for why in engines.limits(eng, images=pictures, subagents=bool(subagents) and fresh_thread(meta),
-                                  mcp=bool(web or dev) and fresh_thread(meta)):
+                                  mcp=bool(web or dev) and fresh_thread(meta), rules=unruled and fresh_thread(meta)):
             self.note(why, "warn")
         if not engines.caps(eng)["subagents"]:
             subagents = {}
