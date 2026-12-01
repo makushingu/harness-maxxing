@@ -61,8 +61,10 @@ function SubRow({ p, e, engines }: { p: Provider; e?: Engine; engines: string })
   const close = React.useCallback(() => setOpen(false), [])
   const connected = !!e?.signed_in
   return (
-    <div data-testid={`provider-${p.id}`}>
+    // the row is alone in its wrapper: the wrapper carries the row spacing (SettingRow's first:/last: would remove it)
+    <div className="grid gap-3 py-4 first:pt-0 last:pb-0" data-testid={`provider-${p.id}`}>
       <SettingRow
+        className="py-0"
         label={
           <span className="flex flex-wrap items-center gap-2">
             {p.label}
@@ -79,7 +81,7 @@ function SubRow({ p, e, engines }: { p: Provider; e?: Engine; engines: string })
           </Button>
         ))}
       </SettingRow>
-      {e && open && !connected && <div className="pb-3"><SignInPanel e={e} onDone={close} onCancel={close} /></div>}
+      {e && open && !connected && <SignInPanel e={e} onDone={close} onCancel={close} />}
       {e?.accounts && <AccountsBlock e={e} />}
     </div>
   )

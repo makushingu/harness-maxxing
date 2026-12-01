@@ -32,11 +32,14 @@ export function SignInPanel({ e, onDone, onCancel }: { e: Engine; onDone: () => 
   return (
     <div className="grid gap-3 rounded-lg border p-3 md:p-4" data-testid={`signin-${e.id}`}>
       <React.Suspense fallback={null}>
-        {SignIn ? <SignIn e={e} onDone={done} /> : e.login === 'device' ? <DeviceSignIn e={e} onDone={done} autoStart /> : null}
+        {SignIn ? <SignIn e={e} onDone={done} /> : e.login === 'device' ? <DeviceSignIn e={e} onDone={done} onCancel={onCancel} autoStart /> : null}
       </React.Suspense>
-      <div>
-        <Button size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>
-      </div>
+      {/* the device code has its own Cancel (it also stops the sign-in): never two */}
+      {(SignIn || e.login !== 'device') && (
+        <div>
+          <Button size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -61,7 +64,7 @@ export function AccountsBlock({ e }: { e: Engine }) {
     setName('')
   }
   return (
-    <div className="grid gap-3 pb-3 pt-1" data-testid={`accounts-${e.id}`}>
+    <div className="grid gap-3" data-testid={`accounts-${e.id}`}>
       {/* one account too: a subscription already signed in is shown as such, with its name and its date */}
       {list.length > 0 && (
         <ul className="grid gap-2">

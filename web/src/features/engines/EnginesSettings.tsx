@@ -426,7 +426,8 @@ function Matrix() {
 
 /** An engine's own subscription: a device code (no browser on a server) - open the link, type the code, done.
  *  Its texts are the engine's own when the interface has some (`engines.<id>.signin`...), else the generic ones. */
-export function DeviceSignIn({ e, onDone, autoStart }: { e: Engine; onDone?: () => void; autoStart?: boolean }) {
+/** `onCancel`: shown inside a sign-in panel (Settings -> Providers), where Cancel stops the sign-in AND closes the panel. */
+export function DeviceSignIn({ e, onDone, onCancel, autoStart }: { e: Engine; onDone?: () => void; onCancel?: () => void; autoStart?: boolean }) {
   const t = useT()
   const start = useStartEngineLogin(e.id)
   const cancel = useCancelEngineLogin(e.id)
@@ -452,10 +453,11 @@ export function DeviceSignIn({ e, onDone, autoStart }: { e: Engine; onDone?: () 
   }, [autoStart])
   return (
     <SettingRow
-      label={own('signin')}
+      className={onCancel ? 'py-0' : undefined}
+      label={onCancel ? own('btn') : own('signin')}
       description={
         <span className="grid gap-1">
-          <span>{e.signed_in ? own('signedIn') : own('signinDesc')}</span>
+          {!onCancel && <span>{e.signed_in ? own('signedIn') : own('signinDesc')}</span>}
           {waiting && st.url && (
             <span data-testid="engine-login-code">
               {own('step')}{' '}
@@ -473,11 +475,12 @@ export function DeviceSignIn({ e, onDone, autoStart }: { e: Engine; onDone?: () 
           {own(e.signed_in ? 'again' : 'btn')}
         </Button>
       )}
+      {!waiting && onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>}
       {waiting && (
         <span className="flex items-center gap-2">
           <Spinner />
           <Button size="sm" variant="ghost" loading={cancel.isPending} data-testid="engine-login-cancel"
-            onClick={() => cancel.mutate(undefined, { onSuccess: () => setAsked(false) })}>
+            onClick={() => cancel.mutate(undefined, { onSuccess: () => (onCancel ? onCancel() : setAsked(false)) })}>
             {t('common.cancel')}
           </Button>
         </span>
