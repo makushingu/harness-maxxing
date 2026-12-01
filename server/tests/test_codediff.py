@@ -94,6 +94,17 @@ def test_a_diff_gives_hunks_with_line_numbers(repo):
     assert ("-", 2, None, "two") in lines and ("+", None, 2, "TWO") in lines and ("+", None, 4, "four") in lines
 
 
+def test_a_diff_keeps_its_line_numbers_when_the_repository_suppresses_blank_context(repo):
+    (repo / "b.txt").write_text("a\n\nb\nc\n\nd\n")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-qm", "b")
+    _git(repo, "config", "diff.suppressBlankEmpty", "true")
+    (repo / "b.txt").write_text("a\n\nb\nC\n\nd\n")
+    d = codediff.diff(repo, "HEAD", codediff.snapshot(repo), "b.txt")
+    lines = [(l["t"], l["o"], l["n"], l["s"]) for h in d["hunks"] for l in h["lines"]]
+    assert ("-", 4, None, "c") in lines and ("+", None, 4, "C") in lines and (" ", 5, 5, "") in lines
+
+
 def test_a_diff_never_runs_the_repository_textconv(repo, tmp_path):
     """A `diff.<name>.textconv` program named by `.git/config` + `.git/info/attributes` is not run by a diff."""
     flag = tmp_path / "ran"
