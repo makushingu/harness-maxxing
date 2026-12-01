@@ -1938,6 +1938,8 @@ export type Engine = {
   approvals: boolean
   modes: string[]
   sandbox: 'native' | 'none'
+  /** 'native': the engine applies Harness's rules itself; 'sandbox': only inside Harness's Sandbox mode. */
+  rules: 'native' | 'sandbox'
   memory: 'native' | 'injected'
   skills: boolean
   mcp: boolean

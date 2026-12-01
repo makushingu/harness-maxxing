@@ -321,6 +321,7 @@ const GROUPS: { title: TKey; rows: Row[] }[] = [
     { key: 'plan_mode', label: 'engines.cap.plan_mode' },
     { key: 'approvals', label: 'engines.cap.approvals' },
     { key: 'sandbox', label: 'engines.cap.sandbox' },
+    { key: 'rules', label: 'engines.cap.rules' },
   ] },
   { title: 'engines.group.workspace', rows: [
     { key: 'memory', label: 'engines.cap.memory' },
