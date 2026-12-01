@@ -16,6 +16,11 @@ type Kind = 'text' | 'password' | 'email' | 'numeric'
 type Field = [number, number, number, number, Kind]
 type Send = (d: Record<string, unknown>) => void
 
+function byId(list: TouchList, id: number): Touch | undefined {
+  for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]
+  return undefined
+}
+
 const ZOOM_MAX = 4
 const SLOP = 8
 const LONG_MS = 600
@@ -96,6 +101,17 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
     let asked: ReturnType<typeof setTimeout> | undefined
 
     const rect = () => img.current?.getBoundingClientRect()
+    /** a finger put down on the picture: on the <img> itself, or on something laid over it that is not a control
+     *  (listened to in the capture phase, so nothing inside the view can keep the touch from us) */
+    const onPicture = (e: TouchEvent) => {
+      const el = img.current
+      const t = e.touches[0]
+      if (!el || !t) return false
+      if (e.target === el) return true
+      if (!(e.target instanceof Element) || e.target.closest('button, a, input, textarea, select, [role=button], [data-testid=browser-dialog], [data-testid=browser-ntp]')) return false
+      const r = el.getBoundingClientRect()
+      return t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom
+    }
     const norm = (p: Pt) => {
       const r = rect()
       return r && r.width && r.height ? { x: (p.x - r.left) / r.width, y: (p.y - r.top) / r.height } : null
@@ -134,7 +150,7 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
     }
 
     const onStart = (e: TouchEvent) => {
-      if (!on.current || !img.current || e.target !== img.current) return
+      if (!on.current || !onPicture(e)) return
       e.preventDefault()
       stopFling()
       if (e.touches.length === 1) {
@@ -145,6 +161,7 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
         multi = true
         one = null
         const el = img.current
+        if (!el) return
         const { d, mid } = two(e.touches)
         const q = local(mid)
         const v = view.current
@@ -165,7 +182,7 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
         paint()
         return
       }
-      const t = one && [...e.touches].find((x) => x.identifier === one!.id)
+      const t = one && byId(e.touches, one.id)
       if (!one || !t) return
       const dx = t.clientX - one.x
       const dy = t.clientY - one.y
@@ -239,7 +256,7 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
       clearTimeout(asked)
       asked = setTimeout(ask, 400)
     }
-    const opts = { passive: false } as const
+    const opts = { passive: false, capture: true } as const
     b.addEventListener('touchstart', onStart, opts)
     b.addEventListener('touchmove', onMove, opts)
     b.addEventListener('touchend', onEnd, opts)
@@ -252,10 +269,10 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
       cancelAnimationFrame(frame)
       clearTimeout(asked)
       ro.disconnect()
-      b.removeEventListener('touchstart', onStart)
-      b.removeEventListener('touchmove', onMove)
-      b.removeEventListener('touchend', onEnd)
-      b.removeEventListener('touchcancel', onEnd)
+      b.removeEventListener('touchstart', onStart, true)
+      b.removeEventListener('touchmove', onMove, true)
+      b.removeEventListener('touchend', onEnd, true)
+      b.removeEventListener('touchcancel', onEnd, true)
     }
   }, [pane, img, ask, fit]) // eslint-disable-line react-hooks/exhaustive-deps
 
