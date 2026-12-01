@@ -3060,7 +3060,7 @@ export const en = {
   'stats.budgetSpent': '${spent} of ${limit}',
   'stats.budgetReached': 'Budget reached: scheduled jobs and agents wait for tomorrow.',
   'stats.limitRetry': 'Start again after the usage limit',
-  'stats.limitRetryDesc': 'A scheduled job or an agent run stopped by the usage limit of your Claude plan starts again by itself once the limit resets (not when it resets more than a day later).',
+  'stats.limitRetryDesc': 'A scheduled job, an agent run or a turn of one of your sessions stopped by the usage limit of your Claude plan starts again by itself once the limit resets (not when it resets more than a day later). In a session, a message you send before then cancels it.',
   'stats.limitRetryDelay': 'Delay after the reset (seconds)',
   'stats.limitRetryDelayDesc': 'How long after the reset time it starts again, 0 to 3600.',
   'stats.alerts': 'Alerts',

@@ -3013,7 +3013,7 @@ export const ja: Record<keyof typeof en, string> = {
   "stats.budgetSpent": "${limit} 中 ${spent}",
   "stats.budgetReached": "予算に達しました。定期ジョブとエージェントは翌日まで待機します。",
   "stats.limitRetry": "使用制限の後に再開",
-  "stats.limitRetryDesc": "Claude プランの使用制限で停止した定期ジョブやエージェントの実行は、制限がリセットされると自動的に再開します（リセットが1日以上先の場合は再開しません）。",
+  "stats.limitRetryDesc": "Claude プランの使用制限で停止した定期ジョブ、エージェントの実行、またはセッションのターンは、制限がリセットされると自動的に再開します（リセットが1日以上先の場合は再開しません）。セッションでは、それまでにメッセージを送ると取り消されます。",
   "stats.limitRetryDelay": "リセット後の待機時間（秒）",
   "stats.limitRetryDelayDesc": "リセット時刻からどれくらい後に再開するか、0〜3600 で指定します。",
   "stats.alerts": "アラート",

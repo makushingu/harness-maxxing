@@ -3013,7 +3013,7 @@ export const zh: Record<keyof typeof en, string> = {
   "stats.budgetSpent": "${spent} / ${limit}",
   "stats.budgetReached": "已达到预算：定时任务和智能体将等到明天。",
   "stats.limitRetry": "用量限制后重新开始",
-  "stats.limitRetryDesc": "因 Claude 套餐用量限制而停止的定时任务或智能体运行，会在限制重置后自动重新开始（若重置时间在一天以上之后则不会）。",
+  "stats.limitRetryDesc": "因 Claude 套餐用量限制而停止的定时任务、智能体运行或你的会话中的一轮，会在限制重置后自动重新开始（若重置时间在一天以上之后则不会）。在会话中，在此之前发送消息即可取消。",
   "stats.limitRetryDelay": "重置后的延迟（秒）",
   "stats.limitRetryDelayDesc": "在重置时间之后多久重新开始，范围 0 到 3600。",
   "stats.alerts": "提醒",

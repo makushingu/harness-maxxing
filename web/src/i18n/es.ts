@@ -3013,7 +3013,7 @@ export const es: Record<keyof typeof en, string> = {
   "stats.budgetSpent": "${spent} de ${limit}",
   "stats.budgetReached": "Presupuesto alcanzado: las tareas programadas y los agentes esperan hasta mañana.",
   "stats.limitRetry": "Reiniciar tras el límite de uso",
-  "stats.limitRetryDesc": "Una tarea programada o una ejecución de agente detenida por el límite de uso de tu plan de Claude se reinicia sola cuando el límite se restablece (no si eso ocurre más de un día después).",
+  "stats.limitRetryDesc": "Una tarea programada, una ejecución de agente o un turno de una de tus sesiones detenido por el límite de uso de tu plan de Claude se reinicia solo cuando el límite se restablece (no si eso ocurre más de un día después). En una sesión, un mensaje enviado antes lo cancela.",
   "stats.limitRetryDelay": "Retraso tras el restablecimiento (segundos)",
   "stats.limitRetryDelayDesc": "Cuánto tiempo después de la hora de restablecimiento se reinicia, de 0 a 3600.",
   "stats.alerts": "Alertas",

@@ -3013,7 +3013,7 @@ export const de: Record<keyof typeof en, string> = {
   "stats.budgetSpent": "${spent} von ${limit}",
   "stats.budgetReached": "Budget erreicht: Geplante Jobs und Agents warten bis morgen.",
   "stats.limitRetry": "Nach dem Nutzungslimit neu starten",
-  "stats.limitRetryDesc": "Ein geplanter Job oder ein Agent-Lauf, der durch das Nutzungslimit deines Claude-Abos gestoppt wurde, startet von selbst neu, sobald das Limit zurückgesetzt wird (nicht, wenn das mehr als einen Tag später ist).",
+  "stats.limitRetryDesc": "Ein geplanter Job, ein Agent-Lauf oder ein Zug einer deiner Sitzungen, der durch das Nutzungslimit deines Claude-Abos gestoppt wurde, startet von selbst neu, sobald das Limit zurückgesetzt wird (nicht, wenn das mehr als einen Tag später ist). In einer Sitzung bricht eine vorher gesendete Nachricht das ab.",
   "stats.limitRetryDelay": "Verzögerung nach dem Zurücksetzen (Sekunden)",
   "stats.limitRetryDelayDesc": "Wie lange nach dem Zurücksetzen der Neustart erfolgt, 0 bis 3600.",
   "stats.alerts": "Warnungen",

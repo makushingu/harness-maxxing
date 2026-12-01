@@ -3042,7 +3042,7 @@ export const fr: Record<keyof typeof en, string> = {
   'stats.budgetSpent': '{spent} $ sur {limit} $',
   'stats.budgetReached': 'Budget atteint : les tâches planifiées et les agents attendent demain.',
   'stats.limitRetry': 'Relancer après la limite d’usage',
-  'stats.limitRetryDesc': 'Une tâche planifiée ou un run d’agent arrêté par la limite d’usage de votre abonnement Claude repart tout seul quand la limite se réinitialise (pas si c’est plus d’un jour après).',
+  'stats.limitRetryDesc': 'Une tâche planifiée, un run d’agent ou un tour d’une de vos sessions arrêté par la limite d’usage de votre abonnement Claude repart tout seul quand la limite se réinitialise (pas si c’est plus d’un jour après). Dans une session, un message envoyé avant l’annule.',
   'stats.limitRetryDelay': 'Délai après la réinitialisation (secondes)',
   'stats.limitRetryDelayDesc': 'Combien de temps après l’heure de réinitialisation il repart, de 0 à 3600.',
   'stats.alerts': 'Alertes',
