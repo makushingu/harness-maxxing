@@ -19,12 +19,15 @@ import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { ProvidersSettingsSection } from './ProvidersSettings'
 import { isBeta, WhatChanges } from './WhatChanges'
 
+const COMPARE = 'compare'
+
 export function EngineSettingsSection() {
   const t = useT()
   const { data: st } = useEngines()
   const [params, setParams] = useSearchParams()
   if (!st) return <Skeleton className="h-40" />
   const active = st.engines.find((e) => e.id === st.active) || st.engines[0]
+  const compare = params.get('engine') === COMPARE          // the last tab: the matrix, out of the engines' own panels
   const shown = st.engines.find((e) => e.id === params.get('engine')) || active
   const pick = (id: string) => setParams((p) => { p.set('engine', id); return p }, { replace: true })
   return (
@@ -39,7 +42,7 @@ export function EngineSettingsSection() {
       {/* the "Show me" of the engines (What's new) spotlights the tabs */}
       <div data-tour="engines">
         <Segmented
-          value={shown.id}
+          value={compare ? COMPARE : shown.id}
           onChange={pick}
           aria-label={t('engines.choose')}
           options={st.engines.map((e) => ({
@@ -50,11 +53,10 @@ export function EngineSettingsSection() {
                 {e.id === st.active && <Check className="size-3.5 text-primary" aria-label={t('engines.isActive')} />}
               </span>
             ),
-          }))}
+          })).concat({ value: COMPARE, label: <span data-testid="engine-tab-compare">{t('engines.compare')}</span> })}
         />
       </div>
-      <Panel key={shown.id} e={shown} active={active} />
-      <Matrix />
+      {compare ? <Matrix /> : <Panel key={shown.id} e={shown} active={active} />}
     </SectionStack>
   )
 }

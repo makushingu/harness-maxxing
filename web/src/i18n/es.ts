@@ -5222,6 +5222,7 @@ export const es: Record<keyof typeof en, string> = {
   "engines.models.loading": "Cargando los modelos…",
   "engines.model.free": "gratis",
   "engines.model.search": "Buscar un modelo…",
+  "engines.compare": "Comparar",
   "engines.matrix.title": "Qué hace cada motor con Harness",
   "engines.matrix.desc": "Hoy, con esta versión de Harness. Lo que le falta al motor activo aparece atenuado en el chat y se rechaza, nunca se ejecuta en otro motor.",
   "engines.matrix.planned": "Previsto: lo que pretenderá cubrir su adaptador, aún no disponible.",

@@ -5222,6 +5222,7 @@ export const zh: Record<keyof typeof en, string> = {
   "engines.models.loading": "正在加载模型…",
   "engines.model.free": "免费",
   "engines.model.search": "搜索模型…",
+  "engines.compare": "对比",
   "engines.matrix.title": "各引擎在 Harness 中的能力",
   "engines.matrix.desc": "以当前版本的 Harness 为准。当前引擎缺少的功能会在聊天中置灰并被拒绝，绝不会在其他引擎上运行。",
   "engines.matrix.planned": "计划中：其适配器的目标，暂不可用。",

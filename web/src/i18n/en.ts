@@ -5276,6 +5276,7 @@ export const en = {
   'engines.models.loading': "Loading the models…",
   'engines.model.free': "free",
   'engines.model.search': "Search a model…",
+  'engines.compare': "Compare",
   'engines.matrix.title': "What each engine does with Harness",
   'engines.matrix.desc': "Today, with this version of Harness. What the active engine lacks is greyed in the chat and refused, never run on another engine.",
   'engines.matrix.planned': "Planned: what its adapter will aim for, not available yet.",

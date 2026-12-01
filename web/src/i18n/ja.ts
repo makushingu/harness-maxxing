@@ -5222,6 +5222,7 @@ export const ja: Record<keyof typeof en, string> = {
   "engines.models.loading": "モデルを読み込み中…",
   "engines.model.free": "無料",
   "engines.model.search": "モデルを検索…",
+  "engines.compare": "比較",
   "engines.matrix.title": "Harness で各エンジンができること",
   "engines.matrix.desc": "現時点の、このバージョンの Harness での状況です。使用中のエンジンにない機能はチャットでグレー表示され、拒否されます。他のエンジンで実行されることはありません。",
   "engines.matrix.planned": "予定：アダプターが目指す内容で、まだ利用できません。",

@@ -153,7 +153,7 @@ Shared by every engine:
   - **Models**: the **default model**, a **small model** for titles and summaries, and your **favourite models**,
     picked in the list of every model the engine can run. The chat's model menu shows the engine's own models then
     your favourites, so you never scroll through hundreds of models.
-- On a Beta engine's tab, the box **What changes with ...** comes first. The **table** at the bottom is the one above:
+- On a Beta engine's tab, the box **What changes with ...** comes first. The last tab, **Compare**, holds the table above:
   what each engine does with Harness today.
 
 Settings -> Engine is in the **AI & tools** group of Settings, with Providers, Memory, Skills, MCP, Keys, Browser,

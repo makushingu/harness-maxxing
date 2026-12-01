@@ -1662,6 +1662,7 @@
 "engines.codex.signin": "a15c388750",
 "engines.codex.signinDesc": "b623303c6c",
 "engines.codex.step": "7949892d24",
+"engines.compare": "e888155d8c",
 "engines.diff.aside": "472942fc34",
 "engines.diff.ask_user": "8418aa00e1",
 "engines.diff.costEstimated": "1a5cbf27c1",
