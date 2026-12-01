@@ -404,6 +404,12 @@ is the one of the next turn, change it to resume with another one. A limit adds 
 **Details** shows the technical lines. Once you have resumed, the card stays as a trace, without its buttons. A turn
 you stopped yourself keeps its plain **Stopped.** line.
 
+A turn stopped by the usage limit of your Claude plan also starts again by itself, in the same session, once the limit
+resets (plus 60 seconds by default): a line in the conversation says at what time. Send a message before then and it
+is cancelled (your message runs instead). It is tried 3 times at most in a row, and not when the limit resets more than
+a day later. Settings -> Usage -> **Start again after the usage limit** turns it off or changes the delay, for the
+sessions, the scheduled jobs and the agents together.
+
 ## Edit or delete a message that got no answer
 
 A message you stopped before Claude answered (it shows **Stopped.** under it) can be fixed or removed. Right-click
