@@ -208,11 +208,11 @@ def parse_color(v: str) -> tuple[float, float, float, float] | None:
         except (ValueError, IndexError):
             return None
         parts = parts[:i]
-    elif fn in ("rgba", "hsla") and len(parts) == 4:
-        alpha = _num(parts.pop(), 1.0)
-    if len(parts) != 3:
+    if len(parts) not in (3, 4) or len(parts) == 4 and ("/" in body or fn not in ("rgba", "hsla")):
         return None
     try:
+        if len(parts) == 4:
+            alpha = _num(parts.pop(), 1.0)
         if fn in ("rgb", "rgba"):
             r, g, b = (_num(p, 255.0) for p in parts)
             return (_clip(r), _clip(g), _clip(b), _clip(alpha))
@@ -224,7 +224,7 @@ def parse_color(v: str) -> tuple[float, float, float, float] | None:
             return (*_oklab(L, C * math.cos(math.radians(H)), C * math.sin(math.radians(H))), _clip(alpha))
         if fn == "oklab":
             return (*_oklab(_num(parts[0], 1.0), float(parts[1]), float(parts[2])), _clip(alpha))
-    except ValueError:
+    except (ValueError, OverflowError):                 # OverflowError: oklch(1e120 0 0), cubed
         return None
     return None
 

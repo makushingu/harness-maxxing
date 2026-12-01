@@ -364,3 +364,10 @@ def test_a_linked_theme_folder_is_never_followed(mx, client, tmp_path):
     data = client.get("/api/themes").json()
     assert data["themes"] == [] and data["errors"][0]["id"] == "out"
     assert client.get("/api/themes/out/file/w.png").status_code == 404 and themes.get("out") is None
+
+
+@pytest.mark.parametrize("v", ["oklch(1e120 0 0)", "oklab(1e120 0 0)", "oklch(0.5 1e120 90)", "rgba(1 2 3 x)",
+                               "oklch(" + "9" * 150 + " 0 0)"])
+def test_a_huge_or_broken_color_is_refused_not_an_error(v):
+    from maxxing import themes
+    assert themes.parse_color(v) is None
