@@ -739,7 +739,7 @@ def version_of(binary: str | None) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"(\d+\.\d+\.\d+\S*)", out)
-    return m.group(1) if m else (out or None)
+    return m.group(1).rstrip(".,;:") if m else (out or None)     # ("... CLI 1.2.3." ends a sentence)
 
 
 def thread_home(run: Run) -> Path:
