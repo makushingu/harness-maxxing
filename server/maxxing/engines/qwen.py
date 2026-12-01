@@ -28,7 +28,7 @@ from maxxing.engines import acp, contract, helper, pricelist
 
 ID, LABEL = "qwen", "Qwen Code"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "alibaba")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "Alibaba", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -46,7 +46,7 @@ COST_KIND = "estimated"
 DEFAULT_MODEL = "openrouter/qwen/qwen3-coder-next"
 VENDOR_MODELS = "openrouter/qwen/"           # its vendor's models in the catalogue (the chat's list)
 WINDOW = 262_144
-API_DOMAINS = ["openrouter.ai"]
+API_DOMAINS = ["openrouter.ai", "dashscope-intl.aliyuncs.com"]
 NOTE = ["Its cost is an estimate at list prices, from the tokens it reports.",
         "Its own scheduled tasks and the memory it writes by itself are off: use Harness's scheduled jobs and the "
         "folder's memory."]
@@ -118,8 +118,8 @@ def cleanup(run: "helper.Run") -> None:
 
 
 def priced(model: str) -> str:
-    """The catalogue's id of a model (`openrouter/<id>` -> `<id>`)."""
-    return model[len("openrouter/"):] if model.startswith("openrouter/") else model
+    """The id its provider knows a model by (`openrouter/<id>` -> `<id>`, `alibaba/<id>` -> `<id>`)."""
+    return pricelist.name(model)
 
 
 class Turn(acp.Turn):
@@ -146,7 +146,7 @@ class Turn(acp.Turn):
         super().on(up)
 
     def price(self) -> float | None:
-        return pricelist.cost(priced(self.model), self.usage)
+        return pricelist.cost_of(self.model, self.usage)
 
 
 class Driver(helper.HelperEngine):
@@ -154,7 +154,7 @@ class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
     def estimate_cost(self, model: str, usage: dict) -> float:
-        return pricelist.cost(priced(model), usage)
+        return pricelist.cost_of(model, usage)
 
 
 helper.fill(globals())

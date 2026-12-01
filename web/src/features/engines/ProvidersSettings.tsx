@@ -18,11 +18,15 @@ const NONE = '__none__'
 export function ProvidersSettingsSection() {
   const t = useT()
   const { data } = useProviders(true)
+  const order = React.useRef<string[] | null>(null)
   const { data: st } = useEngines()
   if (!data) return <Skeleton className="h-40" />
   const label = (id: string) => st?.engines.find((e) => e.id === id)?.label || id
   const subs = data.providers.filter((p) => p.kind === 'subscription')
-  const keys = data.providers.filter((p) => p.kind === 'key')
+  // the keys in use first, in the order of the first display (a row never jumps when its key is chosen)
+  if (!order.current) order.current = data.providers.filter((p) => p.kind === 'key').sort((x, y) => Number(!!y.connected) - Number(!!x.connected)).map((p) => p.id)
+  const rank = order.current
+  const keys = data.providers.filter((p) => p.kind === 'key').sort((x, y) => (rank.indexOf(x.id) + 1 || 99) - (rank.indexOf(y.id) + 1 || 99))
   const severalAccounts = !!st?.engines.some((e) => (e.account_count ?? 0) >= 2)
   return (
     <SectionStack>

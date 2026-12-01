@@ -23,7 +23,9 @@ import urllib.request
 # env       the variable the engines read for this key
 # anthropic / openai   its Anthropic- / OpenAI-compatible API (an engine with its own provider goes through it)
 # quota     how its remaining usage is read (usage()): the engine's own (a subscription) | openrouter | "" (not shown)
-# catalog   public list of its models (Settings -> Engine, favourites)
+# catalog   public list of its models (Settings -> Engine, favourites): a URL, or "models.dev" (a vendor's own API:
+#           its models and their prices come from the public models.dev catalogue, engines/pricelist.direct)
+# The ids of the vendors' own APIs are the ones models.dev (and OpenCode) know them by.
 KEY_PROVIDERS: list[dict] = [
     {"id": "openrouter", "label": "OpenRouter", "kind": "key", "env": "OPENROUTER_API_KEY",
      "anthropic": "https://openrouter.ai/api", "openai": "https://openrouter.ai/api/v1", "quota": "openrouter",
@@ -34,6 +36,18 @@ KEY_PROVIDERS: list[dict] = [
      "url": "https://platform.openai.com/api-keys"},
     {"id": "gemini", "label": "Google Gemini API", "kind": "key", "env": "GEMINI_API_KEY", "quota": "",
      "url": "https://aistudio.google.com/apikey"},
+    {"id": "mistral", "label": "Mistral API", "kind": "key", "env": "MISTRAL_API_KEY", "quota": "",
+     "openai": "https://api.mistral.ai/v1", "catalog": "models.dev", "url": "https://console.mistral.ai/api-keys"},
+    {"id": "xai", "label": "xAI API", "kind": "key", "env": "XAI_API_KEY", "quota": "",
+     "openai": "https://api.x.ai/v1", "catalog": "models.dev", "url": "https://console.x.ai"},
+    {"id": "alibaba", "label": "Alibaba Cloud Model Studio", "kind": "key", "env": "DASHSCOPE_API_KEY", "quota": "",
+     "openai": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "catalog": "models.dev",
+     "url": "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+    {"id": "moonshotai", "label": "Moonshot AI API", "kind": "key", "env": "MOONSHOT_API_KEY", "quota": "",
+     "openai": "https://api.moonshot.ai/v1", "catalog": "models.dev",
+     "url": "https://platform.moonshot.ai/console/api-keys"},
+    {"id": "deepseek", "label": "DeepSeek API", "kind": "key", "env": "DEEPSEEK_API_KEY", "quota": "",
+     "openai": "https://api.deepseek.com", "catalog": "models.dev", "url": "https://platform.deepseek.com/api_keys"},
 ]
 
 
@@ -91,7 +105,7 @@ def for_engine(engine: str) -> list[dict]:
 # selected for its model's provider (exposed vault entries and Claude Code's sign-in included: never taken by default)
 VENDOR_KEYS = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                "GOOGLE_GENERATIVE_AI_API_KEY", "XAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
-               "MOONSHOT_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
+               "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
                "AWS_BEARER_TOKEN_BEDROCK")
 
 
@@ -196,6 +210,10 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
     url = (p or {}).get("catalog")
     if not url:
         return []
+    if url == "models.dev":                  # a vendor's own API: its models that write text and call tools
+        from maxxing.engines import pricelist
+        return [{"id": f"{pid}/{mid}", "name": m.get("name") or mid, "free": False}
+                for mid, m in sorted((pricelist.direct().get(pid) or {}).items())]
     hit = _cache.get("catalog:" + pid)
     if hit and time.time() - hit[0] < max_age_s and hit[1]:
         return list(hit[1]["list"])

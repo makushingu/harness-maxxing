@@ -1,17 +1,17 @@
 // Settings -> Engine (/settings/engine): ONE active engine for the whole of Harness. The line "Active engine", one
-// tab per engine to LOOK at it and set it up (a tab never switches anything), the button that switches all of
+// tile per engine to LOOK at it and set it up (a tile never switches anything), the button that switches all of
 // Harness (with what it would refuse), then the same blocks for every engine: state, models, its own settings.
-// `?engine=<id>` opens that engine's tab.
+// `?engine=<id>` opens that engine's panel.
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Check, Download, Minus, Plus, X } from 'lucide-react'
+import { Check, Columns3, Download, Minus, Plus, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
 import { api } from '@/lib/api'
 import { useCancelEngineLogin, useEngineCatalog, useEngineLogin, useEngines, useInstallEngine, useSaveEngines, useStartEngineLogin } from '@/lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Engine, EngineImpact } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { Badge, Button, confirm, Segmented, Skeleton, Spinner } from '@/components/ui'
+import { Badge, Button, confirm, Skeleton, Spinner } from '@/components/ui'
 import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
 import { ENGINE_UI } from '@/engines'
@@ -38,26 +38,63 @@ export function EngineSettingsSection() {
           <StatusBadge e={active} />
           {active.settings.model && <span className="truncate font-mono text-xs text-muted-foreground">{active.settings.model}</span>}
         </div>
+        {/* one tile per engine to LOOK at it (a tile never switches anything); the "Show me" of the engines
+            (What's new) spotlights them */}
+        <div className="mt-4 flex items-center justify-between gap-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('engines.choose')}</p>
+          <Button size="sm" variant={compare ? 'secondary' : 'ghost'} onClick={() => pick(compare ? shown.id : COMPARE)} aria-pressed={compare} data-testid="engine-tab-compare">
+            <Columns3 /> {t('engines.compare')}
+          </Button>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" role="tablist" aria-label={t('engines.choose')} data-tour="engines">
+          {st.engines.map((e) => {
+            const on = !compare && e.id === shown.id
+            return (
+              <button
+                key={e.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => pick(e.id)}
+                data-testid={`engine-tab-${e.id}`}
+                className={cn(
+                  'grid min-w-0 gap-1 rounded-lg border p-2.5 text-left transition-colors hover:bg-fill-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  on ? 'border-primary bg-fill-1 ring-1 ring-primary' : 'border-border',
+                  e.status === 'planned' && 'opacity-60',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">{e.label}</span>
+                  {isBeta(e) && <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] font-medium uppercase text-warning">{t('engines.status.beta')}</span>}
+                </span>
+                <span className="truncate text-xs text-muted-foreground">{e.vendor}</span>
+                <TileState e={e} active={e.id === st.active} />
+              </button>
+            )
+          })}
+        </div>
       </SettingsCard>
-      {/* the "Show me" of the engines (What's new) spotlights the tabs */}
-      <div data-tour="engines">
-        <Segmented
-          value={compare ? COMPARE : shown.id}
-          onChange={pick}
-          aria-label={t('engines.choose')}
-          options={st.engines.map((e) => ({
-            value: e.id,
-            label: (
-              <span className={cn('flex items-center gap-1.5', e.status === 'planned' && 'opacity-60')} data-testid={`engine-tab-${e.id}`}>
-                {e.label}
-                {e.id === st.active && <Check className="size-3.5 text-primary" aria-label={t('engines.isActive')} />}
-              </span>
-            ),
-          })).concat({ value: COMPARE, label: <span data-testid="engine-tab-compare">{t('engines.compare')}</span> })}
-        />
-      </div>
       {compare ? <Matrix /> : <Panel key={shown.id} e={shown} active={active} />}
     </SectionStack>
+  )
+}
+
+/** What a tile says of its engine: the active one, ready to switch to, to set up, or not installed. */
+function TileState({ e, active }: { e: Engine; active: boolean }) {
+  const t = useT()
+  const [dot, text] = active
+    ? ['bg-primary', t('engines.isActive')]
+    : e.status === 'planned'
+      ? ['bg-muted-foreground/40', t('engines.status.planned')]
+      : e.ready
+        ? ['bg-success', t('engines.tile.ready')]
+        : e.pinned && !e.installed
+          ? ['bg-muted-foreground/40', t('engines.tile.missing')]
+          : ['bg-warning', t('engines.tile.setup')]
+  return (
+    <span className={cn('flex items-center gap-1.5 text-xs', active ? 'font-medium text-primary' : 'text-muted-foreground')}>
+      <span className={cn('size-1.5 shrink-0 rounded-full', dot)} /> <span className="truncate">{text}</span>
+    </span>
   )
 }
 
@@ -344,10 +381,10 @@ function Matrix() {
   return (
     <SettingsCard title={t('engines.matrix.title')} description={t('engines.matrix.desc')}>
       <div className="-mx-1 overflow-x-auto" data-testid="engines-matrix">
-        <table className="w-full min-w-[480px] text-[13px]">
+        <table className="w-full text-[13px]" style={{ minWidth: 150 + st.engines.length * 118 }}>
           <thead>
             <tr className="border-b text-left">
-              <th className="px-1 py-2 font-medium text-muted-foreground" />
+              <th className="sticky left-0 z-10 bg-card px-1 py-2 font-medium text-muted-foreground" />
               {st.engines.map((e) => (
                 <th key={e.id} className="px-2 py-2 font-medium">
                   <span className="flex flex-wrap items-center gap-1.5">{e.label} <StatusBadge e={e} /></span>
@@ -363,7 +400,7 @@ function Matrix() {
                 </tr>
                 {g.rows.map((r) => (
                   <tr key={r.key} className="border-b last:border-0">
-                    <td className="px-1 py-1.5 text-muted-foreground">{t(r.label)}</td>
+                    <td className="sticky left-0 z-10 bg-card px-1 py-1.5 text-muted-foreground">{t(r.label)}</td>
                     {st.engines.map((e) => (
                       <td key={e.id} className={cn('px-2 py-1.5', e.status === 'planned' && 'opacity-45')}><Cell v={e[r.key]} val={r.val} /></td>
                     ))}

@@ -9,8 +9,9 @@ every engine.
 
 ## Sign-in and providers
 
-A key, through **OpenRouter** for now: put it in Settings -> Keys, then choose it in Settings -> Providers. Signing in
-with a SuperGrok or X Premium+ subscription and an xAI key are not supported yet. **Install** in its panel downloads
+A key: **OpenRouter**'s, or **xAI API**'s own (models named `xai/<model>`, at its own prices). Put it in
+Settings -> Keys, then choose it in Settings -> Providers. Signing in with a SuperGrok or X Premium+
+subscription is not supported yet. **Install** in its panel downloads
 the version Harness was tested with (about 200 MB, with Node.js on the server for the download only); its data stays
 in Harness's own folder.
 

@@ -31,7 +31,7 @@ from maxxing.engines import contract, helper, pricelist
 
 ID, LABEL = "deepseek-harness", "DeepSeek Harness"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "deepseek")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "DeepSeek", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True, "steer": True,
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
@@ -50,7 +50,7 @@ COST_KIND = "estimated"
 DEFAULT_MODEL = "openrouter/deepseek/deepseek-v4.1-flash"
 VENDOR_MODELS = "openrouter/deepseek/"       # its vendor's models in the catalogue (the chat's list)
 WINDOW = 1_048_576
-API_DOMAINS = ["openrouter.ai"]
+API_DOMAINS = ["openrouter.ai", "api.deepseek.com"]
 ROUTE = "harness"                            # the provider route written in its config patch
 NOTE = ["DeepSeek publishes it as a developer preview: a new version may change how it behaves.",
         "It is a large program (about 1.3 GB installed) and needs a recent Node.js, which Harness downloads for it "
@@ -181,8 +181,7 @@ def model_of(spec) -> str:
 
 def models(max_age_s: float = 3600) -> list[str]:
     """The chat's list: its vendor's models in the provider's catalogue (any other `provider/model` can be typed)."""
-    from maxxing import providers
-    return [m["id"] for m in providers.catalog("openrouter", max_age_s) if m["id"].startswith(VENDOR_MODELS)]
+    return helper.vendor_models(DEFAULT_MODEL, VENDOR_MODELS, PROVIDERS, max_age_s)
 
 
 def info(cfg: dict, keys: set[str]) -> dict:
@@ -244,7 +243,6 @@ class Turn(helper.Turn):
         self.step: list[dict] = []           # the content of the model step running: said after its `usage`
         self.early = ""                      # an error said before anything else (a session that is gone)
         self.open: set[str] = set()          # tool calls without their result yet
-        self.priced = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
 
     def argv(self, binary: str) -> list[str]:
         mode = "read-only" if self.spec.only_kinds is not None else "danger-full-access"
@@ -292,7 +290,7 @@ class Turn(helper.Turn):
             for k, v in got.items():
                 self.usage[k] += v
             self.flush(contract.ev("usage", model=self.model, **got) if any(got.values()) else None)
-            self.spend(pricelist.cost(self.priced, self.usage))
+            self.spend(pricelist.cost_of(self.model, self.usage))
         elif t == "final":
             self.flush()
             reason = ev.get("reason") or {}
@@ -340,7 +338,7 @@ class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
     def estimate_cost(self, model: str, usage: dict) -> float:
-        return pricelist.cost(model[len("openrouter/"):] if model.startswith("openrouter/") else model, usage)
+        return pricelist.cost_of(model, usage)
 
 
 def main(argv: list[str]) -> int:

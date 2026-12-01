@@ -696,8 +696,14 @@ Who the models are paid to, then what is particular to each shipped engine.
 `providers.py` is data: `PROVIDERS`, one entry each: `id`, `label`, `kind` (`subscription`: signed in by its engine,
 Claude / ChatGPT; `key`: an API key of the vault), `env` (the variable the engines read), `engines` (who may use it),
 `anthropic` / `openai` (its compatible API URLs), `quota` (`claude` | `chatgpt` | `openrouter` | ""), `catalog` (public
-model list), `url` (where to get a key). Today: Claude subscription, ChatGPT subscription, OpenRouter, Anthropic API,
-OpenAI API.
+model list: a URL, or `"models.dev"`), `url` (where to get a key). Today: Claude subscription, ChatGPT subscription,
+OpenRouter, Anthropic API, OpenAI API, Google Gemini API, and the vendors' own APIs (`mistral`, `xai`, `alibaba`,
+`moonshotai`, `deepseek`: the ids models.dev and OpenCode know them by). A vendor's own API is OpenAI-compatible
+(`openai`), accepted by its vendor's engine and by OpenCode; its models and their list prices come from the public
+models.dev catalogue (`pricelist.direct()`, kept a day in `<state>/engines/direct.json`; tests read
+`MAXXING_MODELS_DEV_URL`). `pricelist.name(model)` gives the id the provider knows a model by, `pricelist.cost_of(model,
+usage)` prices a `provider/model` at that provider's prices; `helper.vendor_models` builds the chat's list of a
+vendor engine (its vendor's models on OpenRouter, then its own API's).
 
 - **Keys are selected, never taken**: `config.providers.<id>.key` = the NAME of the vault entry chosen in Settings ->
   Providers (`PUT /api/providers/{id}`, `maxxing engines provider <id> <KEY>`). A vault entry named like `env` is only

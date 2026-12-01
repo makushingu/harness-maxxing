@@ -33,7 +33,7 @@ from maxxing.engines import acp, contract, helper, pricelist
 
 ID, LABEL = "grok", "Grok Build"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "xai")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "xAI", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -51,7 +51,7 @@ COST_KIND = "estimated"
 DEFAULT_MODEL = "openrouter/x-ai/grok-4.3"
 VENDOR_MODELS = "openrouter/x-ai/"           # its vendor's models in the catalogue (the chat's list)
 WINDOW = 256_000
-API_DOMAINS = ["openrouter.ai"]
+API_DOMAINS = ["openrouter.ai", "api.x.ai"]
 NOTE = ["Its cost is an estimate at list prices, from the tokens it reports.",
         "Its sub-agents, workflows and memory are off, its own scheduled tasks stop with the message (use Harness's "
         "scheduled jobs), and each new session sends about 15,000 tokens of its own instructions.",
@@ -188,8 +188,8 @@ def cleanup(run: "helper.Run") -> None:
 
 
 def priced(model: str) -> str:
-    """The catalogue's id of a model (`openrouter/<id>` -> `<id>`)."""
-    return model[len("openrouter/"):] if model.startswith("openrouter/") else model
+    """The id its provider knows a model by (`openrouter/<id>` -> `<id>`, `xai/<id>` -> `<id>`)."""
+    return pricelist.name(model)
 
 
 class Turn(acp.Turn):
@@ -265,11 +265,11 @@ class Turn(acp.Turn):
         u = meta.get("usage") if isinstance(meta.get("usage"), dict) else meta
         cached = int(u.get("cachedReadTokens") or 0)
         if meta.get("modelId"):
-            self.real_model = f"openrouter/{meta['modelId']}"
+            self.real_model = f"{self.model.partition('/')[0]}/{meta['modelId']}"
         self.total(contract.usage(max(int(u.get("inputTokens") or 0) - cached, 0), u.get("outputTokens"), cached))
 
     def price(self) -> float | None:
-        return pricelist.cost(priced(self.model), self.usage)
+        return pricelist.cost_of(self.model, self.usage)
 
 
 class Driver(helper.HelperEngine):
@@ -277,7 +277,7 @@ class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
     def estimate_cost(self, model: str, usage: dict) -> float:
-        return pricelist.cost(priced(model), usage)
+        return pricelist.cost_of(model, usage)
 
 
 helper.fill(globals())

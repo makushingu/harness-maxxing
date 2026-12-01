@@ -10,8 +10,9 @@ for what is common to every engine.
 
 ## Sign-in and providers
 
-A key, through **OpenRouter** for now: put it in Settings -> Keys, then choose it in Settings -> Providers. Signing in
-with a DeepSeek account and a DeepSeek key are not supported yet.
+A key: **OpenRouter**'s, or **DeepSeek API**'s own (models named `deepseek/<model>`, at its own prices). Put it in
+Settings -> Keys, then choose it in Settings -> Providers. Signing in with a DeepSeek account is
+not supported yet.
 
 **Install** in its panel downloads the version Harness was tested with. It is a large program (about 1.3 GB) that
 needs Node.js 24.9 or newer: when the server's Node.js is older, Harness downloads the official Node.js build for this

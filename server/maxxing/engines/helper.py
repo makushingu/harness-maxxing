@@ -755,10 +755,22 @@ def forget_home(run: Run) -> None:
     shutil.rmtree(run.eng.home() / "homes" / safe_name(run.tid), ignore_errors=True)
 
 
+def vendor_models(default: str, prefix: str, accepted: tuple, max_age_s: float = 3600) -> list[str]:
+    """The chat's list of an engine made for one vendor: that vendor's models in the catalogue of the provider of its
+    default model (`prefix`), then every model of the vendor's own API when the engine accepts it."""
+    from maxxing import providers
+    pid = default.split("/", 1)[0]
+    out = [m["id"] for m in providers.catalog(pid, max_age_s) if m["id"].startswith(prefix)]
+    for p in providers.KEY_PROVIDERS:
+        if p["id"] in accepted and p["id"] != pid and p.get("catalog") == "models.dev":
+            out += [m["id"] for m in providers.catalog(p["id"], max_age_s)]
+    return out
+
+
 def fill(ns: dict) -> None:
     """The functions most engine modules write the same way, given to a module that did not write them
     (`helper.fill(globals())` at its end): `home`, `binary` (BIN_ENV, else BIN_PATH under its home), `version`,
-    `model_setting`, `model_of`, `models` (its VENDOR_MODELS in the catalogue of the provider of its DEFAULT_MODEL),
+    `model_setting`, `model_of`, `models` (vendor_models: its VENDOR_MODELS, then its vendor's own API),
     `info` and `main`. A module keeps its own version of any of them by defining it first."""
     eid, mod = ns["ID"], sys.modules[ns["__name__"]]
 
@@ -792,8 +804,7 @@ def fill(ns: dict) -> None:
 
     def models(max_age_s: float = 3600) -> list[str]:
         from maxxing import providers
-        pid = ns["DEFAULT_MODEL"].split("/", 1)[0]
-        return [m["id"] for m in providers.catalog(pid, max_age_s) if m["id"].startswith(ns["VENDOR_MODELS"])]
+        return vendor_models(ns["DEFAULT_MODEL"], ns["VENDOR_MODELS"], ns.get("PROVIDERS", ()), max_age_s)
 
     def info(cfg: dict, keys: set[str]) -> dict:
         from maxxing import providers

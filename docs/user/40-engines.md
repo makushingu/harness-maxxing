@@ -36,16 +36,17 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
 - **OpenCode**: you want any model of any provider (free OpenRouter models included) with an API key. Beta.
 - **Kimi Code**, **DeepSeek Harness**, **Qwen Code**, **Mistral Vibe**, **Grok Build** or **Antigravity**: you want
   the agent Moonshot AI, DeepSeek, Alibaba, Mistral AI, xAI or Google built for their own models; **GitHub Copilot
-  CLI**: you want GitHub's agent. Beta, with a key for now (OpenRouter; a Gemini API key for Antigravity), not yet
-  with their own subscriptions; the table below does not list them, the **Compare** tab of Settings -> Engine does,
+  CLI**: you want GitHub's agent. Beta, with a key for now (OpenRouter, or the vendor's own API key: Mistral, xAI,
+  Alibaba, Moonshot AI, DeepSeek; a Gemini API key for Antigravity; OpenRouter only for Copilot), not yet with their
+  own subscriptions; the table below does not list them, **Compare** in Settings -> Engine does,
   and each has its page.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).
-- Unsure: stay on Claude Code. You can look at the other tabs and switch back at any time.
+- Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
 
 ## What changes with a Beta engine
 
-The tab of Codex and OpenCode starts with the box **What changes with <engine>**. Each line is shown only when it
+The panel of Codex and OpenCode starts with the box **What changes with <engine>**. Each line is shown only when it
 applies to that engine; these are all the lines:
 
 - Outside Sandbox mode, the engine does not apply your deny rules or "Protect the secrets": a session can read every

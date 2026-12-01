@@ -9,8 +9,9 @@ every engine.
 
 ## Sign-in and providers
 
-A key, through **OpenRouter** for now: put it in Settings -> Keys, then choose it in Settings -> Providers. Signing in
-with a Mistral account and a Mistral key are not supported yet. **Install** in its panel downloads the version Harness
+A key: **OpenRouter**'s, or **Mistral API**'s own (models named `mistral/<model>`, at its own prices). Put it in
+Settings -> Keys, then choose it in Settings -> Providers. Signing in with a Mistral account is not
+supported yet. **Install** in its panel downloads the version Harness
 was tested with into a Python environment of its own (about 450 MB; it needs `uv`, or Python 3.12 or newer, on the
 server); its data stays in Harness's own folder.
 

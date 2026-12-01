@@ -10,7 +10,8 @@ does not rewrite its settings; what differs from Claude Code is listed in the bo
 ## Sign-in and providers
 
 No account: a key. Put it in Settings -> Keys, then choose it in Settings -> Providers: **OpenRouter** (free models
-included), **Anthropic API**, **OpenAI API**. **Install** in its panel downloads the version Harness was tested with;
+included), **Anthropic API**, **OpenAI API**, **Mistral API**, **xAI API**, **Alibaba Cloud Model Studio**, **Moonshot AI
+API**, **DeepSeek API**. **Install** in its panel downloads the version Harness was tested with;
 its data stays in Harness's own folder.
 
 ## Models

@@ -32,7 +32,7 @@ from maxxing.engines import acp, contract, helper, pricelist
 
 ID, LABEL = "vibe", "Mistral Vibe"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "mistral")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "Mistral AI", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -50,7 +50,7 @@ COST_KIND = "estimated"
 DEFAULT_MODEL = "openrouter/mistralai/devstral-2512"
 VENDOR_MODELS = "openrouter/mistralai/"      # its vendor's models in the catalogue (the chat's list)
 WINDOW = 262_144
-API_DOMAINS = ["openrouter.ai"]
+API_DOMAINS = ["openrouter.ai", "api.mistral.ai"]
 NOTE = ["Its cost is an estimate at list prices, from the tokens it reports.",
         "Its sub-agents, background processes and connectors are off, and it lists MCP tools to the model through "
         "extra calls (more tokens on a turn that uses them).",
@@ -136,7 +136,7 @@ def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
     p = providers.get(pid) or {}
     if not name or not p.get("openai") or not p.get("env"):
         return {}                            # not a model of a provider it accepts: Vibe says so itself
-    price = pricelist.table().get(name) or {}
+    price = pricelist.price_of(model)
     entry = {"name": name, "provider": pid, "alias": ALIAS, "max_context_length": WINDOW,
              "input_price": round(price.get("prompt", 0.0) * 1e6, 6),
              "output_price": round(price.get("completion", 0.0) * 1e6, 6)}
@@ -149,11 +149,14 @@ def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
 
 def setup(run: "helper.Run") -> dict[str, str]:
     """Per helper process: Vibe's environment, its home for this thread and its instructions file."""
+    from maxxing import providers
     env = dict(os.environ)
     h = helper.thread_home(run)
     (h / "AGENTS.md").write_text(helper.instructions(run))
+    mine = (providers.get(run.model.partition("/")[0]) or {}).get("env")
     for k in [k for k in env if k.startswith("VIBE_")] + ["MISTRAL_API_KEY"]:
-        env.pop(k, None)                     # only the turn's model and its key, never the server's own settings
+        if k != mine:                        # only the turn's model and its key, never the server's own settings
+            env.pop(k, None)
     env.update(SWITCHES)
     env["VIBE_HOME"] = str(h)
     if run.spec.only_kinds is not None:      # a short internal call starts in the mode that asks (and is refused)
@@ -168,8 +171,8 @@ def cleanup(run: "helper.Run") -> None:
 
 
 def priced(model: str) -> str:
-    """The catalogue's id of a model (`openrouter/<id>` -> `<id>`)."""
-    return model[len("openrouter/"):] if model.startswith("openrouter/") else model
+    """The id its provider knows a model by (`openrouter/<id>` -> `<id>`, `mistral/<id>` -> `<id>`)."""
+    return pricelist.name(model)
 
 
 class Turn(acp.Turn):
@@ -206,7 +209,7 @@ class Turn(acp.Turn):
             self.total(contract.usage(max(int(u.get("inputTokens") or 0) - cached, 0), u.get("outputTokens"), cached))
 
     def price(self) -> float | None:
-        return pricelist.cost(priced(self.model), self.usage)
+        return pricelist.cost_of(self.model, self.usage)
 
 
 class Driver(helper.HelperEngine):
@@ -214,7 +217,7 @@ class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
     def estimate_cost(self, model: str, usage: dict) -> float:
-        return pricelist.cost(priced(model), usage)
+        return pricelist.cost_of(model, usage)
 
 
 helper.fill(globals())

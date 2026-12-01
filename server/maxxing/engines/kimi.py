@@ -27,7 +27,7 @@ from maxxing.engines import acp, helper
 
 ID, LABEL = "kimi", "Kimi Code"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "moonshotai")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "Moonshot AI", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -44,7 +44,7 @@ COST_KIND = "none"
 DEFAULT_MODEL = "openrouter/moonshotai/kimi-k2.7-code"
 VENDOR_MODELS = "openrouter/moonshotai/"     # its vendor's models in the catalogue (the chat's list)
 WINDOW = 262_144
-API_DOMAINS = ["openrouter.ai"]
+API_DOMAINS = ["openrouter.ai", "api.moonshot.ai"]
 NOTE = ["It reports no cost and no tokens per call: budgets are refused and the usage shown is the size of the "
         "context.",
         "Its own scheduled tasks are off: use Harness's scheduled jobs."]
@@ -113,8 +113,7 @@ def model_of(spec) -> str:
 
 def models(max_age_s: float = 3600) -> list[str]:
     """The chat's list: its vendor's models in the provider's catalogue (any other `provider/model` can be typed)."""
-    from maxxing import providers
-    return [m["id"] for m in providers.catalog("openrouter", max_age_s) if m["id"].startswith(VENDOR_MODELS)]
+    return helper.vendor_models(DEFAULT_MODEL, VENDOR_MODELS, PROVIDERS, max_age_s)
 
 
 def info(cfg: dict, keys: set[str]) -> dict:
