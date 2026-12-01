@@ -1,10 +1,11 @@
 # Harness Maxxing on Windows, through WSL 2 (the Linux that ships with Windows 10 and 11).
 #
-#   irm https://raw.githubusercontent.com/makushingu/harness-maxxing/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/makushingu/harness-maxxing/stable/install.ps1 | iex
 #
 # What it does, each step only when it is not done yet:
 #   1. turns WSL on (once, needs an administrator PowerShell and a restart of Windows);
-#   2. installs an Ubuntu distribution in it (or uses the one named by $env:HM_DISTRO);
+#   2. installs an Ubuntu distribution in it (or uses the one named by $env:HM_DISTRO: Ubuntu, Debian, Fedora or Arch based,
+#      the Linux installer supports those four families);
 #   3. turns systemd on in that distribution (/etc/wsl.conf);
 #   4. runs the Linux installer (install.sh) inside it, as root: the same one as on a server;
 #   5. adds a task that starts the distribution when you sign in to Windows and keeps it running
@@ -13,16 +14,16 @@
 #
 # Settings (environment variables, all optional):
 #   $env:HM_DISTRO = "Ubuntu-24.04"   the WSL distribution to install into (created when missing)
-#   $env:HM_BRANCH = "main"           the branch to install (beta = the test channel)
+#   $env:HM_BRANCH = "stable"         the branch to install (beta = the test channel)
 #   $env:HM_KEEPALIVE = "0"           no task at sign-in (start it yourself: wsl -d <distro>)
-# Remove: wsl -d <distro> -u root -- maxxing uninstall     (the distribution itself: wsl --unregister <distro>)
-#         Unregister-ScheduledTask -TaskName "Harness Maxxing (WSL)" -Confirm:$false
+# Remove: the uninstall.ps1 next to this file (same address, uninstall.ps1): removes Harness Maxxing from the distribution,
+#         the scheduled task, and, only when you say yes, the distribution this script created.
 
 $ErrorActionPreference = "Stop"
 $env:WSL_UTF8 = "1"                    # wsl.exe answers in UTF-16 otherwise
 
 $Distro = if ($env:HM_DISTRO) { $env:HM_DISTRO } else { "Ubuntu-24.04" }
-$Branch = if ($env:HM_BRANCH) { $env:HM_BRANCH } else { "main" }
+$Branch = if ($env:HM_BRANCH) { $env:HM_BRANCH } else { "stable" }
 $TaskName = "Harness Maxxing (WSL)"
 $Raw = "https://raw.githubusercontent.com/makushingu/harness-maxxing/$Branch/install.sh"
 
@@ -78,7 +79,9 @@ Wsl-Out --set-default-version 2 | Out-Null
 Ok "WSL is on"
 
 # ---- 2. the distribution ----------------------------------------------------------------------
+$CreatedByUs = $false
 if (-not (Distro-Exists)) {
+    $CreatedByUs = $true
     Say "installing $Distro (a few minutes)..."
     & wsl.exe --install -d $Distro --no-launch
     if ($LASTEXITCODE -ne 0) { Stop-Install "$Distro could not be installed (wsl --install -d $Distro). See the message above; wsl --list --online shows the names available." }
@@ -119,12 +122,29 @@ Ok "systemd runs in $Distro"
 # ---- 4. the Linux installer -------------------------------------------------------------------
 Say "running the installer inside $Distro..."
 Write-Host ""
-$inner = "command -v curl >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq curl ca-certificates; }; " +
-         "curl -fsSL '$Raw' -o /tmp/hm-install.sh && BRANCH='$Branch' bash /tmp/hm-install.sh; rc=`$?; rm -f /tmp/hm-install.sh; exit `$rc"
+# curl first (a fresh distribution may not have it): apt, dnf or pacman; any other distribution must bring curl itself
+$inner = "command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq curl ca-certificates; " +
+         "elif command -v dnf >/dev/null 2>&1; then dnf install -y -q curl ca-certificates; " +
+         "elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm curl ca-certificates; " +
+         "else echo 'This distribution has no apt, dnf or pacman: install curl in it, then run this command again.' >&2; exit 1; fi; }; " +
+         "curl --proto '=https' --tlsv1.2 -fsSL '$Raw' -o /tmp/hm-install.sh && BRANCH='$Branch' bash /tmp/hm-install.sh; rc=`$?; rm -f /tmp/hm-install.sh; exit `$rc"
 & wsl.exe -d $Distro -u root --cd "~" --exec bash -c $inner
 if ($LASTEXITCODE -ne 0) {
     Stop-Install "the installer stopped (see above). Fix it, then run this command again: every step keeps what is already done."
 }
+
+# what uninstall.ps1 needs to know: the distribution, and whether this script created it (a distribution that was already
+# here is never offered for removal)
+try {
+    $dir = Join-Path $env:LOCALAPPDATA "HarnessMaxxing"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $file = Join-Path $dir "wsl-install.json"
+    $made = $CreatedByUs
+    if ((Test-Path $file) -and -not $CreatedByUs) {
+        try { $prev = Get-Content $file -Raw | ConvertFrom-Json; if ($prev.distro -eq $Distro -and $prev.created) { $made = $true } } catch { }
+    }
+    (@{ distro = $Distro; created = $made } | ConvertTo-Json) | Set-Content -Path $file -Encoding UTF8
+} catch { }
 
 # ---- 5. start with Windows, keep running ------------------------------------------------------
 if ($env:HM_KEEPALIVE -ne "0") {

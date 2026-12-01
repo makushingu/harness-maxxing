@@ -49,6 +49,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `skillOverrides` "name-only" ones); INFO only when `dropped`, else OK. `depcheck.skill_listing` skips
   `disable-model-invocation: true`. `SKILL_LISTING_BUDGET` removed.
 
+## 2.0.0-alpha.180 - 2026-12-01
+
+- Installers: default branch `stable` in `install-macos.sh`, `install.ps1` (`HM_BRANCH`) and the macOS hand-off of `install.sh`; `install.ps1` curl with `--proto '=https' --tlsv1.2`, apt/dnf/pacman for curl, writes `%LOCALAPPDATA%\HarnessMaxxing\wsl-install.json` (`distro`, `created`) read by the new `uninstall.ps1`.
+- `install.sh`: `align_tz` uses `$CRON_SVC`; `firewalld_on` removes the default-zone services except ssh and dhcpv6-client (only when we turn firewalld on); `pkg_install` pacman prints a notice (fd 3 when the spinner is on) before the `-Syu` fallback.
+- `cmd_core`: `is_wsl()` / `check_wsl()` (id `wsl`, WARN when systemd is off, INFO reminder otherwise); hints of `check_crontab`, `check_timezone`, `check_disk` per platform (mac, user mode); `cmd_uninstall` also recognises the macOS wrapper (`Harness Maxxing command`).
+- Cherry-picked from beta (-x): 4592b6586, 1358fc331, ee5538102, 8aa7d1171, cec8d50ba (pkg.install and no-root install fixes).
+- Tests: `test_install_reliability::test_install_from_a_local_copy` fails when `/tmp/.git` exists (the copy sees a git work tree): environment, not code.
+
 ## 2.0.0-alpha.179 - 2026-11-30
 
 - Sidebar: `BrowserLine` removed from `HealthIndicator.tsx` (testids `sidebar-browser`, `sidebar-browser-open`, `sidebar-browser-sleep` gone; the sidebar no longer polls `/api/browser/status`). Keys `browser.profilesOn`, `browser.memWarn`, `browser.sleepShort` dropped (all languages, `translated.json`). Doc 33, skill `maxxing-browser`, `templates/workspace/CLAUDE.md` (CLI table, `maxxing browser` row) and the help topic's index updated: templates are copied only when missing, so the upgrade note edits existing workspaces.

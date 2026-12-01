@@ -1039,6 +1039,29 @@ def check_service() -> Check:
               f"{LOGS_CMD} ; {RESTART_CMD}")
 
 
+def is_wsl(osrelease: str = "/proc/sys/kernel/osrelease") -> bool:
+    """Inside Windows Subsystem for Linux (its kernel says so)."""
+    try:
+        return "microsoft" in Path(osrelease).read_text().lower()
+    except OSError:
+        return False
+
+
+def check_wsl(osrelease: str = "/proc/sys/kernel/osrelease", systemd_dir: str = "/run/systemd/system") -> Check | None:
+    """Windows (WSL 2): systemd must run in the distribution, and Windows stops a distribution nobody uses - the
+    scheduled task of install.ps1 keeps it running (it cannot be seen from here, so it is only a reminder)."""
+    if not is_wsl(osrelease):
+        return None
+    if not Path(systemd_dir).is_dir():
+        return _c("wsl", WARN, "WSL: systemd is off in this distribution", "the service cannot run without it",
+                  "printf '[boot]\\nsystemd=true\\n' >> /etc/wsl.conf ; then in Windows: wsl --shutdown")
+    return _c("wsl", INFO, "WSL: systemd runs",
+              "Windows stops this distribution when nothing uses it, and Harness Maxxing with it; the task "
+              "'Harness Maxxing (WSL)' (Windows Task Scheduler, made by install.ps1) keeps it running",
+              "if Harness Maxxing stops when you close your terminals: run install.ps1 again, or in PowerShell: "
+              "Start-ScheduledTask -TaskName 'Harness Maxxing (WSL)'")
+
+
 def hardening_path() -> Path:
     return UNIT_PATH.with_name(UNIT_PATH.name + ".d") / HARDENING_NAME
 
@@ -1294,7 +1317,13 @@ def check_crontab() -> Check | None:
     enabled = [j for j in jobs if j.get("enabled")]
     text = _crontab_text()
     if text is None:
-        return _c("crontab", FAIL, "cron is not installed", "", f"{pkg.hint('cron')} && systemctl enable --now {pkg.cron_service()}")
+        if mac.is_mac():
+            fix = "crontab is part of macOS (/usr/bin/crontab): check that /usr/bin is in your PATH"
+        elif config.user_mode():
+            fix = f"ask an administrator of this machine: sudo {pkg.hint('cron')} && sudo systemctl enable --now {pkg.cron_service()}"
+        else:
+            fix = f"{pkg.hint('cron')} && systemctl enable --now {pkg.cron_service()}"
+        return _c("crontab", FAIL, "cron is not installed", "", fix)
     missing = [j.get("name") or j.get("id") for j in enabled if str(j.get("id", "\0")) not in text]
     if missing:
         return _c("crontab", WARN, f"{len(missing)} enabled job(s) missing from the crontab",
@@ -1310,10 +1339,15 @@ def check_timezone(cfg: dict) -> Check:
     if cfg.get("system_clock") == "keep":
         return _c("timezone", OK, f"time zone {want}, server clock kept at {sys_tz}",
                   "jobs check their schedule in the configured zone (system_clock = keep)")
+    if mac.is_mac():
+        change = f"sudo systemsetup -settimezone {want}"
+    elif config.user_mode():
+        change = f"ask an administrator: sudo timedatectl set-timezone {want} && sudo systemctl restart {pkg.cron_service()}"
+    else:
+        change = f"timedatectl set-timezone {want} && systemctl restart {pkg.cron_service()}"
     return _c("timezone", WARN, f"config time zone {want} differs from the system zone {sys_tz}",
               "scheduled jobs fire in the system zone, the UI shows times in the config zone",
-              f"timedatectl set-timezone {want} && systemctl restart cron "
-              f"(or: maxxing init --timezone {sys_tz})")
+              f"{change} (or: maxxing init --timezone {sys_tz})")
 
 
 def check_telegram(cfg: dict) -> Check:
@@ -1656,7 +1690,8 @@ def check_disk(cfg: dict) -> Check:
     free_gb, pct = du.free / 1e9, 100 * (du.total - du.free) / du.total
     lvl = FAIL if free_gb < 1 else WARN if (free_gb < 5 or pct > 90) else OK
     return _c("disk", lvl, f"disk {pct:.0f}% used, {free_gb:.1f} GB free", str(p),
-              "" if lvl == OK else f"free space: journalctl --vacuum-size=200M ; {' '.join(pkg.clean_cmd())} ; check ~/.claude/projects")
+              "" if lvl == OK else "free space: " + ("" if mac.is_mac() else "journalctl --vacuum-size=200M ; ")
+              + f"{' '.join(pkg.clean_cmd())} ; check ~/.claude/projects")
 
 
 def check_workspace(cfg: dict) -> Check:
@@ -1802,7 +1837,7 @@ def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -
     steps: list[Callable[[], Check | None]] = [
         check_python, check_uv, check_claude_cli, lambda: check_claude_version(fetch), lambda: check_claude_auth(live),
         lambda: check_skill_listing(cfg), check_setup,
-        check_service, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
+        check_service, check_wsl, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
         lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
         lambda: check_disk(cfg), check_memory, lambda: check_workspace(cfg), check_skills, check_web,
         check_license, lambda: check_git(fetch), check_update_signature,
@@ -2959,7 +2994,8 @@ def cmd_uninstall(a) -> int:
         if d.is_dir() and not d.is_symlink():
             shutil.rmtree(d, ignore_errors=True)
     line(OK, "product skills removed")
-    if BIN_LINK.is_symlink() or (BIN_LINK.is_file() and "claude-maxxing" in BIN_LINK.read_text(errors="ignore")):
+    if BIN_LINK.is_symlink() or (
+            BIN_LINK.is_file() and any(k in BIN_LINK.read_text(errors="ignore") for k in ("claude-maxxing", "Harness Maxxing command"))):
         BIN_LINK.unlink()
         line(OK, f"{BIN_LINK} removed")
     _uninstall_components(changed, a.purge)

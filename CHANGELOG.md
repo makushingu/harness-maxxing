@@ -25,6 +25,16 @@ Fixed:
 - **Phone, tabs view: the tabs come back when the keyboard goes.** They fold away while you type, and stayed hidden after you put the keyboard away (Android's back button, iOS's Done) as long as the message box kept the focus, so the other open sessions could not be seen. They now come back with the keyboard, the place row of the session too.
 - **Claude sees the description of every skill.** Claude Code gives the list of skills (each name and its description) 1 % of the context: with a 200k model, the skills of Claude Code itself already take most of it and those of Harness came with their name only, so Claude picked them less reliably (13 times in 16 instead of 16 on our test). Harness now gives the list 3 % of the context, which fits them all; it costs nothing more when the list is short, and a `skillListingBudgetFraction` of your own in `~/.claude/settings.json` still wins. `maxxing doctor` now tells what the last session really got (the skills listed without their description, by name) instead of an estimate, no longer counts the skills only started with /name, and no longer advises hiding skills: hidden, Claude no longer finds them when you ask for them.
 
+## 2.0.0-alpha.180 - 2026-12-01
+
+Changed:
+- **Mac and Windows installs follow the published versions.** The macOS installer and `install.ps1` now install the `stable` branch like Linux (they took the work in progress before); the Windows command now points to `.../stable/install.ps1`.
+- **Windows: `uninstall.ps1`** removes Harness Maxxing from its WSL distribution, the "Harness Maxxing (WSL)" task and, only on your explicit yes and only if the installer created it, the distribution. `install.ps1` also accepts Fedora and Arch based distributions and downloads over HTTPS only.
+- **`maxxing doctor` knows WSL** (systemd on, reminder of the task that keeps the distribution running), and its fixes are right on a Mac and without root (cron, time zone, disk).
+- **Fedora: the installer closes what Fedora leaves open.** When it turns firewalld on, the services of the default zone other than SSH (cockpit on Fedora Server, mdns, samba-client...) are removed; an existing firewalld is still left alone.
+- **Install fixes:** a missing bubblewrap or socat no longer stops an install without root, a missing fail2ban package is installed, the workspace of an install without root is private, `maxxing uninstall` removes the command on a Mac, and the installer says out loud when Arch needs a full `pacman -Syu`.
+- **Mac: the docs say when it runs** (from sign-in, not boot; nothing runs while the Mac sleeps).
+
 ## 2.0.0-alpha.179 - 2026-11-30
 
 Changed:
