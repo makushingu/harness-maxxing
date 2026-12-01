@@ -1,19 +1,19 @@
-"""Local models (maxxing/local_models.py): Settings -> Local models and the gateway that serves them.
+"""Local models (maxxing/local_models.py): the Local models page and the gateway that serves them.
 
 Signed in:
-  GET    /api/local-models                    {on, url, local_url, ollama, models, servers, backends, keys, machine,
-                                               suggestions, pulls, install}  (only {on, url, local_url} when off)
+  GET    /api/local-models                    {on, url, local_url, models (with their kind), servers, backends, keys,
+                                               machine, voice}  (only {on, url, local_url} when off)
   GET    /api/local-models/key                {value} the default key (from the vault), "" when it is gone
   POST   /api/local-models/keys               {name} -> {key, value}  (the value is shown once)
   POST   /api/local-models/keys/default       a new default key (the old one stops working) -> {key, value}
   DELETE /api/local-models/keys/{id}
   PUT    /api/local-models/backends           {urls: [...]} OpenAI-compatible servers added by hand
-  POST   /api/local-models/install            Ollama's install script (Linux, root) or {manual: true, command}
-  POST   /api/local-models/pull               {name} download a model with Ollama (progress in GET .pulls)
-  DELETE /api/local-models/models/{name}      remove an Ollama model
+Installing an engine, downloading or removing a model: a session does it (the page opens one, skill
+maxxing-local-models), never this API.
 Public, the key is the permission (Authorization: Bearer <key> or x-api-key: <key>):
   GET    /api/local-models/v1/models          OpenAI list of every model found
-  POST   /api/local-models/v1/{chat/completions|completions|embeddings|responses|messages|messages/count_tokens}
+  POST   /api/local-models/v1/{chat/completions|completions|embeddings|responses|messages|messages/count_tokens|
+                             images/generations}
          relayed (streams too) to the server that has the body's `model`
 """
 from __future__ import annotations
@@ -33,8 +33,8 @@ from ..security import require_auth
 
 router = APIRouter(prefix="/api/local-models", tags=["local-models"])
 AUTH = [Depends(require_auth)]
-RELAYED = {"chat/completions", "completions", "embeddings", "responses", "messages", "messages/count_tokens"}
-_tasks: set[asyncio.Task] = set()
+RELAYED = {"chat/completions", "completions", "embeddings", "responses", "messages", "messages/count_tokens",
+           "images/generations"}
 
 
 def _on() -> None:
@@ -101,43 +101,6 @@ async def put_backends(body: Backends):
     return {"backends": urls}
 
 
-@router.post("/install", dependencies=AUTH)
-async def install():
-    _on()
-    return await asyncio.to_thread(lm.start_install)
-
-
-class Pull(BaseModel):
-    name: str = Field(..., max_length=200)
-
-
-@router.post("/pull", dependencies=AUTH)
-async def pull(body: Pull):
-    _on()
-    try:
-        name = lm.clean_model_name(body.name)
-    except ValueError:
-        raise _bad("bad_model", "A model name of the Ollama library, like llama3.2:3b") from None
-    if name in lm._pulls and not lm._pulls[name]["done"]:   # noqa: SLF001
-        return {"ok": True, "name": name}
-    t = asyncio.create_task(lm.pull(name))
-    _tasks.add(t)
-    t.add_done_callback(_tasks.discard)
-    return {"ok": True, "name": name}
-
-
-@router.delete("/models/{name:path}", dependencies=AUTH)
-async def delete_model(name: str):
-    _on()
-    try:
-        name = lm.clean_model_name(name)
-    except ValueError:
-        raise _bad("bad_model", "Not a model name") from None
-    if not await lm.delete(name):
-        raise _bad("not_removed", "Ollama could not remove this model", 502)
-    return {"ok": True}
-
-
 # ---- the gateway -----------------------------------------------------------------------------------------
 def _err(status: int, code: str, msg: str) -> JSONResponse:
     # the OpenAI shape (Anthropic clients read `error.message` too)
@@ -155,7 +118,7 @@ def _gate(request: Request) -> JSONResponse | None:
     if not lm.enabled():
         return _err(404, "not_found", "Local models are off on this server")
     if not lm.check_key(_key_of(request)):
-        return _err(401, "invalid_api_key", "Missing or wrong API key (Settings -> Local models)")
+        return _err(401, "invalid_api_key", "Missing or wrong API key (Local models page -> Address and keys)")
     return None
 
 

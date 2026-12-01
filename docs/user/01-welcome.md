@@ -70,8 +70,9 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
 - **Devices** (Settings -> Features): Claude uses your own computers and phones with the Harness Link app - it sees
   the screen, clicks, types and opens apps; you choose View only or Control per device, watch it live and take over.
   See [Devices](devices).
-- **Local models** (Settings -> Features): the AI models of your server (Ollama, LM Studio...) behind one address and
-  an API key, usable from any app, anywhere your Harness answers; install Ollama and download models in a click. See
+- **Local models** (Settings -> Features): a page with every AI model of your server: text (Ollama, LM Studio...) and
+  images (LocalAI...) behind one address and an API key, usable from any app, anywhere your Harness answers, and the
+  voice models Harness uses; a session installs what is missing. See
   [Local models](local-models).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night

@@ -1911,29 +1911,30 @@ export interface LocalModel {
   id: string
   server: 'ollama' | 'openai'
   source: string
+  kind: LocalKind
   size: number
   family: string
   params: string
   quant: string
   loaded: boolean | null
-  removable: boolean
 }
 export interface LocalKey { id: string; name: string; hint: string; default: boolean; created: number; last_used: number | null }
 export interface LocalServer { source: string; base: string; ok: boolean; count: number; added: boolean }
-export interface LocalPull { status: string; completed: number; total: number; error: string; done: boolean }
+export type LocalKind = 'text' | 'image' | 'embeddings' | 'voice'
+/** The voice models Harness itself uses (Settings -> Voice), shown on the Local models page. */
+export interface LocalHarnessVoice {
+  dictation: { engine: string; ready: boolean; installed: boolean; loaded: string | null; model: string | null; models: { id: string; size_mb: number; present: boolean }[]; install?: { state?: string } | null } | null
+  reading: { engine: string; ready: boolean; voices: { id: string; name: string; lang: string }[]; install?: { state?: string } | null } | null
+}
 export interface LocalModelsStatus {
   on: boolean
   url: string
   local_url: string
   vault_key: string
-  library: string
-  ollama?: { installed: boolean; running: boolean; version: string; url: string }
   models?: LocalModel[]
   servers?: LocalServer[]
   backends?: string[]
   keys?: LocalKey[]
-  machine?: { ram_gb: number; gpu: boolean; os: string }
-  suggestions?: { name: string; gb: number; use: string; fits: boolean }[]
-  pulls?: Record<string, LocalPull>
-  install?: { running: boolean; error: string; log: string; command: string; download: string }
+  machine?: { ram_gb: number; gpu: boolean; os: string; cpus: number }
+  voice?: LocalHarnessVoice
 }

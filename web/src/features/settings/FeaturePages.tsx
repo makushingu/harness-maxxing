@@ -35,6 +35,7 @@ const DESC: Record<PageSetting, TKey> = {
   team_page: 'features.page.team',
   mail_page: 'features.page.mail',
   infra_page: 'features.page.infra',
+  local_models_feature: 'features.page.localModels',
   git_page: 'features.page.git',
   browser_feature: 'browser.feature.desc',
 }

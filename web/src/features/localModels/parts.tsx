@@ -1,42 +1,20 @@
-// Settings -> Local models (/settings/local-models): the switch, the address and the default API key to use the models
-// from anywhere (with examples), the models found on this server (Ollama and other OpenAI-compatible servers), "Add a
-// model" (Ollama library), installing Ollama, the servers added by hand and the other keys.
+// The blocks of the Local models page (LocalModelsPage.tsx): the address and the default key, the keys, the servers, a
+// list of models, and "Ask a session" (installing an engine, adding or removing a model is a session's job: a draft
+// opens in system/harness with the machine and what the scan found).
 import * as React from 'react'
-import { Link } from 'react-router'
-import { LocalModelsFeature } from './LocalModelsFeature'
-import { Copy, Download, Eye, EyeOff, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
+import { Copy, Eye, EyeOff, KeyRound, MessageSquarePlus, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useLang, useT } from '@/i18n'
-import {
-  fetchLocalKey, useDeleteModel, useInstallOllama, useLocalBackends, useLocalModels, useNewDefaultLocalKey, useNewLocalKey,
-  usePullModel, useRevokeLocalKey, useSettings,
-} from '@/lib/queries'
-import type { LocalModelsStatus } from '@/lib/types'
+import { fetchLocalKey, useLocalBackends, useNewDefaultLocalKey, useNewLocalKey, useRevokeLocalKey } from '@/lib/queries'
+import type { LocalModel, LocalModelsStatus } from '@/lib/types'
 import { fmtBytes, fmtRelative } from '@/lib/format'
-import { Badge, Button, CodeBlock, CopyButton, Input, Skeleton, confirm } from '@/components/ui'
+import { Badge, Button, CodeBlock, CopyButton, Input, confirm } from '@/components/ui'
 import { Callout } from '@/features/common'
-import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
+import { draftUrl } from '@/features/agents/EditWithClaude'
+import { SettingsCard } from '@/pages/settings/sections/ui'
+import { useHarnessTopic } from '@/pages/settings/sections/harnessTopic'
 
-export function LocalModelsSettingsSection() {
-  const { data: s } = useSettings()
-  const on = !!s?.local_models_feature
-  const [fast, setFast] = React.useState(false)
-  const { data: st } = useLocalModels(on, fast ? 2000 : 30000)
-  const busy = !!st?.install?.running || Object.values(st?.pulls || {}).some((p) => !p.done)
-  React.useEffect(() => setFast(busy), [busy])
-  if (!on) return <SectionStack><LocalModelsFeature /></SectionStack>
-  if (!st?.models) return <SectionStack><LocalModelsFeature /><Skeleton className="h-40" /></SectionStack>
-  return (
-    <SectionStack>
-      <LocalModelsFeature />
-      <Access st={st} />
-      <Models st={st} />
-      <Servers st={st} />
-      <Keys st={st} />
-    </SectionStack>
-  )
-}
-
-function Access({ st }: { st: LocalModelsStatus }) {
+export function Access({ st, images }: { st: LocalModelsStatus; images?: boolean }) {
   const t = useT()
   const [key, setKey] = React.useState('')
   const [shown, setShown] = React.useState(false)
@@ -49,8 +27,12 @@ function Access({ st }: { st: LocalModelsStatus }) {
     return v
   }
   const masked = def ? `hm-local-••••••••••••${def.hint}` : ''
+  const textModel = st.models?.find((m) => m.kind === 'text')?.id || 'llama3.2:3b'
+  const imageModel = st.models?.find((m) => m.kind === 'image')?.id || 'sd-1.5-ggml'
   const sample = (k: string) =>
-    `curl ${url}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${st.models?.[0]?.id || 'llama3.2:3b'}", "messages": [{"role": "user", "content": "Hello"}]}'`
+    images
+      ? `curl ${url}/images/generations \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${imageModel}", "prompt": "a lighthouse at dawn", "size": "512x512"}'`
+      : `curl ${url}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${textModel}", "messages": [{"role": "user", "content": "Hello"}]}'`
   return (
     <SettingsCard title={t('local.access.title')} description={t('local.access.desc')}>
       <div className="grid gap-4" data-testid="local-models-access">
@@ -106,116 +88,77 @@ function Field({ label, hint, value, testid }: { label: string; hint?: string; v
   )
 }
 
-function Models({ st }: { st: LocalModelsStatus }) {
+/** The request a session gets from this page: the machine, what the scan found, then what to do (skill
+ *  maxxing-local-models has the rules: engines on 127.0.0.1 only, as a service, checked with `maxxing local-models`). */
+export function sessionPrompt(st: LocalModelsStatus, ask: string) {
+  const m = st.machine
+  const found = (st.servers || []).filter((s) => s.ok).map((s) => `${s.source} (${s.count})`).join(', ') || 'none'
+  return [
+    ask,
+    '',
+    `Context (Local models page, skill maxxing-local-models): this server has ${m?.ram_gb ?? '?'} GB of memory, ${m?.cpus ?? '?'} processor cores, ${m?.gpu ? 'a graphics card' : 'no graphics card'} (${m?.os ?? 'linux'}).`,
+    `Model servers found now: ${found}. Models: ${(st.models || []).map((x) => `${x.id} [${x.kind}]`).join(', ') || 'none'}.`,
+    'Pick the engine and the model that suit this machine, keep the engine on 127.0.0.1 as a service, and check the result with `maxxing local-models status`.',
+  ].join('\n')
+}
+
+/** "Ask a session": the requests of this tab (each opens a session draft with the context), or any other request. */
+export function AskSession({ st, title, description, asks, testid }: { st: LocalModelsStatus; title: string; description: string; asks: string[]; testid: string }) {
   const t = useT()
-  const del = useDeleteModel()
-  const [adding, setAdding] = React.useState(false)
-  const o = st.ollama!
-  const pulls = Object.entries(st.pulls || {})
+  const navigate = useNavigate()
+  const topic = useHarnessTopic()
+  const open = (ask: string) => navigate(draftUrl(topic, sessionPrompt(st, ask)))
   return (
-    <SettingsCard
-      title={st.models!.length ? t('local.models.count', { count: st.models!.length }) : t('local.models.title')}
-      description={st.machine && !st.machine.gpu ? t('local.models.noGpu', { ram: st.machine.ram_gb }) : undefined}
-      actions={o.running ? <Button size="sm" onClick={() => setAdding(!adding)} data-testid="local-models-add"><Plus /> {t('local.models.add')}</Button> : undefined}
-    >
-      <div className="grid gap-3">
-        {!o.installed && <Install st={st} />}
-        {o.installed && !o.running && <Callout tone="warning" title={t('local.ollama.stopped')}><code className="font-mono text-[12px]">systemctl start ollama</code></Callout>}
-        {adding && o.running && <AddModel st={st} onDone={() => setAdding(false)} />}
-        {pulls.map(([name, p]) => (
-          <div key={name} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[13px]">
-            <Download className="size-4 text-muted-foreground" />
-            <span className="font-mono">{name}</span>
-            {p.error ? <Badge variant="destructive">{p.error}</Badge> : p.done ? <Badge variant="success">{t('local.pull.done')}</Badge> : (
-              <span className="text-muted-foreground tabular-nums">{p.status}{p.total ? ` · ${Math.floor((p.completed * 100) / p.total)} %` : ''}</span>
-            )}
-          </div>
+    <SettingsCard title={title} description={description}>
+      <div className="flex flex-wrap gap-2" data-testid={testid}>
+        {asks.map((a) => (
+          <Button key={a} size="sm" variant="outline" onClick={() => open(a)}>
+            <MessageSquarePlus /> {a}
+          </Button>
         ))}
-        {st.models!.length ? (
-          <div className="divide-y" data-testid="local-models-list">
-            {st.models!.map((m) => (
-              <div key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-                <span className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">{m.id}</span>
-                <Badge variant="muted">{m.source}</Badge>
-                {m.loaded && <Badge variant="success">{t('local.models.loaded')}</Badge>}
-                <span className="flex-1 text-[12px] text-muted-foreground">{[m.params, m.quant, m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · ')}</span>
-                {m.removable && (
-                  <Button size="sm" variant="ghost" aria-label={t('local.models.remove')} onClick={async () => {
-                    if (await confirm({ title: t('local.models.removeTitle', { name: m.id }), description: t('local.models.removeDesc'), destructive: true })) del.mutate(m.id)
-                  }}>
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : o.running ? <p className="text-[13px] text-muted-foreground">{t('local.models.none')}</p> : null}
+        <Button size="sm" variant="ghost" onClick={() => open('')}>
+          <MessageSquarePlus /> {t('local.ask.other')}
+        </Button>
       </div>
     </SettingsCard>
   )
 }
 
-function Install({ st }: { st: LocalModelsStatus }) {
+/** A list of models (text or images); removing one goes through a session too. */
+export function Models({ st, models, title, empty }: { st: LocalModelsStatus; models: LocalModel[]; title: string; empty: string }) {
   const t = useT()
-  const install = useInstallOllama()
-  const [manual, setManual] = React.useState(false)
-  const i = st.install!
+  const navigate = useNavigate()
+  const topic = useHarnessTopic()
   return (
-    <Callout tone="info" title={t('local.ollama.missing')}>
-      <div className="grid gap-2">
-        <p>{t('local.ollama.missingDesc')}</p>
-        {i.running ? (
-          <p className="text-muted-foreground">{t('local.ollama.installing')}</p>
-        ) : (
-          <div>
-            <Button size="sm" disabled={install.isPending} onClick={async () => setManual(!!(await install.mutateAsync()).manual)} data-testid="local-models-install">
-              <Download /> {t('local.ollama.install')}
-            </Button>
-          </div>
-        )}
-        {(manual || i.error) && (
-          <>
-            {i.error && <p className="text-destructive">{i.error}</p>}
-            <p>{t('local.ollama.manual')}</p>
-            <CodeBlock code={st.machine?.os === 'darwin' ? i.download : i.command} language="bash" />
-          </>
-        )}
-        {i.log && <CodeBlock code={i.log} />}
-      </div>
-    </Callout>
+    <SettingsCard title={models.length ? `${title} · ${models.length}` : title}>
+      {models.length ? (
+        <div className="divide-y" data-testid="local-models-list">
+          {models.map((m) => (
+            <div key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <span className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">{m.id}</span>
+              <Badge variant="muted">{m.source}</Badge>
+              {m.kind === 'embeddings' && <Badge variant="muted">{t('local.use.embeddings')}</Badge>}
+              {m.loaded && <Badge variant="success">{t('local.models.loaded')}</Badge>}
+              <span className="flex-1 text-[12px] text-muted-foreground">{[m.params, m.quant, m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · ')}</span>
+              <Button size="sm" variant="ghost" aria-label={t('local.models.remove')} title={t('local.models.remove')}
+                onClick={() => navigate(draftUrl(topic, sessionPrompt(st, t('local.ask.remove', { name: m.id, source: m.source }))))}>
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">{empty}</p>
+      )}
+    </SettingsCard>
   )
 }
 
-function AddModel({ st, onDone }: { st: LocalModelsStatus; onDone: () => void }) {
-  const t = useT()
-  const pull = usePullModel()
-  const [name, setName] = React.useState('')
-  const have = new Set(st.models!.map((m) => m.id.replace(/:latest$/, '')))
-  const go = (n: string) => pull.mutate(n.trim(), { onSuccess: onDone })
-  return (
-    <div className="grid gap-3 rounded-lg border p-3">
-      <div className="flex flex-wrap gap-2">
-        {st.suggestions!.filter((s) => !have.has(s.name)).map((s) => (
-          <Button key={s.name} size="sm" variant="outline" disabled={!s.fits || pull.isPending} onClick={() => go(s.name)} title={s.fits ? '' : t('local.add.tooBig')}>
-            <span className="font-mono">{s.name}</span>
-            <span className="text-muted-foreground">{t(`local.use.${s.use}` as 'local.use.chat')} · {s.gb} GB</span>
-          </Button>
-        ))}
-      </div>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) go(name) }}>
-        <Input className="max-w-xs font-mono" placeholder="qwen3:14b" value={name} onChange={(e) => setName(e.target.value)} aria-label={t('local.add.name')} />
-        <Button size="sm" type="submit" disabled={!name.trim() || pull.isPending}><Download /> {t('local.add.pull')}</Button>
-        <a className="text-[12px] text-muted-foreground underline" href={st.library} target="_blank" rel="noreferrer">{t('local.add.library')}</a>
-      </form>
-    </div>
-  )
-}
-
-function Servers({ st }: { st: LocalModelsStatus }) {
+export function Servers({ st }: { st: LocalModelsStatus }) {
   const t = useT()
   const save = useLocalBackends()
   const [url, setUrl] = React.useState('')
-  const others = st.servers!.filter((s) => s.source !== 'Ollama')
+  const others = st.servers!
   return (
     <SettingsCard title={t('local.servers.title')} description={t('local.servers.desc')}>
       <div className="grid gap-3">
@@ -244,7 +187,7 @@ function Servers({ st }: { st: LocalModelsStatus }) {
   )
 }
 
-function Keys({ st }: { st: LocalModelsStatus }) {
+export function Keys({ st }: { st: LocalModelsStatus }) {
   const t = useT()
   const lang = useLang()
   const create = useNewLocalKey()

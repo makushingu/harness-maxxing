@@ -1,38 +1,36 @@
-"""`maxxing local-models` - the AI models that run on this server (Settings -> Local models), from a terminal.
+"""`maxxing local-models` - the AI models that run on this server (the Local models page), from a terminal.
 
-    maxxing local-models status [--json]     Ollama, the models found, the address and the keys
+    maxxing local-models status [--json]     every model found (text, image, embeddings, voice), the address, the keys
     maxxing local-models url                 the address to give an OpenAI / Anthropic client (+ the local one)
     maxxing local-models key                 the default API key (also in the Keys vault: $LOCAL_MODELS_API_KEY)
     maxxing local-models key new NAME        another key (shown once)
     maxxing local-models key revoke ID       a key stops working
-    maxxing local-models pull NAME           download a model with Ollama (a name of ollama.com/library)
-    maxxing local-models rm NAME             remove an Ollama model
-    maxxing local-models install             install Ollama (Linux, root), or print the command to run
+    maxxing local-models server add URL      serve the models of an OpenAI-compatible server the scan does not find
+    maxxing local-models server rm URL       stop serving it
     maxxing local-models enable|disable      switch the feature on / off (as Settings -> Features)
+
+Engines and models are installed with their own tools (ollama pull, LocalAI's API...): skill maxxing-local-models.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import sys
-import time
 
 from . import cli
 
 
 def _configure(p) -> None:
     sub = p.add_subparsers(dest="cmd")
-    s = sub.add_parser("status", help="Ollama, the models found, the address and the keys")
+    s = sub.add_parser("status", help="the models found, the address and the keys")
     s.add_argument("--json", action="store_true")
     sub.add_parser("url", help="the address of the models (OpenAI and Anthropic clients)")
     s = sub.add_parser("key", help="the default API key; `key new NAME`, `key revoke ID`")
     s.add_argument("action", nargs="?", choices=["show", "new", "revoke"], default="show")
     s.add_argument("arg", nargs="?", default="")
-    s = sub.add_parser("pull", help="download a model with Ollama")
-    s.add_argument("name")
-    s = sub.add_parser("rm", help="remove an Ollama model")
-    s.add_argument("name")
-    sub.add_parser("install", help="install Ollama (Linux, root) or print the command")
+    s = sub.add_parser("server", help="`server add URL` / `server rm URL`: an OpenAI-compatible server to serve")
+    s.add_argument("action", choices=["add", "rm"])
+    s.add_argument("url")
     sub.add_parser("enable", help="switch the feature on (Settings -> Features)")
     sub.add_parser("disable", help="switch the feature off")
 
@@ -48,7 +46,7 @@ def _handler(a) -> int:
         config.update_config(local_models_feature=cmd == "enable")
         if cmd == "enable":
             lm.ensure_default_key()
-        print("Local models: " + ("on (Settings -> Local models)" if cmd == "enable" else "off"))
+        print("Local models: " + ("on (the Local models page)" if cmd == "enable" else "off"))
         return 0
     if not lm.enabled():
         print("Local models are off: `maxxing local-models enable` (or Settings -> Features)", file=sys.stderr)
@@ -58,15 +56,12 @@ def _handler(a) -> int:
         if a.json:
             print(json.dumps(st, indent=2))
             return 0
-        o = st["ollama"]
-        print("Ollama: " + (f"running ({o['version']})" if o["running"] else "installed, not running" if o["installed"]
-                            else "not installed (`maxxing local-models install`)"))
         print(f"Address: {st['url'] or '(no public URL: Settings -> General)'}")
         print(f"On this server: {st['local_url']}")
         print(f"Models ({len(st['models'])}):")
         for m in st["models"]:
             extra = " · ".join(x for x in (m["params"], m["quant"], _size(m["size"]), "loaded" if m["loaded"] else "") if x)
-            print(f"  {m['id']:<36} {m['source']:<20} {extra}")
+            print(f"  {m['id']:<36} {m.get('kind', 'text'):<10} {m['source']:<20} {extra}")
         for s in st["servers"]:
             if s["added"] and not s["ok"]:
                 print(f"  ! {s['base']} is not answering")
@@ -82,7 +77,7 @@ def _handler(a) -> int:
         if a.action == "show":
             v = lm.default_key_value()
             if not v:
-                print("The default key is no longer in the vault: Settings -> Local models -> New default key",
+                print("The default key is no longer in the vault: Local models page -> Access -> New default key",
                       file=sys.stderr)
                 return 1
             print(v)
@@ -101,47 +96,18 @@ def _handler(a) -> int:
             return 1
         print("Revoked")
         return 0
-    if cmd in ("pull", "rm"):
+    if cmd == "server":
         try:
-            name = lm.clean_model_name(a.name)
+            url = lm.clean_backend(a.url)
         except ValueError:
-            print("A model name of the Ollama library, like llama3.2:3b", file=sys.stderr)
+            print("An address: http(s)://host:port of an OpenAI-compatible server", file=sys.stderr)
             return 2
-        if cmd == "rm":
-            ok = asyncio.run(lm.delete(name))
-            print("Removed" if ok else "Ollama could not remove it", file=sys.stdout if ok else sys.stderr)
-            return 0 if ok else 1
-        return _pull(lm, name)
-    if cmd == "install":
-        out = lm.start_install()
-        if out.get("manual"):
-            print(f"Run as root on this server:\n  {out['command']}\n(macOS: {out['download']})")
-            return 0
-        if out["error"]:
-            print(out["error"], file=sys.stderr)
-            return 1
-        print("Installing Ollama (a minute or two): `maxxing local-models status` tells when it runs")
+        have = lm.backends()
+        lm.set_backends([*have, url] if a.action == "add" else [u for u in have if u != url])
+        print(("Added: " if a.action == "add" else "Removed: ") + url)
         return 0
     return 2
 
 
-def _pull(lm, name: str) -> int:
-    async def run() -> dict:
-        task = asyncio.create_task(lm.pull(name))
-        while not task.done():
-            st = lm.pulls().get(name) or {}
-            pct = f" {st['completed'] * 100 // st['total']}%" if st.get("total") else ""
-            print(f"\r{st.get('status', 'starting')}{pct}".ljust(60), end="", flush=True)
-            await asyncio.sleep(0.5)
-        print()
-        return lm.pulls().get(name) or {}
-    st = asyncio.run(run())
-    if st.get("error"):
-        print(st["error"], file=sys.stderr)
-        return 1
-    print(f"{name}: ready ({time.strftime('%H:%M')})")
-    return 0
-
-
-cli.register("local-models", "the AI models of this server behind one address and API keys (Ollama & co.)",
+cli.register("local-models", "the AI models of this server: scan, one address and API keys",
              _configure, _handler)

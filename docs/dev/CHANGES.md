@@ -11,10 +11,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`
   (`maxxing local-models`), config `local_models_feature` (off) + `local_models_backends`, state
   `<state>/local_models.json` (key hashes, 0600), vault key `LOCAL_MODELS_API_KEY` (default key). Web
-  `features/localModels/` (Settings -> Local models, switch in Features), i18n group `local`. Skill
+  `features/localModels/` (page `/local-models` in the sidebar, switch in Features: text, images, voice, address and
+  keys, servers), i18n group `local`. Read only: installing an engine or a model = a
+  session draft (skill `maxxing-local-models`); gateway also relays `/v1/images/generations`; model `kind` from
+  `/v1/models/capabilities`. CLI `maxxing local-models server add|rm URL`. Skill
   `maxxing-local-models`, docs `docs/user/40-local-models.md`, API.md#local-models, INTERNALS.md. Workspace template:
   rows in `CLAUDE.md` and the help index (copied only when missing: upgrade note to write at release). Tests
-  `tests/test_local_models.py` (fake Ollama).
+  `tests/test_local_models.py` (fake Ollama, fake LocalAI).
 
 - PR #193 (g0shtj0sh): phone, `globals.css`: `session-browser-ask` / `session-device-ask` text on a full row (`flex-basis`), buttons on the next line; with `html[data-kbd-open]` and the column's `[data-kbd-box]` focused, `session-browser` / `session-devices` / `session-approvals` (new testid in Approvals.tsx) shrink to `max(3.5rem, 20 % of --vvh)` and scroll. Bench /root/work/tmp/pw/pr193.mjs (iPhone 13, keyboard 330 px: composer bottom 448 -> 326 for a 334 px view).
 

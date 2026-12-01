@@ -722,19 +722,23 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 
 - `local_models.py`: discovery (`discover()`, cached 5 s: Ollama `/api/version|tags|ps` at `MAXXING_OLLAMA_URL` /
   `OLLAMA_HOST` / 127.0.0.1:11434; `/v1/models` on 127.0.0.1 ports of `PROBE_PORTS` (LM Studio 1234, llama.cpp 8080 and
-  9931, vLLM 8000; never our own port) and on `local_models_backends`); first server wins a duplicate model id;
-  `route(model)` looks again once (fresh) when a model is unknown.
+  9931, vLLM 8000, LocalAI 8090; never our own port) and on `local_models_backends`); first server
+  wins a duplicate model id; `route(model)` looks again once (fresh) when a model is unknown. Each model has a `kind`
+  (text, image, embeddings, voice): from `/v1/models/capabilities` when the server has it (LocalAI), else from its name
+  (`kind_of`).
 - Keys in `<state>/local_models.json` (0600): `{keys: [{id, name, hash: sha256, hint: last 4, default, created,
   last_used}]}`; values `hm-local-<43 urlsafe>`. The default key's value also goes to the vault (`LOCAL_MODELS_API_KEY`),
   removed with it. `check_key` compares hashes with `hmac.compare_digest`; last use kept in memory, written at most
   once a minute.
-- Install: Ollama's `install.sh` under `systemd-run --unit maxxing-ollama-install` (root, Linux, not in
-  `MAXXING_SPAWN=direct`), log `<state>/local_models_install.log`. Pulls: `/api/pull` streamed in an asyncio task,
-  progress in memory (`pulls()`, kept 10 min).
+- Read only: no install, pull or delete. The page's "Ask a session" buttons open a session draft (`draftUrl` in the
+  harness topic, `sessionPrompt()` adds the machine and the scan) and the skill `maxxing-local-models` does the work.
+- `harness_voice()`: what `voice.status()` and `tts.status()` say (dictation models, Piper voices), shown on the page;
+  installed through `/api/voice/install` and `/api/voice/tts/install`.
 - Gateway: `api/local_models.py` (`/api/local-models/v1/*` public in `bodylimit._public`, cap `GATEWAY_MAX`);
   httpx stream relayed with `StreamingResponse` (`x-accel-buffering: no`), client closed in a background task.
-- CLI `cmd_local_models.py`; skill `maxxing-local-models`; web `features/localModels/` (route
-  `/settings/local-models`, i18n group `local`). Config `local_models_feature`, `local_models_backends` (backed up).
+- CLI `cmd_local_models.py`; skill `maxxing-local-models`; web `features/localModels/` (page `/local-models`,
+  `?tab=overview|text|images|voice|access|servers`, sidebar entry `local_models_feature`, i18n group `local`). Config
+  `local_models_feature`, `local_models_backends` (backed up).
 
 ## maxxing.mcp  (owner: organisation)
 Claude Code owns the data: user scope = `mcpServers` of `.claude.json` (in `CLAUDE_CONFIG_DIR` when Harness has its

@@ -1,4 +1,5 @@
-"""Local models: discovery (a fake Ollama), keys, the public gateway (auth, routing, streaming), the page routes."""
+"""Local models: discovery (a fake Ollama, a fake LocalAI), keys, the public gateway (auth, routing, streaming), the
+page routes."""
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -58,6 +59,33 @@ class FakeOllama(BaseHTTPRequestHandler):
         self._json({})
 
 
+class FakeLocalAI(FakeOllama):
+    jobs: dict[str, int] = {}
+
+    def do_GET(self):
+        if self.path == "/v1/models":
+            return self._json({"data": [{"id": "sd-1.5-ggml"}, {"id": "whisper-1"}]})
+        if self.path == "/v1/models/capabilities":
+            return self._json({"data": [{"id": "sd-1.5-ggml", "capabilities": ["image"]},
+                                        {"id": "whisper-1", "capabilities": ["transcript"]}]})
+        if self.path.startswith("/models/jobs/"):
+            n = self.jobs["j1"] = self.jobs.get("j1", 0) + 1
+            return self._json({"processed": n >= 2, "message": "downloading", "current_bytes": 50 * n,
+                               "total_bytes": 100, "progress": 50 * n})
+        self._json({"error": "no"}, 404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        SEEN.append({"path": self.path, "body": body})
+        if self.path == "/models/apply":
+            return self._json({"uuid": "j1", "status": "/models/jobs/j1"})
+        if self.path.startswith("/models/delete/"):
+            return self._json({})
+        if self.path == "/v1/images/generations":
+            return self._json({"data": [{"b64_json": "x"}], "model": body.get("model")})
+        self._json({"error": "no"}, 404)
+
+
 @pytest.fixture
 def ollama(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeOllama)
@@ -69,6 +97,17 @@ def ollama(monkeypatch):
     yield srv
     srv.shutdown()
     lm.forget()
+
+
+@pytest.fixture
+def localai(monkeypatch, ollama):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLocalAI)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(lm, "PROBE_PORTS", {srv.server_port: "LocalAI"})
+    FakeLocalAI.jobs.clear()
+    lm.forget()
+    yield srv
+    srv.shutdown()
 
 
 @pytest.fixture
@@ -94,7 +133,7 @@ def test_the_page_shows_the_models_the_address_and_a_default_key(on):
     s = on.get("/api/local-models").json()
     assert s["on"] and s["url"] == "https://ui.example.com/api/local-models/v1"
     assert s["local_url"].endswith("/api/local-models/v1")
-    assert s["ollama"]["running"] and s["ollama"]["version"] == "9.9.9"
+    assert s["servers"][0] == {"source": "Ollama", "base": s["servers"][0]["base"], "ok": True, "count": 2, "added": False}
     ids = {m["id"]: m for m in s["models"]}
     assert ids["llama3.2:3b"]["loaded"] is True and ids["llama3.2:3b"]["params"] == "3.2B"
     assert ids["nomic-embed-text:latest"]["loaded"] is False
@@ -189,12 +228,26 @@ def test_backends_are_checked_and_listed(on):
                       "added": True}]
 
 
-def test_delete_a_model_and_bad_names(on):
-    assert on.delete("/api/local-models/models/llama3.2:3b").status_code == 200
-    assert SEEN[-1]["path"] == "/api/delete"
-    assert on.post("/api/local-models/pull", json={"name": "bad name;rm"}).status_code == 400
+def test_the_page_says_what_each_model_does_and_shows_the_voice_of_harness(on, localai):
+    s = on.get("/api/local-models").json()
+    kinds = {m["id"]: m["kind"] for m in s["models"]}
+    assert kinds == {"llama3.2:3b": "text", "nomic-embed-text:latest": "embeddings", "sd-1.5-ggml": "image",
+                     "whisper-1": "voice"}
+    assert [x["source"].split(" (")[0] for x in s["servers"]] == ["Ollama", "LocalAI"]
+    assert set(s["voice"]) == {"dictation", "reading"}
+    assert "install" not in s and "pulls" not in s                 # installing is a session's job, never this API
 
 
-def test_install_is_manual_in_tests(on):
-    r = on.post("/api/local-models/install").json()
-    assert r["manual"] is True and "ollama.com/install.sh" in r["command"]
+def test_no_install_download_or_remove_routes(on):
+    assert on.post("/api/local-models/install", json={}).status_code in (404, 405)
+    assert on.post("/api/local-models/pull", json={"name": "x"}).status_code in (404, 405)
+    assert on.delete("/api/local-models/models/llama3.2:3b").status_code in (404, 405)
+
+
+def test_the_gateway_relays_images_to_localai(on, localai):
+    on.get("/api/local-models")
+    value = on.get("/api/local-models/key").json()["value"]
+    r = _anon(on).post("/api/local-models/v1/images/generations", headers={"Authorization": f"Bearer {value}"},
+                       json={"model": "sd-1.5-ggml", "prompt": "a cat"})
+    assert r.status_code == 200 and r.json()["model"] == "sd-1.5-ggml"
+    assert SEEN[-1]["path"] == "/v1/images/generations"

@@ -17,7 +17,6 @@ import { SettingsCard, SectionStack } from './ui'
 import { BADGE_PAGES, NAV } from '@/components/shell/nav'
 import { BrowserFeature } from '@/features/browser/BrowserFeature'
 import { DevicesFeature } from '@/features/devices/DevicesFeature'
-import { LocalModelsFeature } from '@/features/localModels/LocalModelsFeature'
 
 export function FeaturesSection() {
   const t = useT()
@@ -82,7 +81,6 @@ export function FeaturesSection() {
 
       <BrowserFeature link />
       <DevicesFeature link />
-      <LocalModelsFeature link />
     </SectionStack>
   )
 }

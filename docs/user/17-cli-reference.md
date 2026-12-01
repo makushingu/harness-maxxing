@@ -367,12 +367,11 @@ See [Harness Browser](33-browser.md).
 | Command | Purpose |
 |---|---|
 | `maxxing local-models enable` / `disable` | switch the feature on or off (as Settings -> Features) |
-| `maxxing local-models status [--json]` | Ollama, every model found (Ollama, LM Studio, llama.cpp, vLLM, servers added), the address and the keys |
+| `maxxing local-models status [--json]` | every model found with what it does (text, image, embeddings, voice), the servers, the address and the keys |
 | `maxxing local-models url` | the address for OpenAI / Anthropic clients, and the one for this server |
 | `maxxing local-models key` | the default API key (also `$LOCAL_MODELS_API_KEY`) |
 | `maxxing local-models key new NAME` / `key revoke ID` | another key (shown once) / stop a key |
-| `maxxing local-models pull NAME` / `rm NAME` | download / remove an Ollama model (a name of ollama.com/library) |
-| `maxxing local-models install` | install Ollama (Linux, as root), or print the command to run |
+| `maxxing local-models server add URL` / `server rm URL` | serve an OpenAI-compatible engine the scan does not find (another port or machine) |
 
 See [Local models](40-local-models.md).
 

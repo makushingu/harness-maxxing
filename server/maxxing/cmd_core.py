@@ -2749,7 +2749,7 @@ def _cfg_update(p: argparse.ArgumentParser) -> None:
 # ---- status --------------------------------------------------------------------------------
 # optional pages (Settings -> Features): a session reads them here to offer one that is off before building a substitute
 OPTIONAL_PAGES = (("agents_page", "Agents"), ("tasks_page", "Tasks"), ("team_page", "Team"), ("mail_page", "E-mail"),
-                  ("infra_page", "Infra"), ("git_page", "Git"))
+                  ("infra_page", "Infra"), ("git_page", "Git"), ("local_models_feature", "Local models"))
 
 
 def collect_status() -> dict:

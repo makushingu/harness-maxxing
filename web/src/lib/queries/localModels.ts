@@ -32,14 +32,7 @@ export function useLocalBackends() {
   return useMut((urls: string[]) => api.put<{ backends: string[] }>('/api/local-models/backends', { urls }), { invalidate: [keys.all] })
 }
 
-export function useInstallOllama() {
-  return useMut(() => api.post<{ manual?: boolean; command: string; download: string; error: string }>('/api/local-models/install', {}), { invalidate: [keys.all] })
-}
-
-export function usePullModel() {
-  return useMut((name: string) => api.post<Ok>('/api/local-models/pull', { name }), { invalidate: [keys.all] })
-}
-
-export function useDeleteModel() {
-  return useMut((name: string) => api.del<Ok>(`/api/local-models/models/${name.split('/').map(seg).join('/')}`), { invalidate: [keys.all] })
+/** The voice models of Harness (Settings -> Voice): install dictation (faster-whisper) or reading aloud (Piper). */
+export function useInstallHarnessVoice() {
+  return useMut((what: 'dictation' | 'reading') => api.post<unknown>(what === 'dictation' ? '/api/voice/install' : '/api/voice/tts/install', {}), { invalidate: [keys.all, ['voice']] })
 }

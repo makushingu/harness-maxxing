@@ -56,6 +56,7 @@ const routes: RouteObject[] = [
           { path: 'team', lazy: page(() => import('./features/team/TeamPage'), ['team']) },
           { path: 'infra', lazy: page(() => import('./features/infra/InfraPage'), ['infra']) },
           { path: 'mail', lazy: page(() => import('./features/mail/MailPage'), ['mail']) },
+          { path: 'local-models', lazy: page(() => import('./features/localModels/LocalModelsPage'), ['local']) },
           { path: 'browser', element: <BrowserMoved /> },
           // Settings & docs
           { path: 'settings/:section?', lazy: page(() => import('./pages/settings'), ['settings', 'auth', 'show', 'tasks', 'team', 'vmode', 'listen']) },

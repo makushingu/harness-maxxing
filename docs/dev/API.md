@@ -1008,25 +1008,23 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 
 ## Local models
 
-`maxxing/local_models.py`, Settings -> Features -> `local_models_feature` (off by default). Signed in:
+`maxxing/local_models.py`, the Local models page (`/local-models`, Settings -> Features -> `local_models_feature`, off by default). Signed in:
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/local-models` | `{on, url, local_url, vault_key, library}`; when on also `ollama {installed, running, version, url}`, `models [{id, server: ollama\|openai, source, size, family, params, quant, loaded, removable}]`, `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os}`, `suggestions [{name, gb, use, fits}]`, `pulls {name: {status, completed, total, error, done}}`, `install {running, error, log, command, download}`. Makes the default key on first call. |
+| GET | `/api/local-models` | `{on, url, local_url, vault_key}`; when on also `models [{id, server: ollama\|openai, source, kind: text\|image\|embeddings\|voice, size, family, params, quant, loaded}]`, `servers [{source, base, ok, count, added}]`, `backends [url]`, `keys [{id, name, hint, default, created, last_used}]`, `machine {ram_gb, gpu, os, cpus}`, `voice {dictation, reading}` (Harness's own voice models). Makes the default key on first call. |
 | GET | `/api/local-models/key` | `{value}` the default key from the vault (`LOCAL_MODELS_API_KEY`), `""` when it no longer matches |
 | POST | `/api/local-models/keys` | `{name}` -> `{key, value}` (value shown once); 400 `too_many_keys` (50) |
 | POST | `/api/local-models/keys/default` | a new default key (the old one stops) -> `{key, value}` |
 | DELETE | `/api/local-models/keys/{id}` | 404 `not_found` |
 | PUT | `/api/local-models/backends` | `{urls: [http(s)://host:port[/v1]]}` (20 max) -> `{backends}`; 400 `bad_url` |
-| POST | `/api/local-models/install` | Ollama's script in unit `maxxing-ollama-install` (Linux, root) -> `install`; else `{manual: true, command, download}` |
-| POST | `/api/local-models/pull` | `{name}` (Ollama library name) -> `{ok, name}`; progress in GET `pulls`; 400 `bad_model` |
-| DELETE | `/api/local-models/models/{name}` | remove an Ollama model; 502 `not_removed` |
+Installing an engine, downloading or removing a model is not an API: the page opens a session draft (skill `maxxing-local-models`).
 
 Mutations need the feature on (409 `off`).
 
 **Gateway** (public; the key is the permission: `Authorization: Bearer <key>` or `x-api-key: <key>`; body cap 32 MB):
 `GET /api/local-models/v1/models` (OpenAI list of every model found), `POST /api/local-models/v1/{chat/completions,
-completions, embeddings, responses, messages, messages/count_tokens}` relayed as is (streams unbuffered) to
+completions, embeddings, responses, messages, messages/count_tokens, images/generations}` relayed as is (streams unbuffered) to
 `<server>/v1/<path>` of the server that has the body's `model`. Only `content-type`, `accept`, `anthropic-version` and
 `anthropic-beta` are forwarded (never the key). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
 `not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`), 404

@@ -19,7 +19,7 @@ export const GROUPS = {
   browser: ['browser'],
   // Devices (Settings -> Devices, the session line, the live view window, an agent's devices)
   devices: ['devices'],
-  // Local models (Settings -> Local models, its switch in Settings -> Features)
+  // the Local models page (/local-models)
   local: ['local'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
