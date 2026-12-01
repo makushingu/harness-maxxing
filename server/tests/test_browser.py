@@ -2415,3 +2415,53 @@ def test_a_waiting_turn_with_a_session_that_is_not_text_does_not_break_the_sessi
     exits._wcache = (None, [])
     assert [w["session"] for w in exits._waiters()] == ["s3"]
     assert client.get("/api/sessions").status_code == 200
+
+
+async def _fake_child(code: str):
+    from maxxing.browser import cdm
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", code, stdin=asyncio.subprocess.PIPE,
+                                                stdout=asyncio.subprocess.PIPE)
+    return cdm.Child(proc)
+
+
+def test_a_dead_tools_child_or_a_text_error_is_a_runtime_error_the_pool_restarts_on():
+    async def dead():
+        c = await _fake_child("import sys; sys.exit(0)")
+        await c.proc.wait()
+        await asyncio.sleep(0.2)
+        with pytest.raises(RuntimeError):
+            await c.call("tools/call", {"name": "x"}, timeout=3)
+
+    async def text_error():
+        c = await _fake_child("import sys, json\nm = json.loads(sys.stdin.readline())\n"
+                              "print(json.dumps({'id': m['id'], 'error': 'boom'}), flush=True)\nsys.stdin.readline()")
+        try:
+            with pytest.raises(RuntimeError, match="boom"):
+                await c.call("tools/call", {}, timeout=5)
+        finally:
+            await c.stop()
+    asyncio.run(dead())
+    asyncio.run(text_error())
+
+
+@pytest.mark.parametrize("raw", ["[]", '"x"', "null", '{"version": "@", "tools": 5}'])
+def test_a_damaged_tools_list_reads_as_nothing(raw):
+    from maxxing import browser
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "tools.json").write_text(raw.replace("@", str(cdm.unit.CDM_VERSION)))
+    try:
+        assert isinstance(cdm.shipped_tools(), list)
+    finally:
+        (browser.home() / "tools.json").unlink()
+
+
+def test_a_saved_tab_with_a_long_key_is_found_again():
+    from maxxing import browser
+    from maxxing.browser import tabs as tabs_mod
+    t = tabs_mod.Tabs("longkey")
+    browser.tabs_dir().mkdir(parents=True, exist_ok=True)
+    t.file().write_text(json.dumps({"tabs": [{"key": "k" * 30, "url": "https://a.example", "at": 1, "nav": "me"}]}))
+    t.load()
+    (key,) = t.items
+    assert t.items[key]["key"] == key
