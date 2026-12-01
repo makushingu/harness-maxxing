@@ -361,8 +361,8 @@ def parse_patch(raw: str, full: bool = False) -> dict:
             cut = True
             break
         t, s = ln[0], ln[1:]
-        if not full and len(s) > MAX_LINE_CHARS:
-            s, cut = s[:MAX_LINE_CHARS] + " …", True
+        if len(s) > MAX_LINE_CHARS:                    # even when showing everything: a minified file is one line of MB
+            s, cut = s[:MAX_LINE_CHARS] + " …", cut or not full     # shown whole: no "Show all" that does nothing
         hunks[-1]["lines"].append({"t": t, "o": o if t != "+" else None, "n": n if t != "-" else None, "s": s})
         total += 1
         if t != "+":

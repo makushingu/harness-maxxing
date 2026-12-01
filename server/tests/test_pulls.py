@@ -362,7 +362,8 @@ def test_a_minified_line_is_cut_until_everything_is_asked():
     raw = "@@ -1 +1 @@\n-" + "x" * 50_000 + "\n+" + "y" * 50_000 + "\n"
     d = parse_patch(raw)
     assert d["cut"] and all(len(ln["s"]) <= MAX_LINE_CHARS + 2 for ln in d["hunks"][0]["lines"])
-    assert len(parse_patch(raw, full=True)["hunks"][0]["lines"][1]["s"]) == 50_000
+    full = parse_patch(raw, full=True)          # everything asked: still capped, and nothing more to ask for
+    assert not full["cut"] and all(len(ln["s"]) <= MAX_LINE_CHARS + 2 for ln in full["hunks"][0]["lines"])
 
 
 def test_the_log_of_a_failed_job_is_read_to_its_error(client, gh):
