@@ -100,7 +100,7 @@ When an engine cannot do something Harness asks for, it says so: the action is g
 for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
 turn still runs without them.
 
-Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode).
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode). Several subscription accounts of one engine: [Accounts](engine-accounts).
 
 ## Rules and the Sandbox
 

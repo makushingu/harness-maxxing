@@ -97,7 +97,7 @@ function ClaudeStatusCard({ onReplace }: { onReplace?: () => void }) {
 }
 
 /** Paste a `claude setup-token` OAuth token or an Anthropic API key, then the server tests it. */
-function ClaudeAuthForm({ onDone }: { onDone?: () => void }) {
+export function ClaudeAuthForm({ onDone, subscriptionOnly }: { onDone?: () => void; subscriptionOnly?: boolean }) {
   const t = useT()
   const [kind, setKind] = React.useState<'oauth_token' | 'api_key'>('oauth_token')
   const [value, setValue] = React.useState('')
@@ -126,7 +126,7 @@ function ClaudeAuthForm({ onDone }: { onDone?: () => void }) {
         setKind(v as typeof kind)
         setError(null)
       }}>
-      <TabsList className="w-full sm:w-auto">
+      <TabsList className={subscriptionOnly ? 'hidden' : 'w-full sm:w-auto'}>
         <TabsTrigger value="oauth_token" className="flex-1">
           <Terminal /> {t('claude.tabSubscription')}
         </TabsTrigger>

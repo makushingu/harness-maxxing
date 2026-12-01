@@ -844,6 +844,45 @@ they are only reached through the driver (`account()`, `doctor()`, `record_auth`
 pages. Reducing the list is welcome work: move the knowledge behind a method of `contract.Engine` or a module name read
 from the registry, lower the count, commit `engine_boundary.json`.
 
+## 9. Accounts
+
+An engine that signs in to a SUBSCRIPTION can hold several of them (Settings -> Providers): the user adds, names,
+switches and removes accounts, and may let Harness switch by itself at the usage limit. The store and the switch are
+`engines/accounts.py`; the engine module only says what its live credential is. Two functions make an engine "support
+accounts" (`accounts.supported`), two more are optional:
+
+| Module function | |
+|---|---|
+| `account_capture() -> dict \| None` | the live subscription credential as an opaque dict, None when not signed in with a subscription (an API key is none). Read often: no network, no side effect |
+| `account_apply(cred) -> None` | make `cred` THE live credential and leave exactly one (write the file atomically, mode 0600 - `accounts.write_private`; set or clear the secrets that would win over it); forget what was seen with the other account (quota files, sign-in check) |
+| `account_same(a, b) -> bool` | optional: do they belong to the same person? Default: equal dicts. Give it when the engine refreshes its tokens IN PLACE in a file shared by all accounts (Codex): a turn of the previous account then rewrites the file after a switch, and `ensure` recognizes whose tokens it holds, keeps them in that account's copy and puts the active account back |
+| `account_clear() -> None` | optional: sign out (the last account was removed) |
+
+**The store.** secrets.json, key `engine_accounts` (0600, never in the config or a backup):
+`{engine: {active, items: [{id, label, added, cred, limited_until}], pending?: {label, until}}}`. Ids are random.
+A credential never leaves it: not in an API body (`/api/engines/{id}/accounts`), the journal, the feed, a log, an error
+or the CLI. The engine's data that must stay shared (transcripts used by resume, MCP servers and their sign-ins,
+settings, skills, rollouts, the thread map) is never per account.
+
+**Reading the live credential** (`accounts.sync`): none stored yet: it becomes "Account 1"; it is the active one's
+(same person): the stored copy follows (token rotation); it is another stored account's: with `account_same`, the active
+account is put back (a foreign refresh), without it, that account was signed in again and becomes active; it is
+nobody's: after `begin_add` (marker, 15 minutes) a NEW account, else it replaces the active one's credential (the
+behaviour of a user with one account). The routes of an engine's sign-in call `accounts.signed_in(engine)` when it
+succeeds (the token form, the device-code watcher): a module with its own sign-in route does the same.
+
+**The switch.** `accounts.use` captures the credential it leaves, applies the other one and resets the per-account
+caches. A running turn keeps its account (its environment is fixed when its process starts). Automatic switch (config
+`account_auto_switch`): `accounts.pre_launch(engine)` before a launch, and `accounts.on_limit(engine, text, error)` after
+a turn - `Engine.failure_kind` says "limit", `Engine.limit_reset` when the account is back (1 hour when it does not
+know). The runner then runs the same message once more; it is the only place, so sessions, agents and scheduled jobs
+are covered alike. An engine whose limit messages are not read by `failure_kind` is never switched.
+
+Hooks of an engine that reads its sign-in from the environment of the turn (Claude Code) must make the environment
+follow the stored credential in `launch`; a file-based one (Codex) needs nothing more than `account_apply`.
+Unverified on real accounts: resuming a thread under another account of the same provider, and Codex's in-place
+refresh (the identity is read in the id token; the refresh token is the fallback).
+
 ## Appendix A. Harness's walls (`engines/sandbox.py`)
 
 Reference for how the walls of an engine with `sandbox: "harness"` are built. Nothing here is needed to write an

@@ -2051,7 +2051,7 @@ R('GET', '/api/settings', () => S.settings)
 R('PUT', '/api/settings', ({ body }) => {
   if (body.language !== undefined && !UI_LANGS.includes(body.language)) fail(422, 'invalid', `language must be one of ${UI_LANGS.join(', ')}`)
   if (body.public_url !== undefined && body.public_url && !/^https?:\/\//.test(body.public_url)) fail(422, 'invalid', 'public_url must start with http(s)://')
-  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'archive_keep_days', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
+  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'archive_keep_days', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden', 'account_auto_switch']) if (body[k] !== undefined) S.settings[k] = body[k]
   return S.settings
 })
 /* ---- feedback: checked first (a word decides here: "bug" or "idea" is sent, "model" or "API" is for this
@@ -2274,6 +2274,23 @@ const ENGINES = [
   { ...ENGINE_BASE, id: 'codex', label: 'Codex', vendor: 'OpenAI', status: 'beta', rules: 'sandbox', inject: false, aside: false, plan_mode: false,
     approvals: false, modes: ['bypass', 'sandbox'], cost: 'estimated', quotas: false, login: 'device', note: ['Needs bubblewrap on the server.'] },
 ]
+// Subscription accounts (Settings -> Providers): MOCK_ACCOUNTS=1 (default 2 for claude-code, 1 for codex), never a credential.
+const ACCOUNTS = { 'claude-code': [{ id: 'a_1', label: 'Account 1', limited_until: 0 }, { id: 'a_2', label: 'Work', limited_until: Math.floor(Date.now() / 1000) + 5400 }], codex: [{ id: 'a_3', label: 'Account 1', limited_until: 0 }] }
+const ACTIVE = { 'claude-code': 'a_2', codex: 'a_3' }
+const accountsOf = (id) => {
+  if (!ACCOUNTS[id]) fail(404, 'no_accounts', 'This engine has no accounts')
+  return { accounts: ACCOUNTS[id].map((a) => ({ ...a, active: ACTIVE[id] === a.id, added: now() - 5 * DAY })), auto: !!S.settings.account_auto_switch, can_add: true, pending: false }
+}
+for (const e of ENGINES) if (ACCOUNTS[e.id]) Object.defineProperties(e, { accounts: { value: true, enumerable: true }, account_count: { get: () => ACCOUNTS[e.id].length, enumerable: true } })
+R('GET', '/api/engines/:id/accounts', ({ params }) => accountsOf(params.id))
+R('POST', '/api/engines/:id/accounts', ({ params }) => accountsOf(params.id))
+R('POST', '/api/engines/:id/accounts/:aid/use', ({ params }) => { accountsOf(params.id); ACTIVE[params.id] = params.aid; bus('engines'); return accountsOf(params.id) })
+R('PATCH', '/api/engines/:id/accounts/:aid', ({ params, body }) => { accountsOf(params.id); const a = ACCOUNTS[params.id].find((x) => x.id === params.aid); if (a) a.label = String(body.label || a.label).slice(0, 40); bus('engines'); return accountsOf(params.id) })
+R('DELETE', '/api/engines/:id/accounts/:aid', ({ params }) => { accountsOf(params.id); ACCOUNTS[params.id] = ACCOUNTS[params.id].filter((x) => x.id !== params.aid); if (ACTIVE[params.id] === params.aid && ACCOUNTS[params.id][0]) ACTIVE[params.id] = ACCOUNTS[params.id][0].id; bus('engines'); return accountsOf(params.id) })
+R('GET', '/api/providers', () => ({ keys: [], providers: [
+  { id: 'claude', label: 'Claude subscription', kind: 'subscription', engines: ['claude-code'], connected: true },
+  { id: 'chatgpt', label: 'ChatGPT subscription', kind: 'subscription', engines: ['codex'], connected: true },
+  { id: 'openrouter', label: 'OpenRouter', kind: 'key', engines: ['opencode'], env: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/keys', key: '', connected: false }] }))
 R('GET', '/api/engines', () => ({ active: 'claude-code', default: 'claude-code', engines: ENGINES, problems: {} }))
 R('GET', '/api/engines/:id/impact', ({ params }) => ({ engine: params.id, plan_sessions: 2, agents: 1, agents_boxed: 0, modes: ['ask'], aside: false }))
 R('GET', '/api/usage', () => ({ available: true, plan: 'Max', source: 'api', seen_at: now(),

@@ -764,6 +764,57 @@ def info(cfg: dict, _keys: set[str] | None = None) -> dict:
                       if missing]}
 
 
+# -- accounts (engines/accounts.py, docs/dev/ENGINES.md "Accounts") -----------------------------------------------
+# The credential of an account is the content of auth.json when it is a ChatGPT sign-in. Codex refreshes its tokens
+# IN PLACE in that file, so a turn of the previous account can rewrite it after a switch: `account_same` tells whose
+# tokens a file holds, and Harness puts the active account back.
+def account_capture() -> dict | None:
+    try:
+        d = json.loads(_auth_file().read_text())
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("tokens"), dict):
+        return None
+    if not (d["tokens"].get("refresh_token") or d["tokens"].get("access_token")):
+        return None
+    return d if d.get("auth_mode") in (None, "chatgpt") else None
+
+
+def account_apply(cred: dict) -> None:
+    from maxxing.engines import accounts
+    accounts.write_private(_auth_file(), json.dumps(cred))
+    _status.update(key=None, ok=False)
+    (home() / "auth-error.json").unlink(missing_ok=True)
+
+
+def account_clear() -> None:
+    _auth_file().unlink(missing_ok=True)
+    _status.update(key=None, ok=False)
+
+
+def _identity(cred: dict) -> str:
+    """Whose tokens: the `sub` (else the e-mail) claim of the id token, else the account id, else the refresh token.
+    (The id token is read, never verified: it only tells two files apart.)"""
+    import base64
+    t = cred.get("tokens") if isinstance(cred.get("tokens"), dict) else {}
+    try:
+        part = str(t.get("id_token") or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        who = claims.get("sub") or claims.get("email")
+        if who:
+            return f"user:{who}"
+    except (IndexError, ValueError, TypeError, AttributeError):
+        pass
+    if t.get("account_id"):                           # a workspace id: shared by its members, so only a fallback
+        return f"account:{t['account_id']}"
+    return f"refresh:{t['refresh_token']}" if t.get("refresh_token") else ""
+
+
+def account_same(a: dict, b: dict) -> bool:
+    ia = _identity(a)
+    return bool(ia) and ia == _identity(b)
+
+
 LOGIN_TIMEOUT_S = 900                 # Codex's code expires after 15 minutes
 
 

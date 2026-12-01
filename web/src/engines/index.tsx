@@ -13,6 +13,8 @@ export type EngineUi = {
   account?: React.ComponentType<{ e: Engine }>
   /** A card shown after the models (its own settings). */
   settings?: React.ComponentType<{ e: Engine }>
+  /** The sign-in shown by "Add an account" (Settings -> Providers); an engine with a device-code login needs none. */
+  addAccount?: React.ComponentType<{ e: Engine; onDone: () => void }>
   /** The first-run wizard has a step made for this engine (its sign-in); the others get the generic one. */
   ownOnboarding?: boolean
 }
@@ -20,8 +22,10 @@ export type EngineUi = {
 const ClaudeAccount = React.lazy(() => import('./claudeCards').then((m) => ({ default: m.ClaudeAccount })))
 const ClaudeSettings = React.lazy(() => import('./claudeCards').then((m) => ({ default: m.ClaudeSettings })))
 
+const ClaudeAddAccount = React.lazy(() => import('./claudeCards').then((m) => ({ default: m.ClaudeAddAccount })))
+
 export const ENGINE_UI: Record<string, EngineUi> = {
-  'claude-code': { account: ClaudeAccount, settings: ClaudeSettings, ownOnboarding: true },
+  'claude-code': { account: ClaudeAccount, addAccount: ClaudeAddAccount, settings: ClaudeSettings, ownOnboarding: true },
 }
 
 /** The kind of a tool known only by its name: a step stored before Harness kept kinds (those names are Claude Code's). */

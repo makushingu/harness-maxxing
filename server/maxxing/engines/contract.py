@@ -11,6 +11,12 @@ of a session stores (`<state>/sessions/<id>.log`, lines with `"v": 2`), what the
     commands    message / interrupt / answer                           what Harness says while the turn runs
     Engine      the driver interface (launch, stream, threads, account)
 
+Optional functions of an engine MODULE (read by other parts of Harness when present; docs/dev/ENGINES.md):
+    account_capture() -> dict | None    several subscription accounts (engines/accounts.py): the live credential,
+    account_apply(cred) -> None         make one the live credential, whether two credentials are the same person
+    account_same(a, b) -> bool          (optional), sign out when the last account is removed (optional)
+    account_clear() -> None
+
 Stdlib only: imported by the turn runner and by the helper programs of the engines.
 """
 from __future__ import annotations

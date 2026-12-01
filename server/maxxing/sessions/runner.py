@@ -57,7 +57,7 @@ if __package__ in (None, ""):                       # path invocation
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from maxxing import approval_mcp, codediff, config, engines, mcp_auto, providers   # noqa: E402  (stdlib-only modules)
-from maxxing.engines import contract as C, rules             # noqa: E402
+from maxxing.engines import accounts, contract as C, rules             # noqa: E402
 from maxxing.sessions import resume, spawn, store      # noqa: E402
 
 SUMMARY_PROMPT = (
@@ -692,9 +692,13 @@ class Runner:
 
         def same(sp: C.TurnSpec) -> str:               # what a process was started with, its thread aside
             return json.dumps({k: v for k, v in sp.to_json().items() if k not in ("thread", "fresh")}, sort_keys=True)
+        moved = accounts.pre_launch(eng)               # the active account hit its limit meanwhile: another one first
+        if moved:
+            self._switched_note(moved, before=True)
+        acct = accounts.active_id(eng)                 # a process kept from before a switch still has the old account
         live = self.proc
-        launch = same(spec)
-        core = (same(spec_of(mcp_auto.NO_PLAN)), bool(cfg.get("mcp_auto")))
+        launch = same(spec) + acct
+        core = (same(spec_of(mcp_auto.NO_PLAN)) + acct, bool(cfg.get("mcp_auto")))
         if handed and live is not None and self.proc_launch != launch and not item.get("steer"):
             lacks = mcp_auto.missing(self.proc_plan or mcp_plan, mcp_plan)
             if self.proc_core == core and not lacks:
@@ -748,6 +752,15 @@ class Runner:
         else:
             for line in a.held:                        # not a lost thread: keep what it printed
                 self._write_line(line)
+        if self.thread == self.engine and self._limit_hit(a, eng):   # usage limit: another account runs the same message once
+            self._end_proc()
+            first = a
+            again = first.fresh and not first.saw_init
+            a = self.attempt(spec_of(mcp_plan, csid, again), prompt, timeout_s, hold=False,
+                             prev_total=0.0 if again else store.thread_prev_cost(meta, csid),
+                             prev_est=0.0 if again else store.thread_estimated(meta, csid))
+            a.fresh = again
+            self._limit_hit(a, eng, switch=False)      # (only remembered: never a second switch for one message)
         if approval:                                   # nobody can use an answer any more
             approval_mcp.expire(approvals_dir(), session=self.sid)
         if web:                                        # the browser is no longer this turn's
@@ -780,6 +793,44 @@ class Runner:
         if not plan:
             self._auto_compact(item, a, err, cfg)
         return err
+
+    # ---- several subscription accounts (engines/accounts.py) -----------------------------------------------------
+    def _switched_note(self, sw: dict, before: bool = False) -> None:
+        when = time.strftime("%H:%M", time.localtime(sw["until"])) if sw.get("until") else ""
+        if before:
+            text = f"{sw['from']} reached its usage limit" + (f" (back at {when})" if when else "") + \
+                   f": this message runs on {sw['to']}."
+        else:
+            text = f"Usage limit reached on {sw['from']}: switched to {sw['to']}, the message runs again."
+        self.note(text, "warn")
+        try:
+            from maxxing import feed
+            feed.post("Switched to another account", text, level="warning", source="accounts", notify=False)
+        except Exception:  # noqa: BLE001 - a notification never breaks a turn
+            pass
+
+    def _limit_hit(self, a: Attempt, eng: str, switch: bool = True) -> bool:
+        """The turn ended on the engine's usage limit: remember it for the account; when the automatic switch is on
+        and another account is free, switch and return True (the caller runs the same message again, once)."""
+        res = a.result or {}
+        if a.stopped or a.handover or (a.rc == 0 and res.get("ok", True)):
+            return False
+        errors = res.get("errors") if isinstance(res.get("errors"), list) else []
+        text = a.final_text or str(res.get("final_text") or "")
+        try:
+            got = accounts.on_limit(eng, text, "; ".join(str(e) for e in errors) or a.stderr, switch=switch)
+        except Exception:  # noqa: BLE001 - never turns a limit into something worse
+            return False
+        if got is None:
+            return False
+        if got["switched"]:
+            self._switched_note(got)
+            return True
+        if got["all_limited"] and switch and accounts.auto_on():
+            when = time.strftime("%H:%M", time.localtime(got["earliest"]))
+            self.note(f"Usage limit reached on {got['from']}, and every other account is limited too: the first one "
+                      f"is back at {when}.", "warn")
+        return False
 
     # ---- Changes view: photos of the session's repositories before / after the turn ---------------------------
     def _code_start(self, meta: dict, cwd: str) -> tuple[int, dict[str, str]] | None:

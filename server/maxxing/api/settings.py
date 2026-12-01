@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, StrictFloat, StrictInt
 
 from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts
+from ..engines import accounts
 from ..security import require_auth
 from ..vault import _is_text as _utf8
 
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depe
 
 KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "jarvis_feature",
         "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "nav_badges_hidden",
-        "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct")
+        "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct", "account_auto_switch")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
 BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar entries with a counter badge
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
@@ -62,6 +63,7 @@ class SettingsIn(BaseModel):
     alert_spend_factor: Optional[StrictFloat] = None  # Settings -> Usage -> Alerts: today = N usual days, 0 = off
     alert_turn_usd: Optional[StrictFloat] = None      # ...one turn costs at least this, 0 = off
     alert_tool_errors: Optional[bool] = None          # ...most tool calls of a turn failed
+    account_auto_switch: Optional[bool] = None    # Settings -> Providers: a usage limit switches to another account
     plan_alert_pct: Optional[StrictInt] = None        # ...a window of the Claude plan is this % used (1-100, 0 = off)
 
 
@@ -78,6 +80,7 @@ def current() -> dict:
             **{k: bool(cfg.get(k)) for k in FLAGS},
             "daily_budget_usd": budget.limit(),
             "limit_retry": crons.limit_retry_on(),
+            "account_auto_switch": accounts.auto_on(),
             "alert_spend_factor": usage_alerts.settings()["spend_factor"],
             "alert_turn_usd": usage_alerts.settings()["turn_usd"],
             "alert_tool_errors": usage_alerts.settings()["tool_errors"],
