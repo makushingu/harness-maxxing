@@ -15,6 +15,8 @@ AN ENGINE UNDER TEST IS A DICT (`eng`):
   plain        a prompt that makes a turn WITHOUT tools; tool: one that makes a tool call; slow: a turn that lasts
                until it is interrupted
   tool_kinds   the kinds of tools the `tool` prompt calls (a subset of contract.TOOL_KINDS)
+  tool_names   optional: the names its CLI gives the tools the `tool` prompt calls, as they must reach the journal
+               (needed when they are also the reference engine's names: `Write`, `Bash`...)
   cost_kind    what its results declare (reported | estimated | none)
   interrupted  the stop reasons its result may give after an interrupt
   shell        how a prompt makes the fake run a REAL shell command (a format with `{cmd}`; its output comes back in
@@ -127,7 +129,7 @@ def forget_by_marker(folder: str):
 
 
 KEYS = {"id", "plain", "tool", "slow", "tool_kinds", "cost_kind", "interrupted", "shell", "calls", "resumed_argv",
-        "forget", "binary_env", "cli", "env", "provider", "per_message", "engine"}
+        "forget", "binary_env", "cli", "env", "provider", "per_message", "engine", "tool_names"}
 
 
 def forget_hook(spec, fake: str):
@@ -147,6 +149,7 @@ def load(where: str | Path) -> dict:
          "provider": "openrouter",                  the key provider to fill (default: the first of its PROVIDERS)
          "plain": "hello", "tool": "TOOL please", "slow": "SLOW work",
          "tool_kinds": ["write"], "cost_kind": "reported", "interrupted": ["interrupted"],
+         "tool_names": ["create"],                  optional: the tools' own names (see `tool_names` above)
          "shell": "SHELL: {cmd}",                   or null: no shell tool
          "calls": "calls.jsonl",                    in {fake}; or null: the fake records nothing
          "resumed_argv": "--resume",                a resumed call has this in its argv
@@ -200,7 +203,8 @@ def load(where: str | Path) -> dict:
             "calls": calls_of(fake) if d.get("calls", "calls.jsonl") else None,
             "resumed": (lambda c: argv in c["argv"]) if argv else (lambda c: False),
             "forget": forget_hook(d.get("forget", "forget"), fake),
-            "per_message": d.get("per_message", True), "source": str(src)}
+            "per_message": d.get("per_message", True), "tool_names": set(d.get("tool_names") or ()),
+            "source": str(src)}
 
 
 def forget_by_deleting(pattern: str):
@@ -392,7 +396,10 @@ def a_plain_turn_starts_says_and_ends_with_one_result(eng):
     assert set(res["usage"]) == set(C.USAGE_KEYS) and sum(res["usage"].values()) > 0
     assert res["cost_kind"] == eng["cost_kind"]
     cost = res.get("cost_usd", res.get("thread_cost_total"))   # this turn's, or the thread's running total
-    assert isinstance(cost, float) and cost > 0
+    if eng["cost_kind"] == "none":                             # an engine that cannot say a cost says none, never 0
+        assert cost is None
+    else:
+        assert isinstance(cost, float) and cost > 0
     init = next(e for e in evs if e["type"] == "init")
     assert init["engine"] == eng["id"] and init["cwd"]
 
@@ -629,7 +636,7 @@ def a_session_runs_on_the_engine_and_its_journal_holds_harness_events_only(eng):
         c.post(f"/api/sessions/{s['id']}/messages", json={"text": eng["plain"] + " again"})
         done = _wait(lambda: (x := c.get(f"/api/sessions/{s['id']}").json())["turns"] == 2
                      and x["state"] in ("idle", "error") and x)
-        assert done["state"] == "idle" and done["cost_usd"] > 0
+        assert done["state"] == "idle" and (done["cost_usd"] > 0 or eng["cost_kind"] == "none")
         from maxxing.sessions import store
         lines = [json.loads(x) for x in store.log_path(s["id"]).read_text().splitlines() if x.strip()]
         for e in lines:
@@ -638,8 +645,11 @@ def a_session_runs_on_the_engine_and_its_journal_holds_harness_events_only(eng):
         assert eng["tool_kinds"] <= {e["kind"] for e in served if e["type"] == "tool_use"}
         assert [e for e in served if e["type"] == "result"] and all(e["cost_kind"] == eng["cost_kind"]
                                                                    for e in served if e["type"] == "result")
-        if eng["id"] != engines.DEFAULT:                  # the CLI's own tool names reach the journal
-            assert all(e["name"] not in ("Bash", "Write", "Edit", "TodoWrite") for e in served if e["type"] == "tool_use")
+        names = {e["name"] for e in served if e["type"] == "tool_use"}
+        if eng.get("tool_names"):                         # the CLI's own tool names reach the journal: these ones,
+            assert names == set(eng["tool_names"]), names
+        elif eng["id"] != engines.DEFAULT:                # or at least not renamed to the reference engine's
+            assert not names & {"Bash", "Write", "Edit", "TodoWrite"}, names
 
 
 def a_walled_turn_runs_through_the_same_protocol(eng):

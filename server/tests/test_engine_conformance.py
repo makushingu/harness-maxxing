@@ -54,6 +54,36 @@ def _setup_codex(mx, mp) -> None:
     mp.setattr(codex, "_models", {"at": 0.0, "list": []})
 
 
+def _setup_kimi(mx, mp) -> None:
+    (TESTS / "fake_kimi.py").chmod(0o755)
+    mp.setenv("MAXXING_KIMI_BIN", str(TESTS / "fake_kimi.py"))
+    mp.setenv("FAKE_KIMI_DIR", str(mx["tmp"] / "fake-kimi"))
+    (mx["tmp"] / "fake-kimi").mkdir(exist_ok=True)
+    mp.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-kimi"))
+
+
+def _setup_dsh(mx, mp) -> None:
+    (TESTS / "fake_dsh.py").chmod(0o755)
+    mp.setenv("MAXXING_DEEPSEEK_HARNESS_BIN", str(TESTS / "fake_dsh.py"))
+    mp.setenv("FAKE_DSH_DIR", str(mx["tmp"] / "fake-dsh"))
+    (mx["tmp"] / "fake-dsh").mkdir(exist_ok=True)
+    mp.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-dsh"))
+    prices = mx["tmp"] / "list-prices.json"                # OpenRouter's catalogue, offline
+    prices.write_text(json.dumps({"data": [{"id": "deepseek/deepseek-v4.1-flash", "pricing": {
+        "prompt": "0.000004", "completion": "0.00002"}}]}))
+    mp.setenv("MAXXING_PRICES_URL", prices.as_uri())
+    from maxxing.engines import pricelist
+    mp.setattr(pricelist, "URL", prices.as_uri())
+    mp.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+
+
+def _activate_openrouter(engine: str):
+    def activate(mx) -> None:
+        vault.put("MY_OPENROUTER", "sk-or-test")
+        config.update_config(providers={"openrouter": {"key": "MY_OPENROUTER"}}, engine=engine)
+    return activate
+
+
 def _activate_opencode(mx) -> None:
     vault.put("MY_OPENROUTER", "sk-or-test")
     config.update_config(providers={"openrouter": {"key": "MY_OPENROUTER"}}, engine="opencode")
@@ -84,6 +114,15 @@ ENGINES = [
      "slow": "SLOW work", "tool_kinds": {"shell", "edit", "todo"}, "cost_kind": "estimated",
      "interrupted": ("interrupted",), "shell": "SHELL: {cmd}", "calls": _calls_of("fake-codex"),
      "resumed": lambda c: "resume" in c["argv"], "per_message": True, "forget": forget_by_marker("fake-codex")},
+    {"id": "kimi", "setup": _setup_kimi, "activate": _activate_openrouter("kimi"), "plain": "hello",
+     "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"}, "tool_names": {"Write"}, "cost_kind": "none",
+     "interrupted": ("interrupted",), "shell": "SHELL: {cmd}", "calls": _calls_of("fake-kimi"),
+     "resumed": lambda c: c["loaded"], "per_message": True, "forget": forget_by_marker("fake-kimi")},
+    {"id": "deepseek-harness", "setup": _setup_dsh, "activate": _activate_openrouter("deepseek-harness"),
+     "plain": "hello", "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"},
+     "cost_kind": "estimated", "interrupted": ("interrupted",), "shell": "SHELL: {cmd}",
+     "calls": _calls_of("fake-dsh"), "resumed": lambda c: "--session-id" in c["argv"], "per_message": True,
+     "forget": forget_by_marker("fake-dsh")},
     # not shipped engines: the templates of docs/dev, found in the workspace's `engines/` folder
     S.load(DOCS / "engine-template"),
     S.load(DOCS / "engine-template-api"),

@@ -209,6 +209,46 @@ def servers_of(run: Run) -> dict:
     return run.servers
 
 
+def instructions(run: Run) -> str:
+    """What the model must know and an engine does not load by itself: the folder's CLAUDE.md, the files it imports
+    (only those the turn may read), the turn's own instructions, the skills and the MCP servers to reconnect. An
+    ephemeral turn gets only its own instructions (no memory, no skills). For an engine that reads its
+    instructions from one file or one field."""
+    from maxxing.engines import skills
+    spec, cwd = run.spec, run.cwd
+    parts: list[str] = []
+    if not spec.ephemeral:
+        own = Path(cwd) / "CLAUDE.md"
+        if not sandbox.unreadable(str(own), spec.policy):      # (a link to a file the turn may not read)
+            try:
+                parts.append(own.read_text(errors="replace"))
+            except OSError:
+                pass
+        for f in imported_files(cwd, spec.policy):
+            try:
+                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
+            except OSError:
+                pass
+    parts += [x for x in (spec.instructions, spec.system) if x]
+    if not spec.ephemeral:
+        parts.append(skills.catalogue(cwd))
+        servers_of(run)
+        parts.append(mcp_bridge.note(run.stale, run.eng.LABEL))
+    return "\n\n".join(p.strip() for p in parts if p and p.strip())
+
+
+def node_version(node: str | None) -> tuple[int, ...]:
+    """(major, minor, patch) of a Node.js program; () when it cannot be run."""
+    if not node:
+        return ()
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
+    return tuple(int(x) for x in m.groups()) if m else ()
+
+
 # -- output ----------------------------------------------------------------------------------------------------
 
 EMIT = threading.Lock()
@@ -363,6 +403,17 @@ class Turn:
     def done(self) -> None:
         """After the engine ended (flush what is held, read final figures)."""
 
+    def feed(self) -> None:
+        """What the engine reads on its stdin once started: the message, then the end of input. An engine that
+        talks both ways (a JSON-RPC agent: engines/acp.py) writes its first request here and keeps the pipe."""
+        self.proc.stdin.write(self.prompt)
+        self.proc.stdin.close()
+
+    def seen(self, ev: dict) -> None:
+        """One JSON line of the engine. By default it proves the engine started (`init`), then it is translated."""
+        self.start()
+        self.on(ev)
+
     # the shared part
     def start(self) -> None:
         """The `init` event, once: the CLI really started (or failed after saying something)."""
@@ -407,8 +458,7 @@ class Turn:
         if self.interrupted:                  # the interrupt came while it was starting
             self.interrupt()
         try:
-            self.proc.stdin.write(self.prompt)
-            self.proc.stdin.close()
+            self.feed()
         except (OSError, ValueError):
             pass
 
@@ -428,8 +478,7 @@ class Turn:
                 except ValueError:
                     continue
                 if isinstance(ev, dict):
-                    self.start()
-                    self.on(ev)
+                    self.seen(ev)
         except Exception as e:  # noqa: BLE001 - an event the translator did not expect: the turn ends WITH a result
             self.errors.append(f"{self.eng.LABEL}: Harness could not read its output "
                                f"({type(e).__name__}: {e})"[:300])
