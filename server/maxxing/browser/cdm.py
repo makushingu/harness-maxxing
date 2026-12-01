@@ -22,7 +22,7 @@ ARGS = ("--usageStatistics=false", "--performanceCrux=false", "--screenshotMaxWi
         "--categoryNetwork=false", "--no-page-id-routing")    # pageId optional: the page in front
 BLOCKED_TOOLS = frozenset({"upload_file", "screencast_start", "screencast_stop", "lighthouse_audit",
                            "get_network_request", "list_network_requests"})
-SERVER_FILE_ARGS = ("filePath", "sourcePath")
+SERVER_FILE_ARGS = ("filePath", "sourcePath", "filePaths", "outputDirPath")
 WHEN = ("Use the browser only when a page needs JavaScript, a sign-in or clicks; to read a page or call an API, "
         "WebFetch / curl / the API is faster and cheaper. ")
 LEAD_TOOLS = ("navigate_page", "new_page")

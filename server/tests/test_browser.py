@@ -2465,3 +2465,19 @@ def test_a_saved_tab_with_a_long_key_is_found_again():
     t.load()
     (key,) = t.items
     assert t.items[key]["key"] == key
+
+
+def test_a_blocked_tool_is_refused_even_without_a_tools_list(monkeypatch):
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod
+    seen = []
+    monkeypatch.setattr(cdm, "shipped_tools", lambda: [])
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: seen.append("profile") or None)
+    p = pool_mod.Pool()
+    for name in ("lighthouse_audit", "upload_file", "screencast_start"):
+        res = asyncio.run(p.call("sess01", name, {"outputDirPath": "/etc"}))
+        assert res["isError"] and "Unknown browser tool" in res["content"][0]["text"]
+    assert seen == []
+    assert cdm.clean_args({"uid": "1", "filePaths": ["/root/.ssh/id_rsa"], "outputDirPath": "/etc/cron.d"}) == {"uid": "1"}
