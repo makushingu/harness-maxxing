@@ -77,6 +77,34 @@ def _setup_dsh(mx, mp) -> None:
     mp.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
 
 
+def _setup_acp(name: str, model: str):
+    """An engine on the shared fake ACP agent (tests/fake_acp.py): its fake, its folder, its model's list price."""
+    def setup(mx, mp) -> None:
+        (TESTS / f"fake_{name}.py").chmod(0o755)
+        mp.setenv(f"MAXXING_{name.upper()}_BIN", str(TESTS / f"fake_{name}.py"))
+        store = mx["tmp"] / f"fake-{name}"
+        mp.setenv(f"FAKE_{name.upper()}_DIR", str(store))
+        store.mkdir(exist_ok=True)
+        mp.setenv("MAXXING_SANDBOX_WRITABLE", str(store))
+        prices = mx["tmp"] / "list-prices.json"            # OpenRouter's catalogue, offline
+        prices.write_text(json.dumps({"data": [{"id": model, "pricing": {"prompt": "0.000004",
+                                                                         "completion": "0.00002"}}]}))
+        mp.setenv("MAXXING_PRICES_URL", prices.as_uri())
+        from maxxing.engines import pricelist
+        mp.setattr(pricelist, "URL", prices.as_uri())
+        mp.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    return setup
+
+
+def _acp(eid: str, model: str, cost_kind: str, write: str, **more) -> dict:
+    name = eid.replace("-", "_")
+    return {"id": eid, "setup": _setup_acp(name, model), "activate": _activate_openrouter(eid), "plain": "hello",
+            "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"}, "tool_names": {write},
+            "cost_kind": cost_kind, "interrupted": ("interrupted",), "shell": "SHELL: {cmd}",
+            "calls": _calls_of(f"fake-{name}"), "resumed": lambda c: c["loaded"], "per_message": True,
+            "forget": forget_by_marker(f"fake-{name}"), **more}
+
+
 def _activate_openrouter(engine: str):
     def activate(mx) -> None:
         vault.put("MY_OPENROUTER", "sk-or-test")
@@ -123,6 +151,7 @@ ENGINES = [
      "cost_kind": "estimated", "interrupted": ("interrupted",), "shell": "SHELL: {cmd}",
      "calls": _calls_of("fake-dsh"), "resumed": lambda c: "--session-id" in c["argv"], "per_message": True,
      "forget": forget_by_marker("fake-dsh")},
+    _acp("qwen", "qwen/qwen3-coder-next", "estimated", "write_file"),
     # not shipped engines: the templates of docs/dev, found in the workspace's `engines/` folder
     S.load(DOCS / "engine-template"),
     S.load(DOCS / "engine-template-api"),

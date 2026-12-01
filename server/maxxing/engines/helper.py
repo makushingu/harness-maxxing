@@ -742,6 +742,76 @@ def version_of(binary: str | None) -> str | None:
     return m.group(1) if m else (out or None)
 
 
+def thread_home(run: Run) -> Path:
+    """<state>/engines/<id>/homes/<thread>: a home of its own for each Harness thread, for a CLI that keeps its
+    sessions and ONE global instructions file in its home (two sessions never share instructions). Created."""
+    h = run.eng.home() / "homes" / safe_name(run.tid)
+    h.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return h
+
+
+def forget_home(run: Run) -> None:
+    import shutil
+    shutil.rmtree(run.eng.home() / "homes" / safe_name(run.tid), ignore_errors=True)
+
+
+def fill(ns: dict) -> None:
+    """The functions most engine modules write the same way, given to a module that did not write them
+    (`helper.fill(globals())` at its end): `home`, `binary` (BIN_ENV, else BIN_PATH under its home), `version`,
+    `model_setting`, `model_of`, `models` (its VENDOR_MODELS in the catalogue of the provider of its DEFAULT_MODEL),
+    `info` and `main`. A module keeps its own version of any of them by defining it first."""
+    eid, mod = ns["ID"], sys.modules[ns["__name__"]]
+
+    def home() -> Path:
+        from maxxing import config
+        return config.state_dir("engines", eid)
+
+    def binary() -> str | None:
+        explicit = os.environ.get(ns["BIN_ENV"])
+        if explicit:
+            return explicit
+        b = ns["home"]() / ns["BIN_PATH"]
+        return str(b) if b.exists() else None
+
+    def version() -> str | None:
+        return version_of(ns["binary"]())
+
+    def model_setting(cfg: dict) -> str:
+        from maxxing import engines
+        return engines.settings_of(cfg, eid)["model"] or ns["DEFAULT_MODEL"]
+
+    def model_of(spec) -> str:
+        m = (spec.model or "").strip()
+        if m and "/" in m:
+            return m
+        try:
+            from maxxing import config
+            return ns["model_setting"](config.load_config())
+        except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
+            return ns["DEFAULT_MODEL"]
+
+    def models(max_age_s: float = 3600) -> list[str]:
+        from maxxing import providers
+        pid = ns["DEFAULT_MODEL"].split("/", 1)[0]
+        return [m["id"] for m in providers.catalog(pid, max_age_s) if m["id"].startswith(ns["VENDOR_MODELS"])]
+
+    def info(cfg: dict, keys: set[str]) -> dict:
+        from maxxing import providers
+        installed = ns["version"]()
+        ok = providers.connected(cfg, ns["model_setting"](cfg).split("/", 1)[0])
+        return {"installed": installed, "pinned": ns["PIN"],
+                "needs": [n for n, missing in (("install", not installed), ("key", not ok)) if missing]}
+
+    def main_(argv: list[str]) -> int:
+        return main(argv, mod)
+
+    for name, fn in (("home", home), ("binary", binary), ("version", version), ("model_setting", model_setting),
+                     ("model_of", model_of), ("models", models), ("info", info), ("main", main_)):
+        if name not in ns:
+            fn.__name__ = name
+            ns[name] = fn
+
+
 def safe_name(tid: str) -> str:
     """A thread id as a file name."""
     return re.sub(r"[^A-Za-z0-9_-]", "_", tid)[:80]

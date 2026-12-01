@@ -184,7 +184,7 @@ def test_dsh_downloads_node_only_with_the_published_checksum(mx, monkeypatch, tm
 
 def test_the_two_engines_are_listed_as_beta_with_what_they_need(mx):
     from maxxing import config, engines, vault
-    assert list(engines.registry())[-2:] == ["kimi", "deepseek-harness"] and not engines.problems()
+    assert list(engines.registry())[3:5] == ["kimi", "deepseek-harness"] and not engines.problems()
     for eid, mod in (("kimi", kimi), ("deepseek-harness", dsh)):
         caps = engines.caps(eid)
         assert caps["status"] == "beta" and caps["rules"] == "sandbox" and caps["models"] == "provider"

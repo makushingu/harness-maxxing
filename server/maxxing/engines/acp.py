@@ -3,22 +3,28 @@
 ACP is a public JSON-RPC protocol over stdin/stdout that several coding agents serve (`<cli> acp`): the client opens
 or loads a session, sends a prompt, and reads `session/update` notifications (text, thoughts, tool calls) until the
 prompt's reply. An engine module built on it gives only what is its own (its command line, its environment, its tool
-names): `class Turn(acp.Turn)` with `argv`, and optionally `MODE`, `TOOLS`, `LOST`.
+names): `class Turn(acp.Turn)` with `argv`, and optionally `MODE`, `AUTH`, `TOOLS`, `LOST` and the hooks below
+(`before_prompt`, `name_of`, `question`, `replied`, `price`).
 
 One run of the agent per user message, like every helper engine (helper.Turn.run_cli starts it, inside Harness's
 walls when the policy has some):
 
     -> initialize
+    -> authenticate {methodId}            when the module names one (`AUTH`: a key of the environment, never a sign-in)
     -> session/new {cwd, mcpServers}      or  session/load {sessionId, cwd, mcpServers}   (the thread to go on with)
-    -> session/set_mode {modeId}          when the module names one (its "never ask" mode)
+    -> session/set_mode {modeId}          when the module names one (its "never ask" mode), or what its
+                                          `before_prompt` gives (an agent whose mode is a config option)
     -> session/prompt {prompt}            the message: never on a command line
     <- session/update ...                 translated to Harness events as they come
-    <- session/request_permission         answered "allow": Harness never asks with these engines (CAPS approvals)
+    <- session/request_permission         answered "allow" (once: "always" makes some agents write a settings file):
+                                          Harness never asks with these engines (CAPS approvals); a question to
+                                          the user is answered "cancelled" (CAPS ask_user)
     <- the prompt's reply {stopReason}    end of turn: the pipe is closed, the agent exits
 
 What ACP does not carry is declared, not guessed: it gives the size of the context (`usage_update`), not the tokens
-of each model call nor a cost, so a turn's `usage` is the context it ended with and its cost is the module's affair
-(`COST_KIND = "none"` unless the module prices it another way).
+of each model call nor a cost. An agent that says more says it its own way: the module reads it and calls `tokens`
+(one model call) or `total` (the whole turn), and gives `price` when those tokens can be priced. Otherwise a turn's
+`usage` is the context it ended with and `COST_KIND` is "none".
 
 Stdlib only (a helper runs without the server's dependencies).
 """
@@ -71,8 +77,9 @@ class Turn(helper.Turn):
     """One user message run by an ACP agent. A subclass gives `argv(binary)` (the agent's ACP command)."""
 
     MODE = ""                                # the session mode to select (the agent's "ask nothing" mode), if any
+    AUTH = ""                                # the auth method to select (a key given by environment), if it must be
     TOOLS: dict[str, tuple[str, dict[str, str]]] = {}    # its tool names -> (kind, {its input field: Harness's})
-    LOST = re.compile(r"unknown session|session .*not found|no such session|does not exist", re.I)
+    LOST = re.compile(r"unknown session|session\b.*not found|not found: session|no such session|does not exist", re.I)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -82,6 +89,9 @@ class Turn(helper.Turn):
         self.live = False                    # the prompt is sent: updates are this turn's (before: a replayed history)
         self.ended = False
         self.context = 0                     # tokens in the context when the turn ended (usage_update)
+        self.counted = False                 # the agent said this turn's tokens (tokens / total), not only its context
+        self._calls = 0                      # `usage` events sent (one per model call the agent told of)
+        self._todo: list[tuple[str, dict]] = []    # what is left to ask before the prompt (before_prompt)
         self._say: list[str] = []
         self._think: list[str] = []
         self._tools: dict[str, dict] = {}
@@ -146,11 +156,13 @@ class Turn(helper.Turn):
         if what == "initialize":
             if err:
                 return self._fail(text or "it refused the protocol")
-            p = {"cwd": self.cwd, "mcpServers": servers(self.mcp)}
-            if self.thread:
-                self._call("session", "session/load", {"sessionId": self.thread, **p})
-            else:
-                self._call("session", "session/new", p)
+            if self.AUTH:
+                return self._call("auth", "authenticate", {"methodId": self.AUTH})
+            self._open()
+        elif what == "auth":
+            if err:
+                return self._fail(text or "it refused the key")
+            self._open()
         elif what == "session":
             if err and self.thread and self.LOST.search(text):
                 self.lost = True             # said before any event: Harness starts a new thread with the history
@@ -158,18 +170,18 @@ class Turn(helper.Turn):
             if err:
                 return self._fail(text or "it could not open the session")
             self.thread = res.get("sessionId") or self.thread
-            if self.MODE and self.allows():
-                self._call("mode", "session/set_mode", {"sessionId": self.thread, "modeId": self.MODE})
-            else:
-                self._prompt()
-        elif what == "mode":
+            self._todo = list(self.before_prompt()) if self.allows() else []
+            self._next_step()
+        elif what.startswith("before "):
             if err:                          # it would then ask before each tool: answered "allow" (below)
-                helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL} did not take the mode "
-                                                                   f"{self.MODE}: {text[:200]}"))
-            self._prompt()
+                helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL} refused {what[7:]}: "
+                                                                   f"{text[:200]}"))
+            self._next_step()
         elif what == "prompt":
             self._flush()
             stop = str(res.get("stopReason") or "")
+            if not err:
+                self.replied(res)
             if err:
                 self._fail(text or "the turn failed", close=False)
             elif stop == "cancelled":
@@ -180,6 +192,63 @@ class Turn(helper.Turn):
                     helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL}: {STOPS[stop]}."))
             self.ended = True
             threading.Timer(END_GRACE_S, self._close).start()
+
+    def _open(self) -> None:
+        p = {"cwd": self.cwd, "mcpServers": servers(self.mcp)}
+        if self.thread:
+            self._call("session", "session/load", {"sessionId": self.thread, **p})
+        else:
+            self._call("session", "session/new", p)
+
+    def _next_step(self) -> None:
+        if self._todo and not self.interrupted:
+            method, params = self._todo.pop(0)
+            return self._call(f"before {method}", method, {"sessionId": self.thread, **params})
+        self._prompt()
+
+    # -- what a module may give ---------------------------------------------------------------------------------------
+    def before_prompt(self) -> list[tuple[str, dict]]:
+        """The requests to send once the session is open, before the message: [(method, params)] (the session id is
+        added). By default the module's MODE. Not sent for a short internal call (`allows`)."""
+        return [("session/set_mode", {"modeId": self.MODE})] if self.MODE else []
+
+    def name_of(self, up: dict) -> str:
+        """The name of the tool of a tool call (the key of TOOLS). By default its title."""
+        return str(up.get("title") or "")
+
+    def question(self, msg: dict) -> bool:
+        """Whether a permission request is in fact a question to the user (some agents ask them that way)."""
+        return False
+
+    def replied(self, res: dict) -> None:
+        """The prompt's reply, for an agent that says there what the turn used (`self.total`)."""
+
+    def price(self) -> float | None:
+        """This turn's cost so far from `self.usage`, when the module can price its tokens (None: it cannot)."""
+        return None
+
+    def tokens(self, u: dict) -> None:
+        """One model call's tokens (contract.usage), as the agent told them: a `usage` event, added to the turn."""
+        if not any(u.values()):
+            return
+        self.counted = True
+        self._calls += 1
+        for k, v in u.items():
+            self.usage[k] += v
+        helper.emit(contract.ev("usage", model=self.real_model or self.model, **u))
+        self._priced()
+
+    def total(self, u: dict) -> None:
+        """The whole turn's tokens (contract.usage), for an agent that tells them once at the end."""
+        if any(u.values()):
+            self.counted = True
+            self.usage = dict(u)
+            self._priced()
+
+    def _priced(self) -> None:
+        cost = self.price()
+        if cost is not None:
+            self.spend(cost)
 
     def _prompt(self) -> None:
         if self.interrupted:                 # cut short while the session was opening: nothing was asked
@@ -205,10 +274,10 @@ class Turn(helper.Turn):
         anything else is a client capability Harness did not declare."""
         if msg["method"] != "session/request_permission":
             return self._send({"id": msg["id"], "error": {"code": -32601, "message": "not supported"}})
-        if self.interrupted:
+        if self.interrupted or self.question(msg):
             return self._send({"id": msg["id"], "result": {"outcome": {"outcome": "cancelled"}}})
         opts = [o for o in (msg.get("params") or {}).get("options") or [] if isinstance(o, dict)]
-        kinds = ("allow_always", "allow_once") if self.allows() else ("reject_once", "reject_always")
+        kinds = ("allow_once", "allow_always") if self.allows() else ("reject_once", "reject_always")
         pick = next((o for k in kinds for o in opts if o.get("kind") == k), None)
         if pick is None:                     # no such choice offered: nothing is selected for it
             return self._send({"id": msg["id"], "result": {"outcome": {"outcome": "cancelled"}}})
@@ -256,14 +325,15 @@ class Turn(helper.Turn):
         uid = str(up.get("toolCallId") or "")
         if not uid:
             return
-        t = self._tools.setdefault(uid, {"name": str(up.get("title") or "tool"), "kind": "", "raw": None,
-                                         "used": False, "done": False})
+        t = self._tools.setdefault(uid, {"name": "", "kind": "", "raw": None, "used": False, "done": False})
+        t["name"] = t["name"] or self.name_of(up)
         t["kind"] = str(up.get("kind") or t["kind"])
-        if isinstance(up.get("rawInput"), dict):
-            t["raw"] = up["rawInput"]
         status = up.get("status")
+        if isinstance(up.get("rawInput"), dict) and (up["rawInput"] or status != "pending"):
+            t["raw"] = up["rawInput"]            # (some agents announce a call with an empty input, filled next)
         over = status in ("completed", "failed")
         if not t["used"] and (t["raw"] is not None or over):
+            t["name"] = t["name"] or "tool"
             kind, inp, srv = self.tool(t["name"], t["kind"], t["raw"] or {})
             paths = [inp["file_path"]] if kind in contract.WRITE_KINDS and isinstance(inp.get("file_path"), str) else []
             helper.emit(contract.tool_use(uid, t["name"], kind, inp, server=srv, paths=paths))
@@ -281,9 +351,11 @@ class Turn(helper.Turn):
         for uid, t in self._tools.items():   # a tool the agent never closed (the turn was cut): closed here
             if t["used"] and not t["done"]:
                 helper.emit(contract.ev("tool_result", tool_use_id=uid, text="(interrupted)", is_error=True))
-        if self.context and self.started:
-            self.usage = contract.usage(self.context)
-            helper.emit(contract.ev("usage", model=self.real_model or self.model, **self.usage))
+        if self.context and self.started and not self._calls:    # the context it ended with: all ACP itself says
+            u = contract.usage(self.context)
+            if not self.counted:
+                self.usage = u
+            helper.emit(contract.ev("usage", model=self.real_model or self.model, **u))
 
     def interrupt(self) -> None:
         """Cut the turn short: ACP's own cancel (the agent ends its turn and keeps the session); before the prompt
