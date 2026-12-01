@@ -11,7 +11,17 @@ message once), prices their usage (`PRICES`, list prices per million tokens) and
 `result` would (cost_usd, tokens, days): the budget, the agent page and Stats then count it. `estimated_usd` in
 the meta keeps what was estimated. Done once per turn (the `mx_done` line is remembered). Claude Code still saves
 the cost of a turn stopped by SIGTERM in its thread: the next `--resume` reports it in its total, so the estimate
-is kept in `thread_cost.estimated` and taken off that next turn (store.turn_cost). STDLIB ONLY.
+is kept in `thread_cost.estimated` and taken off that next turn (store.turn_cost).
+
+Output tokens: the `usage.output_tokens` of an `assistant` line in the stream is a PARTIAL snapshot taken when the
+line was written (measured on real sessions: 412 tokens where the final `result` says 6 953), so a turn that never
+reached its `result` was charged ~40 % of its real output. Each message's output is therefore also ESTIMATED from
+what it actually wrote - text, the JSON of its tool calls - at ~4 characters per token (`CHARS_PER_TOKEN`), plus
+`HIDDEN_PER_MESSAGE` tokens of reasoning that the stream never shows (its `thinking` blocks are empty), and the
+larger of the snapshot and the estimate is kept. Measured on 445 real turns that reported their cost: what the
+messages wrote is only ~30 % of the output Claude billed, the rest being hidden reasoning, ~320 tokens per message
+at the median (10 %: 107, 90 %: 563). 300 per message gets the whole estimate to ~80 % of the real output (the old
+snapshots: 3 %): meant to be near the real cost, and above it when unsure. STDLIB ONLY.
 """
 from __future__ import annotations
 
@@ -38,6 +48,8 @@ PRICES: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
     ("sonnet", (3.0, 15.0, 0.3, 3.75)),
     ("", (5.0, 25.0, 0.5, 6.25)),
 )
+CHARS_PER_TOKEN = 4.0       # rough size of a token in characters (English text, code, JSON)
+HIDDEN_PER_MESSAGE = 300    # reasoning tokens of a message that the stream hides (measured median ~320, see above)
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -49,6 +61,23 @@ def price(model: str) -> tuple[float, float, float, float]:
 def cost_of(usage: dict, model: str) -> float:
     p = price(model)
     return sum(int(usage.get(k) or 0) * p[i] for i, k in enumerate(USAGE_KEYS)) / 1e6
+
+
+def written_tokens(content) -> int:
+    """Output tokens that the content blocks of an assistant message imply (~CHARS_PER_TOKEN characters each):
+    text, the name and JSON input of its tool calls (thinking blocks come empty from Claude Code: HIDDEN_PER_MESSAGE)."""
+    n = 0
+    for b in content if isinstance(content, list) else ():
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "text":
+            n += len(str(b.get("text") or ""))
+        elif t == "thinking":
+            n += len(str(b.get("thinking") or ""))      # empty in practice
+        elif t in ("tool_use", "server_tool_use", "mcp_tool_use"):
+            n += len(str(b.get("name") or "")) + len(json.dumps(b.get("input") or {}, ensure_ascii=False))
+    return int(n / CHARS_PER_TOKEN + 0.999) if n else 0
 
 
 def _field(raw: str, key: str):
@@ -64,6 +93,7 @@ def last_turn(lines, at: float | None = None) -> tuple[dict | None, dict, float]
     ended without a `result` - its timeout, a crash - and was not stopped by the owner; its usage summed over every
     assistant message; its estimated cost)."""
     msgs: dict[str, tuple[dict, str]] = {}
+    written: dict[str, int] = {}
     done, result, n, mine = None, False, 0, False
     for raw in lines:
         if '"mx_user"' in raw[:40]:
@@ -71,7 +101,7 @@ def last_turn(lines, at: float | None = None) -> tuple[dict | None, dict, float]
                 continue                                # added to the running turn (Add to plan): the same turn goes on
             if mine:
                 break                                   # the next message's turn: the one at `at` is over
-            msgs, done, result = {}, None, False
+            msgs, written, done, result = {}, {}, None, False
             v = _field(raw, "at") if at else None
             mine = bool(at) and abs((float(v) if isinstance(v, (int, float)) else 0.0) - float(at)) < 1e-3
             continue
@@ -91,9 +121,18 @@ def last_turn(lines, at: float | None = None) -> tuple[dict | None, dict, float]
             u = msg.get("usage")
             if isinstance(u, dict):
                 n += 1
-                msgs[str(msg.get("id") or f"_{n}")] = (u, str(msg.get("model") or ""))   # one message, many lines
+                mid = str(msg.get("id") or f"_{n}")
+                old = msgs.get(mid)
+                if old and int(old[0].get("output_tokens") or 0) > int(u.get("output_tokens") or 0):
+                    u = {**u, "output_tokens": old[0].get("output_tokens")}              # the largest snapshot
+                msgs[mid] = (u, str(msg.get("model") or ""))                               # one message, many lines
+                written[mid] = written.get(mid, 0) + written_tokens(msg.get("content"))
     if done is None or result or done.get("stopped"):
         return None, {}, 0.0                            # a stop or a steer by the owner: not a lost turn
+    for mid, (u, model) in msgs.items():                # never under what the message wrote (see the docstring)
+        est = written.get(mid, 0) + HIDDEN_PER_MESSAGE
+        if est > int(u.get("output_tokens") or 0):
+            msgs[mid] = ({**u, "output_tokens": est}, model)
     usage = {k: sum(int(u.get(k) or 0) for u, _ in msgs.values()) for k in USAGE_KEYS}
     return done, usage, round(sum((cost_of(u, model) for u, model in msgs.values()), 0.0), 6)
 

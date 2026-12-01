@@ -39,8 +39,8 @@ def test_last_turn_prices_a_turn_without_result():
             _asst("s1", "claude-sonnet-5-5", 2_000_000, parent="toolu_x"),        # a sub-agent counts too
             json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
     done, usage, usd = agent_cost.last_turn(old + turn)
-    assert done["timed_out"] and usage["cache_read_input_tokens"] == 3_000_000 and usage["output_tokens"] == 1000
-    assert usd == round(0.2 + 0.5 + 0.02 + 0.2, 6)      # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1
+    assert done["timed_out"] and usage["cache_read_input_tokens"] == 3_000_000 and usage["output_tokens"] == 1000 + agent_cost.HIDDEN_PER_MESSAGE
+    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)      # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1, hidden output 300 x 10
     # a turn that reported its cost, one stopped by the owner, one still running: nothing to estimate
     assert agent_cost.last_turn(old)[0] is None
     stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True, "timed_out": False})]
@@ -52,6 +52,25 @@ def test_last_turn_prices_a_turn_without_result():
     assert agent_cost.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
     assert agent_cost.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
     assert agent_cost.price("claude-sonnet-5-5")[2] == 0.1 and agent_cost.price("claude-sonnet-5")[2] == 0.2
+
+
+def test_last_turn_estimates_the_output_from_what_the_messages_wrote():
+    """The `output_tokens` of a streamed assistant line is a partial snapshot (412 where the result said 6 953):
+    a turn without result is priced on what it wrote (~4 chars/token) + the hidden reasoning, never below the snapshot."""
+    def line(mid, blocks, out):
+        return json.dumps({"type": "assistant", "message": {"id": mid, "model": "claude-opus-5-5", "content": blocks,
+                           "usage": {"input_tokens": 0, "output_tokens": out, "cache_read_input_tokens": 0}}})
+    assert agent_cost.written_tokens([{"type": "text", "text": "x" * 400},
+                                      {"type": "tool_use", "name": "Bash", "input": {"command": "y" * 380}},
+                                      {"type": "thinking", "thinking": ""}]) == 200
+    turn = [json.dumps({"type": "mx_user", "text": "go"}),
+            line("a", [{"type": "thinking", "thinking": ""}], 7),                       # the same message, two lines
+            line("a", [{"type": "text", "text": "z" * 4000}], 12),
+            line("b", [{"type": "text", "text": "hi"}], 50_000),                      # a snapshot above the estimate wins
+            json.dumps({"type": "mx_done", "code": 143, "at": 5})]
+    done, usage, usd = agent_cost.last_turn(turn)
+    assert usage["output_tokens"] == 1000 + agent_cost.HIDDEN_PER_MESSAGE + 50_000
+    assert usd == round(usage["output_tokens"] * 20 / 1e6, 6)
 
 
 def test_last_turn_keeps_the_tokens_before_a_message_added_to_the_turn():
