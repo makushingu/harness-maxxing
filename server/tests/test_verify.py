@@ -228,3 +228,26 @@ def test_the_print_of_a_changed_tree_reads_no_patch_and_hashes_each_file_once(co
     assert verify.tree_print(clone)["print"] == first["print"]
     os.chmod(clone / "big.bin", 0o755)                         # a mode change is a change
     assert verify.tree_print(clone)["print"] != first["print"]
+
+
+def test_a_huge_changed_file_is_never_hashed_and_a_slow_hash_is_no_error(code, monkeypatch):
+    from maxxing import codediff
+    from maxxing.codediff import GitError
+    _, clone = code
+    monkeypatch.setattr(verify, "HASH_MAX", 1000)
+    (clone / "dump.img").write_bytes(b"d" * 5000)
+    hashed, real = [], codediff._git
+    monkeypatch.setattr(codediff, "_git", lambda r, *a, **k: (hashed.extend(a[3:]) or "") if a[0] == "hash-object"
+                        else real(r, *a, **k))
+    first = verify.tree_print(clone)
+    assert "dump.img" not in hashed
+    (clone / "dump.img").write_bytes(b"e" * 5001)               # still seen when it changes
+    assert verify.tree_print(clone)["print"] != first["print"]
+
+    def slow(r, *a, **k):
+        if a[0] == "hash-object":
+            raise GitError(504, "git_timeout", "git hash-object took more than 20 s")
+        return real(r, *a, **k)
+    monkeypatch.setattr(codediff, "_git", slow)
+    (clone / "small.txt").write_text("x")
+    assert verify.tree_print(clone)["sha"]

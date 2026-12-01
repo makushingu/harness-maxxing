@@ -29,6 +29,7 @@ TIMEOUT = 20 * 60
 TAIL = 6000                 # characters of the output shown and sent to Claude
 LOG_MAX = 2_000_000         # bytes of the output kept on disk
 COMMAND_MAX = 500
+HASH_MAX = 256 << 20        # bytes: a bigger changed file (a dump, a disk image) is known by its stat, never read whole
 _lock = threading.Lock()
 _running: dict[str, subprocess.Popen | None] = {}
 _stop_wanted: set[str] = set()   # Stop while a run is being prepared (None in _running): it never starts
@@ -127,11 +128,16 @@ def _changed_print(repo: Path) -> str:
         # size in the same second still gets hashed again
         stats[name] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_mode)
         got = _hashes.get((str(repo), name))
-        if not got or got[0] != stats[name]:
+        if st.st_size > HASH_MAX:                # hashing it would pass the git time limit on every poll
+            _hashes[(str(repo), name)] = (stats[name], "stat:" + ":".join(map(str, stats[name][:4])))
+        elif not got or got[0] != stats[name]:
             todo.append(name)
     for i in range(0, len(todo), 200):
         part = todo[i:i + 200]
-        shas = codediff._git(repo, "hash-object", "--no-filters", "--", *part, check=False).split()
+        try:
+            shas = codediff._git(repo, "hash-object", "--no-filters", "--", *part, check=False).split()
+        except GitError:                         # too slow (a slow disk): these files show as unknown, not an error
+            shas = []
         if len(shas) == len(part):
             if len(_hashes) > 50_000:
                 _hashes.clear()
