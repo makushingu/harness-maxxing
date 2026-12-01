@@ -130,7 +130,7 @@ def test_a_clean_zip_installs_without_source(mx, tmp_path):
 
 
 def test_solid_wallpaper_is_ignored(tmp_path):
-    d = _theme(tmp_path, "ww", {"name": "W", "wallpaper": "w.png"}, {"w.png": b"x"})
+    d = _theme(tmp_path, "ww", {"name": "W", "wallpaper": "w.png"}, {"w.png": b"\x89PNG\r\n\x1a\n" + b"0" * 32})
     t, warn, _ = themes.load(d)
     assert t["wallpaper"] == {"light": None, "dark": None} and any("only a glass" in w for w in warn)
 
@@ -198,6 +198,39 @@ def test_a_theme_can_bring_its_own_logo(mx, client, tmp_path):
     assert themes.load(d)[0]["logo"]["light"] is None
     d = _theme(tmp_path, "one", {"name": "O", "logo_dark": "l.png"}, {"l.png": png})
     assert themes.load(d)[0]["logo"] == {"light": "/api/themes/one/file/l.png", "dark": "/api/themes/one/file/l.png"}
+
+
+def _png(w: int, h: int) -> bytes:
+    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
+
+
+def _avif(w: int, h: int) -> bytes:
+    return (b"\x00\x00\x00\x1cftypavif" + b"\x00" * 16 + b"\x00\x00\x00\x14ispe\x00\x00\x00\x00"
+            + w.to_bytes(4, "big") + h.to_bytes(4, "big"))
+
+
+def test_theme_images_too_large_in_pixels_or_of_another_type_are_refused(mx, client, tmp_path):
+    bomb = _png(20000, 20000)                     # a few bytes that every tab would decode into 1.6 GB
+    src = _theme(tmp_path / "src", "bomb", {"name": "Bomb", "base": "glass", "logo": "logo.png", "wallpaper": "w.png",
+                                            "preview": "p.avif"},
+                 {"logo.png": bomb, "w.png": _png(9000, 100), "p.avif": _avif(10000, 10000)})
+    assert cli.main(["themes", "install", str(src)]) == 0
+    t = client.get("/api/themes").json()["themes"][0]
+    assert t["logo"]["light"] is None and t["wallpaper"]["light"] is None and not t["preview"]
+    d = _theme(tmp_path, "px", {"name": "P", "base": "glass", "logo": "l.png", "wallpaper": "w.png", "preview": "p.avif"},
+               {"l.png": _png(4096, 512), "w.png": _png(8192, 4608), "p.avif": _avif(1200, 630)})
+    t, warn, _ = themes.load(d)
+    assert t["logo"]["light"] and t["wallpaper"]["light"] and t["preview"] and not warn
+    d = _theme(tmp_path, "big", {"name": "B", "logo": "l.png"}, {"l.png": _png(4097, 10)})
+    t, warn, _ = themes.load(d)
+    assert t["logo"]["light"] is None and any("4096 px" in w for w in warn)
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>"
+    d = _theme(tmp_path, "fake", {"name": "F", "logo": "logo.png", "logo_dark": "d.webp"},
+               {"logo.png": svg, "d.webp": _png(10, 10)})
+    t, warn, _ = themes.load(d)
+    assert t["logo"] == {"light": None, "dark": None} and any("not a png" in w for w in warn)
+    d = _theme(tmp_path, "pv", {"name": "V"}, {"preview.png": bomb})
+    assert not themes.load(d)[0]["preview"]
 
 
 def test_a_deeply_nested_theme_json_does_not_break_the_list(mx, client, tmp_path):
