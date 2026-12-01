@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -2481,3 +2482,23 @@ def test_a_blocked_tool_is_refused_even_without_a_tools_list(monkeypatch):
         assert res["isError"] and "Unknown browser tool" in res["content"][0]["text"]
     assert seen == []
     assert cdm.clean_args({"uid": "1", "filePaths": ["/root/.ssh/id_rsa"], "outputDirPath": "/etc/cron.d"}) == {"uid": "1"}
+
+
+def test_the_relay_secret_is_never_on_the_command_line(monkeypatch, tmp_path):
+    from maxxing.browser import cdm, unit
+    fake = tmp_path / "node.sh"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp_path}/argv\nprintf "%s" "${cdm.HEADERS_ENV}" > {tmp_path}/env\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(unit, "node_bin", lambda: str(fake))
+    monkeypatch.setattr(unit, "cdm_entry", lambda: fake)
+    with pytest.raises(RuntimeError):
+        asyncio.run(cdm.Child.start("ws://127.0.0.1:1/api/browser/cdp/main", "S3CRET-of-the-turn"))
+    assert "S3CRET" not in (tmp_path / "argv").read_text()
+    assert json.loads((tmp_path / "env").read_text()) == {"X-Browser-Secret": "S3CRET-of-the-turn"}
+    node = shutil.which("node")
+    if node:                                         # node passes it on as --wsHeaders, then forgets it
+        entry = tmp_path / "entry.mjs"
+        entry.write_text(f"console.log(JSON.stringify([process.argv.slice(2), process.env.{cdm.HEADERS_ENV} ?? null]))")
+        out = subprocess.run([node, "-e", cdm.BOOT, str(entry), "--a"], capture_output=True, text=True, timeout=30,
+                             env={**cdm.env(), cdm.HEADERS_ENV: '{"X": "1"}'}).stdout
+        assert json.loads(out) == [["--a", "--wsHeaders", '{"X": "1"}'], None]

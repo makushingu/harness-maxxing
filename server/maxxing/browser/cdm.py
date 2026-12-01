@@ -26,6 +26,12 @@ SERVER_FILE_ARGS = ("filePath", "sourcePath", "filePaths", "outputDirPath")
 WHEN = ("Use the browser only when a page needs JavaScript, a sign-in or clicks; to read a page or call an API, "
         "WebFetch / curl / the API is faster and cheaper. ")
 LEAD_TOOLS = ("navigate_page", "new_page")
+HEADERS_ENV = "MAXXING_CDP_HEADERS"
+# the relay secret never goes on the command line (/proc/<pid>/cmdline is readable by every local user): node reads it
+# from its environment (readable by its own user only), adds it to its arguments, then starts chrome-devtools-mcp
+BOOT = (f"const h = process.env.{HEADERS_ENV}; delete process.env.{HEADERS_ENV}; "
+        "process.argv = [...process.argv, '--wsHeaders', h]; "
+        "import(require('node:url').pathToFileURL(process.argv[1]).href);")
 
 
 def env() -> dict:
@@ -78,9 +84,9 @@ class Child:
         if not node or not entry.is_file():
             raise RuntimeError("the browser tools are not installed (maxxing browser setup)")
         proc = await asyncio.create_subprocess_exec(
-            node, str(entry), "--wsEndpoint", ws_url, "--wsHeaders", json.dumps({"X-Browser-Secret": secret}), *ARGS,
+            node, "-e", BOOT, str(entry), "--wsEndpoint", ws_url, *ARGS,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            limit=MAX_FRAME, env=env())
+            limit=MAX_FRAME, env={**env(), HEADERS_ENV: json.dumps({"X-Browser-Secret": secret})})
         c = cls(proc)
         try:
             await c.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
