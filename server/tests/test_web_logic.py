@@ -1209,3 +1209,16 @@ def test_a_claude_review_is_published_with_the_commit_it_read_and_never_approves
     block = (WEB / "features" / "code" / "PrReviewBlock.tsx").read_text(encoding="utf-8")
     assert "r.comments, r.sha)" in block
     assert "sha: pr.head_sha })" in (WEB / "features" / "code" / "PrPane.tsx").read_text(encoding="utf-8")
+
+
+def test_a_floor_above_a_real_speed_measure_raises_it_instead_of_erasing_it(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "netSpeed.ts", """
+        const store = new Map()
+        globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }
+        const a = []
+        m.addNetSample(8e6, true); a.push(m.netSpeed())
+        m.addNetSample(9e6, false); a.push(m.netSpeed())
+        m.addNetSample(5e6, false); a.push(m.netSpeed())
+        store.clear(); m.addNetSample(9e6, false); a.push(m.netSpeed())
+        return a""")
+    assert out == [8e6, 9e6, 9e6, None]
