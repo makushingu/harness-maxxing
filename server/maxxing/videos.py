@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -50,7 +51,9 @@ MAX_QUEUED = 20                        # copies waiting behind the running one (
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mx-video")   # one encode at a time
 _jobs: dict[str, dict] = {}            # cache key -> {state: queued|running|error, progress: 0-1, error}
-_probes: dict[str, dict | VideoError] = {}     # file version -> its probe, or why it cannot be read
+_probes: OrderedDict[str, dict | VideoError] = OrderedDict()   # file version -> its probe, or why it cannot be read
+PROBES_MAX = 500
+_probe_slots = threading.BoundedSemaphore(2)   # ffprobes at once: a folder of videos never takes every thread
 _probing: dict[str, threading.Lock] = {}
 
 
@@ -124,7 +127,8 @@ def probe(p: Path) -> dict:
                     hit = _fresh(key)
                 if hit is None:
                     try:
-                        hit = _probe(p)
+                        with _probe_slots:
+                            hit = _probe(p)
                     except _NoProbe:                # not cached: installing ffmpeg works without a restart
                         raise
                     except subprocess.TimeoutExpired:   # a huge or broken file: not probed again by every caller
@@ -132,9 +136,9 @@ def probe(p: Path) -> dict:
                     except VideoError as e:         # an unreadable file is not probed again at every opening
                         hit = e
                     with _lock:
-                        if len(_probes) > 500:
-                            _probes.clear()
                         _probes[key] = hit
+                        while len(_probes) > PROBES_MAX:   # the least recently used go first
+                            _probes.popitem(last=False)
         finally:
             with _lock:
                 _probing.pop(key, None)
@@ -154,6 +158,8 @@ def _fresh(key: str) -> dict | VideoError | None:
     hit = _probes.get(key)
     if isinstance(hit, _SlowProbe) and time.monotonic() - hit.at > SLOW_PROBE_KEEP_S:
         return None
+    if hit is not None:
+        _probes.move_to_end(key)
     return hit
 
 
