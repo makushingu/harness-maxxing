@@ -1,15 +1,17 @@
-// Settings -> Providers (/settings/providers): who the models are paid to. A subscription is signed in by its engine
-// (Settings -> Engine); a key provider uses the vault entry chosen here, among those of Settings -> Keys - one named
+// Settings -> Providers (/settings/providers): who the models are paid to. A subscription is signed in here, with its
+// engine's own sign-in (the same panel as "Add another account"; an engine not installed yet: a link to its panel of
+// Settings -> Engine); a key provider uses the vault entry chosen here, among those of Settings -> Keys - one named
 // like its usual variable is offered, never taken without being chosen.
+import * as React from 'react'
 import { Link } from 'react-router'
 import { ExternalLink } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useEngines, useProviders, useSaveProvider } from '@/lib/queries'
-import type { Provider } from '@/lib/types'
+import type { Engine, Provider } from '@/lib/types'
 import { Badge, Button, Select, Skeleton } from '@/components/ui'
 import { SettingRow } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
-import { AccountsBlock, AutoSwitch } from './AccountsBlock'
+import { AccountsBlock, AutoSwitch, SignInPanel, canSignInHere } from './AccountsBlock'
 
 const NONE = '__none__'
 
@@ -26,19 +28,9 @@ export function ProvidersSettingsSection() {
     <SectionStack>
       <SettingsCard title={t('providers.subs.title')} description={t('providers.subs.desc')}>
         <div className="divide-y" data-testid="providers-subs">
-          {subs.map((p) => {
-            const eng = st?.engines.find((e) => e.id === p.engines[0])
-            return (
-              <div key={p.id}>
-                <SettingRow label={p.label} description={t('providers.usedBy', { engines: p.engines.map(label).join(', ') })}>
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to={`/settings/engine?engine=${encodeURIComponent(p.engines[0])}`}>{t('providers.signIn')}</Link>
-                  </Button>
-                </SettingRow>
-                {eng?.accounts && <AccountsBlock e={eng} />}
-              </div>
-            )
-          })}
+          {subs.map((p) => (
+            <SubRow key={p.id} p={p} e={st?.engines.find((e) => e.id === p.engines[0])} engines={p.engines.map(label).join(', ')} />
+          ))}
         </div>
         {severalAccounts && <div className="mt-3"><AutoSwitch /></div>}
       </SettingsCard>
@@ -53,6 +45,37 @@ export function ProvidersSettingsSection() {
         )}
       </SettingsCard>
     </SectionStack>
+  )
+}
+
+/** A subscription: connected or not; not connected, **Sign in** opens its engine's sign-in right here. */
+function SubRow({ p, e, engines }: { p: Provider; e?: Engine; engines: string }) {
+  const t = useT()
+  const [open, setOpen] = React.useState(false)
+  const close = React.useCallback(() => setOpen(false), [])
+  const connected = !!e?.signed_in
+  return (
+    <div data-testid={`provider-${p.id}`}>
+      <SettingRow
+        label={
+          <span className="flex flex-wrap items-center gap-2">
+            {p.label}
+            <Badge variant={connected ? 'success' : 'muted'}>{t(connected ? 'providers.connected' : 'providers.notConnected')}</Badge>
+          </span>
+        }
+        description={t('providers.usedBy', { engines })}
+      >
+        {e && !connected && !open && (canSignInHere(e) ? (
+          <Button size="sm" variant="outline" data-testid="provider-signin" onClick={() => setOpen(true)}>{t('providers.signIn')}</Button>
+        ) : (
+          <Button size="sm" variant="outline" asChild>
+            <Link to={`/settings/engine?engine=${encodeURIComponent(e.id)}`}>{t('providers.setUp', { engine: e.label })}</Link>
+          </Button>
+        ))}
+      </SettingRow>
+      {e && open && !connected && <div className="pb-3"><SignInPanel e={e} onDone={close} onCancel={close} /></div>}
+      {e?.accounts && <AccountsBlock e={e} />}
+    </div>
   )
 }
 

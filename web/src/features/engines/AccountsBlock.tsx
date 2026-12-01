@@ -1,10 +1,12 @@
 // Settings -> Providers: the subscription accounts of an engine (server/maxxing/engines/accounts.py). With one account
 // the block is only a discreet "Add another account"; from the second, the list (Active, limit reached, Use, Rename,
-// Remove) appears. "Add an account" runs the engine's own sign-in (engines/index.tsx `addAccount`, or its device code)
-// after telling the server that the NEXT sign-in is a new account. A credential never reaches this file.
+// Remove) appears. "Add an account" runs the engine's own sign-in (SignInPanel: engines/index.tsx `addAccount`, or
+// its device code) after telling the server that the NEXT sign-in is a new account. The first sign-in of a
+// subscription (ProvidersSettings) opens the same panel, without that mark. A credential never reaches this file.
 import * as React from 'react'
 import { Plus } from 'lucide-react'
 import { useT } from '@/i18n'
+import { useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '@/lib/api'
 import { useAccountAction, useEngineAccounts, useSaveSettings, useSettings } from '@/lib/queries'
 import type { Engine } from '@/lib/types'
@@ -13,6 +15,30 @@ import { ENGINE_UI } from '@/engines'
 import { DeviceSignIn } from './EnginesSettings'
 
 const clock = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** An engine signs in to its subscription here, in the page: its own form, or its device code. */
+export const canSignInHere = (e: Engine) => !!e.installed && (!!ENGINE_UI[e.id]?.addAccount || e.login === 'device')
+
+/** The one sign-in of Settings -> Providers: the first account of a subscription and "Add another account". */
+export function SignInPanel({ e, onDone, onCancel }: { e: Engine; onDone: () => void; onCancel: () => void }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const SignIn = ENGINE_UI[e.id]?.addAccount
+  const done = React.useCallback(() => {
+    qc.invalidateQueries({ queryKey: ['engines'] })
+    onDone()
+  }, [qc, onDone])
+  return (
+    <div className="grid gap-3 rounded-lg border p-3 md:p-4" data-testid={`signin-${e.id}`}>
+      <React.Suspense fallback={null}>
+        {SignIn ? <SignIn e={e} onDone={done} /> : e.login === 'device' ? <DeviceSignIn e={e} onDone={done} autoStart /> : null}
+      </React.Suspense>
+      <div>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{t('common.cancel')}</Button>
+      </div>
+    </div>
+  )
+}
 
 export function AccountsBlock({ e }: { e: Engine }) {
   const t = useT()
@@ -24,7 +50,6 @@ export function AccountsBlock({ e }: { e: Engine }) {
   const [error, setError] = React.useState('')
   const done = React.useCallback(() => setAdding(null), [])
   const list = data?.accounts ?? []
-  const SignIn = ENGINE_UI[e.id]?.addAccount
   if (!data || (!list.length && !e.signed_in)) return null
 
   const start = () =>
@@ -105,16 +130,7 @@ export function AccountsBlock({ e }: { e: Engine }) {
           {error && <span className="text-sm text-destructive">{error}</span>}
         </div>
       )}
-      {adding === 'signin' && (
-        <div className="grid gap-3 rounded-lg border p-3 md:p-4">
-          <React.Suspense fallback={null}>
-            {SignIn ? <SignIn e={e} onDone={done} /> : e.login === 'device' ? <DeviceSignIn e={e} onDone={done} /> : null}
-          </React.Suspense>
-          <div>
-            <Button size="sm" variant="ghost" onClick={cancel}>{t('common.cancel')}</Button>
-          </div>
-        </div>
-      )}
+      {adding === 'signin' && <SignInPanel e={e} onDone={done} onCancel={cancel} />}
     </div>
   )
 }

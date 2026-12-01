@@ -387,7 +387,7 @@ function Matrix() {
 
 /** An engine's own subscription: a device code (no browser on a server) - open the link, type the code, done.
  *  Its texts are the engine's own when the interface has some (`engines.<id>.signin`...), else the generic ones. */
-export function DeviceSignIn({ e, onDone }: { e: Engine; onDone?: () => void }) {
+export function DeviceSignIn({ e, onDone, autoStart }: { e: Engine; onDone?: () => void; autoStart?: boolean }) {
   const t = useT()
   const start = useStartEngineLogin(e.id)
   const cancel = useCancelEngineLogin(e.id)
@@ -403,6 +403,14 @@ export function DeviceSignIn({ e, onDone }: { e: Engine; onDone?: () => void }) 
     }
   }, [st?.state, qc, onDone])
   const waiting = st?.state === 'waiting'
+  const begin = () => start.mutate(undefined, { onSuccess: () => setAsked(true) })
+  const begun = React.useRef(false)
+  React.useEffect(() => {                    // asked for from Settings -> Providers: the code comes without a second click
+    if (!autoStart || begun.current) return
+    begun.current = true
+    begin()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart])
   return (
     <SettingRow
       label={own('signin')}
@@ -422,7 +430,7 @@ export function DeviceSignIn({ e, onDone }: { e: Engine; onDone?: () => void }) 
     >
       {!waiting && (
         <Button size="sm" variant="outline" loading={start.isPending} data-testid="engine-login"
-          onClick={() => start.mutate(undefined, { onSuccess: () => setAsked(true) })}>
+          onClick={begin}>
           {own(e.signed_in ? 'again' : 'btn')}
         </Button>
       )}

@@ -164,8 +164,10 @@ protected secrets in **Settings -> Security**, the context of conversations (com
 
 A provider is who you pay for the AI models:
 
-- **Subscriptions**: Claude (Claude Code) and ChatGPT (Codex). You sign in to them from their engine: **Sign in**
-  opens that engine's panel in Settings -> Engine.
+- **Subscriptions**: Claude (Claude Code) and ChatGPT (Codex). Each one says **Connected** or **Not connected**;
+  **Sign in** opens its sign-in right there (Claude: the token of `claude setup-token`; ChatGPT: a link and a code),
+  the same one as **Add another account**. An engine that is not installed yet shows **Set up …** instead, which
+  opens its panel in Settings -> Engine. Signing in from Settings -> Engine does the same thing.
 - **API keys**: OpenRouter (Claude Code, Codex, OpenCode), Anthropic API (OpenCode), OpenAI API (Codex, OpenCode). Put
   the key in **Settings -> Keys**, then **choose it** here in the provider's list. A key already named the usual way
   (`OPENROUTER_API_KEY`...) is suggested with a **Use** button, never taken by itself. The row shows whether it is
