@@ -25,6 +25,7 @@ def _state(with_usage: bool = False) -> dict:
     out = []
     for p in providers.PROVIDERS:
         row = {k: p.get(k) for k in ("id", "label", "kind", "engines", "env", "url")}
+        row["plan"] = bool(p.get("plan"))
         if p["kind"] == "key":
             row["key"] = providers.chosen_key(cfg, p["id"])
             row["connected"] = providers.connected(cfg, p["id"])

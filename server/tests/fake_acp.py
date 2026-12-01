@@ -110,7 +110,8 @@ def main(fl: dict) -> int:
             authed = p.get("methodId") or ""
             send(id=rid, result={})
         elif method in ("session/new", "session/load"):
-            if (fl.get("key_env") and not os.environ.get(fl["key_env"])) or (fl.get("auth") and authed != fl["auth"]):
+            keys = [fl["key_env"]] if isinstance(fl.get("key_env"), str) else list(fl.get("key_env") or ())
+            if (keys and not any(os.environ.get(k) for k in keys)) or (fl.get("auth") and authed != fl["auth"]):
                 send(id=rid, error={"code": -32000, "message": "Authentication required"})
                 continue
             st["new"] = p

@@ -36,7 +36,7 @@ def reply(used):
 
 FLAVOR = {
     "name": "copilot", "version": "1.0.118", "acp": lambda argv: "--acp" in argv, "home_env": "COPILOT_HOME",
-    "key_env": "COPILOT_PROVIDER_API_KEY", "env": ("COPILOT_", "GITHUB", "GH_", "HOME"),
+    "key_env": ("COPILOT_PROVIDER_API_KEY", "COPILOT_GITHUB_TOKEN"), "env": ("COPILOT_", "GITHUB", "GH_", "HOME"),
     "instructions": "copilot-instructions.md",
     "lost": lambda sid: {"code": -32002, "message": f"Resource not found: Session {sid} not found",
                          "data": {"uri": f"Resource not found: Session {sid} not found"}},

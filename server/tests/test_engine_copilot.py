@@ -53,7 +53,7 @@ def test_copilot_gets_its_model_by_environment_without_any_github_variable_and_i
     evs, call, p = _run(mx, "hello", system="Be brief.", env=github)
     assert evs[-1]["type"] == "result" and evs[-1]["ok"], (evs, p.stderr)
     assert call["argv"] == ["--acp", "--no-auto-update", "--disable-client-telemetry", "--disable-builtin-mcps",
-                            "--no-ask-user", "--secret-env-vars", "COPILOT_PROVIDER_API_KEY"]
+                            "--no-ask-user", "--secret-env-vars", "COPILOT_PROVIDER_API_KEY,COPILOT_GITHUB_TOKEN"]
     env, home = call["env"], mx["state"] / "engines" / "copilot"
     assert not [k for k in env if k.startswith(("GITHUB", "GH_"))]          # nothing that could sign it in
     assert (env["COPILOT_PROVIDER_API_KEY"], env["COPILOT_PROVIDER_BASE_URL"], env["COPILOT_MODEL"]) == (

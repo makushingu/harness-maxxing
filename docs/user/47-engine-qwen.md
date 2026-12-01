@@ -11,7 +11,8 @@ every engine.
 
 A key: **OpenRouter**'s, or **Alibaba Cloud Model Studio**'s own (models named `alibaba/<model>`, at its own prices). Put it in
 Settings -> Keys, then choose it in Settings -> Providers. The Alibaba key is an
-international one (Singapore region). Signing in with a Qwen account and Alibaba's Coding Plan are not supported yet. **Install** in its panel downloads the version
+international one (Singapore region). With **Alibaba's Coding Plan**, paste the plan's key and choose it for **Alibaba
+Coding Plan** (models named `alibaba-coding-plan/<model>`). Qwen Code no longer has a sign-in by account. **Install** in its panel downloads the version
 Harness was tested with (about 300 MB; it needs Node.js 22 or newer on the server); its data stays in Harness's own
 folder.
 

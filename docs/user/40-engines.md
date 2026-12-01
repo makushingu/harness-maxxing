@@ -37,8 +37,9 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
 - **Kimi Code**, **DeepSeek Harness**, **Qwen Code**, **Mistral Vibe**, **Grok Build** or **Antigravity**: you want
   the agent Moonshot AI, DeepSeek, Alibaba, Mistral AI, xAI or Google built for their own models; **GitHub Copilot
   CLI**: you want GitHub's agent. Beta, with a key for now (OpenRouter, or the vendor's own API key: Mistral, xAI,
-  Alibaba, Moonshot AI, DeepSeek; a Gemini API key for Antigravity; OpenRouter only for Copilot), not yet with their
-  own subscriptions; the table below does not list them, **Compare** in Settings -> Engine does,
+  Alibaba, Moonshot AI, DeepSeek; a Gemini API key for Antigravity; the token of a GitHub Copilot plan for Copilot). A monthly plan that works with a key or a
+  token is chosen the same way (Kimi Code plan, Alibaba Coding Plan, GitHub Copilot plan); the plans that need a
+  sign-in in a browser (SuperGrok, Google AI) are not supported yet; the table below does not list them, **Compare** in Settings -> Engine does,
   and each has its page.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).

@@ -27,7 +27,7 @@ from maxxing.engines import acp, helper
 
 ID, LABEL = "kimi", "Kimi Code"
 PROTOCOL = 2
-PROVIDERS = ("openrouter", "moonshotai")                 # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "moonshotai", "kimi-code-plan-global")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "Moonshot AI", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -44,7 +44,7 @@ COST_KIND = "none"
 DEFAULT_MODEL = "openrouter/moonshotai/kimi-k2.7-code"
 VENDOR_MODELS = "openrouter/moonshotai/"     # its vendor's models in the catalogue (the chat's list)
 WINDOW = 262_144
-API_DOMAINS = ["openrouter.ai", "api.moonshot.ai"]
+API_DOMAINS = ["openrouter.ai", "api.moonshot.ai", "api.kimi.ai"]
 NOTE = ["It reports no cost and no tokens per call: budgets are refused and the usage shown is the size of the "
         "context.",
         "Its own scheduled tasks are off: use Harness's scheduled jobs."]
@@ -137,7 +137,8 @@ def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
     p = providers.get(pid) or {}
     if not name or not p.get("openai"):
         return {}                            # not a model of a provider it accepts: Kimi says so itself
-    return {"KIMI_MODEL_NAME": name, "KIMI_MODEL_PROVIDER_TYPE": "openai", "KIMI_MODEL_BASE_URL": p["openai"],
+    kind = "kimi" if p.get("plan") else "openai"        # its own plan is spoken to as Kimi, any other API as OpenAI's
+    return {"KIMI_MODEL_NAME": name, "KIMI_MODEL_PROVIDER_TYPE": kind, "KIMI_MODEL_BASE_URL": p["openai"],
             "KIMI_MODEL_API_KEY": env.get(p["env"], ""), "KIMI_MODEL_MAX_CONTEXT_SIZE": str(WINDOW)}
 
 

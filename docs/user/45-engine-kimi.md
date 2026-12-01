@@ -10,8 +10,9 @@ every engine.
 ## Sign-in and providers
 
 A key: **OpenRouter**'s, or **Moonshot AI API**'s own (models named `moonshotai/<model>`, at its own prices). Put it in
-Settings -> Keys, then choose it in Settings -> Providers. Signing in with a Kimi account is not
-supported yet. **Install** in its panel downloads the version Harness
+Settings -> Keys, then choose it in Settings -> Providers. With a **Kimi Code plan**, paste the
+plan's API key instead and choose it for **Kimi Code plan** (models named `kimi-code-plan-global/<model>`, kimi.ai
+accounts). There is no sign-in button: the key is enough. **Install** in its panel downloads the version Harness
 was tested with (it needs Node.js 22.19 or newer on the server); its data stays in Harness's own folder.
 
 ## Models

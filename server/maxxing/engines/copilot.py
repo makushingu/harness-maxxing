@@ -34,7 +34,7 @@ from maxxing.engines import acp, contract, helper, pricelist
 
 ID, LABEL = "copilot", "GitHub Copilot CLI"
 PROTOCOL = 2
-PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
+PROVIDERS = ("openrouter", "github-copilot")                 # key providers it accepts (providers.KEY_PROVIDERS)
 CAPS: dict = {
     "vendor": "GitHub", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -52,13 +52,15 @@ COST_KIND = "estimated"
 DEFAULT_MODEL = "openrouter/openai/gpt-4.1-mini"
 VENDOR_MODELS = "openrouter/openai/"         # the models of the vendor of its default model (the chat's list)
 WINDOW = 128_000                             # what it assumes for a model it does not know
-API_DOMAINS = ["openrouter.ai"]
-NOTE = ["It runs with your OpenRouter key, without a GitHub sign-in: GitHub's own tools, web search and web fetch "
-        "are off, and its cost is an estimate at list prices.",
+API_DOMAINS = ["openrouter.ai", "api.githubcopilot.com", "api.github.com", "github.com"]
+NOTE = ["With an OpenRouter key it runs without a GitHub sign-in: GitHub's own tools, web search and web fetch are "
+        "off, and its cost is an estimate at list prices. With the token of a GitHub Copilot plan it uses that "
+        "plan's models and no cost is known.",
         "The first run unpacks about 330 MB, once for all conversations."]
 
 # what must never reach it from the server's environment: anything that could sign it in, or point it elsewhere
 FOREIGN = ("GITHUB", "GH_", "COPILOT")
+OWN, TOKEN = "github-copilot", "COPILOT_GITHUB_TOKEN"     # its own plan (providers.KEY_PROVIDERS) and its token
 
 # its tool (named by what its calls look like, see Turn.name_of) -> (kind, {its input field: Harness's})
 TOOLS: dict[str, tuple[str, dict[str, str]]] = {
@@ -85,6 +87,8 @@ def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
     from maxxing import providers
     pid, _, name = model.partition("/")
     p = providers.get(pid) or {}
+    if name and pid == OWN:                  # its own plan: signed in by the token, GitHub's services reachable
+        return {TOKEN: env.get(TOKEN, ""), "COPILOT_MODEL": name, "COPILOT_OFFLINE": ""}
     if not name or not p.get("openai"):
         return {}                            # not a model of a provider it accepts: it says so itself
     return {"COPILOT_PROVIDER_BASE_URL": p["openai"], "COPILOT_PROVIDER_API_KEY": env.get(p["env"], ""),
@@ -109,7 +113,10 @@ def setup(run: "helper.Run") -> dict[str, str]:
     (cfg / "copilot-instructions.md").write_text("\n\n".join(x.strip() for x in own if x and x.strip()))
     env.update(COPILOT_HOME=str(cfg), COPILOT_CACHE_HOME=str(cache), COPILOT_OFFLINE="true",
                COPILOT_AUTO_UPDATE="false", COPILOT_TELEMETRY_DISABLED="true")
-    env.update(model_env(run.model, env))
+    got = model_env(run.model, dict(os.environ))
+    env.update(got)
+    for k in [k for k, v in got.items() if v == ""]:
+        env.pop(k, None)
     return env
 
 
@@ -130,7 +137,7 @@ class Turn(acp.Turn):
 
     def argv(self, binary: str) -> list[str]:
         out = [binary, "--acp", "--no-auto-update", "--disable-client-telemetry", "--disable-builtin-mcps",
-               "--no-ask-user", "--secret-env-vars", "COPILOT_PROVIDER_API_KEY"]
+               "--no-ask-user", "--secret-env-vars", f"COPILOT_PROVIDER_API_KEY,{TOKEN}"]
         return out
 
     def _open(self) -> None:

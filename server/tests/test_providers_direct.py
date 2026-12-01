@@ -16,6 +16,7 @@ from maxxing.engines import contract, helper, pricelist
 
 TESTS = Path(__file__).parent
 OWN = {"vibe": "mistral", "grok": "xai", "qwen": "alibaba", "kimi": "moonshotai", "deepseek-harness": "deepseek"}
+PLANS = {"kimi": "kimi-code-plan-global", "qwen": "alibaba-coding-plan", "copilot": "github-copilot"}
 
 
 @pytest.fixture()
@@ -28,7 +29,7 @@ def fresh(mx, monkeypatch):
 def test_each_vendor_engine_accepts_its_own_api_and_opencode_accepts_them_all(fresh):
     for engine, pid in OWN.items():
         ids = [p["id"] for p in providers.for_engine(engine)]
-        assert ids == ["openrouter", pid], (engine, ids)
+        assert ids == ["openrouter", pid] + ([PLANS[engine]] if engine in PLANS else []), (engine, ids)
         p = providers.get(pid)
         assert p["kind"] == "key" and p["openai"].startswith("https://") and p["env"] in providers.credentials()
         assert set(p["engines"]) == {engine, "opencode"}
@@ -49,7 +50,7 @@ def test_models_and_prices_of_an_own_api_come_from_the_public_catalogue(fresh):
     assert pricelist.cost_of("mistral/unknown", usage) == 0.0
     # kept for a day: the second call reads the file
     kept = json.loads((fresh["state"] / "engines" / "direct.json").read_text())
-    assert set(kept["providers"]) == set(OWN.values())
+    assert set(kept["providers"]) == set(OWN.values()) | set(PLANS.values())
 
 
 def test_the_chat_list_of_a_vendor_engine_adds_its_own_api(fresh, monkeypatch):
@@ -94,3 +95,39 @@ def test_qwen_on_alibabas_own_api_is_sent_there_and_priced_at_its_prices(fresh):
     # 12030 fresh + 100 cached in, 40 out, at Alibaba's own list prices (1 / 0.5 / 10 dollars per million)
     assert evs[-1]["cost_kind"] == "estimated"
     assert evs[-1]["cost_usd"] == round(12030 * 1e-6 + 100 * 5e-7 + 40 * 1e-5, 6)
+
+
+def test_a_plan_paid_by_the_month_is_a_token_chosen_like_a_key(fresh):
+    for engine, pid in PLANS.items():
+        p = providers.get(pid)
+        assert p["kind"] == "key" and p["plan"] and engine in p["engines"] and p["env"] in providers.credentials()
+        assert providers.catalog(pid) and pricelist.cost_of(providers.catalog(pid)[0]["id"], {"input": 9, "output": 9}) == 0.0
+    from maxxing.engines import copilot, kimi
+    # Kimi's own plan is spoken to as Kimi, with the plan's key; any other API as OpenAI's
+    env = kimi.model_env("kimi-code-plan-global/kimi-for-coding", {"KIMI_API_KEY": "k-plan"})
+    assert (env["KIMI_MODEL_PROVIDER_TYPE"], env["KIMI_MODEL_BASE_URL"], env["KIMI_MODEL_API_KEY"], env["KIMI_MODEL_NAME"]) == (
+        "kimi", "https://api.kimi.ai/coding/v1", "k-plan", "kimi-for-coding")
+    assert kimi.model_env("moonshotai/kimi-k2.7-code", {"MOONSHOT_API_KEY": "k"})["KIMI_MODEL_PROVIDER_TYPE"] == "openai"
+    # Copilot on its own plan: the token, the model, no "bring your own key" and not offline
+    env = copilot.model_env("github-copilot/gpt-6-sol", {"COPILOT_GITHUB_TOKEN": "t-plan"})
+    assert env == {"COPILOT_GITHUB_TOKEN": "t-plan", "COPILOT_MODEL": "gpt-6-sol", "COPILOT_OFFLINE": ""}
+
+
+def test_copilot_on_its_plan_gets_the_token_and_nothing_else_of_github(fresh):
+    mx = fresh
+    store = mx["tmp"] / "fake-copilot"
+    store.mkdir(exist_ok=True)
+    (TESTS / "fake_copilot.py").chmod(0o755)
+    start = contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t-1", stream=False,
+                                                 model="github-copilot/gpt-6-sol"))
+    p = subprocess.run([sys.executable, "-m", "maxxing.engines", "copilot"], input=start + contract.cmd_message("hello"),
+                       cwd=mx["ws"], capture_output=True, text=True, timeout=90,
+                       env={**os.environ, "MAXXING_STATE": str(mx["state"]),
+                            "MAXXING_COPILOT_BIN": str(TESTS / "fake_copilot.py"), "FAKE_COPILOT_DIR": str(store),
+                            "COPILOT_GITHUB_TOKEN": "t-plan", "GH_TOKEN": "of-the-server", "GITHUB_TOKEN": "of-the-server"})
+    evs = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    assert evs and evs[-1]["type"] == "result" and evs[-1]["ok"], (evs, p.stderr)
+    env = json.loads((store / "calls.jsonl").read_text().splitlines()[-1])["env"]
+    assert env["COPILOT_GITHUB_TOKEN"] == "t-plan" and env["COPILOT_MODEL"] == "gpt-6-sol"
+    assert "COPILOT_OFFLINE" not in env and "COPILOT_PROVIDER_BASE_URL" not in env
+    assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env

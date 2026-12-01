@@ -1994,6 +1994,8 @@ export type Provider = {
   id: string
   label: string
   kind: 'subscription' | 'key'
+  /** A key provider that is a monthly plan used with its key or token (listed with the subscriptions). */
+  plan?: boolean
   engines: string[]
   env?: string
   url?: string

@@ -48,6 +48,17 @@ KEY_PROVIDERS: list[dict] = [
      "url": "https://platform.moonshot.ai/console/api-keys"},
     {"id": "deepseek", "label": "DeepSeek API", "kind": "key", "env": "DEEPSEEK_API_KEY", "quota": "",
      "openai": "https://api.deepseek.com", "catalog": "models.dev", "url": "https://platform.deepseek.com/api_keys"},
+    # A vendor's plan paid by the month, used with a key or a token of that plan (no sign-in to run): same mechanism
+    # as an API key, its models come from models.dev too. `plan`: said as such in Settings -> Providers.
+    {"id": "kimi-code-plan-global", "label": "Kimi Code plan", "kind": "key", "plan": True, "env": "KIMI_API_KEY",
+     "quota": "", "openai": "https://api.kimi.ai/coding/v1", "catalog": "models.dev",
+     "url": "https://www.kimi.ai/code"},
+    {"id": "alibaba-coding-plan", "label": "Alibaba Coding Plan", "kind": "key", "plan": True,
+     "env": "ALIBABA_CODING_PLAN_API_KEY", "quota": "", "openai": "https://coding-intl.dashscope.aliyuncs.com/v1",
+     "catalog": "models.dev", "url": "https://modelstudio.console.alibabacloud.com/?tab=coding-plan"},
+    {"id": "github-copilot", "label": "GitHub Copilot plan", "kind": "key", "plan": True,
+     "env": "COPILOT_GITHUB_TOKEN", "quota": "", "catalog": "models.dev",
+     "url": "https://github.com/settings/personal-access-tokens/new"},
 ]
 
 
@@ -105,7 +116,7 @@ def for_engine(engine: str) -> list[dict]:
 # selected for its model's provider (exposed vault entries and Claude Code's sign-in included: never taken by default)
 VENDOR_KEYS = ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                "GOOGLE_GENERATIVE_AI_API_KEY", "XAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
-               "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
+               "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY", "KIMI_API_KEY", "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "AZURE_OPENAI_API_KEY",
                "AWS_BEARER_TOKEN_BEDROCK")
 
 

@@ -9,9 +9,11 @@ every engine.
 
 ## Sign-in and providers
 
-A key, through **OpenRouter** for now (Copilot CLI's "bring your own key"): put it in Settings -> Keys, then choose it
-in Settings -> Providers. **No GitHub sign-in is used**, and a Copilot subscription is not supported yet: Harness removes
-the GitHub tokens of the server from its environment, so it never signs in by itself. **Install** in its panel downloads
+Either an **OpenRouter** key (Copilot CLI's "bring your own key": no GitHub account is used), or the token of your
+**GitHub Copilot plan**: a fine-grained personal access token with the *Copilot Requests* permission, put in Settings ->
+Keys and chosen for **GitHub Copilot plan** in Settings -> Providers (models named `github-copilot/<model>`). There is
+no sign-in button: the token is enough. Harness removes every other GitHub token of the server from its environment, so
+it never signs in with one you did not choose. **Install** in its panel downloads
 the version Harness was tested with (about 225 MB, with Node.js on the server; its first run unpacks about 330 MB more,
 once); its data stays in Harness's own folder. Copilot CLI is GitHub's proprietary program: it is downloaded from
 GitHub's own package, unmodified.

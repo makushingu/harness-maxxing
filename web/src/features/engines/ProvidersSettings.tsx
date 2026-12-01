@@ -35,12 +35,14 @@ export function ProvidersSettingsSection() {
           {subs.map((p) => (
             <SubRow key={p.id} p={p} e={st?.engines.find((e) => e.id === p.engines[0])} engines={p.engines.map(label).join(', ')} />
           ))}
+          {/* a plan used with its key or token: chosen like a key, no sign-in */}
+          {keys.filter((p) => p.plan).map((p) => <KeyRow key={p.id} p={p} names={data.keys} engines={p.engines.map(label).join(', ')} />)}
         </div>
         {severalAccounts && <div className="mt-3"><AutoSwitch /></div>}
       </SettingsCard>
       <SettingsCard title={t('providers.keys.title')} description={t('providers.keys.desc')}>
         <div className="divide-y" data-testid="providers-keys">
-          {keys.map((p) => <KeyRow key={p.id} p={p} names={data.keys} engines={p.engines.map(label).join(', ')} />)}
+          {keys.filter((p) => !p.plan).map((p) => <KeyRow key={p.id} p={p} names={data.keys} engines={p.engines.map(label).join(', ')} />)}
         </div>
         {!data.keys.length && (
           <p className="mt-3 text-sm text-muted-foreground">

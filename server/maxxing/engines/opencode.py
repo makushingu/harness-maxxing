@@ -38,7 +38,8 @@ from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "opencode", "OpenCode"
 # key providers it accepts (providers.KEY_PROVIDERS): their ids are the ones OpenCode knows them by
-PROVIDERS = ("openrouter", "anthropic", "openai", "mistral", "xai", "alibaba", "moonshotai", "deepseek")
+PROVIDERS = ("openrouter", "anthropic", "openai", "mistral", "xai", "alibaba", "moonshotai", "deepseek",
+             "kimi-code-plan-global", "alibaba-coding-plan")
 CREDENTIAL_ENV = ("OPENCODE_API_KEY",)                # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
@@ -81,7 +82,8 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
 
 # what its model providers need, reachable from a sandbox limited to a few sites (engines/sandbox.py)
 API_DOMAINS = ["openrouter.ai", "api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.x.ai",
-               "dashscope-intl.aliyuncs.com", "api.moonshot.ai", "api.deepseek.com", "models.dev", "opencode.ai"]
+               "dashscope-intl.aliyuncs.com", "api.moonshot.ai", "api.deepseek.com",
+               "api.kimi.ai", "coding-intl.dashscope.aliyuncs.com", "models.dev", "opencode.ai"]
 
 def home() -> Path:
     from maxxing import config
@@ -323,6 +325,7 @@ PROVIDER_KEYS = {"openrouter": ["OPENROUTER_API_KEY"], "anthropic": ["ANTHROPIC_
                  "openai": ["OPENAI_API_KEY"], "google": ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
                  "mistral": ["MISTRAL_API_KEY"], "deepseek": ["DEEPSEEK_API_KEY"], "groq": ["GROQ_API_KEY"],
                  "xai": ["XAI_API_KEY"], "alibaba": ["DASHSCOPE_API_KEY"], "moonshotai": ["MOONSHOT_API_KEY"],
+                 "kimi-code-plan-global": ["KIMI_API_KEY"], "alibaba-coding-plan": ["ALIBABA_CODING_PLAN_API_KEY"],
                  "togetherai": ["TOGETHER_AI_API_KEY"], "fireworks-ai": ["FIREWORKS_API_KEY"]}
 _models: dict = {"at": 0.0, "list": []}
 

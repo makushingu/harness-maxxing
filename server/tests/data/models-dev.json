@@ -1,15 +1,182 @@
 {
-  "mistral": {"models": {
-    "devstral-2512": {"id": "devstral-2512", "name": "Devstral 2", "tool_call": true, "modalities": {"output": ["text"]}, "cost": {"input": 0.4, "output": 2, "cache_read": 0.04}},
-    "mistral-embed": {"id": "mistral-embed", "name": "Embed", "tool_call": false, "cost": {"input": 0.1, "output": 0}}}},
-  "xai": {"models": {
-    "grok-4.3": {"id": "grok-4.3", "name": "Grok 4.3", "tool_call": true, "modalities": {"output": ["text"]}, "cost": {"input": 3, "output": 15, "cache_read": 0.75}},
-    "grok-imagine-image": {"id": "grok-imagine-image", "name": "Imagine", "tool_call": true, "modalities": {"output": ["image"]}, "cost": {}}}},
-  "alibaba": {"models": {
-    "qwen3-coder-plus": {"id": "qwen3-coder-plus", "name": "Qwen3 Coder Plus", "tool_call": true, "modalities": {"output": ["text"]}, "cost": {"input": 1, "output": 10, "cache_read": 0.5}}}},
-  "moonshotai": {"models": {
-    "kimi-k2.7-code": {"id": "kimi-k2.7-code", "name": "Kimi K2.7 Code", "tool_call": true, "modalities": {"output": ["text"]}, "cost": {"input": 0.6, "output": 2.5}}}},
-  "deepseek": {"models": {
-    "deepseek-v4-flash": {"id": "deepseek-v4-flash", "name": "DeepSeek V4 Flash", "tool_call": true, "modalities": {"output": ["text"]}, "cost": {"input": 0.3, "output": 1.2, "cache_read": 0.03}}}},
-  "openai": {"models": {"gpt-x": {"id": "gpt-x", "tool_call": true, "cost": {"input": 1, "output": 1}}}}
+ "mistral": {
+  "models": {
+   "devstral-2512": {
+    "id": "devstral-2512",
+    "name": "Devstral 2",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0.4,
+     "output": 2,
+     "cache_read": 0.04
+    }
+   },
+   "mistral-embed": {
+    "id": "mistral-embed",
+    "name": "Embed",
+    "tool_call": false,
+    "cost": {
+     "input": 0.1,
+     "output": 0
+    }
+   }
+  }
+ },
+ "xai": {
+  "models": {
+   "grok-4.3": {
+    "id": "grok-4.3",
+    "name": "Grok 4.3",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 3,
+     "output": 15,
+     "cache_read": 0.75
+    }
+   },
+   "grok-imagine-image": {
+    "id": "grok-imagine-image",
+    "name": "Imagine",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "image"
+     ]
+    },
+    "cost": {}
+   }
+  }
+ },
+ "alibaba": {
+  "models": {
+   "qwen3-coder-plus": {
+    "id": "qwen3-coder-plus",
+    "name": "Qwen3 Coder Plus",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 1,
+     "output": 10,
+     "cache_read": 0.5
+    }
+   }
+  }
+ },
+ "moonshotai": {
+  "models": {
+   "kimi-k2.7-code": {
+    "id": "kimi-k2.7-code",
+    "name": "Kimi K2.7 Code",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0.6,
+     "output": 2.5
+    }
+   }
+  }
+ },
+ "deepseek": {
+  "models": {
+   "deepseek-v4-flash": {
+    "id": "deepseek-v4-flash",
+    "name": "DeepSeek V4 Flash",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0.3,
+     "output": 1.2,
+     "cache_read": 0.03
+    }
+   }
+  }
+ },
+ "openai": {
+  "models": {
+   "gpt-x": {
+    "id": "gpt-x",
+    "tool_call": true,
+    "cost": {
+     "input": 1,
+     "output": 1
+    }
+   }
+  }
+ },
+ "kimi-code-plan-global": {
+  "models": {
+   "kimi-for-coding": {
+    "id": "kimi-for-coding",
+    "name": "Kimi For Coding",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0,
+     "output": 0
+    }
+   }
+  }
+ },
+ "alibaba-coding-plan": {
+  "models": {
+   "qwen3.7-plus": {
+    "id": "qwen3.7-plus",
+    "name": "Qwen3.7 Plus",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0,
+     "output": 0
+    }
+   }
+  }
+ },
+ "github-copilot": {
+  "models": {
+   "gpt-6-sol": {
+    "id": "gpt-6-sol",
+    "name": "GPT-6 Sol",
+    "tool_call": true,
+    "modalities": {
+     "output": [
+      "text"
+     ]
+    },
+    "cost": {
+     "input": 0,
+     "output": 0
+    }
+   }
+  }
+ }
 }
