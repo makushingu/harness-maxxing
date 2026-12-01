@@ -5,8 +5,8 @@ section: Getting started
 
 ## Requirements
 
-- A server running **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, **Fedora 43** and
-  **Arch Linux**; also [macOS](#macos) and [Windows through WSL 2](#windows-wsl-2); other systems with apt, dnf or pacman usually work - see [Fedora and Arch](#fedora-and-arch))
+- A server running **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13; Fedora 43 and Arch Linux tested
+  in containers, as root and without root - a real machine with SELinux enforcing or ufw on Arch is not yet; also [macOS](#macos) and [Windows through WSL 2](#windows-wsl-2); other systems with apt, dnf or pacman usually work - see [Fedora and Arch](#fedora-and-arch))
   with **systemd**, on **x86_64 or arm64**. **2 vCPU, 4 GB RAM and 40 GB disk**
   recommended (the tools for videos and scraping take ~1.5 GB). Under 4 GB of RAM without swap the installer adds a
   2 GB swap file; under 3 GB local voice transcription stays off unless you ask for it.

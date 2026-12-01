@@ -32,7 +32,7 @@ Free and [fair source](#fair-source) (source-available). No key, no account:
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
 ```
 
-Run it on an Ubuntu, Debian, Fedora or Arch server (as root, or as a normal user); details in [Install](#install) below. Want to look around first?
+Run it on an Ubuntu, Debian, Fedora or Arch server (as root, or as a normal user), on a Mac, or on Windows (WSL 2); details in [Install](#install) below. Want to look around first?
 Open the [live demo](https://harness-maxxing.com/demo/) in your browser (fake data, nothing to install).
 
 ## Why Harness Maxxing
@@ -143,7 +143,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
 
 ## Requirements
 
-- A VPS with **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04, 26.04, Debian 12 and 13, Fedora 43, Arch Linux: systemd), x86_64
+- A VPS with **Ubuntu 24.04** (tested: Ubuntu 22.04, 24.04, 26.04, Debian 12 and 13; Fedora 43 and Arch Linux in containers: systemd), x86_64
   or arm64, root access (or none: it then installs in your home folder). **2 vCPU, 4 GB RAM, 40 GB disk** recommended.
 - A Claude subscription (Pro, Max or Ultra, connected with `claude setup-token`) or an Anthropic API key.
 - For HTTPS: a subdomain pointing to the server, DNS only (or use Tailscale / an SSH tunnel).
@@ -185,7 +185,15 @@ An anonymous counter (once a day: a random id, the version, the system and a few
 content) is on by default; turn it off in Settings → Profile, or with `MAXXING_NO_TELEMETRY=1` (or `DO_NOT_TRACK=1`)
 in the service environment - see [docs/user/23-license.md](docs/user/23-license.md#saying-hello-optional).
 
-Day-to-day: `maxxing status`, `maxxing doctor`, `maxxing update`. Remove: `maxxing uninstall`.
+**Without root**: the same command as a normal user (everything in your home folder, no system change).
+**macOS** (13 or later, no `sudo`): the same command in the Terminal; the service starts when you sign in and sleeps with the Mac.
+**Windows 10 / 11** (through WSL 2), in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/makushingu/harness-maxxing/stable/install.ps1 | iex
+```
+
+Day-to-day: `maxxing status`, `maxxing doctor`, `maxxing update`. Remove: `maxxing uninstall` (Windows: `uninstall.ps1`, same address).
 
 ## Documentation
 
