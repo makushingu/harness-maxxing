@@ -38,10 +38,11 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
         const { token } = await deviceLiveToken()
         if (closed) return
         const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-        sock = new WebSocket(`${proto}://${location.host}/api/devices/${encodeURIComponent(id)}/live?t=${encodeURIComponent(token)}`)
-        sock.binaryType = 'blob'
-        ws.current = sock
-        sock.onmessage = (ev) => {
+        const s = new WebSocket(`${proto}://${location.host}/api/devices/${encodeURIComponent(id)}/live?t=${encodeURIComponent(token)}`)
+        sock = s
+        s.binaryType = 'blob'
+        ws.current = s
+        s.onmessage = (ev) => {
           if (typeof ev.data === 'string') {
             try {
               const m = JSON.parse(ev.data)
@@ -57,8 +58,8 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
           if (url) URL.revokeObjectURL(url)
           url = next
         }
-        sock.onclose = (ev) => {
-          ws.current = null
+        s.onclose = (ev) => {
+          if (ws.current === s) ws.current = null   // an older device's socket closing late leaves the new one alone
           if (!closed && ev.code !== 4404 && ev.code !== 4403) retry = setTimeout(connect, 2000)
         }
       } catch {
@@ -69,8 +70,16 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     return () => {
       closed = true
       clearTimeout(retry)
-      sock?.close()
+      if (sock) {
+        sock.onmessage = sock.onclose = null
+        sock.close()
+        if (ws.current === sock) ws.current = null
+      }
       if (url) URL.revokeObjectURL(url)
+      // another device: nothing of this one is shown meanwhile
+      setSt(null)
+      setSrc('')
+      setErr('')
     }
   }, [id])
 

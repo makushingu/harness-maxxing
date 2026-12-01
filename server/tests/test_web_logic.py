@@ -1246,3 +1246,11 @@ def test_a_shortcut_with_shift_on_a_driven_computer_keeps_its_shift(tmp_path):
                 k('Tab', { shiftKey: true }), k('Shift', { shiftKey: true })]""")
     assert out == [{"a": "key", "keys": "ctrl+shift+t"}, {"a": "key", "keys": "ctrl+t"}, {"a": "type", "text": "A"},
                    {"a": "key", "keys": "shift+tab"}, None]
+
+
+def test_the_device_view_ignores_the_late_close_of_the_previous_devices_socket():
+    src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    assert "if (ws.current === s) ws.current = null" in src
+    cleanup = src[src.index("closed = true"):src.index("}, [id])")]
+    assert cleanup.index("sock.onmessage = sock.onclose = null") < cleanup.index("sock.close()")
+    assert "setSt(null)" in cleanup and "setSrc('')" in cleanup
