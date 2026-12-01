@@ -99,7 +99,6 @@ export function useLogout() {
     onSuccess: () => {
       qc.clear()
       forgetAllDrafts()
-      try { localStorage.removeItem('mx-name') } catch { /* private mode */ } // the boot loader's pseudo (index.html)
       window.location.assign('/login')
     },
   })

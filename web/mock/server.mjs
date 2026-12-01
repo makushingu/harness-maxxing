@@ -1145,7 +1145,7 @@ function R(method, pattern, handler, opts = {}) {
 }
 
 /* ---- auth */
-R('GET', '/api/auth/state', ({ authed }) => ({ setup_required: S.setup_required, authenticated: authed, version: VERSION, onboarding_completed: S.onboarding_completed, language: S.settings.language, name: '' }), { public: true })
+R('GET', '/api/auth/state', ({ authed }) => ({ setup_required: S.setup_required, authenticated: authed, version: VERSION, onboarding_completed: S.onboarding_completed, language: S.settings.language }), { public: true })
 
 R('POST', '/api/auth/setup', ({ body, res }) => {
   if (!S.setup_required) fail(409, 'already_setup', 'Setup has already been completed')

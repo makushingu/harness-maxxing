@@ -30,10 +30,6 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   (last result failed and not newer), the open `failed` alert resolved. Sent by the agent's menu (`agent-menu-read`, shown
   when unread or failed) and `useMarkAllSeen` (agents with a failed run included); opening the agent sends `{}`.
   UI: `failedUnseen` (AgentsList) and `statusOf` (parts) skip `failed` once `failed_seen`.
-- Boot loader line (`index.html`): `#mxq` in the cover `#mxb` (fades and goes with it), lines per language inline in `Q` (g any time, n/m/d/a/s by the browser's hour, f/r/t by the load count `mx-boots` = `day|today|total` in localStorage)
-  (`Q`, language = `mx-ui` then the browser's, else en), `{n}` = the pseudo, lines with `{n}` skipped without one.
-  The pseudo comes from `/api/auth/state` `name` (signed in only, "" otherwise), cached in `localStorage` `mx-name` by the
-  early auth check (removed when signed out and on logout).
 - Touch keyboard (`lib/mobile-viewport.ts`): `html[data-kbd-open]` = `data-kbd` (a field has the focus) and the visual
   viewport more than `KBD_MIN` 150 px shorter than the tallest seen at this width (reset when `innerWidth` changes).
   `globals.css`: the folding of `[data-tabs]`, `[data-kbd-hide]` and `[data-kbd-short-hide]` keys on `data-kbd-open`

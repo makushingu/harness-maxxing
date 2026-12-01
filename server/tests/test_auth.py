@@ -354,13 +354,6 @@ def test_a_damaged_signins_file_is_reported_and_kept(mx, caplog):
     assert cmd_core.check_state_files()["level"] == cmd_core.WARN
 
 
-def test_pseudo_for_the_boot_loader_only_when_signed_in(client):
-    assert client.get("/api/auth/state").json()["name"] == ""
-    assert client.put("/api/settings/profile", json={"name": "Neo", "color": "", "emoji": ""}).status_code == 200
-    assert client.get("/api/auth/state").json()["name"] == "Neo"
-    client.cookies.clear()                                  # a signed-out browser never learns it
-    assert client.get("/api/auth/state").json()["name"] == ""
-
 
 def test_a_signins_file_without_a_devices_object_is_kept_too(mx):
     """{"devices": []} parses as an object but is no list: announced as kept, it was overwritten without a copy."""
@@ -377,10 +370,3 @@ def test_auth_state_gives_a_known_language_whatever_config_json_holds(client, ba
     from maxxing import config
     config.update_config(language=bad)
     assert client.get("/api/auth/state").json()["language"] == "en"
-
-
-@pytest.mark.parametrize("bad, name", [(["Neo"], ""), ({"a": 1}, ""), ("N\x07eo" + "x" * 100, "Neo" + "x" * 29)])
-def test_auth_state_gives_a_clean_pseudo_whatever_config_json_holds(client, bad, name):
-    from maxxing import config
-    config.update_config(profile={"name": bad, "color": "", "emoji": ""})
-    assert client.get("/api/auth/state").json()["name"] == name
