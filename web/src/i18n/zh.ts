@@ -5306,6 +5306,7 @@ export const zh: Record<keyof typeof en, string> = {
   "providers.accounts.namePlaceholder": "名称（可选），例如：工作",
   "providers.accounts.next": "继续",
   "providers.accounts.active": "使用中",
+  "providers.accounts.since": "自 {date} 起登录",
   "providers.accounts.limited": "已达上限，将于 {time} 恢复",
   "providers.accounts.use": "使用此账号",
   "providers.accounts.rename": "重命名",

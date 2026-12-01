@@ -5360,6 +5360,7 @@ export const en = {
   'providers.accounts.namePlaceholder': "Name (optional), e.g. Work",
   'providers.accounts.next': "Continue",
   'providers.accounts.active': "Active",
+  'providers.accounts.since': "Signed in since {date}",
   'providers.accounts.limited': "Limit reached, back at {time}",
   'providers.accounts.use': "Use this account",
   'providers.accounts.rename': "Rename",

@@ -5306,6 +5306,7 @@ export const ja: Record<keyof typeof en, string> = {
   "providers.accounts.namePlaceholder": "名前（任意）例：仕事用",
   "providers.accounts.next": "続ける",
   "providers.accounts.active": "使用中",
+  "providers.accounts.since": "{date}からサインイン中",
   "providers.accounts.limited": "上限に達しました。{time}に復帰します",
   "providers.accounts.use": "このアカウントを使う",
   "providers.accounts.rename": "名前を変更",

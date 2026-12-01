@@ -5306,6 +5306,7 @@ export const es: Record<keyof typeof en, string> = {
   "providers.accounts.namePlaceholder": "Nombre (opcional), p. ej. Trabajo",
   "providers.accounts.next": "Continuar",
   "providers.accounts.active": "Activa",
+  "providers.accounts.since": "Sesión iniciada desde el {date}",
   "providers.accounts.limited": "Límite alcanzado, disponible de nuevo a las {time}",
   "providers.accounts.use": "Usar esta cuenta",
   "providers.accounts.rename": "Renombrar",

@@ -4,12 +4,13 @@
 // its device code) after telling the server that the NEXT sign-in is a new account. The first sign-in of a
 // subscription (ProvidersSettings) opens the same panel, without that mark. A credential never reaches this file.
 import * as React from 'react'
-import { Plus } from 'lucide-react'
+import { CircleCheck, Plus } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '@/lib/api'
 import { useAccountAction, useEngineAccounts, useSaveSettings, useSettings } from '@/lib/queries'
 import type { Engine } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { Badge, Button, Checkbox, Input, confirm } from '@/components/ui'
 import { ENGINE_UI } from '@/engines'
 import { DeviceSignIn } from './EnginesSettings'
@@ -61,10 +62,13 @@ export function AccountsBlock({ e }: { e: Engine }) {
   }
   return (
     <div className="grid gap-3 pb-3 pt-1" data-testid={`accounts-${e.id}`}>
-      {list.length > 1 && (
+      {/* one account too: a subscription already signed in is shown as such, with its name and its date */}
+      {list.length > 0 && (
         <ul className="grid gap-2">
           {list.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border px-3 py-2">
+            <li key={a.id} className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border px-3 py-2', a.active && 'border-success/30 bg-success/5')} data-testid={`account-${a.id}`}>
+              <div className="flex min-w-0 items-start gap-2.5">
+              {a.active ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <span className="size-4 shrink-0" />}
               <div className="grid min-w-0 gap-0.5">
                 {editing?.id === a.id ? (
                   <Input
@@ -82,10 +86,12 @@ export function AccountsBlock({ e }: { e: Engine }) {
                 ) : (
                   <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
                     <span className="min-w-0 [overflow-wrap:anywhere]">{a.label}</span>
-                    {a.active && <Badge variant="success">{t('providers.accounts.active')}</Badge>}
+                    {a.active && <Badge variant="success">{t(list.length > 1 ? 'providers.accounts.active' : 'providers.connected')}</Badge>}
                   </span>
                 )}
+                {a.added > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.since', { date: new Date(a.added * 1000).toLocaleDateString() })}</span>}
                 {a.limited_until > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.limited', { time: clock(a.limited_until) })}</span>}
+              </div>
               </div>
               <div className="flex flex-wrap gap-1">
                 {!a.active && (
@@ -96,7 +102,7 @@ export function AccountsBlock({ e }: { e: Engine }) {
                 <Button size="sm" variant="ghost" onMouseDown={(x) => x.preventDefault()} onClick={() => setEditing({ id: a.id, label: a.label })}>
                   {t('providers.accounts.rename')}
                 </Button>
-                <Button
+                {list.length > 1 && <Button
                   size="sm"
                   variant="ghost"
                   className="text-destructive hover:text-destructive"
@@ -105,7 +111,7 @@ export function AccountsBlock({ e }: { e: Engine }) {
                   }}
                 >
                   {t('providers.accounts.remove')}
-                </Button>
+                </Button>}
               </div>
             </li>
           ))}
