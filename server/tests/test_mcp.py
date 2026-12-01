@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -376,3 +377,20 @@ def test_login_finish_refuses_an_address_with_a_control_character(env):
         with pytest.raises(mcp.McpError) as e:
             mcp.login_finish(st["login"], bad)
         assert e.value.code == "bad_redirect"
+
+
+def test_login_finish_refuses_a_huge_address_before_writing_it_to_the_cli(env):
+    from pydantic import ValidationError
+    from maxxing import mcp
+    from maxxing.api.mcp import FinishIn
+    mcp.add("ads", {"type": "http", "url": "https://ads.example.com/mcp"}, None)
+    st = mcp.login_start(mcp.servers()[0]["id"], wait=10)
+    huge = "http://localhost:4321/callback?code=" + "a" * 200_000
+    t0 = time.time()
+    with pytest.raises(mcp.McpError) as e:
+        mcp.login_finish(st["login"], huge)
+    assert e.value.code == "bad_redirect" and time.time() - t0 < 5
+    with pytest.raises(ValidationError):
+        FinishIn(redirect=huge)
+    res = mcp.login_finish(st["login"], "http://localhost:4321/callback?code=abc&state=x", wait=10)   # still usable
+    assert res
