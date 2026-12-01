@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -418,7 +419,7 @@ def failure_message(repo: Path) -> str:
     if not d or d["state"] not in ("failed", "stopped"):
         raise GitError(409, "not_failed", "the last verification did not fail")
     def plain(text: str) -> str:                     # nothing printed closes the frame
-        return text.replace("</verify-output", "<\\/verify-output")
+        return re.sub(r"(?i)<\s*/\s*verify-output", "<\\/verify-output", text)
     tail = plain(d.get("tail") or "")
     return (f"[Harness, verification of this repository]\n\nThe verification command `{plain(d['command'])}` failed"
             + (f" (exit {d['exit']})" if d.get("exit") is not None else "") + f" in {repo}.\n\n"
