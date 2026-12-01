@@ -8,10 +8,11 @@ bubblewrap with the walls of the turn's `Policy` (engines/contract.py: `walled`,
                                                                  (mcp_allowed, applied by mcp_bridge.servers)
 Any of them boxes the engine (walls_of() is not None), so the walls below always come with it.
 
-What a wall cannot express (a shell forbidden while writing is allowed, reading forbidden...) is left to the engine's
-own rules when it has them (OpenCode's permissions: its module's TOOL_RULES), else the turn is refused (`unenforceable`).
-An engine without rules of its own (`protect=True`) gets the files of "Protect the secrets" (`read(path)` deny rules)
-hidden instead; when nothing else boxes it, its walls are LIGHT: they hide those files and limit nothing else.
+The policy's path rules (`read(path)`, `edit(path)`) are walls too: the files are hidden or read only. What a wall
+cannot express (a shell forbidden while writing is allowed, reading forbidden...) is refused (`unenforceable`):
+these engines apply no rule of their own. Walls exist only for a turn in Sandbox mode (the policy's
+`walled`); outside it the engine runs as it is (CAPS `rules: "sandbox"`: the deny rules and "Protect the secrets" are
+not applied, an agent that has rules of its own is refused - engines.unsupported).
 
 The network of a limited sandbox goes through a small CONNECT proxy of the helper (allow-list of host names) on a
 unix socket, exposed inside by socat on 127.0.0.1 (HTTPS_PROXY / HTTP_PROXY / ALL_PROXY), as in Claude Code's own
@@ -122,36 +123,22 @@ def unenforceable(deny=(), policy_deny=()) -> list[str]:
     return tool_walls(deny, policy_deny)["other"]
 
 
-def light(hidden: list[str], read_only: list[str] = ()) -> dict:
-    """Walls that only hide some files and keep some others unwritten (an engine without tool rules: the policy's
-    `read(path)` / `edit(path)` deny rules): no other limit, as for a session with full access - its `maxxing` and
-    MCP servers outside (they need them)."""
-    return {"light": True, "deny_read": list(hidden), "allow_read": [], "write": None,
-            "deny_write": list(read_only), "domains": None, "no_web_tool": False, "mcp_off": [],
-            "outside": ["maxxing"]}
-
-
-def walls_of(spec, protect: bool = False) -> dict | None:
-    """The walls of a turn from its TurnSpec (the policy's `walled` shape + the forbidden tools), None = no sandbox.
+def walls_of(spec) -> dict | None:
+    """The walls of a turn from its TurnSpec (the policy's `walled` shape + the forbidden tools), None = no sandbox
+    (a turn outside Sandbox mode has no walls: the forbidden tools of an agent are refused there, never half applied).
     {deny_read, allow_read, write: [path] | None (None = everywhere it may write today but PERSIST: no filesystem
      wall), deny_write, domains: [host] | None (None = the server's network), no_web_tool, mcp_off, outside}.
-    `protect`: the engine has no rules to refuse a file with: the policy's `read(path)` deny rules hide it."""
+    Without bubblewrap the walls cannot be built: `prepare` refuses the turn with the way to fix it."""
     p = spec.policy
+    if not p.walled:
+        return None
     tw = tool_walls(spec.tools_off, p.deny)
-    hide = protected(p) if protect else []
-    # (a hidden file needs no second wall - and mounting it read only would show it again)
-    keep = [k for k in unwritable(p) if not _under(k, hide)] if protect else []
-    if not (p.walled or tw["no_write"] or tw["no_web"] or tw["mcp_off"]):
-        # (a forbidden MCP server alone is a wall too.) Without bubblewrap the walls cannot be built: `prepare`
-        # refuses the turn with the way to fix it - an engine without rules never runs with its policy unapplied
-        return light(hide, keep) if hide or keep else None
-    on = p.walled
-    w = {"deny_read": list(dict.fromkeys(list(p.hidden if on else []) + hide)),
-         "allow_read": list(p.read) if on else [], "write": list(p.write) if on else None,
-         "deny_write": list(dict.fromkeys(list(p.read_only if on else []) + keep)), "domains": None,
-         "no_web_tool": tw["no_web"],
-         "mcp_off": tw["mcp_off"], "outside": list(p.outside) if on else ["maxxing"]}
-    if on and p.network is not None:
+    hide = protected(p)             # the path rules of the policy are walls too (a hidden file needs no second wall:
+    keep = [k for k in unwritable(p) if not _under(k, hide)]            # mounting it read only would show it again)
+    w = {"deny_read": list(dict.fromkeys(list(p.hidden) + hide)), "allow_read": list(p.read), "write": list(p.write),
+         "deny_write": list(dict.fromkeys(list(p.read_only) + keep)), "domains": None, "no_web_tool": tw["no_web"],
+         "mcp_off": tw["mcp_off"], "outside": list(p.outside)}
+    if p.network is not None:
         w["domains"] = list(p.network)
     if tw["no_write"]:
         w["write"] = []
@@ -632,6 +619,107 @@ def persist_paths() -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(there)), list(dict.fromkeys(missing))
 
 
+DIR_NAMES = (".claude", "hooks", "extensions", "engines")     # PERSIST entries that are folders, not files
+
+
+def holes(write: list[str]) -> list[tuple[str, bool]]:
+    """[(path, is a folder)] of the PERSIST entries of the workspace that do not exist yet but could be created
+    inside a folder the turn may write (`.mcp.json`, `.claude/settings.json`, `agent.json`... of a topic): a write
+    there would be loaded later outside the sandbox. Each is kept missing for the turn (`Holes`)."""
+    names = _harness_dirs()
+    ws = names.get("@workspace")
+    out: list[tuple[str, bool]] = []
+    for p in PERSIST:
+        if not p.startswith("@workspace/") or ws is None:
+            continue
+        pat = ws + p[len("@workspace"):]
+        for parent in sorted(glob.glob(os.path.dirname(pat))):
+            path = os.path.join(parent, os.path.basename(pat))
+            if os.path.lexists(path) or os.path.islink(parent) or not _under(parent, write):
+                continue
+            out.append((path, os.path.basename(pat) in DIR_NAMES))
+    return list(dict.fromkeys(out))
+
+
+class Holes:
+    """The PERSIST entries that do not exist yet, kept missing while a walled turn runs: each is bound over (read
+    only; bubblewrap makes the empty mount point itself), so the turn cannot create it - and the empty mount points
+    are removed when the turn ends. A process killed before that leaves them: the paths are written to a ledger BEFORE
+    the turn starts, and the next walled turn (`sweep_stale`) removes what is still empty - a content is never
+    touched, and the turn could not have written one (read only)."""
+
+    def __init__(self, found: list[tuple[str, bool]]):
+        self.found = found
+        self.empty = ""
+        self.ledger: Path | None = None
+        if not found:
+            return
+        import tempfile
+        self.empty = tempfile.mkdtemp(prefix="mx-hole-")                    # what a folder is bound over
+        d = _holes_dir()
+        if d is not None:
+            self.ledger = d / f"{os.getpid()}-{id(self)}.json"
+            self.ledger.write_text(json.dumps({"pid": os.getpid(), "paths": [p for p, _ in found]}))
+
+    def args(self) -> list[str]:
+        out: list[str] = []
+        for p, is_dir in self.found:
+            out += ["--ro-bind", self.empty if is_dir else "/dev/null", p]
+        return out
+
+    def close(self) -> None:
+        _remove_empty([p for p, _ in self.found])
+        if self.empty:
+            shutil.rmtree(self.empty, ignore_errors=True)
+        if self.ledger is not None:
+            self.ledger.unlink(missing_ok=True)
+
+
+def _holes_dir() -> Path | None:
+    state = _harness_dirs().get("@state")
+    if not state:
+        return None
+    d = Path(state) / "engines" / "holes"
+    try:
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError:
+        return None
+    return d
+
+
+def _remove_empty(paths: list[str]) -> None:
+    """The empty file or empty folder at each path (a mount point left behind); anything else is not ours."""
+    for p in paths:
+        try:
+            if os.path.islink(p):
+                continue
+            if os.path.isdir(p):
+                os.rmdir(p)
+            elif os.path.isfile(p) and os.path.getsize(p) == 0:
+                os.unlink(p)
+        except OSError:
+            pass
+
+
+def sweep_stale() -> None:
+    """The mount points of walled turns whose process was killed (a ledger of a process that is gone)."""
+    d = _holes_dir()
+    if d is None:
+        return
+    for f in d.glob("*.json"):
+        try:
+            data = json.loads(f.read_text())
+            pid = int(data["pid"])
+            if pid != os.getpid() and Path(f"/proc/{pid}").exists():
+                continue                      # a turn still running
+            if pid == os.getpid():
+                continue
+            _remove_empty([str(x) for x in data.get("paths") or []])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        f.unlink(missing_ok=True)
+
+
 def _under(p: str, roots) -> bool:
     return any(p == r or p.startswith(r.rstrip("/") + "/") for r in roots)
 
@@ -663,7 +751,7 @@ def _writable_env() -> list[str]:
 
 def relay_port(w: dict) -> int:
     """Where the shim reaches the relay: a fixed port in a network of its own, else a free port of the loopback."""
-    return CLI_PORT if w.get("domains") is not None and not w.get("light") else _free_port()
+    return CLI_PORT if w.get("domains") is not None else _free_port()
 
 
 def make_relay(box: Box, cwd: str) -> CliRelay | None:
@@ -695,17 +783,6 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     py = os.path.realpath(sys.executable)
     turn_env, env = dict(env), dict(env)
     closers: list = []
-    if w.get("light"):
-        b = ["bwrap", "--die-with-parent", "--dev-bind", "/", "/", *_hide(_expand(w.get("deny_read") or []))]
-        for p in _expand(w.get("deny_write") or []):
-            b += ["--ro-bind", p, p]
-        if relay is None:
-            relay = _own_relay(turn_env, cwd, py, w, closers)
-        if relay is None:
-            return b + ["--", *argv], env, closers
-        b += _relay_mounts(relay, turn_env, [], env)
-        start = _socat([(relay.port, relay.path)])
-        return b + ["--", "bash", "-c", start + 'exec "$@"', "mx-sandbox", *argv], env, closers
     b = ["bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
          "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys", "/sys",
          "--tmpfs", "/run"]                                  # /run: systemd, D-Bus, Docker sockets
@@ -737,6 +814,10 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
         for p in persist:                                    # what would run outside later, even in a writable one
             if _under(p, write) and not _under(p, hidden) and not any(_under(h, [p]) for h in hidden):
                 b += ["--ro-bind", p, p]
+        sweep_stale()
+        gaps = Holes([h for h in holes(write) if not _under(h[0], hidden)])     # ...and what does not exist yet
+        b += gaps.args()
+        closers.append(gaps)
     else:
         for p in _writable_env():
             b += ["--bind", p, p]
@@ -827,9 +908,9 @@ def popen(argv: list[str], box: Box, own: list[str], api: list[str], **kw):
 
 
 def protected(policy) -> list[str]:
-    """The files of "Protect the secrets" (the policy's `read(path)` deny rules: spawn.protected_paths), for an
-    engine that has no rules to refuse them with: hidden instead. ~/.ssh stays (git and ssh of its commands need
-    it, as Claude Code's do); the vault, the secret files and Harness's own SSH key go."""
+    """The files the policy's `read(path)` deny rules name ("Protect the secrets", a rule written by hand), hidden
+    by the walls of a Sandbox turn: the engine has no rules to refuse them with. ~/.ssh stays (git and ssh of its
+    commands need it, as Claude Code's do); the vault, the secret files and Harness's own SSH key go."""
     home = os.path.realpath(os.environ.get("HOME") or os.path.expanduser("~"))
     return [p for p in _abs_rules(policy, ("read",))
             if not _under(os.path.realpath(p.split("*")[0]), [os.path.join(home, ".ssh")])]
@@ -851,13 +932,13 @@ def _abs_rules(policy, kinds: tuple) -> list[str]:
 
 def unwritable(policy) -> list[str]:
     """The files the policy forbids to change (`edit(path)` / `write(path)` deny rules: a topic's own settings, the
-    servers' list), for an engine that has no rules to refuse them with: read only inside its walls. A file that does
-    not exist yet cannot be mounted read only: `Created` removes it after the turn."""
+    servers' list): read only inside the walls of a Sandbox turn. A file that does not exist yet cannot be mounted
+    read only: `Created` removes it after the turn."""
     return _abs_rules(policy, WRITE_KINDS)
 
 
 class Created:
-    """What a turn of an engine without rules created where the policy forbids writing (walls keep an existing file
+    """What a Sandbox turn created where the policy forbids writing (walls keep an existing file
     unwritten, they cannot keep a missing one missing): `sweep()` after the turn removes those files and names them."""
 
     def __init__(self, walls: dict | None):
@@ -924,22 +1005,16 @@ def mcp_hosts(box: Box) -> list[str]:
     return out
 
 
-def prepare(spec, protect: bool = False) -> tuple[Box, str]:
+def prepare(spec) -> tuple[Box, str]:
     """The turn's Box (walls from the spec's policy) and the error to answer when its walls cannot be built here
     ("" = fine)."""
-    box = Box(walls=walls_of(spec, protect))
+    box = Box(walls=walls_of(spec))
     if box.walls is None:
         return box, ""
     missing = available()
-    if missing and box.walls.get("light"):
-        return box, ("This engine has no rules of its own: Harness keeps the server's secrets and settings out of its "
-                     "reach with bubblewrap, which this server lacks. Run `maxxing agents sandbox-setup` as root "
-                     "(missing: " + ", ".join(missing) + ").")
     if missing:
         return box, ("The sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root (missing: "
                      + ", ".join(missing) + ").")
-    if box.walls.get("light"):
-        return box, ""
     m = os.uname().machine.lower()
     if m not in ARCHES:
         return box, (f"The sandbox cannot run on this processor ({m}): its filter of local sockets is written for "

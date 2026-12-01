@@ -260,6 +260,19 @@ def newer(ev: Any) -> bool:
 
 
 # ---- policy ------------------------------------------------------------------------------------------------------
+class SpecError(ValueError):
+    """A start command a helper cannot honour as written (an unknown field)."""
+
+
+def _known(cls, d: dict, what: str) -> None:
+    """A field this version does not know is a restriction (or a setting) that would be dropped: refused, never
+    ignored - a helper is always the same version as the Harness that starts it (the protocol is checked first)."""
+    unknown = sorted(k for k in d if k not in cls.__dataclass_fields__)
+    if unknown:
+        raise SpecError(f"the start command has {what} field{'s' if len(unknown) > 1 else ''} this helper does not "
+                        f"know ({', '.join(unknown)}): not run, a dropped field would be a dropped restriction")
+
+
 @dataclass
 class Policy:
     """What a turn may do, in Harness's words. Made by Harness (agent_guard.py: the topic's sandbox, an agent's
@@ -300,7 +313,8 @@ class Policy:
     @classmethod
     def from_json(cls, d: dict | None) -> "Policy":
         d = d if isinstance(d, dict) else {}
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        _known(cls, d, "policy")
+        return cls(**d)
 
 
 # ---- turn spec ---------------------------------------------------------------------------------------------------
@@ -347,7 +361,8 @@ class TurnSpec:
     def from_json(cls, d: dict) -> "TurnSpec":
         d = dict(d)
         d["policy"] = Policy.from_json(d.get("policy"))
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        _known(cls, d, "spec")
+        return cls(**d)
 
 
 def mcp_servers(spec: TurnSpec) -> dict:
@@ -595,12 +610,21 @@ class Engine:
         (as in TurnSpec), kept for its side questions. Only for an engine whose CAPS say `aside`."""
         raise NotImplementedError
 
-    def enforces(self) -> dict[str, str]:
+    def enforces(self, walled: bool = True) -> dict[str, str]:
         """How each rule of a Policy is applied: {key of ENFORCE_KEYS: value of ENFORCE_VALUES} (docs/dev/ENGINES.md,
         Policy): the engine's own means (`native`), Harness's walls (`walls`, engines/sandbox.py), the helper program
         (`helper`) or nobody (`none`). Checked by the contract tests: a rule nobody enforces must be refused by
-        `engines.unsupported` (`guard`) or be one that grants nothing (`allow` of an engine that never asks)."""
+        `engines.unsupported` (`guard`) or be one that grants nothing (`allow` of an engine that never asks).
+        `walled`: the turn runs in Harness's Sandbox mode; False = outside it, where an engine whose CAPS `rules` is
+        `sandbox` applies no rule at all (its `deny` is `none`)."""
         return {}
+
+    def can_price(self, model: str) -> bool:
+        """Can the cost of a turn on `model` be known (a budget needs it)? The default: the engine reports or
+        estimates a cost (CAPS `cost`). An engine that estimates it from a price list says no for a model it has
+        no price for, or a sign-in paid by the month."""
+        from maxxing import engines
+        return engines.caps(self.id)["cost"] in ("reported", "estimated")
 
     def mcp_tools(self, server: str) -> str:
         """How the model of this engine sees the tools of an MCP server, for the notes Harness adds to a turn's

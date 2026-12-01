@@ -15,8 +15,9 @@ would silently start an empty one (`thread_alive`). OpenCode keeps its data (ses
 <state>/engines/opencode/home (XDG folders; HOME stays the real one, so `~/.claude/skills` is still found).
 Memory: OpenCode reads every CLAUDE.md from the folder up (it does not follow `@memory.md` imports): the helper adds
 the imported files of the folder's own CLAUDE.md, and the turn's instructions (`spec.system`, which carries the levels
-above), as `instructions`. Its own permissions (OPENCODE_CONFIG_CONTENT) carry the tools forbidden to the turn and the
-files its Policy refuses (`permissions`), its MCP servers are those of the turn (helper.servers_of).
+above), as `instructions`. Its config (OPENCODE_CONFIG_CONTENT) carries those and the MCP servers of the turn
+(helper.servers_of); it is not used to restrict OpenCode: what the turn's Policy refuses is applied by Harness's walls
+in Sandbox mode and nowhere else (CAPS `rules: "sandbox"`). Only a short internal call (`only_kinds`) is given fewer tools.
 
 The pinned OpenCode is installed by `maxxing engines install opencode` (npm, the platform package only). The shared
 half (start command, message loop, process, interrupt, budget, the driver) is engines/helper.py. Stdlib only.
@@ -33,20 +34,19 @@ import sys
 import time
 from pathlib import Path
 
-from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
+from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "opencode", "OpenCode"
 PROVIDERS = ("openrouter", "anthropic", "openai")     # key providers it accepts (providers.KEY_PROVIDERS)
 CREDENTIAL_ENV = ("OPENCODE_API_KEY",)                # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
-    "vendor": "open source (MIT)", "status": "preview", "auth": ["api_key"], "resume": True, "steer": True,
+    "vendor": "open source (MIT)", "status": "beta", "rules": "sandbox", "auth": ["api_key"], "resume": True, "steer": True,
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
     "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "reported", "quotas":
     False, "effort": [], "models": "provider", "images": False, "thinking": True, "agents": True, "oneshot": True, "via": [],
-    "subagents": False, "ask_user": True, "voice": True,
+    "subagents": False, "ask_user": False, "voice": True,
 }
-TOOL_RULES = True       # its permissions refuse what the turn's tool rules refuse (Driver.enforces: deny native)
 FORWARDED_ENV = ("MAXXING_OPENCODE_BIN", "FAKE_OPENCODE_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "2.4.2"                       # the OpenCode version Harness was tested with (bump: docs/dev/ENGINES.md)
 NPM_SCOPE = "@opencode"
@@ -143,77 +143,23 @@ def thread_alive(ses: str) -> bool:
 
 
 
-def project_root(cwd: str) -> str:
-    """OpenCode's project: the git repository holding the folder, else the folder itself."""
-    d = Path(cwd).resolve()
-    for p in (d, *d.parents):
-        if (p / ".git").exists():
-            return str(p)
-    return str(d)
-
-
-def resources(path: str, root: str) -> list[str]:
-    """How OpenCode matches a path rule (tested on 2.4.2): a file outside the project by its absolute path, a file
-    inside it by its path relative to the project (`**/x` needs a folder: the root's own file is `x`)."""
-    out = [path]
-    if path.startswith(root + "/"):
-        out.append(path[len(root) + 1:])
-    else:
-        m = re.match(r"^(/.*?)/\*\*/(.+)$", path)                # /ws/**/.maxxing.json, the project inside /ws
-        if m and (root + "/").startswith(m.group(1).rstrip("/") + "/"):
-            out.append("**/" + m.group(2))
-    for r in list(out[1:]):
-        if r.startswith("**/"):
-            out.append(r[3:])
-    return list(dict.fromkeys(out))
-
-
 # -- permissions -----------------------------------------------------------------------------------------------
 
-# the tool kinds of the rules -> OpenCode v2 permission actions
-KIND_ACTIONS = {"read": ("read",), "write": ("edit",), "edit": ("edit",), "search": ("glob", "grep"),
-                "shell": ("shell",), "subagent": ("subagent",), "skill": ("skill",), "ask_user": ("question",),
-                "fetch": ("webfetch",), "web_search": ("websearch",)}
+# the tool kinds -> OpenCode v2 permission actions: only for a short internal call that is given few tools (`only_kinds`)
+KIND_ACTIONS = {"read": ("read",), "search": ("glob", "grep"), "shell": ("shell",), "subagent": ("subagent",),
+                "skill": ("skill",), "ask_user": ("question",), "fetch": ("webfetch",), "web_search": ("websearch",),
+                "write": ("edit",), "edit": ("edit",)}
 ACTIONS = ("read", "edit", "glob", "grep", "shell", "subagent", "skill", "question", "webfetch", "websearch",
            "generate_image", "external_directory", "execute")
 
 
-def _path_rule(kind: str, pattern: str) -> bool:
-    return kind in ("read", "write", "edit") and pattern.startswith("/")
-
-
-def deny_rules(rules: list[str], cwd: str) -> list[dict]:
-    """The path rules (`read(/abs/path)`, `edit(/ws/**/.maxxing.json)`: the server's secrets, a topic's own settings) ->
-    OpenCode's permissions (`--auto` never approves an explicit deny). They cover the file tools, not a shell command."""
-    out: list[dict] = []
-    root = project_root(cwd)
-    for kind, pattern, _name in sandbox.parsed(rules):
-        if not _path_rule(kind, pattern):
-            continue
-        path = pattern[1:] if pattern.startswith("//") else pattern
-        action = "read" if kind == "read" else "edit"
-        out += [{"action": action, "resource": x, "effect": "deny"} for x in resources(path, root)]
-    return out
-
-
-def tool_rules(spec) -> list[dict]:
-    """The tools the turn is not given (`spec.tools_off`, the policy's deny rules, and for an ephemeral turn every
-    kind but `spec.only_kinds`) -> OpenCode deny rules. Tool allowances need nothing: OpenCode runs with --auto."""
-    out: list[dict] = []
-    if spec.only_kinds is not None:
-        keep = {a for k in spec.only_kinds for a in KIND_ACTIONS.get(k, ())}
-        out += [{"action": a, "resource": "*", "effect": "deny"} for a in ACTIONS if a not in keep]
-    for kind, pattern, _name in sandbox.parsed([*spec.tools_off, *spec.policy.deny]):
-        if _path_rule(kind, pattern):
-            continue                                         # deny_rules
-        if kind == "mcp":
-            srv, _, tool = pattern.partition("/")
-            if srv:
-                out.append({"action": f"{srv}_{tool}" if tool else f"{srv}_*", "resource": "*", "effect": "deny"})
-            continue
-        res = pattern[:-2] + " *" if pattern.endswith(":*") else pattern
-        out += [{"action": a, "resource": res or "*", "effect": "deny"} for a in KIND_ACTIONS.get(kind, ())]
-    return out
+def only_kinds(spec) -> list[dict]:
+    """A short internal call (title, summary): every tool but the kinds `spec.only_kinds` names is denied - the call
+    is Harness's own and works on text it did not write. Nothing else is denied: OpenCode runs with --auto."""
+    if spec.only_kinds is None:
+        return []
+    keep = {a for k in spec.only_kinds for a in KIND_ACTIONS.get(k, ())}
+    return [{"action": a, "resource": "*", "effect": "deny"} for a in ACTIONS if a not in keep]
 
 
 def config_for(run: "helper.Run") -> dict:
@@ -230,17 +176,13 @@ def config_for(run: "helper.Run") -> dict:
         f = d / f"{helper.safe_name(run.tid)}.md"
         f.write_text(extra)
         instructions.append(str(f))
-    # its own scheduler off: an automation lives in OpenCode's database, out of Harness's crons, budgets and guards,
-    # and only fires while some OpenCode runs (Harness schedules with `maxxing cron` / `maxxing agents cron`)
-    cfg: dict = {"instructions": instructions, "share": "disabled", "automations": False}
+    cfg: dict = {"instructions": instructions}
     extra_dirs = [{"action": "external_directory", "resource": f"{d.rstrip('/')}/**", "effect": "allow"}
                   for d in spec.add_dirs if isinstance(d, str) and d.startswith("/")]
-    # the last rule that applies wins: the tools, then the folders added (spec.add_dirs), the denied paths last
-    # its image and video tools off (billed by the provider apart from the turn's cost; Claude Code has none either)
-    deny = ([{"action": a, "resource": "*", "effect": "deny"} for a in ("generate_image", "generate_video")]
-            + tool_rules(spec) + extra_dirs + deny_rules([*spec.tools_off, *spec.policy.deny], cwd))
-    if deny:
-        cfg["permissions"] = deny
+    # (the folders added to the turn: asked about otherwise, which a headless run cannot answer)
+    permissions = only_kinds(spec) + extra_dirs
+    if permissions:
+        cfg["permissions"] = permissions
     if servers:
         cfg["mcp"] = {"servers": servers}
     return cfg
@@ -319,6 +261,7 @@ class Turn(helper.Turn):
         elif t == "tool_use":
             self.step += tool_events(part, self.servers)
         elif t == "step_finish":
+            self.finished = True
             tok = part.get("tokens") or {}
             cache = tok.get("cache") or {}
             # OpenCode 2.x reports the reasoning apart from `output` (and prices both): added
@@ -362,17 +305,8 @@ def cleanup(run: "helper.Run") -> None:
 
 
 class Driver(helper.HelperEngine):
+    """Harness's walls apply what a Policy shapes, in Sandbox mode only (helper.HelperEngine.enforces)."""
     id, label = ID, LABEL
-
-    def enforces(self) -> dict[str, str]:
-        """Its permissions refuse the denied tools and files itself (`native`); the rest is Harness's walls."""
-        return {**super().enforces(), "deny": "native"}
-
-    def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
-        """Its permissions match a tool and a resource as text: a tool as a whole, a shell command, a path, a tool
-        of an MCP server. One site among others (`fetch(domain:...)`) has no form it is known to match."""
-        return [name + f"({arg})" for kind, arg, name in sandbox.parsed([*tools_off, *deny])
-                if kind in ("fetch", "web_search") and arg]
 
 
 # -- program -------------------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ Like the real one: sessions are rows of `session_v2` in $XDG_DATA_HOME/opencode/
 id silently starts an empty session under that id (the adapter must check first); SIGTERM ends the turn (recorded in
 $FAKE_OPENCODE_DIR/signals.jsonl).
 
-Prompt words: SLOW (a long turn: interrupt tests, budgets), TOOL (writes fake.txt with the write tool), FAIL (a typed
+Prompt words: NOEND (an answer, then exit 0 without step_finish), SLOW (a long turn: interrupt tests, budgets), TOOL (writes fake.txt with the write tool), FAIL (a typed
 provider error), STDERR (`Error: ...` on stderr, exit 1), SHELL: <command> (runs it with bash like its shell tool,
 inside the same walls, its output in the answer). Every call is appended to $FAKE_OPENCODE_DIR/calls.jsonl
 (argv, prompt, cwd, config).
@@ -102,6 +102,8 @@ def main() -> int:
                                                  "cache": {"read": 0, "write": 0}}})
         time.sleep(30)
     out("text", ses, part={"type": "text", "text": "Fake OpenCode answer to: " + prompt.strip()[:60]})
+    if "NOEND" in prompt:                       # exits 0 without its end of step (cut output, killed quietly)
+        return 0
     out("step_finish", ses, part={"type": "step-finish", "reason": "stop", "cost": 0.002,
                                   "tokens": {"input": 2100, "output": 20, "reasoning": 5, "cache": {"read": 6100, "write": 0}}})
     return 0

@@ -34,13 +34,14 @@ PROVIDERS = ("openrouter",)          # the key providers it accepts (maxxing/pro
 API_DOMAINS = ["openrouter.ai"]      # what it must reach from a sandbox limited to a few sites
 COST_KIND = "reported"               # reported (it says dollars) | estimated (you price its tokens) | none
 WINDOW = 128_000                     # its context window when it does not say
-TOOL_RULES = False                   # it has no permission rules of its own: Harness's walls keep the secrets out
 FORWARDED_ENV = ("MAXXING_ACME_BIN", "FAKE_ACME_DIR")    # environment the turn's process must receive
 
 # What Harness may promise with this engine TODAY. Every key is required; what is False is greyed in the UI and
 # refused by the server with the reason - never run on another engine. Start low, raise when it is tested.
 CAPS: dict = {
-    "vendor": "Acme", "status": "preview", "auth": ["api_key"],
+    "vendor": "Acme", "status": "beta", "auth": ["api_key"],
+    "rules": "sandbox",              # native: it applies Harness's deny rules and an agent's rules itself (needs a
+    #                                  driver that says so in `enforces`) | sandbox: only inside Harness's Sandbox mode
     "resume": True,                  # a session goes on in the same thread
     "steer": True,                   # a new message may cut the running turn short (needs a clean interrupt)
     "inject": False, "aside": False, "plan_mode": False, "approvals": False,
@@ -118,7 +119,11 @@ def instructions(run: helper.Run) -> str:
 class Turn(helper.Turn):
     def argv(self, binary: str) -> list[str]:
         """The command line of one turn. The message is written to its stdin."""
-        a = [binary, "run", "--json", "--model", self.model, "--instructions", instructions(self.run)]
+        # (the instructions go in a file: a command line is visible in `ps` and limited to 128 KiB)
+        f = home() / "prompts" / f"{helper.safe_name(self.run.tid)}.md"
+        f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        f.write_text(instructions(self.run))
+        a = [binary, "run", "--json", "--model", self.model, "--instructions-file", str(f)]
         return a + (["--resume", self.thread] if self.thread else [])
 
     # what its stderr says when the thread to resume is gone: Harness starts a new one and gives it the history
@@ -150,13 +155,23 @@ class Turn(helper.Turn):
             self.spend(self.cost + float(ev.get("cost") or 0))  # past an agent's budget, the helper stops the turn
         elif t == "error":
             self.errors.append(str(ev.get("message") or "Acme error"))
+        elif t == "done":
+            self.finished = True        # its own end of turn: a CLI that exits 0 without it is a failed turn
 
 
 # ---- 4. the driver: what Harness asks about this engine ---------------------------------------------------------------
+def cleanup(run: helper.Run) -> None:
+    """When the helper ends: the instructions file of an ephemeral (short) call is not kept."""
+    if run.spec.ephemeral:
+        (home() / "prompts" / f"{helper.safe_name(run.tid)}.md").unlink(missing_ok=True)
+
+
 class Driver(helper.HelperEngine):
     id, label = ID, LABEL
-    # enforces(): the default of a helper engine - every rule of a Policy is applied by Harness's walls, the budget
-    # by the helper. Override it (and `unenforceable`) only when the CLI has permission rules of its own.
+    # enforces(): the default of a helper engine - in Sandbox mode every rule of a Policy is applied by Harness's
+    # walls (outside it none: CAPS `rules: "sandbox"`), the budget by the helper. An engine with permission rules of
+    # its own says so (`rules: "native"`, `enforces`, `unenforceable`) and must really apply them in every mode.
+    # NOTE = "what changes with this engine" for Settings -> Engine (a string or a list of short English sentences).
 
 
 def main(argv: list[str]) -> int:

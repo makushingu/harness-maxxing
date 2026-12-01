@@ -18,7 +18,8 @@ never on the command line):
 - full access (`--dangerously-bypass-approvals-and-sandbox`) inside Harness's sandbox when the turn has walls.
 Its own data lives under <state>/engines/codex (CODEX_HOME), never ~/.codex. Tokens, the model that answered and its
 context window are read from Codex's own record of the thread (its rollout file), the cost estimated at list prices.
-Codex has no permission rules of its own: Harness's walls enforce what the turn's Policy refuses (`Driver.enforces`).
+Codex has no permission rules of its own and none is written for it: Harness's walls apply what the turn's Policy refuses in
+Sandbox mode only (`Driver.enforces`, CAPS `rules: "sandbox"`); its other switches (apps, plugins, memories...) are left as they are.
 
 Stdlib only.
 """
@@ -34,7 +35,6 @@ import threading
 import time
 from pathlib import Path
 from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
-from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
@@ -42,14 +42,13 @@ PROVIDERS = ("openrouter", "openai")                  # key providers it accepts
 CREDENTIAL_ENV = ("CODEX_API_KEY",)                   # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
-    "vendor": "OpenAI", "status": "preview", "auth": ["subscription", "api_key"], "resume": True, "steer": True,
+    "vendor": "OpenAI", "status": "beta", "rules": "sandbox", "auth": ["subscription", "api_key"], "resume": True, "steer": True,
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
     "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "estimated", "quotas":
     False, "effort": ["low", "medium", "high", "xhigh"], "models": "default", "images": False, "thinking": True,
     "agents": True, "oneshot": True, "via": ["openrouter"],
     "subagents": False, "ask_user": False, "voice": True,
 }
-TOOL_RULES = False      # no rules of its own, "Protect the secrets" hides the files (sandbox.walls_of)
 FORWARDED_ENV = ("MAXXING_CODEX_BIN", "FAKE_CODEX_DIR")   # what the runner unit receives (the binary, the test double)
 PIN = "0.172.0"                      # the Codex version Harness was tested with (bump: docs/dev/ENGINES.md)
 ADAPTER_VERSION = "3"
@@ -58,20 +57,11 @@ DEFAULT_MODEL = ""                   # "" = Codex's own default for the account 
 WINDOW = 272_000                     # when neither Codex nor its catalogue says
 
 # what it needs to reach from a sandbox limited to a few sites (engines/sandbox.py): its API, the ChatGPT sign-in
-# Codex's own ways around Harness, off: its memory (Harness gives it the memory files), ChatGPT apps / connectors and
-# plugins (tools outside Settings -> MCP and an agent's forbidden list), its browser and computer use (outside the
-# Harness Browser's rules), hooks, MCP dependencies it would install by itself, a daemon outliving the turn, image
-# generation (billed apart from the tokens Harness counts) and tool suggestions. `codex features list` names them.
-FEATURES_OFF = [x for f in ("memories", "apps", "plugins", "remote_plugin", "plugin_sharing", "browser_use",
-                            "browser_use_external", "computer_use", "hooks", "skill_mcp_dependency_install",
-                            "daemon_auto_start", "image_generation", "tool_suggest")
-                for x in ("-c", f"features.{f}=false")]
 API_DOMAINS = ["api.openai.com", "chatgpt.com", "auth.openai.com", "ab.chatgpt.com", "openrouter.ai"]
 
 # Harness's own CODEX_HOME settings: sign-in in auth.json (never the system keyring: a server has none, and the
-# sandbox sees only this folder), no self-update (the version is pinned), no memories of its own (Harness has them)
-BASE_CONFIG = ('cli_auth_credentials_store = "file"\ncheck_for_update_on_startup = false\n\n'
-               '[features]\nmemories = false\n')
+# sandbox sees only this folder), no self-update (the version is pinned: `maxxing engines install` moves it)
+BASE_CONFIG = 'cli_auth_credentials_store = "file"\ncheck_for_update_on_startup = false\n'
 BASE_ARGS = ["-c", 'cli_auth_credentials_store="file"', "-c", "check_for_update_on_startup=false"]
 
 
@@ -164,10 +154,6 @@ def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
     text = instructions(run)
     if text:
         lines.append(f"developer_instructions = {_toml(text)}")
-    web_off = bool((run.box.walls or {}).get("no_web_tool")) or (
-        spec.only_kinds is not None and not {"fetch", "web_search"} & set(spec.only_kinds))
-    if web_off:                                             # the web forbidden to the turn: its search tool too
-        lines.append('web_search = "disabled"')
     if spec.effort in ("low", "medium", "high", "xhigh"):
         lines.append(f"model_reasoning_effort = {_toml(spec.effort)}")
     if model.startswith("openrouter/"):                     # through OpenRouter's Responses API, its key selected
@@ -406,7 +392,6 @@ class Turn(helper.Turn):
         self.opened: set[str] = set()                      # tools shown as running (item.started)
         self.todos = ""
         self.notice = ""                                   # Codex's last top-level `error` (a retry notice...)
-        self.completed = False
         self.reported: dict | None = None                  # turn.completed usage (when there is no rollout)
         self.ctx: dict = contract.usage()                  # the last model call's tokens: the context
         self.ncalls = 0                                    # model calls known / whose `usage` event was said
@@ -417,7 +402,7 @@ class Turn(helper.Turn):
 
     def argv(self, binary: str) -> list[str]:
         b = [binary, "exec", "-C", self.cwd, "--json", "--skip-git-repo-check",
-             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, *FEATURES_OFF, "-p", profile_name(self.run.tid)]
+             "--dangerously-bypass-approvals-and-sandbox", *BASE_ARGS, "-p", profile_name(self.run.tid)]
         name = self.model[len("openrouter/"):] if self.model.startswith("openrouter/") else self.model
         b += ["-m", name] if name else []
         if self.spec.ephemeral and not self.spec.stream:    # a short call (title, summary): no rollout kept
@@ -501,12 +486,12 @@ class Turn(helper.Turn):
                     evs = evs[1:]                           # its tool_use was said when it started
                 self._put(evs)
         elif t == "turn.completed":
-            self.completed = True
+            self.finished = True
             u = ev.get("usage") or {}
             self.reported = _tokens(u)
             self.account()
         elif t == "turn.failed":
-            self.completed = True
+            self.finished = True
             self._fail(_error_text(ev.get("error")) or self.notice or "Codex error")
         elif t == "error":                                  # "Reconnecting... 2/5": said if the turn fails
             self.notice = _error_text(ev.get("message") or ev.get("error")) or self.notice
@@ -535,7 +520,7 @@ class Turn(helper.Turn):
                 msg = said if helper.ERROR_LINE.search(said) else (self.notice or said)
                 if msg:
                     self._fail(msg)
-            elif not rc and not self.completed and self.notice:
+            elif not rc and not self.finished and self.notice:
                 self._fail(self.notice)
         self._put([])                                       # the answer held back, with the turn's last usage
 
@@ -834,13 +819,24 @@ def login_error(output: str, rc: int | None, timed_out: bool = False) -> str:
 class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
-    def enforces(self) -> dict[str, str]:
-        """No rules of its own: the paths of "Protect the secrets" are hidden by walls, what is forbidden as a whole
-        (writing, the web, an MCP server) is a wall too; the budget is the helper's."""
-        return super().enforces()
+    def enforces(self, walled: bool = True) -> dict[str, str]:
+        """No rules of its own: in Sandbox mode what a policy shapes is applied by Harness's walls (what is forbidden
+        as a whole - writing, the web, an MCP server - is a wall too), outside it nothing is; the budget is the
+        helper's."""
+        return super().enforces(walled)
 
     def estimate_cost(self, model: str, usage: dict) -> float:
         return cost_of(model, usage)
+
+    def can_price(self, model: str) -> bool:
+        """A budget needs a cost: a model with a list price (the catalogue of prices) on a pay-per-token key; not on
+        a ChatGPT plan, which is paid by the month (the tokens of the turn cost nothing known)."""
+        name = model or default_model()
+        if not name:
+            return False
+        if not name.startswith("openrouter/") and subscription_signed_in():
+            return False
+        return cost_of(name, {"input": 1, "output": 1}) > 0
 
 
 def main(argv: list[str]) -> int:

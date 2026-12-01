@@ -5,8 +5,10 @@ protocol (engines/contract.py), never another CLI's: `python -m maxxing.engines.
 
     stdin   JSON lines: {"cmd": "start", "spec": TurnSpec} first, then {"cmd": "message", "text"} (one message = one
             turn of the CLI), {"cmd": "interrupt"} (stop the running step, keep the process and the thread: the next
-            message goes on), {"cmd": "answer", ...} (the answer to an `ask` event: neither engine asks today).
-            End of input = finish the running turn, then exit.
+            message goes on), {"cmd": "answer", ...} (the answer to an `ask` event: reserved, no helper engine asks
+            today - the helper says so with an error event instead of ignoring it). A field of the start command that
+            this version does not know ends the process with an error naming it (a dropped field would be a dropped
+            restriction). End of input = finish the running turn, then exit.
     stdout  Harness events, one JSON line each (contract.ev / tool_use / result): per turn `init` when the CLI really
             started, then assistant / thinking / tool_use / tool_result / usage / note, and exactly one `result`.
     stderr  what the CLI said; before any event, a fixed marker line tells why the process cannot go on:
@@ -23,8 +25,7 @@ servers given, the npm install and the version, and the driver (`HelperEngine`: 
 An engine module (`engines/<id>.py`) gives `ID`, `LABEL`, `PIN`, `ADAPTER_VERSION`, `WINDOW`, `COST_KIND`,
 `API_DOMAINS`, `home()`, `binary()`, `version()`, `model_of(spec)`, `setup(run) -> env`, a `Turn` subclass (`argv`,
 `on`), `class Driver(HelperEngine)` (`id`, `label`, `enforces()`), and optionally `thread_alive(thread)`,
-`cleanup(run)`, `TOOL_RULES` (False: the engine has no rules of its own, the files of "Protect the secrets" are hidden
-by walls); its `main(argv)` is `helper.main(argv, module)`.
+`cleanup(run)`; its `main(argv)` is `helper.main(argv, module)`.
 
 Stdlib only (the runner imports the drivers; the helpers run without the server's dependencies).
 """
@@ -79,9 +80,12 @@ class HelperEngine(contract.Engine):
             return "thread_exists"
         return "thread_lost" if MARKER_LOST in stderr else ""
 
-    def enforces(self) -> dict[str, str]:
+    def enforces(self, walled: bool = True) -> dict[str, str]:
         """Walls for everything a Policy shapes (engines/sandbox.py), the helper for the budget; no guard, no
-        pre-approvals (these engines never ask). A subclass says where its own rules do better."""
+        pre-approvals (these engines never ask). These engines have no rules of their own: outside the Sandbox (no
+        walls) nothing of the policy is applied."""
+        if not walled:
+            return {k: "none" for k in contract.ENFORCE_KEYS} | {"budget": "helper"}
         return {"walled": "walls", "hidden": "walls", "read_only": "walls", "network": "walls", "deny": "walls",
                 "allow": "none", "guard": "none", "budget": "helper"}
 
@@ -211,6 +215,15 @@ EMIT = threading.Lock()
 
 
 def emit(ev: dict) -> None:
+    """Say one event: `v` stamped when missing, and a line on stderr (never silence) when it is not a valid event of
+    the contract - the runner drops what it cannot read, so it is not sent."""
+    ev = {"v": contract.VERSION, **ev} if isinstance(ev, dict) else ev
+    why = contract.check(ev)
+    if why:
+        sys.stderr.write(f"harness: event dropped, not a valid {contract.VERSION}-event ({why}): "
+                         f"{json.dumps(ev, default=str)[:300]}\n")
+        sys.stderr.flush()
+        return
     with EMIT:
         sys.stdout.write(json.dumps(ev) + "\n")
         sys.stdout.flush()
@@ -333,6 +346,7 @@ class Turn:
         self.proc: subprocess.Popen | None = None
         self.binary = ""
         self.interrupted = False
+        self.finished = False                 # the CLI printed its own end of turn (a subclass sets it in `on`)
         self.budget = self.spec.budget_usd or None
         self.over_budget = False
         self.started = False                  # the engine printed something: the thread is there
@@ -437,6 +451,9 @@ class Turn:
                 return
             if not self.errors:
                 self.errors.append(said or f"{self.eng.LABEL} exited with code {rc}")
+        elif not rc and not self.finished and not self.interrupted and not self.broken and not self.errors:
+            # exit 0 without its end of turn: killed quietly, cut output - an answer nobody can call whole
+            self.errors.append(f"{self.eng.LABEL} ended without a result (it exited without finishing its turn)")
 
     def kill(self) -> None:
         """The engine and everything it started, now (its group)."""
@@ -488,6 +505,8 @@ def read_start() -> contract.TurnSpec | None:
                                  f"{d.get('protocol')}: the engine's module and Harness are not the same version\n")
                 return None
             return contract.TurnSpec.from_json(d["spec"])
+    except contract.SpecError:
+        raise
     except (ValueError, TypeError, RecursionError):
         pass
     return None
@@ -498,17 +517,21 @@ def main(argv: list[str], eng) -> int:
     if "--version" in argv or "-v" in argv:
         print(f"{eng.ID}-helper {eng.ADAPTER_VERSION} ({eng.LABEL} {eng.version() or 'not installed'})")
         return 0
-    spec = read_start()
-    if spec is None:
-        sys.stderr.write("harness: the first line of the input must be the start command\n")
-        return 2
-    cwd = spec.cwd or os.getcwd()
-    tid = f"oneshot-{time.time_ns()}" if spec.ephemeral else spec.thread
 
     def fail(err: str) -> int:
         sys.stderr.write(err + "\n")
         emit(contract.result(False, stop_reason="error", cost_kind="none", errors=[err]))
         return 1
+
+    try:
+        spec = read_start()
+    except contract.SpecError as e:
+        return fail(f"harness: {e}")
+    if spec is None:
+        sys.stderr.write("harness: the first line of the input must be the start command\n")
+        return 2
+    cwd = spec.cwd or os.getcwd()
+    tid = f"oneshot-{time.time_ns()}" if spec.ephemeral else spec.thread
 
     b = eng.binary()
     if not b:
@@ -529,7 +552,7 @@ def main(argv: list[str], eng) -> int:
             sys.stderr.write(MARKER_EXISTS + f": {tid}\n")
             return 1
     run = Run(eng=eng, spec=spec, cwd=cwd, tid=tid, model=eng.model_of(spec))
-    run.box, err = sandbox.prepare(spec, protect=not getattr(eng, "TOOL_RULES", True))
+    run.box, err = sandbox.prepare(spec)
     if err:
         return fail(err)
     relay = sandbox.make_relay(run.box, cwd)  # before its config: its MCP servers are pointed at it
@@ -542,6 +565,7 @@ def main(argv: list[str], eng) -> int:
     cond = threading.Condition()
     current: list[Turn] = []
     eof, stopping = threading.Event(), threading.Event()
+    setup = {"on": False, "early": False}      # a message taken, its turn not made yet: an interrupt then is kept
 
     def reader() -> None:
         for line in sys.stdin:
@@ -552,8 +576,14 @@ def main(argv: list[str], eng) -> int:
             if not isinstance(cmd, dict):
                 continue
             if cmd.get("cmd") == "interrupt":
-                if current:
-                    current[-1].interrupt()
+                with cond:
+                    if current:
+                        current[-1].interrupt()
+                    elif setup["on"] or messages:      # a message waits or its turn is being made: it starts
+                        setup["early"] = True          # already interrupted (else nothing runs: nothing to stop)
+            elif cmd.get("cmd") == "answer":
+                emit(contract.ev("note", level="error", text=f"{eng.LABEL} asks nothing: an answer to a question "
+                                 "(`answer`) was ignored."))
             elif cmd.get("cmd") == "message" and isinstance(cmd.get("text"), str):
                 with cond:
                     messages.append(cmd["text"])
@@ -590,11 +620,18 @@ def main(argv: list[str], eng) -> int:
                 if not messages:
                     return rc
                 prompt = messages.pop(0)
+                setup["on"] = True
             t0 = time.time()
             turn = eng.Turn(run, thread, prompt)
-            current[:] = [turn]
+            with cond:
+                current[:] = [turn]
+                setup["on"], early, setup["early"] = False, setup["early"], False
+            if early:
+                turn.interrupt()
             created = sandbox.Created(run.box.walls)
             turn.run_cli(b, env)
+            with cond:
+                current.clear()               # it ended by itself first: a later interrupt has nothing to stop
             for path in created.sweep():      # where the policy forbids writing: a file that was not there
                 emit(contract.ev("note", level="warn", text=f"{eng.LABEL} created {path}, which this turn may not "
                                                              "write: Harness removed it."))

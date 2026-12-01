@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The example CLI of the engine template: behaves like a small coding agent that streams JSON lines.
 
-    acme-agent run --json --model M --instructions TEXT [--resume ID]      (the message on stdin)
+    acme-agent run --json --model M --instructions-file PATH [--resume ID]      (the message on stdin)
     {"type": "session", "id": ...}   {"type": "text", "text": ...}   {"type": "usage", "input", "output", "cost"}
     {"type": "tool", "id", "name", "input", "output", "error"}       {"type": "error", "message"}
+    {"type": "done"}   (its end of turn: without it a turn that exits 0 is reported as failed)
 
 A word of the prompt drives it (tests): TOOL (creates a file), SHELL: <command> (runs it for real), SLOW (works until
 interrupted), FAIL (an error). Sessions are kept in $ACME_HOME; SIGINT ends the turn and keeps the session."""
@@ -66,6 +67,7 @@ def main() -> int:
         time.sleep(60)
     say(type="usage", input=1200, output=40, cached=300, cost=0.0015)
     say(type="text", text=answer)
+    say(type="done")
     return 0
 
 
