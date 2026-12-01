@@ -38,6 +38,8 @@ class SettingsIn(BaseModel):
     direct: Optional[bool] = None
     mic: Optional[bool] = None
     call: Optional[bool] = None
+    listen: Optional[bool] = None
+    telegram_reply: Optional[Literal["off", "voice", "all"]] = None
 
 
 class InstallIn(BaseModel):
@@ -194,6 +196,46 @@ async def get_tts():
 async def tts_install(body: TTSInstallIn | None = None):
     from .. import tts
     return await asyncio.to_thread(tts.start_install, body.voices if body else None)
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(max_length=100_000)            # an answer (Markdown): read from its start, cut at tts.LISTEN_CHARS
+    language: str | None = Field(default=None, max_length=12)   # the interface language: used when the text does not say
+
+
+@router.post("/speak")
+async def speak(body: SpeakIn):
+    """Read an answer aloud (the Listen button). NDJSON: {language, voice, parts, cut} first, then {say, url,
+    seconds} per piece as it is ready (WAV, /api/voice/said/<name>), {error, code, voice?, language?} when it cannot,
+    {done}. Closing the request stops the synthesis."""
+    from fastapi.responses import StreamingResponse
+    from .. import tts, voicecall
+    if not voice.settings()["listen"]:
+        raise HTTPException(403, detail={"error": "listen_off", "message": "Reading answers aloud is off"})
+    parts, cut = await asyncio.to_thread(tts.chunks, body.text)
+    if not parts:
+        raise HTTPException(422, detail={"error": "tts_nothing_to_say", "message": "Nothing to read aloud"})
+    call = await asyncio.to_thread(voicecall.settings)
+    lang = tts.language_of(" ".join(parts), (body.language or "").split("-")[0].lower() or None)
+    wanted = None if call["local_voice"] == "auto" else call["local_voice"]
+
+    def lines():
+        try:
+            first = tts.say_cached(parts[0], wanted, call["local_speed"], lang)
+            yield json.dumps({"language": lang, "voice": first["voice"], "parts": len(parts), "cut": cut}) + "\n"
+            yield json.dumps({"say": parts[0], "url": f"/api/voice/said/{first['file']}", "seconds": first["seconds"]}) + "\n"
+            for p in parts[1:]:
+                out = tts.say_cached(p, first["voice"], call["local_speed"], lang)
+                yield json.dumps({"say": p, "url": f"/api/voice/said/{out['file']}", "seconds": out["seconds"]}) + "\n"
+            yield json.dumps({"done": True}) + "\n"
+        except VoiceError as e:
+            yield json.dumps({"error": e.message, "code": e.code, **getattr(e, "extra", {})}) + "\n"
+        except Exception as e:  # never cut the stream without a word
+            log.exception("speak failed")
+            yield json.dumps({"error": str(e) or "failed", "code": "failed"}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.get("/said/{name}")

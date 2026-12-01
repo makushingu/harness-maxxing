@@ -1,5 +1,5 @@
 import { useT } from '@/i18n'
-import { Skeleton, Switch } from '@/components/ui'
+import { Skeleton, Select, Switch } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
 import { useVoice, useVoiceSettings } from '@/features/voice/api'
 import { ApiEngine, EngineChoice, LocalEngine, RecordTest, VoiceOptions } from '@/features/voice/VoiceSetup'
@@ -21,6 +21,26 @@ export function VoiceSection() {
           </SettingRow>
           <SettingRow label={t('vmode.btn.call')} description={t('vmode.btn.callDesc')} htmlFor="mx-voice-call">
             <Switch id="mx-voice-call" checked={s.settings.call !== false} onCheckedChange={(v) => save.mutate({ call: v })} />
+          </SettingRow>
+        </div>
+      </SettingsCard>
+      <SettingsCard title={t('listen.card')} description={t('listen.cardDesc')}>
+        <div className="grid gap-4">
+          <SettingRow label={t('listen.setting')} description={t('listen.settingDesc')} htmlFor="mx-voice-listen">
+            <Switch id="mx-voice-listen" checked={s.settings.listen !== false} onCheckedChange={(v) => save.mutate({ listen: v })} />
+          </SettingRow>
+          <SettingRow label={t('listen.tg')} description={t('listen.tgDesc')} htmlFor="mx-voice-tg">
+            <Select
+              id="mx-voice-tg"
+              className="w-56"
+              value={s.settings.telegram_reply ?? 'off'}
+              onValueChange={(v) => save.mutate({ telegram_reply: v as 'off' | 'voice' | 'all' })}
+              options={[
+                { value: 'off', label: t('listen.tg.off') },
+                { value: 'voice', label: t('listen.tg.voice') },
+                { value: 'all', label: t('listen.tg.all') },
+              ]}
+            />
           </SettingRow>
         </div>
       </SettingsCard>

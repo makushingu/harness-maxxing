@@ -323,7 +323,7 @@ def _lang(text: str) -> str:
 def out_dir() -> Path:
     d = config.state_dir("voice", "tts", "out")
     now = time.time()
-    for f in [*d.glob("*.mp3"), *d.glob("*.wav")]:
+    for f in [*d.glob("*.mp3"), *d.glob("*.wav"), *d.glob("*.ogg")]:
         try:
             if now - f.stat().st_mtime > KEEP_S:
                 f.unlink()
@@ -437,3 +437,84 @@ def synth(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str 
     if not out.get("ok") or not wav.is_file():
         raise TTSError(500, "tts_failed", str(out.get("error") or "the voice could not be generated")[:300])
     return {"file": wav.name, "seconds": out.get("seconds") or 0, "voice": vid}
+
+
+# ---- reading a whole answer ----------------------------------------------------------------------------------
+LISTEN_CHARS = 6000          # the web "Listen" button reads this much of an answer (about 6 minutes)
+VOICE_NOTE_CHARS = 1500      # a Telegram voice note: about 1.5 minutes, the text follows in full
+CHUNK_CHARS = 280            # one synthesis = about 3 sentences: the first sound comes fast, a stop wastes little
+_sentence = re.compile(r"(?<=[.!?。！？])\s+|(?<=[。！？])")
+_said: dict[str, tuple[float, dict]] = {}     # (chunk, voice, speed) -> the WAV of the last ten minutes
+
+
+def language_of(plain: str, hint: str | None = None) -> str:
+    """The language a whole answer is read in: its own when plain, else the hint (interface), else fr / en."""
+    return detect_language(plain) or (hint if hint in DEFAULT_VOICE or hint in NO_VOICE else None) or _lang(plain)
+
+
+def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
+    """Markdown answer -> (pieces of about CHUNK_CHARS to say one after the other, cut?)."""
+    plain = spoken_text(text)
+    cut = len(plain) > limit
+    plain = _cut(plain, limit) if cut else plain
+    out: list[str] = []
+    cur = ""
+    for sent in _sentence.split(plain):
+        while len(sent) > CHUNK_CHARS * 1.5:              # a sentence without a stop: cut at a space
+            head = sent[:CHUNK_CHARS].rsplit(" ", 1)[0] if " " in sent[:CHUNK_CHARS] else sent[:CHUNK_CHARS]
+            out.append(head)
+            sent = sent[len(head):].lstrip()
+        if cur and len(cur) + len(sent) + 1 > CHUNK_CHARS:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur} {sent}".strip()
+    if cur:
+        out.append(cur)
+    return [c for c in out if c.strip()], cut
+
+
+def say_cached(text: str, voice_id: str | None, speed: float, lang: str | None, strict: bool = True) -> dict:
+    """synth(), reusing the WAV of the same words said in the same voice in the last ten minutes (listening twice
+    to one answer, a Telegram note then the web)."""
+    vid = pick_voice(text, voice_id, lang, strict)
+    key = f"{vid}|{round(speed or 1.0, 2)}|{text}"
+    hit = _said.get(key)
+    if hit and time.time() - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+        return hit[1]
+    out = synth(text, vid, speed, lang, strict)
+    now = time.time()
+    for k in [k for k, (t, _) in _said.items() if now - t > KEEP_S]:
+        _said.pop(k, None)
+    _said[key] = (now, out)
+    return out
+
+
+def voice_note(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str | None = None,
+               limit: int = VOICE_NOTE_CHARS) -> dict:
+    """Markdown answer -> {file: OGG/Opus name in out_dir() (what Telegram plays as a voice note), seconds, voice,
+    cut}: the first `limit` characters of what is worth saying. Raises TTSError (nothing to say, no voice, ffmpeg)."""
+    ff = voice.ffmpeg_bin()
+    if not ff:
+        raise TTSError(503, "no_ffmpeg", "ffmpeg is missing")
+    parts, cut = chunks(text, limit)
+    if not parts:
+        raise TTSError(422, "tts_nothing_to_say", "Nothing to read aloud")
+    # one voice for the whole note: the language of the beginning (the same text, so the same detection)
+    lang = language_of(" ".join(parts), lang)
+    first = say_cached(parts[0], voice_id, speed, lang)
+    wavs = [first] + [say_cached(p, first["voice"], speed, lang) for p in parts[1:]]
+    d = out_dir()
+    dest = d / f"note-{time.time_ns()}.ogg"
+    lst = d / f"{dest.stem}.txt"
+    lst.write_text("".join(f"file '{(d / w['file']).as_posix()}'\n" for w in wavs))
+    try:
+        r = subprocess.run([ff, "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a",
+                            "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-application", "voip", str(dest)],
+                           capture_output=True, timeout=120)
+    finally:
+        lst.unlink(missing_ok=True)
+    if r.returncode != 0 or not dest.is_file():
+        dest.unlink(missing_ok=True)
+        raise TTSError(500, "tts_failed", (r.stderr or b"").decode(errors="replace")[-300:] or "ffmpeg failed")
+    return {"file": dest.name, "seconds": round(sum(w["seconds"] for w in wavs), 1), "voice": first["voice"],
+            "cut": cut}

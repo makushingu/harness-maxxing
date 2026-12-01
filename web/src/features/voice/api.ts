@@ -10,6 +10,10 @@ export type VoiceSettings = {
   /** The mic button of the message boxes (dictation, voice messages) / the voice mode button. */
   mic?: boolean
   call?: boolean
+  /** The Listen item of an answer's menu (default on). */
+  listen?: boolean
+  /** The bot also sends its answers as a voice note on Telegram: never, after one of yours, always. */
+  telegram_reply?: 'off' | 'voice' | 'all'
   engine: VoiceEngine
   model: VoiceModel
   language: string

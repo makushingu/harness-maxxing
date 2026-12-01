@@ -24,6 +24,7 @@ import { CutCard } from './Cut'
 import { useRevert } from '@/features/code/useRevert'
 import { SendToDialog, SendToSub, type SendTarget } from '@/features/team/SendTo'
 import { gripRef } from './contentDrag'
+import { ListenItem } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { authServerOf, McpAuthButton } from '@/features/mcp/AuthButton'
 import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, relPath, relPaths, splitQuotes, toolIcon, type DiffLine } from './util'
@@ -143,16 +144,18 @@ type MsgActions = {
   onRevert?: () => void
   /** Offer the menu (Copy, Send to) even when there is nothing else in it. */
   copy?: boolean
+  /** An answer of Claude: "Listen" reads it aloud (Settings -> Voice -> Listen turns the item off). */
+  listen?: boolean
 }
 
 /** Right click (a long press on a phone) on a message: a menu at the pointer (placed inside the row - the thread scroller is a containing block).
  *  A selection keeps the browser's own menu (copy it, or Quote from the pill), and so does a link. With Team on, "Send to" a friend. */
-export function useMessageMenu({ text, onFork, onEdit, onDelete, onRevert, copy }: MsgActions) {
+export function useMessageMenu({ text, onFork, onEdit, onDelete, onRevert, copy, listen }: MsgActions) {
   const t = useT()
   const [menuAt, setMenuAt] = React.useState<{ x: number; y: number } | null>(null)
   const after = React.useRef<(() => void) | undefined>(undefined)
   const [sendTo, setSendTo] = React.useState<SendTarget | null>(null)
-  const any = !!(onFork || onEdit || onDelete || onRevert || (copy && text?.trim()))
+  const any = !!(onFork || onEdit || onDelete || onRevert || ((copy || listen) && text?.trim()))
   const onContextMenu = any
     ? (e: React.MouseEvent<HTMLElement>) => {
         if ((e.target as Element).closest('a')) return
@@ -222,6 +225,7 @@ export function useMessageMenu({ text, onFork, onEdit, onDelete, onRevert, copy 
             <Copy /> {t('common.copy')}
           </DropdownMenuItem>
         )}
+        {listen && text?.trim() && <ListenItem text={text} />}
         {onFork && (
           <DropdownMenuItem onSelect={() => (after.current = onFork)} data-testid="msg-fork">
             <MessageSquarePlus /> {t('sessions.msg.newSession')}
@@ -602,7 +606,7 @@ export function MessageMedia({ text }: { text: string }) {
 const AssistantMessage = React.memo(function AssistantMessage({ text, onFork }: { text: string; onFork?: (seed: Seed) => void }) {
   const { filesRoot } = React.useContext(ItemContext)
   // "New session from this message": the reply goes along as a quote.
-  const { onContextMenu, touch, menu } = useMessageMenu({ text, onFork: onFork && (() => onFork({ text: '', quotes: [text.trim()], attachments: [] })) })
+  const { onContextMenu, touch, menu } = useMessageMenu({ text, listen: true, onFork: onFork && (() => onFork({ text: '', quotes: [text.trim()], attachments: [] })) })
   const md = React.useMemo(() => linkifyMarkdown(text, filesRoot), [text, filesRoot])
   const onLink = useFileLink()
   return (

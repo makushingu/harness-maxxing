@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Link } from 'react-router'
 import { Check, Cloud, Cpu, Download } from 'lucide-react'
-import { useT } from '@/i18n'
+import { useLang, useT } from '@/i18n'
 import { Badge, Button, Input, SecretInput, Segmented, Select, Spinner, toast } from '@/components/ui'
 import { Callout, OptionCard, SettingRow } from '@/features/common'
 import { useCallSettings, useCallStatus, useInstallLocalVoice, useSaveCallKey, type CallProvider, type CallStatus } from './call/api'
@@ -52,6 +52,7 @@ function LocalSettings({ st }: { st: CallStatus }) {
   const t = useT()
   const save = useCallSettings()
   const install = useInstallLocalVoice()
+  const lang = useLang()
   const s = st.settings
   const tts = st.local.tts
   const running = tts.install.state === 'running'
@@ -109,6 +110,11 @@ function LocalSettings({ st }: { st: CallStatus }) {
           />
           {running && <Spinner className="size-4" />}
         </SettingRow>
+        {tts.no_voice.length > 0 && (
+          <p className="py-3 text-sm text-muted-foreground" data-testid="vmode-no-voice">
+            {t('vmode.set.noVoice', { langs: tts.no_voice.map((l) => new Intl.DisplayNames([lang], { type: 'language' }).of(l) || l).join(', ') })}
+          </p>
+        )}
         <SettingRow label={t('vmode.set.speed')} description={t('vmode.set.speedDesc')}>
           <Segmented
             size="sm"

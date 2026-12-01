@@ -137,3 +137,47 @@ def test_a_voice_per_language_and_what_is_missing(monkeypatch):
         tts.pick_voice("こんにちは、答えの準備ができました。", strict=True)
     assert e.value.code == "tts_no_voice"
     assert tts.pick_voice("こんにちは、答えの準備ができました。") == "fr_FR-tom-medium"    # a call never fails on it
+
+
+def _lines(r):
+    import json
+    return [json.loads(ln) for ln in r.text.splitlines() if ln.strip()]
+
+
+def test_listen_reads_an_answer_piece_by_piece(client, monkeypatch):
+    said = []
+
+    def fake(text, voice_id, speed, lang, strict=True):
+        said.append((text, lang))
+        return {"file": f"say-{len(said)}.wav", "seconds": 1.5, "voice": "de_DE-thorsten-medium"}
+
+    monkeypatch.setattr(tts, "say_cached", fake)
+    md = "# Titel\\n\\nHallo, die Antwort ist fertig und das ist nicht schlecht. " * 1 + "```bash\\nrm -rf x\\n```\\nSiehe [Link](https://x.y)."
+    md = md.replace("\\n", "\n")
+    r = client.post("/api/voice/speak", json={"text": md, "language": "fr-FR"})
+    assert r.status_code == 200
+    ls = _lines(r)
+    assert ls[0]["language"] == "de" and ls[0]["parts"] == 1 and ls[0]["cut"] is False
+    assert ls[1]["url"] == "/api/voice/said/say-1.wav" and "rm -rf" not in ls[1]["say"] and "Link" in ls[1]["say"]
+    assert ls[-1] == {"done": True} and said[0][1] == "de"
+
+
+def test_listen_says_why_it_cannot(client, monkeypatch):
+    def missing(*a, **k):
+        raise tts.TTSError(409, "tts_voice_missing", "The 'es' voice is not installed", language="es", voice="es_ES-davefx-medium")
+
+    monkeypatch.setattr(tts, "say_cached", missing)
+    ls = _lines(client.post("/api/voice/speak", json={"text": "Hola, tu respuesta está lista y los tests pasan."}))
+    assert ls == [{"error": "The 'es' voice is not installed", "code": "tts_voice_missing", "language": "es",
+                   "voice": "es_ES-davefx-medium"}]
+    assert client.post("/api/voice/speak", json={"text": "```x```"}).status_code == 422
+    assert client.put("/api/voice/settings", json={"listen": False}).json()["settings"]["listen"] is False
+    r = client.post("/api/voice/speak", json={"text": "Hello there, how are you doing today?"})
+    assert r.status_code == 403 and r.json()["error"] == "listen_off"
+
+
+def test_chunks_cut_long_answers_at_sentences():
+    parts, cut = tts.chunks("Une phrase assez longue pour le test. " * 300, 1000)
+    assert cut and all(len(p) <= tts.CHUNK_CHARS * 1.5 + 10 for p in parts) and sum(map(len, parts)) <= 1000
+    assert tts.chunks("```py\nx\n```") == ([], False)
+    assert tts.chunks("Un. Deux. Trois.") == (["Un. Deux. Trois."], False)
