@@ -5253,6 +5253,7 @@ export const en = {
   'devices.agent.title': "Devices",
   'devices.agent.none': "No device allows this agent's project yet (Settings -> Devices -> Who may use it).",
   'devices.agent.hint': "The devices this agent may use. Off by default.",
+  'devices.agent.byAccess': "On in the device's access (Settings -> Devices -> Who may use it), which names this agent.",
   // plain-language titles of tool calls (pages/sessions/toolLabel.ts)
   "tl.in": "in {where}",
   "tl.read": "Reads",

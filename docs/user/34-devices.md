@@ -87,7 +87,8 @@ Each device has two settings:
 
 Sessions of an allowed project see the device. An **agent** also needs the device turned on in its own settings (its
 page -> **Devices**). Off is the default, and turning a device on for an agent waits for your OK, like the agent's
-other rights. Turning one off applies at once.
+other rights. Turning one off applies at once. A device whose access names the agent itself already allows it
+when the agent is not sandboxed: its switch shows on and locked; change the device's access to take it back.
 
 The topic's permission mode applies too. In **Bypass** (the default) Claude uses an allowed device without asking. In
 **Ask** (and the sandbox mode) each click, key or app it opens waits for your **Allow** / **Deny**; in **Accept edits**

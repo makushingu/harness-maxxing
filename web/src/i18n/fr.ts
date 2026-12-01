@@ -5235,6 +5235,7 @@ export const fr: Record<keyof typeof en, string> = {
   'devices.agent.title': "Appareils",
   'devices.agent.none': "Aucun appareil n’autorise encore le projet de cet agent (Réglages -> Appareils -> Qui peut l’utiliser).",
   'devices.agent.hint': "Les appareils que cet agent peut utiliser. Fermés par défaut.",
+  'devices.agent.byAccess': "Allumé dans l’accès de l’appareil (Réglages -> Appareils -> Qui peut l’utiliser), qui nomme cet agent.",
   // plain-language titles of tool calls (pages/sessions/toolLabel.ts)
   "tl.in": "dans {where}",
   "tl.read": "Lit",

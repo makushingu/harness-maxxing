@@ -5199,6 +5199,7 @@ export const ja: Record<keyof typeof en, string> = {
   "devices.agent.title": "デバイス",
   "devices.agent.none": "このエージェントのプロジェクトを許可しているデバイスはまだありません（設定 -> デバイス -> 使用できるユーザー）。",
   "devices.agent.hint": "このエージェントが使用できるデバイスです。初期状態ではオフです。",
+  "devices.agent.byAccess": "デバイスのアクセス設定（設定 -> デバイス -> 利用できるユーザー）でオンになっており、このエージェントが指定されています。",
   "tl.in": "{where}内",
   "tl.read": "読み取り",
   "tl.write": "書き込み",

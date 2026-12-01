@@ -5199,6 +5199,7 @@ export const zh: Record<keyof typeof en, string> = {
   "devices.agent.title": "设备",
   "devices.agent.none": "目前没有设备允许此智能体所属的项目（设置 -> 设备 -> 谁可以使用）。",
   "devices.agent.hint": "此智能体可以使用的设备。默认关闭。",
+  "devices.agent.byAccess": "已在该设备的访问权限中启用（设置 -> 设备 -> 谁可以使用），其中指定了此智能体。",
   "tl.in": "在 {where}",
   "tl.read": "读取",
   "tl.write": "写入",

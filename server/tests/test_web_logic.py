@@ -1305,3 +1305,12 @@ def test_openai_a_failed_offer_leaves_no_rejection_behind():
 def test_a_reserved_project_name_is_an_error_not_a_project_to_reuse():
     src = (WEB / "features" / "workspace" / "CreateProjectTopic.tsx").read_text(encoding="utf-8")
     assert "err.status === 409" not in src and "if (!isApiError(err, 'exists')) throw" in src
+
+
+def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
+    """Same rule as devices.agent_allows: the card must not show off a device the agent can use."""
+    src = WEB / "features" / "devices" / "access.ts"
+    out = _run_ts(tmp_path, src, """const A = 'projects/acme/topics/blog/agents/bot'
+        return [m.agentDevice(['agent:' + A], A, false, [], 'd1'), m.agentDevice(['agent:' + A], A, true, [], 'd1'),
+                m.agentDevice(['agent:' + A], A, true, ['d1'], 'd1'), m.agentDevice(['project:acme'], A, false, [], 'd1')]""")
+    assert out == ["access", "", "switch", ""]
