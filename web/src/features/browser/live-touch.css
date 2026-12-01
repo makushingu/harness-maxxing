@@ -1,0 +1,7 @@
+/* The browser's window on a phone while its keyboard is up (typing in the page from useLiveTouch.ts): it ends right
+   above the keyboard, so the page, laid out for the window's size, shows the field being typed in. */
+@media (max-width: 767px) {
+  html[data-kbd-open] [data-testid='browser-window'] {
+    bottom: var(--kbd-inset) !important;
+  }
+}
