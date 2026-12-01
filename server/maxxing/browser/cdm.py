@@ -22,10 +22,16 @@ ARGS = ("--usageStatistics=false", "--performanceCrux=false", "--screenshotMaxWi
         "--categoryNetwork=false", "--no-page-id-routing")    # pageId optional: the page in front
 BLOCKED_TOOLS = frozenset({"upload_file", "screencast_start", "screencast_stop", "lighthouse_audit",
                            "get_network_request", "list_network_requests"})
-SERVER_FILE_ARGS = ("filePath", "sourcePath")
+SERVER_FILE_ARGS = ("filePath", "sourcePath", "filePaths", "outputDirPath")
 WHEN = ("Use the browser only when a page needs JavaScript, a sign-in or clicks; to read a page or call an API, "
         "WebFetch / curl / the API is faster and cheaper. ")
 LEAD_TOOLS = ("navigate_page", "new_page")
+HEADERS_ENV = "MAXXING_CDP_HEADERS"
+# the relay secret never goes on the command line (/proc/<pid>/cmdline is readable by every local user): node reads it
+# from its environment (readable by its own user only), adds it to its arguments, then starts chrome-devtools-mcp
+BOOT = (f"const h = process.env.{HEADERS_ENV}; delete process.env.{HEADERS_ENV}; "
+        "process.argv = [...process.argv, '--wsHeaders', h]; "
+        "import(require('node:url').pathToFileURL(process.argv[1]).href);")
 
 
 def env() -> dict:
@@ -78,9 +84,9 @@ class Child:
         if not node or not entry.is_file():
             raise RuntimeError("the browser tools are not installed (maxxing browser setup)")
         proc = await asyncio.create_subprocess_exec(
-            node, str(entry), "--wsEndpoint", ws_url, "--wsHeaders", json.dumps({"X-Browser-Secret": secret}), *ARGS,
+            node, "-e", BOOT, str(entry), "--wsEndpoint", ws_url, *ARGS,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            limit=MAX_FRAME, env=env())
+            limit=MAX_FRAME, env={**env(), HEADERS_ENV: json.dumps({"X-Browser-Secret": secret})})
         c = cls(proc)
         try:
             await c.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -153,23 +159,47 @@ class Child:
         self._reader.cancel()
 
 
+_loaded: dict[str, tuple[tuple, list[dict]]] = {}     # file -> (its stat and the CDM version, its tools)
+
+
+def _load(f: Path) -> list[dict]:
+    """The tools a tools.json holds, read again only when it changed (every tool call asks)."""
+    try:
+        st = f.stat()
+    except OSError:
+        return []
+    key = (st.st_mtime_ns, st.st_size, st.st_ino, unit.CDM_VERSION)
+    got = _loaded.get(str(f))
+    if got and got[0] == key:
+        return got[1]
+    tools: list[dict] = []
+    try:
+        d = json.loads(f.read_text())
+        if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list):
+            tools = d["tools"]
+    except (OSError, ValueError):
+        pass
+    _loaded[str(f)] = (key, tools)
+    return tools
+
+
 def shipped_tools() -> list[dict]:
     """The tool list without starting anything (written at the first start; tools.json in this folder otherwise)."""
     from .. import browser
     for f in (browser.home() / "tools.json", Path(__file__).with_name("tools.json")):
-        try:
-            d = json.loads(f.read_text())
-            if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list) and d["tools"]:
-                return d["tools"]
-        except (OSError, ValueError):
-            pass
+        tools = _load(f)
+        if tools:
+            return tools
     return []
 
 
 def remember_tools(tools: list[dict]) -> None:
     from .. import browser, config
+    f = browser.home() / "tools.json"
+    if tools == _load(f):                            # every turn start: no write when nothing changed
+        return
     try:
         browser.home().mkdir(parents=True, exist_ok=True)
-        config.write_json(browser.home() / "tools.json", {"version": unit.CDM_VERSION, "tools": tools})
+        config.write_json(f, {"version": unit.CDM_VERSION, "tools": tools})
     except OSError:
         pass

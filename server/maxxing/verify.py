@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -95,6 +96,17 @@ def suggest(repo: Path) -> list[str]:
 
 
 _hashes: dict[tuple[str, str], tuple[tuple, str]] = {}     # (repo, file) -> (its stat, its blob id)
+_HASHES_MAX = 50_000
+
+
+def _trim_hashes(repo: str, keep: dict) -> None:
+    """Forget what this repository no longer has changed, then, past the cap, the oldest entries of the other
+    repositories: never the files of the pass under way (clearing them made every poll hash them all again)."""
+    for k in [k for k in _hashes if k[0] == repo and k[1] not in keep]:
+        del _hashes[k]
+    if len(_hashes) > _HASHES_MAX:
+        for k in [k for k in _hashes if k[0] != repo][:len(_hashes) - _HASHES_MAX]:
+            del _hashes[k]
 
 
 def _changed_print(repo: Path) -> str:
@@ -132,6 +144,7 @@ def _changed_print(repo: Path) -> str:
             _hashes[(str(repo), name)] = (stats[name], "stat:" + ":".join(map(str, stats[name][:4])))
         elif not got or got[0] != stats[name]:
             todo.append(name)
+    _trim_hashes(str(repo), stats)
     for i in range(0, len(todo), 200):
         part = todo[i:i + 200]
         try:
@@ -139,8 +152,6 @@ def _changed_print(repo: Path) -> str:
         except GitError:                         # too slow (a slow disk): these files show as unknown, not an error
             shas = []
         if len(shas) == len(part):
-            if len(_hashes) > 50_000:
-                _hashes.clear()
             _hashes.update({(str(repo), n): (stats[n], sha) for n, sha in zip(part, shas)})
     for name in stats:
         got = _hashes.get((str(repo), name))
@@ -408,7 +419,7 @@ def failure_message(repo: Path) -> str:
     if not d or d["state"] not in ("failed", "stopped"):
         raise GitError(409, "not_failed", "the last verification did not fail")
     def plain(text: str) -> str:                     # nothing printed closes the frame
-        return text.replace("</verify-output", "<\\/verify-output")
+        return re.sub(r"(?i)<\s*/\s*verify-output", "<\\/verify-output", text)
     tail = plain(d.get("tail") or "")
     return (f"[Harness, verification of this repository]\n\nThe verification command `{plain(d['command'])}` failed"
             + (f" (exit {d['exit']})" if d.get("exit") is not None else "") + f" in {repo}.\n\n"

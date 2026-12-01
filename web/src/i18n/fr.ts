@@ -4191,6 +4191,7 @@ export const fr: Record<keyof typeof en, string> = {
   'mail.acc.incoming': 'Réception (IMAP)',
   'mail.acc.outgoing': 'Envoi (SMTP)',
   'mail.acc.port': 'Port',
+  'mail.acc.badPort': 'Un port est un nombre de 1 à 65535.',
   'mail.acc.security': 'Sécurité',
   'mail.acc.tlsNone': 'Aucune',
   'mail.acc.username': 'Identifiant',

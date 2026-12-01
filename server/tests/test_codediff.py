@@ -497,3 +497,10 @@ def test_a_pull_request_number_must_be_a_real_number():
         for bad in (True, 0, "7"):
             with pytest.raises(ValidationError):
                 model(repo="github:a/b", number=bad)
+
+
+def test_show_all_still_caps_a_minified_line(repo):
+    (repo / "min.js").write_text("v" * 300_000)
+    d = codediff.diff(repo, codediff.head_sha(repo), codediff.snapshot(repo), "min.js", full=True)
+    assert not d["cut"] and d["lines"] == 1
+    assert len(d["hunks"][0]["lines"][0]["s"]) <= codediff.MAX_LINE_CHARS + 2

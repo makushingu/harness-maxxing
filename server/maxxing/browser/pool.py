@@ -440,7 +440,8 @@ class Pool:
         on = browser.active_for(browser.owner_path(owner))
         if not on:
             return _error("The browser is off for this folder (its settings, or Settings -> Features).")
-        if name not in {t.get("name") for t in cdm.offered(cdm.shipped_tools())} and cdm.shipped_tools():
+        shipped = cdm.shipped_tools()
+        if name in cdm.BLOCKED_TOOLS or shipped and name not in {t.get("name") for t in cdm.offered(shipped)}:
             return _error(f"Unknown browser tool {name}")
         p = browser.profile(pid)
         if p is None:

@@ -1272,3 +1272,36 @@ def test_the_agent_card_delay_is_not_restarted_by_moving_inside_the_same_link():
     assert "if (!(openTimer.current && pending.current === link)) show(link, PREVIEW_DELAY_MS)" in over
     show = src[src.index("const show = (el: HTMLAnchorElement"):src.index("const hide =")]
     assert "pending.current = el" in show
+
+
+def test_a_mail_port_that_is_not_plain_digits_is_refused_not_replaced(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "mail" / "portTls.ts", """
+        const known = { '465': 'ssl', '587': 'starttls', '993': 'ssl' }
+        return [['', 'abc', '0x3e1', '1e3', '0', '70000', ' 587 ', '0465'].map((v) => m.portNumber(v)),
+                ['0465', '0x3e1', '1e3'].map((v) => m.portTls(v, 'starttls', undefined, known).tls)]""")
+    assert out == [[None, None, None, None, None, None, 587, 465], ["ssl", "starttls", "starttls"]]
+    src = (WEB / "features" / "mail" / "AccountDialog.tsx").read_text()
+    assert "|| 993" not in src and "|| 465" not in src and "portNumber(f.smtp_port)" in src
+
+
+def test_gemini_never_sends_on_a_socket_that_is_not_set_up():
+    src = (WEB / "features" / "voice" / "call" / "gemini.ts").read_text(encoding="utf-8")
+    assert "this.ws?.send(" not in src                  # every message goes through send(), which checks the socket
+    body = src[src.index("private send(obj"):src.index("private flushOutbox")]
+    assert "this.ready" in body and "WebSocket.OPEN" in body and "this.outbox.push" in body
+    tools = src[src.index("private async tools("):src.index("private send(obj")]
+    assert "this.ws === ws" in tools and "[Tool results]" in tools
+    assert "this.flushOutbox()" in src[src.index("private async reconnect("):]
+
+
+def test_openai_a_failed_offer_leaves_no_rejection_behind():
+    src = (WEB / "features" / "voice" / "call" / "openai.ts").read_text(encoding="utf-8")
+    connect = src[src.index("const opened = new Promise"):src.index("live = true")]
+    assert "opened.catch(() => {})" in connect
+    early = connect[connect.index("try {"):connect.index("dc.onclose")]
+    assert "catch (e)" in early and "window.clearTimeout(openTimer)" in early and "createOffer" in early
+
+
+def test_a_reserved_project_name_is_an_error_not_a_project_to_reuse():
+    src = (WEB / "features" / "workspace" / "CreateProjectTopic.tsx").read_text(encoding="utf-8")
+    assert "err.status === 409" not in src and "if (!isApiError(err, 'exists')) throw" in src

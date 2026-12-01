@@ -4159,6 +4159,7 @@ export const ja: Record<keyof typeof en, string> = {
   "mail.acc.incoming": "受信（IMAP）",
   "mail.acc.outgoing": "送信（SMTP）",
   "mail.acc.port": "ポート",
+  "mail.acc.badPort": "ポートは1～65535の数値です。",
   "mail.acc.security": "セキュリティ",
   "mail.acc.tlsNone": "なし",
   "mail.acc.username": "ユーザー名",

@@ -4159,6 +4159,7 @@ export const zh: Record<keyof typeof en, string> = {
   "mail.acc.incoming": "收件（IMAP）",
   "mail.acc.outgoing": "发件（SMTP）",
   "mail.acc.port": "端口",
+  "mail.acc.badPort": "端口是 1 到 65535 之间的数字。",
   "mail.acc.security": "安全性",
   "mail.acc.tlsNone": "无",
   "mail.acc.username": "用户名",

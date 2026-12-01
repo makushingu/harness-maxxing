@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -2465,3 +2466,63 @@ def test_a_saved_tab_with_a_long_key_is_found_again():
     t.load()
     (key,) = t.items
     assert t.items[key]["key"] == key
+
+
+def test_a_blocked_tool_is_refused_even_without_a_tools_list(monkeypatch):
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod
+    seen = []
+    monkeypatch.setattr(cdm, "shipped_tools", lambda: [])
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: seen.append("profile") or None)
+    p = pool_mod.Pool()
+    for name in ("lighthouse_audit", "upload_file", "screencast_start"):
+        res = asyncio.run(p.call("sess01", name, {"outputDirPath": "/etc"}))
+        assert res["isError"] and "Unknown browser tool" in res["content"][0]["text"]
+    assert seen == []
+    assert cdm.clean_args({"uid": "1", "filePaths": ["/root/.ssh/id_rsa"], "outputDirPath": "/etc/cron.d"}) == {"uid": "1"}
+
+
+def test_the_relay_secret_is_never_on_the_command_line(monkeypatch, tmp_path):
+    from maxxing.browser import cdm, unit
+    fake = tmp_path / "node.sh"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp_path}/argv\nprintf "%s" "${cdm.HEADERS_ENV}" > {tmp_path}/env\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(unit, "node_bin", lambda: str(fake))
+    monkeypatch.setattr(unit, "cdm_entry", lambda: fake)
+    with pytest.raises(RuntimeError):
+        asyncio.run(cdm.Child.start("ws://127.0.0.1:1/api/browser/cdp/main", "S3CRET-of-the-turn"))
+    assert "S3CRET" not in (tmp_path / "argv").read_text()
+    assert json.loads((tmp_path / "env").read_text()) == {"X-Browser-Secret": "S3CRET-of-the-turn"}
+    node = shutil.which("node")
+    if node:                                         # node passes it on as --wsHeaders, then forgets it
+        entry = tmp_path / "entry.mjs"
+        entry.write_text(f"console.log(JSON.stringify([process.argv.slice(2), process.env.{cdm.HEADERS_ENV} ?? null]))")
+        out = subprocess.run([node, "-e", cdm.BOOT, str(entry), "--a"], capture_output=True, text=True, timeout=30,
+                             env={**cdm.env(), cdm.HEADERS_ENV: '{"X": "1"}'}).stdout
+        assert json.loads(out) == [["--a", "--wsHeaders", '{"X": "1"}'], None]
+
+
+def test_the_tools_list_is_read_once_and_written_only_when_it_changes(monkeypatch):
+    from maxxing import browser, config
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    f = browser.home() / "tools.json"
+    f.unlink(missing_ok=True)
+    tools = [{"name": "click"}]
+    writes, real_write = [], config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, d, *a, **k: writes.append(p) or real_write(p, d, *a, **k))
+    try:
+        for _ in range(5):
+            cdm.remember_tools(tools)
+        assert len(writes) == 1
+        reads, real_read = [], Path.read_text
+        monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or real_read(self, *a, **k))
+        for _ in range(10):
+            assert cdm.shipped_tools() == tools
+        assert reads == []
+        cdm.remember_tools([{"name": "hover"}])
+        assert len(writes) == 2 and cdm.shipped_tools() == [{"name": "hover"}]
+    finally:
+        f.unlink(missing_ok=True)

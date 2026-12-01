@@ -284,3 +284,29 @@ def test_linking_another_chat_with_two_step_on_needs_the_password(tg):
         assert gateway.load_state().get("link") is None
         r = c.post("/api/telegram/link", json={"password": PW}, headers=H)
         assert r.status_code == 200 and r.json()["code"]
+
+
+def _trusted_client(app) -> TestClient:
+    c = TestClient(app)
+    cid = _login(c)["two_factor"]["challenge"]
+    twofactor.decide(cid, True)
+    assert c.post("/api/auth/two-factor", json={"challenge": cid}, headers=H).status_code == 200
+    assert twofactor.device_trusted(c.cookies.get(twofactor.DEVICE_COOKIE))
+    return c
+
+
+@pytest.mark.parametrize("how", ["one", "others"])
+def test_a_disconnected_browser_must_pass_the_second_step_again(tg, how):
+    _on()
+    app = _app()
+    with TestClient(app):
+        me, thief = _trusted_client(app), _trusted_client(app)
+        stolen = thief.cookies.get(twofactor.DEVICE_COOKIE)
+        if how == "one":
+            did = security.device_id(thief.cookies.get(security.COOKIE))
+            assert me.delete(f"/api/auth/devices/{did}", headers=H).status_code == 200
+        else:
+            assert me.post("/api/auth/devices/disconnect-others", headers=H).status_code == 200
+        assert not twofactor.device_trusted(stolen)
+        assert "two_factor" in _login(thief)                       # the password alone is not enough any more
+        assert twofactor.device_trusted(me.cookies.get(twofactor.DEVICE_COOKIE))   # this browser keeps its trust

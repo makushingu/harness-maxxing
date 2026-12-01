@@ -377,9 +377,13 @@ def _video(path: str) -> Path:
     return p
 
 
+_video_threads = ThreadPoolExecutor(max_workers=4, thread_name_prefix="mx-video-api")
+
+
 async def _video_call(fn: Callable[..., Any], *a: Any) -> Any:
+    """Video work (ffprobe up to 15 s) on threads of its own: slow probes never hold up the other file routes."""
     try:
-        return await _t(fn, *a)
+        return await asyncio.get_running_loop().run_in_executor(_video_threads, fn, *a)
     except videos.VideoError as e:
         raise _err(422, "video_unavailable", str(e)) from e
     except subprocess.TimeoutExpired as e:

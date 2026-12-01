@@ -14,7 +14,7 @@ import { AGENT_PATH_RE, useMailAddAccount, useMailDeleteAccount, useMailDetect, 
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
 import { useT } from '@/i18n'
 import { rightsText } from './agents'
-import { portTls, type KeptTls } from './portTls'
+import { portNumber, portTls, type KeptTls } from './portTls'
 
 type Form = {
   address: string
@@ -133,10 +133,15 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, address }:
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
+    const imapPort = portNumber(f.imap_port), smtpPort = portNumber(f.smtp_port)
+    if (imapPort === null || smtpPort === null) {     // never replaced by a default its security does not match
+      toast.error(t('mail.acc.badPort'))
+      return
+    }
     const body = {
       label: f.label.trim(), name: f.name.trim(), username: f.username.trim() || undefined,
-      imap_host: f.imap_host.trim(), imap_port: Number(f.imap_port) || 993, imap_tls: f.imap_tls,
-      smtp_host: f.smtp_host.trim(), smtp_port: Number(f.smtp_port) || 465, smtp_tls: f.smtp_tls, signature: f.signature,
+      imap_host: f.imap_host.trim(), imap_port: imapPort, imap_tls: f.imap_tls,
+      smtp_host: f.smtp_host.trim(), smtp_port: smtpPort, smtp_tls: f.smtp_tls, signature: f.signature,
     }
     const done = (a: MailAccount, test: { smtp: string; smtp_error?: string; smtp_changed?: boolean; smtp_port?: number } | null) => {
       if (test?.smtp === 'error') toast.error(t('mail.acc.smtpFailed', { error: test.smtp_error || '' }))

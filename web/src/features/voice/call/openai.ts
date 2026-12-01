@@ -64,17 +64,23 @@ export class OpenAIVoice implements Voice {
       dc.onopen = () => resolve()
       fail = reject
     })
+    opened.catch(() => {}) // the offer or the fetch failed first: nobody awaits it, its later rejection is no error
     const openTimer = window.setTimeout(() => fail(new Error('OpenAI: the connection did not open')), 15_000)
-    const offer = await pc.createOffer()
-    await pc.setLocalDescription(offer)
-    const r = await fetch(c.url, {
-      method: 'POST',
-      body: offer.sdp,
-      headers: { Authorization: `Bearer ${c.token}`, 'Content-Type': 'application/sdp' },
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (!r.ok) throw new Error(`OpenAI: ${(await r.text()).slice(0, 200) || r.status}`)
-    await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() })
+    try {
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      const r = await fetch(c.url, {
+        method: 'POST',
+        body: offer.sdp,
+        headers: { Authorization: `Bearer ${c.token}`, 'Content-Type': 'application/sdp' },
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (!r.ok) throw new Error(`OpenAI: ${(await r.text()).slice(0, 200) || r.status}`)
+      await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() })
+    } catch (e) {
+      window.clearTimeout(openTimer)
+      throw e
+    }
     pc.onconnectionstatechange = () => {
       if (this.closed || this.pc !== pc) return
       window.clearTimeout(this.lostTimer)
