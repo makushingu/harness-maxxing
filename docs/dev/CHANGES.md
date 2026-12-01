@@ -7,6 +7,21 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Engine conformance suite reusable from outside the repository (`server/tests/engine_scenarios.py`, new): the scenarios are plain
+  functions (no pytest) over an engine description (`id`, `setup`, `activate`, prompts, `calls`, `resumed`, `forget`, `per_message`).
+  An outside engine declares itself in `conformance.json` next to its `engine.py` (`engine_scenarios.load`: fake program, env with
+  `{fake}` / `{engine}` / `{tmp}`, prompt words, `calls`, `resumed_argv`, `forget`: a marker file or `delete:<glob>`); the folder is
+  copied into a temporary workspace's `engines/<id>/`. `$MAXXING_ENGINE_CONFORMANCE` (os.pathsep list of folders) adds engines to
+  `tests/test_engine_conformance.py`, now one parametrised test (`test_scenario[<engine>-<scenario>]`) over the 3 shipped engines
+  and the 2 templates; `maxxing engines test ENGINE [--only WORD] [--json]` (`cmd_engines.py`) runs the same functions without pytest
+  in an isolated state (`isolate`), exit 1 on a failure. A scenario an engine cannot do is `NotApplicable("<why>")`, reported, never
+  dropped: the walls scenario needs a declared `shell` (it was a failing assert for an engine with no shell tool), the `calls` None
+  case no longer does `len(calls)`. New scenarios: a thread the CLI itself forgot is `thread_lost` before any event (`Turn.LOST` /
+  `thread_alive`), and a session whose CLI forgot its thread goes on with a new thread, a note and the history. The fakes of Claude Code,
+  Codex and the template learn `forget` (a file `forget` in their folder: every resume is "unknown thread"); OpenCode's is its database
+  removed. Second template `docs/dev/engine-template-api/` (`engine.py`, `loop.py`, `fake_model.py`): an engine with no CLI, a
+  chat-completions loop run as the helper's sandboxed child, estimated cost from a price table, tested as a 5th engine. 5-minute path and
+  "two kinds of engines" at the top of ENGINES.md section 5. The scenario count per engine goes from 17 to 19.
 - Engines v3, **a gateway** (docs/dev/ENGINES.md; supersedes what the engines entries below say about Claude flags, the shared helper module and cost totals): outside `maxxing/engines/`, nothing knows an engine's format, and no engine imitates another one.
   - **Contract** `engines/contract.py`: Harness's events (`init`, `assistant`, `thinking`, `tool_use` with a `kind`, `tool_result`, `task`, `note`, `usage`, `result`; `check()`), `TurnSpec` (no CLI flag in it), `Policy` (`deny`, `allow`, `guard`, `walled`, `write`, `read_only`, `hidden`, `read`, `network`, `retry_outside`, `auto_shell`, `outside`), the commands (`start`, `message`, `interrupt`, `answer`) and the driver interface `Engine` (`launch`, `stream`, `encode_*`, `quick`, `fork_ask`, `enforces`, `start_failure`, thread and account methods). Tool rules in Harness's words: `engines/rules.py` (`shell(git push:*)`, `edit(/srv/**)`, `mcp(server)`; `rules.parse` also reads Claude Code's own words, so stored lists and `claude_deny` stay valid, nothing migrated).
   - **Journal**: the runner writes the events above (`"v": 2` and `at`) in `<state>/sessions/<id>.log` (`Runner._event`, `_observe`); old lines (Claude Code's raw ones) are translated on reading by `claude_code.legacy_events`. One reader: `sessions/journal.py` (`events`, `read`, `last`), used by `sessions/normalize.py` and every figure (costs, tokens, Changes, Telegram, Jarvis, search). What an engine printed goes apart to `<state>/engine-raw/<sid>.log` (`Stream.raw`, config `engine_raw_log_days`, default 3, 0 = not kept; pruned by `sessions/maintenance.py`). The journal is about half the size.

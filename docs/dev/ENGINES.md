@@ -376,11 +376,47 @@ OpenAI Responses-compatible `model_providers` entry); a `quota` reader in `provi
 
 ## 5. Adding another engine
 
+### Your first engine in 10 minutes
+
+1. **Copy a template** into your workspace, the whole folder: `cp -r docs/dev/engine-template <workspace>/engines/acme`
+   (the engine of a CLI you drive) or `docs/dev/engine-template-api` (a loop of your own, section "Two kinds of
+   engines" below). `<workspace>` is `/root/maxxing` by default; the file inside stays named `engine.py`.
+2. **Change four or five things** in `engine.py`: the id and label (`ID`, `LABEL`), the environment variable and the
+   program of `binary()`, the command line of one message (`Turn.argv`), what its output lines mean (`Turn.on`, with
+   the map `TOOLS` of its tool names to Harness's kinds), and the error text of a lost thread (`Turn.LOST`). Keep
+   `CAPS` low (section 3) and raise a value only when the test below passes with it.
+3. **Describe a fake in `conformance.json`** next to it (the template's file is the model: the fake CLI or model, the
+   prompt words that make it use a tool, run a shell command, be slow, fail, forget a thread).
+4. **Test it**, one command, nothing of yours is touched (the scenarios run in a temporary state and workspace):
+
+   ```
+   maxxing engines test acme            # an id of <workspace>/engines, or a folder, or its conformance.json
+   ```
+
+   It prints one line per scenario (`ok`, `n/a` with the reason, or `FAIL` with what was seen) and exits 1 on a
+   failure. In the repository, `MAXXING_ENGINE_CONFORMANCE=<folder>[:<folder>]` adds engines to
+   `uv run pytest tests/test_engine_conformance.py`.
+5. **Restart Harness** and select it in Settings -> Engine (`maxxing engines use acme`). `maxxing doctor` names
+   an engine that does not load, with the reason.
+
+### Two kinds of engines
+
+| | A CLI you drive | A loop of your own |
+|---|---|---|
+| What it is | a vendor's agent CLI (one process per message, JSON lines out) | a program you write that calls a model API itself: no CLI |
+| Template | `docs/dev/engine-template/` (`engine.py`, `fake_acme.py`) | `docs/dev/engine-template-api/` (`engine.py`, `loop.py`, `fake_model.py`) |
+| What you write | `Turn.argv` and `Turn.on` | the same two, plus the loop (history, tools, interrupt, prices) |
+| Tools, MCP, approvals | the CLI's | yours: the template has three tools; no MCP client unless you write one |
+
+Both are the same to Harness: `helper.py` starts the program inside Harness's walls, one run per message, and reads
+its JSON lines. The second template's README lists what a loop must do itself and what it gets for free.
+
 A step-by-step guide for a contributor, or an owner of a Harness installation, who plugs in a new coding agent CLI
 (call it `acme`). Read section 2 (the contract) and section 3 (the matrix) first. `opencode.py` (any provider, an API
 key) and `codex.py` (a subscription with its own sign-in) are the two complete examples of the helper style;
 `claude_code.py` is the example of a driver that translates in the runner's process. **`docs/dev/engine-template/`**
-is a working starting point (`engine.py` + the example CLI `fake_acme.py` + a README): copy it.
+is a working starting point (`engine.py` + the example CLI `fake_acme.py` + a README): copy it; **`engine-template-api/`**
+is the one for an engine with no CLI, a loop of your own calling a model API.
 
 **There is no list of engines to edit.** The registry (`engines.registry()`) finds every engine by itself, and an
 engine is one module that declares everything Harness needs from it (`ID`, `LABEL`, `CAPS`, `Driver`, section 5.3):
@@ -561,17 +597,41 @@ The settings of an engine are `engines.<id>.{model, small_model, favorites}` (`e
     a `signed_in()` that checks more than a file being there.
 11. **The fake CLI** `tests/fake_acme.py`: the shapes of step 1, a thread store (an unknown resume fails like the
     real one), a record of its invocations, and prompt words for each case (a tool, a slow turn, a provider error).
-12. **The conformance suite**: one dict in `ENGINES` of `tests/test_engine_conformance.py` (its docstring lists the
-    fields; the template "acme" is dropped in a test workspace there and runs like the shipped engines). Every
-    scenario then runs on the new engine through its driver: the events are valid, a turn with a
-    tool, a resume, an interrupt then a next message, Stop, a lost thread, the cost of two turns, a short call,
-    `enforces()` complete and consistent with the matrix. A scenario is skipped only when `CAPS` says the engine
-    cannot do it. What is its own (its config files, its sign-in, its rules) is tested in `tests/test_engines.py`.
+12. **The conformance suite**: describe the engine's fake in a `conformance.json` next to its `engine.py` (format:
+    `load()` in `tests/engine_scenarios.py`, model: `docs/dev/engine-template/conformance.json`) and run
+    `maxxing engines test <id-or-folder>`; the scenarios are plain functions, so it needs no test tools. A shipped
+    engine is instead one dict in `ENGINES` of `tests/test_engine_conformance.py` (the docstring of
+    `engine_scenarios.py` lists the fields); the two templates are dropped in a test workspace there and run like
+    the shipped engines. Every scenario runs on the engine through its driver (and through the runner where it needs
+    the whole of Harness): the events are valid, a turn with a tool, a resume, an interrupt then a next message, Stop,
+    a lost thread (unknown to Harness's map, and forgotten by the CLI itself: the `LOST` pattern), a session that goes
+    on with a new thread and the history, the cost of two turns, a short call, the walls (`what enforces calls walls
+    really holds`), `enforces()` complete and consistent with the matrix. A scenario is reported as `n/a: <why>`, never
+    dropped, when `CAPS` says the engine cannot do it or its description says its fake cannot (`shell: null`: no tool
+    runs a command, so the walls cannot be proven; `forget: null`: the fake cannot lose a thread; `calls: null`: no
+    record of the CLI's invocations, a resume is then only seen in the results). What is its own (its config files, its sign-in, its rules) is tested in `tests/test_engines.py`.
 13. **UI and docs**: nothing is needed for the panel (the generic one reads the engine's row, `info`, `NOTE` and
     `login`); a shipped engine may add texts (`engines.<id>.*`, every language of `web/src/i18n/`) and, only for
     cards of its own, an entry in `ENGINE_UI` (`web/src/engines/index.tsx`); the user docs - the matrix of
     `docs/user/40-engines.md`, a page
     `docs/user/4N-engine-<id>.md` with the same blocks as the others, the help index -, CHANGELOG / CHANGES.
+
+Good to know when you write the fake and the module:
+
+- **Environment variables**: a variable your module or your fake reads (the program's path, the fake's folder, a switch
+  for tests) must be listed in `FORWARDED_ENV`. A turn runs in the runner's own unit, which receives only the generic
+  names and those the engine modules declare: an unlisted one vanishes there, and the engine works in a test and
+  not in a session. (The conformance run sets them in the process of the test, where they are inherited.)
+- **Invalid events are dropped**: what a helper prints that is not a valid Harness event (`contract.loads`: not JSON,
+  or `contract.check` says what is wrong) is ignored by the reader, never an error. A turn that shows nothing
+  usually printed an event the contract refuses: run `contract.check` on it.
+- **`installed` and `binary()`**: `binary()` returns the program the helper runs, or None (the helper then says the
+  engine is not installed). For an engine that is a Python script, return its path: `version()` runs
+  `<path> --version`, so the script needs a `#!/usr/bin/env python3` line and the executable bit, and `Turn.argv`
+  starts it with `sys.executable` (`engine-template-api`). `info()["installed"]` is a version string or None.
+- **What `quick` needs**: nothing to write, but `CAPS["oneshot"]` is True, the module honours `spec.ephemeral` (no
+  saved thread, no folder instructions) and `spec.only_kinds` (`[]`: offer the model no tool at all: the template's
+  `Turn.argv` filters its tools by it), and a failure comes back as an `error` and a non-ok result.
 
 ### 5.6 Checklist
 

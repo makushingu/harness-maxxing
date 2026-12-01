@@ -6,7 +6,8 @@
     {"type": "tool", "id", "name", "input", "output", "error"}       {"type": "error", "message"}
 
 A word of the prompt drives it (tests): TOOL (creates a file), SHELL: <command> (runs it for real), SLOW (works until
-interrupted), FAIL (an error). Sessions are kept in $ACME_HOME; SIGINT ends the turn and keeps the session."""
+interrupted), FAIL (an error). Sessions are kept in $ACME_HOME; SIGINT ends the turn and keeps the session;
+a file `forget` in $FAKE_ACME_DIR makes it forget every session ("session not found" on resume)."""
 from __future__ import annotations
 
 import json
@@ -40,7 +41,7 @@ def main() -> int:
     sessions.mkdir(parents=True, exist_ok=True)
     if "--resume" in a:
         ses = a[a.index("--resume") + 1]
-        if not (sessions / ses).is_file():
+        if (STORE / "forget").exists() or not (sessions / ses).is_file():   # `forget`: the conformance suite
             sys.stderr.write(f"Error: session not found: {ses}\n")
             return 1
     else:

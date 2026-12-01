@@ -47,7 +47,8 @@ title") as its `-p --output-format json` answer; FAIL / AUTH_EXPIRED in the mess
 An `--append-system-prompt` about the Feedback button (the check before a feedback is sent) gets
 $FAKE_CLAUDE_FEEDBACK (default: a "send" verdict) the same way.
 A `--system-prompt` that writes a pull request answers "Title: Make two loud", then "Asked: <the first User: line>".
-Threads are remembered in $FAKE_CLAUDE_DIR (default /tmp/fake-claude-<uid>): --resume of an
+Threads are remembered in $FAKE_CLAUDE_DIR (default /tmp/fake-claude-<uid>); a file `forget` there makes it forget them
+all (the conformance suite's "the CLI lost the thread"): --resume of an
 unknown id fails ("No conversation found…"), --session-id of a known id fails ("already in use").
 Every call is appended to $FAKE_CLAUDE_DIR/calls.jsonl (argv, prompt, cwd, a few env vars).
 `claude mcp list|add-json|remove|login` edit $CLAUDE_CONFIG_DIR/.claude.json like the real CLI; an http server
@@ -409,7 +410,7 @@ def main() -> int:
 
     if o["resume"]:
         sid = o["resume"]
-        if "RESUME_FAIL" in prompt or not (STORE / sid).exists():
+        if "RESUME_FAIL" in prompt or (STORE / "forget").exists() or not (STORE / sid).exists():
             err = f"No conversation found with session ID: {sid}"
             if "RESUME_FAIL0" not in prompt:
                 sys.stderr.write(err + "\n")

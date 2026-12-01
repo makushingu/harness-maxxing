@@ -7,11 +7,14 @@ contract, section 3 for the matrix, section 5 for the steps).
 |---|---|
 | `engine.py` | the whole engine in one module: its id, what it can do (`CAPS`), how its CLI is started (`Turn.argv`) and what its output means (`Turn.on`), its `Driver` |
 | `fake_acme.py` | an example CLI (`acme-agent`) that prints JSON lines like a small coding agent; the module works with it as it is |
+| `conformance.json` | how the test suite drives your fake: its program, the prompt words for a tool / a shell command / a slow turn, how it forgets a thread |
+
+No CLI to drive, a model API to call yourself? Start from `../engine-template-api/` instead.
 
 ## Use it
 
-In a Harness installation, without touching its code: copy `engine.py` to `<workspace>/engines/<id>/engine.py`
-(`<workspace>` is `/root/maxxing` by default; the file is always named `engine.py`), rename `acme` and adapt the four
+In a Harness installation, without touching its code: copy this folder to `<workspace>/engines/<id>/`
+(`<workspace>` is `/root/maxxing` by default; the engine file is always named `engine.py`), rename `acme` and adapt the four
 marked places (who it is, its tools, how one message runs the CLI, the driver). Restart the Harness service; the
 engine appears in Settings -> Engine.
 
@@ -22,16 +25,22 @@ conformance suite, the user page).
 ## Check it
 
 ```
+maxxing engines test <id-or-folder>              the conformance scenarios, one line each (ok, n/a + why, FAIL + what was seen)
+maxxing engines test <id> --only forgot          only the scenarios whose name contains a word
 python -m maxxing.engines <id> --version         the helper starts and prints its version
 maxxing doctor                                   a module that cannot be loaded is a warning naming the reason
-cd server && uv run pytest -q tests/test_engine_conformance.py
-cd server && uv run pytest -q tests/test_engine_boundary.py
+cd server && uv run python tests/test_engine_boundary.py    (in the product: nothing outside engines/ names it)
 ```
 
-The conformance suite drops this template in a test workspace and runs it like the shipped engines (events, a tool,
-a resume, an interrupt, Stop, a lost thread, the cost, a short call, `enforces()`). It runs your engine as soon as you
-add a dict for it to `ENGINES` in `tests/test_engine_conformance.py` (its docstring lists the fields). The boundary
-test checks that nothing outside `engines/` names the new engine.
+`maxxing engines test` runs your engine against your fake CLI in a temporary state and workspace (your real ones are
+never touched) and needs no test tools: events, a tool, a resume, an interrupt, a lost thread (unknown to Harness, and
+forgotten by the CLI itself, which proves your `Turn.LOST`), a session that goes on with a new thread and the history,
+the cost, a short call, the walls, `enforces()`. It reads `conformance.json` next to `engine.py`; edit it for your fake
+(the prompt words, `shell: null` if the engine has no tool that runs a command, `forget: null` if the fake cannot lose
+a thread: those scenarios are then reported `n/a`, never silently skipped). Variables your engine or fake reads must be
+in `FORWARDED_ENV`. In the repository, the same suite runs these templates with
+`cd server && uv run pytest -q tests/test_engine_conformance.py`, plus your folder with
+`MAXXING_ENGINE_CONFORMANCE=/path/to/folder`.
 
 ## Declare honestly
 

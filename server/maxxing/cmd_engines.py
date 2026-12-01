@@ -8,6 +8,9 @@
                                            (titles, summaries); claude-code / codex accept openrouter/<vendor>/<model>
     maxxing engines favorite ENGINE MODEL [--remove]   a model shown in the chat's model picker
     maxxing engines provider ID KEY        select the vault entry (Settings -> Keys) used for a key provider ("" clears)
+    maxxing engines test ENGINE [--only WORD]   run the conformance scenarios against an engine of your own (its folder,
+                                           its conformance.json, or its id in <workspace>/engines): a state and a
+                                           workspace of their own in a temporary folder, nothing of yours is touched
 """
 from __future__ import annotations
 
@@ -38,12 +41,70 @@ def _configure(p) -> None:
     s = sub.add_parser("provider", help="the vault entry used for a key provider")
     s.add_argument("provider")
     s.add_argument("key")
+    s = sub.add_parser("test", help="run the conformance scenarios against an engine of your own")
+    s.add_argument("engine", help="its folder, its conformance.json, or its id in <workspace>/engines")
+    s.add_argument("--only", default="", help="only the scenarios whose name contains this")
+    s.add_argument("--json", action="store_true")
+
+
+def _test(a) -> int:
+    """The scenarios live in the product's tests/ folder (server/tests/engine_scenarios.py, plain functions: no pytest)."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from . import config
+    here = Path(__file__).resolve().parents[1] / "tests"
+    if not (here / "engine_scenarios.py").is_file():
+        print(f"The conformance scenarios are not in this installation ({here / 'engine_scenarios.py'}).", file=sys.stderr)
+        return 2
+    target = Path(a.engine).expanduser()
+    if not target.exists():
+        target = Path(config.workspace()) / "engines" / a.engine
+    if not target.is_dir() and not target.is_file():
+        print(f"{a.engine}: no such folder or file, and no engine of that id in {target.parent}", file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(here))
+    import engine_scenarios as S
+    try:
+        desc = S.load(target)
+    except ValueError as e:
+        print(f"{e}\nAn engine declares itself in a conformance.json next to its engine.py "
+              "(model: docs/dev/engine-template/conformance.json, format: server/tests/engine_scenarios.py `load`).",
+              file=sys.stderr)
+        return 2
+    root = Path(tempfile.mkdtemp(prefix="maxxing-engine-test-"))
+    label = {"ok": "ok  ", "skip": "n/a ", "FAIL": "FAIL"}
+
+    def show(row: dict) -> None:
+        if a.json:
+            return
+        print(f"  {label[row['status']]} {row['name'].replace('_', ' ')}  ({row['seconds']} s)", flush=True)
+        if row["why"]:
+            print(f"       {'not applicable: ' if row['status'] == 'skip' else ''}{row['why']}", flush=True)
+    if not a.json:
+        print(f"Engine {desc['id']} ({desc['source']}), scenarios run in {root}", flush=True)
+    try:
+        rows = S.run(desc, root, a.only, show)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    n = {k: sum(r["status"] == k for r in rows) for k in ("ok", "skip", "FAIL")}
+    if a.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        for r in rows:
+            if r["status"] == "FAIL":
+                print(f"\n--- {r['name']}\n{r.get('trace', '')}")
+        print(f"{n['ok']} passed, {n['skip']} not applicable, {n['FAIL']} failed")
+    return 1 if n["FAIL"] or not rows else 0
 
 
 def _handler(a) -> int:
     from . import config, engines
     from .api.engines import _state
     c = a.engines_cmd
+    if c == "test":
+        return _test(a)
     if c == "list":
         st = _state()
         if a.json:
