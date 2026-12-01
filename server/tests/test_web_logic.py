@@ -1282,3 +1282,13 @@ def test_a_mail_port_that_is_not_plain_digits_is_refused_not_replaced(tmp_path):
     assert out == [[None, None, None, None, None, None, 587, 465], ["ssl", "starttls", "starttls"]]
     src = (WEB / "features" / "mail" / "AccountDialog.tsx").read_text()
     assert "|| 993" not in src and "|| 465" not in src and "portNumber(f.smtp_port)" in src
+
+
+def test_gemini_never_sends_on_a_socket_that_is_not_set_up():
+    src = (WEB / "features" / "voice" / "call" / "gemini.ts").read_text(encoding="utf-8")
+    assert "this.ws?.send(" not in src                  # every message goes through send(), which checks the socket
+    body = src[src.index("private send(obj"):src.index("private flushOutbox")]
+    assert "this.ready" in body and "WebSocket.OPEN" in body and "this.outbox.push" in body
+    tools = src[src.index("private async tools("):src.index("private send(obj")]
+    assert "this.ws === ws" in tools and "[Tool results]" in tools
+    assert "this.flushOutbox()" in src[src.index("private async reconnect("):]
