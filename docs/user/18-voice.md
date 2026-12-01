@@ -94,8 +94,10 @@ Everything handed over appears in the session as your messages, so nothing happe
 - **Settings -> Voice -> Voice mode** also chooses the voice:
   - **On this server** (default): free and private. It hears you with the engine above, talks with a Claude model
     (Sonnet by default: better decisions; Haiku answers faster) and speaks with Piper (install it from the card:
-    about 150 MB). Choose its **voice** (several French and English voices, each downloaded when chosen) and its
-    **speed**.
+    about 150 MB). Choose its **voice** (French, English, German, Spanish and Chinese voices, each downloaded when chosen: about 60 MB,
+    Chinese 210 MB) and its **speed**. The voice always matches the language of what it says. There is **no Japanese
+    voice**: the only free one forbids commercial use, so Japanese text is not read aloud (the call still works, in
+    text and with the cloud voices).
   - **Cloud (realtime)**: OpenAI Realtime or Gemini Live, under a second, very natural, about 1 to 5 cents a minute
     on your own key, with the same rules. Harness finds the keys in the Keys vault (`OPENAI_API_KEY`,
     `GEMINI_API_KEY`, or any key whose name contains OPENAI / GEMINI) and asks which one to use when there are

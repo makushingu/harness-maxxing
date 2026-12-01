@@ -90,3 +90,50 @@ def test_two_installs_at_once_start_one_thread(mx, monkeypatch):
         if t.name == "tts-install":
             t.join()
     assert len(started) == 1
+
+
+def test_every_catalogue_voice_is_pinned_and_licensed():
+    for vid, d in tts.VOICES.items():
+        assert d["model"] in tts.SHA256 and all(len(h) == 64 for h in tts.SHA256[d["model"]]), vid
+        assert d["model"] in tts.LICENSE, vid
+    assert set(tts.DEFAULT_VOICE) == {"fr", "en", "de", "es", "zh"}
+    assert not any("NC" in tts.LICENSE[tts.VOICES[v]["model"]] for v in tts.DEFAULT_VOICE.values() if v != "en_US-ryan-medium")
+
+
+def test_a_download_with_the_wrong_checksum_is_dropped(tmp_path, monkeypatch):
+    import io
+    import pytest
+    monkeypatch.setattr(tts.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"voice"))
+    dest = tmp_path / "v.onnx"
+    with pytest.raises(tts.TTSError) as e:
+        tts._download("https://x/v.onnx", dest, "0" * 64)
+    assert e.value.code == "tts_bad_checksum" and not dest.exists() and not list(tmp_path.glob("*.part"))
+    import hashlib
+    tts._download("https://x/v.onnx", dest, hashlib.sha256(b"voice").hexdigest())
+    assert dest.read_bytes() == b"voice"
+
+
+def test_detect_language():
+    d = tts.detect_language
+    assert d("Hello, your answer is ready and the tests are passing.") == "en"
+    assert d("Bonjour, votre réponse est prête et les tests passent avec succès.") == "fr"
+    assert d("Hallo, die Antwort ist fertig und das ist nicht schlecht.") == "de"
+    assert d("Hola, tu respuesta está lista y los tests pasan con éxito.") == "es"
+    assert d("你好，我是助手。你的回答已经准备好了。") == "zh"
+    assert d("こんにちは、答えの準備ができました。") == "ja"
+    assert d("OK") is None and d("main.py 42") is None
+
+
+def test_a_voice_per_language_and_what_is_missing(monkeypatch):
+    import pytest
+    monkeypatch.setattr(tts, "installed_voices", lambda: ["fr_FR-tom-medium", "en_US-ryan-medium", "de_DE-thorsten-medium"])
+    assert tts.pick_voice("Hallo, die Antwort ist fertig und das ist gut.") == "de_DE-thorsten-medium"
+    assert tts.pick_voice("OK", lang="de") == "de_DE-thorsten-medium"             # the hint when the text says nothing
+    assert tts.pick_voice("Hello, the answer is ready and you can read it.", lang="fr") == "en_US-ryan-medium"
+    with pytest.raises(tts.TTSError) as e:
+        tts.pick_voice("Hola, tu respuesta está lista y los tests pasan.", strict=True)
+    assert (e.value.code, e.value.extra["voice"]) == ("tts_voice_missing", "es_ES-davefx-medium")
+    with pytest.raises(tts.TTSError) as e:
+        tts.pick_voice("こんにちは、答えの準備ができました。", strict=True)
+    assert e.value.code == "tts_no_voice"
+    assert tts.pick_voice("こんにちは、答えの準備ができました。") == "fr_FR-tom-medium"    # a call never fails on it
