@@ -301,14 +301,25 @@ async def disconnect_others(request: Request, response: Response):
         security.move_sockets(old, new)
         keep = security.device_id(new)
     await asyncio.to_thread(security.end_other_signins, keep)
+    await _forget_trust(request, response)
     return {"ok": True}
 
 
 @router.delete("/devices/{did}", dependencies=[Depends(security.require_auth)])
-async def disconnect(did: str):
+async def disconnect(did: str, request: Request, response: Response):
     if not await asyncio.to_thread(security.end_signin, did):
         raise HTTPException(404, detail={"error": "not_found", "message": "This browser is not signed in any more"})
+    await _forget_trust(request, response)
     return {"ok": True}
+
+
+async def _forget_trust(request: Request, response: Response) -> None:
+    """A disconnected browser must pass the second step again (its trusted-browser cookie alone is not tied to its
+    sign-in): every trusted browser is forgotten, this one keeps its trust if it had it."""
+    trusted = twofactor.device_trusted(request.cookies.get(twofactor.DEVICE_COOKIE))
+    await asyncio.to_thread(twofactor.forget_devices)
+    if trusted and twofactor.required():
+        twofactor.set_device_cookie(response, request)
 
 
 @router.post("/logout")
