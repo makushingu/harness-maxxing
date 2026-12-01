@@ -1237,3 +1237,12 @@ def test_a_shared_audio_no_player_shows_is_dropped_when_it_fails_while_playing(t
         const b = m.takeAudio('/x.mp3')
         return [a.src, a === b]""")
     assert out == ["", False]
+
+
+def test_a_shortcut_with_shift_on_a_driven_computer_keeps_its_shift(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
+        return [k('T', { ctrlKey: true, shiftKey: true }), k('t', { ctrlKey: true }), k('A', { shiftKey: true }),
+                k('Tab', { shiftKey: true }), k('Shift', { shiftKey: true })]""")
+    assert out == [{"a": "key", "keys": "ctrl+shift+t"}, {"a": "key", "keys": "ctrl+t"}, {"a": "type", "text": "A"},
+                   {"a": "key", "keys": "shift+tab"}, None]
