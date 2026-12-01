@@ -8,6 +8,7 @@ Behaviour is driven by the prompt (read from stdin, or a positional argument):
   SLOW          long turn (~30 s) - for stop / queue tests
   AGENTS        two background sub-agents and a background command (task_* lines), FAKE_CLAUDE_AGENTS_S long
   FAIL          prints an error, exits 1 (after init)
+  FAKE_CLAUDE_LIMITED_TOKENS=a,b  the tokens (CLAUDE_CODE_OAUTH_TOKEN) that hit the limit below, whatever the prompt
   HITLIMIT      fails like the plan's usage limit: "You've hit your session limit · resets 4pm (UTC)"
   RESUME_FAIL   with --resume: fails like the real CLI when the thread is gone
   PAUSE         short turn (~1.5 s) - for queue tests
@@ -525,7 +526,8 @@ def turn(o: dict, sid: str, model: str, prompt: str, t0: float) -> int | None:
         sys.stderr.write("API Error: simulated failure\n")
         emit(result(sid, model, "API Error: simulated failure", ok=False, errors=["simulated failure"], t0=t0))
         return 1
-    if "HITLIMIT" in prompt:                           # the plan's usage limit: Claude Code's own message
+    limited = [t for t in (os.environ.get("FAKE_CLAUDE_LIMITED_TOKENS") or "").split(",") if t]
+    if "HITLIMIT" in prompt or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") in limited:   # the plan's usage limit
         text = "You've hit your session limit · resets 4pm (UTC)"
         emit(msg(sid, model, [{"type": "text", "text": text}]))
         emit(result(sid, model, text, ok=False, t0=t0))

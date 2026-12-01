@@ -169,6 +169,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "alert_spend_factor": 3.0,
     "alert_turn_usd": 0.0,
     "alert_tool_errors": True,
+    # Settings -> Providers: a turn stopped by the usage limit runs again under another subscription account of
+    # its engine (engines/accounts.py): sessions, agents and scheduled jobs
+    "account_auto_switch": False,
     "plan_alert_pct": 80,              # ...a window of the Claude plan (5 hours, 7 days) is that much used (0 = off)
 }
 

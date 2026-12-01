@@ -28,6 +28,56 @@ def info(cfg: dict, keys: set[str]) -> dict:
     return {"installed": True, "pinned": PIN, "signed_in": signed, "needs": [] if method else ["signin"]}
 
 
+# ==== accounts (engines/accounts.py, docs/dev/ENGINES.md "Accounts") =================================================
+# The live subscription credential is ONE of: the token of `claude setup-token` (secrets.json `claude_oauth_token`),
+# or the `claude login` file of the config folder. Harness's precedence is token, API key, file (claude_auth); an
+# API key is no subscription (capture says None). Applying an account leaves exactly one live credential: the
+# token (and no key; the file stays, inert) or the file (and no token, no key). Signing in with a token already
+# replaces an API key in Settings, so a switch does the same. The folder itself (transcripts, MCP servers, settings)
+# is shared by every account and never touched.
+def account_capture() -> dict | None:
+    from maxxing import claude_auth, config
+    s = config.load_secrets()
+    if s.get("claude_oauth_token"):
+        return {"kind": "token", "token": str(s["claude_oauth_token"])}
+    if s.get("anthropic_api_key"):
+        return None
+    try:
+        text = claude_auth.credentials_file().read_text()
+        data = _json.loads(text)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return {"kind": "file", "content": text} if isinstance(data, dict) and data.get("claudeAiOauth") else None
+
+
+def account_apply(cred: dict) -> None:
+    from maxxing import claude_auth, config
+    from maxxing.engines import accounts
+    if cred.get("kind") == "token" and cred.get("token"):
+        config.set_secrets({"claude_oauth_token": cred["token"], "anthropic_api_key": None})
+    elif cred.get("kind") == "file" and cred.get("content"):
+        accounts.write_private(claude_auth.credentials_file(), str(cred["content"]))
+        config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
+    else:
+        raise ValueError("unknown credential")
+    claude_auth.forget()                              # what was seen with the other account: sign-in check, quotas
+    claude_auth.limits_file().unlink(missing_ok=True)
+    try:
+        from maxxing import health
+        health._usage.update(at=0.0, data=None)      # (this process only: the usage endpoint answer is cached 60 s)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def account_clear() -> None:
+    """The last account was removed: sign out (token, key and the `claude login` file)."""
+    from maxxing import claude_auth, config
+    config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
+    claude_auth.credentials_file().unlink(missing_ok=True)
+    claude_auth.forget()
+    claude_auth.limits_file().unlink(missing_ok=True)
+
+
 # ==== the driver (docs/dev/ENGINES.md) ===============================================================================
 # Claude Code is driven from the runner's own process: `launch` gives the `claude -p` command, `ClaudeStream`
 # translates its stream-json lines into Harness events, `encode_*` write its control lines. `legacy_events` reads

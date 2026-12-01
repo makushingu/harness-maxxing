@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 
 from .. import claude_auth, claude_models, claude_update, config
 from ..security import require_auth
-from ..engines import claude_code
+from .. import engines
+from ..engines import accounts, claude_code
 from ..sessions import service, spawn
 
 router = APIRouter(prefix="/api/claude", tags=["claude"], dependencies=[Depends(require_auth)])
@@ -202,6 +203,11 @@ async def set_auth(body: AuthIn):
         if not res["ok"] and any(before.values()):      # a token that fails its test: the one stored before stays
             config.set_secrets({name: v or None for name, v in before.items()})
             claude_auth.forget()
+    if res["ok"] and body.kind == "oauth_token":
+        try:                                            # a new account after "Add an account", else the same one
+            await asyncio.to_thread(accounts.signed_in, engines.DEFAULT)
+        except Exception:  # noqa: BLE001 - the sign-in itself worked
+            pass
     return {"ok": res["ok"], **({"error": res["error"]} if not res["ok"] else {})}
 
 

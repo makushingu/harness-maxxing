@@ -8,6 +8,8 @@
                                            (titles, summaries); claude-code / codex accept openrouter/<vendor>/<model>
     maxxing engines favorite ENGINE MODEL [--remove]   a model shown in the chat's model picker
     maxxing engines provider ID KEY        select the vault entry (Settings -> Keys) used for a key provider ("" clears)
+    maxxing engines accounts [ENGINE]      the subscription accounts of every engine that has some (or of ENGINE)
+    maxxing engines accounts use ENGINE ID make that account the live one (ID or its name; a running turn keeps its own)
     maxxing engines test ENGINE [--only WORD]   run the conformance scenarios against an engine of your own (its folder,
                                            its conformance.json, or its id in <workspace>/engines): a state and a
                                            workspace of their own in a temporary folder, nothing of yours is touched
@@ -41,10 +43,59 @@ def _configure(p) -> None:
     s = sub.add_parser("provider", help="the vault entry used for a key provider")
     s.add_argument("provider")
     s.add_argument("key")
+    s = sub.add_parser("accounts", help="the subscription accounts of an engine: list, or `use ENGINE ID`")
+    s.add_argument("words", nargs="*", help="[ENGINE] | use ENGINE ID")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("test", help="run the conformance scenarios against an engine of your own")
     s.add_argument("engine", help="its folder, its conformance.json, or its id in <workspace>/engines")
     s.add_argument("--only", default="", help="only the scenarios whose name contains this")
     s.add_argument("--json", action="store_true")
+
+
+def _accounts(a) -> int:
+    """Never prints a credential: id, name, state."""
+    import time
+
+    from . import engines
+    from .engines import accounts
+    w = list(a.words)
+    if w and w[0] == "use":
+        if len(w) != 3:
+            print("usage: maxxing engines accounts use ENGINE ID", file=sys.stderr)
+            return 2
+        eng, ref = w[1], w[2]
+        if not accounts.supported(eng):
+            print(f"{eng}: no accounts for this engine", file=sys.stderr)
+            return 2
+        items = accounts.public(eng)["accounts"]
+        hit = next((i for i in items if i["id"] == ref), None) or \
+            next((i for i in items if i["label"].lower() == ref.lower()), None)
+        if hit is None:
+            print(f"{eng}: no account {ref!r} (maxxing engines accounts {eng})", file=sys.stderr)
+            return 2
+        accounts.use(eng, hit["id"])
+        print(f"{engines.caps(eng)['label']}: {hit['label']} is the live account (a running turn keeps its own)")
+        return 0
+    if len(w) > 1:
+        print("usage: maxxing engines accounts [ENGINE] | use ENGINE ID", file=sys.stderr)
+        return 2
+    ids = w or [e for e in engines.registry() if accounts.supported(e)]
+    if w and not accounts.supported(w[0]):
+        print(f"{w[0]}: no accounts for this engine", file=sys.stderr)
+        return 2
+    out = {e: accounts.public(e) for e in ids}
+    if a.json:
+        print(json.dumps(out, indent=2))
+        return 0
+    for e, d in out.items():
+        print(f"{engines.caps(e)['label']} (automatic switch: {'on' if d['auto'] else 'off'})")
+        if not d["accounts"]:
+            print("  no account (not signed in)")
+        for i in d["accounts"]:
+            lim = f"  limit reached, back at {time.strftime('%H:%M', time.localtime(i['limited_until']))}" \
+                if i["limited_until"] else ""
+            print(f"  {i['id']}  {i['label']}{'  [active]' if i['active'] else ''}{lim}")
+    return 0
 
 
 def _test(a) -> int:
@@ -105,6 +156,8 @@ def _handler(a) -> int:
     c = a.engines_cmd
     if c == "test":
         return _test(a)
+    if c == "accounts":
+        return _accounts(a)
     if c == "list":
         st = _state()
         if a.json:

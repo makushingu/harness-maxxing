@@ -13,6 +13,12 @@
   POST /api/engines/codex/login        start `codex login --device-auth` (ChatGPT plan): {state, url, code}
   GET  /api/engines/codex/login        where it is: waiting (url + code to enter) | done | failed (error)
   DELETE /api/engines/codex/login      cancel a sign-in waiting for its code
+  GET    /api/engines/{id}/accounts             its subscription accounts {accounts, auto, can_add, pending}
+  POST   /api/engines/{id}/accounts {label}     "Add an account": its next sign-in is stored as a new one
+  POST   /api/engines/{id}/accounts/{aid}/use   make it the live account
+  PATCH  /api/engines/{id}/accounts/{aid} {label}   rename
+  DELETE /api/engines/{id}/accounts/{aid}       remove (the last one signs out; `pending` cancels an "Add")
+  (a credential is never returned)
 """
 from __future__ import annotations
 
@@ -26,6 +32,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import bus, config, engines, providers
+from ..engines import accounts
 from ..security import require_auth
 
 router = APIRouter(prefix="/api/engines", tags=["engines"], dependencies=[Depends(require_auth)])
@@ -62,6 +69,8 @@ def _engine(eid: str, cfg: dict, keys: set[str]) -> dict:
     if mod is not None and hasattr(mod, "info"):
         out.update(mod.info(cfg, keys))
     out["login"] = "device" if hasattr(mod, "login_device") else ""     # /api/engines/<id>/login
+    out["accounts"] = accounts.supported(eid)                          # several subscription accounts: /accounts
+    out["account_count"] = accounts.count(eid)
     out["note"] = notes(mod)                                            # its limits in its module's own words
     for p in out["providers"]:                         # a subscription is connected when its engine is signed in
         if p["kind"] == "subscription":
@@ -325,6 +334,11 @@ def _watch_login(eid: str, mod, proc) -> None:
     error = mod.login_error("".join(out), proc.returncode, getattr(proc, "mx_timed_out", False))
     if st["proc"] is proc:                              # not a cancelled attempt replaced by a new one
         st.update(state="failed" if error else "done", proc=None, error=error)
+        if not error:
+            try:
+                accounts.signed_in(eid)                 # a new account after "Add an account", else the same one
+            except Exception:  # noqa: BLE001 - the sign-in itself worked
+                pass
     bus.invalidate("engines")
 
 
@@ -370,3 +384,52 @@ async def login_cancel(eid: str):
         st.update(state="idle", url="", code="", error="", proc=None)
     mod.login_cancel(proc)
     return _login_public(eid)
+
+
+# ---- several subscription accounts per engine (engines/accounts.py) -------------------------------------------------
+class AccountIn(BaseModel):
+    label: str = Field("", max_length=200)
+
+
+def _accounts_call(eid: str, fn, *args):
+    if eid not in engines.CAPS or not accounts.supported(eid):
+        raise HTTPException(404, detail={"error": "no_accounts", "message": "This engine has no accounts"})
+    try:
+        out = fn(*args)
+    except accounts.AccountError as e:
+        raise HTTPException(404 if e.code in ("bad_engine", "not_found") else 400,
+                            detail={"error": e.code, "message": str(e)}) from None
+    bus.invalidate("engines")
+    return out
+
+
+@router.get("/{eid}/accounts")
+async def get_accounts(eid: str):
+    if eid not in engines.CAPS or not accounts.supported(eid):
+        raise HTTPException(404, detail={"error": "no_accounts", "message": "This engine has no accounts"})
+    return await asyncio.to_thread(accounts.public, eid)
+
+
+@router.post("/{eid}/accounts")
+async def add_account(eid: str, body: AccountIn):
+    await asyncio.to_thread(_accounts_call, eid, accounts.begin_add, eid, body.label)
+    return await asyncio.to_thread(accounts.public, eid)
+
+
+@router.post("/{eid}/accounts/{aid}/use")
+async def use_account(eid: str, aid: str):
+    await asyncio.to_thread(_accounts_call, eid, accounts.use, eid, aid)
+    return await asyncio.to_thread(accounts.public, eid)
+
+
+@router.patch("/{eid}/accounts/{aid}")
+async def rename_account(eid: str, aid: str, body: AccountIn):
+    await asyncio.to_thread(_accounts_call, eid, accounts.rename, eid, aid, body.label)
+    return await asyncio.to_thread(accounts.public, eid)
+
+
+@router.delete("/{eid}/accounts/{aid}")
+async def remove_account(eid: str, aid: str):
+    fn = accounts.cancel_add if aid == "pending" else accounts.remove
+    await asyncio.to_thread(_accounts_call, eid, fn, eid, *([] if aid == "pending" else [aid]))
+    return await asyncio.to_thread(accounts.public, eid)
