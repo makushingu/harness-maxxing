@@ -159,23 +159,47 @@ class Child:
         self._reader.cancel()
 
 
+_loaded: dict[str, tuple[tuple, list[dict]]] = {}     # file -> (its stat and the CDM version, its tools)
+
+
+def _load(f: Path) -> list[dict]:
+    """The tools a tools.json holds, read again only when it changed (every tool call asks)."""
+    try:
+        st = f.stat()
+    except OSError:
+        return []
+    key = (st.st_mtime_ns, st.st_size, st.st_ino, unit.CDM_VERSION)
+    got = _loaded.get(str(f))
+    if got and got[0] == key:
+        return got[1]
+    tools: list[dict] = []
+    try:
+        d = json.loads(f.read_text())
+        if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list):
+            tools = d["tools"]
+    except (OSError, ValueError):
+        pass
+    _loaded[str(f)] = (key, tools)
+    return tools
+
+
 def shipped_tools() -> list[dict]:
     """The tool list without starting anything (written at the first start; tools.json in this folder otherwise)."""
     from .. import browser
     for f in (browser.home() / "tools.json", Path(__file__).with_name("tools.json")):
-        try:
-            d = json.loads(f.read_text())
-            if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list) and d["tools"]:
-                return d["tools"]
-        except (OSError, ValueError):
-            pass
+        tools = _load(f)
+        if tools:
+            return tools
     return []
 
 
 def remember_tools(tools: list[dict]) -> None:
     from .. import browser, config
+    f = browser.home() / "tools.json"
+    if tools == _load(f):                            # every turn start: no write when nothing changed
+        return
     try:
         browser.home().mkdir(parents=True, exist_ok=True)
-        config.write_json(browser.home() / "tools.json", {"version": unit.CDM_VERSION, "tools": tools})
+        config.write_json(f, {"version": unit.CDM_VERSION, "tools": tools})
     except OSError:
         pass

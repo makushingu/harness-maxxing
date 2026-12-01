@@ -2502,3 +2502,27 @@ def test_the_relay_secret_is_never_on_the_command_line(monkeypatch, tmp_path):
         out = subprocess.run([node, "-e", cdm.BOOT, str(entry), "--a"], capture_output=True, text=True, timeout=30,
                              env={**cdm.env(), cdm.HEADERS_ENV: '{"X": "1"}'}).stdout
         assert json.loads(out) == [["--a", "--wsHeaders", '{"X": "1"}'], None]
+
+
+def test_the_tools_list_is_read_once_and_written_only_when_it_changes(monkeypatch):
+    from maxxing import browser, config
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    f = browser.home() / "tools.json"
+    f.unlink(missing_ok=True)
+    tools = [{"name": "click"}]
+    writes, real_write = [], config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, d, *a, **k: writes.append(p) or real_write(p, d, *a, **k))
+    try:
+        for _ in range(5):
+            cdm.remember_tools(tools)
+        assert len(writes) == 1
+        reads, real_read = [], Path.read_text
+        monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or real_read(self, *a, **k))
+        for _ in range(10):
+            assert cdm.shipped_tools() == tools
+        assert reads == []
+        cdm.remember_tools([{"name": "hover"}])
+        assert len(writes) == 2 and cdm.shipped_tools() == [{"name": "hover"}]
+    finally:
+        f.unlink(missing_ok=True)
