@@ -15,9 +15,10 @@ never moves anything.
 keeps its own features and settings (Codex keeps its memory, OpenCode its scheduler). What differs is **declared**:
 
 - **Claude Code** is the reference and the default (status **Ready**): everything Harness offers works with it.
-- **Codex** (OpenAI) and **OpenCode** (open source) are **Beta**: they work, but some things differ, and Settings ->
-  Engine says which ones in a box, **What changes with Codex** (or OpenCode), generated from the table of
-  capabilities below, so it cannot drift from what Harness really does.
+- **Codex** (OpenAI), **OpenCode** (open source), **Kimi Code** (Moonshot AI) and **DeepSeek Harness** (DeepSeek)
+  are **Beta**: they work, but some things differ, and Settings -> Engine says which ones in a box, **What changes
+  with Codex** (or another engine), generated from the table of capabilities below, so it cannot drift from what
+  Harness really does.
 - What an engine cannot do is greyed with the reason, or refused with the reason, never run on another engine behind
   your back and never ignored in silence.
 
@@ -32,6 +33,9 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   approvals, side questions, your rules in every mode). Pick it unless you have a reason not to.
 - **Codex**: you already pay for ChatGPT, or want OpenAI models. Beta.
 - **OpenCode**: you want any model of any provider (free OpenRouter models included) with an API key. Beta.
+- **Kimi Code** or **DeepSeek Harness**: you want the agent Moonshot AI or DeepSeek built for their own models. Beta,
+  through an OpenRouter key for now; the table below does not list them, the **Compare** tab of Settings -> Engine
+  does, and each has its page.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other tabs and switch back at any time.
@@ -100,7 +104,7 @@ When an engine cannot do something Harness asks for, it says so: the action is g
 for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
 turn still runs without them.
 
-Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode). Several subscription accounts of one engine: [Accounts](engine-accounts).
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness). Several subscription accounts of one engine: [Accounts](engine-accounts).
 
 ## Rules and the Sandbox
 

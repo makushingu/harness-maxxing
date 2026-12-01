@@ -72,13 +72,15 @@ tool names or its prices.** Claude Code is a driver like the others, and no engi
 `driver`, `unsupported`, `limits`, `quick`, `mcp_store`), `rules.py` (tool rules), `helper.py` (the shared half of the
 helper engines and their driver base `HelperEngine`), `__main__.py` (`python -m maxxing.engines <id>`, the helper of
 any engine), `claude_code.py` (Claude Code's driver; with `claude_costfix.py`, `claude_tokenreport.py`,
-`claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py` and `codex.py`, `sandbox.py` (the walls,
-appendix A), `mcp_bridge.py` and `skills.py` (what a helper engine is given, section 7).
+`claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py`, `codex.py`, `kimi.py` and
+`deepseek_harness.py`, `acp.py` (the shared half of an engine whose CLI is an Agent Client Protocol agent, 5.2),
+`pricelist.py` (list prices for an engine that says tokens, 7.4), `sandbox.py` (the walls, appendix A),
+`mcp_bridge.py` and `skills.py` (what a helper engine is given, section 7).
 
 Around it: `providers.py`, `api/engines.py`, `api/providers.py`, `cmd_engines.py`; the runner `sessions/runner.py`; the
 journal readers `sessions/journal.py` and `sessions/normalize.py`; the policies `agent_guard.py`; the UI
 `web/src/features/engines/` and `web/src/engines/`. HTTP contract: API.md. User docs: `docs/user/40-engines.md` and one
-page per engine (`41-` to `43-engine-*.md`). Starting points for a new engine: `docs/dev/engine-template/` and
+page per engine (`41-` to `46-engine-*.md`). Starting points for a new engine: `docs/dev/engine-template/` and
 `docs/dev/engine-template-api/`.
 
 **An engine is four things:** a row of `CAPS` and a `Driver` in its module (no list to edit), a panel in Settings ->
@@ -449,7 +451,18 @@ starts one: read what you drop in, as you would any script.
   (`engine.py`, `loop.py`, `fake_model.py`). The same two, plus the loop (history, tools, interrupt, prices); the
   template has three tools and no MCP client. Its README lists what a loop must do itself and what it gets for free.
 
-Both are the same to Harness: `helper.py` starts the program (inside Harness's walls in Sandbox mode), one run per
+- **An ACP agent** (a CLI that serves the Agent Client Protocol on stdin/stdout, `<cli> acp`: Kimi Code, DeepSeek
+  Harness, Gemini CLI and others): `class Turn(acp.Turn)` with `argv` only, plus `MODE` (its "ask nothing" mode),
+  `TOOLS` (its tool names) and `LOST` when its error text for an unknown session differs. `engines/acp.py` does the
+  handshake (`initialize`, `session/new` or `session/load`, `session/set_mode`, `session/prompt`), translates
+  `session/update` (text and thought chunks joined into blocks, tool calls with ACP's kinds, a history replayed by a
+  load ignored), gives the turn's MCP servers in `mcpServers`, answers permission requests (allowed; refused for a
+  short internal call), cancels with `session/cancel` and tells a lost session before any event. Prefer it to a
+  print mode that takes the message on its command line. ACP gives the size of the context, not the tokens of each
+  call nor a cost: `COST_KIND = "none"` unless the module prices the turn another way. `kimi.py` is the example
+  (about 150 lines, most of them its tool names and its environment).
+
+All are the same to Harness: `helper.py` starts the program (inside Harness's walls in Sandbox mode), one run per
 message, and reads its JSON lines. Two driver styles exist: a **helper program** (recommended: a module built on
 `helper.py` with `setup`, a `Turn` and `class Driver(helper.HelperEngine)`; the CLI runs one message per process or
 needs walls, a thread map, a budget, its own config files) and an **in-process translator** (a `contract.Engine`
@@ -570,8 +583,13 @@ The settings of an engine are `engines.<id>.{model, small_model, favorites}` (`e
   the descendants: bubblewrap and its proxy are not the ones hit) and kills the group after `GRACE_S`.
 - **A turn's figures**: `start()` (the `init` event, once), `spend(cost)` (this turn's cost; past `spec.budget_usd`
   the turn is interrupted and its result says `budget`), `usage`, `text`, `errors`, `real_model`, `window`, `result()`.
-- **Memory, MCP, tools**: `imported_files(cwd)`, `servers_of(run)` (7.3), `machine()`, `npm_install`, `version_of`,
+- **Memory, MCP, tools**: `instructions(run)` (the whole text for an engine that reads its instructions from one
+  file: the folder's CLAUDE.md, its imports, the turn's own, the skills, the MCP servers to reconnect),
+  `imported_files(cwd)`, `servers_of(run)` (7.3), `machine()`, `npm_install`, `node_version`, `version_of`,
   `safe_name`, `emit`.
+- **Two hooks of `Turn`** for a CLI that does not read one message and print lines: `feed()` (what it reads on its
+  stdin once started: by default the message, then the end of input) and `seen(line)` (by default `start()` then
+  `on(line)`; override it when a line may come before the engine really started, such as "unknown session").
 
 ### 5.6 Writing it, in order
 
@@ -740,7 +758,49 @@ API with a thread of their own (`claude-code@openrouter`).
 - **Declared**: no approvals, plan mode, "Add to task", side question, sub-agents, questions to the user; an agent's own
   rules refused (`guard: none`); rules only in Sandbox mode (section 4), which needs bubblewrap; no pictures.
 
-### 6.5 Not planned
+### 6.5 Kimi Code (`beta`, `engines/kimi.py`)
+
+Moonshot AI's CLI (`@moonshot-ai/kimi-code`, pinned, a Node.js program: Node 22.19+), driven over ACP (`kimi acp`,
+`engines/acp.py`). Tried with real turns through OpenRouter: text, thinking, tools, the folder's memory, a resume,
+an interrupt then a resume, a lost session, an MCP server.
+
+- **Why ACP**: `kimi -p` takes the message on its command line (visible in `ps`, 128 KiB at most) and its
+  `stream-json` says neither usage nor a session id before the end.
+- **A home per thread** (`KIMI_CODE_HOME` = `<state>/engines/kimi/homes/<thread>`): Kimi reads one global `AGENTS.md`
+  from its home, so each Harness thread has its own (instructions, sessions); an ephemeral turn's is removed.
+- **Model by environment** (`KIMI_MODEL_NAME`, `_PROVIDER_TYPE=openai`, `_BASE_URL`, `_API_KEY`): nothing is written
+  to a config file, the key included. `models: "provider"`, `PROVIDERS = ("openrouter",)`.
+- **Mode `yolo`** (it asks nothing); a short internal call keeps the default mode and every permission request is
+  refused (its read tools do not ask: they still run).
+- **Off**: its self-update, its telemetry, its own scheduler (`KIMI_DISABLE_CRON`: a run lasts one message).
+- **Declared, not guessed**: `cost: "none"` (ACP carries no cost: a budget is refused), the turn's `usage` is the
+  context it ended with (`usage_update`).
+- **Not done**: the Kimi account sign-in (`kimi login`, a device code: the shape of `login_device`), a Moonshot key
+  (a `KEY_PROVIDERS` entry and `KIMI_MODEL_PROVIDER_TYPE=kimi`), effort levels, images.
+
+### 6.6 DeepSeek Harness (`beta`, `engines/deepseek_harness.py`)
+
+DeepSeek's `dsh` (`@deepseek-ai/dsh`, pinned; DeepSeek calls it a developer preview), one `dsh headless --json` per
+message, the message on stdin: the helper style of the template. Tried with real turns through OpenRouter: text,
+thinking, tools, the folder's memory, a resume, an interrupt then a resume, a lost session.
+
+- **Node.js**: dsh needs Node 24.9+. `node()` is the engine's own download (`<home>/node`), else the server's when
+  recent enough; `install()` downloads the official build `NODE_PIN` (SHA-256 checked against the published
+  `SHASUMS256.txt`) when neither exists. About 1.3 GB installed.
+- **A home per thread** (`DSH_HOME`): its sessions, `AGENTS.md` (its instructions) and `cordis.patch.yml`, a config
+  patch with one provider route on the provider's OpenAI-compatible API (`apiKeyEnv`: the key stays in the
+  environment) and that route's model as `agent-default-model`.
+- **Its own sandbox and approvals are off** (`--permission-mode danger-full-access --approval-policy never`): the
+  walls are Harness's; a short internal call runs `read-only`.
+- **Events**: `session` (its id), `text` / `thinking` / `tool_call` / `tool_result`, `status` `step_end` with the
+  step's tokens (one `usage` per step, said before the step's content), `final` (`reason.kind` `completed` | `error`).
+  An unknown `--session-id` is an `error` line before anything else: kept out of `init` (`seen`) so the thread is
+  reported lost.
+- **Cost**: `estimated` from the tokens at list prices (`engines/pricelist.py`).
+- **Not done**: MCP servers (`mcp: False`: its MCP client is configured by plugins, not tried), the DeepSeek account
+  and a DeepSeek key, effort levels, images.
+
+### 6.7 Not planned
 
 Gemini CLI: Google moved consumer accounts to another CLI (June 2026); Gemini models are reachable through OpenCode
 with a key.
@@ -804,6 +864,10 @@ tokens by `Engine.estimate_cost(model, usage)` (`agent_cost`; 0.0 when the engin
 agent's daily limit, `TurnSpec.budget_usd`) needs a cost: `engines.unsupported(budget=True, model=)` refuses it when
 `CAPS` `cost` is `none` or the driver says it cannot price the model. A helper reports **the cost of the turn**
 (`cost_usd`), never a thread's running total (only Claude Code does: `thread_cost_total`, 2.1).
+
+`engines/pricelist.py` is the same price list for any engine (`pricelist.cost(model, usage)`, the catalogue's model
+id, cached a day in `<state>/engines/prices.json`, `MAXXING_PRICES_URL` in tests): an engine that says tokens calls it
+at each model call and passes the running cost to `Turn.spend`. Codex still has its own copy.
 
 ### 7.5 The installer
 
