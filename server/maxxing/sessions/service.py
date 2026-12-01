@@ -390,8 +390,9 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                    permission_mode: str = "", auto_title: bool = False, voice_path: str | None = None,
                    client_id: str | None = None, silent_ok: bool = False, ref: str | None = None,
                    effort: str | None = None, worktree: dict | None = None, call: str | None = None,
-                   sender: dict | None = None, shown: str | None = None, push: bool = True) -> dict:
-    """`push`: False = this session never rings the phones (Mobile notifications, api/push.py).
+                   sender: dict | None = None, shown: str | None = None, push: bool = True,
+                   budget_usd: float | None = None) -> dict:
+    """`budget_usd`: a scheduled job's cap per run (`--max-budget-usd`, runner.py); `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
     `worktree` = {repo, base?, prepare?, copy_env?, pr?}: the session works on a separate copy (worktrees.py),
     made before its first turn.
     `sender`, `shown`: as send_message's, for the first message.
@@ -413,6 +414,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                           permission_mode=permission_mode)
     if not push:
         meta["push"] = False
+    if budget_usd:
+        meta["budget_usd"] = float(budget_usd)
     automatic, has_text = auto_title or not given, bool((message or "").strip())
     if effort:
         meta["effort"] = effort

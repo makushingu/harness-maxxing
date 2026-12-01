@@ -9,7 +9,7 @@ Meta (`<id>.json`, internal - service.public() turns it into the API.md Session)
   source, cron, last_text, error, csid (Claude session id), fresh (next turn uses --session-id), seed (summary of
   a compaction, carried by the first message of the fresh thread),
   pid (runner), unit, spawned_at, finished_at, seen_at, marked_unread ("Mark as unread", until read), cache_at (last side question: it warmed the
-  thread's prompt cache too), env {..}, timeout_s, handoff_pending (continuation waiting for its hand-off
+  thread's prompt cache too), env {..}, timeout_s, budget_usd (a scheduled job's cap per run), handoff_pending (continuation waiting for its hand-off
   summary: when it was created; queued messages wait behind the seed, service.HANDOFF_HOLD_S at most)
 QueueItem = {text, attachments:[path], source, at, kind:"user"|"compact"|"handoff"|"seed", target?, auto?, idle?}
 

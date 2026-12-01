@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning.
 ## Unreleased
 
 New:
+- **A spending cap per scheduled prompt.** A prompt job (Settings -> Crons) has a new *Budget per run* in dollars: Claude stops the run once it has spent that much, the notifications and the Telegram report say it was stopped by its budget, and it is not started again by itself. Empty (the default) means no cap; `maxxing cron list` shows the cap of each job.
 - **A note on each quote.** Quote several passages of a reply and say something about each: while the quotes card is open, the message box writes the note of the quote shown, Previous / Next (or a swipe on a phone) goes to the other quotes and the box follows; each note is sent right under its quote. Fold the card (a click on its header) and the box writes your message again. The card shows one quote at a time, so it no longer takes half the session.
 - **Old archived sessions clean themselves up.** An archived session nobody touched for 90 days goes to the trash during the night, where it can still be restored for 30 days; favorites, running sessions and separate copies stay. Settings -> Trash -> *Archived sessions* changes the delay (30 days to a year) or turns it off.
 - **Who takes the processor: fewer words.** The window of the CPU gauge drops "Nothing is waiting..." and the long "99% is not a problem..." line; "Programs waiting: N% of the time" shows only when programs really wait.

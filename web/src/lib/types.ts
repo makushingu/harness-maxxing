@@ -746,6 +746,8 @@ export type Cron = {
   reuse_session: boolean
   /** '' = the topic's mode, else the global one. */
   permission_mode?: CronPermissionMode
+  /** Claude job: most it may spend per run in dollars (0 = no cap). */
+  budget_usd?: number
   enabled: boolean
   notify: CronNotify
   timeout_s: number

@@ -90,6 +90,7 @@ TOPIC_SANDBOX_ERROR = ("The sandbox of this topic cannot run on this server: run
 SANDBOX_ERROR = ("The agent's sandbox cannot run on this server: run `maxxing agents sandbox-setup` as root, or turn the "
                  "sandbox off in the agent settings (missing: ")
 BUDGET_ERROR = "Daily budget of the agent reached: turn stopped (Agent settings -> Limits)."
+CRON_BUDGET_ERROR = "Run budget of {usd} $ reached: turn stopped (the job's Budget per run, Settings -> Crons)."
 LATENCY_KEPT = 20                                     # per session: seconds to the first event / answer
 
 
@@ -607,6 +608,8 @@ class Runner:
             b += ["--model", model] if model else []
             b += ["--effort", effort] if effort in spawn.EFFORTS else []
             b += agent.get("args") or []
+            if meta.get("budget_usd") and not agent:    # a scheduled job's cap per run: the thread's running total
+                b += ["--max-budget-usd", f"{cron_cap(meta, self.sid):.4f}"]     # counts, so the cap starts above it
             return b + mcp.args + approval + web + dev
         base = argv(mcp_plan)
         env = spawn.claude_env(meta.get("env") or {}, mode, agent.get("keys") if agent else None,
@@ -1193,8 +1196,9 @@ class Runner:
                    or f"Claude exited with code {a.rc}")[-300:]
             if a.oom and not a.timed_out:
                 err = OOM_ERROR
-            elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder
-                err = BUDGET_ERROR
+            elif res.get("subtype") == "error_max_budget_usd":   # `--max-budget-usd` of an agent folder or a job
+                cap = float((store.read(self.sid) or {}).get("budget_usd") or 0)
+                err = BUDGET_ERROR if not cap else CRON_BUDGET_ERROR.format(usd=f"{cap:g}")
         if not (a.stopped and not a.timed_out):
             auth_err = _auth_error(a, ok)
             if auth_err:
@@ -1468,6 +1472,12 @@ def _approval_timeout(timeout_s: object) -> int:
         return max(30, int(float(timeout_s)))       # type: ignore[arg-type]
     except (TypeError, ValueError):
         return int(approval_mcp.DEFAULT_TIMEOUT_S)
+
+
+def cron_cap(meta: dict, sid: str) -> float:
+    """`--max-budget-usd` of a scheduled job's turn: its budget per run above what its Claude thread already holds
+    (Claude Code counts the thread's running total when a thread is resumed: a reused session would stop at once)."""
+    return float(meta.get("budget_usd") or 0) + store.thread_prev_cost(meta, meta.get("csid") or sid)
 
 
 def approval_args(sid: str, path: str, timeout_s: object) -> list[str]:

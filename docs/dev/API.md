@@ -270,7 +270,7 @@ Run  = {id, cron_id, name, at, ok, code, duration_s, output_tail, session_id|nul
         (output_tail: a Claude job keeps the first 2048 characters of its answer, a command the last 2048 of its output)
 ```
 | GET | `/api/crons` | – | `{jobs:[Cron], external:[{schedule, command, human}]}` (external = crontab lines outside the managed block, read-only) |
-| POST | `/api/crons` | Cron fields | `Cron` (validates expression; syncs crontab) · `409 damaged_jobs` (jobs.json cannot be read: nothing is written) |
+| POST | `/api/crons` | Cron fields (`budget_usd`: Claude job, $ per run, 0 = no cap, else 0.001-10000 (4 decimals kept; a cap that would round to 0 is refused), `400 invalid_budget`) | `Cron` (validates expression; syncs crontab) · `409 damaged_jobs` (jobs.json cannot be read: nothing is written) |
 | PATCH / DELETE | `/api/crons/{id}` | | `409 damaged_jobs` as for POST |
 | POST | `/api/crons/{id}/run` | – | `{ok}` (runs now in a transient unit) · `409 already_running` |
 | GET | `/api/crons/runs?cron_id=&limit=50` | – | `[Run]` |

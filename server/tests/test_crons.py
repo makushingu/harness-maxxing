@@ -547,6 +547,30 @@ def test_claude_job_end_to_end(mx, monkeypatch, tmp_path):
     assert not r3["ok"] and r3["session_id"] != r["session_id"]
 
 
+def test_claude_job_budget_per_run(mx, monkeypatch, tmp_path):
+    """`budget_usd`: --max-budget-usd of the job's turn; a run cut by it is reported as such and not tried again."""
+    import json
+    monkeypatch.setenv("MAXXING_CRONTAB_FILE", str(tmp_path / "crontab"))
+    from maxxing import bus, workspace
+    monkeypatch.setattr(bus, "_loop", None)
+    workspace.create_project("acme")
+    workspace.create_topic("acme", "blog")
+    base = {"name": "Capped", "kind": "claude", "topic_path": "projects/acme/topics/blog", "timeout_s": 60}
+    for bad in (-1, "x", 1e9, 0.0004):
+        with pytest.raises(crons.CronError):
+            crons.create_job({**base, "prompt": "NOTOOL hi", "budget_usd": bad})
+    assert crons.create_job({**base, "prompt": "NOTOOL hi"})["budget_usd"] == 0       # none by default
+    calls = tmp_path / "fake-claude" / "calls.jsonl"
+    ok = crons.create_job({**base, "prompt": "NOTOOL hi", "budget_usd": 0.5})
+    assert crons.run_job(ok["id"])["ok"]
+    assert any(l for l in calls.read_text().splitlines() if '"--max-budget-usd", "0.5000"' in l)
+    over = crons.create_job({**base, "name": "Over", "prompt": "OVERBUDGET please", "budget_usd": 0.25})
+    r = crons.run_job(over["id"])
+    assert not r["ok"] and r["budget_stop"] and "Run budget of 0.25 $ reached" in r["output_tail"]
+    assert "retry_at" not in r and crons.retry_plan(over, ok=False, attempt=1, timed_out=False, text="", error=
+                                                   "Run budget of 0.25 $ reached: turn stopped") is None
+
+
 def _zombie_cats() -> list[str]:
     import os
     from pathlib import Path
