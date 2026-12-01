@@ -3,7 +3,9 @@ section: Using Harness Maxxing
 ---
 # Engine: Codex
 
-OpenAI's coding agent, **in preview**. See [Engines](engines) for what is common to every engine.
+OpenAI's coding agent, **beta**. Harness runs Codex as it is and does not rewrite its settings; what differs from
+Claude Code is listed in the box **What changes with Codex** (Settings -> Engine -> Codex). See [Engines](engines) for
+what is common to every engine.
 
 ## Sign-in and providers
 
@@ -29,33 +31,35 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
 
 ## How Harness adapts it
 
-- **Memory**: the folder's CLAUDE.md, its imports and the levels above are given to Codex as its instructions.
-- **Sandbox**: Harness's own sandbox around the whole of Codex, with the walls Claude Code would get: the folders it
-  may write, secrets and home folder hidden, the allowed sites plus OpenAI and OpenRouter. Its `maxxing` commands run
-  outside the sandbox, as with Claude Code: an agent you talk with changes its own schedule, a session adds a task
-  or a notification.
-- **An agent's forbidden tools**: writing, the web (its web search too) and MCP servers are enforced by the sandbox.
-  Finer rules (a forbidden command, Bash forbidden while writing is allowed, Read forbidden) cannot be enforced on
-  Codex: such an agent is refused with the reason, before its turn starts, as is an agent with its own rules (checked
-  before each tool call).
+- **Memory**: the folder's CLAUDE.md, its imports and the levels above are given to Codex as its instructions. Codex
+  keeps its own memory feature too: Harness does not switch it off.
+- **Rules**: Codex has no rules Harness relies on, so they hold **inside the Sandbox only** (see
+  [Engines](engines)). Outside it, a session runs with full access, the deny rules and "Protect the secrets" do not
+  apply, and a note says so once per session. In the Sandbox, Harness's sandbox goes around the whole of Codex, with
+  the walls Claude Code would get: the folders it may write, secrets and home folder hidden, the allowed sites plus
+  OpenAI and OpenRouter. Its `maxxing` commands run outside the sandbox, as with Claude Code: an agent you talk with
+  changes its own schedule, a session adds a task or a notification. The Sandbox needs bubblewrap and `socat` on the
+  server (`maxxing agents sandbox-setup`); outside the Sandbox Codex needs neither.
+- **An agent's forbidden tools**: inside the Sandbox, writing, the web and MCP servers are enforced by the walls.
+  Finer rules (a forbidden command, Read forbidden) cannot be enforced on Codex: such an agent is refused with the
+  reason, before its turn starts, and so is an agent that has forbidden tools, deny rules or its own rules while its
+  Sandbox is off.
 - **Skills**: the list of your skills is in its instructions; it reads a skill when a task matches.
-- **MCP servers**: those of Settings -> MCP and Harness's own. In the sandbox, and whenever "Protect the secrets" is
-  on, the local ones run outside Codex's walls, as Claude Code runs them, their secrets never in Codex's
-  environment; otherwise their secrets go to Codex through its environment, never on a command line. A sign-in done
-  in Claude Code is reused; if it has expired, see [Engines](engines).
-- **Protect the secrets** (Settings -> Security): Codex has no rules to refuse a file, so the vault, the secret files
-  and the Harness SSH key are hidden from it; `~/.ssh` stays readable (git and ssh).
-- **Off**: Codex's own memory, ChatGPT apps and plugins, its browser and computer use, hooks, MCP dependencies it
-  would install, its background daemon, image generation and tool suggestions. Harness does these (memory, Settings
-  -> MCP, the Harness Browser, Devices) within its rules and budgets.
-- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices (also on a ChatGPT subscription,
-  paid by the month), so agents' daily budgets work.
+- **MCP servers**: those of Settings -> MCP and Harness's own. In the Sandbox the local ones run outside Codex's walls,
+  as Claude Code runs them, their secrets never in Codex's environment; otherwise their secrets go to Codex through
+  its environment, never on a command line. A sign-in done in Claude Code is reused; if it has expired, see
+  [Engines](engines).
+- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices. A budget (an agent's daily
+  limit) is refused when the cost cannot be known: on a ChatGPT subscription (paid by the month) or with a model that
+  has no list price.
+- **Its own features** (apps, plugins, web search, memory) are left as they are, with Codex's own settings.
 
 ## Limits
 
-Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add
-to task, side questions, an agent's fine tool rules and its own rules. Pictures attached to a message are given as file paths. No
-subscription limits in the sidebar.
+Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to task,
+side questions, an agent's fine tool rules and its own rules. Pictures attached to a message are given as file paths.
+The topic's agents are not offered to it, it cannot ask you questions in the middle of a turn, and no subscription
+limits show in the sidebar.
 
 ## From a terminal
 

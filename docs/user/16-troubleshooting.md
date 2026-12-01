@@ -124,6 +124,13 @@ certificate on the first request: `journalctl -u caddy` shows why it failed. Val
 **Every session fails at once.** Claude is not signed in or the token expired: Settings -> Engine -> Claude Code ->
 Test, or `maxxing doctor --live`. Renew with `claude setup-token`.
 
+**An agent or a session is refused on Codex or OpenCode.** The message names the reason: these engines apply deny
+rules, an agent's forbidden tools and "Protect the secrets" only inside the Sandbox, so an agent that has forbidden
+tools or rules is refused outside it. Turn on the agent's (or the topic's) Sandbox, or switch to Claude Code
+(Settings -> Engine). A Sandbox that cannot start says what is missing: run `maxxing agents sandbox-setup`. A budget
+is refused when the cost cannot be known (a ChatGPT subscription, a model without a list price). A dropped engine file
+that does not load is named by `maxxing doctor`.
+
 **A session stays "running".** Press Stop. If it persists: `systemctl list-units 'maxxing-*'` and
 read that unit's journal.
 

@@ -48,6 +48,8 @@ in `FORWARDED_ENV`. In the repository, the same suite runs these templates with
 interface and refused by the server with the reason, never run on another engine. Start low and raise a value only
 when the conformance suite passes with it:
 
+- `status` stays `beta` for an engine you drop in; `rules` stays `sandbox` unless the engine really applies deny rules
+  and an agent's rules itself in every mode (`native`: then override `enforces()` and prove it with a real run);
 - `steer` needs a clean interrupt that keeps the thread; `resume` needs a thread id the CLI can go on in;
 - `sandbox: "harness"` puts the CLI in Harness's walls; `plan_mode`, `approvals` and `inject` stay `False` unless the
   CLI really supports them;

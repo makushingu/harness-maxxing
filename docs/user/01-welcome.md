@@ -72,7 +72,7 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   See [Devices](devices).
 - **Engines** (Settings -> Engine): the coding agent that does the work, the same for the whole of Harness. Claude
   Code by default, or Codex (ChatGPT subscription or OpenAI key) and OpenCode (any model with a provider's key, free
-  OpenRouter models included), in preview. **Switch all of Harness to …** first lists what that engine would
+  OpenRouter models included), both in beta: what differs from Claude Code is listed in Settings -> Engine. **Switch all of Harness to …** first lists what that engine would
   refuse; what it cannot do stays greyed with the reason. Subscriptions and keys are chosen in Settings -> Providers. See [Engines](engines) and the page of each engine:
   [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to

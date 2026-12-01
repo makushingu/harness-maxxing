@@ -3,7 +3,7 @@ section: Using Harness Maxxing
 ---
 # Engine: Claude Code
 
-Anthropic's coding agent, the **default engine** and the reference: everything Harness offers works on it. See
+Anthropic's coding agent, the **default engine** and the reference: everything Harness offers works on it (status **Ready**; the other engines are beta). See
 [Engines](engines) for what is common to every engine.
 
 ## Sign-in and providers
@@ -25,14 +25,17 @@ default; "Same as the session" brings the old behaviour back. An agent can have 
 ## What works
 
 Everything: plan mode, the Ask me mode and approvals, Add to task during a turn, side questions, steer, the Changes view,
-agents, Harness Browser, Devices, pictures attached to a message, the Claude subscription limits in the sidebar.
+agents and the topic's agents called from a session, questions to you in the middle of a turn, Harness Browser, Devices,
+pictures attached to a message, the Claude subscription limits in the sidebar.
 
 ## How Harness uses it
 
 - **Sandbox**: Claude Code's own sandbox, fed by Harness with the walls of the topic or the agent (folders it may
   write, secrets hidden, allowed sites). In a topic's Sandbox mode, a command that cannot run inside is asked to you
   before it runs outside.
-- **An agent's forbidden tools**: Claude Code's own rules, from the broad (no Bash) to the fine (one command).
+- **Rules**: Claude Code applies Harness's deny rules, "Protect the secrets", an agent's forbidden tools (from the broad
+  to the fine: one command) and its own rules itself, **in every mode**; the other engines do it in Sandbox mode only
+  (see [Engines](engines)).
 - **Memory, skills, MCP servers**: read natively (CLAUDE.md and memory.md, skills folders, Settings -> MCP).
 - **Cost**: in dollars, as Claude Code reports it.
 

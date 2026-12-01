@@ -1,68 +1,12 @@
 # Engines - a gateway, one driver per coding agent
 
-An **engine** is the coding agent CLI that runs Harness's turns. **One engine is active for the whole of Harness**
-(config `engine`, Settings -> Engine, `maxxing engines use <id>`): every session (archived ones too), agent, Jarvis,
-cron, Telegram message and short internal call runs on it. There is no per-session engine and no hidden fallback:
-what the active engine cannot do is greyed in the UI and **refused by the server with the reason**, never run on
-another engine behind the user's back. Claude Code is the default. This page is for whoever adds or maintains an
-engine or a provider: the contract, the matrix, threads and catch-up, providers, the walls, the tests.
+This page is for whoever adds or maintains an engine or a provider: the contract, the capability table, the rules
+and the Sandbox, how to write an engine, the shipped ones, the sandbox internals. Read top-down; every section opens
+with what it is for.
 
-## The rule
+## 1. The idea
 
-**Outside `server/maxxing/engines/` and `web/src/engines/`, no code names an engine or knows its CLI, its files, its
-tool names or its prices.** Harness has its own words for a turn, for what a turn may do and for what an engine says;
-each engine has a **driver** that translates them. Claude Code is a driver like the others, and no engine imitates
-another one.
-
-- Whatever an engine cannot do is **declared** (its `CAPS`, section 3), **refused with a reason**
-  (`engines.unsupported`, section 3.2) or **said in a note** (`engines.limits`; a module's `NOTE` is shown in its
-  panel), never silently ignored.
-- A ratchet enforces the rule: `server/tests/test_engine_boundary.py` counts, file by file, the places outside the two
-  folders that still know an engine (`tests/engine_boundary.json`, section 11). A file may only know **less** than its
-  count: a new leak, or a new file in the list, fails the test. After a cleanup, lower the counts with
-  `cd server && uv run python tests/test_engine_boundary.py --write` and commit the list. It only shrinks.
-- The same file has `test_no_capability_is_a_silent_promise`: every key of `CAPS` is either enforced by the server
-  (`CAP_ENFORCED`) or a row of the matrix shown to the user (`CAP_SHOWN`), and the UI shows every `CAP_SHOWN` key.
-- In the interface the only place that names an engine is `web/src/engines/index.tsx` (`ENGINE_UI`: optional cards
-  of an engine's own; an engine without an entry gets the generic panel of Settings -> Engine).
-
-Code: `server/maxxing/engines/`
-
-| File | What it is |
-|---|---|
-| `contract.py` | the contract: events, `TurnSpec`, `Policy`, commands, the driver interface `Engine` (section 2) |
-| `rules.py` | tool rules in Harness's words (`shell(git push:*)`, `edit(/srv/**)`) |
-| `__init__.py` | the registry: it finds the engines (`registry`, `problems`, `reload`), holds their matrix (`CAPS`, `CAP_KEYS`) and the common calls: `active`, `driver`, `unsupported`, `limits`, `quick`, `mcp_store`, `legacy` |
-| `__main__.py` | `python -m maxxing.engines <id>`: the helper of any engine, shipped or dropped in the workspace |
-| `claude_code.py` | Claude Code's driver: it translates in the runner's process (+ `claude_costfix.py`, `claude_tokenreport.py`: its old journals, its transcripts; `claude_doctor.py`: its checks) |
-| `claude_mcp.py`, `claude_mcp_auto.py` | the MCP store, kept by Claude Code (section 6.4) |
-| `helper.py` | the shared half of the engines driven by a helper program, and their driver base `HelperEngine` |
-| `opencode.py`, `codex.py` | OpenCode's and Codex's drivers and helper programs |
-| `sandbox.py` | Harness's walls around an engine that has none good enough (section 6.1) |
-| `mcp_bridge.py`, `skills.py` | the MCP servers and the skills given to a helper engine |
-
-Around it: `providers.py` (who the models are paid to), `api/engines.py`, `api/providers.py`, `cmd_engines.py`;
-the runner `sessions/runner.py` (`spec_of`, `attempt`, `_event`, `_switch_thread`, `history_text`); the journal
-readers `sessions/journal.py` and `sessions/normalize.py`; the policies `agent_guard.py`; UI
-`web/src/features/engines/` (Settings -> Engine, Settings -> Providers) and `web/src/engines/`. HTTP contract: API.md,
-"Engines", "Providers" and the **Event** block. User docs: `docs/user/40-engines.md` and one page per engine
-(`41-engine-claude-code.md`, `42-engine-codex.md`, `43-engine-opencode.md`). A starting point for a new engine:
-`docs/dev/engine-template/`.
-
-**An engine = four things, the same for every engine:**
-
-| Part | Where | Claude Code | OpenCode | Codex |
-|---|---|---|---|---|
-| a row of the matrix, declared by its own module (no list to edit) | `CAPS` in `engines/<id>.py` | `claude-code` | `opencode` | `codex` |
-| a driver (section 2.5) | `class Driver` in the same module | translates in the runner | helper program | helper program |
-| a panel in Settings -> Engine | the generic panel of `EnginesSettings.tsx` (same blocks for all); `ENGINE_UI` only for cards of its own | sign-in + its settings | install, models | install, ChatGPT sign-in, models |
-| a fake CLI + the conformance suite | `tests/fake_<id>.py`, `tests/test_engine_conformance.py` | `fake_claude.py` | `fake_opencode.py` | `fake_codex.py` |
-
-Three notions are kept apart: the **engine** (the agent that works), the **provider** (who the model is paid to: a
-subscription the engine signs in to, or an API key of the vault, section 4) and the **model** (a bare id of the
-engine's own provider, or `provider/model`).
-
-## 1. The idea: Harness speaks its own language, a driver translates
+What an engine is, the principle that governs everything below, the words used, and where the code lives.
 
 ```
                  TurnSpec + Policy                       its own command line, config, stdin
@@ -73,37 +17,106 @@ engine's own provider, or `provider/model`).
                  Harness events (v2)
 ```
 
-- The turn runner (`sessions/runner.py`) starts **one process per turn** (kept for the next messages while it can).
-  It describes the turn in a `TurnSpec` and what the turn may do in a `Policy`, asks the driver for the process
-  (`Engine.launch`), writes Harness commands to it (`Engine.encode_*`) and reads **Harness events** from it
-  (`Engine.stream().feed(line)`).
-- Those events are what a session's journal stores (`<state>/sessions/<id>.log`), what the API serves and what the
-  UI draws. Costs, tokens, the Changes view, Telegram, Jarvis and the search read events, never an engine's output.
-- A driver may translate **in the runner's process** (Claude Code: `claude -p` is started directly, its lines are
-  translated as they come) or be a **helper program** that drives the CLI and already prints Harness events
-  (OpenCode, Codex: `python -m maxxing.engines.<id>`, built on `helper.py`). The runner does not know which.
+An **engine** is the coding agent CLI that runs Harness's turns. **One engine is active for the whole of Harness**
+(config `engine`, Settings -> Engine, `maxxing engines use <id>`): every session (archived ones too), agent, Jarvis,
+cron, Telegram message and short internal call runs on it. There is no per-session engine and no hidden fallback.
+Claude Code is the default.
 
-`engines.active(cfg)` is the only place the engine of a turn comes from (an unknown or `planned` id in the config =
-Claude Code, the one then shown as active). `engines.driver(id)` gives its driver. Switching (`api/engines.switch`)
-checks the engine is `ready` (installed, signed in or its model's provider key selected), else `409 not_ready`; the
-installer may set it before the sign-in (`maxxing engines use <id> --before-sign-in`, never without its program).
+**The principle: Harness sits on top of an existing engine. It does not force or patch an engine to behave like
+Claude Code.** Harness speaks its own language (a turn, what a turn may do, what an engine says) and a driver
+translates it; an engine keeps its own features, settings and limits. What differs is **declared**, never hidden:
+
+- the engines other than Claude Code (the reference, status `ready`) are **`beta`**;
+- each engine's `CAPS` (section 3) says what Harness does with it today; Settings -> Engine shows it as a table and
+  generates a box **"What changes with <engine>"** from that table (`web/src/features/engines/WhatChanges.tsx`);
+- what an engine cannot do is greyed in the UI and **refused by the server with the reason** (`engines.unsupported`,
+  section 3.2), or said in a note (`engines.limits`), never run on another engine and never ignored in silence;
+- Harness does not rewrite an engine's settings to make it follow Harness's rules: where an engine has no rules of
+  its own, Harness's walls apply them, inside the Sandbox only (section 4).
+
+### Glossary
+
+| Word | Meaning |
+|---|---|
+| **engine** | the agent CLI (Claude Code, OpenCode, Codex, or one you add) together with its driver and its row of `CAPS` |
+| **driver** | the class `Driver` of an engine's module (a `contract.Engine`): turns Harness's `TurnSpec` and commands into the engine's process and the engine's output into Harness events |
+| **helper** | the small program `python -m maxxing.engines <id>` that drives a CLI one message at a time and already prints Harness events (OpenCode, Codex, your engine); Claude Code has none, its driver translates in the runner's process |
+| **turn** | one answered message: a process, a stream of events, exactly one `result` |
+| **thread** | the engine's own conversation id; a Harness session keeps one per engine |
+| **catch-up** | what an engine that takes a session over is given: what it missed, read from Harness's history (section 3.1) |
+| **policy** | what a turn may do (`contract.Policy`): deny and allow rules, folders it may write, files it may not read, sites it may reach |
+| **walls** | Harness's own sandbox (bubblewrap) put around a whole engine process to apply a policy the engine cannot apply itself |
+| **Sandbox mode** | the permission mode of a topic, an agent or a job in which the policy's walls are on; "outside Sandbox mode" = any other mode |
+| **provider** | who the model is paid to: a subscription the engine signs in to, or an API key of the vault (section 6.1) |
+| **ratchet** | a test that only lets a count go down (the boundary test, below) |
+| **kind** | what a tool does (`shell`, `read`, `write`, `edit`, `search`, `fetch`, `web_search`, `mcp`...): the UI and the rules go by kind, not by an engine's tool name |
+
+### The boundary rule
+
+**Outside `server/maxxing/engines/` and `web/src/engines/`, no code names an engine or knows its CLI, its files, its
+tool names or its prices.** Claude Code is a driver like the others, and no engine imitates another one.
+
+- A ratchet enforces it: `server/tests/test_engine_boundary.py` counts, file by file, the places outside the two
+  folders that still know an engine (`tests/engine_boundary.json`, section 8). A file may only know **less** than its
+  count: a new leak, or a new file in the list, fails the test. After a cleanup, lower the counts with
+  `cd server && uv run python tests/test_engine_boundary.py --write` and commit the list.
+- The same file has `test_no_capability_is_a_silent_promise`: every key of `CAPS` is either enforced by the server
+  (`engines.CAP_ENFORCED`) or a row of the table shown to the user (`engines.CAP_SHOWN`), and the UI shows every key.
+- In the interface the only place that names an engine is `web/src/engines/index.tsx` (`ENGINE_UI`: optional cards of
+  an engine's own; an engine without an entry gets the generic panel of Settings -> Engine).
+
+### The code
+
+`server/maxxing/engines/`: `contract.py` (events, `TurnSpec`, `Policy`, commands, the driver interface `Engine`),
+`__init__.py` (the registry: `registry`, `problems`, `reload`; the table `CAPS`, `CAP_KEYS`; the common calls `active`,
+`driver`, `unsupported`, `limits`, `quick`, `mcp_store`), `rules.py` (tool rules), `helper.py` (the shared half of the
+helper engines and their driver base `HelperEngine`), `__main__.py` (`python -m maxxing.engines <id>`, the helper of
+any engine), `claude_code.py` (Claude Code's driver; with `claude_costfix.py`, `claude_tokenreport.py`,
+`claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py` and `codex.py`, `sandbox.py` (the walls,
+appendix A), `mcp_bridge.py` and `skills.py` (what a helper engine is given, section 7).
+
+Around it: `providers.py`, `api/engines.py`, `api/providers.py`, `cmd_engines.py`; the runner `sessions/runner.py`; the
+journal readers `sessions/journal.py` and `sessions/normalize.py`; the policies `agent_guard.py`; the UI
+`web/src/features/engines/` and `web/src/engines/`. HTTP contract: API.md. User docs: `docs/user/40-engines.md` and one
+page per engine (`41-` to `43-engine-*.md`). Starting points for a new engine: `docs/dev/engine-template/` and
+`docs/dev/engine-template-api/`.
+
+**An engine is four things:** a row of `CAPS` and a `Driver` in its module (no list to edit), a panel in Settings ->
+Engine (the generic one of `EnginesSettings.tsx`; `ENGINE_UI` only for cards of its own), and a fake CLI run by the
+conformance suite (`tests/fake_<id>.py`, `tests/test_engine_conformance.py`). Three notions are kept apart: the
+**engine** (the agent that works), the **provider** (who the model is paid to) and the **model** (a bare id of the
+engine's own provider, or `provider/model`).
+
+### How a turn runs
+
+The runner (`sessions/runner.py`) starts **one process per turn** (kept for the next messages while it can). It
+describes the turn in a `TurnSpec` and what it may do in a `Policy`, asks the driver for the process (`Engine.launch`),
+writes Harness commands to it (`Engine.encode_*`) and reads Harness events from it (`Engine.stream().feed(line)`).
+Those events are what a session's journal stores (`<state>/sessions/<id>.log`), what the API serves and what the UI
+draws: costs, tokens, the Changes view, Telegram, Jarvis and the search read events, never an engine's output. A driver
+either translates **in the runner's process** (Claude Code: `claude -p`) or is a **helper program** (OpenCode, Codex:
+built on `helper.py`); the runner does not know which. `engines.active(cfg)` is the only place the engine of a turn
+comes from (an unknown or `planned` id = Claude Code). Switching (`api/engines.switch`) checks the engine is `ready`,
+else `409 not_ready`; the installer may set it before the sign-in (`maxxing engines use <id> --before-sign-in`).
 
 ## 2. The contract (`engines/contract.py`)
 
-Five things, all Harness's. The file is the source of truth (its docstrings are kept exact); this section explains.
+Five things, all Harness's: the events an engine says, the `TurnSpec` Harness asks, the `Policy`, the commands, the
+driver interface. The file is the source of truth (its docstrings are kept exact); this section explains it.
 
 ### 2.1 Events: what an engine says
 
 One JSON object per line, built with `contract.ev(type, ...)`, `contract.tool_use(...)`, `contract.result(...)`,
-checked by `contract.check(event)` ("" = valid; an invalid line is dropped, never stored). A journal line of an
-event carries `"v": 2` and `at`.
+checked by `contract.check(event)` ("" = valid; an invalid line is dropped, never stored). A journal line of an event
+carries `"v": 2` and `at`. In a helper, `helper.emit` stamps `v` and, for an event that is not valid, writes
+`harness: event dropped, not a valid 2-event (<why>)` on stderr instead of sending it.
 
 | Event | Fields | Notes |
 |---|---|---|
 | `init` | `model`, `cwd`, `engine`, `same?` | a turn starts; `same` (set by the runner): in a process that already ran one, its background tasks still run |
 | `assistant` | `text`, `error?` | markdown; `error` = the API refused the call (a short code) |
 | `thinking` | `text` | |
-| `tool_use` | `id`, `name`, `kind`, `input`, `summary`, `server?`, `paths?`, `input_lines?` | `name` = the engine's own tool name (a label); `kind` = what it does (below); `server` = the MCP server (kind `mcp`); `paths` = files written (kinds `write`, `edit`: the Changes view) |
+| `tool_use` | `id`, `name`, `kind`, `input`, `summary`, `server?`, `paths?`, `input_lines?` | `name` = the engine's own tool name (a label); `kind` = what it does; `server` = the MCP server (kind `mcp`); `paths` = files written (kinds `write`, `edit`: the Changes view) |
 | `tool_result` | `tool_use_id`, `text`, `is_error` | `text` clipped at 20 000 characters (`contract.clip_text`) |
 | `task` | `id`, `state?`, `kind?`, `background?`, `description?`, ... | background work (a command, a sub-agent), partial updates merged on `id` |
 | `note` | `text`, `level` | something the engine tells the reader (a retry, its own compaction) |
@@ -111,25 +124,26 @@ event carries `"v": 2` and `at`.
 | `result` | `ok`, `stop_reason`, `cost_usd` or `thread_cost_total`, `cost_kind`, `usage`, `model`, `duration_ms`, `context_window?`, `final_text?`, `errors?`, `auto?`, `windows?`, `expires_at?` | the turn ends; exactly one per turn |
 
 Transient events are read by the runner and never stored: `limits {info}` (the plan's quotas, handed back to the
-driver: `record_limits`), `tasks {running: [id]}` (the whole set of background tasks still alive), `ask {id, tool,
-kind, input, tool_use_id?}` (the engine asks before a tool: the runner answers with `encode_answer`), and any event
-with `sub: true` (said inside a sub-agent: only its `tool_use` and `usage` are kept in the journal, never served).
-A key starting with `_` is for the runner only and is not stored.
+driver: `record_limits`), `tasks {running: [id]}` (the background tasks still alive), `ask {id, tool, kind, input,
+tool_use_id?}` (the engine asks before a tool: the runner answers with `encode_answer`), and any event with
+`sub: true` (said inside a sub-agent: only its `tool_use` and `usage` are kept, never served). A key starting with `_`
+is for the runner only and is not stored.
 
-- **`kind`** (`contract.TOOL_KINDS`): `shell, read, write, edit, search, fetch, web_search, mcp, subagent, todo,
-  skill, plan, ask_user, other`. The UI draws a tool call by its kind and shows the engine's `name` as the label;
-  rules and approvals reason by kind. A tool that fits nothing is `other`.
-- **`input`** (`contract.INPUT_FIELDS`): for the kinds listed there the driver gives Harness's field names whatever
-  its engine calls them (`command`; `file_path`; `content`; `old_string` / `new_string` or `edits`; `pattern`,
-  `path`; `url`; `query`; `todos`; `skill`...). Other fields, and other kinds, pass as the engine gives them.
-- **`result`**: `stop_reason` is `done | error | interrupted | budget | auth | rate_limit | resume_lost`.
-  Cost: give `cost_usd` (this turn's dollars), or `thread_cost_total` when the engine only knows the thread's
-  running total (Claude Code: the runner takes the difference, `store.turn_cost`), with `cost_kind` `reported`
-  (the engine said dollars), `estimated` (computed from tokens at list prices) or `none`. `auto: true` marks the
-  end of a turn the engine started by itself (a background task ended), not the answer to the last message.
-  `windows {model: tokens}` feeds the known context windows. The runner adds `context_tokens` before storing.
-- The runner follows the engine's turns and background tasks on these events only (`_Proc.track`: `init`, `result`,
-  `task`, `tasks`) and reads what the meta keeps of a turn from them (`Runner._observe`).
+- **`kind`** (`contract.TOOL_KINDS`): `shell, read, write, edit, search, fetch, web_search, mcp, subagent, todo, skill,
+  plan, ask_user, other`. A tool that fits nothing is `other`.
+- **`input`** (`contract.INPUT_FIELDS`): for the kinds listed there the driver gives Harness's field names whatever its
+  engine calls them (`command`; `file_path`; `content`; `old_string` / `new_string` or `edits`; `pattern`, `path`;
+  `url`; `query`; `todos`; `skill`...). Other fields pass as the engine gives them.
+- **`result`**: `stop_reason` is `done | error | interrupted | budget | auth | rate_limit | resume_lost`. Cost: give
+  `cost_usd` (this turn's dollars), or `thread_cost_total` when the engine only knows the thread's running total
+  (Claude Code: the runner takes the difference, `store.turn_cost`), with `cost_kind` `reported` (the engine said
+  dollars), `estimated` (computed from tokens at list prices) or `none`. `auto: true` marks the end of a turn the
+  engine started by itself (a background task ended). `windows {model: tokens}` feeds the known context windows. The
+  runner adds `context_tokens` before storing.
+- The runner follows turns and background tasks on these events only (`_Proc.track`: `init`, `result`, `task`,
+  `tasks`) and reads what the meta keeps of a turn from them (`Runner._observe`).
+- **A CLI that exits 0 without its own end of turn is a failed turn**: a helper turn that never sets `Turn.finished`
+  gets an error result "ended without a result", not an empty answer.
 
 Old journals (written before the contract) hold Claude Code's raw lines: `claude_code.legacy_events` translates them
 line by line, so `sessions/normalize.py` (the API) and `sessions/journal.py` (figures: `journal.events`,
@@ -140,7 +154,9 @@ is never read as something else (a rollback to an older version). What an engine
 
 ### 2.2 `TurnSpec`: what Harness asks
 
-Built by `Runner.turn` (`spec_of`). No field holds a flag of any CLI.
+Built by `Runner.turn` (`spec_of`). No field holds a flag of any CLI. A helper receives it as JSON in its start
+command and **refuses a field it does not know** (`contract.SpecError`): a dropped field would be a dropped
+restriction. `Policy` is read the same way (`Policy.from_json`).
 
 | Field | Meaning |
 |---|---|
@@ -159,20 +175,20 @@ Built by `Runner.turn` (`spec_of`). No field holds a flag of any CLI.
 | `policy` | what the turn may do (2.3) |
 | `env`, `keys`, `agent` | what Harness adds to the environment; the only vault keys the turn sees; an agent's turn |
 
-`Engine.launch(spec)` returns a `LaunchPlan`: `argv`, `env`, `cwd`, and `first` (a line written to stdin before
-the first message: a helper's `start` command).
+`Engine.launch(spec)` returns a `LaunchPlan`: `argv`, `env`, `cwd`, and `first` (a line written to stdin before the
+first message: a helper's `start` command).
 
 ### 2.3 `Policy`: what a turn may do
 
 Made by Harness, never by an engine: `spawn.base_policy` (what every turn is refused: folder settings, "Protect the
-secrets"), `agent_guard.policy` / `chat_policy` (an agent), `agent_guard.topic_policy` (a topic in mode Sandbox),
+secrets"), `agent_guard.policy` / `chat_policy` (an agent), `agent_guard.topic_policy` (a topic in Sandbox mode),
 merged with `Policy.merged`.
 
 | Field | Meaning |
 |---|---|
 | `deny`, `allow` | tool rules never allowed (whatever the mode); tool rules that pass without asking |
 | `guard` | the agent whose own rules (`agent.json` `rules`) are checked before each tool call |
-| `walled` | the turn's commands run inside walls; the fields below are their shape |
+| `walled` | the turn's commands run inside walls (Sandbox mode); the fields below are their shape |
 | `write`, `read_only` | folders written to; inside them, never written |
 | `hidden`, `read` | never read (secrets, the home folder); inside them, read all the same (tools, runtimes) |
 | `network` | `None` = any site; a list = only these hosts |
@@ -181,17 +197,17 @@ merged with `Policy.merged`.
 
 **Tool rules** (`engines/rules.py`) are strings: `kind`, `kind(pattern)` (`shell(git push:*)`, `edit(/srv/site/**)`,
 `read(/home/me/.ssh/**)`, `fetch(domain:example.com)`, `mcp(github)`, `mcp(github/create_issue)`), or a **native**
-rule in an engine's own words (`Bash(npm test:*)`, `mcp__github__create_issue`), given as it is to the engine that
-has such a tool and counted by the kind of that tool elsewhere (`rules.parse`). Harness writes neutral rules;
-what users stored before (an agent's tool lists, a topic's "Always allow" list, config `claude_deny`) are native
-rules and stay valid, no file is migrated.
+rule in Claude Code's words (`Bash(npm test:*)`, `mcp__github__create_issue`), counted by the kind of that tool on any
+other engine (`rules.parse`). Harness writes neutral rules; what users stored before (an agent's tool lists, a topic's
+"Always allow" list, config `claude_deny`) are native rules and stay valid, no file is migrated.
 
-Each driver declares how it applies a policy: `Engine.enforces()` -> `{key: how}` for `contract.ENFORCE_KEYS`
-(`walled, hidden, read_only, network, deny, allow, guard, budget`), `how` being `native` (the engine's own means:
-Claude Code's settings, sandbox and hook, `claude_code.policy_settings`), `walls` (Harness encloses the engine:
-`sandbox.walls_of(spec)`, section 6.1), `helper` (the helper program does it: the budget) or `none`. A rule nobody
-enforces must be **refused up front** by `engines.unsupported` (the turn does not start, with the reason) unless it
-grants nothing. The conformance suite checks the declaration.
+**How a driver says what it applies**: `Engine.enforces(walled=True)` returns `{key: how}` for
+`contract.ENFORCE_KEYS` (`walled, hidden, read_only, network, deny, allow, guard, budget`), `how` being `native` (the
+engine's own means: Claude Code's settings, sandbox and hook), `walls` (Harness encloses the engine:
+`sandbox.walls_of(spec)`), `helper` (the helper program does it: the budget) or `none`. `walled` says whether the
+turn runs in Sandbox mode: for an engine whose `rules` is `sandbox`, outside it every rule key is `none`. A rule
+nobody enforces must be **refused up front** by `engines.unsupported` (the turn does not start, with the reason)
+unless it grants nothing. The conformance suite checks the declaration.
 
 ### 2.4 Commands: what Harness says while a turn runs
 
@@ -199,80 +215,71 @@ grants nothing. The conformance suite checks the declaration.
 |---|---|---|
 | a user message | `encode_message(text)` | `{"cmd":"message","text"}` |
 | stop the running step, keep the process (Steer) | `encode_interrupt()` (None: the runner kills the turn instead) | `{"cmd":"interrupt"}` |
-| the answer to an `ask` event | `encode_answer(ask, allow, message)` | `{"cmd":"answer","id","allow","message","input?"}` |
+| the answer to an `ask` event | `encode_answer(ask, allow, message)` | `{"cmd":"answer","id","allow","message","input?"}`: **reserved**, no helper engine asks today; a helper that receives it says so in an error note and ignores it |
 | Stop | SIGTERM to the process group, SIGKILL 5 s later | the helper stops the turn, keeps the thread, exits 143 |
 
 The first line of a helper's input is the `start` command: `{"cmd":"start","protocol":2,"spec":{...}}`
 (`contract.cmd_start`). The helper compares `protocol` with its own `contract.VERSION` and, when they differ, prints
-`harness: this helper speaks protocol N, Harness sent M` on stderr and exits 2: a module and a Harness that are not
-the same version are said, never guessed.
+`harness: this helper speaks protocol N, Harness sent M` on stderr and exits 2.
 
-A message written while a turn runs is an inject ("Add to plan", `CAPS` `inject`); written after an interrupt it is
-a steer. Closing stdin ends the process once its turn is over.
+A message written while a turn runs is an inject ("Add to task", `CAPS` `inject`); written after an interrupt it is a
+steer. Closing stdin ends the process once its turn is over.
 
 ### 2.5 The driver: `contract.Engine`
 
-One subclass per engine, `class Driver` in the engine's module, reached with `engines.driver(id)`. The defaults of
-`Engine` suit a helper-based engine (`helper.HelperEngine` fills in more); every method carries its contract in its
-docstring.
+One subclass per engine, `class Driver` in the engine's module, reached with `engines.driver(id)`. The defaults suit
+a helper engine (`helper.HelperEngine` fills in more); every method carries its contract in its docstring.
 
 | Method | What it does |
 |---|---|
-| `launch(spec)` | the process that runs the turn (and the next messages of the session): a `LaunchPlan` |
-| `stream()` | a `Stream`: `feed(line)` turns one output line into Harness events, `raw(line)` says what the raw log keeps |
-| `encode_message(text)`, `encode_interrupt()`, `encode_answer(ask, allow, message)` | the commands of 2.4 in the engine's form (`encode_interrupt` None: the runner kills the turn) |
-| `quick(prompt, ...)` | a short internal call (the default runs an ephemeral turn through `launch`: free for a helper engine) |
-| `converse(system, model, cwd)` | a `Conversation`: a process kept to answer short messages in a row, no tools, no saved thread (the voice mode, `CAPS` `voice`); it fails with `ConversationError` (`stopped`, `failed`, `timeout`); the default drives the engine through its own `launch` and `stream` |
-| `fork_ask(thread, question, ...)` | the side question on a copy of the thread (`CAPS` `aside` only) |
-| `enforces()` | how each rule of a `Policy` is applied (2.3) |
-| `unenforceable(tools_off, deny)` | the forbidden-tool rules this engine cannot apply as written: the turn is refused naming them |
-| `mcp_tools(server)` | how the model sees the tools of an MCP server, for the notes added to its instructions (Claude Code: `mcp__x__*`) |
-| `new_thread(session)`, `release_thread`, `move_thread`, `copy_thread`, `loads_upper_memory(cwd)` | threads: a new id; free what a killed process left; follow a session that moved folder; follow an agent run that becomes a session; does the engine itself read the `memory.md` imported by the CLAUDE.md files above `cwd` |
+| `launch(spec)`, `stream()` | the process that runs the turn (a `LaunchPlan`); a `Stream` whose `feed(line)` turns one output line into Harness events and `raw(line)` says what the raw log keeps |
+| `encode_message(text)`, `encode_interrupt()`, `encode_answer(ask, allow, message)` | the commands of 2.4 in the engine's form |
+| `quick(prompt, ...)`, `fork_ask(thread, question, ...)` | a short internal call (the default runs an ephemeral turn through `launch`); the side question on a copy of the thread (`CAPS` `aside` only) |
+| `converse(system, model, cwd)` | a `Conversation`: a process kept to answer short messages in a row, no tools, no saved thread (the voice mode, `CAPS` `voice`); fails with `ConversationError` (`stopped`, `failed`, `timeout`) |
+| `enforces(walled=True)`, `unenforceable(tools_off, deny)` | how each rule of a `Policy` is applied (2.3); the forbidden-tool rules this engine cannot apply as written: the turn is refused naming them |
+| `can_price(model)`, `mcp_tools(server)` | can the cost of a turn on `model` be known (a budget needs it; default: `CAPS` `cost`; Codex says no on a ChatGPT plan or a model without a list price); how the model sees an MCP server's tools in the notes added to its instructions (Claude Code: `mcp__x__*`) |
+| `new_thread(session)`, `release_thread`, `move_thread`, `copy_thread`, `loads_upper_memory(cwd)` | threads: a new id; free what a killed process left; follow a session that moved folder or an agent run that becomes a session; does the engine itself read the `memory.md` imported above `cwd` |
 | `start_failure(rc, stderr, errors)` | why a process ended before its first event: `thread_lost`, `thread_exists` or "" |
-| `hold(note)` | a file descriptor kept while a process runs (a shared lock against an update of the CLI) |
-| `auth_error(text)`, `record_auth(ok, error, expires_at)`, `record_limits(info)` | sign-in failures and the `limits` event of the engine |
-| `account()` | can the engine reach its models now: `{ok, method, error, detail, ends, fix}` (health alert, `maxxing status`, `maxxing doctor`) |
-| `doctor(live, fetch)` | the checks of `maxxing doctor` when this engine is active: `[{id, level, title, detail, fix}]` |
-| `failure_kind(text, error)` | why a turn failed when it is worth retrying (scheduled jobs, agents): `limit`, `transient` or None; `TRANSIENT_ERROR` is the default pattern |
-| `limit_reset(text, now)` | when a usage limit that stopped a turn resets (epoch seconds), None when unknown |
-| `estimate_cost(model, usage)` | the dollars of tokens at the engine's list prices, for a turn that died without a reported cost (0.0: no price list) |
-| `stopped_cost_saved(rc)` | True when a turn stopped with this exit code has its cost in the thread's next reported total |
-| attribute `plain_prompt` | the CLI can read the prompt as plain text when the process does not stay open |
+| `auth_error`, `record_auth`, `record_limits`, `account()`, `doctor(live, fetch)` | sign-in failures and the `limits` event; can the engine reach its models now (`{ok, method, error, detail, ends, fix}`: health alert, `maxxing status`); the checks of `maxxing doctor` while this engine is active |
+| `failure_kind(text, error)`, `limit_reset(text, now)` | why a turn failed when it is worth retrying (`limit`, `transient`, None); when a usage limit resets |
+| `estimate_cost(model, usage)`, `stopped_cost_saved(rc)` | the dollars of tokens at list prices for a turn that died without a reported cost (0.0: no price list); whether a stopped turn's cost is in the thread's next reported total |
+| `hold(note)`, attribute `plain_prompt` | a file descriptor kept while a process runs (a shared lock against an update of the CLI); the CLI can read the prompt as plain text when the process does not stay open |
 
-Next to the driver, the engine's **module** says who it is and what it needs (section 5.3): its `CAPS` and the names
-that the registry, the settings page, the providers and the health checks read by name.
+Next to the driver, the engine's **module** says who it is and what it needs (section 5.4).
 
-## 3. The capability matrix
+## 3. Capabilities
 
-`CAPS` in an engine's module says what Harness does **today** with that engine (not what the CLI might do one day).
-`engines.CAPS` is the registry's view of all of them; it is served by `GET /api/engines`, printed by `maxxing engines
-list` and shown in Settings -> Engine. **Claude Code has its row like the others and goes through the same code**
-(`active`, `caps`, `model_fits`, `quick`): only its values differ. A `planned` engine is not selectable; its values are
-the target of its helper (greyed).
+What Harness does **today** with each engine, in one table, and how the server uses it. `CAPS` in an engine's module
+is its row; `engines.CAPS` is the registry's view of all of them. It is served by `GET /api/engines`, printed by
+`maxxing engines list` and shown in Settings -> Engine, whose "What changes with <engine>" box is generated from it.
+**Claude Code has its row like the others and goes through the same code** (`active`, `caps`, `model_fits`, `quick`):
+only its values differ. A `planned` engine is not selectable; its values are the target of its helper (greyed).
 
-**Rule: code never asks "is it Claude Code?", it asks the matrix** (what still does is counted and may only shrink,
-section 11). Every key of `engines.CAP_KEYS` is required: a module whose `CAPS` lack one is not loaded (`problems()`).
-A key is either **enforced** (the server refuses or says what the engine cannot do, at the place named in
-`engines.CAP_ENFORCED`) or **shown** (`engines.CAP_SHOWN`: a row of the matrix of Settings -> Engine, read by the user
-before choosing an engine). Keep this table true: a key nobody reads is a promise.
+**Code never asks "is it Claude Code?", it asks the table** (what still does is counted and may only shrink, section
+8). Every key of `engines.CAP_KEYS` is required except `label` (taken from `LABEL`) and `rules` (read as `sandbox` when
+missing): a module whose `CAPS` lack another is not loaded (`problems()`). A key is either **enforced** (the server
+refuses or says what the engine cannot do, at the place named in `engines.CAP_ENFORCED`) or **shown**
+(`engines.CAP_SHOWN`: a row of Settings -> Engine, read by the user before choosing an engine). A key nobody reads is
+a promise.
 
 | Key | Claude Code | OpenCode | Codex | Enforced (where) or shown |
 |---|---|---|---|---|
 | `label`, `vendor` | Claude Code, Anthropic | OpenCode, open source (MIT) | Codex, OpenAI | shown |
-| `status` | ready | preview | preview | enforced: `active()`; `planned` is never active, `409 not_ready` |
+| `status` | ready | beta | beta | enforced: `active()`; `planned` is never active (`409 not_ready`); `preview` from a dropped module is read as `beta` |
+| `rules` | native | sandbox | sandbox | enforced: `unsupported` (an agent's own rules and restrictions outside the Sandbox), `limits` (a note), `Driver.enforces`; section 4 |
 | `auth` | subscription, api_key | api_key | subscription, api_key | shown |
 | `resume` | yes | yes | yes | shown |
 | `steer` | yes | yes | yes | enforced: `runner_caps` (no steer: a steer stops the turn) |
-| `inject` | yes | no | no | enforced: `runner_caps` ("Add to plan" greyed) |
+| `inject` | yes | no | no | enforced: `runner_caps` ("Add to task" greyed) |
 | `aside` | yes | no | no | enforced: `sessions/aside.py` (`409 engine_unsupported`, button greyed) |
 | `plan_mode` | yes | no | no | enforced: `unsupported` (a plan-mode turn is refused) |
 | `approvals` | yes | no | no | enforced: `unsupported` (mode Ask, an agent's approvals) |
-| `modes` | bypass, acceptEdits, default, plan, sandbox, ask | bypass, sandbox | bypass, sandbox | enforced: `unsupported` (a mode not listed is refused, except acceptEdits / default of a sandboxed turn on a `harness` sandbox: the walls stand in) |
-| `sandbox` | native | harness | harness | enforced: `unsupported` (`none`: refused, walls are never dropped); `native` = the engine's own, fed by Harness; `harness` = the helper runs the engine in Harness's sandbox (section 6) |
-| `memory` | native | injected | injected | shown: the engine reads CLAUDE.md itself, or its helper gives it (the levels above go with the turn unless `Engine.loads_upper_memory`) |
-| `skills` | yes | yes | yes | shown (helper engines get the list, 6.3) |
+| `modes` | bypass, acceptEdits, default, plan, sandbox, ask | bypass, sandbox | bypass, sandbox | enforced: `unsupported` (a mode not listed is refused, except acceptEdits / default of a Sandbox turn on a `harness` sandbox: the walls stand in) |
+| `sandbox` | native | harness | harness | enforced: `unsupported` (`none`: refused, walls are never dropped); `native` = the engine's own, fed by Harness; `harness` = Harness's walls around the whole engine (appendix A) |
+| `memory` | native | injected | injected | shown: the engine reads CLAUDE.md itself, or its helper gives it |
+| `skills` | yes | yes | yes | shown (helper engines get the list, 7.2) |
 | `mcp` | yes | yes | yes | enforced: `limits` (a note when the engine takes no MCP server: Harness Browser, devices, Settings -> MCP) |
-| `cost` | reported | reported | estimated | enforced: `unsupported` (a budget is refused when it is `none`); `reported` = dollars said by the engine, `estimated` = priced from tokens (6.5), `tokens` / `none` = no dollars |
+| `cost` | reported | reported | estimated | enforced: `unsupported` (a budget is refused when it is `none`); `reported` = dollars said by the engine, `estimated` = priced from tokens (7.4), `tokens` / `none` = no dollars |
 | `quotas` | yes | no | no | shown (the plan's 5-hour / weekly usage in the sidebar; else the provider's credits, or nothing) |
 | `effort` | low, medium, high, xhigh, max | none | low, medium, high, xhigh | enforced: `api/engines` (only these levels are offered) and the runner (a level not listed is dropped) |
 | `models` | default | provider | default | enforced: `model_fits`, `thread_key`, `providers.cli_model` (a model of another engine is never passed: the engine's default runs) |
@@ -281,106 +288,135 @@ before choosing an engine). Keep this table true: a key nobody reads is a promis
 | `thinking` | yes | yes | yes | shown |
 | `agents` | yes | yes | yes | enforced: `unsupported` (the agent's turn is refused with the reason) |
 | `subagents` | yes | no | no | enforced: `limits` (a note: the topic's agents are not offered) |
-| `ask_user` | yes | yes | no | shown |
+| `ask_user` | yes | no | no | shown |
 | `oneshot` | yes | yes | yes | enforced: `quick` (an error naming Settings -> Engine) |
-| `voice` | yes | yes | yes | enforced: `voicecall` (refused with the reason; the voice mode's talker is the active engine's `converse`, 2.5) |
+| `voice` | yes | yes | yes | enforced: `voicecall` (refused with the reason; the voice mode's talker is the active engine's `converse`) |
 
 What the values mean for the code that reads them:
 
-- `unsupported(engine, plan=, mode=, agent=, approvals=, sandbox=, tools=, guard=, budget=)` refuses, in this order: a
-  tool rule Harness cannot read, a budget on an engine with `cost: none`, plan mode, agents, approvals, the sandbox,
-  the forbidden tools its driver's `unenforceable` returns, an agent's own rules when `enforces()["guard"]` is `none`,
-  a permission mode not in `modes`.
-- `limits(engine, images=, subagents=, mcp=)` returns the notes for what a turn asks and the engine does less well
-  than the user may think (the turn still runs); the session shows them.
-- `memory` and `skills` refuse nothing: where an engine lacks native support, its helper injects the files (section
-  10). `auth`, `resume`, `thinking`, `quotas` and `ask_user` are only told to the user.
+- `unsupported(engine, plan=, mode=, agent=, approvals=, sandbox=, tools=, guard=, budget=, own_deny=, model=)`
+  refuses, in this order: a tool rule Harness cannot read; a budget on an engine with `cost: none`, or one that
+  `can_price(model)` says it cannot price; plan mode; agents; approvals; the sandbox; then the **rule model of
+  section 4** (outside the Sandbox, for an engine whose `rules` is `sandbox`: an agent's forbidden tools, deny rules
+  of its own or own rules; otherwise the forbidden tools the driver's `unenforceable` returns and an agent's own
+  rules when `enforces()["guard"]` is `none`); a permission mode not in `modes`.
+- `limits(engine, images=, subagents=, mcp=, rules=)` returns the notes for what a turn asks and the engine does less
+  well than the user may think (the turn still runs); the session shows them. `rules=True` (a turn outside the
+  Sandbox with deny rules to apply, on an engine whose `rules` is `sandbox`) adds the note "does not apply the deny
+  rules or Protect the secrets outside Sandbox mode", once, on the first turn of a session.
+- `memory` and `skills` refuse nothing: where an engine lacks native support, its helper injects the files (7.1).
+  `auth`, `resume`, `thinking`, `quotas` and `ask_user` are only told to the user.
 
 A new capability: add it to every engine (honest value), to `CAP_KEYS` and to `CAP_ENFORCED` or `CAP_SHOWN`, to the
-table above, to API.md, to the matrix of the user docs and to the UI (`ROWS` of `EnginesSettings.tsx`, `engines.cap.*`
-texts), and grey what it lacks from the active engine's caps (`useActiveEngine`), never with a test on the engine's id.
+table above, to API.md, to the user docs table, and to the UI (`GROUPS` of `EnginesSettings.tsx`, `engines.cap.*`
+texts, and `whatChangesKeys` when its absence should show in the box), and grey what it lacks from the active
+engine's caps (`useActiveEngine`), never with a test on the engine's id.
 
 ### 3.1 Threads: one per engine (and per outside provider), catch-up from Harness's history
 
 A thread id means nothing to another engine. `engines.thread_key(engine, model)` names the thread a turn continues:
-`<engine>`, or `<engine>@<provider>` for an engine with its own provider whose model goes through another one
-(Claude Code on `openrouter/...`: Anthropic's signed reasoning blocks do not cross providers). The session's current
-thread (`csid`) belongs to meta `csid_engine` (a thread key); `engines.thread_engine(meta)` = its engine.
-
-`Runner._switch_thread(meta, key, log_start)`: when the turn's key differs from `csid_engine`, the current thread is
-parked in `engine_threads[<owner>]` (`csid`, `fresh`, `thread_cost`, `log_at`, `seed`) and the key's own thread comes
-back (a new one the first time). A thread that never ran just changes owner. `thread_log_at` (log offset) is saved
-after every turn with an init: what that thread has seen.
+`<engine>`, or `<engine>@<provider>` for an engine with its own provider whose model goes through another one (Claude
+Code on `openrouter/...`: Anthropic's signed reasoning blocks do not cross providers). The session's current thread
+(`csid`) belongs to meta `csid_engine`. When the turn's key differs, `Runner._switch_thread` parks the current thread
+in `engine_threads[<owner>]` (`csid`, `fresh`, `thread_cost`, `log_at`, `seed`) and brings the key's own back (a new
+one the first time); `thread_log_at` records what each thread has seen.
 
 **Catch-up, one mechanism for every case** (a switch, a return, a lost resume): the engine taking the session over is
-given what it missed, read from Harness's own log between its `log_at` and the turn's start (`history_text`:
-owner's messages `[USER]`, answers `[ASSISTANT]`, one line per action `[DID]`, failures `[FAILED]`; Harness's own
-prompts left out; capped at `CATCH_UP_MAX` = 60 000 characters, first quarter + last three quarters kept). It goes as
-the `preface` of the message (`CATCH_UP` text) and the session gets the note "<engine> takes this conversation over".
-A resume that fails before any event (`Engine.start_failure` -> `thread_lost`: a helper prints the marker `harness:
-thread lost` on stderr and exits 1; Claude Code's driver reads "No conversation found" in its output) starts a new
-thread with the whole history the same way. A helper says it also when the engine itself lost the thread (Codex:
-`Turn.LOST`, `no rollout found for thread id`; OpenCode: `thread_alive`, its session gone from its database, checked
-before `opencode run -s`, which would silently start an empty one); the map entry is dropped. The opposite case
-(`thread_exists`: a new thread whose id already exists, created by an earlier turn killed before Harness recorded
-it) goes on in that thread. `thread_cost` (the running total of a thread) is only kept for Claude Code, the one
-engine that reports a thread's total (`thread_cost_total`); the others report each turn's cost. A thread lost between two
-messages of the same process fails that turn; the next message starts a process that finds no thread and catches up.
+given what it missed, read from Harness's own log between its `log_at` and the turn's start (`history_text`: owner's
+messages `[USER]`, answers `[ASSISTANT]`, one line per action `[DID]`, failures `[FAILED]`; capped at `CATCH_UP_MAX` =
+60 000 characters, first quarter + last three quarters kept). It goes as the `preface` of the message and the session
+gets the note "<engine> takes this conversation over".
+
+A resume that fails before any event (`Engine.start_failure` -> `thread_lost`) starts a new thread with the whole
+history the same way. A helper prints `harness: thread lost` on stderr and exits 1, also when the engine itself lost
+the thread (Codex: `Turn.LOST`; OpenCode: `thread_alive`, checked before `opencode run -s`, which would silently start
+an empty one); Claude Code's driver reads "No conversation found". `thread_exists` (a new thread whose id already
+exists, created by a turn killed before Harness recorded it) goes on in that thread. `thread_cost` is only kept for
+Claude Code, the one engine that reports a thread's running total.
 
 ### 3.2 Refusals, never a hidden fallback
 
-Before starting the process the runner calls `engines.unsupported(engine, plan=, mode=, agent=, approvals=, sandbox=,
-tools=, guard=)` (`tools` = `(the agent's tools_off, the policy's deny rules)`; `guard` = the policy has an agent
-whose own rules are checked before each tool call, refused when the driver's `enforces()["guard"]` is `none`) and
-`providers.missing_for(cfg, engine, model)`. A reason = the turn is not run: the session gets the
-error note `ENGINE_REFUSED` ("<engine> cannot do <why>, and Harness never runs it on another engine...") or "The
-model M cannot be reached: no key selected for <provider>", and the attempt is recorded failed. The UI greys the same
-things from the active engine's caps; `GET /api/engines/{id}/impact` counts what a switch would refuse (sessions in
+Before starting the process the runner calls `engines.unsupported(...)` (`tools` = `(the agent's tools_off, the
+policy's deny rules)`; `own_deny` = the agent's own part of those; `guard` = an agent whose own rules are checked
+before each tool call) and `providers.missing_for(cfg, engine, model)`. A reason = the turn is not run: the session
+gets the error note `ENGINE_REFUSED` ("<engine> cannot do <why>, and Harness never runs it on another engine...") or
+"The model M cannot be reached: no key selected for <provider>", and the attempt is recorded failed. The UI greys the
+same things from the active engine's caps; `GET /api/engines/{id}/impact` counts what a switch would refuse (sessions in
 plan mode, agents, sandboxed / approval agents, permission modes in use) for the confirmation dialog.
 
 ### 3.3 Internal one-shot calls: `engines.quick`
 
-Titles, summaries, Team, commit messages, the guide, memory review, feedback call `engines.quick(prompt, system=,
-model=, small=, timeout=, cwd=, tools=, add_dirs=, append_system=, guarded=, env_extra=)` -> `{ok, text, cost,
-duration_ms, error, engine, model}`: the active engine, its
-small model by default (a Claude alias given to another engine becomes its small / default model,
-`resolve_model`), the provider env. `tests/test_engines.py::test_nothing_calls_claude_code_behind_the_active_engine`
-fails when a new file calls `claude_bin()` itself; the allowed list is Claude Code's own account pages (`api/claude.py`,
-the sign-in test, and `cmd_core.py`, its doctor checks). `tools` are kinds (`contract.TOOL_KINDS`): `()` none, `None`
-the engine's usual
-set; `guarded` runs under `spawn.base_policy` (the secrets stay unread).
+Titles, summaries, Team, commit messages, memory review call `engines.quick(prompt, system=, model=, small=, timeout=,
+cwd=, tools=, add_dirs=, append_system=, guarded=, env_extra=)` -> `{ok, text, cost, duration_ms, error, engine,
+model}`: the active engine, its small model by default (a Claude alias given to another engine becomes its small /
+default model, `resolve_model`). `tools` are kinds: `()` none, `None` the engine's usual set; `guarded` runs under
+`spawn.base_policy`. `tests/test_engines.py::test_nothing_calls_claude_code_behind_the_active_engine` fails when a new
+file calls `claude_bin()` itself (allowed: `api/claude.py`, `cmd_core.py`).
 
-## 4. Providers
+## 4. Rules and the Sandbox
 
-`providers.py` is data: `PROVIDERS`, one entry each - `id`, `label`, `kind` (`subscription`: signed in by its engine,
-Claude / ChatGPT; `key`: an API key of the vault), `env` (the variable the engines read), `engines` (who may use it),
-`anthropic` / `openai` (its compatible API URLs), `quota` (`claude` | `chatgpt` | `openrouter` | ""), `catalog` (public
-model list), `url` (where to get a key). Today: Claude subscription, ChatGPT subscription, OpenRouter, Anthropic API,
-OpenAI API.
+Who applies Harness's rules, where. This is the one place that says it; the user-facing version is
+`docs/user/40-engines.md`.
 
-- **Keys are selected, never taken**: `config.providers.<id>.key` = the NAME of the vault entry chosen in
-  Settings -> Providers (`PUT /api/providers/{id}`, `maxxing engines provider <id> <KEY>`). A vault entry named like
-  `env` is only offered (`suggested`).
-- A turn gets every selected key its engine may use under `env` (`providers.engine_env`), whatever the vault entry is
-  called; Claude Code on `openrouter/...` also gets `ANTHROPIC_BASE_URL` = the provider's `anthropic` URL,
-  `ANTHROPIC_AUTH_TOKEN` = the key, `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` emptied, `ANTHROPIC_DEFAULT_*_MODEL`
-  = the model. Codex on `openrouter/...`: `-c model_provider=openrouter` (Responses API, `OPENROUTER_API_KEY`).
-- `providers.missing_for` refuses a model of a key provider without its key; `connected` = a selected key that still
-  exists; `openrouter_usage` (credits, `GET /api/v1/key`, cached 2 min) feeds Settings -> Providers and the sidebar.
+Harness's rules are: the **deny rules** (`Policy.deny`: "Protect the secrets", the folder settings, config
+`claude_deny`, an agent's forbidden tools and deny rules), an agent's **own rules** (`Policy.guard`: checked before
+each tool call), and the **Sandbox mode** walls (folders, hidden files, sites). `CAPS` `rules` says how an engine gets
+them:
 
-**Adding a provider** (Grok, Gemini, Kimi, DeepSeek...): one entry in `PROVIDERS` (its `env`, the `engines` that can
-use it, its compatible URLs); if an engine with its own provider must go through it, add the id to that engine's
-`via` and handle it in `engine_env` (Claude Code: an Anthropic-compatible URL) or the helper (Codex: an
-OpenAI Responses-compatible `model_providers` entry); a `quota` reader in `providers.py` if it has one; tests in
-`test_engines.py`. Nothing else changes: Settings -> Providers and the model lists read the registry.
+- **`native`** (Claude Code): the engine applies them itself, in every mode (its settings, its sandbox, a hook).
+- **`sandbox`** (OpenCode, Codex, the templates): the engine has no rules Harness relies on and Harness writes none
+  into its settings. Harness's **walls** apply them, and only in Sandbox mode.
 
-## 5. Adding another engine
+| | `rules: native` (Claude Code) | `rules: sandbox` (OpenCode, Codex) |
+|---|---|---|
+| Outside Sandbox mode: deny rules and "Protect the secrets" | applied by the engine | **not applied**: a plain session runs with full access and a note says it once per session (when the turn has deny rules) |
+| Outside Sandbox mode: an agent with forbidden tools, deny rules of its own or own rules | applied | **refused** with the reason (turn on its Sandbox, or use an engine that applies rules) |
+| In Sandbox mode: folders, hidden files, sites | the engine's own sandbox, fed by Harness | Harness's walls around the whole engine process (appendix A) |
+| In Sandbox mode: `read(path)` / `edit(path)` deny rules, "Protect the secrets" | the engine's rules | walls: the files are hidden or read only (`sandbox.protected`, `sandbox.unwritable`); `~/.ssh` stays visible (git and ssh) |
+| In Sandbox mode: writing, the web or an MCP server forbidden as a whole | the engine's rules | walls: folders read only, no site, the server not given (4.1) |
+| In Sandbox mode: a finer rule (`shell(rm:*)`) | the engine's rule | **refused** (`unenforceable`): a wall cannot say it |
+| An agent's own rules (`guard`) | a hook, every mode | **refused** in every mode (`enforces()["guard"]` is `none`) |
+| Permission modes | all of `modes` | `bypass` and `sandbox` only |
+| Without bubblewrap and socat | Sandbox mode fails the same way (Claude Code's sandbox uses them too) | Sandbox mode is refused with the way to fix it (`maxxing agents sandbox-setup`); outside Sandbox mode nothing is needed |
 
-### Your first engine in 10 minutes
+So on a `sandbox` engine the Sandbox is not a hardening option but **the** way to get any rule: a user who wants
+rules there turns the Sandbox on for the topic or the agent. Harness does not hide the difference: `rules` is a row of
+the table, the first line of the "What changes" box, and the note of a session that runs unruled.
+
+What Harness does **not** do on a `sandbox` engine: translate rules into the engine's own permission config, switch
+its features off (Codex keeps its memory, apps and plugins; OpenCode keeps its scheduler), or run it through a lighter
+wall outside Sandbox mode (there is none).
+
+### 4.1 An agent's forbidden tools as walls
+
+`sandbox.tool_walls(tools_off, policy_deny)` reads the rules by kind: `write` and `edit` forbidden as a whole ->
+`write: []` (every folder read only but the engine's own); `fetch` and `web_search` -> `domains: []` (no site but the
+engine's API) and `no_web_tool`; `mcp(<server>)` or `mcp(<server>/<tool>)` -> the server is not given to the engine
+(`mcp_off`: a wall cannot tell its tools apart). A shell forbidden with writing and the web also forbidden = a shell
+that only reads: accepted. What is left (`unenforceable`: a fine rule such as `shell(rm:*)`, a shell alone, `read` of a
+folder "Protect the secrets" does not hide) makes `engines.unsupported` refuse the turn up front and name the rules
+(also a `claude_deny` rule in the config). Path rules of the policy (`read(/x/**)`, `edit(/x)`) are hidden files or
+read-only files, not walls of this kind.
+
+### 4.2 Environment and keys
+
+`providers.engine_env`, `providers.credentials`: an engine other than Claude Code loses every known credential (every
+engine's `CREDENTIAL_ENV`, keys exposed from the vault, an agent's named keys; `DROPS_CREDENTIALS` of a module
+replaces that list) and gets only the key selected in Settings -> Providers for the provider of its model; Claude
+Code on a subscription never gets a provider key. Known limit: the engine's own sign-in (its folder, that one key) is
+readable by its commands, as Claude Code's sign-in variables are.
+
+## 5. Adding an engine
+
+How to write one, in 10 minutes for the first run, then the reference. Read sections 2 and 3 first. `opencode.py` (any
+provider, an API key) and `codex.py` (a subscription with its own sign-in) are the two complete examples of the helper
+style; `claude_code.py` is the example of a driver that translates in the runner's process.
+
+### 5.1 Your first engine in 10 minutes
 
 1. **Copy a template** into your workspace, the whole folder: `cp -r docs/dev/engine-template <workspace>/engines/acme`
-   (the engine of a CLI you drive) or `docs/dev/engine-template-api` (a loop of your own, section "Two kinds of
-   engines" below). `<workspace>` is `/root/maxxing` by default; the file inside stays named `engine.py`.
+   (the engine of a CLI you drive) or `docs/dev/engine-template-api` (a loop of your own, 5.2). `<workspace>` is
+   `/root/maxxing` by default; the file inside stays named `engine.py`.
 2. **Change four or five things** in `engine.py`: the id and label (`ID`, `LABEL`), the environment variable and the
    program of `binary()`, the command line of one message (`Turn.argv`), what its output lines mean (`Turn.on`, with
    the map `TOOLS` of its tool names to Harness's kinds), and the error text of a lost thread (`Turn.LOST`). Keep
@@ -391,71 +427,57 @@ OpenAI Responses-compatible `model_providers` entry); a `quota` reader in `provi
 
    ```
    maxxing engines test acme            # an id of <workspace>/engines, or a folder, or its conformance.json
+   maxxing engines test acme --only forgot   # only the scenarios whose name contains a word (--json for a machine)
    ```
 
    It prints one line per scenario (`ok`, `n/a` with the reason, or `FAIL` with what was seen) and exits 1 on a
-   failure. In the repository, `MAXXING_ENGINE_CONFORMANCE=<folder>[:<folder>]` adds engines to
+   failure. It needs the product's `server/tests/engine_scenarios.py` (present in an installation; exit 2 when not).
+   In the repository, `MAXXING_ENGINE_CONFORMANCE=<folder>[:<folder>]` adds engines to
    `uv run pytest tests/test_engine_conformance.py`.
-5. **Restart Harness** and select it in Settings -> Engine (`maxxing engines use acme`). `maxxing doctor` names
-   an engine that does not load, with the reason.
+5. **Restart Harness** and select it in Settings -> Engine (`maxxing engines use acme`). `maxxing doctor` names an
+   engine that does not load, with the reason.
 
-### Two kinds of engines
+An engine dropped in the workspace is **code that runs with the server's rights**, outside any wall until a turn
+starts one: read what you drop in, as you would any script.
 
-| | A CLI you drive | A loop of your own |
-|---|---|---|
-| What it is | a vendor's agent CLI (one process per message, JSON lines out) | a program you write that calls a model API itself: no CLI |
-| Template | `docs/dev/engine-template/` (`engine.py`, `fake_acme.py`) | `docs/dev/engine-template-api/` (`engine.py`, `loop.py`, `fake_model.py`) |
-| What you write | `Turn.argv` and `Turn.on` | the same two, plus the loop (history, tools, interrupt, prices) |
-| Tools, MCP, approvals | the CLI's | yours: the template has three tools; no MCP client unless you write one |
+### 5.2 Two kinds of engines, and the driver's style
 
-Both are the same to Harness: `helper.py` starts the program inside Harness's walls, one run per message, and reads
-its JSON lines. The second template's README lists what a loop must do itself and what it gets for free.
+- **A CLI you drive** (a vendor's agent CLI, one process per message, JSON lines out): template
+  `docs/dev/engine-template/` (`engine.py`, `fake_acme.py`). You write `Turn.argv` and `Turn.on`; tools, MCP and
+  approvals are the CLI's.
+- **A loop of your own** (a program that calls a model API itself, no CLI): template `docs/dev/engine-template-api/`
+  (`engine.py`, `loop.py`, `fake_model.py`). The same two, plus the loop (history, tools, interrupt, prices); the
+  template has three tools and no MCP client. Its README lists what a loop must do itself and what it gets for free.
 
-A step-by-step guide for a contributor, or an owner of a Harness installation, who plugs in a new coding agent CLI
-(call it `acme`). Read section 2 (the contract) and section 3 (the matrix) first. `opencode.py` (any provider, an API
-key) and `codex.py` (a subscription with its own sign-in) are the two complete examples of the helper style;
-`claude_code.py` is the example of a driver that translates in the runner's process. **`docs/dev/engine-template/`**
-is a working starting point (`engine.py` + the example CLI `fake_acme.py` + a README): copy it; **`engine-template-api/`**
-is the one for an engine with no CLI, a loop of your own calling a model API.
+Both are the same to Harness: `helper.py` starts the program (inside Harness's walls in Sandbox mode), one run per
+message, and reads its JSON lines. Two driver styles exist: a **helper program** (recommended: a module built on
+`helper.py` with `setup`, a `Turn` and `class Driver(helper.HelperEngine)`; the CLI runs one message per process or
+needs walls, a thread map, a budget, its own config files) and an **in-process translator** (a `contract.Engine`
+subclass with `launch`, a `Stream`, the `encode_*` methods and `enforces`, for a CLI that is already a long-lived
+process with a JSON protocol, its own sandbox, rules and resume: `claude_code.Driver`). The rest follows the helper
+style.
 
-**There is no list of engines to edit.** The registry (`engines.registry()`) finds every engine by itself, and an
-engine is one module that declares everything Harness needs from it (`ID`, `LABEL`, `CAPS`, `Driver`, section 5.3):
-
-- **in a Harness installation**, without touching its code: `<workspace>/engines/<id>/engine.py` (the workspace
-  folder is `config.workspace()`; the file name is always `engine.py`);
-- **in the product** (a pull request): `server/maxxing/engines/<id>.py` and its id in `engines.SHIPPED`, which only
-  sets the order of the shipped ones in the UI.
-
-`engines.problems()` names, with the reason, every module or folder that failed to load or is not an engine (a missing
-name, a `CAPS` key missing, a bad `ID`, an id already taken, an import error, a `PROTOCOL` that is not this Harness's
-`contract.VERSION`). `maxxing doctor` prints each as a warning, and `GET /api/engines` returns them in `problems`;
-a broken engine never disappears in silence and never stops the others from loading. After dropping a file in the
-workspace, restart the server (or call `engines.reload()` in a test).
+**There is no list of engines to edit.** The registry (`engines.registry()`) finds every engine by itself: in a
+Harness installation `<workspace>/engines/<id>/engine.py`, in the product (a pull request)
+`server/maxxing/engines/<id>.py` and its id in `engines.SHIPPED` (only the order of the UI). `engines.problems()`
+names, with the reason, every module or folder that failed to load or is not an engine (a missing name, a `CAPS` key
+missing, a bad `ID`, an id already taken, an import error, a `PROTOCOL` that is not `contract.VERSION`);
+`maxxing doctor` prints each as a warning and `GET /api/engines` returns them in `problems`. A broken engine never
+stops the others from loading. After dropping a file in the workspace, restart the server (or `engines.reload()` in a
+test).
 
 **What you never do**: print or parse another engine's format, add `if engine == "acme"` outside `engines/`, put a
 flag of your CLI in a `TurnSpec`, or let a rule you cannot enforce pass silently.
 
-### 5.1 Choose the driver's style
+### 5.3 The helper protocol
 
-| Style | When | You write |
-|---|---|---|
-| **helper program** (recommended) | the CLI runs one message per process, or needs walls, a thread map, a budget, its own config files | a module built on `helper.py`: `setup`, a `Turn` (`argv`, `on`), `class Driver(helper.HelperEngine)` |
-| **in-process translator** | the CLI is already a long-lived process with a JSON protocol on stdin / stdout, its own sandbox, rules and resume | a `contract.Engine` subclass: `launch`, a `Stream`, the `encode_*` methods, `enforces` |
-
-The rest of this section follows the helper style; for the other one, every method of `contract.Engine` carries its
-own contract in its docstring and `claude_code.Driver` implements them all.
-
-### 5.2 The helper protocol
-
-The runner starts `python -m maxxing.engines acme` (`engines.command(id)`: `engines/__main__.py` finds the module,
-shipped or dropped in the workspace) and never passes a flag.
+The runner starts `python -m maxxing.engines acme` (`engines.command(id)`) and never passes a flag.
 
 ```
-stdin   {"cmd":"start","protocol":2,"spec":{...}}       first line, once (contract.cmd_start; protocol =
-contract.VERSION)
+stdin   {"cmd":"start","protocol":2,"spec":{...}}      first line, once (contract.cmd_start)
         {"cmd":"message","text":"..."}                 one message = one turn of the CLI
         {"cmd":"interrupt"}                            stop the running step, keep the process and the thread
-        {"cmd":"answer","id":"...","allow":true}       the answer to an `ask` event
+        {"cmd":"answer","id":"...","allow":true}       reserved (no helper asks today): answered by an error note
         (end of input)                                 finish the running turn, then exit
 stdout  Harness events, one JSON line each (section 2.1)
 stderr  what the CLI said; before any event, a marker line and a non-zero exit code:
@@ -478,361 +500,320 @@ A turn, as the runner reads it:
  "context_window":272000,"final_text":"final text","errors":[]}
 ```
 
-- `init` only once the CLI really printed something: before it, a lost thread is still a clean restart;
-- one `usage` per call to the model (input not cached / cached / output, the reasoning counted once): the context
-  gauge and Harness's auto-compaction read the last one;
-- a tool may show running: its `tool_use` first, its `tool_result` later (same id), each sent once;
-- `cost_usd` is **this turn's**; a provider error = an `assistant` event with `error` + a `result` with `ok: false`,
-  `stop_reason: "error"` and `errors: [text]`; a notice the engine retries after is a `note`, not an error;
-- exactly one `result` per message, whatever happened (interrupt: `stop_reason: "interrupted"`; budget: `"budget"`).
+Rules of the stream: `init` only once the CLI really printed something (before it, a lost thread is still a clean
+restart); one `usage` per call to the model (the context gauge and auto-compaction read the last one); a tool may show
+running (its `tool_use` first, its `tool_result` later, same id); `cost_usd` is **this turn's**; a provider error = an
+`assistant` event with `error` + a `result` with `ok: false`, `stop_reason: "error"` and `errors: [text]` (a notice the
+engine retries after is a `note`); exactly one `result` per message, whatever happened.
 
-### 5.3 The engine module
+### 5.4 The engine module
 
 Every engine module exposes the same names; `engines.module(id)` finds it, the API and the CLI never test an engine's
 id. Stdlib only (the runner imports the drivers; a helper runs without the server's dependencies).
 
-**What the registry requires** (`engines._check`): `ID` (lower-case letters, digits and dashes, 2 to 31 characters),
-`LABEL`, `CAPS` (a dict with every key of `engines.CAP_KEYS`, section 3) and `Driver` (a subclass of
-`contract.Engine`). `PROTOCOL` is optional; when set it must equal `contract.VERSION` (2), else the module is refused.
-The same number is sent in the `start` command and checked by the helper (5.2).
+**What the registry requires** (`engines._check`): `ID` (a letter, then lower-case letters, digits and dashes: 2 to 31
+characters, `[a-z][a-z0-9-]{1,30}`), `LABEL`, `CAPS` (a dict with every key of `engines.CAP_KEYS`, section 3, `status`
+being `ready`, `beta` or `planned`, `rules` being `native` or `sandbox`) and `Driver` (a subclass of
+`contract.Engine`). `PROTOCOL` is optional; when set it must equal `contract.VERSION` (2), else the module is
+refused.
 
 **What a helper engine adds** (read by `helper.py`, `engines/__main__.py` and the settings page):
 
 | Name | What |
 |---|---|
 | `PIN`, `ADAPTER_VERSION`, `WINDOW`, `COST_KIND`, `API_DOMAINS` | the version of the CLI tested; the helper's own version (`python -m maxxing.engines <id> --version` prints it); the context window when the engine does not say; `reported` / `estimated` / `none`; the hosts it needs from inside walls (its model API, its sign-in) |
-| `class Driver(helper.HelperEngine)` | `id`, `label`, `enforces()` and `unenforceable()` when its own rules do better than the walls (OpenCode: `deny: native`) |
+| `class Driver(helper.HelperEngine)` | `id`, `label`; override `enforces()` and `unenforceable()` only when the engine applies rules of its own in every mode (then `CAPS` `rules: "native"`) |
 | `info(cfg, keys) -> dict` | its state for `GET /api/engines`: `installed` (version or `True`), `pinned`, `needs` (`install`, `signin`, `key`), extras (Codex: `signed_in`); `ready` = no `needs`; no network call |
 | `home()`, `binary()`, `install() -> (ok, msg)`, `version()` | its folder `<state>/engines/<id>/`, its program (`MAXXING_<ID>_BIN` in tests), its pinned install (`helper.npm_install`; `maxxing engines install <id>` and the Install button call it), `helper.version_of(binary())` |
 | `model_of(spec)` | the model of the turn: `spec.model` if it is one of its own, else its setting, else `DEFAULT_MODEL` |
-| `setup(run) -> env` | once per process: its environment (its own folders, keys, MCP secrets) and its config files (instructions, MCP servers, rules) from `run.spec` |
-| `Turn(helper.Turn)` | `argv(binary)` (one message), `on(event)` (one JSON event of the CLI -> Harness events with `helper.emit`), optionally `done()`, `STOP_SIGNAL`, `LOST` (what its stderr says for a thread that is gone) |
+| `setup(run) -> env` | once per process: its environment (its own folders, keys, MCP secrets) and its config files (instructions, MCP servers) from `run.spec` |
+| `Turn(helper.Turn)` | `argv(binary)` (one message), `on(event)` (one JSON event of the CLI -> Harness events with `helper.emit`), and `self.finished = True` when the CLI printed its own end of turn; optionally `done()`, `STOP_SIGNAL`, `LOST` (what its stderr says for a thread that is gone) |
 | `main(argv)` | `return helper.main(argv, sys.modules[__name__])`, plus `if __name__ == "__main__": sys.exit(main(sys.argv[1:]))` |
 | `thread_alive(thread)`, `cleanup(run)` | optional: whether the engine still has a thread (when its CLI would start an empty one on an unknown id); what to remove when the process ends |
-| `TOOL_RULES` | optional, default `True`; `False`: the engine has no rules of its own, the files of "Protect the secrets" are hidden by walls |
 | `FORWARDED_ENV` | environment names the helper needs in the runner's unit (its `MAXXING_<ID>_BIN`...) (`engines.forwarded_env`) |
 
 **What other parts of Harness read when the module has it** (all optional):
 
-| Name | Read by | What |
-|---|---|---|
-| `PROVIDERS` | `providers.all_providers` | the ids of the key providers it accepts (`providers.KEY_PROVIDERS`: `openrouter`, `anthropic`, `openai`) |
-| `SUBSCRIPTION` | `providers.all_providers` | `{id, label, quota, url}`: the subscription the engine signs in to itself (a row of Settings -> Providers) |
-| `subscription_signed_in()` | `health` | whether that subscription is what pays its models (else a selected key does) |
-| `CREDENTIAL_ENV` | `providers.credentials` | the sign-in variables of this engine: every other engine loses them |
-| `DROPS_CREDENTIALS` | `providers.engine_env` | the variables this engine's environment loses (default: `providers.credentials()`; Claude Code: `()`) |
-| `through_provider(provider, key, model)` | `providers.engine_env` | the environment that sends this engine through another provider's compatible API (`{}`: it has none) |
-| `DEFAULT_MODEL` | `engines.settings_of` | its model when none is chosen |
-| `models()` | `api/engines` | the models it lists (the chat's list, Settings -> Engine) |
-| `FALLBACK_MODELS`, `REVIEW_MODELS` | Telegram, memory review | `(id, label)` pairs for Telegram's model menu when the list cannot be read; an alias -> the exact model a memory review was tuned on |
-| `NOTE` | `api/engines` | its limits in its own words, shown in its panel when no translated text exists |
-| `login_device()`, `login_error(output, rc, timed_out)`, `login_cancel(proc)` | `api/engines` | a sign-in by device code: the generic `POST / GET / DELETE /api/engines/<id>/login` works for any engine with `login_device` (the state says `login: "device"`) |
-| `secret_paths(home)` | `engines.secret_paths` | what the engine keeps outside the state folder and no sandboxed agent may read: its sign-in, its transcripts |
-| `mcp_store()` | `engines.mcp_store` | gives the module that keeps Harness's list of MCP servers (section 6.4); only Claude Code has one |
+- `PROVIDERS` (the key providers it accepts: `openrouter`, `anthropic`, `openai`), `SUBSCRIPTION` (`{id, label, quota,
+  url}`: the subscription the engine signs in to itself, a row of Settings -> Providers), `subscription_signed_in()`
+  (is that subscription what pays its models, else a selected key does);
+- `CREDENTIAL_ENV` (its sign-in variables: every other engine loses them), `DROPS_CREDENTIALS` (the variables its own
+  environment loses; default `providers.credentials()`), `through_provider(provider, key, model)` (the environment
+  that sends it through another provider's compatible API; `{}`: none), `secret_paths(home)` (what it keeps outside
+  the state folder and no sandboxed agent may read: its sign-in, its transcripts);
+- `DEFAULT_MODEL`, `models()` (the chat's list, Settings -> Engine), `FALLBACK_MODELS` (Telegram's model menu when
+  the list cannot be read), `REVIEW_MODELS` (an alias -> the exact model a memory review was tuned on);
+- `NOTE`: a string or a list of short sentences, shown as lines of the "What changes" box when the interface has no
+  translated text for it (`note` in the API);
+- `login_device()`, `login_error(output, rc, timed_out)`, `login_cancel(proc)`: a sign-in by device code; the generic
+  `POST / GET / DELETE /api/engines/<id>/login` works for any engine that has `login_device` (`login: "device"`);
+- `mcp_store()`: gives the module that keeps Harness's list of MCP servers (7.3); only Claude Code has one.
 
-The settings of an engine are `engines.<id>.{model, small_model, favorites}` (`engines.settings_of` / `settings_changes`).
+The settings of an engine are `engines.<id>.{model, small_model, favorites}` (`engines.settings_of` /
+`settings_changes`).
 
-### 5.4 What `engines/helper.py` gives for free
+### 5.5 What `engines/helper.py` gives for free
 
 - **The driver** (`HelperEngine`): `launch` (the helper's command, the start command, the turn's environment: the
   vault keys the turn may see and the **one** key selected for the provider of its model, never Claude Code's
-  sign-in), `start_failure` (the two markers), `enforces` (walls for everything a `Policy` shapes, the helper for the
-  budget), and from `contract.Engine`: the commands' native form, `quick` (short internal calls, as an ephemeral
-  turn), `new_thread`.
+  sign-in), `start_failure`, `enforces(walled=)` (walls for what a `Policy` shapes in Sandbox mode, nothing outside it,
+  the helper for the budget), `unenforceable`, and from `contract.Engine` the commands' native form, `quick` and
+  `new_thread`.
 - **The loop** (`helper.main`): the start command (`read_start` -> a `Run`: `spec`, `cwd`, `tid`, `model`, `box`,
-  `servers`), "not installed" (an error result naming Settings -> Engine), the thread map (`Threads`: Harness's
-  thread -> the engine's, locked, atomic; a new thread that exists and a thread that is gone answered with their
-  marker), the stdin reader (messages queued, `interrupt`, end of input), one `Turn` per message with its `init` and
-  its `result`, Stop (SIGTERM, exit 143 after `GRACE_S`); an ephemeral turn (`oneshot-*`) keeps nothing.
+  `servers`), "not installed" (an error result naming Settings -> Engine), the thread map (`Threads`), the stdin reader
+  (messages queued, `interrupt`, end of input), one `Turn` per message with its `init` and its `result`, Stop (SIGTERM,
+  exit 143 after `GRACE_S`); an ephemeral turn (`oneshot-*`) keeps nothing.
 - **The engine's process** (`Turn.run_cli`): started inside Harness's walls when the policy has some
-  (`sandbox.walls_of(spec)`, section 6.1), in its own process group that dies with the helper; its stdout read as
-  JSON lines into `on()`, its stderr kept; after it ended `done()`, then the failure text (`stderr_error`) or a
-  lost thread (`LOST`). `interrupt()` sends `STOP_SIGNAL` to **the engine's own process** (found among the
-  descendants: bubblewrap and its proxy are not the ones hit) and kills the group after `GRACE_S`.
+  (`sandbox.walls_of(spec)`), in its own process group; stdout read as JSON lines into `on()`, stderr kept; after it
+  ended `done()`, then the failure text (`stderr_error`), a lost thread (`LOST`), or, for an exit 0 without `finished`,
+  the "ended without a result" error. `interrupt()` sends `STOP_SIGNAL` to **the engine's own process** (found among
+  the descendants: bubblewrap and its proxy are not the ones hit) and kills the group after `GRACE_S`.
 - **A turn's figures**: `start()` (the `init` event, once), `spend(cost)` (this turn's cost; past `spec.budget_usd`
-  the turn is interrupted and its result says `budget`), `usage`, `text`, `errors`, `real_model`, `window`,
-  `result()`.
-- **Memory and MCP**: `imported_files(cwd)` (the `@` imports of the folder's CLAUDE.md), `servers_of(run)` (the
-  turn's MCP servers, section 6.4, as `{type: remote, url, headers} | {type: local, command, environment}`).
-- **Tools**: `machine()`, `npm_install`, `version_of`, `safe_name`, `emit`.
+  the turn is interrupted and its result says `budget`), `usage`, `text`, `errors`, `real_model`, `window`, `result()`.
+- **Memory, MCP, tools**: `imported_files(cwd)`, `servers_of(run)` (7.3), `machine()`, `npm_install`, `version_of`,
+  `safe_name`, `emit`.
 
-### 5.5 Steps
+### 5.6 Writing it, in order
+
+**For every engine**
 
 1. **The CLI**: find its headless mode with JSON events (one process per message, the message on stdin), how it
-   resumes a thread by id, what it prints for an unknown thread, how it is interrupted (signal) and stopped, where it
-   keeps its data (an env variable to point it under `<state>/engines/<id>/`), how it reads instructions, MCP servers
-   and its model. Record a real run of each case (text, a tool, a resume, an unknown resume, an interrupt, a provider
-   error): the fake CLI copies those shapes.
-2. **The module** (`engines/acme.py`, or `<workspace>/engines/acme/engine.py`): the names of 5.3, starting from
-   `docs/dev/engine-template/engine.py`. `setup` puts the engine's data under `home()` (never the
-   user's own config folder), its credentials from the turn's environment (never written by the helper), its
-   instructions and MCP servers in files or its environment - **never on its command line** (`ps` shows it to every
-   user, and Linux refuses an argument over 128 KiB). Its own self-update off (the version is pinned).
-3. **The translation** (`Turn.on`): text (`assistant`), reasoning (`thinking`), each tool as a `tool_use` with its
-   **kind** and Harness's input fields (`contract.TOOL_KINDS`, `INPUT_FIELDS`; the engine's own name stays in
-   `name`; what fits nothing is `other`), its result, one `usage` per model call, the turn's cost (`spend`), its
-   errors. `contract.check(event)` tells what is wrong with an event.
-4. **What the `TurnSpec` asks**: `system` and `instructions` in the engine's instructions, with the folder's
-   CLAUDE.md and its imports if the engine does not read them (`helper.imported_files`) and the skills
-   (`skills.catalogue(cwd)`, section 6.3); `subagents`; `mode`; `effort`; `add_dirs`; `only_kinds`; `tools_off`.
-   What the engine cannot honour is declared in the matrix (step 8), never ignored.
-5. **MCP servers**: `helper.servers_of(run)` translated to its format; header and env values in its environment,
-   named by its config (section 6.4).
-6. **The policy**: nothing to write for the walls (`walled`, `hidden`, `read_only`, `network`, and `deny` rules on
-   paths, the web and MCP servers are applied by `sandbox.walls_of`). Translate `policy.deny` / `tools_off` to the
-   engine's own rules if it has some and say so in `enforces()` (`deny: "native"`; test it with a real run). A key
-   left at `none` is refused up front by `engines.unsupported` when a turn needs it.
-7. **Cost**: `COST_KIND` `reported` when the engine says dollars, `estimated` from a price list (section 6.5),
-   else `none` (agents' budgets cannot be measured: the matrix says so).
-8. **The matrix and the registry**: nothing to register. Its `CAPS` (honest values for every key of `CAP_KEYS`,
-   section 3; start low, raise when tested) and its `PROVIDERS` / `SUBSCRIPTION` (section 4) are in its module; the
-   registry finds it. `python -m maxxing.engines acme --version` and `engines.problems()` tell whether it loads. A
-   shipped engine also goes into `engines.SHIPPED` (the order of the UI) and `install.sh` (`choose_engine`,
-   `ENGINE`); a model format that `model_fits` cannot guess is the one place of the registry that may need a line.
-9. **Threads and catch-up**: nothing to write - Harness keeps one thread per engine and gives the history the
-   engine missed (section 3.1). Make sure a lost thread is said (`LOST` or `thread_alive`), never silently replaced
-   by an empty one.
-10. **Sign-in, install, version**: `install()` (pinned, no install scripts), `version()`; a subscription sign-in
-    like Codex's (`login_device`: a URL and a code shown in Settings -> Engine, with a timeout and a clear error) and
-    a `signed_in()` that checks more than a file being there.
-11. **The fake CLI** `tests/fake_acme.py`: the shapes of step 1, a thread store (an unknown resume fails like the
-    real one), a record of its invocations, and prompt words for each case (a tool, a slow turn, a provider error).
-12. **The conformance suite**: describe the engine's fake in a `conformance.json` next to its `engine.py` (format:
-    `load()` in `tests/engine_scenarios.py`, model: `docs/dev/engine-template/conformance.json`) and run
-    `maxxing engines test <id-or-folder>`; the scenarios are plain functions, so it needs no test tools. A shipped
-    engine is instead one dict in `ENGINES` of `tests/test_engine_conformance.py` (the docstring of
-    `engine_scenarios.py` lists the fields); the two templates are dropped in a test workspace there and run like
-    the shipped engines. Every scenario runs on the engine through its driver (and through the runner where it needs
-    the whole of Harness): the events are valid, a turn with a tool, a resume, an interrupt then a next message, Stop,
-    a lost thread (unknown to Harness's map, and forgotten by the CLI itself: the `LOST` pattern), a session that goes
-    on with a new thread and the history, the cost of two turns, a short call, the walls (`what enforces calls walls
-    really holds`), `enforces()` complete and consistent with the matrix. A scenario is reported as `n/a: <why>`, never
-    dropped, when `CAPS` says the engine cannot do it or its description says its fake cannot (`shell: null`: no tool
-    runs a command, so the walls cannot be proven; `forget: null`: the fake cannot lose a thread; `calls: null`: no
-    record of the CLI's invocations, a resume is then only seen in the results). What is its own (its config files, its sign-in, its rules) is tested in `tests/test_engines.py`.
-13. **UI and docs**: nothing is needed for the panel (the generic one reads the engine's row, `info`, `NOTE` and
-    `login`); a shipped engine may add texts (`engines.<id>.*`, every language of `web/src/i18n/`) and, only for
-    cards of its own, an entry in `ENGINE_UI` (`web/src/engines/index.tsx`); the user docs - the matrix of
-    `docs/user/40-engines.md`, a page
-    `docs/user/4N-engine-<id>.md` with the same blocks as the others, the help index -, CHANGELOG / CHANGES.
+   resumes a thread, what it prints for an unknown thread, how it is interrupted, where it keeps its data (an env
+   variable to point it under `<state>/engines/<id>/`), how it reads instructions, MCP servers and its model. Record a
+   real run of each case (text, a tool, a resume, an unknown resume, an interrupt, a provider error): the fake copies
+   those shapes.
+2. **The module** from `docs/dev/engine-template/engine.py` (names: 5.4). `setup` puts the engine's data under `home()`
+   (never the user's own config folder), its credentials from the turn's environment (never written by the helper),
+   its instructions and MCP servers in files or its environment, **never on its command line** (`ps` shows it; Linux
+   refuses an argument over 128 KiB). Its own self-update off (the version is pinned).
+3. **The translation** (`Turn.on`): `assistant`, `thinking`, each tool as a `tool_use` with its **kind** and Harness's
+   input fields, its `tool_result`, one `usage` per model call, the turn's cost (`spend`), its errors, and
+   `self.finished = True` at its end of turn. Honour the `TurnSpec`: `system` and `instructions` in the engine's
+   instructions with the folder's CLAUDE.md and imports (`helper.imported_files`) and the skills
+   (`skills.catalogue(cwd)`, 7.2) if it does not read them, `subagents`, `mode`, `effort`, `add_dirs`, `only_kinds`,
+   the MCP servers of `helper.servers_of(run)` in its format (7.3). What it cannot honour is declared in `CAPS`.
+4. **Rules**: nothing to write: the walls apply the policy in Sandbox mode and `CAPS` says `rules: "sandbox"`. Only an
+   engine that really applies deny rules and an agent's rules itself, in every mode, says `rules: "native"`, overrides
+   `enforces()` / `unenforceable()` and tests it with a real run.
+5. **Cost**: `COST_KIND` `reported`, `estimated` from a price list (7.4) or `none` (budgets are then refused);
+   override `can_price(model)` when some models or sign-ins cannot be priced.
+6. **`CAPS`**: an honest value for every key (start low, raise when tested), plus `PROVIDERS` / `SUBSCRIPTION` (6.1).
+   `python -m maxxing.engines acme --version` and `engines.problems()` tell whether it loads.
+7. **Threads**: nothing to write (3.1), but a lost thread must be said (`LOST` or `thread_alive`), never silently
+   replaced by an empty one.
+8. **The fake CLI** (`tests/fake_acme.py`, or the template's): the shapes of step 1, a thread store (an unknown resume
+   fails like the real one), a record of its invocations, prompt words for a tool, a slow turn, a provider error.
+9. **The conformance suite**: describe the fake in a `conformance.json` next to `engine.py` (format: `load()` in
+   `tests/engine_scenarios.py`, model: `docs/dev/engine-template/conformance.json`) and run
+   `maxxing engines test <id-or-folder>`. The 19 scenarios are plain functions: valid events, a tool, a resume, an
+   interrupt then a next message, Stop, a lost thread, a session that goes on with a new thread and the history, the
+   cost of two turns, a short call, a conversation, the walls, `enforces()` consistent with `CAPS`, failures worth
+   retrying. A scenario is reported `n/a: <why>`, never dropped, when `CAPS` says the engine cannot do it or the
+   description says its fake cannot (`shell: null`, `forget: null`, `calls: null`). What is the engine's own (config
+   files, sign-in) is tested in `tests/test_engines.py`.
+
+**Only when it applies**
+
+10. **Sign-in, install, version**: `install()` (pinned, no install scripts), `version()`; a subscription sign-in like
+    Codex's (`login_device`: a URL and a code shown in Settings -> Engine, with a timeout and a clear error) and a
+    `signed_in()` that checks more than a file being there.
+11. **A provider** the engine can go through (6.1).
+
+**Only for an engine shipped in the product (a pull request)**
+
+12. Its id in `engines.SHIPPED` and in `install.sh` (`choose_engine`, `ENGINE`); its fake in `server/tests/` and one
+    dict in `ENGINES` of `tests/test_engine_conformance.py` (the docstring of `engine_scenarios.py` lists the fields);
+    optional texts (`engines.<id>.*`, every language of `web/src/i18n/`) and, only for cards of its own, an entry in
+    `ENGINE_UI`; the user docs (a page `docs/user/4N-engine-<id>.md` with the same blocks as the others, the table of
+    `40-engines.md`, the help index of the `system/help` template), `CHANGELOG.md` and `docs/dev/CHANGES.md`.
+
+**Done when**: `maxxing engines test` and `maxxing doctor` are clean, and in the product
+`cd server && uv run python tests/test_engine_boundary.py` is green (nothing outside `engines/` names the engine).
 
 Good to know when you write the fake and the module:
 
-- **Environment variables**: a variable your module or your fake reads (the program's path, the fake's folder, a switch
-  for tests) must be listed in `FORWARDED_ENV`. A turn runs in the runner's own unit, which receives only the generic
-  names and those the engine modules declare: an unlisted one vanishes there, and the engine works in a test and
-  not in a session. (The conformance run sets them in the process of the test, where they are inherited.)
-- **Invalid events are dropped**: what a helper prints that is not a valid Harness event (`contract.loads`: not JSON,
-  or `contract.check` says what is wrong) is ignored by the reader, never an error. A turn that shows nothing
-  usually printed an event the contract refuses: run `contract.check` on it.
-- **`installed` and `binary()`**: `binary()` returns the program the helper runs, or None (the helper then says the
-  engine is not installed). For an engine that is a Python script, return its path: `version()` runs
-  `<path> --version`, so the script needs a `#!/usr/bin/env python3` line and the executable bit, and `Turn.argv`
-  starts it with `sys.executable` (`engine-template-api`). `info()["installed"]` is a version string or None.
-- **What `quick` needs**: nothing to write, but `CAPS["oneshot"]` is True, the module honours `spec.ephemeral` (no
-  saved thread, no folder instructions) and `spec.only_kinds` (`[]`: offer the model no tool at all: the template's
-  `Turn.argv` filters its tools by it), and a failure comes back as an `error` and a non-ok result.
+- **Environment variables** your module or fake reads (the program's path, the fake's folder, a test switch) must be
+  listed in `FORWARDED_ENV`: a turn runs in the runner's own unit, which receives only the generic names and those the
+  engine modules declare. Unlisted, the engine works in a test and not in a session.
+- **Invalid events are not sent**: `helper.emit` writes a line on stderr and drops an event `contract.check` refuses.
+  A turn that shows nothing usually printed an event the contract refuses.
+- **`binary()`** returns the program the helper runs, or None (the helper then says the engine is not installed). For
+  a Python script return its path: `version()` runs `<path> --version`, so it needs a `#!/usr/bin/env python3` line
+  and the executable bit, and `Turn.argv` starts it with `sys.executable`. `info()["installed"]` is a version or None.
+- **`quick`** needs nothing written, but `CAPS["oneshot"]` is True, the module honours `spec.ephemeral` (no saved
+  thread, no folder instructions) and `spec.only_kinds` (`[]`: no tool at all), and a failure comes back as an `error`
+  and a non-ok result.
 
-### 5.6 Checklist
+## 6. Providers and the shipped engines
 
-| Item | Where |
-|---|---|
-| Module: the names of 5.3, stdlib only | `engines/<id>.py` |
-| `CAPS` honest, every key of `CAP_KEYS`; `enforces()` says how each policy key is applied | `CAPS`, `Driver` |
-| The module loads: no entry in `engines.problems()`, `maxxing doctor` clean | registry |
-| Events valid (`contract.check`), tools by kind, Harness's input fields | `Turn.on` |
-| `init` only after the engine's first output; a lost thread said, never replaced by an empty one | `helper.main`, `LOST` / `thread_alive` |
-| Cost of the turn, usage per model call counted once, an agent's budget enforced | `spend`, `COST_KIND` |
-| Interrupt reaches the engine itself (inside the walls too), Stop ends the turn | `STOP_SIGNAL`, a real run |
-| Memory, skills, MCP servers and secrets in its files or environment, never on its command line | `setup` |
-| Providers (`PROVIDERS`, `SUBSCRIPTION`), model format (`model_fits`), `API_DOMAINS`, `CREDENTIAL_ENV`, texts; `SHIPPED` and `install.sh` for a shipped engine | 4, 5.3, 5.5 |
-| `cd server && uv run python tests/test_engine_boundary.py` green: nothing outside `engines/` names it | tests |
-| Fake CLI + its entry in the conformance suite, green (`uv run pytest -q tests/test_engine_conformance.py`) | `tests/` |
-| User page `docs/user/4N-engine-<id>.md`, the matrix of `40-engines.md`, the help index | docs |
+Who the models are paid to, then what is particular to each shipped engine.
 
-## 6. The same rules for every engine
+### 6.1 Providers
 
-### 6.1 Harness's sandbox (`engines/sandbox.py`, `sandbox: "harness"`)
+`providers.py` is data: `PROVIDERS`, one entry each: `id`, `label`, `kind` (`subscription`: signed in by its engine,
+Claude / ChatGPT; `key`: an API key of the vault), `env` (the variable the engines read), `engines` (who may use it),
+`anthropic` / `openai` (its compatible API URLs), `quota` (`claude` | `chatgpt` | `openrouter` | ""), `catalog` (public
+model list), `url` (where to get a key). Today: Claude subscription, ChatGPT subscription, OpenRouter, Anthropic API,
+OpenAI API.
 
-Claude Code's sandbox only wraps its shell commands; an engine without one is wrapped whole by its helper
-(`sandbox.popen` instead of `subprocess.Popen`, with the `Box` of `sandbox.prepare(spec, protect)` kept in
-`run.box`; a missing `bwrap` / `socat` = an error result naming `maxxing agents sandbox-setup`). The walls come from
-the turn's `Policy` (section 2.3), the same one Claude Code's settings are made from: `agent_guard.policy` /
-`chat_policy` for an agent, `agent_guard.topic_policy` for a topic in mode Sandbox (`walled`, `write`, `read_only`,
-`hidden`, `read`, `network`, `outside`), plus the turn's forbidden tools (6.2). `sandbox.walls_of(spec, protect)` ->
-`{deny_read, allow_read, write, deny_write, domains, no_web_tool, mcp_off, outside}` or None (no wall: the engine
-runs as before).
+- **Keys are selected, never taken**: `config.providers.<id>.key` = the NAME of the vault entry chosen in Settings ->
+  Providers (`PUT /api/providers/{id}`, `maxxing engines provider <id> <KEY>`). A vault entry named like `env` is only
+  offered (`suggested`).
+- A turn gets every selected key its engine may use under `env` (`providers.engine_env`), whatever the vault entry is
+  called; Claude Code on `openrouter/...` also gets `ANTHROPIC_BASE_URL` = the provider's `anthropic` URL,
+  `ANTHROPIC_AUTH_TOKEN` = the key, `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` emptied, `ANTHROPIC_DEFAULT_*_MODEL`
+  = the model. Codex on `openrouter/...`: `model_provider = "openrouter"` in its profile (Responses API,
+  `OPENROUTER_API_KEY`).
+- `providers.missing_for` refuses a model of a key provider without its key; `connected` = a selected key that still
+  exists; `openrouter_usage` (credits, `GET /api/v1/key`, cached 2 min) feeds Settings -> Providers and the sidebar.
 
-bubblewrap: `--cap-drop ALL` (no mount, no ptrace), `--unshare-pid/ipc/uts/cgroup-try`, `--die-with-parent`, its
-own `/proc` (the server's processes and their environment are invisible) and `/dev`, `/sys` read only, `/run` masked
-(tmpfs: no systemd, D-Bus or Docker socket; only the target of `resolv.conf` re-bound), `--ro-bind / /` (or
-`--bind / /` when only the network or MCP is walled), a private `/tmp` (tmpfs; the turn's folder stays visible read
-only when it lives in /tmp), the `write` folders bound read-write (again after the denied ones, so a writable folder
-under a hidden one comes back), `deny_read` hidden (tmpfs on a folder, `/dev/null` on a file; globs expanded),
-`allow_read` re-bound read only, `deny_write` re-bound read only, then the engine's own folders writable (`own`:
-`<state>/engines/<id>`: sessions, sign-in) and its program read only (`<own>/npm`, `MAXXING_<ID>_BIN` anywhere).
+**Adding a provider** (Grok, Gemini, Kimi, DeepSeek...): one entry in `PROVIDERS` (its `env`, the `engines` that can
+use it, its compatible URLs); if an engine with its own provider must go through it, add the id to that engine's `via`
+and handle it in `engine_env` (Claude Code: an Anthropic-compatible URL) or the helper (Codex: an OpenAI
+Responses-compatible `model_providers` entry); a `quota` reader in `providers.py` if it has one; tests in
+`test_engines.py`. Nothing else changes: Settings -> Providers and the model lists read the registry.
 
-`sandbox.PERSIST`, one list, stays read only even where writing is allowed: whatever would run later outside the
-sandbox (`/etc`, `/usr`, `/boot`, `/var/spool`, `/var/lib/{systemd,dpkg,apt}`, the shell start-up files, `~/.ssh`,
-`~/.gitconfig`, `~/.npmrc`, `~/.config/{git,systemd,autostart,environment.d}`, `~/.local/bin`, Claude Code's program
-and `~/.claude.json`; Harness's code, state, extensions, the `.claude` / `.mcp.json` / `.maxxing.json` / `agent.json`
-of topics and agents, the `.git/hooks` and `.git/config` of clones). A missing `~/` entry is kept missing: its folder
-is sealed read only and its other entries re-bound writable.
+### 6.2 Claude Code (`ready`, the reference)
 
-Last, a launcher (`SECCOMP_EXEC`, `python -I -S`) sets `no_new_privs` and a seccomp filter (`socket(AF_UNIX)` and
-`io_uring_setup` -> EPERM, x32 refused, a foreign ABI killed) and execs the engine, after `socat` (network walls) is
-already listening: no local service can be asked to run something outside. x86-64 and ARM64 only
-(`sandbox.ARCHES`); elsewhere `prepare` refuses a walled turn with the reason, never runs it unfiltered. Inside, the
-engine runs in full access (Codex `--dangerously-bypass-approvals-and-sandbox`, OpenCode `--auto`): nothing is
-retried outside, so a topic's sandbox needs no approval tool (the runner adds it only for a `native` sandbox).
+Driver in the runner's process (`claude -p`, stream-json). `rules: native`: its settings, sandbox and hook apply
+Harness's policy in every mode (`claude_code.policy_settings`). Reads CLAUDE.md natively; owns the MCP store (7.3);
+the only engine that reports a thread's running cost (`thread_cost_total`), has quotas, plan mode, approvals, side
+questions and images. Claude subscription or Anthropic key; `openrouter/...` models go through OpenRouter's Anthropic
+API with a thread of their own (`claude-code@openrouter`).
 
-Known limits: a missing persistent file inside the workspace can still be created (a topic's `.claude/settings.json`
-when it has none); clones deeper than `topics/*/*` are not covered; with no writing wall `/tmp` is the server's (its
-unix sockets stay unreachable); without capabilities, files of other system users become unreadable inside.
+### 6.3 OpenCode (`beta`, `engines/opencode.py`)
 
-Network: `domains` None = the server's network (a topic's sandbox: any public site). A list = `--unshare-net` and a
-CONNECT / plain-HTTP proxy of the helper (`sandbox.Proxy`, allow-list of host names, `*.example.com` allowed) on a
-unix socket bound inside, exposed by `socat` on `127.0.0.1:3128` with `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`; the
-allow-list = the agent's domains + the engine's `API_DOMAINS` (OpenCode: OpenRouter, Anthropic, OpenAI, models.dev,
-opencode.ai; Codex: OpenAI, ChatGPT sign-in, OpenRouter). The proxy opens CONNECT to port 443 and plain HTTP to port
-80 only. An MCP server the agent may not use is never handed to the engine (`mcp_bridge.servers` filters it).
+- **Program**: pinned `PIN` installed by `maxxing engines install opencode` (npm, this platform's package only);
+  `MAXXING_OPENCODE_BIN` in tests. Data in XDG folders under `<state>/engines/opencode/home`; `HOME` stays the real
+  one, so `~/.claude/skills` is still found.
+- **Per message**: `opencode run --standalone --format json --thinking --auto -m <model> [-s <thread>]`, the message
+  on stdin. Its config goes in `OPENCODE_CONFIG_CONTENT`: `instructions` (the imports of the folder's CLAUDE.md, a
+  file with Harness's notes and the skills catalogue), the MCP servers, and, for a short internal call only, the
+  permission denials of `only_kinds`. Nothing else is written: no rule, no switch.
+- **Threads**: the map `threads.json`; a session gone from its database = lost (`thread_alive`). Interrupt = SIGTERM
+  to OpenCode itself.
+- **Models**: any `provider/model` whose provider's key is selected (`PROVIDER_KEYS`); default
+  `openrouter/openrouter/free`. Cost reported for each step (`spend`: past `spec.budget_usd` the turn is interrupted,
+  `stop_reason: "budget"`).
+- **Left as it is**: its own scheduler, its image and video tools, its cache warming.
+- **Declared**: no approvals, "Add to task", side question, plan mode, pictures, sub-agents, effort levels, questions
+  to the user (`ask_user: false`); an agent's own rules refused (`guard: none`); rules only in Sandbox mode (section 4).
 
-Policy rules as walls (an engine with `TOOL_RULES` false, such as Codex, has no rules of its own to refuse a path with):
-the `read(path)` deny rules of the policy ("Protect the secrets", `sandbox.protected`) become hidden files; the
-`edit(path)` / `write(path)` deny rules (a topic's own settings, the servers' list: `sandbox.unwritable`) become files
-re-bound read only. A file that does not exist yet cannot be mounted read only, so `sandbox.Created` lists what exists
-before the turn and `sweep()` removes, after it, any file the turn created where the policy forbids writing, and the
-session says which. `sandbox.unreadable(path, policy)` answers for what a helper reads itself, outside the walls (the
-vault, hidden paths, `read` deny rules, globs included). A rule that no wall can express is never dropped: the turn is
-refused (`unenforceable`, 6.2). bubblewrap or `socat` missing is an explicit refusal too, with the way to fix it
-(`maxxing agents sandbox-setup`), for light walls as well as full ones; so is a processor other than x86-64 and ARM64.
+### 6.4 Codex (`beta`, `engines/codex.py`)
 
-`maxxing` inside the walls (`sandbox.CliRelay`): as a plain `maxxing …` in Claude Code's sandbox (`excludedCommands`),
-it runs outside them. Every `maxxing` of the turn's PATH (resolved: `/usr/local/bin/maxxing` is a link) is covered
-by a read-only client (`CLI_SHIM`, `python -IS`, stdlib); it connects to `127.0.0.1:$MX_CLI_PORT` (3129 inside a
-network of its own, else a free port of the server's loopback), exposed by `socat` (started before the seccomp
-filter) on the relay's unix socket. The relay, in the helper (so in the turn's unit), checks the sandbox's token
-(`MX_CLI_TOKEN`, 32 random bytes, only in the engine's environment), then runs the real first `maxxing` of the PATH
-with the turn's environment and folder (a folder that exists only inside, its own `/tmp`, falls back to the turn's)
-and streams stdin / stdout / stderr / the exit code (frames: kind byte + 4-byte length; in `H` `I` `E`, out `O` `R`
-`X`). The agent guard then finds the turn by its cgroup, as for Claude Code. Without it, the command ran inside: the
-state hidden or read only, the agent "not found", and an agent's own conversation refused `maxxing agents cron
-<itself>`. A dropped client kills its command; the relay closes with the engine. **The relay has no allowlist of
-sub-commands**:
-it checks the token, the number of arguments (`CLI_ARGS_MAX`) and that they are strings, then runs `maxxing` with
-whatever arguments the engine gives, exactly as Claude Code's `excludedCommands` lets its sandbox run `maxxing`. What
-limits the command is the turn's own environment and the agent guard, not a list of verbs.
+- **Program**: `@openai/codex` `PIN`, this platform's npm package only (`--ignore-scripts`) under
+  `<state>/engines/codex/npm`; binary `node_modules/@openai/codex-<plat>/vendor/<rust triple>/bin/codex`
+  (`MAXXING_CODEX_BIN` in tests).
+- **Per message**: `codex exec -C <cwd> --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox
+  -c cli_auth_credentials_store="file" -c check_for_update_on_startup=false -p mx-<thread> [-m model] [--ephemeral]
+  [resume <thread>] -`, the message on stdin (`--ephemeral` for a one-shot call). Harness's thread id -> Codex's
+  `thread_id` in `<state>/engines/codex/threads.json`. Codex runs in full access: the walls, when the turn has some,
+  are Harness's.
+- **Profile** `$CODEX_HOME/mx-<thread>.config.toml` (0600, written by `setup`, removed at the process's end):
+  `developer_instructions` (folder `CLAUDE.md` + imports + appended prompt + skills catalogue + MCP note),
+  `mcp_servers.<name>` (7.3), `model_reasoning_effort`, the OpenRouter `model_providers` entry for `openrouter/...`.
+  Nothing of it on the command line. `$CODEX_HOME/config.toml` (written when missing) holds only the file credential
+  store (a server has no keyring) and `check_for_update_on_startup = false` (the version is pinned). Everything else
+  (its memories, apps, plugins, web search) is left as Codex has it.
+- **Events** (`exec --json`) -> protocol: `thread.started` (then `init`), `item.started` / `updated` / `completed` of
+  commands, MCP tools, web searches, file changes and todo lists -> `tool_use` at once (running card) then
+  `tool_result`; `agent_message` -> text (held until the next item so it carries its usage); `reasoning` -> thinking;
+  `error` items ("Reconnecting… 2/5") are notices, the last one the error when Codex gives up without `turn.failed`.
+  Exit 1 with nothing printed: its `Error: …` line (`no rollout found for thread id` = a lost thread, 3.1).
+- **Tokens, model, context** (`codex.Rollout`): read from Codex's own record of the thread
+  (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`, tailed while the turn runs): `turn_context.model` = the
+  model that answered, `token_count.info.total_token_usage` = the thread's totals (the turn = the difference),
+  `last_token_usage` = the last model call (its `input_tokens` hold the cached ones, `output_tokens` the reasoning
+  ones: neither is added again), `model_context_window`. Without a rollout (a one-shot call): `turn.completed.usage`.
+- **Sign-in**: `CODEX_HOME=<state>/engines/codex/codex-home` (never `~/.codex`). ChatGPT plan: `codex login
+  --device-auth` (`codex.login_device(timeout)`: the URL and the code to enter, killed after 15 minutes or by
+  `login_cancel`; `login_error` says what to do when the code expired or "Device code authorization" is off in ChatGPT
+  -> Settings -> Security); else the OpenAI key selected (`OPENAI_API_KEY` -> `CODEX_API_KEY`); or an `openrouter/...`
+  model with the OpenRouter key. `signed_in()`: an `auth.json` with a refresh token or a key, accepted by `codex login
+  status`, and no turn refused for the sign-in since (`mark_signed_out`). Codex refreshes its token itself; a refresh
+  lost to a race shows as "refresh token already used" and the sign-in is asked again.
+- **Steer / Stop**: SIGINT to the Codex process itself (inside the sandbox too: `helper.engine_pids`), which records
+  the turn as aborted and exits; its group is killed after `GRACE_S` if it is still there. The next message resumes
+  the thread.
+- **Budgets**: refused when the turn cannot be priced (`Driver.can_price`: a ChatGPT plan, paid by the month, or a
+  model without a list price).
+- **Declared**: no approvals, plan mode, "Add to task", side question, sub-agents, questions to the user; an agent's own
+  rules refused (`guard: none`); rules only in Sandbox mode (section 4), which needs bubblewrap; no pictures.
 
-MCP servers: Claude Code starts its own outside its sandbox; an engine starts them itself, so inside. The helper
-makes the relay before the engine's config (`sandbox.make_relay` -> `run.box.relay`, its environment set by `use_env`
-after `setup`); `helper.servers_of` then gives the engine, for each local server, the shim instead
-(`relay.add_mcp(name, command, environment)` -> `python -IS <shim> --mx-relay PORT TOKEN --mx-mcp NAME`: on the
-command line, Codex filters the environment of its servers). The relay starts only a server registered for the
-turn, with no extra argument, with the turn's environment plus the server's own (its secrets never reach the
-engine's environment). So `npx` servers (their cache in `~/.npm`, read only inside), the Harness Browser's
-"take over" (its requests are files in the state) and the Browser / Devices tools of an agent with a network of its
-own (Harness's server on 127.0.0.1) work as on Claude Code. Remote servers are reached by the engine: their host
-names join the proxy's allow-list (`sandbox.mcp_hosts`).
+### 6.5 Not planned
 
-"Protect the secrets" on an engine without tool rules (matrix `tool_rules` false: Codex, `TOOL_RULES` of its
-module): the `read(path)` deny rules of the policy (`spawn.protected_paths`) become hidden files
-(`sandbox.protected`), in its
-walls or, without walls, in light ones (`sandbox.light`: `--dev-bind / /` + the hidden files + the relay, no other
-limit, no seccomp: a session with full access). `~/.ssh` stays visible (git and ssh of its commands), as for Claude
-Code's commands. Without bubblewrap the turn is refused with the way to fix it (`sandbox.prepare`): light walls are
-never skipped
-(see "Policy rules as walls" below). A file hidden this way reads as "Permission denied" (`/dev/null` on a `nodev`
-folder) or empty.
+Gemini CLI: Google moved consumer accounts to another CLI (June 2026); Gemini models are reachable through OpenCode
+with a key.
 
-What an engine does by itself is turned off where Harness does it: OpenCode's automations (`automations: false`)
-and image / video tools (permissions `generate_image`, `generate_video`: billed apart from the turn's cost); Codex's
-`codex.FEATURES_OFF` (memories, ChatGPT apps and plugins, browser and computer use, hooks, MCP dependency install,
-the daemon, image generation, tool suggestions). OpenCode's cache warming runs only while its process lives (one
-turn) and is not configured: nothing to turn off.
+## 7. What every engine shares
 
-Environment (`providers.engine_env`, `providers.credentials`): an engine other than Claude Code loses every known
-credential (every engine's `CREDENTIAL_ENV`, keys exposed from the vault, an agent's named keys; `DROPS_CREDENTIALS`
-of a module replaces that list) and gets only the key selected
-in Settings -> Providers for the provider of its model; Claude Code on a subscription never gets a provider key.
-Known limit: the engine's own sign-in (its folder, that one key) is readable by its commands, as Claude Code's
-sign-in variables are.
+Services of Harness that sit next to the engine and work the same whichever one is active.
 
-Tests: `MAXXING_SANDBOX_WRITABLE` (colon-separated folders) adds writable folders (the fake CLIs' records);
-`tests/test_engine_sandbox.py` runs real walls where bubblewrap exists.
+### 7.1 The workspace format is Harness's
 
-### 6.2 An agent's forbidden tools as walls
+`CLAUDE.md` and `memory.md` (with `@memory.md` imports) and `.claude/skills/*/SKILL.md` are the workspace's own names
+for instructions, memory and skills, at every level, whatever engine runs. An engine that reads them natively (`CAPS`
+`memory: native`) gets them by itself; every other engine has them injected by its helper (`memory: injected`:
+`helper.imported_files`, and the levels above the folder go with the turn unless `Engine.loads_upper_memory`). An
+agent's tool rules (`tools`, `rules` in `agent.json`, a topic's "Always allow" list, the `claude_deny` setting) are
+stored in one syntax, parsed by `engines/rules.py` (2.3); nothing was migrated, which is why `claude_deny` keeps its
+name.
 
-`sandbox.tool_walls(tools_off, policy_deny)` reads the rules of section 2.3 by kind (`rules.parse`, so Claude
-Code's own words count too): `write` and `edit` forbidden as a whole -> `write: []` (every folder read only but the
-engine's own); `fetch` and `web_search` -> `domains: []` (no site but the engine's API) and `no_web_tool` (Codex
-`web_search = "disabled"`); `mcp(<server>)` or `mcp(<server>/<tool>)` -> the server is not given (`mcp_off`: a wall
-cannot tell its tools apart). A shell forbidden with writing and the web also forbidden = a shell that only reads:
-accepted. What is left (`unenforceable`: a fine rule such as `shell(rm:*)`, a shell alone, `read` of a folder not
-hidden by "Protect the secrets") needs the engine's rules (`tool_rules: true`: Claude Code, OpenCode's permissions);
-otherwise `engines.unsupported` refuses the turn up front and names the rules (also a `claude_deny` rule in the
-config). Path rules of the policy (`read(/x/**)`, `edit(/x)`) are hidden files or the engine's own, not walls.
-
-### 6.3 Skills (`engines/skills.py`)
+### 7.2 Skills (`engines/skills.py`)
 
 `skills.catalogue(cwd)`: the SKILL.md files of Claude Code's `skills` folder, then of `.claude/skills` in every folder
 from the workspace down to `cwd` (the nearer wins on a name), as a short list (name, description, path; at most 120)
-appended to the engine's instructions (Codex `developer_instructions`, OpenCode's instructions file). The engine
-reads a SKILL.md when a task matches, as Claude Code does.
+appended to the engine's instructions (Codex `developer_instructions`, OpenCode's instructions file). The engine reads
+a SKILL.md when a task matches, as Claude Code does.
 
-### 6.4 MCP servers (`engines/mcp_bridge.py`) and the MCP store
+### 7.3 MCP servers (`engines/mcp_bridge.py`) and the MCP store
 
-**The MCP store.** Harness's list of MCP servers (Settings -> MCP, `maxxing mcp`), their state and their OAuth
-sign-ins are kept behind one interface, `engines.mcp_store()`: the module of the first engine that has a
-`mcp_store()` function (`McpUnavailable`, with the reason, when none does: a call fails, never an empty list).
-Today that is Claude Code's own configuration (`engines/claude_mcp.py`, reached by `claude_code.mcp_store()`), the one
-list of servers for every engine, so a server signed in once is signed in for all. `maxxing/mcp.py` and
-`maxxing/mcp_auto.py` are the store itself (importing them gives it). Another store must provide what the rest of
-Harness calls: `servers()`, `add(name, spec, where)`, `remove(id)`, `check()`, `overview()`, `export()`,
-`restore(items)`,
-`on_workspace_change(change)`, `login_start` / `login_finish` / `login_cancel`, `oauth_tokens()` (the valid
-tokens by server name and URL), `McpError`, and `auto` (the part that chooses the servers of a turn: `plan`,
-`candidates`, `resolve`, `record_used`...). Nothing else may read or write a vendor's file for this.
+**The MCP store.** Harness's list of MCP servers (Settings -> MCP, `maxxing mcp`), their state and their OAuth sign-ins
+are kept behind one interface, `engines.mcp_store()`: the module of the first engine that has a `mcp_store()` function
+(`McpUnavailable`, with the reason, when none does: a call fails, never an empty list). Today that is Claude Code's own
+configuration (`engines/claude_mcp.py`, reached by `claude_code.mcp_store()`), the one list of servers for every
+engine, so a server signed in once is signed in for all. `maxxing/mcp.py` and `maxxing/mcp_auto.py` are the store
+itself (importing them gives it). Another store must provide what the rest of Harness calls: `servers()`,
+`add(name, spec, where)`, `remove(id)`, `check()`, `overview()`, `export()`, `restore(items)`,
+`on_workspace_change(change)`, `login_start` / `login_finish` / `login_cancel`, `oauth_tokens()` (the valid tokens by
+server name and URL), `McpError`, and `auto` (the part that chooses the servers of a turn: `plan`, `candidates`,
+`resolve`, `record_used`...). Nothing else may read or write a vendor's file for this.
 
 `mcp_bridge.servers(spec, cwd, engine)` -> Claude Code configs: those of `spec.mcp_configs` (Harness's own servers;
 with `mcp_auto`, the servers chosen for the turn), plus, when the turn is not `spec.mcp_strict`, every server Claude
-Code would load in the folder (`mcp_auto.candidates`: user scope, local and approved project ones). `${VAR}` /
-`${VAR:-default}` are expanded from the turn's environment (the Keys vault). An http/sse server without an
-`Authorization` header that has an OAuth token in Claude Code's `.credentials.json` (`mcpOAuth`, matched on
-`serverName` and `serverUrl`) gets `Authorization: Bearer` while the token is valid (> 60 s left); an expired one is
-not passed, marked in `<state>/engines/mcp-auth.json` (`{server: {engine: time}}`, cleared at the next valid use),
-named in the instructions (`mcp_bridge.note`) and shown by `GET /api/mcp` (`engine_auth`) as "To reconnect for
-<engine>" (Settings -> MCP, Connect = Claude Code's sign-in, reused by every engine). `helper.servers_of(run)`
-translates them (`helper.translate`, OpenCode's own format); an agent's forbidden servers are already left out
-(`sandbox.mcp_allowed`). Codex's helper writes no
-secret anywhere: header values go in Codex's environment as `MX_MCP_<n>_H<i>`, named by
-`mcp_servers.<k>.env_http_headers`; a stdio server's env values as `MX_MCP_<n>_<NAME>` (two servers may both want
-`API_KEY`), forwarded by `env_vars` and renamed back by `/bin/sh -c 'NAME="$MX_MCP_<n>_NAME" exec "$0" "$@"'` in front
-of its command.
+Code would load in the folder. `${VAR}` / `${VAR:-default}` are expanded from the turn's environment (the Keys vault).
+An http/sse server without an `Authorization` header that has an OAuth token in Claude Code's `.credentials.json`
+gets `Authorization: Bearer` while the token is valid (> 60 s left); an expired one is not passed, marked in
+`<state>/engines/mcp-auth.json`, named in the instructions (`mcp_bridge.note`) and shown by `GET /api/mcp`
+(`engine_auth`) as "To reconnect for <engine>". `helper.servers_of(run)` translates them (`helper.translate`); an
+agent's forbidden servers are left out (`sandbox.mcp_allowed`). Codex's helper writes no secret anywhere: header values
+go in its environment as `MX_MCP_<n>_H<i>`, named by `mcp_servers.<k>.env_http_headers`; a stdio server's env values as
+`MX_MCP_<n>_<NAME>`, renamed back by a `/bin/sh -c` in front of its command. Inside the walls, local servers run
+outside them (A.7).
 
-### 6.5 Cost
+### 7.4 Cost
 
-An engine that reports no dollars gets an estimate (`cost: "estimated"`): Codex prices its tokens at the list prices
-of OpenRouter's public catalogue (`openai/<model>` or the OpenRouter model; fresh input, cached input and output
-priced apart), cached a day in `<state>/engines/codex/prices.json` (`MAXXING_CODEX_PRICES_URL`, a `file://` URL in
-tests); an unknown model costs 0. The model priced is the one that answered (Codex's record of the turn), so a
-session without a model set (Codex's own default) is priced too. Also on a ChatGPT plan (paid by the month): the
-agents' budgets stay measurable and enforced (`Turn.spend` with this turn's cost, checked every second while Codex
-works). A turn that ends without a reported cost (killed, crashed) is priced from its tokens by
-`Engine.estimate_cost(model,
-usage)` (`agent_cost`; 0.0 when the engine has no price list). A budget (an agent's daily limit, `TurnSpec.budget_usd`)
-needs a cost: `engines.unsupported(budget=True)` refuses it when `CAPS` `cost` is `none`. A helper reports **the cost
-of the turn** (`cost_usd`), never a thread's running total (only Claude Code
-does: `thread_cost_total`, section 2.1).
+An engine that reports no dollars gets an estimate (`cost: "estimated"`): Codex prices its tokens at the list prices of
+OpenRouter's public catalogue (`openai/<model>` or the OpenRouter model; fresh input, cached input and output priced
+apart), cached a day in `<state>/engines/codex/prices.json` (`MAXXING_CODEX_PRICES_URL`, a `file://` URL in tests); an
+unknown model costs 0. The model priced is the one that answered (Codex's record of the turn). On a ChatGPT plan (paid
+by the month) the figure is a shown estimate, but **a budget is refused** there (`can_price`): what the turn costs
+cannot be known. With a priced model on a key, an agent's budget is enforced (`Turn.spend` with this turn's cost,
+checked every second while Codex works). A turn that ends without a reported cost (killed, crashed) is priced from its
+tokens by `Engine.estimate_cost(model, usage)` (`agent_cost`; 0.0 when the engine has no price list). A budget (an
+agent's daily limit, `TurnSpec.budget_usd`) needs a cost: `engines.unsupported(budget=True, model=)` refuses it when
+`CAPS` `cost` is `none` or the driver says it cannot price the model. A helper reports **the cost of the turn**
+(`cost_usd`), never a thread's running total (only Claude Code does: `thread_cost_total`, 2.1).
 
-## 7. The installer
+### 7.5 The installer
 
 `install.sh` asks which engine runs the sessions (`choose_engine`: Claude Code recommended, Codex, OpenCode; `ENGINE=`
 without a terminal, default `claude-code`; a re-run keeps the configured `engine`). Claude Code is installed in every
-case (the reference engine). Another engine: step "Engine (<id>)" = `maxxing engines install
-<id>` then `maxxing engines use <id> --before-sign-in`; the web onboarding's "Connect" step shows that engine's panel
-and Settings -> Providers.
+case (the reference engine). Another engine: step "Engine (<id>)" = `maxxing engines install <id>` then `maxxing
+engines use <id> --before-sign-in`; the web onboarding's "Connect" step shows that engine's panel and Settings ->
+Providers.
 
-## 8. Bumping a pinned version
+### 7.6 Bumping a pinned version
 
 Engines move fast (OpenCode: ~15 releases a month, renamed tools and permissions; Codex: weekly). For each bump: read
 the release notes, run a real turn (text, a tool, a resume, an unknown resume, an interrupt, a provider error) with
@@ -840,103 +821,114 @@ the release notes, run a real turn (text, a tool, a resume, an unknown resume, a
 fake's shapes, update the fake and the translation (`Turn.on`) if a tool, a field or an error text was renamed, run
 `tests/test_engines.py` and `tests/test_engine_conformance.py`, then move `PIN`.
 
-## 9. Engines today
-
-| Engine | Helper | Status | Notes |
-|---|---|---|---|
-| Claude Code | none (`claude_code.py` translates in the runner's process) | ready | the reference; Claude plan or Anthropic key; `openrouter/...` models through OpenRouter's Anthropic API (own thread `claude-code@openrouter`) |
-| OpenCode | `engines/opencode.py` | preview | `opencode run --standalone --format json` per message (message on stdin), XDG folders under `<state>/engines/opencode/home`, thread map `threads.json` (a session gone from its database = lost, `thread_alive`); interrupt = SIGTERM to OpenCode itself; any `provider/model` with its provider's key selected; permissions v2 `[{action, resource, effect}]` (last rule wins) carry the path deny rules and the turn's forbidden tools (`deny: native` in `enforces()`); cost of each step reported (`spend`: past `spec.budget_usd` the turn is interrupted, `stop_reason: "budget"`); Harness's sandbox (6.1); no approvals, no Add to plan, no side question, no plan mode, no pictures, no sub-agents, no effort levels, an agent's own `rules` refused (`guard: none`) |
-| Codex | `engines/codex.py` | preview | below |
-| Gemini CLI | – | not planned | Google moved consumer accounts to another CLI (June 2026); Gemini models are reachable through OpenCode with a key |
-
-### 9.1 Codex
-
-- **Program**: `@openai/codex` `PIN` 0.172.0, this platform's npm package only (`--ignore-scripts`) under
-  `<state>/engines/codex/npm`; binary `node_modules/@openai/codex-<plat>/vendor/<rust triple>/bin/codex`
-  (`MAXXING_CODEX_BIN` in tests).
-- **Per message**: `codex exec -C <cwd> --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox
-  -c cli_auth_credentials_store="file" -c check_for_update_on_startup=false <-c features.X=false ...>
-  -p mx-<thread> [-m model] [--ephemeral] [resume <thread>] -`, the message on stdin; `--ephemeral` for a one-shot
-  call (no rollout). Harness's thread id -> Codex's `thread_id` in `<state>/engines/codex/threads.json`.
-- **Profile** `$CODEX_HOME/mx-<thread>.config.toml` (0600, written by `setup` for the process, removed at its end;
-  left ones go after two days): `developer_instructions` (folder `CLAUDE.md` + imports + appended prompt + skills
-  catalogue + MCP note), `mcp_servers.<name>` (6.4), `web_search = "disabled"` (web forbidden),
-  `model_reasoning_effort`, the OpenRouter `model_providers` entry for `openrouter/...`. Nothing of it on the command
-  line (`ps`, the 128 KiB limit of one argument). `$CODEX_HOME/config.toml` (written when missing): the sign-in in
-  `auth.json` (`cli_auth_credentials_store = "file"`: no keyring on a server, and the sandbox sees only this folder),
-  no update check, no memories of its own.
-- **Events** (`exec --json`) -> protocol: `thread.started` (thread id; the init event follows it), `item.started` /
-  `item.updated` of `command_execution`, `mcp_tool_call`, `web_search` -> the `tool_use` at once (running card), its
-  `item.completed` -> the `tool_result`; `agent_message` -> text (held until the next item so it carries its usage),
-  `reasoning` -> thinking, `file_change` -> one `Write` (add) / `Edit` per file, `mcp_tool_call` ->
-  `mcp__<server>__<tool>` (an error: its message), `web_search` -> `WebSearch` ("Searched: <query>"), `todo_list`
-  (started / updated / completed) -> `TodoWrite` when the list changed; `error` items and top-level `error` events
-  ("Reconnecting… 2/5") are notices - the last one is the error when Codex gives up without `turn.failed`;
-  `turn.failed` -> `API Error (codex): ...` + `result` `is_error`. Exit 1 with nothing printed: its `Error: …` line
-  (`no rollout found for thread id` = a lost thread, section 3.1).
-- **Tokens, model, context** (`codex.Rollout`): read from Codex's own record of the thread,
-  `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl` (tailed while the turn runs): `turn_context.model` = the
-  model that answered (also when none was given: Codex's default, else the first of `codex debug models` by
-  `priority`), `token_count.info.total_token_usage` = the thread's totals (the turn = the difference with the totals
-  before it), `last_token_usage` = the last model call (the context: its `input_tokens` hold the cached ones,
-  `output_tokens` the reasoning ones - neither is added again), `model_context_window`. Without a rollout (a one-shot
-  call): `turn.completed.usage`. Cost estimated (6.5).
-- **Sign-in**: `CODEX_HOME=<state>/engines/codex/codex-home` (never `~/.codex`). ChatGPT plan: `codex login
-  --device-auth` (`codex.login_device(timeout)`: the URL and the code to enter, killed after 15 minutes or by
-  `login_cancel`; `login_error` turns its output into what to tell - the code expired, or "Device code authorization"
-  to turn on in ChatGPT -> Settings -> Security, by an admin on a Team / Enterprise / Edu workspace); else the OpenAI
-  key selected (`OPENAI_API_KEY` -> `CODEX_API_KEY`); or an `openrouter/...` model with the OpenRouter key.
-  `signed_in()`: an `auth.json` with a refresh token or a key, accepted by `codex login status` (run again when the
-  file changes), and no turn refused for the sign-in since it was written (`mark_signed_out`: a 401, a refresh token
-  expired, revoked or already used). Codex refreshes its token itself, under its own `auth.lock` in `CODEX_HOME`;
-  Harness adds no lock (one around every turn would run them one at a time) - a refresh lost to a race shows as
-  "refresh token already used" and the sign-in is asked again.
-- **Steer / Stop**: SIGINT to the Codex process itself (inside the sandbox too: `helper.engine_pids`), which records
-  the turn as aborted and exits; its group is killed after `GRACE_S` if it is still there. The next message resumes
-  the thread.
-- **Limits** (matrix): no approvals, no plan mode, no Add to plan, no side question, an agent's own `rules` refused
-  (`guard: none`); sandbox and an agent's forbidden
-  writing / web / MCP servers by Harness's sandbox (6.1-6.2), finer tool rules refused (`tool_rules: false`); no
-  images.
-
-## 10. The workspace format is Harness's
-
-Some file names look like Claude Code's and are not engine details: they are the format of the **workspace**, which
-belongs to Harness and is the same whatever engine runs.
-
-- `CLAUDE.md` and `memory.md` (with `@memory.md` imports) are the workspace's own names for instructions and memory,
-  at every level (global, project, topic). An engine that reads them natively (`CAPS` `memory: native`) gets them by
-  itself; every other engine has them injected by its helper into its instructions (`memory: injected`, the folder's
-  `CLAUDE.md` and the files it imports, `helper.imported_files`), and the levels above the folder go with the turn
-  unless `Engine.loads_upper_memory`. The names are kept for every engine, not renamed per engine.
-- Skills are `SKILL.md` files in `.claude/skills` (workspace, project, topic folders): the workspace's own place for
-  them. An engine without native skills gets the list in its instructions and reads a skill when a task matches
-  (`CAPS` `skills`, 6.3).
-- An agent's tool rules (`tools`, `rules` in `agent.json`, a topic's "Always allow" list, the `claude_deny` setting)
-  are stored in **one syntax**, parsed by `engines/rules.py`: Harness's neutral rules (`kind`, `kind(pattern)`) and
-  the tool names of Claude Code, which count by the kind of the tool (`NATIVE_KIND`) on any other engine. Rules stored
-  before the contract stay valid, no file was migrated. The setting `claude_deny` keeps its old name for that reason.
-
-## 11. What is still engine-specific outside the gateway
+## 8. What is still engine-specific outside the gateway
 
 Not everything is behind the contract yet. `server/tests/engine_boundary.json` counts, file by file, the places
 outside `server/maxxing/engines/` and `web/src/engines/` that still know one engine (an id, a module, a CLI word, a
-tool name, an environment variable, a vendor file). The count may **only go down**: `test_engine_boundary.py` fails on
-a new place and on a list that is not lowered after a cleanup (section "The rule"). The remaining places, by family:
+tool name, an environment variable, a vendor file). The count may **only go down** (section 1, the boundary rule).
+Today: **73 places in 36 files**, by family:
 
-| Family | Where | Why it is still there |
+| Family | Files (places) | Why it is still there |
 |---|---|---|
-| Old journals and costs | `sessions/store.py`, `jarvis.py`, `agents.py` (`total_cost_usd`) | files written before the contract hold Claude Code's own fields |
-| Environment names and deny lists | `vault.py`, `health.py`, `providers.py`, `sessions/spawn.py`, `api/extensions.py`, `config.py` | names of a vendor's variables and sign-in file kept out of reach of sessions, extensions and the vault |
-| Claude account | `claude_auth.py`, `claude_models.py`, `claude_update.py`, `api/claude.py`, `cmd_core.py`, `deps.py` | Claude Code's sign-in page, its model list and its self-update; the doctor and the install of its CLI |
-| Default engine id | `config.py` (and the `claude-code` default, `engines.DEFAULT`) | the engine of a new installation |
-| Tool names in stored definitions | `agents.py`, `agent_templates.py`, `approvals.py`, `approval_mcp.py`, `cmd_devices.py` | agent templates and approvals written with Claude Code's tool names (`WebFetch`, `mcp__...`) |
-| Prompts and comments naming the CLI | `crons.py`, `team.py`, `devices/__init__.py` | texts that say `claude -p` where the engine's own call is meant |
-| Import of another agent's data | `importer.py` | lists the agents it can import from, Claude Code among them |
-| Interface | `web/src/lib/types.ts`, `lib/queries/{keys,mcp}.ts`, `pages/sessions/{util,toolLabel,Widgets}`, `pages/onboarding`, `features/{agents/AgentSettings,crons/CronEditor,import/ImportWizard}` | the kinds of old tool names, the Claude sign-in step, the import wizard |
+| Old journals and costs | `sessions/store.py` (1), `jarvis.py` (1), `agents.py` (4) | files written before the contract hold Claude Code's own fields (`total_cost_usd`) |
+| Environment names and deny lists | `vault.py` (3), `health.py` (2), `providers.py` (1), `sessions/spawn.py` (1), `api/extensions.py` (1), `config.py` (4) | names of a vendor's variables and sign-in file kept out of reach of sessions, extensions and the vault; the default engine id and its tuning variables |
+| Claude account | `claude_auth.py` (1), `claude_models.py` (2), `claude_update.py` (1), `api/claude.py` (3), `cmd_core.py` (4), `deps.py` (2) | Claude Code's sign-in page, its model list and its self-update; the doctor and the install of its CLI |
+| The CLI named in a command or a path | `agent_guard.py` (1), `api/__init__.py` (1), `packs.py` (1) | a program name in a path or a list of commands |
+| Tool names in stored definitions | `agent_templates.py` (8), `approvals.py` (1), `approval_mcp.py` (5), `cmd_devices.py` (1) | agent templates and approvals written with Claude Code's tool names (`WebFetch`, `mcp__...`) |
+| Prompts and comments naming the CLI | `crons.py` (2), `team.py` (2), `devices/__init__.py` (1) | texts that say `claude -p` where the engine's own call is meant |
+| Import of another agent's data | `importer.py` (2) | lists the agents it can import from, Claude Code among them |
+| Interface | `web/src/lib/types.ts` (3), `lib/queries/{keys,mcp}.ts` (1 + 1), `pages/sessions/{util (4),toolLabel (1),Widgets (2)}`, `pages/onboarding/index.tsx` (1), `features/{agents/AgentSettings (2),crons/CronEditor (1),import/ImportWizard (1)}` | the kinds of old tool names, the Claude sign-in step, the import wizard |
 
-Some modules named `claude_*` outside `engines/` (`claude_auth`, `claude_models`, `claude_update`) are Claude Code's
-account modules: they are only reached through the driver (`account()`, `doctor()`, `record_auth`, `record_limits`)
-or the Claude-only pages, and are on the list for the same reason. Reducing the list is welcome work: move the
-knowledge behind a method of `contract.Engine` or a module name read from the registry, lower the count, commit
-`engine_boundary.json`.
+The modules `claude_auth`, `claude_models` and `claude_update` outside `engines/` are Claude Code's account modules:
+they are only reached through the driver (`account()`, `doctor()`, `record_auth`, `record_limits`) or the Claude-only
+pages. Reducing the list is welcome work: move the knowledge behind a method of `contract.Engine` or a module name read
+from the registry, lower the count, commit `engine_boundary.json`.
+
+## Appendix A. Harness's walls (`engines/sandbox.py`)
+
+Reference for how the walls of an engine with `sandbox: "harness"` are built. Nothing here is needed to write an
+engine; it is for whoever maintains the walls.
+
+### A.1 What is walled, and when
+
+Claude Code's sandbox only wraps its shell commands; an engine without one is wrapped whole by its helper
+(`sandbox.popen` instead of `subprocess.Popen`, with the `Box` of `sandbox.prepare(spec)` in `run.box`). The walls come
+from the turn's `Policy` (2.3) plus the forbidden tools (4.1): `sandbox.walls_of(spec)` -> `{deny_read, allow_read,
+write, deny_write, domains, no_web_tool, mcp_off, outside}`, or **None when the policy is not `walled`**: a turn
+outside Sandbox mode has no walls at all, and what an agent forbids there is refused, never half applied. `prepare`
+refuses a walled turn with the way to fix it (`maxxing agents sandbox-setup`) when bubblewrap or `socat` is missing or
+the processor is neither x86-64 nor ARM64 (`sandbox.ARCHES`). Inside, the engine runs in full access (Codex
+`--dangerously-bypass-approvals-and-sandbox`, OpenCode `--auto`): nothing is retried outside, so a topic's Sandbox
+needs no approval tool (the runner adds it only for a `native` sandbox).
+
+### A.2 The mounts
+
+bubblewrap with `--cap-drop ALL` (no mount, no ptrace), new pid / ipc / uts / cgroup namespaces, `--die-with-parent`,
+its own `/proc` (the server's processes and their environment are invisible), `/dev`, `/sys` read only and `/run`
+masked (no systemd, D-Bus or Docker socket). Then, in order: `--ro-bind / /` (`--bind / /` when only the network or MCP
+is walled); a private `/tmp`; the `write` folders read-write; `deny_read` hidden (tmpfs on a folder, `/dev/null` on a
+file; globs expanded); `allow_read` re-bound read only; `deny_write` re-bound read only; the engine's own folders
+writable (`<state>/engines/<id>`: sessions, sign-in) and its program read only.
+
+### A.3 What stays read only, and what is sealed
+
+`sandbox.PERSIST`, one list, stays read only even where writing is allowed: whatever would run later outside the
+sandbox (`/etc`, `/usr`, `/boot`, `/var/spool`, the package and systemd state, shell start-up files, `~/.ssh`,
+`~/.gitconfig`, `~/.npmrc`, `~/.config/{git,systemd,autostart,environment.d}`, `~/.local/bin`, `~/.claude.json`;
+Harness's code, state, extensions and engines, the `.claude` / `.mcp.json` / `.maxxing.json` / `agent.json` of topics
+and agents, the `.git/hooks` and `.git/config` of clones).
+
+An entry that **does not exist yet** is sealed too, so a turn cannot create it for a later session outside the Sandbox
+to load: a missing `~/` entry keeps its folder read only and its other entries writable (`SEAL_HOME`); a missing
+workspace entry (`sandbox.holes`, `Holes`) is bound over read only for the turn, and the empty mount points are
+removed when it ends. Their paths are written to a ledger (`<state>/engines/holes/<pid>-<n>.json`) before the turn
+starts; the next walled turn (`sweep_stale`) removes what a killed helper left, only while it is still empty.
+Known limits: clones deeper than `topics/*/*` are not covered; with no writing wall `/tmp` is the server's; without
+capabilities, files of other system users become unreadable inside.
+
+### A.4 The filter
+
+A launcher (`SECCOMP_EXEC`, `python -I -S`) sets `no_new_privs` and a seccomp filter (`socket(AF_UNIX)` and
+`io_uring_setup` -> EPERM, x32 refused, a foreign ABI killed) and execs the engine, after `socat` is already
+listening: no local service can be asked to run something outside.
+
+### A.5 Network
+
+`domains` None = the server's network. A list = `--unshare-net` and a CONNECT / plain-HTTP proxy of the helper
+(`sandbox.Proxy`, allow-list of host names, `*.example.com` allowed) on a unix socket, exposed by `socat` on
+`127.0.0.1:3128` with `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`. The allow-list = the agent's domains + the engine's
+`API_DOMAINS` (OpenCode: OpenRouter, Anthropic, OpenAI, models.dev, opencode.ai; Codex: OpenAI, ChatGPT sign-in,
+OpenRouter) + the hosts of remote MCP servers (`sandbox.mcp_hosts`); only CONNECT to port 443 and plain HTTP to port
+80. An MCP server the agent may not use is never handed to the engine.
+
+### A.6 Policy rules as walls
+
+The `read(path)` deny rules ("Protect the secrets", `sandbox.protected`) become hidden files; the `edit(path)` /
+`write(path)` deny rules (`sandbox.unwritable`) become files re-bound read only. A file that does not exist yet cannot
+be mounted read only: `sandbox.Created` lists what exists before the turn and `sweep()` removes, after it, any file the
+turn created where the policy forbids writing, and the session says which. `sandbox.unreadable(path, policy)` answers
+for what a helper reads itself, outside the walls. A rule no wall can express is never dropped: the turn is refused
+(`unenforceable`, 4.1).
+
+### A.7 `maxxing` and MCP servers inside the walls
+
+**`maxxing`** (`sandbox.CliRelay`): as a plain `maxxing …` does in Claude Code's sandbox (`excludedCommands`), it runs
+outside the walls. Every `maxxing` of the turn's PATH is covered by a read-only client (`CLI_SHIM`, stdlib) that
+connects to `127.0.0.1:$MX_CLI_PORT`, exposed by `socat` on the relay's unix socket. The relay, in the helper (so in
+the turn's unit), checks the sandbox's token (`MX_CLI_TOKEN`, only in the engine's environment), then runs the real
+`maxxing` with the turn's environment and folder and streams stdin / stdout / stderr / the exit code (frames: kind byte
++ 4-byte length). The agent guard finds the turn by its cgroup, as for Claude Code. **The relay has no allowlist of
+sub-commands**: it checks the token, the number of arguments (`CLI_ARGS_MAX`) and that they are strings; what limits
+the command is the turn's own environment and the agent guard.
+
+**MCP servers**: Claude Code starts its own outside its sandbox; an engine starts them itself, so inside. The helper
+makes the relay before the engine's config (`sandbox.make_relay`), and `helper.servers_of` gives the engine, for each
+local server, the shim instead (`relay.add_mcp`): the relay starts only a server registered for the turn, with the
+turn's environment plus the server's own (its secrets never reach the engine's environment). So `npx` servers, the
+Harness Browser's "take over" and the Browser / Devices tools of an agent work as on Claude Code. Remote servers are
+reached by the engine: their hosts join the proxy's allow-list.
+
+### A.8 Tests
+
+`MAXXING_SANDBOX_WRITABLE` (colon-separated folders) adds writable folders (the fake CLIs' records);
+`tests/test_engine_sandbox.py` runs real walls where bubblewrap exists.

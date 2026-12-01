@@ -463,18 +463,26 @@ the reason (session `note` of kind `error`), the UI greys it. Config: `engines.<
 (Claude Code's model = `default_model`). Session meta: `csid_engine` (the thread key `<engine>` or
 `<engine>@<provider>`), `engine_threads`, `thread_log_at`; the public `Session.engine` = the engine of its current thread.
 
-`Engine` = `{id, label, vendor, status:"ready"|"preview"|"planned", auth:["subscription"|"api_key"], resume, steer, inject,
-aside, plan_mode, approvals, modes:[permission modes], sandbox:"native"|"harness"|"none", memory:"native"|"injected", skills, mcp,
-cost:"reported"|"estimated"|"tokens"|"none", quotas, effort:[levels], models:"default"|"provider", images, thinking, agents, tool_rules,
-oneshot, via:[provider], installed:version|true|null, pinned:version|null, installing, settings:{model, small_model, favorites:[model]},
-providers:[{id, label, kind:"subscription"|"key", connected:bool|null}], needs:["install"|"signin"|"key"|"planned"], ready, signed_in?}`
-(the capability matrix: what Harness does TODAY with each engine, `engines.CAPS`, + its state, its module's `info`).
+`Engine` = `{id, label, vendor, status:"ready"|"beta"|"planned", rules:"native"|"sandbox", auth:["subscription"|"api_key"], resume,
+steer, inject, aside, plan_mode, approvals, modes:[permission modes], sandbox:"native"|"harness"|"none", memory:"native"|"injected",
+skills, mcp, cost:"reported"|"estimated"|"tokens"|"none", quotas, effort:[levels], models:"default"|"provider", images, thinking,
+agents, oneshot, via:[provider], subagents, ask_user, voice, installed:version|true|null, pinned:version|null, installing,
+settings:{model, small_model, favorites:[model]}, providers:[{id, label, kind:"subscription"|"key", connected:bool|null}],
+needs:["install"|"signin"|"key"|"planned"], ready, signed_in?, login:"device"|"", note:[string]}`
+(the capability table: what Harness does TODAY with each engine, `engines.CAPS`, + its state, its module's `info`).
+`status` `beta` = every engine but the reference (a dropped module that says `preview` is read as `beta`). `rules` says
+who applies Harness's deny rules, "Protect the secrets" and an agent's rules: `native` (the engine, in every mode) or
+`sandbox` (Harness's walls, in Sandbox mode only; outside it a plain session runs with no rule applied and an agent with
+forbidden tools, deny rules or rules of its own is refused: `ENGINE_REFUSED`). `login` is `device` when the engine has a
+sign-in by code (the `/login` routes below). `note` is a list of short English sentences from the engine module's `NOTE`
+(a string there is one item; at most 10, 300 characters each; the interface shows them after the lines it generates from
+the capabilities, for an engine it has no translated text for).
 
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/engines` | – | `{active, default, engines:[Engine], problems:{<id>: reason}}` (`problems`: engine modules that could not be loaded) |
 | PUT | `/api/engines` | `{engine?, settings?: {<id>: {model?, small_model?, favorites?:[model]}}}` | same as GET · `settings` first (`engines.settings_changes`: at most 40 favourites), then `engine` switches the whole of Harness (every session at its next message) · `400 bad_engine` (unknown), `400 bad_model` (not a model that engine runs: `engines.model_fits`), `409 not_ready` (message = what it lacks: not installed, not signed in, its model's provider key not selected, not available yet) |
-| GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode, agents if it has none, agents with a sandbox / approvals it cannot do, permission modes in use it cannot do): counts only · `404 bad_engine` |
+| GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode, agents if it has none, agents with a sandbox / approvals / forbidden tools / own rules it cannot give (`rules: sandbox` engine and the Sandbox off), permission modes in use it cannot do): counts only · `404 bad_engine` |
 | GET | `/api/engines/models?engine=` | – | `{engine, label, default, models:[{id, provider, base:bool, missing:"" \| reason, free:bool}]}` - the chat's model list (composer, new session, Telegram) of the active engine (or `engine`): its own models, then its favourites; `missing` = its provider has no key selected (shown, not usable) · `404 bad_engine` |
 | GET | `/api/engines/{id}/catalog` | – | `{engine, groups:[{provider, label, connected:bool\|null, models:[{id, name, free}]}]}` - every model it could run, by provider (to pick favourites: OpenCode's catalogue; the engine's own list + the catalogues of its `via` providers) · `404 bad_engine` |
 | POST | `/api/engines/{id}/install` | – | same as GET, once the pinned version is installed (a download: minutes) · `400 bad_engine` (its module has no `install`: Claude Code updates itself), `409 busy`, `502 install_failed` |

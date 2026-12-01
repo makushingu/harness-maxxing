@@ -310,7 +310,8 @@ the MCP tool - so its sessions stop asking for it. The topic's **Permissions** d
 with ×. A job in an `ask` topic asks too (notifications, Telegram) and gets a denial if nobody answers in time.
 
 **Protect the secrets** (on by default): in every mode, Claude's tools refuse to read or edit the server's secrets
-(`secrets.json`) and the SSH keys (`~/.ssh`). It stops a hidden instruction from simply reading them; a script written
+(`secrets.json`) and the SSH keys (`~/.ssh`). This holds for an engine with built-in rules (Claude Code); Codex and
+OpenCode apply it in Sandbox mode only (see [Engines](engines)). It stops a hidden instruction from simply reading them; a script written
 on purpose to open the file is not stopped, so it does not replace a stricter mode. More rules: `claude_deny` in
 config.json (Claude Code rule syntax, for example `"Bash(rm -rf:*)"`).
 
