@@ -831,8 +831,10 @@ def _remote_message(frm_pid: str, raw: dict) -> dict:
     raw_files = raw.get("files") or []
     if not isinstance(raw_files, list):
         raise ValueError("files must be a list")
+    seen: set[str] = set()
     for f in raw_files[:FILES_MAX]:
-        if isinstance(f, dict) and f.get("id"):
+        if isinstance(f, dict) and f.get("id") and str(f["id"])[:40] not in seen:   # one id, one file: never an orphan
+            seen.add(str(f["id"])[:40])
             name = _safe_name(f.get("name"))
             size = max(int(_finite(f.get("size"), 0)), 0)
             files.append({"path": "", "name": name, "size": size,

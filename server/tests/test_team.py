@@ -418,6 +418,23 @@ def test_a_message_file_named_part_survives_the_restart(client, sent, monkeypatc
     assert (d / "draft.part").read_bytes() == b"draft"
 
 
+def test_two_files_of_the_same_id_from_a_contact_leave_no_orphan(client, sent, monkeypatch):
+    import time
+    def got(frm, fid, dest, *a, **k):
+        dest.write_bytes(b"abc")
+        return True
+    monkeypatch.setattr(teampeer, "fetch_file", got)
+    dm = team.dm_id(ME, LEA)
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {
+        "id": "m_0000000b", "at": time.time(), "kind": "text", "text": "see",
+        "files": [{"id": "f0", "name": "a.txt", "size": 3}, {"id": "f0", "name": "b.txt", "size": 3}]}})
+    _wait(lambda: not any(f.get("pending") for m in team.messages(dm)["messages"] for f in m["files"]))
+    files = team.messages(dm)["messages"][0]["files"]
+    assert len(files) == 1
+    on_disk = sorted(str(p) for p in team.files_dir().iterdir() if p.is_file())
+    assert on_disk == [files[0]["path"]]
+
+
 def test_reading_typing_and_seen_do_not_reload_or_rewrite_team_json(client, sent, monkeypatch):
     lea = teampeer.pid(LEA)
     monkeypatch.setattr(teampeer, "signal", lambda a, e: None)
