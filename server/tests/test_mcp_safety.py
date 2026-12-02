@@ -457,3 +457,33 @@ def test_write_cfg_escapes_a_lone_surrogate_instead_of_failing(env):  # noqa: F8
     mcp._write_cfg(lambda d: d.update(x=1) or True)
     d = json.loads(p.read_text())
     assert d["x"] == 1 and d["note"] == "\ud800"
+
+
+@pytest.mark.parametrize("args", [["mysql-mcp", "-uroot", "-pHunter2pw"],
+                                  ["mcp-remote", "https://mcp.example.com/mcp", "--header=Authorization: Bearer abc123xyz"],
+                                  ["mcp-remote", "https://mcp.example.com/mcp?api_key=letmein42"],
+                                  ["mcp-remote", "https://mcp.example.com/mcp;token=letmein42"],
+                                  ["server", "-p", "P@ssw0rd!"],
+                                  ["curl-mcp", "-u", "bob:hunter2"],
+                                  ["curl-mcp", "--user=bob:hunter2"]])
+def test_secret_argument_forms_are_masked_and_blanked(args):
+    from maxxing.engines import claude_mcp as m
+    pub = m._public({"type": "stdio", "command": "npx", "args": args})
+    assert args[-1] not in pub["args"] and pub["literal_secret"]
+    assert args[-1] not in m._blank_args(args)
+
+
+@pytest.mark.parametrize("args", [["server", "-p", "8080"], ["docker", "run", "-p", "127.0.0.1:8080:80/tcp", "img"],
+                                  ["npx", "-p", "@scope/pkg", "x"], ["server", "-p", "./config"], ["server", "-p8080"],
+                                  ["server", "-profile"], ["curl-mcp", "-u", "bob"], ["srv", "-u", "bob:${PASS}"],
+                                  ["mcp-remote", "https://mcp.example.com/mcp"], ["srv", "--header=Content-Type: text/plain"]])
+def test_plain_argument_forms_are_kept(args):
+    from maxxing.engines import claude_mcp as m
+    assert m._public({"type": "stdio", "command": "npx", "args": args})["args"] == args
+    assert m._blank_args(args) == args
+
+
+def test_url_path_parameter_is_masked():
+    from maxxing.engines import claude_mcp as m
+    assert "letmein42" not in m._url_masked("https://mcp.example.com/mcp;token=letmein42")
+    assert m._url_masked("https://mcp.example.com/mcp;v=${VER}") == "https://mcp.example.com/mcp;v=${VER}"

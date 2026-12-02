@@ -422,3 +422,17 @@ def test_what_a_process_lacks_is_only_what_was_asked_by_name(mx, servers, topic)
     everything = mcp_auto.plan("s1", cfg, meta, servers, "my Google Drive")          # a connector: nothing restricted
     assert mcp_auto.missing(everything, mcp_auto.plan("s1", cfg, meta, servers, "the notion pages")) == []
     assert mcp_auto.missing(mcp_auto.NO_PLAN, live) == []
+
+
+@pytest.mark.parametrize("rel", [".claude/settings.local.json", ".claude/settings.json"])
+def test_mcp_json_server_approved_in_a_settings_file_is_a_candidate(tmp_path, rel):
+    from maxxing.engines import claude_mcp_auto as a
+    cwd = tmp_path / "topic"
+    (cwd / ".claude").mkdir(parents=True)
+    (cwd / ".mcp.json").write_text(json.dumps({"mcpServers": {"probe-srv": {"command": "/bin/false"},
+                                                              "other-srv": {"command": "/bin/false"}}}))
+    (cwd / rel).write_text(json.dumps({"enabledMcpjsonServers": ["probe-srv"]}))
+    cj = {"projects": {str(cwd): {"hasTrustDialogAccepted": True}}}
+    assert [s.name for s in a.candidates(str(cwd), cj)[1]] == ["probe-srv"]
+    (cwd / rel).write_text(json.dumps({"enableAllProjectMcpServers": True, "disabledMcpjsonServers": ["other-srv"]}))
+    assert [s.name for s in a.candidates(str(cwd), cj)[1]] == ["probe-srv"]

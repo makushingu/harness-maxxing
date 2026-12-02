@@ -194,9 +194,11 @@ def _url_masked(url: str, mask: str = MASK) -> str:
                 parts.append(f"{k}{eq}{mask}" if not _only_refs(v) else part)
         return "&".join(parts)
     frag = u.fragment if _only_refs(u.fragment) else mask
+    path = re.sub(r";([^;/=]*)=([^;/]*)", lambda m: m.group(0) if _only_refs(m.group(2)) else f";{m.group(1)}={mask}",
+                  u.path)                       # `/mcp;token=...`: a path parameter is a value like a query one
     if _has_literal(netloc.rsplit("@", 1)[-1] + u.path) or any(TOKEN_SEGMENT_RE.match(s) for s in u.path.split("/")):
         return mask
-    return urlunsplit((u.scheme, netloc, u.path, values(u.query) if u.query else "", frag))
+    return urlunsplit((u.scheme, netloc, path, values(u.query) if u.query else "", frag))
 
 
 SECRET_NAME_RE = re.compile(r"key|token|secret|pass|auth|cred|cookie|session|bearer|signature|private", re.I)
@@ -207,8 +209,23 @@ SECRET_FLAG_RE = re.compile(r"(?:key|token|secret|pass|password|auth|credentials
 HEADER_ARG_RE = re.compile(r"\A\s*([A-Za-z0-9-]+)\s*:(.*)\Z", re.S)
 SECRET_FLAG_FULL_RE = re.compile(r"--(?:pw|pwd|pat|passwd|passphrase)\Z", re.I)    # names the suffix rule misses
 SHORT_SECRET_FLAGS = ("-p", "-k")       # -p password / -k key, but also -p port or package: judged on the value
-# after -p / -k: a port, a package (mcp-remote, @scope/pkg), a path, a host or an address is not a secret
-PLAIN_SHORT_VALUE_RE = re.compile(r"\d+|[a-z]+(?:-[a-z]+)+|.*[/@.:].*", re.S)
+# after -p / -k: a port or a port mapping (8080, 127.0.0.1:8080:80/tcp), a package (mcp-remote, @scope/pkg) or a path
+# (./x, ../x, /x, ~/x) or an address is not a secret; anything else (P@ssw0rd!, s3cret.value) is
+PLAIN_SHORT_VALUE_RE = re.compile(r"(?:[\d.]+:)?\d+(?:-\d+)?(?::\d+(?:-\d+)?)?(?:/(?:tcp|udp))?"
+                                  r"|[a-z]+(?:-[a-z]+)+|@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*(?:@[\w.^~-]+)?"
+                                  r"|(?:\.{1,2}/|/|~/)\S*|[a-z][a-z0-9+.-]*://\S+")    # an address: judged by _url_secret
+USER_FLAGS = ("-u", "--user")           # curl-style -u user:password
+
+
+def _user_secret(v: str) -> bool:
+    """`bob:hunter2` after -u / --user: a password written in clear (`bob` alone or `bob:${PASS}` is not)."""
+    _, colon, pw = v.partition(":")
+    return bool(colon) and bool(pw) and not _only_refs(pw)
+
+
+def _url_secret(a: str) -> bool:
+    """An address inside the argument that `_url_masked` would change (?api_key=, ;token=, a token in the path)."""
+    return any(_url_masked(u.rstrip(".,)")) != u.rstrip(".,)") for u in URL_RE.findall(a))
 
 
 def _has_userinfo(v: str) -> bool:
@@ -225,7 +242,7 @@ def _secret_args(args: Any) -> list[bool]:
     for a in map(str, _list(args)):
         name, eq, value = a.partition("=")
         header = HEADER_ARG_RE.match(a)
-        if _has_literal(a) or _has_userinfo(a):
+        if _has_literal(a) or _has_userinfo(a) or _url_secret(a):
             secret = True
         elif after == "header":
             secret = not (header and header.group(1).lower() in PLAIN_HEADERS) and not _only_refs(a)
@@ -233,6 +250,15 @@ def _secret_args(args: Any) -> list[bool]:
             secret = not _only_refs(a)
         elif after == "short":
             secret = not a.startswith("-") and not PLAIN_SHORT_VALUE_RE.fullmatch(a) and not _only_refs(a)
+        elif after == "user":
+            secret = _user_secret(a)
+        elif name in ("-H", "--header") and eq:                       # --header=Authorization: Bearer ...
+            h = HEADER_ARG_RE.match(value)
+            secret = not (h and h.group(1).lower() in PLAIN_HEADERS) and not _only_refs(value)
+        elif name in USER_FLAGS and eq:                               # --user=bob:hunter2
+            secret = _user_secret(value)
+        elif a[:2] in SHORT_SECRET_FLAGS and len(a) > 2 and not eq and not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", a[2:]):
+            secret = not PLAIN_SHORT_VALUE_RE.fullmatch(a[2:]) and not _only_refs(a[2:])  # -pHunter2pw (not -profile)
         elif after == "env" or (eq and ENV_ARG_RE.match(name)):     # docker -e NAME=value, env NAME=value
             secret = bool(SECRET_NAME_RE.search(name)) and not _only_refs(value)
         elif name in ("-e", "--env") and eq:                          # --env=NAME=value
@@ -249,7 +275,8 @@ def _secret_args(args: Any) -> list[bool]:
         value_flag = flag and not a.lower().startswith("--no-") and (SECRET_FLAG_RE.search(a)
                                                                      or SECRET_FLAG_FULL_RE.match(a))
         after = ("header" if a in ("-H", "--header") else "env" if a in ("-e", "--env")
-                 else "value" if value_flag else "short" if a in SHORT_SECRET_FLAGS else "")
+                 else "value" if value_flag else "short" if a in SHORT_SECRET_FLAGS
+                 else "user" if a in USER_FLAGS else "")
     return out
 
 
@@ -377,9 +404,10 @@ def servers() -> list[dict]:
         except (OSError, ValueError, RecursionError):
             continue
         folder = str(f.parent)
-        p = _dict(projects.get(folder))
+        sources = [_dict(projects.get(folder)), *auto.mcpjson_settings(folder)]   # .claude.json and settings files
+        refused = {n for x in sources for n in _list(x.get("disabledMcpjsonServers"))}
         for name, cfg in servers_.items():
-            approved = bool(p.get("enableAllProjectMcpServers")) or name in _list(p.get("enabledMcpjsonServers"))
+            approved = auto.mcpjson_approved(name, sources) and name not in refused
             add("project", folder, name, cfg, approved=approved)
     order = {"user": 0, "local": 1, "project": 2}
     return sorted(out, key=lambda s: (order[s["scope"]], s["where"].get("rel") or "", s["name"].lower()))

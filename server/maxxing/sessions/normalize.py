@@ -44,7 +44,7 @@ def normalize_lines(lines: Iterable[str]) -> list[dict]:
             continue
         if isinstance(ev, dict):
             try:
-                out.extend(normalize(ev))
+                out.extend(e for e in normalize(ev) if _finite(e))   # a NaN anywhere: the item, not the thread
             except (AttributeError, TypeError, ValueError, ArithmeticError, RecursionError):
                 continue                                    # a field of an unexpected type or size: skip that line
     return out
@@ -139,13 +139,15 @@ def normalize(ev: dict) -> list[dict]:
     return [_served(e, at) for e in engines.legacy().legacy_events(ev)]
 
 
-def _finite(e: dict) -> bool:
-    """False for a line whose numbers cannot be sent as JSON (a hand-edited 1e999): it is skipped."""
-    for v in e.values():
-        if isinstance(v, float) and not math.isfinite(v):
-            return False
-        if isinstance(v, dict) and any(isinstance(x, float) and not math.isfinite(x) for x in v.values()):
-            return False
+def _finite(v: Any) -> bool:
+    """False for a value holding a number that cannot be sent as JSON (a hand-edited 1e999 or NaN, at any depth):
+    its item is skipped, the rest of the thread is served."""
+    if isinstance(v, float):
+        return math.isfinite(v)
+    if isinstance(v, dict):
+        return all(_finite(x) for x in v.values())
+    if isinstance(v, list):
+        return all(_finite(x) for x in v)
     return True
 
 

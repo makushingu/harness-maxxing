@@ -320,3 +320,19 @@ def test_codex_prices_are_not_asked_again_at_each_event_when_the_catalogue_is_do
     for _ in range(5):
         assert codex.cost_of("gpt-6.2-sol", {"input": 10, "output": 10}) == 0.0
     assert len(calls) == 1
+
+
+def test_non_finite_number_at_any_depth_drops_only_its_item():
+    good = [json.dumps({"type": "mx_user", "text": "hi", "at": 1.0}),
+            json.dumps({"v": 2, "type": "assistant", "text": "hello", "at": 2.0}),
+            json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "old"}]}, "mx_at": 3.0})]
+    bad = ['{"v":2,"type":"tool_use","id":"t","name":"X","kind":"other","input":{"a":{"b":1e999}}}',
+           '{"v":2,"type":"tool_use","id":"t","name":"X","kind":"other","input":{"a":[NaN]}}',
+           '{"type":"mx_hide","ref":1e999}',
+           '{"type":"mx_changes","n":NaN,"repos":[{"root":"/r","add":1}]}',
+           '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash",'
+           '"input":{"command":"ls","timeout":NaN}}]}}']
+    for line in bad:
+        evs = normalize.normalize_lines([good[0], line, good[1], good[2]])
+        json.dumps({"events": evs}, allow_nan=False)        # what the API's JSONResponse does
+        assert {"hi", "hello", "old"} <= {e.get("text") for e in evs}, line
