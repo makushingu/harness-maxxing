@@ -185,6 +185,39 @@ def _l(x: Any) -> list[str]:
     return [v for v in x if isinstance(v, str)] if isinstance(x, list) else []
 
 
+MANAGED_SETTINGS = Path("/etc/claude-code/managed-settings.json")
+
+
+def _json_file(f: Path) -> dict:
+    try:
+        if f.is_file() and f.stat().st_size <= (1 << 20):
+            return _d(json.loads(f.read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def mcpjson_settings(folder: str) -> list[dict]:
+    """The settings files that also approve or refuse a folder's .mcp.json servers (enableAllProjectMcpServers,
+    enabledMcpjsonServers, disabledMcpjsonServers): Claude Code reads them there and does not copy them to
+    .claude.json. The user's settings.json (in CLAUDE_CONFIG_DIR when set), the managed settings and the
+    folder's .claude/settings.json and settings.local.json."""
+    from . import claude_code
+    files = [MANAGED_SETTINGS, Path(folder) / ".claude" / "settings.json", Path(folder) / ".claude" / "settings.local.json"]
+    try:
+        env = claude_code.claude_env()
+        own = env.get("CLAUDE_CONFIG_DIR")
+        files.insert(0, Path(own) / "settings.json" if own else Path(env["HOME"]) / ".claude" / "settings.json")
+    except (KeyError, OSError, ValueError):
+        pass
+    return [d for d in map(_json_file, files) if d]
+
+
+def mcpjson_approved(name: str, sources: list[dict]) -> bool:
+    return any(bool(x.get("enableAllProjectMcpServers")) or name in _l(x.get("enabledMcpjsonServers"))
+               for x in sources)
+
+
 def candidates(cwd: str, claude_json: dict) -> tuple[list[Server], list[Server]]:
     """(user-scope servers, servers of the folder: local + approved project .mcp.json of cwd and its parents)."""
     projects = _d(claude_json.get("projects"))
@@ -194,6 +227,7 @@ def candidates(cwd: str, claude_json: dict) -> tuple[list[Server], list[Server]]
              if isinstance(c, dict) and n not in TURN_NAMES and n not in disabled]
     folder: dict[str, Server] = {}
     p = Path(cwd)
+    settings = mcpjson_settings(cwd)
     for d in [p, *p.parents]:                   # Claude Code reads .mcp.json from the folder and its parents
         f = d / ".mcp.json"
         try:
@@ -203,10 +237,9 @@ def candidates(cwd: str, claude_json: dict) -> tuple[list[Server], list[Server]]
         except (OSError, ValueError, RecursionError):
             continue
         own = _d(projects.get(str(d)))
-        refused = set(_l(here.get("disabledMcpjsonServers")))
+        refused = {n for x in (here, *settings) for n in _l(x.get("disabledMcpjsonServers"))}
         for n, c in items.items():
-            ok = any(bool(x.get("enableAllProjectMcpServers")) or n in _l(x.get("enabledMcpjsonServers"))
-                     for x in (here, own))
+            ok = mcpjson_approved(n, [here, own, *settings])
             if isinstance(c, dict) and ok and n not in refused and n not in disabled and n not in folder \
                     and n not in TURN_NAMES:
                 folder[n] = Server(n, "project", c)

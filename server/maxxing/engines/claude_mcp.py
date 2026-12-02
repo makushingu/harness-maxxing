@@ -404,9 +404,10 @@ def servers() -> list[dict]:
         except (OSError, ValueError, RecursionError):
             continue
         folder = str(f.parent)
-        p = _dict(projects.get(folder))
+        sources = [_dict(projects.get(folder)), *auto.mcpjson_settings(folder)]   # .claude.json and settings files
+        refused = {n for x in sources for n in _list(x.get("disabledMcpjsonServers"))}
         for name, cfg in servers_.items():
-            approved = bool(p.get("enableAllProjectMcpServers")) or name in _list(p.get("enabledMcpjsonServers"))
+            approved = auto.mcpjson_approved(name, sources) and name not in refused
             add("project", folder, name, cfg, approved=approved)
     order = {"user": 0, "local": 1, "project": 2}
     return sorted(out, key=lambda s: (order[s["scope"]], s["where"].get("rel") or "", s["name"].lower()))
