@@ -341,7 +341,7 @@ Call = {id, at, trigger:"in"|"event"|"test"|"replay", event, summary, status:"qu
 | GET | `/api/webhooks` | – | `{hooks:[Hook], feed_hooks:[{id, name, kind, url, has_secret, created, agent:path\|null}], https:bool}` (feed_hooks: the notification webhooks (feedhooks.py) and those of agents, in the same list of Settings -> Webhooks; managed with `/api/feed/hooks`) |
 | POST | `/api/webhooks` | Hook fields + `secret?` (generic: `trigger.unsigned` = the caller cannot sign) | `Hook` (+ `open`; `new_secret` once when a generic hook got a secret made for it) · `400 invalid\|bad_secret`, `409 exists` (same name) |
 | GET | `/api/webhooks/{id}` | – | `Hook` · `404` |
-| PATCH | `/api/webhooks/{id}` | `{enabled?, description?}` or Hook fields (top-level keys replaced) | `Hook` · `409 owned` |
+| PATCH | `/api/webhooks/{id}` | `{enabled?, description?}` or Hook fields (top-level keys replaced) | `Hook` (+ `new_secret` once when a phone or event hook becomes generic without `trigger.unsigned`) · `409 owned` |
 | DELETE | `/api/webhooks/{id}` | – | `{ok}` (its calls and rows too) |
 | POST | `/api/webhooks/{id}/rotate` | – | `Hook` with a new `url` (the old one stops at once) |
 | POST | `/api/webhooks/{id}/secret` | `{secret}` (`""` removes it) | `Hook` |
