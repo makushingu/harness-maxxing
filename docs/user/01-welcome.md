@@ -78,6 +78,10 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot),
   [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity). Several subscription
   accounts per engine, with an automatic switch at the usage limit: [Accounts](engine-accounts).
+- **Local models** (Settings -> Features): a page with every AI model of your server: text (Ollama, LM Studio...) and
+  images (LocalAI...) behind one address and an API key, usable from any app, anywhere your Harness answers, and the
+  voice models Harness uses; a session installs what is missing. See
+  [Local models](local-models).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night
   pass that tidies its memory. See [Jarvis](jarvis).

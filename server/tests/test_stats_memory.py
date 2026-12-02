@@ -325,3 +325,11 @@ def test_journal_of_the_contract_feeds_stats_windows_and_models(client, mx):
     assert next(m for m in service.models() if m["id"] == "claude-omega-3")["context_window"] == 500000
     store.update(sid, real_model="claude-omega-3")
     assert service.get_session(sid)["context_window"] == 500000
+
+
+def test_known_windows_ignores_an_infinite_huge_or_bool_window(client, mx):
+    store.windows_path().write_text('{"inf": Infinity, "huge": 1e999, "yes": true, "ok": 200000}')
+    assert store.known_windows() == {"ok": 200000}
+    assert store.window_for({"model": "inf", "context_window": 1000}, {}) == 1000
+    store.record_windows({"a": float("inf"), "b": True, "c": 400000})
+    assert store.known_windows() == {"ok": 200000, "c": 400000}

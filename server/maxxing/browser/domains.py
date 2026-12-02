@@ -47,10 +47,14 @@ def add(path: str, host: str) -> list[str]:
     site = rules.clean_site(host)
     if not site:
         raise ValueError(f"{host!r} is not a site name")
-    cur = list(agents.load(path).get("domains") or [])
-    if site not in cur:
-        agents.update(path, {"domains": cur + [site]})
-    return list(agents.load(path).get("domains") or [])
+    with agents._lock:                      # read + append + write as one: two adds at once both stay
+        cur = list(agents.load(path).get("domains") or [])
+        if site not in cur:
+            if len(cur) >= agents.MAX_DOMAINS:
+                raise agents.AgentError(400, "too_many_domains",
+                                        f"An agent has {agents.MAX_DOMAINS} domains at most: remove one first")
+            agents.update(path, {"domains": cur + [site]})
+        return list(agents.load(path).get("domains") or [])
 
 
 def feed_action(value: str, action: str, by: str, ev: dict) -> None:

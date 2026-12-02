@@ -281,21 +281,23 @@ def _settings_file(text: str):
     from maxxing import config
     d = config.state_dir("settings")
     p = d / f"{hashlib.sha256(text.encode()).hexdigest()[:32]}.json"
-    if not p.exists():
-        now = time.time()
-        for old in d.glob("*.json"):                # a week unused: gone (a running turn read its file at start)
-            try:
-                if now - old.stat().st_mtime > 7 * 86400:
-                    old.unlink()
-            except OSError:
-                pass
-        tmp = d / f".{p.name}.{_os.getpid()}.{threading.get_ident()}"
-        fd = _os.open(tmp, _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
-        with _os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        _os.replace(tmp, p)
-    else:
-        _os.utime(p)
+    try:
+        _os.utime(p)                                # in use again
+        return p
+    except FileNotFoundError:                       # new, or just removed by another turn's clean-up: written again
+        pass
+    now = time.time()
+    for old in d.glob("*.json"):                    # a week unused: gone (a running turn read its file at start)
+        try:
+            if old != p and now - old.stat().st_mtime > 7 * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    tmp = d / f".{p.name}.{_os.getpid()}.{threading.get_ident()}"
+    fd = _os.open(tmp, _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
+    with _os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    _os.replace(tmp, p)
     return p
 
 

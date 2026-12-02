@@ -119,6 +119,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "engine": "claude-code",           # Settings -> Engine: THE engine of the whole of Harness (engines.active)
     "engines": {},                     # per engine settings: {<engine id>: {"model", "small_model", "favorites"}}
     "providers": {},                   # Settings -> Providers: {"openrouter": {"key": "<vault entry>"}}
+    "local_models_feature": False,     # Settings -> Features: Local models (Ollama & co. behind one address and API keys)
+    "local_models_backends": [],       # its OpenAI-compatible servers added by hand (base URLs, local_models.py)
     "jarvis_feature": False,           # Settings -> Features: Jarvis (one assistant who runs Harness: jarvis.py)
     "jarvis": {},                      # its settings (jarvis.DEFAULTS: model, root, ask_first, internals, daily, brief, dream)
     "dashboard": {"order": [], "hidden": []},
@@ -164,6 +166,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # seconds after the reset (crons.limit_retry_at)
     "limit_retry": True,
     "limit_retry_delay_s": 60,
+    # ...and a turn of one of the owner's sessions too (sessions/limitretry.py): off by default, the server would
+    # send messages in their sessions by itself
+    "session_limit_retry": False,
     # Settings -> Usage -> Alerts (usage_alerts.py): today costs this many times a usual day (0 = off), one turn
     # costs at least this many dollars (0 = off), most tool calls of a turn failed
     "alert_spend_factor": 3.0,

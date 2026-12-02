@@ -99,7 +99,7 @@ export type Topic = {
   /** Agents of the topic (Settings -> Features -> agents_page), without their status fields. */
   agents?: Agent[]
 }
-export type Project = { name: string; path: string; description: string; /** "" when none. */ emoji: string; topics: Topic[]; session_count: number }
+export type Project = { name: string; path: string; description: string; /** "" when none. */ emoji: string; /** Sidebar color, "hue/chroma" in OKLCH ("" when none). */ color: string; topics: Topic[]; session_count: number }
 export type WorkspaceTree = { root: string; projects: Project[] }
 
 /* ---------------------------------------------------------------- Agents (Settings -> Features -> agents_page) */
@@ -345,7 +345,7 @@ export type AgentRunResult = { started: boolean; /** the new session (its id in 
 export type AgentWebhookKind = 'generic' | 'stripe' | 'shopify' | 'github'
 export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean; /** Generic: the signing secret made for it, shown once. */ new_secret?: string } }
 export type NameBody = { name: string; description?: string }
-export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
+export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Projects only: "hue/chroma" in OKLCH, "" removes it. */ color?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
 
 /* ---------------------------------------------------------------- Sessions */
 type SessionState = 'idle' | 'running' | 'error'
@@ -972,6 +972,7 @@ export type Settings = {
   /** Settings -> Providers: a usage limit switches to another subscription account of the engine (default off) */
   account_auto_switch?: boolean
   limit_retry_delay_s?: number
+  session_limit_retry?: boolean
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
   alert_spend_factor?: number
   alert_turn_usd?: number
@@ -1004,6 +1005,7 @@ export type Settings = {
   browser_feature?: boolean
   /** Settings -> Features: Devices (Claude uses the person's computers and phones running Harness Link) */
   devices_feature?: boolean
+  local_models_feature?: boolean
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
@@ -2021,4 +2023,40 @@ export interface EngineLogin {
   url: string
   code: string
   error: string
+}
+
+// ---- Local models (api/local_models.py) ----
+export interface LocalModel {
+  id: string
+  server: 'ollama' | 'openai' | 'harness'
+  source: string
+  kind: LocalKind
+  size: number
+  family: string
+  params: string
+  quant: string
+  loaded: boolean | null
+  /** Harness itself uses it (the dictation model chosen in Settings -> Voice, Piper for reading aloud). */
+  used: boolean
+  /** A text model made for code (from its name). */
+  code: boolean
+  /** Piper: the voices installed. */
+  voices?: string[]
+}
+export interface LocalKey { id: string; name: string; hint: string; default: boolean; created: number; last_used: number | null }
+export interface LocalServer { source: string; base: string; ok: boolean; count: number; added: boolean }
+export type LocalKind = 'text' | 'vision' | 'embeddings' | 'image' | 'transcript' | 'tts' | 'video'
+/** A model the Suggestions card offers (installed by a session). */
+export interface LocalSuggestion { name: string; kind: LocalKind; gb: number; use: string; engine: string; fits: boolean; installed: boolean }
+export interface LocalModelsStatus {
+  on: boolean
+  url: string
+  local_url: string
+  vault_key: string
+  models?: LocalModel[]
+  servers?: LocalServer[]
+  backends?: string[]
+  keys?: LocalKey[]
+  machine?: { ram_gb: number; gpu: boolean; os: string; cpus: number }
+  suggestions?: LocalSuggestion[]
 }

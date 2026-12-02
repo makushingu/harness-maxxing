@@ -475,12 +475,17 @@ _ENGINES: dict[str, Callable[[Path, str, dict], dict]] = {
 
 # ---- public entry point ---------------------------------------------------------------------
 def transcribe_file(src: Path, language: str | None = None, engine: str | None = None,
-                    among: tuple[str, ...] = ()) -> dict:
+                    among: tuple[str, ...] = (), model: str | None = None) -> dict:
     """Blocking. -> {text, language, duration_s, engine, model, ms}. Raises VoiceError.
-    `among`: other likely languages; the local engine tries them when the transcript in `language` is doubtful."""
+    `among`: other likely languages; the local engine tries them when the transcript in `language` is doubtful.
+    `model`: a downloaded local model other than the chosen one (the Local models gateway)."""
     s = settings()
     if engine:
         s["engine"] = engine
+    if model:
+        if model not in MODELS or not model_present(model):
+            raise VoiceError(404, "model_not_found", f"the Whisper model {model!r} is not downloaded")
+        s["model"] = model
     s["among"] = tuple(among)
     ready, reason = readiness(s)
     if not ready:

@@ -643,7 +643,7 @@ function topicObj(p, tp) {
 }
 function projectObj(p) {
   const pp = projPath(p.name)
-  return { name: p.name, path: pp, description: p.description || '', topics: p.topics.map((tp) => topicObj(p, tp)),
+  return { name: p.name, path: pp, description: p.description || '', emoji: p.emoji || '', color: p.color || '', topics: p.topics.map((tp) => topicObj(p, tp)),
     session_count: S.sessions.filter((s) => (s.path === pp || s.path.startsWith(pp + '/')) && !s.archived).length }
 }
 const findProject = (name) => S.projects.find((p) => p.name === name) || fail(404, 'not_found', `Project “${name}” not found`)
@@ -1354,6 +1354,12 @@ R('PATCH', '/api/workspace/projects/:project', ({ params, body }) => {
     renamePath(projPath(p.name), projPath(body.name)); p.name = body.name
   }
   if (body.description !== undefined) p.description = body.description
+  if (body.emoji !== undefined) p.emoji = String(body.emoji).trim()
+  if (body.color !== undefined) {
+    const m = /^(\d{1,3})\/(0(?:\.\d{1,3})?)$/.exec(String(body.color).trim())
+    if (String(body.color).trim() && (!m || +m[1] > 359 || +m[2] > 0.4)) fail(400, 'bad_color', 'Use hue/chroma: a hue 0-359 and a chroma 0-0.4, e.g. 150/0.16')
+    p.color = m ? `${+m[1]}/${+m[2]}` : ''
+  }
   bus('workspace', 'sessions')
   return projectObj(p)
 })

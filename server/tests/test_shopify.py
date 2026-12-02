@@ -250,3 +250,13 @@ def test_concurrent_refreshes_on_a_cold_cache_fetch_the_store_once(mx, monkeypat
         th.join()
     assert len(cards) == 8 and all(c["title"] == "Shopify · Shop" for c in cards)
     assert len(calls) == 1
+
+
+def test_a_date_at_the_edge_of_the_calendar_is_skipped_not_a_500():
+    # 0001-01-01 at +14:00 is still 31 Dec of year 0 in UTC: astimezone raises OverflowError, not ValueError
+    data = {"shop": "S", "currency": "EUR", "orders": [
+        {"name": "#1", "at": "0001-01-01T00:00:00+14:00", "total": 5.0, "fulfilled": True},
+        {"name": "#2", "at": "2026-10-12T09:00:00Z", "total": 7.0, "fulfilled": True}]}
+    c = shopify.build_card(data, dt.date(2026, 10, 12), ZoneInfo("UTC"))
+    assert c["blocks"][1]["series"][0]["points"][-1] == ["2026-10-12", 7.0]
+    assert shopify._local_time("0001-01-01T00:00:00+14:00", ZoneInfo("UTC")) == "0001-01-01 00:00"

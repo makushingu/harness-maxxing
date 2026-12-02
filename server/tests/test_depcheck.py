@@ -204,3 +204,16 @@ def test_skill_overrides_not_a_dict_still_reads_the_listing(tmp_path):
         claude.joinpath("settings.json").write_text('{"skillOverrides": %s}' % over)
         live = depcheck.last_listing(claude / "projects")
         assert live is not None and live["dropped"] == ["maxxing-cron"]
+
+
+def test_a_bad_transcript_line_does_not_hide_the_listing_after_it(tmp_path):
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+    f = claude / "projects" / "-p" / "a.jsonl"
+    deep = '{"type": "skill_listing", "x": ' + "[" * 200000 + "]" * 200000 + "}\n"
+    for bad in (deep, '{"type": "attachment", "attachment": {"type": "skill_listing", "con\n',
+                '{"attachment": "skill_listing"}\n'):
+        f.write_text(bad + f.read_text())
+        live = depcheck.last_listing(claude / "projects")
+        assert live is not None and live["dropped"] == ["maxxing-cron"]
+        _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")

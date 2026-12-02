@@ -1314,3 +1314,31 @@ def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
         return [m.agentDevice(['agent:' + A], A, false, [], 'd1'), m.agentDevice(['agent:' + A], A, true, [], 'd1'),
                 m.agentDevice(['agent:' + A], A, true, ['d1'], 'd1'), m.agentDevice(['project:acme'], A, false, [], 'd1')]""")
     assert out == ["access", "", "switch", ""]
+
+
+LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
+
+
+def test_one_kana_in_an_answer_does_not_disable_listen(tmp_path):
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """return [
+        m.isJapanese('Here is the recipe for ramen (ラーメン): boil water, add the noodles and wait four minutes.'),
+        m.isJapanese('ラーメンの作り方を説明します。お湯を沸かしてください。'),
+        m.isJapanese('拉面的做法很简单。'),
+        m.isJapanese('No Japanese at all.')]""")
+    assert out == [False, True, False, False]
+
+
+def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):
+    """play() rejected by the autoplay rules used to end each part silently: it now says why, and listen.tsx shows
+    an error when no part could be heard. The element is made in the click and reused for every part."""
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """
+        const made = []
+        globalThis.Audio = class { constructor(src) { this.src = src; made.push(this) }
+          play() { return this.src.startsWith('data:') ? Promise.resolve()
+            : this.src === 'refused' ? Promise.reject(new Error('NotAllowedError')) : (setTimeout(() => this.onended(), 0), Promise.resolve()) } }
+        const a = m.unlockedAudio()
+        const signal = new AbortController().signal
+        return [await m.play(a, 'refused', signal), await m.play(a, 'ok.wav', signal), made.length]""")
+    assert out == ["NotAllowedError", None, 1]
+    src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
+    assert "heard === 0) fail(" in src and "unlockedAudio()" in src

@@ -225,6 +225,16 @@ def test_a_lone_surrogate_in_a_webhook_is_stored_not_a_500(client, mx):
     assert [e["title"] for e in feed.list_events()["events"]] == ["a?b"]
 
 
+def test_a_damaged_entry_in_the_hook_secrets_does_not_break_the_others(client, mx):
+    from maxxing import config
+    h = feedhooks.create("good", "generic", unsigned=True)
+    config.set_secret("feed_hooks", {"zz": "damaged", **feedhooks._store()})
+    r = client.post(f"/api/hooks/{h['url'].rsplit('/', 1)[1]}", content=b'{"title": "x"}',
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 200
+    assert [x["id"] for x in feedhooks.list_hooks()] == [h["id"]]
+
+
 def test_a_deeply_nested_webhook_body_is_a_400(client, mx):
     tok = feedhooks.create("gen", "generic", unsigned=True)["url"].rsplit("/", 1)[1]
     assert feedhooks.deliver(tok, {}, b"[" * 200000) == (400, {"error": "bad_json"})

@@ -542,7 +542,7 @@ either a text key or a file, never both (`name_taken`; `vault.put` refuses a nam
 - Retries (`retry_plan`): Claude job + `classify_failure(answer, session error)` = "limit" (`limit_retry_at`: config
   `limit_retry_delay_s` (60) after `limit_reset`: the epoch of an old-style answer, else the reset of a full window
   of `claude_auth.limits()`, else the hour of "resets 4pm (UTC)" (`text_reset`), else 30 min; given up past 24 h or
-  when config `limit_retry` is false; agents' own runs: `agents._plan_limit_retry` / `retry_limits`) or "transient" (overloaded, 5xx, 429, network: 5 / 15 / 30 min); 3 retries at most.
+  when config `limit_retry` is false; agents' own runs: `agents._plan_limit_retry` / `retry_limits`; the owner's sessions: `sessions/limitretry.py`) or "transient" (overloaded, 5xx, 429, network: 5 / 15 / 30 min); 3 retries at most.
   Shell job: `retries` (0-5) for any failure. Never after a timeout (exit 124 with the timeout marker, a Claude turn
   "Turn stopped (timeout)" or still running, or a run that lasted 98 % of `timeout_s`). The failed Run gets
   `retry_at`; the feed gets a "Cron will retry" warning, Telegram nothing until the final outcome. Switching a job off
@@ -722,6 +722,33 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 - API `api/infra.py` (loop: first run 60 s after start, then every minute checks period / stale), CLI `cmd_infra.py`,
   skill `maxxing-infra`. Web: `features/infra/` (InfraPage = route `/infra`, nav `useNav()` when `infra_page`;
   InfraBlock = ```infra in `components/ui/markdown.tsx`, lazy; bus topic `infra`).
+
+## maxxing.local_models  (owner: organisation) - Local models
+
+- `local_models.py`: discovery (`discover()`, cached 5 s: Ollama `/api/version|tags|ps` at `MAXXING_OLLAMA_URL` /
+  `OLLAMA_HOST` / 127.0.0.1:11434; `/v1/models` on 127.0.0.1 ports of `PROBE_PORTS` (LM Studio 1234, llama.cpp 8080 and
+  9931, vLLM 8000, LocalAI 8090; never our own port) and on `local_models_backends`); first server
+  wins a duplicate model id; `route(model)` looks again once (fresh) when a model is unknown. Each model has a `kind`
+  (`KINDS`: text, vision, embeddings, image, transcript, tts, video): from the capabilities the server reports (LocalAI
+  `/v1/models/capabilities`, Ollama `/api/show` per model; first match of `CAP_KIND`), else from its name (`kind_of`);
+  `code` from the name (`CODE_WORDS`).
+- Keys in `<state>/local_models.json` (0600): `{keys: [{id, name, hash: sha256, hint: last 4, default, created,
+  last_used}]}`; values `hm-local-<43 urlsafe>`. The default key's value also goes to the vault (`LOCAL_MODELS_API_KEY`),
+  removed with it. `check_key` compares hashes with `hmac.compare_digest`; last use kept in memory, written at most
+  once a minute.
+- Read only: no install, pull or delete. The page's "Ask a session" buttons open a session draft (`draftUrl` in the
+  harness topic, `sessionPrompt()` adds the machine and the scan) and the skill `maxxing-local-models` does the work.
+- `harness_models()`: the voice models of Harness as models of the list (server `harness`, source `Harness`):
+  `harness/whisper-<size>` for each downloaded Whisper model once faster-whisper is installed (`used` = the dictation
+  model chosen with the local engine), `harness/piper` once a Piper voice is installed (`voices`). The gateway runs them
+  itself (`harness_transcribe` -> `voice.transcribe_file(model=)`, `harness_speech` -> `tts.synth` + ffmpeg);
+  `AUDIO_ALIASES` sends `whisper-1`, `tts-1`... to them when no engine has that name. `uploads.UploadGuard` lets the
+  gateway's multipart through (the key is checked before the body is read).
+- Gateway: `api/local_models.py` (`/api/local-models/v1/*` public in `bodylimit._public`, cap `GATEWAY_MAX`);
+  httpx stream relayed with `StreamingResponse` (`x-accel-buffering: no`), client closed in a background task.
+- CLI `cmd_local_models.py`; skill `maxxing-local-models`; web `features/localModels/` (page `/local-models`,
+  `?tab=overview|text|vision|search|images|dictation|voice|video|access|engines`, video only once a video model is found, sidebar entry `local_models_feature`, i18n group `local`). Config
+  `local_models_feature`, `local_models_backends` (backed up).
 
 ## maxxing.mcp  (owner: organisation)
 Claude Code owns the data: user scope = `mcpServers` of `.claude.json` (in `CLAUDE_CONFIG_DIR` when Harness has its

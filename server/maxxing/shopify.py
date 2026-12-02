@@ -188,7 +188,7 @@ def _local_time(at: str, tz: ZoneInfo) -> str:
     """'YYYY-MM-DD HH:MM' in the configured timezone, like the day counters (Shopify answers in UTC)."""
     try:
         return dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(tz).strftime("%Y-%m-%d %H:%M")
-    except ValueError:
+    except (ValueError, OverflowError):     # 0001-01-01T00:00+14:00 leaves the calendar
         return at[:16].replace("T", " ")
 
 
@@ -199,7 +199,7 @@ def build_card(data: dict[str, Any], today: dt.date, tz: ZoneInfo) -> dict:
     for o in data["orders"]:
         try:
             d = dt.datetime.fromisoformat(o["at"].replace("Z", "+00:00")).astimezone(tz).date()
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
         if d in by_day:
             by_day[d] += o["total"]

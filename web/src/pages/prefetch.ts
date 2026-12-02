@@ -16,6 +16,7 @@ const PAGE_LOADERS: Record<string, () => Promise<unknown>> = {
   team: withGroups(['team'], () => import('../features/team/TeamPage')),
   jarvis: withGroups(['jarvis', 'files'], () => import('./jarvis')),
   infra: withGroups(['infra'], () => import('../features/infra/InfraPage')),
+  'local-models': withGroups(['local'], () => import('../features/localModels/LocalModelsPage')),
   mail: withGroups(['mail'], () => import('../features/mail/MailPage')),
   git: withGroups(['git'], () => import('../features/git/GitPage')),
 }

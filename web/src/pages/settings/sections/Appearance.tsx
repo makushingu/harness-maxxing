@@ -14,6 +14,7 @@ import { useT, type TKey } from '@/i18n'
 import { Button, Segmented, Switch, Tooltip } from '@/components/ui'
 import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
+import { ProjectColorsRows } from '@/features/pcolor'
 
 export const ACCENT_SWATCH: Record<Accent, string> = {
   blue: 'oklch(0.62 0.2 256)',
@@ -323,6 +324,7 @@ export function AppearanceSection() {
               ]}
             />
           </SettingRow>
+          <ProjectColorsRows />
           <SettingRow label={t('settings.layout')} description={t('settings.layoutDesc')}>
             <Segmented<Layout>
               value={ui.layout}

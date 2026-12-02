@@ -171,3 +171,17 @@ def test_turns_ask_for_foreground_agents_unless_background_agents_is_on(monkeypa
     assert argv({}).startswith(claude_code.FOREGROUND_AGENTS) and "run_in_background: false" in argv({})
     assert argv({"background_agents": False}) == argv({})
     assert argv({"background_agents": True}) == spawn.RECALL
+
+
+def test_settings_file_removed_by_another_turn_meanwhile_is_written_again(mx, monkeypatch):
+    import os
+    p = claude_code._settings_file('{"a": 1}')
+    real = os.utime
+
+    def cleaned_first(path, *a, **kw):                         # another turn's clean-up removes it just now
+        if path == p and p.exists():
+            p.unlink()
+        return real(path, *a, **kw)
+    monkeypatch.setattr(os, "utime", cleaned_first)
+    assert claude_code._settings_file('{"a": 1}') == p
+    assert p.read_text() == '{"a": 1}'

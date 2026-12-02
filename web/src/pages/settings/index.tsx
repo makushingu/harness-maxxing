@@ -36,6 +36,7 @@ import { UpdatesSection } from './sections/Updates'
 const BrowserSection = React.lazy(withGroups(['browser'], () => import('@/features/browser/BrowserSettings').then((m) => ({ default: m.BrowserSettingsSection }))))
 
 // The devices section: its own chunk (and texts), loaded when it opens.
+// Local models: its own chunk (and texts).
 const DevicesSection = React.lazy(withGroups(['devices'], () => import('@/features/devices/DevicesSettings').then((m) => ({ default: m.DevicesSettingsSection }))))
 
 // The engine section (Claude Code, OpenCode...): its own chunk (and texts), loaded when it opens.

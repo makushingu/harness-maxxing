@@ -5,7 +5,7 @@
 // page at /agents (an agent then opens full screen); on a desktop, the page's left column.
 import * as React from 'react'
 import { Link, useLocation, useMatch, useSearchParams } from 'react-router'
-import { Bot, CheckCheck, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { Bot, CheckCheck, ChevronRight, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
 import { ListChips, ListEntry } from '@/components/shell/PageList'
 import { useT, type TFn } from '@/i18n'
 import { agentRoute, groupRoute, useAgentGroups, useAgents, useMarkAllSeen, useWorkspace } from '@/lib/queries'
@@ -18,6 +18,10 @@ import { useCompact } from '@/stores/media'
 import { AgentAvatarIcon, OUTFIT } from './Avatar'
 import { DropBar, ProjectMenu, useAgentsLayout, useReorder, type AgentsLayoutApi } from './layout'
 import { SilentMark, useAgentMenu } from './AgentMenu'
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { pcGroup } from '@/features/pcolor'
+import { useFold } from '@/pages/sessions/fold'
 
 export type AgentState = 'waiting' | 'unread' | 'running' | 'failed' | 'active' | 'off'
 /** Its last run failed and that was not marked as read. */
@@ -132,6 +136,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
       id: p,
       label: mask(p, 8),
       emoji: ws?.projects.find((x) => x.name === p)?.emoji || '',
+      color: ws?.projects.find((x) => x.name === p)?.color || '',
       agents,
       rooms: rooms.filter((r) => r.project === p),
     }))
@@ -217,11 +222,18 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
               index={i}
               layout={layout}
               among={shownProjects}
+              color={g.color}
+              narrowing={!!(filter || q || topic)}
+              unread={g.agents.reduce((n, a) => n + (a.thread_unread || 0), 0) + g.rooms.reduce((n, r) => n + r.unread, 0)}
               head={
                 <>
-                  {g.emoji && <span aria-hidden>{g.emoji}</span>}
-                  <span className="truncate">{g.label}</span>
-                  <span className="font-normal tabular-nums">{g.agents.length}</span>
+                  {g.emoji && (
+                    <span className="shrink-0 text-[14px] leading-none" aria-hidden>
+                      {g.emoji}
+                    </span>
+                  )}
+                  <span className="mx-cap truncate">{g.label}</span>
+                  <span className="text-xs font-normal tabular-nums opacity-70">{g.agents.length}</span>
                 </>
               }
             >
@@ -241,25 +253,61 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
 
 type Rise = ReturnType<typeof rise>
 
-/** A project: its header (colour, name and count, "..." menu; dragged to move the project), then its agents. */
-function Group({ project, label, index, layout, among, head, children, rise: r }: { project: string; label: string; index: number; layout: AgentsLayoutApi; among: string[]; head: React.ReactNode; children: React.ReactNode; rise: Rise }) {
+/** Folded projects of the Agents list (this browser). */
+const useAgentsFold = create<{ folded: Record<string, boolean>; toggle: (p: string) => void }>()(
+  persist((set) => ({ folded: {}, toggle: (p) => set((s) => ({ folded: { ...s.folded, [p]: !s.folded[p] } })) }), {
+    name: 'mx-agents-fold',
+    partialize: (s) => ({ folded: s.folded }),
+  }),
+)
+
+/** A project, built like a project of the sessions tree: a card in the project's color (features/pcolor), its header
+ *  (fold chevron, emoji, name and count, "..." menu; dragged to move the project), then its groups and agents. */
+function Group({ project, label, color, unread, narrowing, index, layout, among, head, children, rise: r }: { project: string; label: string; color: string; unread: number; narrowing: boolean; index: number; layout: AgentsLayoutApi; among: string[]; head: React.ReactNode; children: React.ReactNode; rise: Rise }) {
   const t = useT()
   const dnd = useReorder({ kind: 'project', id: project, project, index }, (p) => layout.moveProject(p, project))
+  // a filter or a search shows every match unfolded
+  const open = narrowing || !useAgentsFold((s) => !!s.folded[project])
+  const toggle = useAgentsFold((s) => s.toggle)
+  const [shown, foldRef] = useFold(open)
+  const pc = pcGroup(color)
   return (
-    <section {...dnd.target} aria-label={label} className={cn('relative mt-2 first:mt-0', dnd.dragging && 'opacity-50', r.className)} style={r.style}>
+    <section
+      {...dnd.target}
+      {...pc}
+      aria-label={label}
+      aria-expanded={open}
+      className={cn('relative mt-1 first:mt-0', dnd.dragging && 'opacity-50', r.className)}
+      style={{ ...r.style, ...pc.style }}
+    >
       <DropBar side={dnd.side} />
       <h3
         {...dnd.source}
-        className={cn('group/head flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase', dnd.on && 'cursor-grab active:cursor-grabbing')}
+        data-pc-lvl="p"
+        className={cn('group/head relative flex h-8 items-center gap-1 rounded-md pr-1 hover:bg-muted max-md:h-12', dnd.on && 'cursor-grab active:cursor-grabbing')}
         title={dnd.on ? t('agents.layout.dragProject') : undefined}
         data-testid="agents-group"
         data-project={project}
       >
-        <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: OUTFIT[layout.colorOf(project)] }} data-testid="agents-project-dot" />
-        {head}
-        <ProjectMenu project={project} layout={layout} among={among} className="ml-auto opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100" />
+        <button
+          type="button"
+          onClick={() => !narrowing && toggle(project)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1.5 text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:gap-2 max-md:text-[15px]"
+          data-testid="agents-group-fold"
+        >
+          <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-90')} />
+          {!pc.style && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: OUTFIT[layout.colorOf(project)] }} data-testid="agents-project-dot" />}
+          {head}
+          {!open && unread > 0 && <CountBadge count={unread} className="ml-auto" />}
+        </button>
+        <ProjectMenu project={project} layout={layout} among={among} className="opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100" />
       </h3>
-      {children}
+      {shown && (
+        <div ref={foldRef} className="pl-1">
+          {children}
+        </div>
+      )}
     </section>
   )
 }
@@ -382,7 +430,7 @@ function AgentRow({ agent: a, index, layout, rise: r }: { agent: Agent; index: n
           </span>
           <SilentMark agent={a} />
         </span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span className="mx-cap truncate text-xs text-muted-foreground">
           <Sensitive length={10}>{a.topic}</Sensitive>
         </span>
       </span>

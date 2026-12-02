@@ -364,6 +364,24 @@ def test_pg_create_undoes_the_database_when_it_cannot_be_recorded(org, monkeypat
     assert any('drop role if exists "shop"' in q for q in after)
     assert vault.get("DB_SHOP_URL") is None
 
+def test_pg_initdb_asks_for_a_password_over_tcp(monkeypatch):
+    """Arch's initdb trusts everyone by default, Fedora's postgresql-setup uses ident: both refuse or skip the
+    password of the vault URL (postgresql://name:pw@127.0.0.1). peer on the socket, scram-sha-256 over TCP."""
+    calls = []
+    monkeypatch.setattr(actions.os.path, "exists", lambda p: False)
+    monkeypatch.setattr(actions, "_run", lambda cmd, **k: calls.append((cmd, k.get("env") or {})) or (0, "", ""))
+    monkeypatch.setattr(actions.shutil, "which", lambda b: None)
+    monkeypatch.setattr(actions.pkg, "manager", lambda: "pacman")
+    actions.pg_initdb()                                                     # Arch
+    cmd, _ = calls[-1]
+    assert cmd[4] == "initdb" and "--auth-local=peer" in cmd and "--auth-host=scram-sha-256" in cmd
+    monkeypatch.setattr(actions.shutil, "which", lambda b: "/usr/bin/" + b)
+    actions.pg_initdb()                                                     # Fedora
+    cmd, env = calls[-1]
+    assert cmd == ["postgresql-setup", "--initdb"]
+    assert env.get("PGSETUP_INITDB_OPTIONS", "").split() == ["--auth-local=peer", "--auth-host=scram-sha-256"]
+
+
 def test_sqlite_declare_and_backup(org, monkeypatch, tmp_path):
     import sqlite3
     db = tmp_path / "app.db"
