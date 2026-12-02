@@ -1,9 +1,17 @@
 # Changelog
 
-All notable changes to Harness Maxxing. Versions follow semantic versioning.
+All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
 ## Unreleased
+
+New:
+- **Devices: fewer screenshots in the context.** Each action on a device answers with a picture of the screen (about 1,400 tokens), and a long task filled the context in minutes. Claude may now skip the picture of an action when the next step is already known (a click followed by a wait, keys typed in a row); Harness refuses any click at a position until it looks again, any typing after a click it did not see, and more than three actions in a row without a picture.
+- **You see when Harness compacts its context.** When the context filled up in the middle of a long task, Claude Code summarized it for up to a minute with nothing on screen but *Working…*. The thread now says *Compacting the context…* until it is done (and says so if the compaction fails); Harness's own summary between two messages shows the same line.
+
+## 2.0.0 - 2026-12-02
+
+First version out of alpha. From now on a fix raises the last number (2.0.1) and a new feature the middle one (2.1.0).
 
 New:
 - **Local models: your own AI models, with an API key, from anywhere.** A new *Local models* page (Settings -> Features, off by default) shows every model running on your server by use: text, vision, search (embeddings), images, dictation and voice, whatever runs them (Ollama, LocalAI, llama.cpp, LM Studio, vLLM..., and Harness's own Whisper and Piper). A session installs what is missing in one click, picking the engine and the models that suit your machine (slower without a graphics card, and the page says so), and the page gives one address and an API key that work from any app that speaks the OpenAI or Anthropic API, images, transcription and speech included: your laptop, your phone, n8n, a script. Free, and nothing leaves your server. Add a key per app and revoke it when you want; the default key is also in Settings -> Keys as `LOCAL_MODELS_API_KEY` for your sessions, jobs and scripts. `maxxing local-models` does the same from the terminal.
@@ -34,10 +42,8 @@ New:
 - **Old archived sessions clean themselves up.** An archived session nobody touched for 90 days goes to the trash during the night, where it can still be restored for 30 days; favorites, running sessions and separate copies stay. Settings -> Trash -> *Archived sessions* changes the delay (30 days to a year) or turns it off.
 - **Who takes the processor: fewer words.** The window of the CPU gauge drops "Nothing is waiting..." and the long "99% is not a problem..." line; "Programs waiting: N% of the time" shows only when programs really wait.
 - **Agents: mark a failed run as read.** An agent whose last run failed kept its red dot until a run worked. Its menu (right click, a long press on a phone) now has Mark as read, and Mark all as read at the top of the list clears the failed runs of every agent too; the "run failed" notification ends with it. Opening the agent still keeps the dot.
-- **Devices: fewer screenshots in the context.** Each action on a device answers with a picture of the screen (about 1,400 tokens), and a long task filled the context in minutes. Claude may now skip the picture of an action when the next step is already known (a click followed by a wait, keys typed in a row); Harness refuses any click at a position until it looks again, any typing after a click it did not see, and more than three actions in a row without a picture.
 
 Fixed:
-- **You see when Harness compacts its context.** When the context filled up in the middle of a long task, Claude Code summarized it for up to a minute with nothing on screen but *Working…*. The thread now says *Compacting the context…* until it is done (and says so if the compaction fails); Harness's own summary between two messages shows the same line.
 - **One menu at a time.** Two menus could stay open on top of each other (a **…**, then a right-click or a long press elsewhere): opening one now closes the other.
 - **No flash of the list when you change page.** With the list of a page closed (Sessions, Files), clicking its entry in the sidebar showed the list over the page for a moment; it now shows only when you rest the mouse on the entry.
 - **The loading logo is whole before it flies.** When Harness opens, the logo finishes building (its face and smile included) before it moves to its place in the sidebar, instead of finishing on the way.
