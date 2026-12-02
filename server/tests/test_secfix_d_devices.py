@@ -178,3 +178,17 @@ def test_terminal_closed_on_password_change_from_the_command_line(client, mx, te
     with _open(client, mx) as ws:
         security.set_password("set from the terminal")          # `maxxing password`: nothing wakes the socket up
         assert _closed(ws) == 4401
+
+
+def test_infinite_times_in_the_list_are_read_as_zero(client):
+    """A damaged or hand-edited signins.json holding Infinity: the list still answers."""
+    import json
+    p = security.signins_path()
+    d = json.loads(p.read_text())
+    for v in d["devices"].values():
+        v["created"] = time.time()
+        v["seen"] = float("inf")
+    p.write_text(json.dumps(d))
+    r = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies).get("/api/auth/devices")
+    assert r.status_code == 200
+    assert all(x["seen"] == 0 for x in r.json()["devices"])

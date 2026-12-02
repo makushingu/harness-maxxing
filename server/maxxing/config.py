@@ -343,7 +343,7 @@ def _document(path: Path) -> dict:
             data = json.load(f)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:              # RecursionError: nested too deep
         log.error("%s is damaged (%s): using defaults, a copy is kept before the next save", path, e)
         return {}
     if not isinstance(data, dict):
@@ -376,7 +376,7 @@ def _keep_damaged(path: Path, valid: Callable[[Any], bool] | None = None) -> Non
                 return
     except FileNotFoundError:
         return
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         pass
     stamp = time.strftime('%Y%m%d-%H%M%S')
     dest = path.with_name(f"{path.name}.damaged-{stamp}")
