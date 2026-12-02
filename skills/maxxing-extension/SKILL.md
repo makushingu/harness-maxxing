@@ -73,7 +73,7 @@ Block = {type:"stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error", i
                                                             crumbs = "a › b"; avatar = round chip (color
                                                             "hue/chroma" or #rrggbb); badge = pill instead of
                                                             value (live = running); level = priority bars
-      | {type:"rings", items:[{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}]}
+      | {type:"rings", items:[{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}], title?, icon?}
                                                             round gauges (CPU, quota, goal reached)
       | {type:"chart", kind:"bar"|"line", series:[{name, points:[[x, y], …]}], unit?}
       | {type:"table", columns:[str], rows:[[cell, …]]}

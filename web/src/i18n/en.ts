@@ -3095,7 +3095,7 @@ export const en = {
   'stats.quota': 'Claude plan usage',
   'stats.quotaDesc': 'How much of your Claude subscription limits you have used (the week, and the 5-hour window when your plan has one).',
   'stats.quotaEnable': 'Show plan usage',
-  'stats.quotaEnableDesc': 'Experimental: read from an undocumented Anthropic endpoint, may stop working. Also adds the dashboard widget.',
+  'stats.quotaEnableDesc': 'Experimental: read from an undocumented Anthropic endpoint, may stop working.',
   'stats.fiveHour': 'Current 5-hour window',
   'stats.plan': 'Plan: Claude {plan}',
   'stats.noFiveHour': 'No 5-hour window: the Ultra plan only has the weekly limit.',

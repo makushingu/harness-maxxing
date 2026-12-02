@@ -3048,7 +3048,7 @@ export const ja: Record<keyof typeof en, string> = {
   "stats.quota": "Claude プランの使用状況",
   "stats.quotaDesc": "Claude サブスクリプションの上限に対する使用量です（週間、およびプランに5時間枠がある場合はその枠）。",
   "stats.quotaEnable": "プランの使用状況を表示",
-  "stats.quotaEnableDesc": "試験的機能：Anthropic の非公開エンドポイントから取得するため、使えなくなる可能性があります。ダッシュボードのウィジェットも追加されます。",
+  "stats.quotaEnableDesc": "試験的機能：Anthropic の非公開エンドポイントから取得するため、使えなくなる可能性があります。",
   "stats.fiveHour": "現在の5時間枠",
   "stats.plan": "プラン：Claude {plan}",
   "stats.noFiveHour": "5時間枠はありません。Ultra プランには週間の上限のみがあります。",

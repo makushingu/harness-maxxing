@@ -3048,7 +3048,7 @@ export const es: Record<keyof typeof en, string> = {
   "stats.quota": "Uso del plan de Claude",
   "stats.quotaDesc": "Cuánto has usado de los límites de tu suscripción a Claude (la semana, y la ventana de 5 horas si tu plan la tiene).",
   "stats.quotaEnable": "Mostrar el uso del plan",
-  "stats.quotaEnableDesc": "Experimental: se lee desde un endpoint de Anthropic no documentado, puede dejar de funcionar. También añade el widget del panel.",
+  "stats.quotaEnableDesc": "Experimental: se lee desde un endpoint de Anthropic no documentado, puede dejar de funcionar.",
   "stats.fiveHour": "Ventana de 5 horas actual",
   "stats.plan": "Plan: Claude {plan}",
   "stats.noFiveHour": "Sin ventana de 5 horas: el plan Ultra solo tiene el límite semanal.",

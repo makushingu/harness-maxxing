@@ -3048,7 +3048,7 @@ export const de: Record<keyof typeof en, string> = {
   "stats.quota": "Nutzung des Claude-Tarifs",
   "stats.quotaDesc": "Wie viel von den Limits deines Claude-Abos du verbraucht hast (die Woche und das 5-Stunden-Fenster, falls dein Tarif eines hat).",
   "stats.quotaEnable": "Tarifnutzung anzeigen",
-  "stats.quotaEnableDesc": "Experimentell: wird über einen undokumentierten Anthropic-Endpunkt gelesen und kann ausfallen. Fügt auch das Dashboard-Widget hinzu.",
+  "stats.quotaEnableDesc": "Experimentell: wird über einen undokumentierten Anthropic-Endpunkt gelesen und kann ausfallen.",
   "stats.fiveHour": "Aktuelles 5-Stunden-Fenster",
   "stats.plan": "Tarif: Claude {plan}",
   "stats.noFiveHour": "Kein 5-Stunden-Fenster: Der Ultra-Tarif hat nur das Wochenlimit.",

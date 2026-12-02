@@ -74,6 +74,58 @@ def codex_home() -> Path:
     return home() / "codex-home"
 
 
+def limits_file() -> Path:
+    return home() / "limits.json"
+
+
+def record_rate_limits(rl: object) -> None:
+    """The plan's windows printed by Codex in a `token_count` record (`rate_limits.primary` / `.secondary`:
+    used_percent 0-100, window_minutes, resets_at Unix seconds) -> limits.json. Nothing written without one."""
+    if not isinstance(rl, dict):
+        return
+    wins = []
+    for key in ("primary", "secondary"):
+        w = rl.get(key)
+        if not isinstance(w, dict):
+            continue
+        pct, mins, reset = w.get("used_percent"), w.get("window_minutes"), w.get("resets_at")
+        if not isinstance(pct, (int, float)) or isinstance(pct, bool) or not 0 <= pct <= 1000:
+            continue
+        wins.append({"pct": float(pct), "minutes": int(mins) if isinstance(mins, (int, float)) and 0 < mins < 1e7 else None,
+                     "resets_at": float(reset) if isinstance(reset, (int, float)) and 0 < reset < 1e11 else None})
+    if not wins:
+        return
+    path = limits_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": time.time(), "windows": wins, "plan": str(rl.get("plan_type") or "")[:40]}))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def limits(now: float | None = None) -> dict | None:
+    """The last windows seen in a turn: {windows: [{minutes, pct, resets_at}], plan, seen_at}; a window whose reset
+    time has passed is back to 0. None = never seen."""
+    try:
+        d = json.loads(limits_file().read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("windows"), list):
+        return None
+    now = time.time() if now is None else now
+    out = []
+    for w in d["windows"]:
+        if not isinstance(w, dict) or not isinstance(w.get("pct"), (int, float)):
+            continue
+        reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) else None
+        gone = reset is not None and reset <= now
+        out.append({"minutes": w.get("minutes"), "pct": 0.0 if gone else min(max(round(float(w["pct"]), 1), 0.0), 100.0),
+                    "resets_at": None if gone else reset})
+    return {"windows": out, "plan": d.get("plan") or "", "seen_at": d.get("at")} if out else None
+
+
 RUST = {("linux", "x64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
         ("darwin", "x64"): "x86_64-apple-darwin", ("darwin", "arm64"): "aarch64-apple-darwin",
         ("win32", "x64"): "x86_64-pc-windows-msvc", ("win32", "arm64"): "aarch64-pc-windows-msvc"}
@@ -282,6 +334,8 @@ class Rollout:
                 except ValueError:
                     continue
                 p = ev.get("payload") or {}
+                if p.get("type") == "token_count" and p.get("rate_limits"):
+                    record_rate_limits(p["rate_limits"])      # the plan's windows (Settings -> Usage, dashboard)
                 if ev.get("type") == "turn_context" and p.get("model"):
                     self.model = str(p["model"])
                 elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):

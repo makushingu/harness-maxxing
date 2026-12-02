@@ -526,7 +526,7 @@ export function BlockView({ block }: { block: Block }) {
     case 'timeline':
       return <Timeline b={block} />
     case 'rings':
-      return <Rings items={block.items} />
+      return <Rings items={block.items} title={block.title} icon={block.icon} />
     default:
       return null
   }

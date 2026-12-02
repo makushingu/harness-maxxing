@@ -3077,7 +3077,7 @@ export const fr: Record<keyof typeof en, string> = {
   'stats.quota': 'Quota du forfait Claude',
   'stats.quotaDesc': 'Part utilisée des limites de votre abonnement Claude (la semaine, et la fenêtre de 5 h si votre forfait en a une).',
   'stats.quotaEnable': 'Afficher l\'utilisation du forfait',
-  'stats.quotaEnableDesc': 'Expérimental : lu sur un point d\'accès Anthropic non documenté, peut cesser de fonctionner. Ajoute aussi le widget du tableau de bord.',
+  'stats.quotaEnableDesc': 'Expérimental : lu sur un point d\'accès Anthropic non documenté, peut cesser de fonctionner.',
   'stats.fiveHour': 'Fenêtre de 5 h en cours',
   'stats.plan': 'Forfait : Claude {plan}',
   'stats.noFiveHour': 'Pas de fenêtre de 5 h : le forfait Ultra n\'a que la limite de la semaine.',

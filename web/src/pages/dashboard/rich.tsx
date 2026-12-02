@@ -4,7 +4,7 @@ import * as React from 'react'
 import type { ListAvatar, RingItem, Tone } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/i18n'
-import { Sensitive } from '@/components/ui'
+import { NamedIcon, Sensitive } from '@/components/ui'
 import { projectColor, PROJECT_COLORS } from '@/features/tasks/model'
 import { InViewContext } from './inview'
 import { compact } from './charts'
@@ -109,8 +109,36 @@ function Ring({ it, size }: { it: RingItem; size: number }) {
 }
 
 /** Round gauges side by side; a lone one with its label, hint and spark beside it. */
-export function Rings({ items }: { items: RingItem[] }) {
+export function Rings({ items, title, icon }: { items: RingItem[]; title?: string; icon?: string }) {
   if (!items.length) return null
+  if (title)
+    // one box: the heading, then the gauges side by side (an engine's plan windows)
+    return (
+      <div className="grid gap-3 rounded-xl border bg-sunken px-3.5 pb-3 pt-2.5">
+        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground">
+          {icon && <NamedIcon name={icon} className="size-3.5 shrink-0" />}
+          <span className="truncate">{title}</span>
+        </span>
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+          {items.length === 1 && (
+            <div className="flex min-w-0 items-center gap-4">
+              <Ring it={items[0]} size={72} />
+              <div className="grid min-w-0 gap-0.5">
+                <span className="truncate text-[13px] font-medium">{items[0].label}</span>
+                {items[0].hint && <span className="truncate text-xs text-muted-foreground">{items[0].hint}</span>}
+              </div>
+            </div>
+          )}
+          {items.length > 1 && items.map((it, i) => (
+            <div key={i} className="mx-rise grid min-w-0 justify-items-center gap-1 text-center" style={{ '--i': i } as React.CSSProperties}>
+              <Ring it={it} size={72} />
+              <span className="mt-0.5 max-w-full truncate text-[13px] font-medium">{it.label}</span>
+              {it.hint && <span className="max-w-full truncate text-[11px] text-muted-foreground">{it.hint}</span>}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
   if (items.length === 1) {
     const it = items[0]
     return (

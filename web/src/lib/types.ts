@@ -1249,7 +1249,7 @@ export type Block =
   /** format "percent" shows value/max as "4.5 %"; otherwise "value / max unit" ("2.3 / 16.4 GB"). */
   | { type: 'progress'; label: string; value: number; max: number; hint?: string; unit?: string; format?: 'percent' | 'fraction' }
   | { type: 'markdown'; text: string }
-  | { type: 'rings'; items: RingItem[] }
+  | { type: 'rings'; items: RingItem[]; /** a heading over the gauges (lucide icon beside it) */ title?: string; icon?: string }
   | TimelineBlock
 /** Events on a time axis, one lane per row (Unix seconds). `dense` lanes draw a band instead of dots. */
 type TimelineEvent = { at: number; state?: 'ok' | 'error' | 'running' | 'planned'; label?: string }

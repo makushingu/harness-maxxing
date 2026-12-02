@@ -15,8 +15,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `pages/dashboard/inview.ts` (the `InView` context moved there, re-exported by `blocks.tsx`), `.mx-live-pill` /
   `.mx-ring-arc` in `globals.css`, 8 icons added to `NamedIcon`. Built-ins: `activity` (running first, `_where` ->
   crumbs, `_avatars` = workspace emoji/colour, `_token_days` = `stats.tokens()["days"]` last 14 days), `tasks`
-  (`api.tasks.summary()` adds `done_days` (7, by `done_at` in the workspace zone) and `projects`), `server` and `usage`
-  as rings, `backup` / `telegram` / Shopify stats with icons, `_not_configured` and Shopify connect = a grid tile.
+  (`api.tasks.summary()` adds `done_days` (7, by `done_at` in the workspace zone) and `projects`), built-in `usage`
+  removed (a saved layout that names it ignores it): `server` = "Server and usage", `_usage_blocks` = the active engine
+  (`health.engine_usage`) as a `rings` block with `title`: quota `claude` -> `health.usage`, `chatgpt` ->
+  `engines.codex.limits()` (new: `Rollout.poll` records `token_count.rate_limits` primary/secondary {used_percent,
+  window_minutes, resets_at} in `<engine home>/limits.json`; never seen with a real ChatGPT account yet), OpenRouter
+  credits when a limit is set; then the server bars (`progress`, unchanged). `usage_widget` now only means the
+  experimental endpoint (the figures seen in turns are always shown), `backup` / `telegram` / Shopify stats with icons, `_not_configured` and Shopify connect = a grid tile.
 
 ## 2.0.0 - 2026-12-02
 

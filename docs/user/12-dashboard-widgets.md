@@ -30,12 +30,11 @@ that shows ...". Hide the card with **Edit layout** once you have yours.
 | Tasks | a ring of the tasks done over 7 days with a bar per day, in progress, due today, overdue, the urgent tasks with their due date (red when late) and priority |
 | Today's schedule | the day of your scheduled jobs on a 00:00 - 24:00 line: one row per job, runs done (green, red if failed), runs still to come (hollow), the one running now (pulsing) and a "now" line; a job that runs too often for round dots gets thin bars, one per run at its exact time, and a job that runs every minute or so a band (done up to now, planned after); hover a dot or a bar for its time and duration |
 | Scheduled jobs | next runs and recent failures |
-| Server | CPU, memory and disk as round gauges (amber from 75 %, red from 90 %), uptime, health issues |
+| Server and usage | the usage of the active engine as round gauges - a Claude plan (5-hour window, week; the same figures as the bottom of the sidebar), a ChatGPT plan with Codex (its windows, once a turn has run), the credits of an OpenRouter key - then CPU, memory and disk as bars, uptime, health issues; an engine on an API key has no quota to show: only the server |
 | Memory backup | last run, age, repository |
 | Telegram | bot and link status |
 | Shopify | revenue today and over 7 days (vs the week before), orders today, orders to ship, 14-day revenue chart, latest orders — once a store is connected (below); beyond 5000 orders in 14 days it warns that older days are incomplete |
 | Make it yours | how to get your own widgets, with examples that open a session ready to send |
-| Claude usage | *on for new installs* (Settings -> Usage -> Show plan usage): plan usage windows, the same as the bars at the bottom of the sidebar (read from the last Claude answer; when none came for 10 minutes it asks an undocumented Anthropic endpoint, which may stop working; when that endpoint fails or asks to wait, the last figures read from Claude stay shown). |
 
 ## Connect a Shopify store
 
@@ -140,8 +139,8 @@ Block =
                                                             avatar: {emoji?, text?, color?} = a round chip
                                                             badge: {text, tone?, live?} = a pill on the right
                                                             level: 1-3 small bars (a priority)
-| {type: "rings", items: [{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}]}
-                                                            round gauges side by side
+| {type: "rings", items: [{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}], title?, icon?}
+                                                            round gauges side by side (title: in one box)
 | {type: "chart", kind: "bar"|"line", series: [{name, points: [[x, y], ...]}], unit?}
                                                             y: a number (or a number as text, "40");
                                                             null = a point without a value (a gap)

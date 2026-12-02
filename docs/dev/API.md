@@ -1220,9 +1220,9 @@ Block =
     // text) tinted with color: a project colour "hue/chroma" ("256/0.2"), a task colour (blue, clay...) or #rrggbb,
     // none = a hue taken from the text; badge = a pill on the right instead of value (live = animated, "running");
     // level = 1-3 small bars (a priority)
-| {type:"rings", items:[{label, value, max, hint?, unit?, format?:"percent"|"fraction", tone?, spark?:[number]}]}
+| {type:"rings", items:[{label, value, max, hint?, unit?, format?:"percent"|"fraction", tone?, spark?:[number]}], title?, icon?}
     // round gauges side by side (format as progress); tone colours the arc (none = accent); a lone ring is drawn
-    // with its label, hint and spark beside it
+    // with its label, hint and spark beside it; title (+ icon) = one box with a heading over the gauges
 | {type:"chart", kind:"bar"|"line", series:[{name, points:[[x,y]]}], unit?}
 | {type:"table", columns:[str], rows:[[cell]]}
 | {type:"progress", label, value, max, hint?, unit?, format?:"percent"|"fraction"}

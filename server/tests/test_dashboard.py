@@ -6,7 +6,7 @@ import types
 import pytest
 
 from _org_helpers import client, org  # noqa: F401
-from maxxing import config, crons, health
+from maxxing import config, crons, health, widgets
 
 
 @pytest.fixture
@@ -76,9 +76,9 @@ def test_builtins(client, org, fakes):
     c = ws["crons"]["card"]
     assert c["status"] == "error" and c["blocks"][1]["items"][0]["title"] == "Nightly"
     assert c["blocks"][2]["type"] == "chart" and len(c["blocks"][2]["series"][0]["points"]) == 14
-    assert ws["server"]["card"]["blocks"][0]["type"] == "rings"
-    cpu, mem, disk = ws["server"]["card"]["blocks"][0]["items"]
-    assert cpu["format"] == disk["format"] == mem["format"] == "percent" and mem["max"] >= mem["value"]
+    assert [b["type"] for b in ws["server"]["card"]["blocks"]][:3] == ["progress"] * 3      # no usage seen: server only
+    cpu, mem, disk = ws["server"]["card"]["blocks"][:3]
+    assert cpu["format"] == disk["format"] == "percent" and mem["unit"] == "GB" and "format" not in mem
     assert ws["backup"]["card"]["blocks"][0]["items"][0]["title"] == "Not configured"
     assert ws["telegram"]["card"]["blocks"][0]["items"][1]["value"] == "@acme_bot"
 
@@ -157,9 +157,31 @@ def test_backup_and_usage(client, org, fakes, monkeypatch):
     b = ws["backup"]["card"]
     assert b["status"] == "ok" and b["blocks"][0]["items"][0]["value"] == "1 h ago"
     assert b["blocks"][0]["items"][1]["value"] == 12
-    u = ws["usage"]["card"]
+    assert "usage" not in ws                                                  # merged into Server and usage
+    u = ws["server"]["card"]
+    assert u["title"] == "Server and usage" and u["blocks"][0]["type"] == "rings"
     five, week = u["blocks"][0]["items"]
-    assert u["status"] == "warn" and five["value"] == 85.0 and five["tone"] == "warn" and "hint" not in week
+    assert u["status"] in ("warn", "error") and five["value"] == 85.0 and five["tone"] == "warn" and "hint" not in week
+    assert [b["type"] for b in u["blocks"][1:4]] == ["progress"] * 3
+
+
+def test_codex_plan_windows_on_the_server_card(client, org, fakes, monkeypatch):
+    """Codex on a ChatGPT plan: the windows its rollout prints (token_count.rate_limits) become the usage rings."""
+    from maxxing import providers
+    from maxxing.engines import codex
+    monkeypatch.setattr(health, "engine_usage", lambda: {"id": "codex", "label": "Codex", "model": "gpt-5",
+                                                         "provider": "chatgpt", "provider_label": "ChatGPT", "quota": None})
+    monkeypatch.setattr(providers, "get", lambda pid: {"id": pid, "quota": "chatgpt"})
+    assert widgets.server()["title"] == "Server"                                # nothing seen yet: the server alone
+    now = time.time()
+    codex.record_rate_limits({"primary": {"used_percent": 42.0, "window_minutes": 300, "resets_at": now + 3600},
+                              "secondary": {"used_percent": 97, "window_minutes": 10080, "resets_at": now - 1},
+                              "plan_type": "plus"})
+    codex.record_rate_limits({"primary": {"used_percent": "x"}})               # junk: the last good reading stays
+    card = widgets.server()
+    ring = card["blocks"][0]
+    assert ring["title"] == "Codex · Plus" and [r["value"] for r in ring["items"]] == [42.0, 0.0]   # past reset: 0
+    assert [r["label"] for r in ring["items"]] == ["5-hour window", "7-day window"]
 
 
 def test_layout_and_extensions(client, org, fakes):

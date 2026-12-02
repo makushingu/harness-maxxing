@@ -20,6 +20,8 @@ from . import config
 
 _T = {
     "fr": {
+        "Server and usage": "Serveur et utilisation",
+        "Credits": "Crédits",
         "Tokens today": "Tokens du jour",
         "Done this week": "Faites en 7 jours",
         "Error": "Erreur",
@@ -59,6 +61,8 @@ _T = {
             "Bienvenue ! Tout commence par une session : Harness travaille dans un topic, avec sa mémoire, sur votre serveur.", "today": "aujourd'hui", "tomorrow": "demain",
     },
     "es": {
+        "Server and usage": "Servidor y uso",
+        "Credits": "Créditos",
         "Tokens today": "Tokens de hoy",
         "Done this week": "Hechas en 7 días",
         "Error": "Error",
@@ -129,6 +133,8 @@ _T = {
         "tomorrow": "mañana",
     },
     "de": {
+        "Server and usage": "Server und Nutzung",
+        "Credits": "Guthaben",
         "Tokens today": "Tokens heute",
         "Done this week": "Erledigt in 7 Tagen",
         "Error": "Fehler",
@@ -199,6 +205,8 @@ _T = {
         "tomorrow": "morgen",
     },
     "zh": {
+        "Server and usage": "服务器与用量",
+        "Credits": "额度",
         "Tokens today": "今日令牌",
         "Done this week": "7 天内完成",
         "Error": "错误",
@@ -269,6 +277,8 @@ _T = {
         "tomorrow": "明天",
     },
     "ja": {
+        "Server and usage": "サーバーと使用量",
+        "Credits": "クレジット",
         "Tokens today": "今日のトークン",
         "Done this week": "7 日間で完了",
         "Error": "エラー",
@@ -668,29 +678,86 @@ def _next_run_blocks(cr: Any, zone: ZoneInfo, now: float, start: float) -> list[
                                         "value": f"{day_label} {when:%H:%M}", "href": f"/settings/crons?job={nxt[2]}"}]}]
 
 
-def _gauge_tone(pct: float) -> str | None:
-    return "error" if pct >= 90 else "warn" if pct >= 75 else None
+def _window_label(minutes: int | None) -> str:
+    if minutes == 300:
+        return t("5-hour window")
+    if minutes == 10080:
+        return t("7-day window")
+    if minutes and minutes % 1440 == 0:
+        return f"{minutes // 1440} {_form('day')}"
+    return f"{round(minutes / 60)} h" if minutes else "?"
+
+
+def _usage_blocks(force: bool) -> list[dict]:
+    """The active engine's usage: its plan's windows as rings (Claude: the limits seen in turns, or the usage endpoint
+    with Settings -> Usage on; Codex on a ChatGPT plan: the windows its turns print), or the credits of an OpenRouter
+    key. Nothing when the engine has no quota to read (an API key) or none was seen yet."""
+    from . import health, providers
+    try:
+        eu = health.engine_usage()
+    except Exception:  # noqa: BLE001 - an engine that cannot be read must not break the card
+        return []
+    kind = (providers.get(eu["provider"]) or {}).get("quota") or ""
+    title = eu["label"]
+    wins: list[dict] = []
+    notes: list[str] = []
+    if kind == "claude":
+        u = health.usage(force)
+        if u.get("plan"):
+            title = f"{title} · {u['plan']}"
+        if u.get("available"):
+            wins = [{"minutes": m, **u[k]} for k, m in (("five_hour", 300), ("seven_day", 10080))
+                    if u.get(k) and u[k].get("pct") is not None]
+            if u.get("five_hour") is None and u.get("plan") == "Ultra":
+                notes.append(t("5-hour window: no limit on the Ultra plan"))
+            if u.get("stale") and u.get("retry_at"):
+                notes.append(f"{t('Last known values - next reading at')} {_clock(u['retry_at'])}")
+        elif u.get("reason") not in (None, "disabled"):
+            notes.append(_usage_reason(u))
+    elif kind == "chatgpt":
+        from .engines import codex
+        lim = codex.limits()
+        if lim:
+            wins = lim["windows"]
+            if lim.get("plan"):
+                title = f"{title} · {lim['plan'].capitalize()}"
+    q = eu.get("quota")
+    rings = [{"label": _window_label(w.get("minutes")), "value": w["pct"], "max": 100, "format": "percent",
+              "tone": "error" if w["pct"] >= 95 else "warn" if w["pct"] >= 80 else None,
+              "hint": f"{t('resets')} {_reset(w['resets_at'])}" if w.get("resets_at") else None} for w in wins]
+    if not rings and isinstance(q, dict) and q.get("limit"):
+        used, limit = float(q.get("used") or 0), float(q["limit"])
+        pct = used / limit * 100 if limit else 0
+        rings = [{"label": t("Credits"), "value": round(used, 2), "max": round(limit, 2), "format": "fraction", "unit": "$",
+                  "tone": "error" if pct >= 95 else "warn" if pct >= 80 else None}]
+    if not rings and not notes:
+        return []
+    return ([{"type": "rings", "title": title, "icon": "gauge", "items": rings}] if rings else []) + \
+        [{"type": "markdown", "text": n} for n in notes]
 
 
 def server(force: bool = False) -> dict:
+    """The server (CPU, memory, disk as bars, uptime, issues) and the active engine's usage (rings) in one card."""
     from . import health
     h = health.collect(force)
     mem, dsk = h["mem"], h["disk"]
     used = mem["total"] - mem["avail"]
     up_d = h["uptime_s"] / 86400
     levels = {i["level"] for i in h["issues"]}
-    cpu = h["cpu_pct"] or 0
-    mem_pct = used / mem["total"] * 100 if mem["total"] else 0
-    return {"title": t("Server"), "link": "/settings/system",
-            "status": "error" if "error" in levels else "warn" if levels else "ok",
+    usage = _usage_blocks(force)
+    worst = max((r["value"] / r["max"] * 100 for b in usage if b["type"] == "rings" for r in b["items"] if r["max"]),
+                default=0)
+    status = "error" if "error" in levels or worst >= 95 else "warn" if levels or worst >= 80 else "ok"
+    return {"title": t("Server and usage") if usage else t("Server"), "link": "/settings/system", "status": status,
             "blocks": [
-                {"type": "rings", "items": [
-                    {"label": t("CPU"), "value": cpu, "max": 100, "format": "percent", "tone": _gauge_tone(cpu),
-                     "hint": f"{t('Load')} {h['load'][0]:.2f}"},
-                    {"label": t("Memory"), "value": round(used / 1e9, 1), "max": round(mem["total"] / 1e9, 1) or 1,
-                     "format": "percent", "tone": _gauge_tone(mem_pct), "hint": _form("available", v=_gb(mem['avail']))},
-                    {"label": t("Disk"), "value": dsk["pct"], "max": 100, "format": "percent",
-                     "tone": _gauge_tone(dsk["pct"]), "hint": _form("free", v=_gb(dsk['free']))}]},
+                *usage,
+                {"type": "progress", "label": t("CPU"), "value": h["cpu_pct"] or 0, "max": 100, "format": "percent",
+                 "hint": f"{t('Load')} {' / '.join(f'{x:.2f}' for x in h['load'])}"},
+                {"type": "progress", "label": t("Memory"), "value": round(used / 1e9, 1),
+                 "max": round(mem["total"] / 1e9, 1) or 1, "unit": "GB",
+                 "hint": _form("available", v=_gb(mem['avail']))},
+                {"type": "progress", "label": t("Disk"), "value": dsk["pct"], "max": 100, "format": "percent",
+                 "hint": _form("free", v=_gb(dsk['free']))},
                 *([{"type": "list", "items": [{"title": i["text"], "status": i["level"]} for i in h["issues"]]}]
                   if h["issues"] else []),
                 {"type": "markdown", "text": _form("up", v=f"{up_d:.1f} {_form('day')}" if up_d >= 1 else f"{h['uptime_s'] / 3600:.1f} h")}]}
@@ -772,29 +839,6 @@ def _usage_reason(u: dict) -> str:
     if reason == "http_401":
         return t("The Claude sign-in was refused: sign in again.")
     return f"{t('Usage data unavailable')} ({reason})"
-
-
-def usage(force: bool = False) -> dict:
-    from . import health
-    u = health.usage(force)
-    if not u.get("available"):
-        return {"title": t("Claude usage"), "link": "/settings/usage", "status": "warn", "blocks": [
-            {"type": "markdown", "text": _usage_reason(u)}]}
-    rings = []
-    for key, label in (("five_hour", "5-hour window"), ("seven_day", "7-day window")):
-        w = u.get(key)
-        if w and w.get("pct") is not None:
-            rings.append({"label": t(label), "value": w["pct"], "max": 100, "format": "percent",
-                          "tone": "error" if w["pct"] >= 95 else "warn" if w["pct"] >= 80 else None,
-                          "hint": f"{t('resets')} {_reset(w['resets_at'])}" if w.get("resets_at") else None})
-    blocks: list[dict] = [{"type": "rings", "items": rings}] if rings else []
-    if u.get("five_hour") is None and u.get("plan") == "Ultra":
-        blocks.insert(0, {"type": "markdown", "text": t("5-hour window: no limit on the Ultra plan")})
-    if u.get("stale") and u.get("retry_at"):
-        blocks.append({"type": "markdown", "text": f"{t('Last known values - next reading at')} {_clock(u['retry_at'])}"})
-    worst = max((r["value"] for r in rings), default=0)
-    return {"title": t("Claude usage"), "status": "error" if worst >= 95 else "warn" if worst >= 80 else "ok",
-            "blocks": blocks}
 
 
 CUSTOMIZE_ID = "customize"
@@ -1011,8 +1055,6 @@ BUILTINS: list[Builtin] = [
     Builtin("server", "Server", "server", 1, server),
     Builtin("day", "Today's schedule", "calendar-clock", 2, day, sig=_crons_sig),
     Builtin("tasks", "Tasks", "list-checks", 1, tasks, available=lambda: bool(config.load_config().get("tasks_page"))),
-    Builtin("usage", "Claude usage", "gauge", 1, usage,
-            lambda: bool(config.load_config().get("usage_widget"))),
     Builtin("crons", "Scheduled jobs", "clock", 1, crons, sig=_crons_sig),
     Builtin("backup", "Memory backup", "database-backup", 1, backup),
     Builtin("telegram", "Telegram", "send", 1, telegram),

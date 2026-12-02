@@ -3048,7 +3048,7 @@ export const zh: Record<keyof typeof en, string> = {
   "stats.quota": "Claude 套餐用量",
   "stats.quotaDesc": "你的 Claude 订阅限额已使用的比例（本周，以及套餐包含时的 5 小时窗口）。",
   "stats.quotaEnable": "显示套餐用量",
-  "stats.quotaEnableDesc": "实验性：读取自未公开文档的 Anthropic 接口，可能随时失效。同时会添加仪表盘小组件。",
+  "stats.quotaEnableDesc": "实验性：读取自未公开文档的 Anthropic 接口，可能随时失效。",
   "stats.fiveHour": "当前 5 小时窗口",
   "stats.plan": "套餐：Claude {plan}",
   "stats.noFiveHour": "没有 5 小时窗口：Ultra 套餐只有每周限额。",
