@@ -849,12 +849,18 @@ export type Device = {
   watched: boolean
   /** connections of the Harness Browser going out through it now, and the last one (a browser exit) */
   relay?: { open: number; at: number | null } | null
-  hello: { v: string; os: string; arch: string; caps: string[]; screen: { w: number; h: number; scale?: number } | null; note: string; screens?: DeviceScreen[]; display?: number | null } | null
+  hello: { v: string; os: string; arch: string; caps: string[]; screen: { w: number; h: number; scale?: number } | null; note: string; screens?: DeviceScreen[]; display?: number | null; allow?: DeviceFunction[] | null; models?: { name: string; port: number }[] } | null
+  /** the functions Harness allows on it (its own switches) */
+  functions: DeviceFunction[]
+  /** each function with both keys: on, off in Harness, off on the device, or too old an app */
+  function_states?: Record<DeviceFunction, DeviceFunctionState>
   /** the screen chosen (index in hello.screens), -1 / absent = the main one */
   display?: number
   /** the screens as the app last described them (kept while it is offline) */
   screens?: DeviceScreen[]
 }
+export type DeviceFunction = 'screen' | 'browser' | 'models' | 'compute' | 'terminal'
+export type DeviceFunctionState = 'on' | 'harness_off' | 'device_off' | 'unsupported'
 type DeviceScreen = { i: number; name: string; w: number; h: number; main: boolean }
 export type DeviceAsk = { id: string; session: string; owner: string; device: string; device_name: string; message: string; at: number; expires: number; status: string; note?: string }
 export type DeviceAction = { at: number; device: string; tool: string; args: Record<string, string>; ok: boolean; ms: number; session: string; owner: string; error?: string }

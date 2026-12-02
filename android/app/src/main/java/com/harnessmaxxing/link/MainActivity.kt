@@ -47,6 +47,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.pair_button).setOnClickListener {
             pair(text(R.id.server_input), text(R.id.code_input))
         }
+        for ((id, get, set) in listOf(
+            Triple(R.id.fn_screen, { config.screenOn }, { v: Boolean -> config.screenOn = v }),
+            Triple(R.id.fn_browser, { config.browserOn }, { v: Boolean -> config.browserOn = v }),
+        )) {
+            val sw = findViewById<com.google.android.material.materialswitch.MaterialSwitch>(id)
+            sw.isChecked = get()
+            sw.setOnCheckedChangeListener { _, on ->
+                set(on)
+                LinkService.start(this, LinkService.ACTION_FUNCTIONS)
+            }
+        }
         findViewById<Button>(R.id.pause_button).setOnClickListener {
             LinkService.start(this, if (config.paused) LinkService.ACTION_RESUME else LinkService.ACTION_PAUSE)
             // The service flips the flag; show it at once.

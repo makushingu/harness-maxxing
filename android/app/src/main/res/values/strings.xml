@@ -12,6 +12,10 @@
     <string name="notif_human">Controlled from Harness</string>
     <string name="notif_paused">Paused: Claude cannot use this phone</string>
     <string name="pause">Pause</string>
+    <string name="functions_title">Functions</string>
+    <string name="fn_screen">Screen: Claude sees and uses the phone</string>
+    <string name="fn_browser">Browser exit: pages go out through this phone\'s connection</string>
+    <string name="functions_help">Harness Maxxing has its own switches too (Settings &gt; Devices): a function works when both say yes.</string>
     <string name="resume">Resume</string>
 
     <string name="status_not_paired">Not paired</string>

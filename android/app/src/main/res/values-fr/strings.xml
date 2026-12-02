@@ -11,6 +11,10 @@
     <string name="notif_human">Piloté depuis Harness</string>
     <string name="notif_paused">En pause : Claude ne peut pas utiliser ce téléphone</string>
     <string name="pause">Pause</string>
+    <string name="functions_title">Fonctions</string>
+    <string name="fn_screen">Écran : Claude voit et utilise le téléphone</string>
+    <string name="fn_browser">Sortie du navigateur : des pages sortent par la connexion de ce téléphone</string>
+    <string name="functions_help">Harness Maxxing a aussi ses interrupteurs (Réglages &gt; Appareils) : une fonction marche quand les deux disent oui.</string>
     <string name="resume">Reprendre</string>
 
     <string name="status_not_paired">Non jumelé</string>

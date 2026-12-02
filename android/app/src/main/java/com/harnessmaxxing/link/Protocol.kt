@@ -25,6 +25,7 @@ object Protocol {
         const val PAUSED = "paused"             // the person pressed Pause on the phone
         const val DENIED = "view_only"          // the server said "view only" (access frame): no acting request
         const val REFUSED = "refused"           // tcp: not an address of the public internet, or port 25
+        const val OFF = "off"                   // a function the person turned off on the phone (Screen, Browser exit)
         const val FAILED = "failed"             // anything else (the message says what)
     }
 
@@ -47,7 +48,7 @@ object Protocol {
      */
     fun hello(
         name: String, arch: String, appVersion: String, model: String, sdk: Int, caps: List<String>,
-        screenW: Int, screenH: Int, scale: Double, note: String, paused: Boolean,
+        screenW: Int, screenH: Int, scale: Double, note: String, paused: Boolean, allow: List<String>,
     ): String {
         val o = JSONObject()
             .put("t", "hello")
@@ -60,6 +61,7 @@ object Protocol {
             .put("sdk", sdk)
             .put("caps", JSONArray(caps))
             .put("paused", paused)
+            .put("allow", JSONArray(allow))
         if ("screen" in caps) o.put("screen", JSONObject().put("w", screenW).put("h", screenH).put("scale", scale))
         if (note.isNotEmpty()) o.put("note", note)
         return o.toString()

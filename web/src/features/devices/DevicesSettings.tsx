@@ -4,10 +4,10 @@
 // of a request's notification); ?add=1 opens "Add a device".
 import * as React from 'react'
 import { useSearchParams } from 'react-router'
-import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, Trash2 } from 'lucide-react'
+import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, SquareTerminal, Trash2 } from 'lucide-react'
 import { useLang, useT, type TFn, type TKey } from '@/i18n'
 import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useWorkspace } from '@/lib/queries'
-import type { Device, DeviceAction, DeviceInvite, DeviceOs, DevicesStatus } from '@/lib/types'
+import type { Device, DeviceAction, DeviceFunction, DeviceFunctionState, DeviceInvite, DeviceOs, DevicesStatus } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge, Button, Checkbox, CopyButton, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Segmented, Select, Skeleton, StatusDot, confirm } from '@/components/ui'
@@ -19,6 +19,8 @@ import { DeviceWindow } from './DeviceWindow'
 import { ScreenPick } from './DeviceLive'
 
 type Tab = 'windows' | 'darwin' | 'linux' | 'android'
+
+const DeviceTerminal = React.lazy(() => import('./DeviceTerminal'))
 
 export function DevicesSettingsSection() {
   const t = useT()
@@ -107,6 +109,8 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
   const save = useSaveDevice()
   const remove = useRemoveDevice()
   const [renaming, setRenaming] = React.useState(false)
+  const [terminal, setTerminal] = React.useState(false)
+  const termOn = d.online && d.function_states?.terminal === 'on'
   const note = d.hello?.note || d.note
   const outdated = !!st.latest && !!d.version && cmpVersion(d.version, st.latest) < 0
   const several = (d.hello?.screens ?? d.screens ?? []).length > 1
@@ -133,6 +137,11 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
             )}
           </span>
         </div>
+        {termOn && (
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTerminal(true)} data-testid="device-terminal-open">
+            <SquareTerminal /> <span className="max-sm:sr-only">{t('devices.terminal')}</span>
+          </Button>
+        )}
         <Button size="sm" variant="outline" className="shrink-0" disabled={!d.online} onClick={onWatch} data-testid="device-watch">
           <Eye /> <span className="max-sm:sr-only">{t('devices.watch')}</span>
         </Button>
@@ -181,10 +190,54 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
         <Field label={t('devices.access.label')}>
           <Access d={d} />
         </Field>
+        <Field label={t('devices.fn.label')} hint={t('devices.fn.help')}>
+          <Functions d={d} />
+        </Field>
       </dl>
       {note && <p className="text-[12px] text-warning sm:pl-12">{t('devices.note', { note })}</p>}
       {outdated && <p className="text-[12px] text-muted-foreground sm:pl-12">{t('devices.outdated', { version: st.latest })}</p>}
       <Rename d={d} open={renaming} onOpenChange={setRenaming} />
+      {terminal && (
+        <React.Suspense fallback={null}>
+          <DeviceTerminal d={d} open={terminal} onOpenChange={setTerminal} />
+        </React.Suspense>
+      )}
+    </div>
+  )
+}
+
+const FUNCTIONS: DeviceFunction[] = ['screen', 'browser', 'models', 'compute', 'terminal']
+const PHONE_FUNCTIONS: DeviceFunction[] = ['screen', 'browser']
+
+/** What the device may do for Harness: this side's switch (Harness's key) and what the device itself says (its key). */
+function Functions({ d }: { d: Device }) {
+  const t = useT()
+  const save = useSaveDevice()
+  const list = d.os === 'android' ? PHONE_FUNCTIONS : FUNCTIONS
+  const mine = d.functions ?? ['screen', 'browser']
+  const toggle = (f: DeviceFunction, on: boolean) =>
+    save.mutate({ id: d.id, functions: FUNCTIONS.filter((x) => (x === f ? on : mine.includes(x))) })
+  return (
+    <div className="grid w-full gap-2" data-testid="device-functions">
+      {list.map((f) => {
+        const on = mine.includes(f)
+        const st: DeviceFunctionState = d.function_states?.[f] ?? (on ? 'on' : 'harness_off')
+        return (
+          <label key={f} className="flex min-w-0 items-start gap-2.5" data-testid={`device-fn-${f}`} data-state={st}>
+            <Checkbox className="mt-0.5" checked={on} onCheckedChange={(v) => toggle(f, v === true)} />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="text-sm">{t(`devices.fn.${f}` as TKey)}</span>
+              <span className="text-[12px] text-muted-foreground">{t(`devices.fn.${f}.desc` as TKey)}</span>
+              {on && st === 'device_off' && (
+                <span className="text-[12px] text-warning">
+                  {d.os === 'android' ? t('devices.fn.deviceOff.android') : t('devices.fn.deviceOff', { cmd: `harness-link allow ${f}` })}
+                </span>
+              )}
+              {on && st === 'unsupported' && <span className="text-[12px] text-warning">{t('devices.fn.unsupported')}</span>}
+            </span>
+          </label>
+        )
+      })}
     </div>
   )
 }
