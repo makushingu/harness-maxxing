@@ -9,6 +9,22 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Windows layout (web only, no API change): `Layout` gains `'windows'` (`stores/ui.ts`, this browser). `features/desktop/`: `Desktop.tsx` (top bar, dock, windows), `store.ts` (localStorage `mx-desktop`), `frame.ts` (bridge `window.__mxDesktop` / `window.__mxNavigate`, `appOf`), `WindowShell.tsx` (what a framed `AppShell` adds), `on.ts`. Each window is the app in a same-origin iframe; `AppShell` skips the per-tab parts when `framed()`. `lib/sse.ts`: `busRelay`, the frames reuse the top document's `/api/stream`. `main.tsx`: `mx-ui` follows the `storage` event. `Sidebar.tsx` exports its `*NavExtra` badges. See DESIGN.md "Windows layout".
 
+- Local models (`feat/local-models`): `maxxing/local_models.py`, `api/local_models.py` (page routes + public gateway
+  `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`
+  (`maxxing local-models`), config `local_models_feature` (off) + `local_models_backends`, state
+  `<state>/local_models.json` (key hashes, 0600), vault key `LOCAL_MODELS_API_KEY` (default key). Web
+  `features/localModels/` (page `/local-models` in the sidebar, switch in Features: one tab per use - text, vision, search,
+  images, dictation, voice, video once found - then address and keys, engines), i18n group `local`. Read only: installing an engine or a model = a
+  session draft (skill `maxxing-local-models`); gateway also relays `/v1/images/generations` and `/v1/audio/{transcriptions,speech}` (multipart
+  let through by `uploads.UploadGuard`, the key checked first); model `kind` (`KINDS`) from LocalAI
+  `/v1/models/capabilities` / Ollama `/api/show`. Harness's own Whisper and Piper listed as `harness/whisper-<size>`,
+  `harness/piper` and served by the gateway (`voice.transcribe_file(model=)`, `tts.synth`); `maxxing voice install|remove|
+  tts-install` for the sessions. CLI `maxxing local-models server add|rm URL`. Skill
+  `maxxing-local-models`, docs `docs/user/40-local-models.md`, API.md#local-models, INTERNALS.md. Workspace template:
+  rows in `CLAUDE.md` and the help index (copied only when missing: upgrade note to write at release). Tests
+  `tests/test_local_models.py` (fake Ollama, fake LocalAI). Speech models by name for engines that give no
+  capabilities: `STT_WORDS` (Whisper, Parakeet, Canary, Voxtral, Moonshine, SenseVoice...) and `TTS_WORDS`; port 8000
+  labeled `vLLM / Speaches`.
 - Project colors: `workspace.project_color` / `check_color` (`"hue/chroma"` OKLCH, stored as `color` in `projects/<p>/.maxxing.json`, kept by a rename), `Project.color` in the tree, PATCH `/api/workspace/projects/{p}` `{color}` (`400 bad_color`). Web: `features/pcolor` (colors, browser prefs `mx-pcolor` localStorage: style `soft|band|edge` on `<html data-pc-style>`, ColorPicker modal, settings rows in Appearance), `pages/sessions/fold.ts` (height animation both ways for project/topic fold), AgentsList grouped like Sessions with the same colors. Tests: `test_workspace.py::test_project_color`.
 
 - Session turns stopped by the usage limit start again: new `sessions/limitretry.py`, only when config `session_limit_retry` is true (default false, Settings -> Usage -> My sessions too; `limitretry.on()` also needs `limit_retry`). `plan` (registered with `service.on_turn_end` by `api/sessions.startup` -> `limitretry.start`) runs for the owner's sessions only (not `source` agent / an agent path, not `meta.cron`, not a `last_turn.source` cron, only `last_turn.kind` user): `crons.classify_failure(ended_turn_text or error, error) == "limit"` -> meta `limit_retry = {at: crons.limit_retry_at(...), attempt}` + an `mx_note` (Harness zone time); any other end clears it. `service._enqueue` calls `limitretry.cancel(m, item)`: an item without a `limit-retry:` ref drops the plan. Server loop (`TICK_S` 15 s, in-memory set seeded once from the metas) `due()`: pops the entry first, then `send_message(sid, TEXT, source="limit", ref="limit-retry:<attempt>", sender {kind system, title "Usage limit"}, shown)` (not source `system`: the web log shows those as a summary request); dropped (note) when `limit_retry` is off or `budget.hard_block()`, silently when archived, running/queued, damaged or past `CATCH_UP_WINDOW_S`. The attempt is read back from `last_turn.refs` (`limit-retry:N` -> N+1), `crons.MAX_RETRIES` at most (then a warn note). Same config `limit_retry` / `limit_retry_delay_s`. Tests: `tests/test_session_limit_retry.py`.

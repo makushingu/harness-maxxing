@@ -18,15 +18,15 @@ from ..vault import _is_text as _utf8
 
 router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_auth)])
 
-KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "jarvis_feature",
+KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
         "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "nav_badges_hidden",
         "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "session_limit_retry", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
 BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar entries with a counter badge
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
 FLAGS = ("presentation_default", "usage_widget", "tasks_page", "git_page", "code_mode", "infra_page", "team_page",
-         "agents_page", "mail_page", "browser_feature", "devices_feature", "jarvis_feature", "maxxing_mode",
-         "donation_hidden", "daily_budget_hard")
+         "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
+         "maxxing_mode", "donation_hidden", "daily_budget_hard")
 _ROUTE = re.compile(r"^/(x/[a-z0-9][a-z0-9-]{0,47}|[a-z0-9-]{0,40})\Z")   # a page (/sessions) or a pinned extension page (/x/<id>)
 _URL = config.PUBLIC_URL_RE
 
@@ -47,6 +47,7 @@ class SettingsIn(BaseModel):
     mail_page: Optional[bool] = None
     browser_feature: Optional[bool] = None
     devices_feature: Optional[bool] = None
+    local_models_feature: Optional[bool] = None
     jarvis_feature: Optional[bool] = None
     memory_max_lines: Optional[int] = None
     archive_keep_days: Optional[StrictInt] = None  # Settings -> Trash: archived sessions older than this go to the trash, 0 = never

@@ -77,6 +77,7 @@ function pageTops(qc: QueryClient): string[] {
   if (s?.jarvis_feature) tops.push('jarvis')
   if (!s || s.agents_page !== false) tops.push('agents')
   for (const k of ['tasks', 'team', 'mail', 'infra', 'git'] as const) if (s?.[`${k}_page`]) tops.push(k)
+  if (s?.local_models_feature) tops.push('local-models')
   const ext = qc.getQueryData<Extension[]>(extensionsQuery().queryKey)
   if (ext?.some((e) => e.type === 'page' && e.enabled && e.pinned)) tops.push('x/')
   return tops.concat('feed', 'docs', 'x')

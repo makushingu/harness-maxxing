@@ -37,6 +37,7 @@ import { UpdatesSection } from './sections/Updates'
 const BrowserSection = React.lazy(withGroups(['browser'], () => import('@/features/browser/BrowserSettings').then((m) => ({ default: m.BrowserSettingsSection }))))
 
 // The devices section: its own chunk (and texts), loaded when it opens.
+// Local models: its own chunk (and texts).
 const DevicesSection = React.lazy(withGroups(['devices'], () => import('@/features/devices/DevicesSettings').then((m) => ({ default: m.DevicesSettingsSection }))))
 
 // The crons section is a whole page (list, history, editor): its own chunk, loaded when it opens.

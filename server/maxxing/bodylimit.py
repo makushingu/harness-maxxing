@@ -8,6 +8,7 @@ decides from the headers alone, before a byte of the body is received:
   PUBLIC_MAX (a password, a setup token or a code: a few hundred bytes);
 - /api/hooks/<token> (public, the token is the permission): the hook's own cap (webhooks.py `max_mb`), else
   feedhooks.MAX_BODY;
+- /api/local-models/v1/* (public, the API key is the permission, checked by the route): GATEWAY_MAX;
 - signed in: DEFAULT_MAX, or a larger cap for the few routes whose JSON is legitimately big (`ROUTES`).
 A declared `Content-Length` over the cap -> 413 `too_large` at once; a chunked body is counted while it streams and
 the request is aborted with 413 as soon as it goes over. Multipart bodies on the upload routes (`UPLOADS`) are left to `uploads.UploadGuard` (auth,
@@ -22,6 +23,7 @@ from fastapi import HTTPException
 from .uploads import MB, _reply
 
 PUBLIC_MAX = 64 * 1024
+GATEWAY_MAX = 32 * MB
 DEFAULT_MAX = 1 * MB
 # (method, path pattern, cap) - signed-in requests only; the first match wins.
 ROUTES: tuple[tuple[str, re.Pattern[str], int], ...] = (
@@ -40,7 +42,9 @@ def _public(path: str) -> bool:
     # /api/devices/pair (pairing code) checks its own permission
     # /api/team-peer/* (other Harness servers) checks its own signatures
     # /api/browser/mcp/<session>, /api/devices/mcp/<session> (loopback + the turn's token: api/browser.py, api/devices.py)
-    return path.startswith(("/api/auth/", "/api/hooks/", "/api/team-peer/", "/api/browser/mcp/", "/api/devices/mcp/")) \
+    # /api/local-models/v1/* (the local models gateway: its API key, api/local_models.py)
+    return path.startswith(("/api/auth/", "/api/hooks/", "/api/team-peer/", "/api/browser/mcp/", "/api/devices/mcp/",
+                            "/api/local-models/v1/")) \
         or path == "/api/devices/pair"
 
 
@@ -53,6 +57,8 @@ def cap_for(method: str, path: str, authed: bool) -> int:
         except Exception:  # noqa: BLE001 - a damaged hooks file: the feed's cap
             own = None
         return own or MAX_BODY
+    if path.startswith("/api/local-models/v1/"):     # a conversation with its images
+        return GATEWAY_MAX
     if path.startswith(("/api/browser/mcp/", "/api/devices/mcp/")):   # tool arguments (a form's text, a script)
         return DEFAULT_MAX
     if not authed:

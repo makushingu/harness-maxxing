@@ -21,6 +21,8 @@ export const GROUPS = {
   browser: ['browser'],
   // Devices (Settings -> Devices, the session line, the live view window, an agent's devices)
   devices: ['devices'],
+  // the Local models page (/local-models)
+  local: ['local'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications
