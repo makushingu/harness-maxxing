@@ -63,11 +63,18 @@ authors to add something an extension can do.
 ## Card schema
 ```
 Card  = {title?, status?: "ok"|"warn"|"error", link?: "/route or https://…", blocks: [Block], updated?: unix}
-Block = {type:"stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error"}
+Block = {type:"stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error", icon?, live?: true,
+         spark?: [numbers], spark_kind?: "line"|"bar"}      a stats row with icons = tiles; spark = small curve
       | {type:"stats", items:[stat…]}
-      | {type:"list", items:[{title, subtitle?, value?, href?, status?, icon?}], empty?: "text when no items",
+      | {type:"list", items:[{title, subtitle?, crumbs?: [str], value?, href?, status?, icon?,
+         avatar?: {emoji?, text?, color?}, badge?: {text, tone?, live?}, level?: 0-3}], empty?: "text when no items",
          grid?: true}                                       grid = tiles side by side (shortcuts, examples)
                                                             icon = icon name (as the manifest), accent-coloured
+                                                            crumbs = "a › b"; avatar = round chip (color
+                                                            "hue/chroma" or #rrggbb); badge = pill instead of
+                                                            value (live = running); level = priority bars
+      | {type:"rings", items:[{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}]}
+                                                            round gauges (CPU, quota, goal reached)
       | {type:"chart", kind:"bar"|"line", series:[{name, points:[[x, y], …]}], unit?}
       | {type:"table", columns:[str], rows:[[cell, …]]}
       | {type:"progress", label, value, max, hint?}

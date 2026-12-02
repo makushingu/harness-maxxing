@@ -858,3 +858,14 @@ html[data-compact] .mx-sheet[data-state='closed'] { animation: mx-sheet-down 180
 .mx-view-glyph > i:nth-child(4) { top: 6px; width: 16px; height: 9px; transition: top 280ms cubic-bezier(0.16, 1, 0.3, 1) 120ms, height 280ms cubic-bezier(0.16, 1, 0.3, 1) 120ms, opacity 200ms ease-out 120ms; }
 .mx-view-glyph[data-kind='zones'] > i { height: 14px; }
 .mx-view-glyph[data-kind='zones'] > i:nth-child(4) { top: 15px; height: 0; opacity: 0; transition-delay: 0ms; transition-duration: 160ms; }
+
+/* Dashboard cards (pages/dashboard/rich.tsx): a light that crosses a "live" pill (a running session). */
+.mx-live-pill { position: relative; overflow: hidden; isolation: isolate; }
+.mx-live-pill::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; transform: translateX(-100%);
+  background: linear-gradient(100deg, transparent 15%, color-mix(in oklch, var(--primary) 30%, transparent) 50%, transparent 85%);
+  animation: mx-sheen 2.2s ease-in-out infinite;
+}
+@keyframes mx-sheen { from { transform: translateX(-100%); } 60%, to { transform: translateX(100%); } }
+.mx-ring-arc { transition: stroke-dasharray 900ms cubic-bezier(0.22, 1, 0.36, 1); }
+@media (prefers-reduced-motion: reduce) { .mx-live-pill::after { animation: none; opacity: 0; } .mx-ring-arc { transition: none; } }

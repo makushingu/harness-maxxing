@@ -60,19 +60,26 @@ def test_builtins(client, org, fakes):
         assert "updated" in w["card"]
     act = ws["activity"]["card"]
     stats = {s["label"]: s["value"] for s in act["blocks"][0]["items"]}
-    assert stats == {"Running": 1, "Unread": 1, "Today": 1}
-    assert [i["title"] for i in act["blocks"][1]["items"]] == ["Blog post", "Old"]
-    assert act["blocks"][1]["items"][0]["href"] == "/sessions/" + "a" * 36
-    assert "tone" not in act["blocks"][0]["items"][0]                       # None values stripped
+    assert {k: v for k, v in stats.items() if k != "Tokens today"} == {"Running": 1, "Unread": 1, "Today": 1}
+    assert all(s.get("icon") for s in act["blocks"][0]["items"])             # drawn as tiles
+    items = act["blocks"][1]["items"]
+    assert [i["title"] for i in items] == ["Blog post", "Old"]
+    assert items[0]["href"] == "/sessions/" + "a" * 36
+    assert items[0]["crumbs"] and items[0]["avatar"]["text"] == items[0]["crumbs"][0]
+    assert "tone" not in act["blocks"][0]["items"][2]                       # None values stripped
     t = ws["tasks"]["card"]
-    assert t["status"] == "warn" and t["blocks"][1]["items"][0]["status"] == "error"
+    assert [b["type"] for b in t["blocks"]] == ["rings", "stats", "list"]
+    ring = t["blocks"][0]["items"][0]
+    assert ring["value"] == 0 and len(ring["spark"]) == 7
+    late = t["blocks"][2]["items"][0]
+    assert t["status"] == "warn" and late["title"] == "Late" and late["badge"]["tone"] == "error"
     c = ws["crons"]["card"]
     assert c["status"] == "error" and c["blocks"][1]["items"][0]["title"] == "Nightly"
     assert c["blocks"][2]["type"] == "chart" and len(c["blocks"][2]["series"][0]["points"]) == 14
-    assert [b["type"] for b in ws["server"]["card"]["blocks"]][:3] == ["progress"] * 3
-    cpu, mem, disk = ws["server"]["card"]["blocks"][:3]
-    assert cpu["format"] == disk["format"] == "percent" and mem["unit"] == "GB" and "format" not in mem
-    assert ws["backup"]["card"]["blocks"][0]["value"] == "Not configured"
+    assert ws["server"]["card"]["blocks"][0]["type"] == "rings"
+    cpu, mem, disk = ws["server"]["card"]["blocks"][0]["items"]
+    assert cpu["format"] == disk["format"] == mem["format"] == "percent" and mem["max"] >= mem["value"]
+    assert ws["backup"]["card"]["blocks"][0]["items"][0]["title"] == "Not configured"
     assert ws["telegram"]["card"]["blocks"][0]["items"][1]["value"] == "@acme_bot"
 
 
@@ -87,7 +94,7 @@ def test_missing_modules_are_isolated(client, org, monkeypatch):
     monkeypatch.setattr(health, "_systemctl_show_all", lambda names: {})
     ws = _by_id(client)
     assert ws["activity"]["card"] is None and "not available" in ws["activity"]["error"]
-    assert ws["telegram"]["error"] is None and ws["telegram"]["card"]["blocks"][0]["value"] == "Not configured"
+    assert ws["telegram"]["error"] is None and ws["telegram"]["card"]["blocks"][0]["items"][0]["title"] == "Not configured"
     assert ws["tasks"]["error"] is None
 
 
@@ -151,7 +158,8 @@ def test_backup_and_usage(client, org, fakes, monkeypatch):
     assert b["status"] == "ok" and b["blocks"][0]["items"][0]["value"] == "1 h ago"
     assert b["blocks"][0]["items"][1]["value"] == 12
     u = ws["usage"]["card"]
-    assert u["status"] == "warn" and u["blocks"][0]["value"] == 85.0 and "hint" not in u["blocks"][1]
+    five, week = u["blocks"][0]["items"]
+    assert u["status"] == "warn" and five["value"] == 85.0 and five["tone"] == "warn" and "hint" not in week
 
 
 def test_layout_and_extensions(client, org, fakes):

@@ -51,7 +51,7 @@ DEFAULT_TTL = 300
 EXT_API = 1
 EXT_API_MIN = 1
 RESERVED_IDS = {"activity", "tasks", "day", "crons", "server", "backup", "telegram", "shopify", "usage", "customize"}   # built-in widgets
-BLOCK_TYPES = {"stat", "stats", "list", "chart", "table", "progress", "markdown", "timeline"}
+BLOCK_TYPES = {"stat", "stats", "list", "chart", "table", "progress", "markdown", "timeline", "rings"}
 
 
 @dataclass

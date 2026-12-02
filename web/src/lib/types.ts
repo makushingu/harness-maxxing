@@ -1199,13 +1199,47 @@ export type DocMeta = { slug: string; title: string; section: string; order: num
 export type DocPage = { slug: string; title: string; markdown: string }
 
 /* ---------------------------------------------------------------- Dashboard & extensions */
-export type StatBlock = { type: 'stat'; label: string; value: string | number; hint?: string; delta?: string | number; tone?: Tone }
+export type StatBlock = {
+  type: 'stat'
+  label: string
+  value: string | number
+  hint?: string
+  delta?: string | number
+  tone?: Tone
+  /** lucide name: a `stats` row where one stat has an icon is drawn as tiles */
+  icon?: string
+  /** a pulsing dot before the label */
+  live?: boolean
+  /** the last values, oldest first: a small curve (or bars) */
+  spark?: number[]
+  spark_kind?: 'line' | 'bar'
+}
+/** A round chip: emoji, else up to 2 letters of text, tinted with color ("hue/chroma", a task colour name or #rrggbb). */
+export type ListAvatar = { emoji?: string; text?: string; color?: string | null }
+export type ListItem = {
+  title: string
+  subtitle?: string
+  /** a short path drawn "a › b" instead of subtitle */
+  crumbs?: string[] | null
+  value?: string | number
+  href?: string
+  status?: Tone | null
+  /** lucide name (NamedIcon), preferred */
+  icon?: string
+  emoji?: string
+  avatar?: ListAvatar | null
+  /** a pill on the right instead of value; live = animated (running) */
+  badge?: { text: string; tone?: Tone | null; live?: boolean } | null
+  /** 1-3 small bars (a priority) */
+  level?: number
+}
+export type RingItem = { label: string; value: number; max: number; hint?: string | null; unit?: string; format?: 'percent' | 'fraction'; tone?: Tone | null; spark?: number[] }
 export type Block =
   | StatBlock
   | { type: 'stats'; items: Omit<StatBlock, 'type'>[] }
   | {
       type: 'list'
-      items: { title: string; subtitle?: string; value?: string | number; href?: string; status?: Tone; /** lucide name (NamedIcon), preferred */ icon?: string; emoji?: string }[]
+      items: ListItem[]
       empty?: string
       /** tiles side by side (2-3 per row) instead of rows: shortcuts, examples */
       grid?: boolean
@@ -1215,6 +1249,7 @@ export type Block =
   /** format "percent" shows value/max as "4.5 %"; otherwise "value / max unit" ("2.3 / 16.4 GB"). */
   | { type: 'progress'; label: string; value: number; max: number; hint?: string; unit?: string; format?: 'percent' | 'fraction' }
   | { type: 'markdown'; text: string }
+  | { type: 'rings'; items: RingItem[] }
   | TimelineBlock
 /** Events on a time axis, one lane per row (Unix seconds). `dense` lanes draw a band instead of dots. */
 type TimelineEvent = { at: number; state?: 'ok' | 'error' | 'running' | 'planned'; label?: string }

@@ -20,6 +20,10 @@ from . import config
 
 _T = {
     "fr": {
+        "Tokens today": "Tokens du jour",
+        "Done this week": "Faites en 7 jours",
+        "Error": "Erreur",
+        "Workspace": "Espace de travail",
         "Activity": "Activité", "Running": "En cours", "Unread": "Non lues", "Today": "Aujourd'hui",
         "No session yet": "Aucune session pour l'instant", "Tasks": "Tâches", "Doing": "En cours",
         "Due today": "Pour aujourd'hui", "Overdue": "En retard", "Nothing due - well done": "Rien d'urgent, bravo",
@@ -55,6 +59,10 @@ _T = {
             "Bienvenue ! Tout commence par une session : Harness travaille dans un topic, avec sa mémoire, sur votre serveur.", "today": "aujourd'hui", "tomorrow": "demain",
     },
     "es": {
+        "Tokens today": "Tokens de hoy",
+        "Done this week": "Hechas en 7 días",
+        "Error": "Error",
+        "Workspace": "Espacio de trabajo",
         "Activity": "Actividad",
         "Running": "En curso",
         "Unread": "Sin leer",
@@ -121,6 +129,10 @@ _T = {
         "tomorrow": "mañana",
     },
     "de": {
+        "Tokens today": "Tokens heute",
+        "Done this week": "Erledigt in 7 Tagen",
+        "Error": "Fehler",
+        "Workspace": "Arbeitsbereich",
         "Activity": "Aktivität",
         "Running": "Läuft",
         "Unread": "Ungelesen",
@@ -187,6 +199,10 @@ _T = {
         "tomorrow": "morgen",
     },
     "zh": {
+        "Tokens today": "今日令牌",
+        "Done this week": "7 天内完成",
+        "Error": "错误",
+        "Workspace": "工作区",
         "Activity": "活动",
         "Running": "运行中",
         "Unread": "未读",
@@ -253,6 +269,10 @@ _T = {
         "tomorrow": "明天",
     },
     "ja": {
+        "Tokens today": "今日のトークン",
+        "Done this week": "7 日間で完了",
+        "Error": "エラー",
+        "Workspace": "ワークスペース",
         "Activity": "アクティビティ",
         "Running": "実行中",
         "Unread": "未読",
@@ -377,6 +397,44 @@ def _gb(n: float) -> str:
 
 
 # ---- widgets --------------------------------------------------------------------------------
+def _where(path: str) -> tuple[str, list[str]]:
+    """The project of a session folder and its short path: projects/acme/topics/blog -> ("acme", ["acme", "blog"])."""
+    parts = [p for p in (path or "").split("/") if p]
+    if len(parts) >= 2 and parts[0] == "projects":
+        rest = [p for i, p in enumerate(parts[2:]) if not (i % 2 == 0 and p in ("topics", "agents"))]
+        return parts[1], [parts[1], *rest][:3]
+    return "", [t("Workspace"), *parts][:3]
+
+
+def _avatars() -> Callable[[str], dict | None]:
+    """The chip of a workspace project (its emoji and colour), read once per project."""
+    from . import workspace
+    seen: dict[str, dict | None] = {}
+
+    def get(project: str) -> dict | None:
+        if not project:
+            return None
+        if project not in seen:
+            try:
+                seen[project] = {"emoji": workspace.project_emoji(project), "text": project,
+                                 "color": workspace.project_color(project)}
+            except Exception:  # noqa: BLE001 - a bad .meta must not break the dashboard
+                seen[project] = {"text": project}
+        return seen[project]
+    return get
+
+
+def _token_days(n: int = 14) -> list[int]:
+    """Tokens per day over the last n days (oldest first), from Settings -> Usage's cached payload."""
+    from . import stats
+    try:
+        days = {d["date"]: int(d.get("tokens") or 0) for d in stats.tokens().get("days", [])}
+    except Exception:  # noqa: BLE001
+        return []
+    today = dt.datetime.now(_zone()).date()
+    return [days.get((today - dt.timedelta(days=i)).isoformat(), 0) for i in range(n - 1, -1, -1)]
+
+
 def activity(force: bool = False) -> dict:
     from . import jarvis
     from .sessions import service                       # owned by core
@@ -388,17 +446,30 @@ def activity(force: bool = False) -> dict:
     running = [s for s in sessions if s.get("state") == "running"]
     unread = [s for s in sessions if s.get("unread")]
     today = [s for s in sessions if (s.get("updated") or 0) >= midnight]
-    recent = sorted(sessions, key=lambda s: s.get("updated") or 0, reverse=True)[:5]
-    items = [{"title": s.get("title") or "Untitled", "subtitle": s.get("path") or "/",
-              "value": "…" if s.get("state") == "running" else ago(s.get("updated")),
-              "href": f"/sessions/{s['id']}",
-              "status": "error" if s.get("state") == "error" else ("ok" if s.get("unread") else None)}
-             for s in recent]
+    # the running ones first, then the latest
+    recent = sorted(sessions, key=lambda s: (s.get("state") == "running", s.get("updated") or 0), reverse=True)[:5]
+    avatar = _avatars()
+    items = []
+    for s in recent:
+        project, crumbs = _where(s.get("path") or "")
+        it: dict[str, Any] = {"title": s.get("title") or "Untitled", "crumbs": crumbs, "avatar": avatar(project),
+                              "href": f"/sessions/{s['id']}", "status": "ok" if s.get("unread") else None}
+        if s.get("state") == "running":
+            it["badge"] = {"text": t("Running"), "live": True}
+        elif s.get("state") == "error":
+            it["badge"] = {"text": t("Error"), "tone": "error"}
+        else:
+            it["value"] = ago(s.get("updated"))
+        items.append(it)
+    tokens = _token_days()
+    stats = [
+        {"type": "stat", "label": t("Running"), "value": len(running), "icon": "loader", "live": bool(running)},
+        {"type": "stat", "label": t("Unread"), "value": len(unread), "icon": "bell-dot", "tone": "ok" if unread else None},
+        {"type": "stat", "label": t("Today"), "value": len(today), "icon": "calendar-days"}]
+    if tokens and any(tokens):
+        stats.append({"type": "stat", "label": t("Tokens today"), "value": tokens[-1], "icon": "zap", "spark": tokens})
     return {"title": t("Activity"), "link": "/sessions", "blocks": [
-        {"type": "stats", "items": [
-            {"type": "stat", "label": t("Running"), "value": len(running)},
-            {"type": "stat", "label": t("Unread"), "value": len(unread), "tone": "ok" if unread else None},
-            {"type": "stat", "label": t("Today"), "value": len(today)}]},
+        {"type": "stats", "items": stats},
         {"type": "list", "items": items, "empty": t("No session yet")}]}
 
 
@@ -421,23 +492,51 @@ def _first_steps() -> list[dict]:
             {"type": "list", "grid": True, "items": items}]
 
 
+def _due_text(due: str) -> str:
+    try:
+        d = dt.date.fromisoformat(due)
+    except ValueError:
+        return due
+    return f"{d:%b} {d.day}" if config.language() == "en" else f"{d:%d/%m}"
+
+
 def tasks(force: bool = False) -> dict:
     from .api import tasks as tasks_api
     s = tasks_api.summary()
     if "error" in s:
         return {"title": t("Tasks"), "status": "error", "link": "/tasks",
                 "blocks": [{"type": "markdown", "text": s["error"]}]}
+    done = s.get("done_days") or []
+    week = sum(done)
+    ring = {"type": "rings", "items": [{"label": t("Done this week"), "value": week, "max": max(1, week + s["open"]),
+                                       "tone": "ok", "spark": done}]}
     if not s["open"]:
-        return {"title": t("Tasks"), "link": "/tasks", "blocks": [{"type": "markdown", "text": t(
+        return {"title": t("Tasks"), "link": "/tasks", "blocks": [*([ring] if week else []), {"type": "markdown", "text": t(
             "No open task. Add one on the Tasks page, or just tell Harness \"remind me to...\".")}]}
-    items = [{"title": task["title"], "subtitle": task.get("due") or t("Doing"), "href": f"/tasks?task={task['id']}",
-              "status": "error" if task.get("due") and task["due"] < s["today"] else "warn"
-              if task.get("due") == s["today"] else "ok"} for task in s["items"][:6]]
+    projects = s.get("projects") or {}
+    items = []
+    for task in s["items"][:6]:
+        due = task.get("due")
+        proj = projects.get(task.get("project_id") or "") or {}
+        if due and due < s["today"]:
+            badge = {"text": _due_text(due), "tone": "error"}
+        elif due == s["today"]:
+            badge = {"text": t("Today"), "tone": "warn"}
+        elif due:
+            badge = {"text": _due_text(due)}
+        else:
+            badge = {"text": t("Doing"), "live": True}
+        items.append({"title": task["title"], "href": f"/tasks?task={task['id']}", "badge": badge,
+                      "crumbs": [proj["name"]] if proj.get("name") else None, "level": task.get("priority") or 0,
+                      "avatar": {"text": proj.get("name") or task["title"], "color": proj.get("color")}})
     return {"title": t("Tasks"), "link": "/tasks", "status": "warn" if s["overdue"] else "ok", "blocks": [
+        ring,
         {"type": "stats", "items": [
-            {"type": "stat", "label": t("Doing"), "value": s["doing"]},
-            {"type": "stat", "label": t("Due today"), "value": s["due_today"]},
-            {"type": "stat", "label": t("Overdue"), "value": s["overdue"], "tone": "error" if s["overdue"] else None}]},
+            {"type": "stat", "label": t("Doing"), "value": s["doing"], "icon": "play"},
+            {"type": "stat", "label": t("Due today"), "value": s["due_today"], "icon": "calendar-clock",
+             "tone": "warn" if s["due_today"] else None},
+            {"type": "stat", "label": t("Overdue"), "value": s["overdue"], "icon": "alarm-clock",
+             "tone": "error" if s["overdue"] else None}]},
         {"type": "list", "items": items, "empty": t("Nothing due - well done")}]}
 
 
@@ -569,6 +668,10 @@ def _next_run_blocks(cr: Any, zone: ZoneInfo, now: float, start: float) -> list[
                                         "value": f"{day_label} {when:%H:%M}", "href": f"/settings/crons?job={nxt[2]}"}]}]
 
 
+def _gauge_tone(pct: float) -> str | None:
+    return "error" if pct >= 90 else "warn" if pct >= 75 else None
+
+
 def server(force: bool = False) -> dict:
     from . import health
     h = health.collect(force)
@@ -576,16 +679,18 @@ def server(force: bool = False) -> dict:
     used = mem["total"] - mem["avail"]
     up_d = h["uptime_s"] / 86400
     levels = {i["level"] for i in h["issues"]}
+    cpu = h["cpu_pct"] or 0
+    mem_pct = used / mem["total"] * 100 if mem["total"] else 0
     return {"title": t("Server"), "link": "/settings/system",
             "status": "error" if "error" in levels else "warn" if levels else "ok",
             "blocks": [
-                {"type": "progress", "label": t("CPU"), "value": h["cpu_pct"] or 0, "max": 100, "format": "percent",
-                 "hint": f"{t('Load')} {' / '.join(f'{x:.2f}' for x in h['load'])}"},
-                {"type": "progress", "label": t("Memory"), "value": round(used / 1e9, 1),
-                 "max": round(mem["total"] / 1e9, 1) or 1, "unit": "GB",
-                 "hint": _form("available", v=_gb(mem['avail']))},
-                {"type": "progress", "label": t("Disk"), "value": dsk["pct"], "max": 100, "format": "percent",
-                 "hint": _form("free", v=_gb(dsk['free']))},
+                {"type": "rings", "items": [
+                    {"label": t("CPU"), "value": cpu, "max": 100, "format": "percent", "tone": _gauge_tone(cpu),
+                     "hint": f"{t('Load')} {h['load'][0]:.2f}"},
+                    {"label": t("Memory"), "value": round(used / 1e9, 1), "max": round(mem["total"] / 1e9, 1) or 1,
+                     "format": "percent", "tone": _gauge_tone(mem_pct), "hint": _form("available", v=_gb(mem['avail']))},
+                    {"label": t("Disk"), "value": dsk["pct"], "max": 100, "format": "percent",
+                     "tone": _gauge_tone(dsk["pct"]), "hint": _form("free", v=_gb(dsk['free']))}]},
                 *([{"type": "list", "items": [{"title": i["text"], "status": i["level"]} for i in h["issues"]]}]
                   if h["issues"] else []),
                 {"type": "markdown", "text": _form("up", v=f"{up_d:.1f} {_form('day')}" if up_d >= 1 else f"{h['uptime_s'] / 3600:.1f} h")}]}
@@ -593,8 +698,8 @@ def server(force: bool = False) -> dict:
 
 def _not_configured(title: str, link: str) -> dict:
     return {"title": t(title), "link": link, "blocks": [
-        {"type": "stat", "label": t("Status"), "value": t("Not configured")},
-        {"type": "markdown", "text": f"[{t('Set it up')}]({link})"}]}
+        {"type": "list", "grid": True, "items": [{"icon": "plug", "title": t("Not configured"), "subtitle": t("Set it up"),
+                                                  "href": link}]}]}
 
 
 def backup(force: bool = False) -> dict:
@@ -605,13 +710,13 @@ def backup(force: bool = False) -> dict:
     repo = (config.load_config().get("backup") or {}).get("repo", "")
     if last is None:
         return {"title": t("Memory backup"), "link": "/settings/backup", "status": "warn", "blocks": [
-            {"type": "stat", "label": t("Last backup"), "value": t("Never"), "hint": repo}]}
+            {"type": "stat", "label": t("Last backup"), "value": t("Never"), "hint": repo, "icon": "history"}]}
     age_h = (time.time() - float(last["at"])) / 3600
     status = "error" if last.get("ok") is False else "warn" if age_h > health.BACKUP_MAX_AGE_H else "ok"
-    stats = [{"type": "stat", "label": t("Last backup"), "value": ago(last["at"]), "hint": repo,
+    stats = [{"type": "stat", "label": t("Last backup"), "value": ago(last["at"]), "hint": repo, "icon": "history",
               "tone": status if status != "ok" else None}]
     if last.get("files") is not None:
-        stats.append({"type": "stat", "label": t("Files"), "value": last.get("files")})
+        stats.append({"type": "stat", "label": t("Files"), "value": last.get("files"), "icon": "files"})
     blocks: list[dict] = [{"type": "stats", "items": stats}]
     if last.get("error"):
         blocks.append({"type": "markdown", "text": str(last["error"])[:300]})
@@ -630,8 +735,8 @@ def telegram(force: bool = False) -> dict:
     status = "ok" if st.get("running") and not st.get("last_error") else "warn"
     blocks: list[dict] = [{"type": "stats", "items": [
         {"type": "stat", "label": t("Status"), "value": t("Connected") if st.get("running") else t("Stopped"),
-         "tone": None if st.get("running") else "warn"},
-        {"type": "stat", "label": t("Bot"), "value": f"@{bot['username']}" if bot.get("username") else "-"}]}]
+         "tone": "ok" if st.get("running") else "warn", "icon": "radio", "live": bool(st.get("running"))},
+        {"type": "stat", "label": t("Bot"), "value": f"@{bot['username']}" if bot.get("username") else "-", "icon": "bot"}]}]
     if st.get("last_error"):
         blocks.append({"type": "markdown", "text": str(st["last_error"])[:300]})
     return {"title": t("Telegram"), "link": "/settings/telegram", "status": status, "blocks": blocks}
@@ -675,17 +780,19 @@ def usage(force: bool = False) -> dict:
     if not u.get("available"):
         return {"title": t("Claude usage"), "link": "/settings/usage", "status": "warn", "blocks": [
             {"type": "markdown", "text": _usage_reason(u)}]}
-    blocks = []
+    rings = []
     for key, label in (("five_hour", "5-hour window"), ("seven_day", "7-day window")):
         w = u.get(key)
         if w and w.get("pct") is not None:
-            blocks.append({"type": "progress", "label": t(label), "value": w["pct"], "max": 100, "format": "percent",
-                           "hint": f"{t('resets')} {_reset(w['resets_at'])}" if w.get("resets_at") else None})
+            rings.append({"label": t(label), "value": w["pct"], "max": 100, "format": "percent",
+                          "tone": "error" if w["pct"] >= 95 else "warn" if w["pct"] >= 80 else None,
+                          "hint": f"{t('resets')} {_reset(w['resets_at'])}" if w.get("resets_at") else None})
+    blocks: list[dict] = [{"type": "rings", "items": rings}] if rings else []
     if u.get("five_hour") is None and u.get("plan") == "Ultra":
         blocks.insert(0, {"type": "markdown", "text": t("5-hour window: no limit on the Ultra plan")})
     if u.get("stale") and u.get("retry_at"):
         blocks.append({"type": "markdown", "text": f"{t('Last known values - next reading at')} {_clock(u['retry_at'])}"})
-    worst = max((b.get("value", 0) for b in blocks if b["type"] == "progress"), default=0)
+    worst = max((r["value"] for r in rings), default=0)
     return {"title": t("Claude usage"), "status": "error" if worst >= 95 else "warn" if worst >= 80 else "ok",
             "blocks": blocks}
 

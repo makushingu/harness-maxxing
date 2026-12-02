@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Livelier dashboard widgets.** Activity shows tiles with icons, today's tokens with a 14-day curve, each session with its project's emoji and colour and a moving *Running* pill. Tasks shows a ring of what you finished this week with a bar per day, the due date of each task (red when late) and its priority. Server and Claude usage show round gauges; Memory backup, Telegram and Shopify get tiles with icons. Extension widgets can use the same pieces (curves, rings, chips, pills).
 - **Devices: fewer screenshots in the context.** Each action on a device answers with a picture of the screen (about 1,400 tokens), and a long task filled the context in minutes. Claude may now skip the picture of an action when the next step is already known (a click followed by a wait, keys typed in a row); Harness refuses any click at a position until it looks again, any typing after a click it did not see, and more than three actions in a row without a picture.
 - **You see when Harness compacts its context.** When the context filled up in the middle of a long task, Claude Code summarized it for up to a minute with nothing on screen but *Working…*. The thread now says *Compacting the context…* until it is done (and says so if the compaction fails); Harness's own summary between two messages shows the same line.
 

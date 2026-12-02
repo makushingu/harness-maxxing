@@ -1209,9 +1209,20 @@ Between servers (public, no cookie, `404` while `team_page` is off; protocol in 
 ```
 Card = {title?, status?:"ok"|"warn"|"error", link?:string, blocks:[Block], updated?:float}
 Block =
-  {type:"stat", label, value, hint?, delta?, tone?:"ok"|"warn"|"error"}
+  {type:"stat", label, value, hint?, delta?, tone?:"ok"|"warn"|"error", icon?, live?, spark?:[number], spark_kind?:"line"|"bar"}
+    // icon = lucide name: a `stats` row where one stat has an icon is drawn as tiles; live = a pulsing dot before
+    // the label; spark = a small curve (default "line") or bars of the last values, oldest first
 | {type:"stats", items:[stat…]}
-| {type:"list", items:[{title, subtitle?, value?, href?, status?, icon?, emoji?}], empty?, grid?} (grid = tiles 2-3 per row; icon = lucide name drawn with the accent colour, preferred over emoji)
+| {type:"list", items:[{title, subtitle?, crumbs?:[str], value?, href?, status?, icon?, emoji?,
+                        avatar?:{emoji?, text?, color?}, badge?:{text, tone?, live?}, level?:0..3}], empty?, grid?}
+    // grid = tiles 2-3 per row; icon = lucide name drawn with the accent colour, preferred over emoji.
+    // crumbs = a short path drawn "a › b" instead of subtitle; avatar = a round chip (emoji, else up to 2 letters of
+    // text) tinted with color: a project colour "hue/chroma" ("256/0.2"), a task colour (blue, clay...) or #rrggbb,
+    // none = a hue taken from the text; badge = a pill on the right instead of value (live = animated, "running");
+    // level = 1-3 small bars (a priority)
+| {type:"rings", items:[{label, value, max, hint?, unit?, format?:"percent"|"fraction", tone?, spark?:[number]}]}
+    // round gauges side by side (format as progress); tone colours the arc (none = accent); a lone ring is drawn
+    // with its label, hint and spark beside it
 | {type:"chart", kind:"bar"|"line", series:[{name, points:[[x,y]]}], unit?}
 | {type:"table", columns:[str], rows:[[cell]]}
 | {type:"progress", label, value, max, hint?, unit?, format?:"percent"|"fraction"}

@@ -5,6 +5,19 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- Dashboard cards (`feat/widget-style`): new optional fields, old cards unchanged. `stat`: `icon` (a `stats` row with
+  an icon is drawn as tiles, `StatTile`; a narrow tile puts the label under the value), `live`, `spark` + `spark_kind`.
+  List item: `crumbs`, `avatar {emoji?, text?, color?}` (project colour "h/c", task colour name or #hex, else a hue from
+  the text), `badge {text, tone?, live?}` (replaces `value`), `level` 0-3. New block `rings` (added to
+  `extensions.BLOCK_TYPES`). Web: `pages/dashboard/rich.tsx` (Spark, Rings, Avatar, Pill, Level, Crumbs),
+  `pages/dashboard/inview.ts` (the `InView` context moved there, re-exported by `blocks.tsx`), `.mx-live-pill` /
+  `.mx-ring-arc` in `globals.css`, 8 icons added to `NamedIcon`. Built-ins: `activity` (running first, `_where` ->
+  crumbs, `_avatars` = workspace emoji/colour, `_token_days` = `stats.tokens()["days"]` last 14 days), `tasks`
+  (`api.tasks.summary()` adds `done_days` (7, by `done_at` in the workspace zone) and `projects`), `server` and `usage`
+  as rings, `backup` / `telegram` / Shopify stats with icons, `_not_configured` and Shopify connect = a grid tile.
+
 ## 2.0.0 - 2026-12-02
 
 - Version scheme: `2.0.0` ends the alphas (`cmd_core.version_key` and `changelog` already sort a < b < rc < final). Next: patch for fixes, minor for features; entries go under `## Unreleased` until the number is set at release. Upgrade notes of the entries below are gathered in `docs/upgrade/2.0.0.md` (the notes about the engines preview were dropped: it was never released). The tag `v2.0.0` is signed with a key of `server/maxxing/release-signers`: installs from 2.0.0 on check it (`update_verify_signature: "stable"`).

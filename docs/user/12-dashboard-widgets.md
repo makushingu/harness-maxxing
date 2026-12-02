@@ -26,11 +26,11 @@ that shows ...". Hide the card with **Edit layout** once you have yours.
 
 | Widget | Shows |
 |---|---|
-| Activity | recent sessions, running turns, unread answers in green (before the first session: where to start) |
-| Tasks | in progress, due today, overdue |
+| Activity | sessions running, unread and active today, today's tokens with a 14-day curve, the latest sessions with their project's chip (emoji and colour) and a "Running" pill (before the first session: where to start) |
+| Tasks | a ring of the tasks done over 7 days with a bar per day, in progress, due today, overdue, the urgent tasks with their due date (red when late) and priority |
 | Today's schedule | the day of your scheduled jobs on a 00:00 - 24:00 line: one row per job, runs done (green, red if failed), runs still to come (hollow), the one running now (pulsing) and a "now" line; a job that runs too often for round dots gets thin bars, one per run at its exact time, and a job that runs every minute or so a band (done up to now, planned after); hover a dot or a bar for its time and duration |
 | Scheduled jobs | next runs and recent failures |
-| Server | CPU, memory, disk, uptime, health issues |
+| Server | CPU, memory and disk as round gauges (amber from 75 %, red from 90 %), uptime, health issues |
 | Memory backup | last run, age, repository |
 | Telegram | bot and link status |
 | Shopify | revenue today and over 7 days (vs the week before), orders today, orders to ship, 14-day revenue chart, latest orders — once a store is connected (below); beyond 5000 orders in 14 days it warns that older days are incomplete |
@@ -127,11 +127,21 @@ Never hard-code a token: store it in Settings -> Keys and read it with `ctx["sec
 ```
 Card  = {title?, status?: "ok"|"warn"|"error", link?, blocks: [Block], updated?}
 Block =
-  {type: "stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error"}
+  {type: "stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error", icon?, live?, spark?, spark_kind?}
+                                                            icon: a stats row with icons is drawn as tiles
+                                                            live: a pulsing dot; spark: [numbers] = a small
+                                                            curve ("line") or bars ("bar"), oldest first
 | {type: "stats", items: [stat, ...]}                      several stats in a row
-| {type: "list", items: [{title, subtitle?, value?, href?, status?, icon?, emoji?}], empty?, grid?}
+| {type: "list", items: [{title, subtitle?, crumbs?, value?, href?, status?, icon?, emoji?, avatar?, badge?, level?}],
+   empty?, grid?}
                                                             grid: true = tiles side by side (shortcuts)
                                                             icon: an icon name (below), drawn like the app's
+                                                            crumbs: ["acme", "blog"] = "acme › blog"
+                                                            avatar: {emoji?, text?, color?} = a round chip
+                                                            badge: {text, tone?, live?} = a pill on the right
+                                                            level: 1-3 small bars (a priority)
+| {type: "rings", items: [{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}]}
+                                                            round gauges side by side
 | {type: "chart", kind: "bar"|"line", series: [{name, points: [[x, y], ...]}], unit?}
                                                             y: a number (or a number as text, "40");
                                                             null = a point without a value (a gap)

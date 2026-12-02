@@ -443,7 +443,7 @@ def test_plan_names_and_an_ultra_plan_without_a_five_hour_window(client, org, mo
     assert u["plan"] == "Ultra" and u["five_hour"] is None and u["seven_day"]["pct"] == 40.0
     w = widgets.usage()
     assert w["blocks"][0]["type"] == "markdown" and "Ultra" in w["blocks"][0]["text"]
-    assert [b["value"] for b in w["blocks"] if b["type"] == "progress"] == [40.0]
+    assert [r["value"] for b in w["blocks"] if b["type"] == "rings" for r in b["items"]] == [40.0]
     assert claude_auth.auth_method()[1].endswith("(Ultra plan)")
     f.unlink()
     assert client.get("/api/usage").json()["plan"] is None

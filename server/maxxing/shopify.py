@@ -215,11 +215,11 @@ def build_card(data: dict[str, Any], today: dt.date, tz: ZoneInfo) -> dict:
                "status": "ok" if o["fulfilled"] else "warn"} for o in data["orders"][:4]]
     blocks = [
         {"type": "stats", "items": [
-            {"type": "stat", "label": t("Revenue today"), "value": _money(by_day[today], cur)},
-            {"type": "stat", "label": t("Orders today"), "value": count_today},
-            {"type": "stat", "label": t("To ship"), "value": to_ship, "tone": "warn" if to_ship else None},
+            {"type": "stat", "label": t("Revenue today"), "value": _money(by_day[today], cur), "icon": "banknote"},
+            {"type": "stat", "label": t("Orders today"), "value": count_today, "icon": "shopping-bag"},
+            {"type": "stat", "label": t("To ship"), "value": to_ship, "tone": "warn" if to_ship else None, "icon": "truck"},
             {"type": "stat", "label": t("Last 7 days"), "value": _money(last7, cur), "delta": delta,
-             "hint": t("vs previous 7 days") if delta else None}]},
+             "hint": t("vs previous 7 days") if delta else None, "icon": "trending-up"}]},
         {"type": "chart", "kind": "bar", "series": [{"name": t("Revenue"), "points": points}], "unit": cur},
         {"type": "list", "items": latest, "empty": t("No order yet")},
     ]
@@ -233,7 +233,8 @@ def build_card(data: dict[str, Any], today: dt.date, tz: ZoneInfo) -> dict:
 
 def connect_card() -> dict:
     return {"title": t("Shopify"), "link": "/settings/keys", "blocks": [
-        {"type": "stat", "label": t("Connect your store"), "value": "—"},
+        {"type": "list", "grid": True, "items": [{"icon": "shopping-bag", "title": t("Connect your store"),
+                                                  "subtitle": "Shopify Admin API", "href": "/settings/keys"}]},
         {"type": "markdown", "text": _CONNECT.get(config.language(), _CONNECT["en"])},
     ]}
 
