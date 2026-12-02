@@ -8,6 +8,7 @@ import { useT, useLang, translate } from '@/i18n'
 import type { Language } from '@/lib/types'
 import { Button, DropdownMenuItem, Spinner, toast } from '@/components/ui'
 import { useVoice } from './api'
+import { isJapanese } from './listen-audio'
 
 export type SpeakLine = {
   language?: string
@@ -29,8 +30,6 @@ const CARD = 'mx-listen'
 let ctrl: AbortController | null = null
 let audio: HTMLAudioElement | null = null
 
-/** Japanese text has no voice (Piper's only one forbids commercial use): said before asking the server. */
-export const isJapanese = (text: string) => /[぀-ヿ]/.test(text)
 
 async function* speak(text: string, language: string, signal: AbortSignal): AsyncGenerator<SpeakLine> {
   const r = await fetch('/api/voice/speak', {

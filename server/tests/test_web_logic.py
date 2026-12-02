@@ -1314,3 +1314,15 @@ def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
         return [m.agentDevice(['agent:' + A], A, false, [], 'd1'), m.agentDevice(['agent:' + A], A, true, [], 'd1'),
                 m.agentDevice(['agent:' + A], A, true, ['d1'], 'd1'), m.agentDevice(['project:acme'], A, false, [], 'd1')]""")
     assert out == ["access", "", "switch", ""]
+
+
+LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
+
+
+def test_one_kana_in_an_answer_does_not_disable_listen(tmp_path):
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """return [
+        m.isJapanese('Here is the recipe for ramen (ラーメン): boil water, add the noodles and wait four minutes.'),
+        m.isJapanese('ラーメンの作り方を説明します。お湯を沸かしてください。'),
+        m.isJapanese('拉面的做法很简单。'),
+        m.isJapanese('No Japanese at all.')]""")
+    assert out == [False, True, False, False]
