@@ -3,7 +3,7 @@
 // SecondBar), so the list keeps the page's own state and handlers. One setting for every page (`ui.secondBarOpen`):
 // open, it takes its room and the page follows; closed, nothing is left of it, and resting on the page's own entry in
 // the main sidebar shows it over the page until the pointer leaves (a click elsewhere, Esc or a pick in it too); a click
-// on that entry opens it for good (and a click that opens the page shows it at once). Its head has the button that
+// on that entry opens it for good. Its head has the button that
 // opens / closes it. A page without a list has no second sidebar.
 // Touch layout: no sidebar; the same list opens in the left drawer (TouchNav.tsx: the ☰ of the page's header, shown only
 // when the page has a list), whose body is the slot (ListSlot).
@@ -72,12 +72,12 @@ export function useClosedList() {
   return open ? null : entry
 }
 
-/** A click on a main sidebar entry that opens another page: if that page has a list and the second-level sidebar is
- *  closed, the list shows over the page while the pointer stays on the entry (it was already on it, so no new hover
- *  would show it). */
-let armed: { entry: string; el: Element; at: number } | null = null
+/** A click on a main sidebar entry that opens another page: the page opens alone, its closed list does not flash over
+ *  it (the pointer is still on the entry, its moves would show it): the list shows only once the pointer has left the
+ *  entry and comes back to it. */
+let quiet: string | null = null
 export const armEntryPeek = (entry: string, e: React.MouseEvent) => {
-  armed = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey ? { entry, el: e.currentTarget, at: Date.now() } : null
+  quiet = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey ? entry : null
 }
 
 export const pageListId = () => useLists.getState().list
@@ -91,9 +91,15 @@ export function ListSlot({ className }: { className?: string }) {
  *  from this entry shows without leaving and entering it again (the pointer was already on it). A plain click (the
  *  page is already open) docks the list: the second-level sidebar opens and stays. */
 export const entryPeek = {
-  onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && peekList(),
-  onPointerMove: (e: React.PointerEvent) => e.pointerType === 'mouse' && !opening && !useLists.getState().peek && peekList(),
-  onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && leaveList(),
+  onPointerEnter: (e: React.PointerEvent) => {
+    quiet = null
+    if (e.pointerType === 'mouse') peekList()
+  },
+  onPointerMove: (e: React.PointerEvent) => e.pointerType === 'mouse' && !quiet && !opening && !useLists.getState().peek && peekList(),
+  onPointerLeave: (e: React.PointerEvent) => {
+    quiet = null
+    if (e.pointerType === 'mouse') leaveList()
+  },
   onClick: (e: React.MouseEvent) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     closeList()
@@ -224,12 +230,6 @@ export function PageList({ id, entry, label, icon: Icon, inline, search, actions
   React.useLayoutEffect(() => {
     if (here) return
     useLists.setState({ list: id, entry: entry ?? id })
-    const a = armed
-    armed = null
-    if (a && a.entry === (entry ?? id) && Date.now() - a.at < 5000 && !useUI.getState().secondBarOpen && a.el.isConnected && a.el.matches(':hover')) {
-      opening = false
-      useLists.setState({ peek: true })
-    }
     return () => useLists.setState((s) => (s.list === id ? { list: null, entry: null, peek: false } : s))
   }, [id, entry, here])
   // in place, the drawer's level of the list would be empty (a page picked in the menu slides to it): closed

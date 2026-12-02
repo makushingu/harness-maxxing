@@ -31,7 +31,6 @@ import {
   MailOpen,
   ListTree,
   MoreHorizontal,
-  Palette,
   Pencil,
   Plus,
   ShieldAlert,
@@ -39,7 +38,6 @@ import {
   ShieldHalf,
   ShieldQuestion,
   SlidersHorizontal,
-  Smile,
   SquarePen,
   Star,
   StarOff,
@@ -48,6 +46,7 @@ import {
   GitBranch,
   CheckCheck,
   Box,
+  Check,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLongPress } from '@/lib/long-press'
@@ -101,6 +100,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   EmptyState,
   FormField,
@@ -113,7 +115,7 @@ import {
   useMask,
 } from '@/components/ui'
 import { SlugPreview } from '@/features/workspace/CreateProjectTopic'
-import { ColorPickerHost, openColorPicker, pcGroup, useProjectColorOf } from '@/features/pcolor'
+import { ColorPickerHost, pcGroup, ProjectStyleSub, useProjectColorOf } from '@/features/pcolor'
 import { useFold } from './fold'
 import { forgetLog } from './log'
 import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
@@ -734,10 +736,14 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
   const pc = pcGroup(project.color)
   const [groupShown, foldRef] = useFold(open)
   const press = useLongPress(() => setMenu(true))
+  const [renaming, setRenaming] = React.useState(false)
+  const renamingRef = React.useRef(false)
+  renamingRef.current = renaming
+  const patchProject = usePatchProject()
   return (
     <div role="treeitem" aria-expanded={open} className={cn('mt-1 first:mt-0 max-md:[contain-intrinsic-size:auto_48px] max-md:[content-visibility:auto]', intro && 'mx-rise')} {...pc} style={{ '--i': stagger, ...pc.style } as React.CSSProperties}>
       <div
-        {...dnd.props}
+        {...(renaming ? {} : dnd.props)}
         {...press}
         data-pc-lvl="p"
         data-testid="tree-project"
@@ -747,6 +753,22 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
           setMenu(true)
         }}
       >
+        {renaming ? (
+          <InlineRename
+            initial={project.name}
+            bold
+            lead={<>
+                <Chevron open={open} />
+                {project.emoji && (
+                  <span className="shrink-0 text-[14px] leading-none" aria-hidden>
+                    {project.emoji}
+                  </span>
+                )}
+              </>}
+            onSubmit={(v) => patchProject.mutateAsync({ project: project.name, name: v })}
+            onDone={() => setRenaming(false)}
+          />
+        ) : (
         <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(project.topics.flatMap((tp) => (bySession.get(tp.path) || []).map((s) => s.id))) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1.5 text-left text-sm font-semibold focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
           <Chevron open={open} />
           {project.emoji && (
@@ -759,8 +781,9 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
           </span>
           {!open && <Badges running={running} unread={unread} errors={errors} />}
         </button>
-        <RowMenu open={menu} onOpenChange={setMenu} label={t('common.more')}>
-          <ProjectMenuItems project={project} onDialog={onDialog} />
+        )}
+        <RowMenu open={menu} onOpenChange={setMenu} label={t('common.more')} keepFocus={() => renamingRef.current}>
+          <ProjectMenuItems project={project} onDialog={onDialog} onRename={() => setRenaming(true)} />
         </RowMenu>
         <DropLine pos={dnd.pos} />
       </div>
@@ -948,11 +971,15 @@ function TopicNode({
     [ids, topic.project, topic.name], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const press = useLongPress(() => setMenu(true))
+  const [renaming, setRenaming] = React.useState(false)
+  const renamingRef = React.useRef(false)
+  renamingRef.current = renaming
+  const patchTopic = usePatchTopic()
   return (
     <div role="treeitem" aria-expanded={open} className={cn(intro && 'mx-rise')} style={{ '--i': stagger } as React.CSSProperties}>
       <div
         ref={row}
-        {...mergeDnd(dnd.props, drop.props)}
+        {...(renaming ? drop.props : mergeDnd(dnd.props, drop.props))}
         {...press}
         data-testid="tree-topic"
         data-pc-lvl="t"
@@ -962,6 +989,19 @@ function TopicNode({
           setMenu(true)
         }}
       >
+        {renaming ? (
+          <InlineRename
+            initial={topic.name}
+            lead={
+              <>
+                <Chevron open={open} />
+                <Hash className="size-3.5 shrink-0 text-muted-foreground" />
+              </>
+            }
+            onSubmit={(v) => patchTopic.mutateAsync({ project: topic.project, topic: topic.name, name: v })}
+            onDone={() => setRenaming(false)}
+          />
+        ) : (
         <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(sessions.map((s) => s.id)) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1 text-left text-sm focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
           <Chevron open={open} />
           <Hash className="size-3.5 shrink-0 text-muted-foreground" />
@@ -970,6 +1010,7 @@ function TopicNode({
           </span>
           {(!open || topic.running > 0 || topic.unread > 0) && <Badges running={topic.running} unread={topic.unread} errors={topic.errors} count={open ? 0 : topic.session_count} />}
         </button>
+        )}
         <Tooltip content={t('sessions.newIn')}>
           <Button
             variant="ghost"
@@ -981,8 +1022,8 @@ function TopicNode({
             <Plus />
           </Button>
         </Tooltip>
-        <RowMenu open={menu} onOpenChange={setMenu} label={t('common.more')}>
-          <TopicMenuItems topic={topic} rootDir={rootDir} onNewSession={onNewSession} onDialog={onDialog} />
+        <RowMenu open={menu} onOpenChange={setMenu} label={t('common.more')} keepFocus={() => renamingRef.current}>
+          <TopicMenuItems topic={topic} rootDir={rootDir} onNewSession={onNewSession} onDialog={onDialog} onRename={() => setRenaming(true)} />
         </RowMenu>
         <DropLine pos={dnd.pos} />
       </div>
@@ -1319,12 +1360,14 @@ const SessionRow = React.memo(function SessionRow({
         )}
       </button>
       <RowMenu open={menu} onOpenChange={setMenu} label={t('common.more')}>
+        <MenuSection first>{t('pcolor.secSession')}</MenuSection>
         <DropdownMenuItem onSelect={() => onOpen(s)}>
           <ChevronRight /> {t('sessions.open')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setRename(true)}>
           <Pencil /> {t('sessions.rename')}
         </DropdownMenuItem>
+        <MenuSection>{t('pcolor.secOrganize')}</MenuSection>
         <DropdownMenuItem onSelect={() => patch.mutate({ id: s.id, favorite: !s.favorite })} data-testid="fav-toggle">
           {s.favorite ? <StarOff /> : <Star />} {s.favorite ? t('sessions.fav.remove') : t('sessions.fav.add')}
         </DropdownMenuItem>
@@ -1372,7 +1415,10 @@ const SessionRow = React.memo(function SessionRow({
   )
 })
 
-function RowMenu({ open, onOpenChange, label, children }: { open: boolean; onOpenChange: (o: boolean) => void; label: string; children: React.ReactNode }) {
+/** On a computer a row's ⋯ menu opens beside the list (the project stays in sight while its Style changes). */
+const wideMenu = () => typeof matchMedia !== 'undefined' && matchMedia('(min-width: 768px)').matches
+
+function RowMenu({ open, onOpenChange, label, keepFocus, children }: { open: boolean; onOpenChange: (o: boolean) => void; label: string; /** True when a pick moved the focus (a rename in place): the menu does not take it back. */ keepFocus?: () => boolean; children: React.ReactNode }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
@@ -1385,7 +1431,7 @@ function RowMenu({ open, onOpenChange, label, children }: { open: boolean; onOpe
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent side={wideMenu() ? 'right' : 'bottom'} align={wideMenu() ? 'start' : 'end'} sideOffset={wideMenu() ? 10 : 6} className="w-56" onCloseAutoFocus={(e) => keepFocus?.() && e.preventDefault()}>
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -1393,6 +1439,165 @@ function RowMenu({ open, onOpenChange, label, children }: { open: boolean; onOpe
 }
 
 /* ---------------------------------------------------------------- menus shared by the tree and drill-down */
+/** A section title inside a row's ⋯ menu (Project / Topic / Session, Organize). */
+function MenuSection({ first, children }: { first?: boolean; children: React.ReactNode }) {
+  return <DropdownMenuLabel className={cn('pb-0.5 text-[10.5px] font-semibold tracking-wider uppercase', first ? 'pt-1' : 'pt-2')}>{children}</DropdownMenuLabel>
+}
+
+/** A project's or a topic's name edited in place in the list (Rename in its ⋯ menu): Enter or a click elsewhere saves,
+ *  Esc cancels. Names are folder names: what is typed becomes a slug, shown beside while it differs. */
+function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: string; lead: React.ReactNode; bold?: boolean; onSubmit: (v: string) => Promise<unknown>; onDone: () => void }) {
+  const t = useT()
+  const [v, setV] = React.useState(initial)
+  const [busy, setBusy] = React.useState(false)
+  const ref = React.useRef<HTMLInputElement>(null)
+  const ended = React.useRef(false)
+  // focused once the menu it came from is gone (while it closes it keeps the focus inside and would take it back)
+  const ready = React.useRef(false)
+  React.useEffect(() => {
+    let raf = 0
+    const t0 = performance.now()
+    const tryFocus = () => {
+      if (document.querySelector('[role="menu"]') && performance.now() - t0 < 1500) return void (raf = requestAnimationFrame(tryFocus))
+      ready.current = true
+      ref.current?.focus()
+      ref.current?.select()
+    }
+    raf = requestAnimationFrame(tryFocus)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  const value = slugify(v)
+  const end = () => {
+    ended.current = true
+    onDone()
+  }
+  const commit = async () => {
+    if (ended.current || busy) return
+    if (!v.trim() || value === initial) return end()
+    if (!SLUG_RE.test(value)) {
+      toast.error(t('workspace.nameInvalid'))
+      return ref.current?.focus()
+    }
+    setBusy(true)
+    try {
+      await onSubmit(value)
+      end()
+    } catch (x) {
+      setBusy(false)
+      toast.error(isApiError(x, 'exists') ? t('workspace.exists') : isApiError(x, 'has_running_sessions') ? t('workspace.hasRunningSessions') : errorMessage(x))
+      ref.current?.focus()
+    }
+  }
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-1 max-md:gap-2" data-testid="inline-rename">
+      {lead}
+      <input
+        ref={ref}
+        value={v}
+        disabled={busy}
+        maxLength={48}
+        autoComplete="off"
+        spellCheck={false}
+        aria-label={t('sessions.tree.name')}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            void commit()
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            end()
+          }
+        }}
+        onBlur={() => ready.current && void commit()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className={cn('h-6 min-w-0 flex-1 rounded-sm bg-background px-1 text-sm text-foreground ring-1 ring-primary outline-none max-md:h-8 max-md:text-[15px]', bold && 'font-semibold')}
+      />
+      {value && value !== v.trim() && <span className="shrink-0 truncate font-mono text-[10.5px] text-muted-foreground">{value}</span>}
+    </div>
+  )
+}
+
+/** A topic's permission mode as a submenu of its ⋯ menu: a pick applies at once and the menu stays (as Style). */
+function TopicPermissionSub({ topic }: { topic: Topic }) {
+  const t = useT()
+  const patchTopic = usePatchTopic()
+  const mask = useMask()
+  // shown at once, the server's answer follows (back to the saved one if it refuses)
+  const saved = topic.permission_mode || ''
+  const [cur, setCur] = React.useState<'' | PermissionMode>(saved)
+  React.useEffect(() => setCur(saved), [saved])
+  const [rules, setRules] = React.useState(topic.allowed_tools || [])
+  const [busy, setBusy] = React.useState<string | null>(null)
+  const set = (mode: '' | PermissionMode) => {
+    setCur(mode)
+    patchTopic.mutate({ project: topic.project, topic: topic.name, permission_mode: mode }, { onError: () => setCur(saved) })
+  }
+  const remove = async (rule: string) => {
+    const next = rules.filter((r) => r !== rule)
+    setBusy(rule)
+    try {
+      await patchTopic.mutateAsync({ project: topic.project, topic: topic.name, allowed_tools: next })
+      setRules(next)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const modes = permissionModes(t)
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger data-testid="topic-permission">
+        <ShieldHalf /> {t('sessions.permission.menu')}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent sideOffset={8} className="w-80 p-2" data-testid="topic-permission-panel">
+        <div className="grid" onKeyDown={(e) => (e.target as HTMLElement).tagName === 'BUTTON' && e.key === ' ' && e.stopPropagation()}>
+          <div className="mb-1 flex items-baseline gap-2 px-1.5 pt-0.5">
+            <span className="truncate text-sm font-semibold">{t('sessions.permission.title', { name: mask(topic.name) })}</span>
+            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{t('pcolor.live')}</span>
+          </div>
+          <div className="grid gap-0.5" role="radiogroup" aria-label={t('sessions.permission.menu')}>
+            {modes.map((m) => {
+              const on = cur === m.id
+              return (
+                <button
+                  key={m.id || 'inherit'}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => set(m.id)}
+                  className={cn('flex items-start gap-2 rounded-md px-1.5 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring', on && 'bg-primary/10')}
+                >
+                  <m.icon className={cn('mt-0.5 size-4 shrink-0', on ? 'text-primary' : 'text-muted-foreground')} />
+                  <span className="grid min-w-0 flex-1 leading-tight">
+                    <span className={cn('text-[13px]', on && 'font-medium')}>{m.title}</span>
+                    <span className="line-clamp-2 text-[11.5px] text-muted-foreground">{m.desc}</span>
+                  </span>
+                  {on && <Check className="mt-0.5 size-4 shrink-0 text-primary" />}
+                </button>
+              )
+            })}
+          </div>
+          {(rules.length > 0 || cur === 'ask') && (
+            <div className="mt-2 grid gap-1 border-t px-1.5 pt-2" data-testid="topic-allowed-rules">
+              <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{t('approval.rules')}</p>
+              {rules.length === 0 && <p className="text-xs text-muted-foreground">{t('approval.rulesNone')}</p>}
+              {rules.map((r) => (
+                <div key={r} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-0.5">
+                  <code className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={r}>{r}</code>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('approval.ruleRemove')} title={t('approval.ruleRemove')} loading={busy === r} disabled={!!busy} onClick={() => void remove(r)}>
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  )
+}
+
 /** "Mark all as read" for the unread sessions of a project or a topic (shown only when there are some). */
 function MarkAllReadItem({ under }: { under: (s: Session) => boolean }) {
   const t = useT()
@@ -1407,24 +1612,26 @@ function MarkAllReadItem({ under }: { under: (s: Session) => boolean }) {
   )
 }
 
-function ProjectMenuItems({ project, onDialog }: { project: Project; onDialog: (d: DialogState) => void }) {
+function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; onDialog: (d: DialogState) => void; /** In the tree: rename in place (else a dialog). */ onRename?: () => void }) {
   const t = useT()
   const { data: settings } = useSettings()
+  const { data: all } = useSessions(undefined, false)
+  const under = (x: Session) => project.topics.some((tp) => tp.path === x.path)
+  // "Organize" shows only with something in it (Mark all as read needs unread sessions, the browser its feature)
+  const organize = !!settings?.browser_feature || (all || []).some((x) => x.unread && under(x))
+  // sections: the project itself (with its Style: emoji + color, a submenu applied at once), then organizing, then delete
   return (
     <>
+      <MenuSection first>{t('pcolor.secProject')}</MenuSection>
       <DropdownMenuItem onSelect={() => onDialog({ kind: 'topic', project: project.name })}>
         <Plus /> {t('sessions.tree.newTopic')}
       </DropdownMenuItem>
-      <MarkAllReadItem under={(s) => project.topics.some((tp) => tp.path === s.path)} />
-      <DropdownMenuItem onSelect={() => onDialog({ kind: 'rename-project', project })}>
+      <DropdownMenuItem onSelect={() => (onRename ? onRename() : onDialog({ kind: 'rename-project', project }))} data-testid="project-rename">
         <Pencil /> {t('sessions.tree.rename')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onDialog({ kind: 'emoji-project', project })} data-testid="project-emoji">
-        <Smile /> {project.emoji ? t('sessions.emoji.change') : t('sessions.emoji.set')}
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => openColorPicker(project.name)} data-testid="project-color">
-        <Palette /> {t('pcolor.menu')}
-      </DropdownMenuItem>
+      <ProjectStyleSub project={project} onMoreEmoji={() => onDialog({ kind: 'emoji-project', project })} />
+      {organize && <MenuSection>{t('pcolor.secOrganize')}</MenuSection>}
+      <MarkAllReadItem under={under} />
       {settings?.browser_feature && (
         <DropdownMenuItem onSelect={() => onDialog({ kind: 'browser-project', project })} data-testid="project-browser">
           <Globe /> {t('browser.menu')}
@@ -1438,28 +1645,31 @@ function ProjectMenuItems({ project, onDialog }: { project: Project; onDialog: (
   )
 }
 
-function TopicMenuItems({ topic, rootDir, onNewSession, onDialog }: { topic: Topic; rootDir: string | null; onNewSession: (path: string) => void; onDialog: (d: DialogState) => void }) {
+function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { topic: Topic; rootDir: string | null; onNewSession: (path: string) => void; onDialog: (d: DialogState) => void; /** In the tree: rename in place (else a dialog). */ onRename?: () => void }) {
   const t = useT()
   const navigate = useNavigate()
   // Agents live on their own page (Settings -> Features -> agents_page): the topic only points to them.
   const { data: settings } = useSettings()
+  const { data: all } = useSessions(undefined, false)
   const agents = settings?.agents_page ? topic.agents?.length || 0 : 0
   const browserOn = !!settings?.browser_feature
+  // "Organize" shows only with something in it (as a project's)
+  const organize = browserOn || agents > 0 || (all || []).some((x) => x.unread && x.path === topic.path)
   return (
     <>
+      <MenuSection first>{t('pcolor.secTopic')}</MenuSection>
       <DropdownMenuItem onSelect={() => onNewSession(topic.path)}>
         <Plus /> {t('sessions.newSession')}
       </DropdownMenuItem>
-      <MarkAllReadItem under={(s) => s.path === topic.path} />
+      <DropdownMenuItem onSelect={() => (onRename ? onRename() : onDialog({ kind: 'rename-topic', topic }))} data-testid="topic-rename">
+        <Pencil /> {t('sessions.tree.rename')}
+      </DropdownMenuItem>
       <DropdownMenuItem disabled={!rootDir} onSelect={() => rootDir && navigate(`/files?path=${encodeURIComponent(rootDir)}`)}>
         <FolderOpen /> {t('sessions.menu.openFolder')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onDialog({ kind: 'rename-topic', topic })}>
-        <Pencil /> {t('sessions.tree.rename')}
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onDialog({ kind: 'permission-topic', topic })} data-testid="topic-permission">
-        <ShieldHalf /> {t('sessions.permission.menu')}
-      </DropdownMenuItem>
+      <TopicPermissionSub topic={topic} />
+      {organize && <MenuSection>{t('pcolor.secOrganize')}</MenuSection>}
+      <MarkAllReadItem under={(s) => s.path === topic.path} />
       {browserOn && (
         <DropdownMenuItem onSelect={() => onDialog({ kind: 'browser-topic', topic })} data-testid="topic-browser">
           <Globe /> {t('browser.menu')}
@@ -2031,6 +2241,18 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
 /** Common picks; any other emoji can be typed or pasted (phone keyboards have an emoji key). */
 const EMOJI_PICKS = ['🛒', '📦', '💼', '🏢', '🚀', '💡', '🧠', '📈', '💰', '🛍️', '☕', '🍕', '🎨', '🎬', '🎵', '📸', '✍️', '📚', '🎓', '🧪', '💻', '🛠️', '⚙️', '🤖', '🌐', '📱', '🎮', '🏠', '❤️', '⭐', '🔥', '🌱', '🐾', '✈️', '⚽', '🏛️', '⚖️', '🩺', '📣', '🗂️']
 
+/** The permission modes a topic can have ("" = the global setting), for its dialog and its submenu. */
+function permissionModes(t: ReturnType<typeof useT>): { id: '' | PermissionMode; icon: typeof ShieldAlert; title: string; desc: string }[] {
+  return [
+    { id: '', icon: SlidersHorizontal, title: t('sessions.permission.inherit'), desc: t('sessions.permission.inheritDesc') },
+    { id: 'bypass', icon: ShieldAlert, title: t('claude.mode.bypass'), desc: t('claude.mode.bypassDesc') },
+    { id: 'sandbox', icon: Box, title: t('pbox.mode'), desc: t('pbox.modeDesc') },
+    { id: 'acceptEdits', icon: ShieldHalf, title: t('claude.mode.acceptEdits'), desc: t('claude.mode.acceptEditsDesc') },
+    { id: 'ask', icon: ShieldQuestion, title: t('claude.mode.ask'), desc: t('claude.mode.askDesc') },
+    { id: 'default', icon: ShieldCheck, title: t('claude.mode.default'), desc: t('claude.mode.defaultDesc') },
+  ]
+}
+
 /** The topic's own permission mode for Claude turns ("" = the global setting); saved on click. */
 function PermissionDialog({ topic, onClose, onSelect, onRules }: { topic: Topic; onClose: () => void; onSelect: (mode: '' | PermissionMode) => void; onRules: (rules: string[]) => Promise<unknown> }) {
   const t = useT()
@@ -2047,14 +2269,7 @@ function PermissionDialog({ topic, onClose, onSelect, onRules }: { topic: Topic;
       setBusy(null)
     }
   }
-  const modes: { id: '' | PermissionMode; icon: typeof ShieldAlert; title: string; desc: string }[] = [
-    { id: '', icon: SlidersHorizontal, title: t('sessions.permission.inherit'), desc: t('sessions.permission.inheritDesc') },
-    { id: 'bypass', icon: ShieldAlert, title: t('claude.mode.bypass'), desc: t('claude.mode.bypassDesc') },
-    { id: 'sandbox', icon: Box, title: t('pbox.mode'), desc: t('pbox.modeDesc') },
-    { id: 'acceptEdits', icon: ShieldHalf, title: t('claude.mode.acceptEdits'), desc: t('claude.mode.acceptEditsDesc') },
-    { id: 'ask', icon: ShieldQuestion, title: t('claude.mode.ask'), desc: t('claude.mode.askDesc') },
-    { id: 'default', icon: ShieldCheck, title: t('claude.mode.default'), desc: t('claude.mode.defaultDesc') },
-  ]
+  const modes = permissionModes(t)
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent data-testid="permission-dialog" className="max-h-[90dvh] overflow-y-auto">
