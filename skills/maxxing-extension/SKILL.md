@@ -19,12 +19,12 @@ Extensions live in `<workspace>/extensions/<id>/` (workspace from `maxxing statu
 - **Overview view** (Agents page): `manifest.json` (`"type": "view"`, `"agents_view": {...}`) + `agents-view.html`. Listed
   in the view menu of the Overview; draws the agents its own way. See "Overview view" below.
 
-## Built-in Shopify widget
-"Connect my Shopify store" needs no extension: guide the user to create a custom app in Shopify admin
-(Settings → Apps and sales channels → Develop apps → Create an app → Admin API scopes `read_orders`
-→ Install → reveal the `shpat_…` token) and to add `SHOPIFY_STORE` (`myshop.myshopify.com`) and
-`SHOPIFY_ADMIN_TOKEN` in Settings → Keys. For more shop figures (products, ads, other platforms),
-build extra widgets: they sit next to it on the dashboard.
+## Shop sales (Shopify, WooCommerce, Stripe…)
+There is no built-in shop widget: build an extension. Shopify: a custom app in Shopify admin (Settings → Apps and
+sales channels → Develop apps → Create an app → Admin API scopes `read_orders` → Install → reveal the `shpat_…`
+token), keys `SHOPIFY_STORE` (`myshop.myshopify.com`) and `SHOPIFY_ADMIN_TOKEN` in Settings → Keys, read with the
+Admin GraphQL API (`orders`, paginated) from `api.py`; a `stats` row with icons, a `chart` of the last 14 days and a
+`list` of the latest orders.
 
 ## Which kind? (and never the product code)
 | The user wants… | Build |

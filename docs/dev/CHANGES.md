@@ -22,7 +22,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `engines.codex.limits()` (new: `Rollout.poll` records `token_count.rate_limits` primary/secondary {used_percent,
   window_minutes, resets_at} in `<engine home>/limits.json`; never seen with a real ChatGPT account yet), OpenRouter
   credits when a limit is set; then the server bars (`progress`, unchanged). `usage_widget` now only means the
-  experimental endpoint (the figures seen in turns are always shown), `backup` / `telegram` / Shopify stats with icons, `_not_configured` and Shopify connect = a grid tile.
+  experimental endpoint (the figures seen in turns are always shown), `backup` / `telegram` stats with icons,
+  `_not_configured` = a grid tile.
+- Built-in Shopify widget removed (`maxxing/shopify.py`, `tests/test_shopify.py`, `widgets.shopify`, its
+  `default_hidden` rule); `shopify` and `usage` are no longer reserved extension ids. Webhooks / feed hooks of kind
+  `shopify`, the infra host detection and the agent templates are untouched. A saved layout that names `usage` and
+  hides `server` while `usage` was shown gets `server` back (`api/dashboard._defs`). Upgrade notes: an install whose
+  vault has `SHOPIFY_STORE` + `SHOPIFY_ADMIN_TOKEN` lost its Shopify card: offer to build a sales widget extension
+  with those keys (skill `maxxing-extension`, "Shop sales").
 
 ## 2.0.0 - 2026-12-02
 

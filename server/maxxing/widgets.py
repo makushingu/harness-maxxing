@@ -994,19 +994,7 @@ def customize(force: bool = False) -> dict:
 
 def default_hidden() -> set[str]:
     """Shown on demand only (Edit layout): duplicates of other cards, and modules that are not set up."""
-    hidden = {"crons", "backup", "telegram", "shopify"}
-    try:
-        from . import shopify as shop
-        if shop.configured():
-            hidden.discard("shopify")
-    except Exception:  # noqa: BLE001
-        pass
-    return hidden
-
-
-def shopify(force: bool = False) -> dict:
-    from . import shopify as shop
-    return shop.card(force)
+    return {"crons", "backup", "telegram"}
 
 
 # ---- registry -------------------------------------------------------------------------------
@@ -1058,7 +1046,6 @@ BUILTINS: list[Builtin] = [
     Builtin("crons", "Scheduled jobs", "clock", 1, crons, sig=_crons_sig),
     Builtin("backup", "Memory backup", "database-backup", 1, backup),
     Builtin("telegram", "Telegram", "send", 1, telegram),
-    Builtin("shopify", "Shopify", "shopping-bag", 2, shopify),
     Builtin(CUSTOMIZE_ID, "Make it yours", "sparkles", 3, customize),
 ]
 

@@ -7,7 +7,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from maxxing import agent_templates, config, packs, shopify, smartupdate, team, twofactor, widgets
+from maxxing import agent_templates, config, packs, smartupdate, team, twofactor, widgets
 from maxxing.api import push
 from maxxing.devices import dist
 from maxxing.telegram import gateway, texts
@@ -24,10 +24,10 @@ BY_KEY = {
     "devices.TEXTS": dist.TEXTS, "widgets._CUSTOMIZE_TEXT": widgets._CUSTOMIZE_TEXT, "widgets._FORMS": widgets._FORMS,
 }
 # Tables {language: text}.
-FLAT = {"telegram.LINK_WORDS": texts.LINK_WORDS, "team.ME_NAME": team.ME_NAME, "shopify._CONNECT": shopify._CONNECT,
+FLAT = {"telegram.LINK_WORDS": texts.LINK_WORDS, "team.ME_NAME": team.ME_NAME,
         "packs.title": packs.BASICS_TEXT["title"], "packs.description": packs.BASICS_TEXT["description"]}
 # Tables {language: {English text: text}}: English is the key itself.
-BY_ENGLISH = {"widgets._T": widgets._T, "shopify._T": shopify._T}
+BY_ENGLISH = {"widgets._T": widgets._T}
 
 
 def _same_shape(en: str, out: str) -> bool:
@@ -127,7 +127,6 @@ def test_the_configured_language_is_used(mx):
     assert push._TEXT.get(config.language())["done"] == "Harness ist fertig"
     assert team._me()["name"] == "Ich"
     assert smartupdate._reply_in() == "\n\nAnswer me in German."
-    assert shopify.t("To ship") == "Zu versenden" and "Einstellungen → Schlüssel" in shopify.connect_card()["blocks"][1]["text"]
     assert gateway._w("stopped") == "⏹ Gestoppt." and gateway._w("stopped", lang="xx") == "⏹ Stopped."
     assert packs._basics_summary("de")["title"] == "Standardprojekte"
     assert widgets.customize()["blocks"][0]["text"].startswith("**Dieses Dashboard")

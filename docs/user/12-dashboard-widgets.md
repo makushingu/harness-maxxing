@@ -14,8 +14,8 @@ runs on it from left to right. A card further down the page waits until you scro
 When the notifications panel opens or closes, the cards slide to their new place. Everything stays still when
 your system asks for reduced motion.
 
-A new install shows Activity, Server, Today's schedule, Tasks and **Make it yours**. The others are hidden
-until you need them (**Edit layout** shows them); Shopify appears by itself once a store is connected.
+A new install shows Activity, Server and usage, Today's schedule, Tasks and **Make it yours**. The others are hidden
+until you need them (**Edit layout** shows them).
 
 **Make it yours** is the card at the end: click an example ("Today's Shopify sales", "Visitors on my
 website"...) and a new session opens in `system/harness` with the request already typed - send it, and
@@ -33,22 +33,10 @@ that shows ...". Hide the card with **Edit layout** once you have yours.
 | Server and usage | the usage of the active engine as round gauges - a Claude plan (5-hour window, week; the same figures as the bottom of the sidebar), a ChatGPT plan with Codex (its windows, once a turn has run), the credits of an OpenRouter key - then CPU, memory and disk as bars, uptime, health issues; an engine on an API key has no quota to show: only the server |
 | Memory backup | last run, age, repository |
 | Telegram | bot and link status |
-| Shopify | revenue today and over 7 days (vs the week before), orders today, orders to ship, 14-day revenue chart, latest orders — once a store is connected (below); beyond 5000 orders in 14 days it warns that older days are incomplete |
 | Make it yours | how to get your own widgets, with examples that open a session ready to send |
 
-## Connect a Shopify store
-
-The Shopify widget shows a "Connect your store" card until you add two keys:
-
-1. In Shopify admin: **Settings → Apps and sales channels → Develop apps → Create an app**, then
-   **Configure Admin API scopes** → tick `read_orders` → **Install app** → reveal the **Admin API
-   access token** (`shpat_…`, shown once).
-2. In Harness Maxxing: **Settings → Keys** → add `SHOPIFY_STORE` = `myshop.myshopify.com` and
-   `SHOPIFY_ADMIN_TOKEN` = the token.
-
-The widget refreshes every 2 minutes (or with its refresh button) and only reads orders. Another
-shop (WooCommerce, Stripe, PrestaShop…)? Ask Claude for a widget: it builds an extension the same
-way (see below).
+Your shop's sales (Shopify, WooCommerce, Stripe, PrestaShop…), your site's visitors, an ads account: ask Claude
+for a widget, it builds an extension that reads them (see below).
 
 ## Writing your own widget
 
@@ -69,7 +57,7 @@ The fastest way: ask Claude in a session, "create a dashboard widget that shows 
 ```
 
 The id (folder name) is a lowercase slug: letters, digits, dashes. Reserved ids: `activity`,
-`tasks`, `day`, `crons`, `server`, `backup`, `telegram`, `shopify`, `usage`, `customize`. A folder whose name is
+`tasks`, `day`, `crons`, `server`, `backup`, `telegram`, `customize`. A folder whose name is
 not valid UTF-8 is ignored.
 
 ### 2. manifest.json

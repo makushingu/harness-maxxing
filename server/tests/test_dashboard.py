@@ -49,8 +49,8 @@ def test_builtins(client, org, fakes):
     crons.run_job(j["id"])
     ws = _by_id(client)
     # default layout: no usage, "Make it yours" last; duplicates and modules not set up hidden
-    assert list(ws) == ["activity", "server", "day", "tasks", "crons", "backup", "telegram", "shopify", "customize"]
-    assert {w for w, v in ws.items() if v["hidden"]} == {"crons", "backup", "telegram", "shopify"}
+    assert list(ws) == ["activity", "server", "day", "tasks", "crons", "backup", "telegram", "customize"]
+    assert {w for w, v in ws.items() if v["hidden"]} == {"crons", "backup", "telegram"}
     assert ws["crons"]["card"] is None and ws["customize"]["card"]["blocks"][1]["grid"] is True
     client.put("/api/dashboard/layout", json={"order": list(ws), "hidden": []})
     ws = _by_id(client)
@@ -294,7 +294,7 @@ def test_crons_cards_cached_until_their_files_change(client, org, fakes, monkeyp
 
 
 def test_default_layout_and_customize(client, org, fakes, monkeypatch):
-    from maxxing import extensions, shopify as shop
+    from maxxing import extensions
     # a saved layout is kept as it is; a widget it does not know comes after, "Make it yours" stays last
     client.put("/api/dashboard/layout", json={"order": ["server", "activity"], "hidden": ["activity"]})
     d = config.workspace() / "extensions" / "sales"
@@ -309,10 +309,13 @@ def test_default_layout_and_customize(client, org, fakes, monkeypatch):
     config.update_config(language="fr")
     assert next(w for w in client.get("/api/dashboard").json()["widgets"] if w["id"] == "sales")["title"] == "Ventes"
     assert next(e for e in client.get("/api/extensions").json() if e["id"] == "sales")["name"] == "Ventes"
-    # Shopify set up: shown by default
-    config.update_config(dashboard={"order": [], "hidden": []})
-    monkeypatch.setattr(shop, "configured", lambda: True)
-    assert not next(w for w in client.get("/api/dashboard").json()["widgets"] if w["id"] == "shopify")["hidden"]
+    # the old "Claude usage" card shown, "Server" hidden: "Server and usage" stays on screen; ids it no longer knows
+    # ("usage", the removed Shopify card) are dropped
+    client.put("/api/dashboard/layout", json={"order": ["usage", "server", "shopify"], "hidden": ["server"]})
+    ws = {w["id"]: w for w in client.get("/api/dashboard").json()["widgets"]}
+    assert "usage" not in ws and "shopify" not in ws and ws["server"]["hidden"] is False
+    client.put("/api/dashboard/layout", json={"order": ["usage", "server"], "hidden": ["usage", "server"]})
+    assert next(w for w in client.get("/api/dashboard").json()["widgets"] if w["id"] == "server")["hidden"] is True
     # the examples open a new session in the Harness topic with the request typed in
     card = client.get("/api/dashboard/widgets/customize").json()["card"]
     hrefs = [i["href"] for i in card["blocks"][1]["items"]]

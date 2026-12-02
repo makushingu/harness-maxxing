@@ -608,11 +608,6 @@ either a text key or a file, never both (`name_taken`; `vault.put` refuses a nam
 - `split_crontab`: a BEGIN marker without END (edited by hand) keeps only the ` cron run ` lines as managed; every other
   line after it stays the user's.
 
-## maxxing.shopify  (owner: organisation)
-- Built-in widget `shopify` (widgets.BUILTINS): `card(force)` -> connect card, error card, or figures; `fetch(store, token, since)`
-  (Admin GraphQL `orders`, 250/page, ≤ 4 pages, cancelled orders skipped) and `build_card(data, today, tz)` are pure enough to test.
-  Keys from the vault: `SHOPIFY_STORE`, `SHOPIFY_ADMIN_TOKEN`. `MAXXING_SHOPIFY_API` overrides the base URL (tests, demo).
-
 ## maxxing.gitview  (owner: organisation)
 Read-only git: `local_repos(refresh)` (walk of the files root, MAX_DEPTH 6, MAX_DIRS budget, PRUNE + dot folders,
 8 threads of `summary()`), `resolve(path)` (inside the files root, climbs to the clone), `graph(path, limit,
