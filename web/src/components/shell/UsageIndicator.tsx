@@ -45,7 +45,7 @@ const tone = (w: { pct: number }): MeterTone => (used(w) >= 90 ? 'error' : used(
 
 /** The ring's figures: the 5-hour window as the main ring (the week when there is no 5-hour window), the week as a
  *  thin inner ring when both exist; null without plan usage. */
-function useClaudeRing() {
+export function useClaudeRing() {
   const p = usePlanUsage()
   if (!p) return null
   const five = p.rows.find((r) => r.key === 'five')

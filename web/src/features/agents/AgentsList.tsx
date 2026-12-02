@@ -3,6 +3,7 @@
 // top: `nav` (OfficeLink), the state filter chips (with counts, empty ones hidden), Mark all as read while something
 // listed is unread, and the ?topic= chip. No search field (Ctrl K finds agents and groups). On a phone it is the whole
 // page at /agents (an agent then opens full screen); on a desktop, the page's left column.
+import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { Link, useLocation, useMatch, useSearchParams } from 'react-router'
 import { Bot, CheckCheck, ChevronRight, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
@@ -82,6 +83,8 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
   // ?topic=<project>/<topic>: only the agents of that topic (the link from a topic's menu in Sessions).
   const onAgents = useLocation().pathname.startsWith('/agents')
   const topic = (onAgents && params.get('topic')) || ''
+  // a project in focus (the project space of the Windows layout): its agents and its groups only
+  const focus = useFocusProject()
 
   const q = query.trim().toLowerCase()
   // The topic chip narrows first; the state chips count what is left.
@@ -89,9 +92,10 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
     const all = data?.agents || []
     return all
       .filter((a) => !topic || `${a.project}/${a.topic}` === topic)
+      .filter((a) => !focus || a.project === focus)
       .filter((a) => !q || [a.display_name, a.name, a.project, a.topic].some((x) => x?.toLowerCase().includes(q)))
       .sort(byActivity)
-  }, [data, topic, q])
+  }, [data, topic, focus, q])
   const counts = React.useMemo(() => {
     const c = {} as Record<StateFilter, number>
     for (const g of STATE_GROUPS) c[g.id] = matching.filter((a) => g.has(agentState(a))).length
@@ -107,8 +111,9 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
     () =>
       (allGroups || [])
         .filter((x) => !topic || x.members.some((m) => m.path.startsWith(`projects/${topic.replace('/', '/topics/')}/`)))
+        .filter((x) => !focus || x.project === focus)
         .filter((x) => !q || [x.display_name, x.name, x.project].some((y) => y?.toLowerCase().includes(q))),
-    [allGroups, topic, q],
+    [allGroups, topic, focus, q],
   )
   const rooms = React.useMemo(() => {
     const g = filter === null || filter === 'unread' || filter === 'running' ? matchingRooms : []

@@ -76,6 +76,7 @@ export const qk = {
   dashboard: {
     all: ['dashboard'] as const,
     widget: (id: string) => ['dashboard', 'widget', id] as const,
+    desk: ['dashboard', 'desk'] as const,
   },
   extensions: ['extensions'] as const,
   trash: ['trash'] as const,

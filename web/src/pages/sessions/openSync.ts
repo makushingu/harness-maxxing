@@ -14,6 +14,11 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { api } from '@/lib/api'
 import { qk } from '@/lib/queries/keys'
 import { normalizeCols, useSessionsUI, type Col } from './store'
+import { useDesktop } from '@/features/desktop/store'
+
+/** In a project space of the Windows layout (features/desktop/focus.ts) the open sessions are that space's, of this
+ *  browser only: nothing is sent nor taken until the desktop is back on every project (then a pull catches up). */
+const paused = () => useDesktop.getState().space !== ''
 
 type Shared = { ids: string[] | null; rev: number; tabs?: boolean; front?: string }
 const BASE_KEY = 'mx-open-sync'
@@ -86,6 +91,7 @@ function sent(s: Shared) {
 
 /** Browser -> server: what was opened, closed or (a computer) moved here since `base`. */
 function flush() {
+  if (paused()) return
   const body: { open?: string[]; close?: string[]; order?: string[]; tabs?: boolean; front?: string } = {}
   const b = sync.base
   if (b !== null) {
@@ -112,6 +118,7 @@ function flush() {
 
 /** Server -> browser: what the other devices opened and closed since `base`. */
 function pull(s: Shared) {
+  if (paused()) return
   const st = useSessionsUI.getState()
   const local = localIds()
   if (s.ids === null) {
@@ -191,7 +198,8 @@ export function useOpenSync(mobile: boolean) {
     sync.mine = undefined
     sync.start = frontId()
   }, [mobile])
+  const space = useDesktop((s) => s.space)
   React.useEffect(() => {
     if (data) pull(data)
-  }, [mobile, data])
+  }, [mobile, data, space])
 }

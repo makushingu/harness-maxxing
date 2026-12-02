@@ -3,9 +3,10 @@
 Every widget is computed in a worker thread with a timeout; a failing widget returns
 `card: null, error: "<reason>"` and never breaks the page. The page does not wait for a slow widget: after
 SOFT_S it is listed with `pending: true` and keeps computing; `GET /widgets/{id}` then joins that same
-computation (one at a time per widget). Layout (order + hidden ids) is
+computation (one at a time per widget). Layout (order + hidden ids, `spans`: the widths chosen by the user,
+`desk`: the widgets placed on the desktop of the Windows layout) is
 stored in config.json `dashboard`. Hidden widgets are listed (`hidden: true`, card null) so
-the UI can offer to show them again.
+the UI can offer to show them again; one that is on the desktop keeps its card.
 """
 from __future__ import annotations
 
@@ -27,6 +28,40 @@ SOFT_S = 1.5
 _inflight: dict[str, asyncio.Task] = {}
 
 
+def _layout() -> dict[str, Any]:
+    # config.json can be edited by hand: a layout of the wrong shape is ignored, never a 500 for the whole page
+    layout = config.load_config().get("dashboard") or {}
+    return layout if isinstance(layout, dict) else {}
+
+
+def _spans(layout: dict) -> dict[str, int]:
+    """The widths chosen by the user (1-3 columns), by widget id."""
+    spans = layout.get("spans")
+    return {k: v for k, v in spans.items() if isinstance(k, str) and type(v) is int and 1 <= v <= 3} \
+        if isinstance(spans, dict) else {}
+
+
+DESK_MAX = 60
+
+
+def _desk(layout: dict) -> list[dict[str, Any]]:
+    """The widgets on the desktop of the Windows layout: `{id, x, y, w, h}` in pixels, each widget once."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    items = layout.get("desk")
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not isinstance(it.get("id"), str) or it["id"] in seen:
+            continue
+        try:
+            box = {k: max(lo, min(hi, int(it[k]))) for k, lo, hi in
+                   (("x", 0, 20000), ("y", 0, 20000), ("w", 200, 2000), ("h", 120, 2000))}
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        seen.add(it["id"])
+        out.append({"id": it["id"], **box})
+    return out[:DESK_MAX]
+
+
 def _defs() -> list[dict[str, Any]]:
     """Every widget that can be shown, in layout order."""
     defs: list[dict[str, Any]] = [{"id": b.id, "title": widgets.t(b.title), "icon": b.icon, "span": b.span,
@@ -39,9 +74,7 @@ def _defs() -> list[dict[str, Any]]:
     custom = next(b for b in widgets.BUILTINS if b.id == widgets.CUSTOMIZE_ID)
     defs.append({"id": custom.id, "title": widgets.t(custom.title), "icon": custom.icon, "span": custom.span,
                  "source": "builtin"})
-    layout = config.load_config().get("dashboard") or {}
-    # config.json can be edited by hand: a layout of the wrong shape is ignored, never a 500 for the whole page
-    layout = layout if isinstance(layout, dict) else {}
+    layout = _layout()
     order = layout.get("order")
     order = [x for x in order if isinstance(x, str)] if isinstance(order, list) else []
     saved_hidden = layout.get("hidden")
@@ -51,8 +84,12 @@ def _defs() -> list[dict[str, Any]]:
     rank = {wid: i for i, wid in enumerate(order)}
     # stable: unknown ids keep the default order, after the saved ones; "Make it yours" stays last until placed
     defs.sort(key=lambda d: rank.get(d["id"], len(order) + (d["id"] == custom.id)))
+    spans = _spans(layout)
+    on_desk = {it["id"] for it in _desk(layout)}
     for d in defs:
         d["hidden"] = d["id"] in hidden
+        d["span"] = spans.get(d["id"], d["span"])
+        d["_desk"] = d["id"] in on_desk
     return defs
 
 
@@ -86,8 +123,8 @@ def _task(d: dict, force: bool) -> asyncio.Task:
 
 
 async def _render(d: dict, force: bool = False, soft: float | None = None) -> dict:
-    out = {**{k: v for k, v in d.items() if k != "_ext"}, "card": None, "error": None}
-    if d["hidden"]:
+    out = {**{k: v for k, v in d.items() if not k.startswith("_")}, "card": None, "error": None}
+    if d["hidden"] and not d.get("_desk"):
         return out
     task = _task(d, force)
     try:
@@ -117,6 +154,12 @@ async def dashboard(force: bool = False):
     return {"widgets": list(await asyncio.gather(*(_render(d, force, SOFT_S) for d in defs)))}
 
 
+@router.get("/desk")
+def desk_items():
+    """The widgets placed on the desktop of the Windows layout, without computing any card."""
+    return {"items": _desk(_layout())}
+
+
 @router.get("/widgets/{wid}")
 async def one_widget(wid: str, force: bool = False):
     defs = await asyncio.to_thread(_defs)
@@ -129,13 +172,44 @@ async def one_widget(wid: str, force: bool = False):
 class LayoutIn(BaseModel):
     order: list[str] = []
     hidden: list[str] = []
+    # the widths chosen by the user; absent = keep the saved ones
+    spans: dict[str, int] | None = None
+
+
+def _ok_id(x: Any) -> bool:
+    # a lone surrogate (valid JSON) cannot be written to the UTF-8 config.json: dropped like any bad id
+    return isinstance(x, str) and 0 < len(x) <= 64 and _utf8(x)
+
+
+def _save(**changes: Any) -> None:
+    """Change keys of the saved layout, keeping the others; an empty `spans` / `desk` is not stored."""
+    cur = {k: v for k, v in _layout().items() if k in ("order", "hidden", "spans", "desk")}
+    cur = {"order": cur.get("order") or [], "hidden": cur.get("hidden") or [], **cur, **changes}
+    # update_config deep-merges a dict: a width or a desktop widget taken away would stay. The whole value is written.
+    with config._lock:                    # noqa: SLF001 - one writer at a time, as update_config
+        cfg = config.load_config()
+        cfg["dashboard"] = {k: v for k, v in cur.items() if k in ("order", "hidden") or v}
+        config.save_config(cfg)
+    bus.invalidate("extensions")
 
 
 @router.put("/layout")
 def layout(body: LayoutIn):
     def dedupe(xs: list[str]) -> list[str]:
-        # a lone surrogate (valid JSON) cannot be written to the UTF-8 config.json: dropped like any bad id
-        return list(dict.fromkeys(x for x in xs if isinstance(x, str) and 0 < len(x) <= 64 and _utf8(x)))[:200]
-    config.update_config(dashboard={"order": dedupe(body.order), "hidden": dedupe(body.hidden)})
-    bus.invalidate("extensions")
+        return list(dict.fromkeys(x for x in xs if _ok_id(x)))[:200]
+    changes: dict[str, Any] = {"order": dedupe(body.order), "hidden": dedupe(body.hidden)}
+    if body.spans is not None:
+        changes["spans"] = _spans({"spans": {k: v for k, v in list(body.spans.items())[:200] if _ok_id(k)}})
+    _save(**changes)
+    return {"ok": True}
+
+
+class DeskIn(BaseModel):
+    items: list[dict[str, Any]] = []
+
+
+@router.put("/desk")
+def desk(body: DeskIn):
+    """The widgets placed on the desktop of the Windows layout (position and size in pixels)."""
+    _save(desk=_desk({"desk": [it for it in body.items[:200] if isinstance(it, dict) and _ok_id(it.get("id"))]}))
     return {"ok": True}

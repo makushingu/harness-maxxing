@@ -1,0 +1,1 @@
+var e={"dashx.done":`Done`,"dashx.width":`Width: {n} of 3`,"dashx.resize":`Change the width`,"dashx.hidden":`Hidden widgets`};export{e as default};

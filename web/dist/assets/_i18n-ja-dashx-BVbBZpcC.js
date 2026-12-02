@@ -1,0 +1,1 @@
+var e={"dashx.done":`完了`,"dashx.width":`幅：3段中{n}`,"dashx.resize":`幅を変更`,"dashx.hidden":`非表示のウィジェット`};export{e as default};

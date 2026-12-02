@@ -13,6 +13,58 @@ html:not([data-material='glass']) .mx-desk-room {
     radial-gradient(55% 60% at 10% 0%, color-mix(in oklch, var(--primary) 14%, transparent), transparent 70%),
     radial-gradient(50% 55% at 95% 100%, color-mix(in oklch, var(--primary) 10%, transparent), transparent 70%);
 }
+/* a project's space: the same light, in the project's colour */
+html:not([data-material='glass']) .mx-desk-room[data-tint] {
+  background:
+    radial-gradient(55% 60% at 10% 0%, oklch(0.72 var(--pc-c) var(--pc-h) / 0.2), transparent 70%),
+    radial-gradient(50% 55% at 95% 100%, oklch(0.72 var(--pc-c) var(--pc-h) / 0.14), transparent 70%);
+}
+
+/* the project spaces of the top bar: one line that scrolls sideways when the projects do not fit */
+.mx-desk-spaces { display: flex; min-width: 0; flex: 1; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.mx-desk-space {
+  display: flex; height: 28px; flex-shrink: 0; align-items: center; gap: 0.375rem; padding: 0 0.5rem; border-radius: calc(var(--radius) - 2px);
+  font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--muted-foreground); outline: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+.mx-desk-space:hover { background: var(--accent); color: var(--foreground); }
+.mx-desk-space:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.mx-desk-space-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 3px; background: color-mix(in oklch, var(--muted-foreground) 45%, transparent); }
+.mx-desk-space[data-pc-chip] .mx-desk-space-dot { background: oklch(0.68 var(--pc-c) var(--pc-h)); }
+.mx-desk-space[data-pc-chip][aria-pressed='true'] { background: oklch(0.68 var(--pc-c) var(--pc-h) / 0.16); }
+
+/* the folders on the desktop: columns from the top left, above the dock */
+.mx-desk-folders {
+  position: absolute; inset: 12px 12px 84px 12px; z-index: 1; display: flex; flex-direction: column; flex-wrap: wrap;
+  align-content: flex-start; gap: 4px; pointer-events: none;
+}
+.mx-desk-folders > li { pointer-events: auto; }
+.mx-desk-folder {
+  display: flex; width: 92px; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: var(--radius);
+  outline: none; color: var(--foreground); transition: background-color 0.15s;
+}
+.mx-desk-folder:hover { background: color-mix(in oklch, var(--foreground) 6%, transparent); }
+.mx-desk-folder:focus-visible, .mx-desk-folder:focus { background: color-mix(in oklch, var(--primary) 14%, transparent); }
+.mx-desk-folder-ico { position: relative; display: flex; width: 44px; height: 40px; align-items: center; justify-content: center; color: var(--primary); }
+.mx-desk-folder[data-pc-chip] .mx-desk-folder-ico { color: oklch(0.66 var(--pc-c) var(--pc-h)); }
+.mx-desk-folder-ico > svg { width: 44px; height: 44px; fill: color-mix(in oklch, currentColor 22%, transparent); }
+.mx-desk-folder-ico > span { position: absolute; top: 15px; font-size: 15px; line-height: 1; }
+.mx-desk-folder-name {
+  display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: 12px; font-weight: 500; line-height: 1.25; text-align: center; overflow-wrap: anywhere;
+}
+
+/* a widget of the dashboard kept on the desktop: under the windows, above the folders */
+.mx-desk-widget { position: absolute; z-index: 2; border-radius: calc(var(--radius) + 4px); box-shadow: 0 8px 24px -14px rgb(0 0 0 / 0.3); }
+.mx-desk-widget[data-drag] { z-index: 3; box-shadow: var(--shadow-pop); }
+.mx-desk-widget-corner {
+  position: absolute; right: -2px; bottom: -2px; z-index: 1; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
+  border-radius: 0 0 calc(var(--radius) + 4px) 0; opacity: 0; transition: opacity 0.15s;
+  background: linear-gradient(135deg, transparent 55%, color-mix(in oklch, var(--primary) 60%, transparent) 55%);
+}
+.mx-desk-widget:hover .mx-desk-widget-corner { opacity: 1; }
+.mx-desk-room[data-busy] .mx-desk-widget { pointer-events: none; }
+
 .mx-desk-ghost {
   position: absolute; z-index: 5; border-radius: calc(var(--radius) + 4px); pointer-events: none;
   background: color-mix(in oklch, var(--primary) 12%, transparent);

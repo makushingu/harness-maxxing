@@ -124,6 +124,14 @@ domain components reused by onboarding **and** settings: `ClaudeConnect`, `Claud
     `StatusBlock`, `UpdateIndicator`): add a page to `nav.ts` and it is in the dock;
   - `sm:` / `lg:` / `xl:` stay viewport breakpoints: a window is at least 480 px wide, the width a page already gets
     beside both sidebars.
+  - project spaces (`focus.ts`): one shared value, `useFocusProject()` (null = every project, always null outside
+    this layout). A page that lists things of several projects reads it and shows that project only; it never writes
+    it (`setFocusProject`, today the top bar, a folder's menu and an address of another project's session). Each
+    space has its own windows (`store.ts` `spaces`) and its own open sessions (`pages/sessions/store.ts` `spaces`),
+    not shared with the other devices while in a space;
+  - on the desktop itself (`Surface.tsx`): folders (projects, or the topics of the space) that open in Files, and
+    widgets of the dashboard, drawn with the home page's own `WidgetCard` in a box saved on the server
+    (`/api/dashboard/desk`). Z-order: folders 1, widgets 2, windows from 10, dock 1000.
 - **Touch layout** (`components/shell/TouchNav.tsx`): no sidebar, no tab bar. Every top bar has ☰ on the left
   (`TouchSessionsButton`: sessions drawer = `SessionTree touch`, `pages/sessions/SessionsPanel.tsx`) and ⊞ on the
   right (`TouchAppButton`: app drawer = every entry of the sidebar). Drawers = `components/ui/drawer.tsx` (side

@@ -1,0 +1,1 @@
+var e={"dashx.done":`完成`,"dashx.width":`宽度：{n}/3`,"dashx.resize":`更改宽度`,"dashx.hidden":`已隐藏的小组件`};export{e as default};

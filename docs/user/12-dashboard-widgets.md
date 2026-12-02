@@ -3,8 +3,11 @@ section: Extending
 ---
 # Dashboard widgets
 
-The **Dashboard** is a grid of cards. Drag to reorder, hide the ones you do not need (layout menu),
-refresh a card with its refresh button. **Settings -> Widgets** lists the widgets your extensions bring (switch one
+The **Dashboard** is a grid of cards. Arrange it on the grid itself: drag a card by its title to move it, pull its
+right edge to make it one, two or three columns wide (with a mouse; saved at once). **Edit layout** adds to each card
+its buttons (move, width, hide: the way of a phone and of the keyboard) and lists the hidden widgets under the grid,
+to show them again; **Done** leaves it. Refresh a card with its refresh button. In the
+[Windows layout](11-settings-and-keys.md) a widget can also sit on the desktop. **Settings -> Widgets** lists the widgets your extensions bring (switch one
 off, **Rescan** after a change) and its **Customize the dashboard** button opens the dashboard in edit mode. Widgets
 shared by other users are on the website: [harness-maxxing.com/community](https://harness-maxxing.com/community).
 

@@ -9,26 +9,32 @@
 // that address's app opens or comes to the front and takes it (paths.ts `appOf`: one window per app). Two things a
 // page shares with the others are scoped per window: its second-level bar (PageList.tsx `ListScope`) and its
 // keyboard shortcuts (shortcuts.ts `HotkeyScope`: the front window answers).
+//
+// Project spaces (focus.ts, the strip of the top bar): each project has its own desktop - its windows, its open
+// sessions, its topics as folders - and the pages show that project only. The desktop itself (Surface.tsx) holds
+// the folders and the widgets of the dashboard the user keeps there.
 import * as React from 'react'
 import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
-import { Activity, AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, PanelLeftOpen, Search, X } from 'lucide-react'
-import { CountDot, Kbd, MOD, NamedIcon, Popover, PopoverContent, PopoverTrigger, Spinner, Tooltip } from '@/components/ui'
+import { useQueryClient } from '@tanstack/react-query'
+import { AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, PanelLeftOpen, X } from 'lucide-react'
+import { CountDot, NamedIcon, Spinner, Tooltip } from '@/components/ui'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { HotkeyScope } from '@/commands/shortcuts'
-import { openPalette } from '@/commands/registry'
 import { useT, type TKey } from '@/i18n'
-import { useHealth } from '@/lib/queries'
 import { pageRoutes } from '@/routes'
 import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
-import { healthTone, StatusBlock } from '@/components/shell/HealthIndicator'
-import { HelpMenu } from '@/components/shell/HelpMenu'
-import { Logo } from '@/components/shell/Logo'
+import { useWorkspace } from '@/lib/queries'
+import { workspaceQuery } from '@/lib/queries/workspace'
+import type { WorkspaceTree } from '@/lib/types'
+import { pcVars } from '@/features/pcolor'
 import { navTourId, useNavEntries, useSessionBadge, type NavItem } from '@/components/shell/nav'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from '@/components/shell/Sidebar'
 import { ListScope, SecondBar, useClosedList } from '@/components/shell/PageList'
-import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
+import { projectOfAddress, setFocusProject, useFocusProject } from './focus'
 import { appOf } from './paths'
+import { filesAt, Surface } from './Surface'
+import { TopBar } from './TopBar'
 import { focused, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
 import './desktop.css'
 
@@ -289,6 +295,8 @@ function DockExtra({ to }: { to: string }) {
 
 function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; area: { w: number; h: number } }) {
   const t = useT()
+  const focus = useFocusProject()
+  const { data: ws } = useWorkspace()
   const wins = useDesktop((s) => s.wins)
   const frontId = useDesktop((s) => focused(s)?.id)
   // the open windows whose page has no entry (Docs, the feed, an extension page that is not pinned) come after
@@ -297,7 +305,11 @@ function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; ar
   const click = (a: App) => {
     const s = useDesktop.getState()
     const w = s.wins.find((x) => x.id === a.id)
-    if (!w) s.open(a.to, area)
+    // in a project's space, Files starts in the project's folder
+    if (!w) {
+      const p = a.id === '/files' && focus ? ws?.projects.find((x) => x.name === focus) : null
+      s.open(p ? filesAt(ws?.root, p.path) : a.to, area)
+    }
     else if (w.min || frontId !== a.id) s.focus(a.id)
     else s.minimize(a.id)
   }
@@ -323,55 +335,6 @@ function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; ar
   )
 }
 
-function Clock() {
-  const [now, setNow] = React.useState(() => new Date())
-  React.useEffect(() => {
-    const h = setInterval(() => setNow(new Date()), 15_000)
-    return () => clearInterval(h)
-  }, [])
-  return <time className="px-1.5 text-[13px] font-medium tabular-nums whitespace-nowrap">{now.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
-}
-
-const dot = { ok: 'bg-success', warn: 'bg-warning', error: 'bg-destructive', idle: 'bg-muted-foreground/40' } as const
-
-function TopBar() {
-  const t = useT()
-  const navigate = useNavigate()
-  const { data: health } = useHealth()
-  const tone = healthTone(health)
-  const item = 'flex h-8 items-center gap-2 rounded-md px-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent'
-  return (
-    <header className="mx-desk-top" data-testid="desk-top">
-      <button type="button" className={item} aria-label="Harness Maxxing" onClick={() => navigate('/')}>
-        <Logo boot className="[&_img]:size-6" nameClassName="text-sm" />
-      </button>
-      <button type="button" onClick={openPalette} data-tour="palette" aria-label={t('palette.open')} className="mx-auto flex h-8 w-full max-w-sm min-w-0 items-center gap-2 rounded-md border bg-fill-1 px-2.5 text-sm text-muted-foreground transition hover:border-ring/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <Search className="size-4 shrink-0" strokeWidth={1.7} />
-        <span className="flex-1 truncate text-left">{t('palette.search')}</span>
-        <Kbd>{MOD} K</Kbd>
-      </button>
-      <div className="flex items-center gap-1 [&_svg]:[stroke-width:1.7]">
-        <UpdateIndicator collapsed />
-        <Popover>
-          <Tooltip content={t('desktop.status')}>
-            <PopoverTrigger asChild>
-              <button type="button" className={cn(item, 'text-muted-foreground hover:text-foreground')} aria-label={t('desktop.status')} data-testid="desk-status">
-                <Activity className="size-4" />
-                <span className={cn('size-2 rounded-full', dot[tone])} />
-              </button>
-            </PopoverTrigger>
-          </Tooltip>
-          {/* the sidebar's own status block (health, CPU / RAM / disk, Claude quota, theme, presentation, Help) */}
-          <PopoverContent align="end" className="mx-frame w-[280px] p-0 [&>div]:border-t-0">
-            <StatusBlock tail={<HelpMenu collapsed={false} compact />} />
-          </PopoverContent>
-        </Popover>
-        <Clock />
-      </div>
-    </header>
-  )
-}
-
 export function Desktop() {
   const loc = useLocation()
   const navigate = useNavigate()
@@ -385,30 +348,40 @@ export function Desktop() {
   const { dock, byId } = useApps()
   const [ghost, setGhost] = React.useState<Rect | null>(null)
   const full = loc.pathname + loc.search + loc.hash
+  const qc = useQueryClient()
+  const space = useDesktop((s) => s.space)
+  const focus = useFocusProject()
+  const { data: ws } = useWorkspace()
+  const tint = focus ? pcVars(ws?.projects.find((p) => p.name === focus)?.color) : undefined
 
   // The address changed (a link in a window, the palette, a notification, the address the app was opened with): the
   // window of its app takes it, opening or coming to the front if it was not. Before the paint, so the front
   // window never shows a frame at its old address.
   React.useLayoutEffect(() => {
     if (full === IDLE) return
+    // a session of another project, asked from a project's space: its own space comes on screen with it
+    const here = useDesktop.getState().space
+    const there = here ? projectOfAddress(full) : null
+    if (there && there !== here && qc.getQueryData<WorkspaceTree>(workspaceQuery().queryKey)?.projects.some((p) => p.name === there)) setFocusProject(there)
     const cur = focused(useDesktop.getState())
     if (cur?.path === full) return
     useDesktop.getState().open(full, areaRef.current)
-  }, [full])
+  }, [full, qc])
   // The address follows the front window (read after the effect above, which may just have opened one).
   const frontPath = front?.path
   React.useLayoutEffect(() => {
     const want = focused(useDesktop.getState())?.path ?? IDLE
     if (want !== window.location.pathname + window.location.search + window.location.hash) navigate(want, { replace: true })
-  }, [frontPath, navigate])
+  }, [frontPath, space, navigate])
 
   return (
     <div className="mx-desk" data-testid="desktop">
-      <TopBar />
-      <div ref={room} className="mx-desk-room">
+      <TopBar area={area} />
+      <div ref={room} className="mx-desk-room" data-space={focus || undefined} data-tint={tint ? '' : undefined} style={tint}>
+        <Surface area={area} />
         {ghost && <div className="mx-desk-ghost" style={{ left: ghost.x + 6, top: ghost.y + 6, width: ghost.w - 12, height: ghost.h - 12 }} />}
         {wins.map((w) => (
-          <WindowView key={w.id} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
+          <WindowView key={`${space}:${w.id}`} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
         ))}
         <Dock apps={dock} byId={byId} area={area} />
       </div>

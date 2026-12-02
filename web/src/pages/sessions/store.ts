@@ -170,6 +170,11 @@ type State = {
   /** Tabs view: one session on screen, the open ones as chips above it (the columns stay as they are). */
   tabs: boolean
   setTabs: (v: boolean) => void
+  /** The open sessions of the other project spaces of the Windows layout (features/desktop/focus.ts), by space
+   *  ('' = every project): each space has its own. */
+  spaces: Record<string, Pick<State, 'cols' | 'focused' | 'widths'>>
+  /** Leave space `from` (its open sessions are put away) for space `to` (its own come back). */
+  swapSpace: (from: string, to: string) => void
 }
 
 export type SessionShow = 'running' | 'unread'
@@ -396,6 +401,15 @@ export const useSessionsUI = create<State>()(
         const cur = get().dropBeside
         if (cur?.top !== dropBeside?.top || cur?.side !== dropBeside?.side) set({ dropBeside })
       },
+      spaces: {},
+      swapSpace: (from, to) => {
+        if (from === to) return
+        const s = get()
+        const next = s.spaces[to]
+        const spaces = { ...s.spaces, [from]: { cols: s.cols, focused: s.focused, widths: s.widths } }
+        delete spaces[to]
+        set({ spaces, cols: normalizeCols(next?.cols || []), focused: next?.focused ?? null, widths: next?.widths || {} })
+      },
       dropStack: null,
       setDropStack: (dropStack) => {
         const cur = get().dropStack
@@ -430,6 +444,7 @@ export const useSessionsUI = create<State>()(
         showFavorites: s.showFavorites,
         showRecent: s.showRecent,
         recentCount: s.recentCount,
+        spaces: s.spaces,
       }),
       // Unknown values (older or edited storage) fall back to the defaults.
       merge: (persisted, current) => {
@@ -445,6 +460,10 @@ export const useSessionsUI = create<State>()(
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
         if (!RECENT_COUNTS.includes(p.recentCount)) p.recentCount = 5
         if (!p.drill || typeof p.drill !== 'object') p.drill = { project: null, topic: null }
+        const spaces: State['spaces'] = {}
+        for (const [k, v] of Object.entries(p.spaces && typeof p.spaces === 'object' ? p.spaces : {}))
+          if (v && typeof v === 'object') spaces[k] = { cols: normalizeCols(Array.isArray(v.cols) ? v.cols : []), focused: typeof v.focused === 'string' ? v.focused : null, widths: v.widths && typeof v.widths === 'object' ? v.widths : {} }
+        p.spaces = spaces
         return p
       },
     },

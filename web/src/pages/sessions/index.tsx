@@ -4,6 +4,7 @@
 //   (&prompt=<text>: typed in its composer, e.g. the dashboard's "Make it yours" examples)
 //   path alone → reveal the topic in the tree · open → other open columns (shareable layout).
 // /sessions/solo/<id> → one full-screen column (detached window) · /sessions/<id> → redirect.
+import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Columns2, Keyboard, LayoutGrid, MessageSquarePlus, MessagesSquare, PanelLeftOpen } from 'lucide-react'
@@ -91,6 +92,18 @@ function Workspace() {
   const focusedId = focusedCol?.kind === 'session' ? focusedCol.id : null
   const { data: focusedSession } = useSessionSeeded(focusedId)
   const paramPath = params.get('path')
+  // A project space of the Windows layout holds its project's sessions only: one of another project that got
+  // here (opened from the palette, a mention) leaves, and its address takes the desktop to its own space.
+  const focusProject = useFocusProject()
+  React.useEffect(() => {
+    if (!focusProject || !sessions) return
+    const inside = (p: string) => p.startsWith(`projects/${focusProject}/`)
+    const st = useSessionsUI.getState()
+    for (const c of st.cols) {
+      const p = c.kind === 'new' ? c.path : sessions.find((x) => x.id === c.id)?.path
+      if (p !== undefined && !inside(p)) st.close(c.key)
+    }
+  }, [focusProject, sessions, cols])
   const currentTopic = focusedCol?.kind === 'new' ? focusedCol.path : (focusedSession?.path ?? paramPath)
 
   // new=1&prompt=<text>: put the text in the new column's draft before the composer mounts (read at its first render).

@@ -28,6 +28,7 @@ import { useNav } from './nav'
 import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
 import { useDesktopOn } from '@/features/desktop/on'
+import { setFocusProject } from '@/features/desktop/focus'
 
 // Rarely-used overlays are separate chunks: they are fetched when the browser is idle (or at first use),
 // not before the first paint.
@@ -257,6 +258,11 @@ export function AppShell() {
   const teamOn = useTeamOn()
   // the Windows layout: every page in a window of a desktop, instead of the sidebar and one page
   const desktop = useDesktopOn()
+  // a project space (features/desktop/focus.ts) exists on the desktop only: leaving the Windows layout (the setting,
+  // a window made narrow) goes back to every project
+  React.useEffect(() => {
+    if (!desktop) setFocusProject(null)
+  }, [desktop])
   return (
     <div className="mx-shell flex h-dvh w-full overflow-hidden">
       <RouteProgress />

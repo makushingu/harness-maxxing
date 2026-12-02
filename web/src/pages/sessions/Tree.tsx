@@ -3,6 +3,7 @@
 // Grouped by project (tree or drill-down, one level at a time) or by session (sessions only, most used first, each
 // labelled project › topic); optional Favorites / Recent blocks on top. The header is the same on a computer and
 // on a phone: All / Running / Unread chips, one view menu holding every display choice (no filter field: Ctrl K).
+import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { warmProps } from './hoverWarm'
 import { useShallow } from 'zustand/react/shallow'
@@ -160,6 +161,10 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
   const reorderProjects = useReorderProjects()
   const reorderTopics = useReorderTopics()
   const live = useSessions(undefined, false)
+  // A project in focus (the project space of the Windows layout): its sessions and its topics only.
+  const focus = useFocusProject()
+  const liveAll = live.data
+  const liveData = React.useMemo(() => (focus ? liveAll?.filter((x) => x.path.startsWith(`projects/${focus}/`)) : liveAll), [liveAll, focus])
   const [dialog, setDialog] = React.useState<DialogState>(null)
 
   // The archived sessions (most of them on a server used for a while) load only when an archived fold is open; the
@@ -167,7 +172,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
   // Ctrl K finds sessions by their content too.
   const archOpen = useSessionsUI((s) => Object.entries(s.expanded).some(([k, v]) => v && k.startsWith('a:')))
   const archived = useSessions(undefined, true, archOpen)
-  const byPath = React.useMemo(() => group(live.data), [live.data])
+  const byPath = React.useMemo(() => group(liveData), [liveData])
   const archivedByPath = React.useMemo(() => group(archived.data), [archived.data])
   // A badge was clicked (running / finished): only those sessions, unfolded.
   const show = useSessionsUI((s) => s.show)
@@ -201,7 +206,8 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     return () => clearTimeout(id)
   }, [loaded, listBy])
 
-  const projects = ws.data?.projects || []
+  const allProjects = ws.data?.projects
+  const projects = React.useMemo(() => (focus ? (allProjects || []).filter((p) => p.name === focus) : allProjects || []), [allProjects, focus])
   const mode = useSessionsUI((s) => s.treeMode)
   const expanded = useSessionsUI((s) => s.expanded)
   const setExpanded = useSessionsUI((s) => s.setExpanded)
@@ -217,7 +223,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     setExpanded(nodes)
   }
   const rootSessions = (byPath.get('') || []).filter((s) => !narrowing || shows(s))
-  const shown = React.useMemo(() => (narrowing ? (live.data || []).filter(shows).sort((a, b) => b.updated - a.updated) : []), [show, shows, live.data])
+  const shown = React.useMemo(() => (narrowing ? (liveData || []).filter(shows).sort((a, b) => b.updated - a.updated) : []), [show, shows, liveData])
   /** "acme › blog", with the project's emoji in front when it has one (Favorites, Recent, flat layout). */
   const emojiOf = React.useMemo(() => new Map(projects.map((p) => [p.name, p.emoji || ''])), [projects])
   const rootLabel = t('sessions.root')
@@ -252,7 +258,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
       head={head}
       show={show}
       onShow={setShow}
-      sessions={live.data || []}
+      sessions={liveData || []}
       onNew={touch ? (newHere === null ? undefined : () => onNewSession(newHere)) : undefined}
       menu={
         projects.length > 0 && (
@@ -285,7 +291,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
           </Button>
         </div>
       )}
-      {!touch && <SelectionBar sessions={live.data || []} onOpen={onOpenSession} />}
+      {!touch && <SelectionBar sessions={liveData || []} onOpen={onOpenSession} />}
       <TreeSessions.Provider value={byPath}>
       <TreeIntro.Provider value={intro}>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4" role="tree">
@@ -307,10 +313,10 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
           />
         ) : (
           <>
-            {!narrowing && <TopBlocks sessions={live.data || []} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} labelOf={labelOf} />}
+            {!narrowing && <TopBlocks sessions={liveData || []} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} labelOf={labelOf} />}
             {listBy === 'session' && !narrowing ? (
               <FlatView
-                sessions={live.data || []}
+                sessions={liveData || []}
                 openIds={openIds}
                 focusedId={focusedId}
                 onOpen={onOpenSession}

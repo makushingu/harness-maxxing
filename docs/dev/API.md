@@ -1147,7 +1147,9 @@ Block =
 ```
 | GET | `/api/dashboard` | – | `{widgets:[{id, title, icon, span:1\|2\|3, source:"builtin"\|"extension", card:Card\|null, error:string\|null, hidden:bool, pending?:true}]}` — hidden widgets are listed with `card:null` so the UI can show them again; a widget still computing after 1.5 s comes as `pending:true` (fetch it with the route below, which joins that computation); the `crons` and `day` cards are reused while jobs.json, runs.jsonl, the job locks and config.json are unchanged (10 s at most); `?force=1` recomputes everything |
 | GET | `/api/dashboard/widgets/{id}?force=1` | – | one widget (refresh) |
-| PUT | `/api/dashboard/layout` | `{order:[id], hidden:[id]}` | `{ok}` |
+| PUT | `/api/dashboard/layout` | `{order:[id], hidden:[id], spans?:{id: 1\|2\|3}}` | `{ok}`: `spans` = the widths chosen by the user (a widget's `span` then is the chosen one); absent = the saved ones are kept, `{}` = none |
+| GET | `/api/dashboard/desk` | – | `{items:[{id, x, y, w, h}]}`: the widgets placed on the desktop of the Windows layout, their box in pixels (no card is computed) |
+| PUT | `/api/dashboard/desk` | `{items:[{id, x, y, w, h}]}` (≤ 60, each widget once, `w` 200-2000, `h` 120-2000) | `{ok}`. A widget on the desktop keeps its card in `GET /api/dashboard` even when hidden on the home page |
 | GET | `/api/extensions` | – | `[{id, name, type:"widget"\|"page"\|"view", icon, version, enabled, error, has_api, pinned, page_v, agents_view}]` (pinned: page shown in the sidebar; page_v: page.js mtime in ms, the UI imports `page.js?v=<page_v>` so the module is reused until the file changes; agents_view: `{name, icon}` in the UI language when the extension brings an Office view of the Agents page and is not in error, else null) |
 | PATCH | `/api/extensions/{id}` | `{enabled?, pinned?}` | `{ok}` (`pinned` on a widget -> 400 `not_a_page`) |
 | PUT | `/api/extensions/pins` | `{order: [id]}` (≤ 200) | `{pinned: [id]}`: the pinned pages in their new sidebar order (the given ids first, then the pins it does not mention; an id that is not pinned is ignored: this never pins anything) |

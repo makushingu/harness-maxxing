@@ -124,7 +124,7 @@ function useStatusLine() {
 /** CPU / RAM / disk as the meters need them (null while the health loads; the CPU's `pct` null when the server could
  *  not read it: shown as "–", no colour). The CPU is amber at least while programs
  *  wait for the processor (`waiting`: pressure, not the figure - 99 % with nothing waiting is fine). */
-function useHealthRows() {
+export function useHealthRows() {
   const t = useT()
   const { data: h } = useHealth()
   if (!h) return null

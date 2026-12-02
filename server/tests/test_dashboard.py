@@ -416,3 +416,33 @@ def test_usage_times_in_the_workspace_time_zone(client, org, monkeypatch):
     assert widgets._reset(at) == local.strftime("%H:%M" if local.date() == today else "%d/%m %H:%M")
     later = at + 3 * 86400
     assert widgets._reset(later) == dt.datetime.fromtimestamp(later, ZoneInfo("Asia/Kathmandu")).strftime("%d/%m %H:%M")
+
+
+def test_layout_keeps_widths_and_desktop_widgets(client, org):
+    ids = [w["id"] for w in client.get("/api/dashboard").json()["widgets"]]
+    assert client.put("/api/dashboard/layout", json={"order": ids, "hidden": ["server"],
+                                                     "spans": {"server": 3, "activity": 9, "x" * 80: 2}}).json() == {"ok": True}
+    assert config.load_config()["dashboard"]["spans"] == {"server": 3}
+    # a client that does not know widths (order + hidden only) keeps them
+    client.put("/api/dashboard/layout", json={"order": ids, "hidden": ["server"]})
+    assert config.load_config()["dashboard"]["spans"] == {"server": 3}
+    body = client.get("/api/dashboard").json()
+    server = next(w for w in body["widgets"] if w["id"] == "server")
+    assert server["span"] == 3 and server["hidden"] is True and server["card"] is None
+    assert client.get("/api/dashboard/desk").json() == {"items": []}
+
+    # on the desktop: placed once, boxes clamped; a hidden widget keeps its card there
+    items = [{"id": "server", "x": 40, "y": -5, "w": 10, "h": 300}, {"id": "server", "x": 1, "y": 1, "w": 300, "h": 300},
+             {"id": "ghost", "x": 0, "y": 0, "w": 300, "h": 200}, {"id": "activity", "x": "a"}]
+    assert client.put("/api/dashboard/desk", json={"items": items}).json() == {"ok": True}
+    assert client.get("/api/dashboard/desk").json()["items"] == [
+        {"id": "server", "x": 40, "y": 0, "w": 200, "h": 300}, {"id": "ghost", "x": 0, "y": 0, "w": 300, "h": 200}]
+    body = client.get("/api/dashboard").json()
+    server = next(w for w in body["widgets"] if w["id"] == "server")
+    assert server["hidden"] is True and server["card"]["blocks"] and "_desk" not in server
+    # the layout of the home page does not touch it
+    client.put("/api/dashboard/layout", json={"order": ids, "hidden": [], "spans": {}})
+    saved = config.load_config()["dashboard"]
+    assert "spans" not in saved and [it["id"] for it in saved["desk"]] == ["server", "ghost"]
+    client.put("/api/dashboard/desk", json={"items": []})
+    assert "desk" not in config.load_config()["dashboard"]

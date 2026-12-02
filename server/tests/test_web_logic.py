@@ -451,6 +451,8 @@ def test_the_team_chat_name_keeps_its_room_next_to_the_header_buttons():
 REACT_STUB = """export function useRef(v) { return { current: v } }
 export function useEffect(f) { f() }
 export function useLayoutEffect(f) { f() }
+export function createContext(v) { return { value: v } }
+export function useContext(c) { return c.value }
 """
 
 

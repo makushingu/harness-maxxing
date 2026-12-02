@@ -12,6 +12,8 @@ export const GROUPS = {
   auth: ['onb', 'setup', 'login', 'pw', 'twofa'],
   // the desktop of the Windows layout (Settings -> Appearance -> Layout): loaded with it
   desktop: ['desktop'],
+  // the home page's edit mode (pages/dashboard): loaded when it is asked
+  dashx: ['dashx'],
   infra: ['infra'],
   git: ['git'],
   team: ['team'],

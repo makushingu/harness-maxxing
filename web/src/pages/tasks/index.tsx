@@ -1,6 +1,7 @@
 // Tasks page (/tasks?project=<id|all|none|overview>&task=<id>): projects bar (the second-level sidebar; touch: the
 // left drawer) + overview, kanban, week, calendar and list over <workspace>/tasks.json. Top right: the view, By
 // project (kanban), Filters and New task (a popover with the quick-add field). No search field: Ctrl K finds tasks.
+import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { CalendarDays, CalendarRange, ChevronDown, FolderKanban, Kanban, List as ListIcon, ListChecks, Plus, RotateCw, Rows3, SearchX } from 'lucide-react'
@@ -119,7 +120,9 @@ export default function TasksPage() {
   const stats = React.useMemo(() => projectStats(tasks, projects, today), [tasks, projects, today])
 
   // ---- scope: ?project= (id, or the name of a workspace project), else the last one picked
-  const rawScope = params.get('project') ?? prefs.scope
+  // a project in focus (the project space of the Windows layout) is the scope until another is asked by the address
+  const focus = useFocusProject()
+  const rawScope = params.get('project') ?? focus ?? prefs.scope
   const scope: Scope = React.useMemo(() => {
     if (rawScope === 'overview' || rawScope === 'all' || rawScope === 'none') return rawScope
     if (!data) return rawScope

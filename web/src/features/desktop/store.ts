@@ -26,6 +26,12 @@ type State = {
   wins: Win[]
   /** back to front; the last one that is not minimized has the focus */
   order: string[]
+  /** the project space on screen ('' = every project): focus.ts */
+  space: string
+  /** the windows of the other spaces, as they were left */
+  spaces: Record<string, { wins: Win[]; order: string[] }>
+  /** show another space: the windows on screen are put away, its own come back (focus.ts `setFocusProject`) */
+  setSpace: (space: string) => void
   open: (path: string, area?: { w: number; h: number }) => void
   close: (id: string) => void
   focus: (id: string) => void
@@ -60,6 +66,16 @@ export const useDesktop = create<State>()(
     (set, get) => ({
       wins: [],
       order: [],
+      space: '',
+      spaces: {},
+      setSpace: (space) =>
+        set((s) => {
+          if (space === s.space) return s
+          const spaces = { ...s.spaces, [s.space]: { wins: s.wins, order: s.order } }
+          const next = spaces[space] || { wins: [], order: [] }
+          delete spaces[space]
+          return { space, spaces, wins: next.wins, order: next.order }
+        }),
       open: (path, area = { w: window.innerWidth, h: window.innerHeight - 40 }) => {
         if (!safePath(path)) return
         const id = appOf(path)
@@ -92,19 +108,25 @@ export const useDesktop = create<State>()(
     {
       name: 'mx-desktop',
       version: 1,
-      partialize: (s) => ({ wins: s.wins, order: s.order }),
+      partialize: (s) => ({ wins: s.wins, order: s.order, space: s.space, spaces: s.spaces }),
       merge: (persisted, current) => {
         const p = (persisted || {}) as Partial<State>
         const num = (n: unknown, d: number) => (typeof n === 'number' && Number.isFinite(n) ? n : d)
-        const wins: Win[] = []
-        for (const w of Array.isArray(p.wins) ? p.wins : []) {
-          if (!w || !safePath(w.path) || appOf(w.path) !== w.id || wins.some((x) => x.id === w.id)) continue
-          wins.push({ id: w.id, path: w.path, x: num(w.x, 40), y: num(w.y, 40), w: Math.max(MIN_W, num(w.w, 900)), h: Math.max(MIN_H, num(w.h, 600)), max: w.max === true, snap: w.snap === 'left' || w.snap === 'right' ? w.snap : null, back: w.back && typeof w.back === 'object' ? { x: num(w.back.x, 40), y: num(w.back.y, 40), w: Math.max(MIN_W, num(w.back.w, 900)), h: Math.max(MIN_H, num(w.back.h, 600)) } : null, min: w.min === true })
+        const read = (from: { wins?: unknown; order?: unknown } | undefined) => {
+          const wins: Win[] = []
+          for (const w of (Array.isArray(from?.wins) ? from.wins : []) as Win[]) {
+            if (!w || !safePath(w.path) || appOf(w.path) !== w.id || wins.some((x) => x.id === w.id)) continue
+            wins.push({ id: w.id, path: w.path, x: num(w.x, 40), y: num(w.y, 40), w: Math.max(MIN_W, num(w.w, 900)), h: Math.max(MIN_H, num(w.h, 600)), max: w.max === true, snap: w.snap === 'left' || w.snap === 'right' ? w.snap : null, back: w.back && typeof w.back === 'object' ? { x: num(w.back.x, 40), y: num(w.back.y, 40), w: Math.max(MIN_W, num(w.back.w, 900)), h: Math.max(MIN_H, num(w.back.h, 600)) } : null, min: w.min === true })
+          }
+          const ids = wins.map((w) => w.id)
+          const order = [...new Set(((Array.isArray(from?.order) ? from.order : []) as string[]).filter((id) => ids.includes(id)))]
+          for (const id of ids) if (!order.includes(id)) order.push(id)
+          return { wins, order }
         }
-        const ids = wins.map((w) => w.id)
-        const order = [...new Set((Array.isArray(p.order) ? p.order : []).filter((id) => ids.includes(id)))]
-        for (const id of ids) if (!order.includes(id)) order.push(id)
-        return { ...current, wins, order }
+        const space = typeof p.space === 'string' ? p.space : ''
+        const spaces: State['spaces'] = {}
+        for (const [k, v] of Object.entries(p.spaces && typeof p.spaces === 'object' ? p.spaces : {})) if (k !== space && v && typeof v === 'object') spaces[k] = read(v)
+        return { ...current, ...read(p), space, spaces }
       },
     },
   ),

@@ -1,13 +1,13 @@
 import * as React from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, errorMessage, seg } from '../api'
-import type { DashboardLayout, DashboardPayload, Ok, Widget } from '../types'
+import type { DashboardLayout, DashboardPayload, DeskWidget, Ok, Widget } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
 export const dashboardQuery = () => ({ queryKey: qk.dashboard.all, queryFn: () => api.get<DashboardPayload>('/api/dashboard'), staleTime: 30_000 })
-export function useDashboard() {
-  return useQuery(dashboardQuery())
+export function useDashboard(enabled = true) {
+  return useQuery({ ...dashboardQuery(), enabled })
 }
 
 const patchWidget = (qc: QueryClient, w: Widget) =>
@@ -55,6 +55,35 @@ export function useFillPendingWidgets(widgets: Widget[] | undefined) {
   }, [ids, qc])
 }
 
+/** Save the home page's layout (order, hidden, widths). Shown at once: the cache takes it before the answer. */
 export function useSaveLayout() {
-  return useMut((b: DashboardLayout) => api.put<Ok>('/api/dashboard/layout', b), { invalidate: [qk.dashboard.all] })
+  return useMut((b: DashboardLayout) => api.put<Ok>('/api/dashboard/layout', b), {
+    invalidate: [qk.dashboard.all],
+    optimistic: (b) => [
+      {
+        key: qk.dashboard.all,
+        update: (old: DashboardPayload) => {
+          if (!Array.isArray(old?.widgets)) return old // a single widget's query shares the key prefix
+          const rank = new Map(b.order.map((id, i) => [id, i]))
+          const hidden = new Set(b.hidden)
+          const widgets = old.widgets
+            .map((w) => ({ ...w, hidden: hidden.has(w.id), span: ((b.spans && b.spans[w.id]) || w.span) as Widget['span'], pending: w.pending || (!hidden.has(w.id) && !w.card && !w.error) || undefined }))
+            .sort((x, y) => (rank.get(x.id) ?? 1e6) - (rank.get(y.id) ?? 1e6))
+          return { ...old, widgets }
+        },
+      },
+    ],
+  })
+}
+
+/** The widgets placed on the desktop of the Windows layout (their boxes only: no card is computed for this). */
+export function useDesk(enabled = true) {
+  return useQuery({ queryKey: qk.dashboard.desk, queryFn: () => api.get<{ items: DeskWidget[] }>('/api/dashboard/desk'), staleTime: 60_000, enabled })
+}
+
+export function useSaveDesk() {
+  return useMut((items: DeskWidget[]) => api.put<Ok>('/api/dashboard/desk', { items }), {
+    invalidate: [qk.dashboard.all],
+    optimistic: (items) => [{ key: qk.dashboard.desk, update: () => ({ items }) }],
+  })
 }

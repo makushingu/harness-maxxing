@@ -1234,8 +1234,11 @@ export type Widget = {
   /** With pending: `card` is the last one computed (past its TTL), shown until the new one arrives. */
   stale?: boolean
 }
+/** A widget placed on the desktop of the Windows layout (features/desktop): its box in pixels. */
+export type DeskWidget = { id: string; x: number; y: number; w: number; h: number }
 export type DashboardPayload = { widgets: Widget[] }
-export type DashboardLayout = { order: string[]; hidden: string[] }
+/** `spans`: the widths chosen by the user (columns, by widget id); absent = keep the saved ones. */
+export type DashboardLayout = { order: string[]; hidden: string[]; spans?: Record<string, number> }
 
 export type Extension = {
   id: string
