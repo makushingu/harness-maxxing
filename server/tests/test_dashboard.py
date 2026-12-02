@@ -182,6 +182,11 @@ def test_codex_plan_windows_on_the_server_card(client, org, fakes, monkeypatch):
     ring = card["blocks"][0]
     assert ring["title"] == "Codex · Plus" and [r["value"] for r in ring["items"]] == [42.0, 0.0]   # past reset: 0
     assert [r["label"] for r in ring["items"]] == ["5-hour window", "7-day window"]
+    codex.account_clear()                                                       # signed out: not the old account's
+    assert codex.limits() is None and widgets.server()["title"] == "Server"
+    codex.record_rate_limits({"primary": {"used_percent": 5, "window_minutes": 300}})
+    codex.account_apply({"tokens": {"refresh_token": "r"}})                     # another account
+    assert codex.limits() is None
 
 
 def test_layout_and_extensions(client, org, fakes):

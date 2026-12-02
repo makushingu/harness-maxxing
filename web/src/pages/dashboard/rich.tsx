@@ -13,14 +13,14 @@ export const toneColor: Record<Tone, string> = { ok: 'var(--success)', warn: 'va
 const colorOf = (tone?: Tone | null) => (tone ? toneColor[tone] : 'var(--primary)')
 
 /** A value from 0 to `to` (ease-out) once the card is seen; at once with reduced motion. */
-function useGrow(to: number, ms = 900): number {
+function useGrow(to: number): number {
   const inView = React.useContext(InViewContext)
   const [v, setV] = React.useState(0)
   React.useEffect(() => {
     if (!inView) return
     const id = requestAnimationFrame(() => setV(to))      // the CSS transition does the glide
     return () => cancelAnimationFrame(id)
-  }, [to, inView, ms])
+  }, [to, inView])
   return v
 }
 
