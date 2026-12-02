@@ -114,7 +114,7 @@ device yourself, just tell Claude ("let me do it"): it hands it over with a card
 
 - Touch the picture to **take over**: a click or a tap, a long press, a drag (a swipe on a phone), the wheel, the keyboard
   on a computer, Back, Home and Recent apps on a phone. While you have the device, Claude waits.
-- **Hand back** gives it back to Claude, with a word if you want ("I signed in, carry on").
+- **Hand back** gives it back to Harness, with a word if you want ("I signed in, carry on").
 
 When Claude needs you, for a password, a code, a captcha or a choice, it asks: you get a notification (and a Telegram
 message if Telegram is on), and the session shows a card. Open the device, do the step, then press **Done, hand back**

@@ -3,7 +3,7 @@
 // ones Claude opened), a toolbar with the address, the page as pictures (JPEG frames) and a status
 // bar (memory, Stop). The person drives the tab shown as soon as they click or type; on a tab Claude is using right
 // now, a first click takes over (Claude's commands on that tab then wait). What Claude asked shows as an info bar with
-// "Hand back to Claude". Coordinates are sent as 0..1 of the picture: the server maps them to the page's size.
+// "Hand back to Harness". Coordinates are sent as 0..1 of the picture: the server maps them to the page's size.
 // Pace: each picture is confirmed ({"t":"got"}) as soon as it arrives; the server keeps a few on their way, so a far
 // connection still gets several per round trip, and a slow one fewer, never late ones. Here only the newest picture
 // waiting for the <img> is drawn (one decoded at a time). The wheel is summed and sent at most once per picture; the picture moves
@@ -447,7 +447,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
                 />
               )}
               <Button size="sm" className="h-8 shrink-0" onClick={handBack} data-testid="browser-handback">
-                {t('browser.handBackToClaude')}
+                {t('browser.handBackToHarness')}
               </Button>
             </div>
           )}

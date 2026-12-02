@@ -196,7 +196,7 @@ only hides the line.
 
 Each tab says who opened it (you, a session, the agent `writer`). When Claude is acting on the tab you are looking at, **click the page to take
 over**. While you have the tab, Claude's actions on it wait (at most a minute and a half, then it is told the tab is
-busy); its other tabs go on. You give the tab back with **Hand back to Claude**, or by going to another tab (after a
+busy); its other tabs go on. You give the tab back with **Hand back to Harness**, or by going to another tab (after a
 minute without using it, it goes back by itself).
 
 The live view follows your connection: a far one still gets a steady flow (a few pictures are on their way at
@@ -214,7 +214,7 @@ A captcha, a sign-in, a code sent to your phone: Claude does not try to get past
 - for an agent: it shows as waiting for you like a request to allow (the yellow **!**); the **!** opens the browser
   on its tab.
 
-What Claude asks shows in a bar under the address. Do the step in the page, then **Hand back to Claude**, with a word
+What Claude asks shows in a bar under the address. Do the step in the page, then **Hand back to Harness**, with a word
 for Claude if you like. Claude is told which pages you went to in that tab and gets a picture of the page as you left
 it, then goes on. If you drive one of its tabs without being asked, it is told what you did at its next browser
 action. **Skip** tells it to do without that step. With no answer in time, it gives up that step for this run.
