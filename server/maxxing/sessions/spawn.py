@@ -335,21 +335,23 @@ def _settings_file(text: str) -> Path:
     import hashlib
     d = config.state_dir("settings")
     p = d / f"{hashlib.sha256(text.encode()).hexdigest()[:32]}.json"
-    if not p.exists():
-        now = time.time()
-        for old in d.glob("*.json"):                # a week unused: gone (a running turn read its file at start)
-            try:
-                if now - old.stat().st_mtime > 7 * 86400:
-                    old.unlink()
-            except OSError:
-                pass
-        tmp = d / f".{p.name}.{os.getpid()}.{threading.get_ident()}"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.replace(tmp, p)
-    else:
-        os.utime(p)
+    try:
+        os.utime(p)                                 # in use again
+        return p
+    except FileNotFoundError:                       # new, or just removed by another turn's clean-up: written again
+        pass
+    now = time.time()
+    for old in d.glob("*.json"):                    # a week unused: gone (a running turn read its file at start)
+        try:
+            if old != p and now - old.stat().st_mtime > 7 * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    tmp = d / f".{p.name}.{os.getpid()}.{threading.get_ident()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, p)
     return p
 
 

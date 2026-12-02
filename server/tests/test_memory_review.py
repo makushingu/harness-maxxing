@@ -3,6 +3,7 @@ notifications. By default they are written at once and the notification has Undo
 nothing is written before the owner accepts."""
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -420,3 +421,82 @@ def test_a_skill_is_never_written_outside_the_workspace(mx):
     assert not (config.workspace().parent / "escape").exists()
     f = mr.write_skill("projects/acme/topics/blog", skill)
     assert f == config.workspace() / "projects/acme/topics/blog/.claude/skills/evil/SKILL.md" and f.is_file()
+
+
+def _store_on_next_load(monkeypatch, armed: list, threads: list) -> None:
+    """Once `armed` gets a False: right after the next load(), another run stores its proposal (as review() does)."""
+    import threading
+    real = mr.load
+
+    def load():
+        items = real()
+        if armed and not armed[-1]:
+            armed[-1] = True
+
+            def later():
+                with mr._lock:
+                    mr._save(real() + [{**real()[0], "id": "later", "state": "new"}])
+            t = threading.Thread(target=later)
+            t.start()
+            t.join(0.3)
+            threads.append(t)
+        return items
+    monkeypatch.setattr(mr, "load", load)
+
+
+def test_settle_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
+    config.save_config({**config.load_config(), "memory_review": True})
+    _stored()
+    it, armed, threads, real_apply = mr.load()[0], [], [], mr.apply
+    monkeypatch.setattr(mr, "apply", lambda p: (real_apply(p), armed.append(False))[0])
+    monkeypatch.setattr(mr, "announce", lambda it, done=False: None)
+    _store_on_next_load(monkeypatch, armed, threads)
+    mr.settle(it)
+    threads[0].join(5)
+    assert {x["id"] for x in mr._data()["proposals"]} == {it["id"], "later"}
+
+
+def test_skills_review_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
+    first, threads = _stored(), []
+    monkeypatch.setattr(mr, "_stale_skills", lambda: [])
+    _store_on_next_load(monkeypatch, [False], threads)
+    mr._skills_review()
+    threads[0].join(5)
+    assert {x["id"] for x in mr._data()["proposals"]} == {first, "later"}
+
+
+@pytest.mark.parametrize("state", [{"proposals": 5}, {"proposals": [
+    {"id": "a", "state": "new", "level": "global", "action": "add", "path": "", "text": "x", "at": "x"}]}])
+def test_history_survives_a_damaged_state_file(mx, state):
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps(state))
+    assert mr.history() == [] and mr.load() == []
+
+
+def test_known_survives_an_entry_without_text(mx):
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
+        {"id": "a", "state": "new", "level": "global", "action": "add", "path": ""}]}))
+    assert mr._known("") == ""
+
+
+@pytest.mark.parametrize("state", [{"learned_at": "x"}, {"learned_at": 0, "learned": []}, {"proposals": 5}])
+def test_daily_survives_a_damaged_state_file(mx, monkeypatch, state):
+    config.save_config({**config.load_config(), "memory_review": True})
+    monkeypatch.setattr(mr, "_learnable", lambda: [(T, 1.0)])
+    monkeypatch.setattr(mr, "learn", lambda path, model="haiku": {"skills": [], "rules": []})
+    monkeypatch.setattr(mr, "_sessions_review", lambda: [])
+    monkeypatch.setattr(mr, "_skills_review", lambda: [])
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps(state))
+    assert mr.daily() == []
+    assert mr._data()["learned"] == {T: 1.0} and mr._data()["proposals"] == []
+
+
+@pytest.mark.parametrize("link", [".claude", ".claude/skills/x"])
+def test_write_skill_stays_in_the_workspace_through_a_symlinked_claude_dir(mx, tmp_path, link):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    topic = config.workspace() / T
+    (topic / link).parent.mkdir(parents=True, exist_ok=True)
+    (topic / link).symlink_to(outside)
+    with pytest.raises(ValueError):
+        mr.write_skill(T, {"name": "x", "steps": ["a"]})
+    assert not any(outside.rglob("SKILL.md"))
