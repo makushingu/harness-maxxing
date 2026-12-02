@@ -1,0 +1,390 @@
+// The desktop of the Windows layout (Settings -> Appearance -> Layout): a bar at the top, a dock at the bottom, and
+// every page of the app in a window between them. A window is the app itself in a same-origin frame (frame.ts), so
+// nothing here knows the pages: the dock is the sidebar's own list (nav.ts: the pages switched on, in the user's
+// order, the pinned extension pages, Settings), the status menu is the sidebar's own block.
+//
+// The address bar follows the window in front (a reload or a shared link comes back to it), and anything that
+// navigates up here (the palette, a notification, a link of the status menu) opens the window of that page.
+import * as React from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { Activity, AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, RotateCw, Search, X } from 'lucide-react'
+import { CountDot, Kbd, MOD, NamedIcon, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui'
+import { openPalette } from '@/commands/registry'
+import { useT, type TKey } from '@/i18n'
+import { useHealth } from '@/lib/queries'
+import { busRelay } from '@/lib/sse'
+import { cn } from '@/lib/utils'
+import { healthTone, StatusBlock } from '@/components/shell/HealthIndicator'
+import { HelpMenu } from '@/components/shell/HelpMenu'
+import { Logo } from '@/components/shell/Logo'
+import { navTourId, useNavEntries, useSessionBadge, type NavItem } from '@/components/shell/nav'
+import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from '@/components/shell/Sidebar'
+import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
+import { appOf, FRAME_ATTR, safePath, type Host } from './frame'
+import { focused, frames, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
+import './desktop.css'
+
+/** The address while no window is in front: any real path asked from here, `/` included, is then a change. */
+const IDLE = '/#desktop'
+/** Room kept for the dock under a window that fills the desktop. */
+const DOCK_ROOM = 76
+
+type App = { id: string; to: string; label: string; icon: React.ReactNode; item?: NavItem }
+
+/** The apps of this install: the sidebar's entries (pages, pinned extension pages, Settings), then the pages that
+ *  have no entry but can be open (Docs, the notifications feed, an extension page that is not pinned). */
+function useApps(): { dock: App[]; byId: (id: string) => App } {
+  const t = useT()
+  const { pages, pins, end } = useNavEntries()
+  return React.useMemo(() => {
+    const ico = 'size-[22px]'
+    const fromNav = (n: NavItem): App => ({ id: appOf(n.to), to: n.to, label: t(n.label), icon: <n.icon className={ico} strokeWidth={1.7} />, item: n })
+    const dock: App[] = [...pages.map(fromNav), ...pins.map((p) => ({ id: appOf(p.to), to: p.to, label: p.name, icon: <NamedIcon name={p.icon} className={ico} strokeWidth={1.7} /> })), ...end.map(fromNav)]
+    const known = new Map(dock.map((a) => [a.id, a]))
+    const extra: Record<string, { label: TKey; icon: React.ReactNode }> = {
+      '/docs': { label: 'nav.docs', icon: <BookOpen className={ico} strokeWidth={1.7} /> },
+      '/feed': { label: 'feed.title', icon: <Bell className={ico} strokeWidth={1.7} /> },
+    }
+    const byId = (id: string): App => {
+      const k = known.get(id)
+      if (k) return k
+      const e = extra[id]
+      if (e) return { id, to: id, label: t(e.label), icon: e.icon }
+      return { id, to: id, label: id.split('/').pop() || id, icon: <AppWindow className={ico} strokeWidth={1.7} /> }
+    }
+    return { dock, byId }
+  }, [pages, pins, end, t])
+}
+
+/** The size of the room the windows live in. */
+function useArea(ref: React.RefObject<HTMLDivElement | null>) {
+  const [area, setArea] = React.useState({ w: window.innerWidth, h: window.innerHeight - 40 })
+  React.useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => setArea({ w: el.clientWidth, h: el.clientHeight })
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return area
+}
+
+/** Where a window is drawn: the whole desktop, a half of it, or its own rectangle kept reachable. */
+function shown(w: Win, area: { w: number; h: number }): Rect {
+  const h = Math.max(MIN_H, area.h - DOCK_ROOM)
+  if (w.max) return { x: 0, y: 0, w: area.w, h }
+  if (w.snap) return { x: w.snap === 'left' ? 0 : Math.round(area.w / 2), y: 0, w: Math.round(area.w / 2), h }
+  const ww = Math.min(w.w, area.w)
+  const hh = Math.min(w.h, area.h)
+  return { x: Math.max(120 - ww, Math.min(w.x, area.w - 120)), y: Math.max(0, Math.min(w.y, area.h - 44)), w: ww, h: hh }
+}
+
+type Snap = { max: true } | { snap: 'left' | 'right' } | null
+
+function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: App; area: { w: number; h: number }; front: boolean; z: number; root: React.RefObject<HTMLDivElement | null>; ghost: (r: Rect | null) => void }) {
+  const t = useT()
+  const el = React.useRef<HTMLDivElement>(null)
+  const frame = React.useRef<HTMLIFrameElement>(null)
+  const d = useDesktop
+  const r = shown(win, area)
+  const [loaded, setLoaded] = React.useState(false)
+
+  React.useEffect(() => {
+    const f = frame.current
+    if (f) frames.set(win.id, f)
+    return () => {
+      if (frames.get(win.id) === f) frames.delete(win.id)
+    }
+  }, [win.id])
+
+  /** A drag of the title bar (move) or of an edge (resize): the element follows the pointer, the store takes the
+   *  result at the end. While it lasts the frames let the pointer through (data-busy), else they would swallow it. */
+  const drag = (e: React.PointerEvent, mode: 'move' | { dx: -1 | 0 | 1; dy: -1 | 0 | 1 }) => {
+    if (e.button !== 0 || (e.target as Element).closest('[data-win-btn]')) return
+    const node = el.current
+    const host = root.current
+    if (!node || !host) return
+    e.preventDefault()
+    d.getState().focus(win.id)
+    const handle = e.currentTarget as HTMLElement
+    handle.setPointerCapture(e.pointerId)
+    const sx = e.clientX
+    const sy = e.clientY
+    let start = { ...r }
+    let cur = { ...r }
+    let moved = false
+    let snap: Snap = null
+    let raf = 0
+    const fills = win.max || !!win.snap
+    const paint = () => {
+      raf = 0
+      Object.assign(node.style, { left: `${cur.x}px`, top: `${cur.y}px`, width: `${cur.w}px`, height: `${cur.h}px` })
+    }
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx
+      const dy = ev.clientY - sy
+      if (!moved) {
+        if (Math.abs(dx) + Math.abs(dy) < 5) return
+        moved = true
+        host.dataset.busy = ''
+        node.dataset.drag = ''
+        if (mode === 'move' && fills) {
+          // pulled out of a filled place: back to its own size, under the pointer
+          const b = win.back || { x: 0, y: 0, w: Math.min(900, area.w - 80), h: Math.min(600, area.h - 120) }
+          const box = host.getBoundingClientRect()
+          const ratio = (sx - box.left - r.x) / r.w
+          start = { x: Math.round(sx - box.left - b.w * ratio), y: r.y, w: b.w, h: b.h }
+        }
+      }
+      if (mode === 'move') {
+        cur = { ...start, x: start.x + dx, y: Math.max(0, start.y + dy) }
+        const box = host.getBoundingClientRect()
+        const px = ev.clientX - box.left
+        const py = ev.clientY - box.top
+        const h = area.h - DOCK_ROOM
+        snap = py < 6 ? { max: true } : px < 12 ? { snap: 'left' } : px > area.w - 12 ? { snap: 'right' } : null
+        ghost(!snap ? null : 'max' in snap ? { x: 0, y: 0, w: area.w, h } : { x: snap.snap === 'left' ? 0 : area.w / 2, y: 0, w: area.w / 2, h })
+      } else {
+        const w = Math.max(MIN_W, start.w + dx * mode.dx)
+        const h = Math.max(MIN_H, start.h + dy * mode.dy)
+        cur = { x: mode.dx < 0 ? start.x + start.w - w : start.x, y: mode.dy < 0 ? Math.max(0, start.y + start.h - h) : start.y, w, h: mode.dy < 0 ? start.y + start.h - Math.max(0, start.y + start.h - h) : h }
+      }
+      if (!raf) raf = requestAnimationFrame(paint)
+    }
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', onUp)
+      handle.removeEventListener('pointercancel', onUp)
+      cancelAnimationFrame(raf)
+      delete host.dataset.busy
+      delete node.dataset.drag
+      ghost(null)
+      if (!moved) return
+      const back = fills ? win.back : { x: win.x, y: win.y, w: win.w, h: win.h }
+      if (mode === 'move' && snap) d.getState().place(win.id, 'max' in snap ? { max: true, snap: null, back } : { max: false, snap: snap.snap, back })
+      else d.getState().place(win.id, { ...cur, max: false, snap: null, back: null })
+    }
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', onUp)
+    handle.addEventListener('pointercancel', onUp)
+  }
+
+  const edge = (dx: -1 | 0 | 1, dy: -1 | 0 | 1) => (e: React.PointerEvent) => drag(e, { dx, dy })
+  const fills = win.max || !!win.snap
+  const btn = 'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5'
+  return (
+    <div
+      ref={el}
+      role="dialog"
+      aria-label={app.label}
+      data-testid="desk-window"
+      data-win={win.id}
+      data-front={front || undefined}
+      data-min={win.min || undefined}
+      data-fill={win.max || undefined}
+      inert={win.min ? true : undefined}
+      className="mx-win"
+      style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: z }}
+      onPointerDownCapture={() => d.getState().focus(win.id)}
+    >
+      <div className="mx-win-bar" onPointerDown={(e) => drag(e, 'move')} onDoubleClick={(e) => !(e.target as Element).closest('[data-win-btn]') && d.getState().toggleMax(win.id)}>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-[13px] font-medium [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-primary">
+          {app.icon}
+          <span className="truncate">{app.label}</span>
+        </span>
+        <span className="flex items-center gap-0.5" data-win-btn>
+          <Tooltip content={t('desktop.reload')}>
+            <button type="button" className={btn} aria-label={t('desktop.reload')} onClick={() => frame.current?.contentWindow?.location.reload()}>
+              <RotateCw />
+            </button>
+          </Tooltip>
+          <button type="button" className={btn} aria-label={t('desktop.minimize')} data-testid="win-min" onClick={() => d.getState().minimize(win.id)}>
+            <Minus />
+          </button>
+          <button type="button" className={btn} aria-label={t(fills ? 'desktop.restore' : 'desktop.maximize')} data-testid="win-max" onClick={() => d.getState().toggleMax(win.id)}>
+            {fills ? <Minimize2 /> : <Maximize2 />}
+          </button>
+          <button type="button" className={cn(btn, 'hover:bg-destructive hover:text-white')} aria-label={t('common.close')} data-testid="win-close" onClick={() => d.getState().close(win.id)}>
+            <X />
+          </button>
+        </span>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        {!loaded && <div className="mx-win-wait" aria-hidden>{app.icon}</div>}
+        <iframe ref={frame} src={win.src} title={app.label} {...{ [FRAME_ATTR]: win.id }} className="absolute inset-0 size-full border-0" onLoad={() => setLoaded(true)} />
+      </div>
+      {!fills && (
+        <>
+          <i className="mx-win-edge inset-y-2 -right-1 w-2 cursor-ew-resize" onPointerDown={edge(1, 0)} />
+          <i className="mx-win-edge inset-y-2 -left-1 w-2 cursor-ew-resize" onPointerDown={edge(-1, 0)} />
+          <i className="mx-win-edge inset-x-2 -bottom-1 h-2 cursor-ns-resize" onPointerDown={edge(0, 1)} />
+          <i className="mx-win-edge inset-x-2 -top-1 h-2 cursor-ns-resize" onPointerDown={edge(0, -1)} />
+          <i className="mx-win-edge -right-1 -bottom-1 size-4 cursor-nwse-resize" onPointerDown={edge(1, 1)} />
+          <i className="mx-win-edge -bottom-1 -left-1 size-4 cursor-nesw-resize" onPointerDown={edge(-1, 1)} />
+          <i className="mx-win-edge -top-1 -right-1 size-4 cursor-nesw-resize" onPointerDown={edge(1, -1)} />
+          <i className="mx-win-edge -top-1 -left-1 size-4 cursor-nwse-resize" onPointerDown={edge(-1, -1)} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The counter dot of a dock entry: the sidebar's own (folded form). */
+function DockExtra({ to }: { to: string }) {
+  const badge = useSessionBadge()
+  if (to === '/') return <HomeNavExtra collapsed />
+  if (to === '/team') return <TeamNavExtra collapsed />
+  if (to === '/agents') return <AgentsNavExtra collapsed />
+  if (to === '/sessions' && (badge.unread || badge.running))
+    return (
+      <span className="absolute top-1 right-1 flex size-4 items-center justify-center">
+        <CountDot tone={badge.unread ? (badge.errors ? 'error' : 'unread') : 'running'} />
+      </span>
+    )
+  return null
+}
+
+function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; area: { w: number; h: number } }) {
+  const t = useT()
+  const wins = useDesktop((s) => s.wins)
+  const frontId = useDesktop((s) => focused(s)?.id)
+  // the open windows whose page has no entry (Docs, the feed, an extension page that is not pinned) come after
+  const all = [...apps, ...wins.filter((w) => !apps.some((a) => a.id === w.id)).map((w) => byId(w.id))]
+  const kind = (a: App, i: number) => (i >= apps.length ? 'extra' : !a.item ? 'pin' : a.item.group)
+  const click = (a: App) => {
+    const s = useDesktop.getState()
+    const w = s.wins.find((x) => x.id === a.id)
+    if (!w) s.open(a.to, area)
+    else if (w.min || frontId !== a.id) s.focus(a.id)
+    else s.minimize(a.id)
+  }
+  return (
+    <nav aria-label={t('shell.navigation')} data-tour="nav" data-testid="desk-dock" className="mx-dock mx-glass">
+      {all.map((a, i) => {
+        const w = wins.find((x) => x.id === a.id)
+        // the pages, the pinned extension pages, Settings, then the windows without an entry: each group apart
+        const sep = i > 0 && kind(a, i) !== kind(all[i - 1], i - 1)
+        return (
+          <React.Fragment key={a.id}>
+            {sep && <span className="mx-dock-sep" aria-hidden />}
+            <Tooltip content={a.label} side="top">
+              <button type="button" data-tour={a.item ? navTourId(a.item) : undefined} data-app={a.id} data-open={!!w || undefined} data-front={frontId === a.id || undefined} aria-label={a.label} className="mx-dock-btn" onClick={() => click(a)}>
+                {a.icon}
+                <DockExtra to={a.to} />
+              </button>
+            </Tooltip>
+          </React.Fragment>
+        )
+      })}
+    </nav>
+  )
+}
+
+function Clock() {
+  const [now, setNow] = React.useState(() => new Date())
+  React.useEffect(() => {
+    const h = setInterval(() => setNow(new Date()), 15_000)
+    return () => clearInterval(h)
+  }, [])
+  return <time className="px-1.5 text-[13px] font-medium tabular-nums whitespace-nowrap">{now.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
+}
+
+const dot = { ok: 'bg-success', warn: 'bg-warning', error: 'bg-destructive', idle: 'bg-muted-foreground/40' } as const
+
+function TopBar() {
+  const t = useT()
+  const navigate = useNavigate()
+  const { data: health } = useHealth()
+  const tone = healthTone(health)
+  const item = 'flex h-8 items-center gap-2 rounded-md px-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent'
+  return (
+    <header className="mx-desk-top" data-testid="desk-top">
+      <button type="button" className={item} aria-label="Harness Maxxing" onClick={() => navigate('/')}>
+        <Logo boot className="[&_img]:size-6" nameClassName="text-sm" />
+      </button>
+      <button type="button" onClick={openPalette} data-tour="palette" aria-label={t('palette.open')} className="mx-auto flex h-8 w-full max-w-sm min-w-0 items-center gap-2 rounded-md border bg-fill-1 px-2.5 text-sm text-muted-foreground transition hover:border-ring/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Search className="size-4 shrink-0" strokeWidth={1.7} />
+        <span className="flex-1 truncate text-left">{t('palette.search')}</span>
+        <Kbd>{MOD} K</Kbd>
+      </button>
+      <div className="flex items-center gap-1 [&_svg]:[stroke-width:1.7]">
+        <UpdateIndicator collapsed />
+        <Popover>
+          <Tooltip content={t('desktop.status')}>
+            <PopoverTrigger asChild>
+              <button type="button" className={cn(item, 'text-muted-foreground hover:text-foreground')} aria-label={t('desktop.status')} data-testid="desk-status">
+                <Activity className="size-4" />
+                <span className={cn('size-2 rounded-full', dot[tone])} />
+              </button>
+            </PopoverTrigger>
+          </Tooltip>
+          {/* the sidebar's own status block (health, CPU / RAM / disk, Claude quota, theme, presentation, Help) */}
+          <PopoverContent align="end" className="mx-frame w-[280px] p-0 [&>div]:border-t-0">
+            <StatusBlock tail={<HelpMenu collapsed={false} compact />} />
+          </PopoverContent>
+        </Popover>
+        <Clock />
+      </div>
+    </header>
+  )
+}
+
+export function Desktop() {
+  const loc = useLocation()
+  const navigate = useNavigate()
+  const room = React.useRef<HTMLDivElement>(null)
+  const area = useArea(room)
+  const areaRef = React.useRef(area)
+  areaRef.current = area
+  const wins = useDesktop((s) => s.wins)
+  const order = useDesktop((s) => s.order)
+  const front = useDesktop((s) => focused(s))
+  const { dock, byId } = useApps()
+  const [ghost, setGhost] = React.useState<Rect | null>(null)
+  const full = loc.pathname + loc.search + loc.hash
+
+  // What the windows may ask (frame.ts). A path asked by a window goes through the address bar like any other.
+  React.useEffect(() => {
+    const host: Host = {
+      open: (path) => safePath(path) && navigate(path),
+      focus: (id) => useDesktop.getState().focus(id),
+      located: (id, path) => useDesktop.getState().located(id, path),
+      palette: openPalette,
+      bus: busRelay,
+    }
+    window.__mxDesktop = host
+    return () => {
+      if (window.__mxDesktop === host) delete window.__mxDesktop
+    }
+  }, [navigate])
+
+  // The address changed to a page that is not the front window's: the palette, a notification, a link, a path asked
+  // by a window, or the address the app was opened with. Its window opens or comes to the front.
+  React.useEffect(() => {
+    if (full === IDLE) return
+    const cur = focused(useDesktop.getState())
+    if (cur?.path === full) return
+    useDesktop.getState().open(full, areaRef.current)
+  }, [full])
+  // The address follows the front window (read after the effect above, which may just have opened one).
+  const frontPath = front?.path
+  React.useEffect(() => {
+    const want = focused(useDesktop.getState())?.path ?? IDLE
+    if (want !== window.location.pathname + window.location.search + window.location.hash) navigate(want, { replace: true })
+  }, [frontPath, navigate])
+
+  return (
+    <div className="mx-desk" data-testid="desktop">
+      <TopBar />
+      <div ref={room} className="mx-desk-room">
+        {ghost && <div className="mx-desk-ghost" style={{ left: ghost.x + 6, top: ghost.y + 6, width: ghost.w - 12, height: ghost.h - 12 }} />}
+        {wins.map((w) => (
+          <WindowView key={w.id} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
+        ))}
+        <Dock apps={dock} byId={byId} area={area} />
+      </div>
+    </div>
+  )
+}

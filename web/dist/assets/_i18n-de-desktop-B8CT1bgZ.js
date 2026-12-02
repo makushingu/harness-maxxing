@@ -1,0 +1,1 @@
+var e={"desktop.reload":`Dieses Fenster neu laden`,"desktop.minimize":`Minimieren`,"desktop.maximize":`Maximieren`,"desktop.restore":`Wiederherstellen`,"desktop.status":`Serverstatus`};export{e as default};

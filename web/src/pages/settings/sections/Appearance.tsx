@@ -334,6 +334,7 @@ export function AppearanceSection() {
                 { value: 'auto', label: t('layout.auto') },
                 { value: 'touch', label: t('layout.touch') },
                 { value: 'desktop', label: t('layout.desktop') },
+                { value: 'windows', label: t('layout.windows') },
               ]}
             />
           </SettingRow>

@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { BUS_KEYS, BUS_TURN_KEYS, LIVE_KEYS, busKeysOf, busSkips, liveStreams } from './queries/keys'
 import type { BusTopic, InvalidatePayload } from './types'
 import { checkForUpdate } from '@/pwa'
+import { framed, type BusEvent, type BusRelay } from '@/features/desktop/frame'
 
 export type SSEStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
 type Handlers = Record<string, (data: any, ev: MessageEvent) => void>
@@ -114,6 +115,28 @@ const RECONNECT_REFRESH_MS = 5_000
  *  events without its stream dropping). Shorter absences rely on the stream (see isLiveKey). */
 const HIDDEN_REFRESH_MS = 60_000
 
+/** The global bus of this document, passed on to the windows of the desktop it shows (features/desktop: each
+ *  window is the app in a frame, and listens here instead of opening its own stream). A listener that throws (its
+ *  frame is gone) is dropped. */
+const listeners = new Set<(e: BusEvent) => void>()
+let relayStatus: SSEStatus = 'connecting'
+const relayEmit = (e: BusEvent) => {
+  for (const fn of [...listeners]) {
+    try {
+      fn(e)
+    } catch {
+      listeners.delete(fn)
+    }
+  }
+}
+export const busRelay: BusRelay = {
+  status: () => relayStatus,
+  subscribe: (fn) => {
+    listeners.add(fn)
+    return () => void listeners.delete(fn)
+  },
+}
+
 /** Mount once inside the authenticated shell. */
 export function useGlobalBus(enabled: boolean): SSEStatus {
   const qc = useQueryClient()
@@ -143,10 +166,14 @@ export function useGlobalBus(enabled: boolean): SSEStatus {
       qc.invalidateQueries({ queryKey: k, predicate: skip && ((q) => !skip(q.queryKey)) })
     }
   }
-  const status = useEventSource(
+  // a window of the desktop: the desktop's stream, not one more connection
+  const relay = framed()?.host.bus
+  const onEvents = useRef<(e: BusEvent) => void>(() => {})
+  const own = useEventSource(
     '/api/stream',
     {
       invalidate: (data: InvalidatePayload) => {
+        relayEmit({ type: 'invalidate', data })
         const topics = Array.isArray(data?.topics) ? data.topics : []
         for (const t of topics) pending.current.add(t)
         if (timer.current) return
@@ -162,15 +189,45 @@ export function useGlobalBus(enabled: boolean): SSEStatus {
       },
     },
     {
-      enabled,
+      enabled: enabled && !relay,
       // We may have missed invalidations while disconnected: refresh what the bus covers (mounted queries only).
       // A blip shorter than RECONNECT_REFRESH_MS (proxy idle timeout, server reload) is not worth a refetch storm.
       onReconnect: (downMs) => {
+        relayEmit({ type: 'reconnect', downMs })
         checkForUpdate() // the server restarted, maybe updated: the new build then loads by itself
         if (downMs >= RECONNECT_REFRESH_MS) invalidate([...Object.values(BUS_KEYS).flat(), ...BUS_TURN_KEYS])
       },
     },
   )
+  useEffect(() => {
+    if (relay) return
+    relayStatus = own
+    relayEmit({ type: 'status', status: own })
+  }, [own, relay])
+  const [relayed, setRelayed] = useState<SSEStatus>(() => (relay ? (relay.status() as SSEStatus) : 'closed'))
+  onEvents.current = (e) => {
+    if (e.type === 'status') setRelayed(e.status as SSEStatus)
+    else if (e.type === 'reconnect') {
+      if (e.downMs >= RECONNECT_REFRESH_MS) invalidate([...Object.values(BUS_KEYS).flat(), ...BUS_TURN_KEYS])
+    } else {
+      const data = e.data as InvalidatePayload
+      const batch = (Array.isArray(data?.topics) ? data.topics : []) as BusTopic[]
+      const keys = batch.flatMap(busKeysOf)
+      if (batch.includes('sessions') && batch.includes('workspace')) keys.push(...BUS_TURN_KEYS)
+      invalidate(keys, busSkips)
+    }
+  }
+  useEffect(() => {
+    if (!relay || !enabled) return
+    setRelayed(relay.status() as SSEStatus)
+    const off = relay.subscribe((e) => onEvents.current(e))
+    window.addEventListener('pagehide', off)
+    return () => {
+      off()
+      window.removeEventListener('pagehide', off)
+    }
+  }, [relay, enabled])
+  const status = relay ? relayed : own
   // Session writes skip their own invalidation while the bus is there to announce them (unlessBus).
   useEffect(() => {
     liveStreams.bus = status === 'open'

@@ -27,6 +27,9 @@ import { useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
 import { useNav } from './nav'
 import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
+import { framed } from '@/features/desktop/frame'
+import { useDesktopOn } from '@/features/desktop/on'
+import { WindowBridge, WindowList } from '@/features/desktop/WindowShell'
 
 // Rarely-used overlays are separate chunks: they are fetched when the browser is idle (or at first use),
 // not before the first paint.
@@ -62,6 +65,8 @@ const WhatsNewDialog = React.lazy(withGroups(['show'], () => import('@/features/
 const MyBrowserWindow = React.lazy(withGroups(['browser'], () => import('@/features/browser/MyBrowserWindow').then((m) => ({ default: m.MyBrowserWindow }))))
 const TeamLive = React.lazy(() => import('@/features/team/Live').then((m) => ({ default: m.TeamLive })))
 const TeamBubbles = React.lazy(withGroups(['team'], () => import('@/features/team/TeamBubbles').then((m) => ({ default: m.TeamBubbles }))))
+/** The desktop of the Windows layout (Settings -> Appearance -> Layout): loaded only by who picked it. */
+const Desktop = React.lazy(withGroups(['desktop'], () => import('@/features/desktop/Desktop').then((m) => ({ default: m.Desktop }))))
 const FeedbackDialog = React.lazy(withGroups(['feedback'], () => import('./FeedbackDialog').then((m) => ({ default: m.FeedbackDialog }))))
 
 /** The Feedback dialog: its code (and words) load the first time it is opened, then it stays mounted for its animations. */
@@ -187,7 +192,9 @@ function GlobalHotkeys() {
   const toggleSidebar = useUI((s) => s.toggleSidebar)
   const setShortcuts = useShortcutsDialog((s) => s.setOpen)
   const nav = useNav()
-  useHotkey('mod+k', () => setPalette(!useCommandStore.getState().open), { allowInInput: true, repeat: false })
+  // in a window of the desktop (features/desktop), the palette is the desktop's
+  const win = framed()
+  useHotkey('mod+k', () => (win ? win.host.palette() : setPalette(!useCommandStore.getState().open)), { allowInInput: true, repeat: false })
   useHotkey('mod+\\', toggleSidebar, { allowInInput: true, repeat: false })
   useHotkey('?', () => setShortcuts(true))
   useHotkey('shift+p', () => useUI.getState().setPresentation(!useUI.getState().presentation), { repeat: false })
@@ -237,21 +244,30 @@ function useTeamOn() {
   return !!s?.team_page
 }
 
+/** What one document per browser tab does, not every window of the desktop (features/desktop: each window is the
+ *  app in a frame): sharing the look with the server, warming the other pages, the "turn finished" notifications. */
+function TabOnly() {
+  useShareLook()
+  usePrefetch()
+  useDoneNotifier()
+  return null
+}
+
 export function AppShell() {
   const bus = useGlobalBus(true)
   useSyncLanguage()
-  useShareLook()
   useThemeSync()
   useBootReadyWhenIdle()
-  usePrefetch()
-  useDoneNotifier()
+  // a window of the desktop (this document is framed by it), or the desktop itself (the Windows layout)
+  const win = framed()
+  const desktop = useDesktopOn()
   const main = React.useRef<HTMLElement>(null)
   useScrollReset(main)
   useMobileViewport()
   const touch = useCompact()
   const goSessions = useTouchHome(touch)
-  const teamBubbles = useTeamBubbles(touch)
-  const teamOn = useTeamOn()
+  const teamBubbles = useTeamBubbles(touch) && !win
+  const teamOn = useTeamOn() && !win
   return (
     <div className="mx-shell flex h-dvh w-full overflow-hidden">
       <RouteProgress />
@@ -259,7 +275,15 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:shadow-pop">
         Skip to content
       </a>
-      {!touch && <Sidebar />}
+      {!win && <TabOnly />}
+      {win && <WindowBridge win={win} />}
+      {!touch && !win && !desktop && <Sidebar />}
+      {!touch && win && <WindowList />}
+      {desktop ? (
+        <React.Suspense fallback={null}>
+          <Desktop />
+        </React.Suspense>
+      ) : (
       <main
         id="main"
         ref={main}
@@ -268,6 +292,7 @@ export function AppShell() {
       >
         {goSessions ? <Navigate to="/sessions" replace /> : <Outlet />}
       </main>
+      )}
       {teamBubbles && (
         <React.Suspense fallback={null}>
           <TeamBubbles />
@@ -282,6 +307,8 @@ export function AppShell() {
       <GlobalHotkeys />
       <FileViewer />
       <MyBrowserHost />
+      {/* a window of the desktop leaves these to the desktop: one palette, one tour, one "What's new" */}
+      {!win && (
       <WhenIdle>
         <CommandPalette />
         <ShortcutsDialog />
@@ -291,6 +318,7 @@ export function AppShell() {
         <TourHost />
         <GuideHost />
       </WhenIdle>
+      )}
     </div>
   )
 }

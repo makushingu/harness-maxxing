@@ -15,6 +15,11 @@ const adopted = early?.then((a) => a?.look && useUI.getState().adoptLook(a.look)
 // No wait when the answer is slow: the defaults show, then Root adopts the look.
 void Promise.race([adopted, new Promise((r) => setTimeout(r, 400))]).then(() => bindUIToDocument())
 bindCompact()
+// The look chosen in another document of this browser (another tab, or a window of the Windows layout: each one is
+// the app in a frame, features/desktop) applies here too.
+window.addEventListener('storage', (e) => {
+  if (e.key === 'mx-ui') void useUI.persist.rehydrate()
+})
 bootPrefetch(queryClient)
 // A part of the app built before an update is gone from the server (a tab left open over `maxxing update`): reload
 // once to get the new build instead of an error screen. Once a minute at most (no loop if the server is broken).

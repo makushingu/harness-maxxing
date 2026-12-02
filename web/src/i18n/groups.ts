@@ -10,6 +10,8 @@ export const GROUPS = {
     'keyfiles', 'about', 'appearance', 'skills', 'emoji', 'push', 'pkg',
   ],
   auth: ['onb', 'setup', 'login', 'pw', 'twofa'],
+  // the desktop of the Windows layout (Settings -> Appearance -> Layout): loaded with it
+  desktop: ['desktop'],
   infra: ['infra'],
   git: ['git'],
   team: ['team'],

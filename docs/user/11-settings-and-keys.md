@@ -206,6 +206,27 @@ full screen on a phone). Two places: **Install app** in the ⊞ menu on a phone,
 - Installing needs the **https** address (domain access). Through Tailscale (`http://100.x.y.z:8787`) browsers do
   not offer it.
 
+### Every page in a window
+
+Settings -> Appearance -> Layout -> **Windows** turns the interface into a desktop: the sidebar gives way to a
+**dock** at the bottom (the same pages, in your order, with their counters, then your pinned extension pages and
+Settings) and every page opens in its own **window**, so several stay on screen at once: your sessions beside your
+agents, Files beside Tasks.
+- **Windows**: drag one by its title bar, resize it by an edge or a corner. Dragged against the left or right edge
+  it takes that half of the screen, against the top the whole screen (a frame shows where it will land); double-click
+  the title bar for the same. The buttons of the title bar reload, minimize, maximize and close. A narrow window
+  shows its page as on a phone.
+- **Dock**: a click opens a page, brings its window to the front, or puts it away when it is already in front (a dot
+  marks the pages that are open).
+- **Top bar**: the search and the commands (Ctrl K, from any window), the update button, and the status of the
+  server (health, processor, memory, disk, your Claude usage, light / dark, presentation mode, Help).
+- A link that leads to another page (a notification, a widget of the dashboard, a result of the search) opens that
+  page's window. The address bar follows the window in front, and the desktop comes back as you left it after a
+  reload.
+
+Saved in this browser, like the rest of Appearance: your phone keeps the touch layout, and *Auto* brings the sidebar
+back. Nothing else changes: every page, every extension and every setting works the same in its window.
+
 ### On a phone or a tablet
 
 Phones and tablets get the **touch layout** (Settings -> Appearance -> Layout changes it per device): no sidebar, no

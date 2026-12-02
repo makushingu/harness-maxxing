@@ -24,7 +24,7 @@ import { useShowSessions } from '@/features/notify/showSessions'
 import { usePrefetchLink } from '@/pages/pageData'
 
 /** Team entry: its unread count (a chat goes into a bubble from the Team page: "Open in a bubble"). */
-function TeamNavExtra({ collapsed }: { collapsed: boolean }) {
+export function TeamNavExtra({ collapsed }: { collapsed: boolean }) {
   const { data } = useTeam()
   const on = useBadgeOn('/team')
   const unread = (on && data?.chats.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0)) || 0
@@ -33,7 +33,7 @@ function TeamNavExtra({ collapsed }: { collapsed: boolean }) {
 }
 
 /** Agents entry: new results + approvals waiting, summed over the agents. */
-function AgentsNavExtra({ collapsed }: { collapsed: boolean }) {
+export function AgentsNavExtra({ collapsed }: { collapsed: boolean }) {
   const t = useT()
   const attention = useAgentsAttention()
   const n = useBadgeOn('/agents') ? attention : 0
@@ -47,7 +47,7 @@ function AgentsNavExtra({ collapsed }: { collapsed: boolean }) {
 
 /** Home entry: the unread notifications (the dashboard holds their panel, its bell opens /feed), red when one of them
  *  is an error. */
-function HomeNavExtra({ collapsed }: { collapsed: boolean }) {
+export function HomeNavExtra({ collapsed }: { collapsed: boolean }) {
   const t = useT()
   const { data } = useFeed()
   const on = useBadgeOn('/')

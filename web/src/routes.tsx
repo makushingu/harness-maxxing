@@ -11,6 +11,7 @@ import { RouteError, NotFound } from '@/components/shell/RouteError'
 import { Root, AuthLayoutFallback } from '@/pages/Root'
 import { prefetchPageData } from '@/pages/pageData'
 import { withGroups } from '@/i18n'
+import { desktopOn } from '@/features/desktop/on'
 import type { Group } from '@/i18n/groups'
 
 type PageModule = { default: React.ComponentType }
@@ -33,7 +34,8 @@ const routes: RouteObject[] = [
         // Starts the page's requests with its chunk download (not after it): see pages/pageData.ts.
         loader: ({ request }) => {
           const url = new URL(request.url)
-          if (client) prefetchPageData(client, url.pathname, url.search)
+          // not for the desktop of the Windows layout: its windows (frames) each ask for their own page
+          if (client && !desktopOn()) prefetchPageData(client, url.pathname, url.search)
           return null
         },
         // Again on a page change, or on a new file path (other query changes are the page's own business).

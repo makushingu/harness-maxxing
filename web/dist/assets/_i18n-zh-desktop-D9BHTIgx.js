@@ -1,0 +1,1 @@
+var e={"desktop.reload":`重新加载此窗口`,"desktop.minimize":`最小化`,"desktop.maximize":`最大化`,"desktop.restore":`还原`,"desktop.status":`服务器状态`};export{e as default};

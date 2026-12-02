@@ -13,9 +13,10 @@ export type Density = 'comfortable' | 'compact'
 export type Tint = 'neutral' | 'tinted'
 /** Material of the bars and floating layers: solid colors, or translucent glass over a wallpaper of the accent. */
 export type Material = 'solid' | 'glass'
-/** Layout of this device: auto (touch screens and narrow windows get the touch layout), always touch, or the
- *  desktop layout whenever the window is wide enough. */
-export type Layout = 'auto' | 'touch' | 'desktop'
+/** Layout of this device: auto (touch screens and narrow windows get the touch layout), always touch, the
+ *  desktop layout whenever the window is wide enough, or `windows`: every page in a window of a desktop
+ *  (features/desktop; a touch screen or a narrow window keeps the touch layout). */
+export type Layout = 'auto' | 'touch' | 'desktop' | 'windows'
 /** First screen of the touch layout when the app opens on `/`: the last session, or the dashboard. */
 export type TouchHome = 'session' | 'dashboard'
 export const ACCENTS = ['blue', 'clay', 'violet', 'green', 'amber', 'rose'] as const
@@ -205,7 +206,7 @@ export const useUI = create<UIState>()(
         out.customTheme = ct && typeof ct === 'object' && typeof ct.css === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(ct.id) ? { ...ct, extra: typeof ct.extra === 'string' && ct.ui === uiBuild() ? ct.extra : '', cssState: ct.cssState ?? 'none', logo: ct.logo && isThemeFile(ct.logo.light) && isThemeFile(ct.logo.dark) ? ct.logo : null } : null
         out.themeCssOff = out.themeCssOff === true
         if (!(out.monoFont in MONO_FONTS)) out.monoFont = 'system'
-        if (out.layout !== 'touch' && out.layout !== 'desktop') out.layout = 'auto'
+        if (out.layout !== 'touch' && out.layout !== 'desktop' && out.layout !== 'windows') out.layout = 'auto'
         out.sidebarWidth = typeof out.sidebarWidth === 'number' && Number.isFinite(out.sidebarWidth) ? clampSidebar(out.sidebarWidth) : null
         out.secondBarOpen = out.secondBarOpen !== false
         out.extFolderOpen = out.extFolderOpen !== false

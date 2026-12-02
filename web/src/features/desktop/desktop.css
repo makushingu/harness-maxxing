@@ -1,0 +1,78 @@
+/* The desktop of the Windows layout (features/desktop/Desktop.tsx). Colours come from the theme tokens only, so
+ * every theme, accent, tint and material applies; the desktop itself is the shell surface (`.mx-shell`: the frame
+ * colour, or the wallpaper of a glass theme). */
+.mx-desk { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.mx-desk-top {
+  position: relative; z-index: 2; display: flex; height: 40px; flex-shrink: 0; align-items: center; gap: 0.75rem;
+  padding: 0 0.5rem; border-bottom: 1px solid var(--sidebar-border);
+}
+.mx-desk-room { position: relative; min-height: 0; flex: 1; overflow: hidden; }
+/* solid themes: a soft light of the accent behind the windows (a glass theme already has its wallpaper) */
+html:not([data-material='glass']) .mx-desk-room {
+  background:
+    radial-gradient(55% 60% at 10% 0%, color-mix(in oklch, var(--primary) 14%, transparent), transparent 70%),
+    radial-gradient(50% 55% at 95% 100%, color-mix(in oklch, var(--primary) 10%, transparent), transparent 70%);
+}
+.mx-desk-ghost {
+  position: absolute; z-index: 5; border-radius: calc(var(--radius) + 4px); pointer-events: none;
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  border: 2px solid color-mix(in oklch, var(--primary) 45%, transparent);
+  transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mx-win {
+  position: absolute; display: flex; flex-direction: column; overflow: visible;
+  border-radius: calc(var(--radius) + 4px); background: var(--sidebar);
+  box-shadow: var(--shadow-panel), 0 12px 32px -12px rgb(0 0 0 / 0.28);
+  transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s, visibility 0s;
+  animation: mx-win-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mx-win > :is(.mx-win-bar, .relative) { overflow: hidden; }
+.mx-win > .mx-win-bar { border-radius: calc(var(--radius) + 4px) calc(var(--radius) + 4px) 0 0; }
+.mx-win > .relative { border-radius: 0 0 calc(var(--radius) + 4px) calc(var(--radius) + 4px); }
+.mx-win[data-front] { box-shadow: var(--shadow-panel), var(--shadow-pop); }
+.mx-win[data-fill] { border-radius: 0; }
+.mx-win[data-fill] > * { border-radius: 0; }
+.mx-win[data-drag] { transition: box-shadow 0.2s; }
+.mx-win[data-min] {
+  opacity: 0; transform: translateY(48px) scale(0.92); pointer-events: none; visibility: hidden;
+  transition: opacity 0.2s, transform 0.24s cubic-bezier(0.5, 0, 0.75, 0), visibility 0s 0.24s;
+}
+@keyframes mx-win-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+.mx-win-bar {
+  display: flex; height: 38px; flex-shrink: 0; align-items: center; gap: 0.5rem; padding: 0 0.375rem 0 0.75rem;
+  user-select: none; touch-action: none; color: var(--muted-foreground);
+}
+.mx-win[data-front] .mx-win-bar { color: var(--foreground); }
+.mx-win-edge { position: absolute; z-index: 3; touch-action: none; }
+.mx-win-wait { position: absolute; inset: 0; display: grid; place-items: center; background: var(--background); color: var(--muted-foreground); }
+.mx-win-wait svg { width: 40px; height: 40px; opacity: 0.35; }
+/* a drag or a resize: the frames let the pointer through to the desktop */
+.mx-desk-room[data-busy] iframe { pointer-events: none; }
+
+.mx-dock {
+  position: absolute; bottom: 10px; left: 50%; z-index: 1000; display: flex; max-width: calc(100% - 24px); align-items: center; gap: 2px;
+  padding: 6px; transform: translateX(-50%); overflow-x: auto; scrollbar-width: none;
+  border-radius: calc(var(--radius) + 10px); border: 1px solid var(--sidebar-border);
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+}
+.mx-dock-btn {
+  position: relative; display: flex; width: 46px; height: 46px; flex-shrink: 0; align-items: center; justify-content: center;
+  border-radius: calc(var(--radius) + 2px); color: var(--muted-foreground); outline: none;
+  transition: background-color 0.15s, color 0.15s, transform 0.2s cubic-bezier(0.3, 0.8, 0.3, 1.4);
+}
+.mx-dock-btn:hover { background: var(--accent); color: var(--foreground); transform: translateY(-3px); }
+.mx-dock-btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.mx-dock-btn[data-front] { background: color-mix(in oklch, var(--primary) 12%, transparent); color: var(--primary); }
+.mx-dock-btn[data-open]::after {
+  content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;
+  background: currentColor; opacity: 0.7;
+}
+.mx-dock-sep { width: 1px; height: 28px; flex-shrink: 0; margin: 0 4px; background: var(--sidebar-border); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-win, .mx-win[data-min], .mx-desk-ghost, .mx-dock-btn { transition: none; animation: none; }
+}
+
