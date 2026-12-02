@@ -480,7 +480,10 @@ def skill_file(path: str, skill: dict) -> Path:
     folder = (ws / path.strip("/")).resolve()
     if folder != ws and ws not in folder.parents:
         raise ValueError(f"{path!r} is not a folder of the workspace")
-    return config.workspace() / path.strip("/") / ".claude" / "skills" / skill_name(skill) / "SKILL.md"
+    f = config.workspace() / path.strip("/") / ".claude" / "skills" / skill_name(skill) / "SKILL.md"
+    if ws not in f.resolve().parents:                                         # a .claude or skill folder linked out
+        raise ValueError(f"{path!r}: its skills folder leads outside the workspace")
+    return f
 
 
 def write_skill(path: str, skill: dict, asked: bool = True) -> Path:

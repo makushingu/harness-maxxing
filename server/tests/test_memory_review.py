@@ -488,3 +488,15 @@ def test_daily_survives_a_damaged_state_file(mx, monkeypatch, state):
     (config.state_dir() / "memory_proposals.json").write_text(json.dumps(state))
     assert mr.daily() == []
     assert mr._data()["learned"] == {T: 1.0} and mr._data()["proposals"] == []
+
+
+@pytest.mark.parametrize("link", [".claude", ".claude/skills/x"])
+def test_write_skill_stays_in_the_workspace_through_a_symlinked_claude_dir(mx, tmp_path, link):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    topic = config.workspace() / T
+    (topic / link).parent.mkdir(parents=True, exist_ok=True)
+    (topic / link).symlink_to(outside)
+    with pytest.raises(ValueError):
+        mr.write_skill(T, {"name": "x", "steps": ["a"]})
+    assert not any(outside.rglob("SKILL.md"))
