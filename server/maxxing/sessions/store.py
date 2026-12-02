@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import re
 import time
@@ -274,10 +275,15 @@ def windows_path() -> Path:
     return config.STATE / "context_windows.json"
 
 
+def _window(v) -> int | None:
+    """A context window in tokens, or None for anything else (a bool, infinity, a damaged value)."""
+    return int(v) if type(v) in (int, float) and math.isfinite(v) and 0 < v < 10**8 else None
+
+
 def known_windows() -> dict[str, int]:
     """Context window of every model Claude Code has reported on this server ({model id: tokens})."""
     d = config.read_json(windows_path(), {}) or {}
-    return {str(k): int(v) for k, v in d.items() if isinstance(v, (int, float)) and v > 0} if isinstance(d, dict) else {}
+    return {str(k): w for k, v in d.items() if (w := _window(v))} if isinstance(d, dict) else {}
 
 
 def unattended(m: dict) -> bool:
@@ -301,8 +307,7 @@ def window_for(m: dict, cfg: dict) -> int | None:
 def record_windows(result: dict) -> None:
     """Remember modelUsage[..].contextWindow of a raw result (each model, including sub-agents)."""
     mu = result.get("modelUsage") if isinstance(result.get("modelUsage"), dict) else {}
-    seen = {k: int(v.get("contextWindow") or 0) for k, v in mu.items() if isinstance(v, dict)}
-    seen = {k: v for k, v in seen.items() if v > 0}
+    seen = {k: w for k, v in mu.items() if isinstance(v, dict) and (w := _window(v.get("contextWindow")))}
     if not seen:
         return
     cur = known_windows()
