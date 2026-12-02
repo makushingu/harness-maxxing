@@ -4,6 +4,7 @@ import time
 
 from conftest import all_events, wait_for, wait_idle
 from maxxing import crons
+from maxxing.engines import claude_code
 from maxxing.sessions import limitretry, store
 
 LIMIT = "You've hit your session limit · resets 4pm (UTC)"
@@ -32,7 +33,7 @@ def _stopped(client, topic) -> str:
 def test_turn_stopped_by_the_limit_starts_again_in_its_session_after_the_reset(client, topic):
     sid = _stopped(client, topic)
     e = _plan(sid)
-    assert e["attempt"] == 1 and e["at"] == crons.text_reset(LIMIT, time.time()) + 60
+    assert e["attempt"] == 1 and e["at"] == claude_code.text_reset(LIMIT, time.time()) + 60
     assert any("starts again by itself" in t for t in _notes(client, sid))      # said in the conversation
     wait_idle(client, sid)
     before = store.meta_path(sid).stat().st_mtime_ns
