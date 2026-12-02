@@ -5251,7 +5251,7 @@ export const zh: Record<keyof typeof en, string> = {
   "local.access.how3": "支持：chat、completions、responses、embeddings、images、转录（audio/transcriptions）和语音（audio/speech），包括流式响应。密钥永远无法安装或删除模型。",
   "local.access.clients": "OpenAI 客户端：基础 URL 为 {url}。Anthropic 客户端：基础 URL 为 {base}，密钥作为 x-api-key。",
   "local.engines.title": "引擎",
-  "local.engines.desc": "此服务器上的 Ollama、LocalAI、LM Studio、llama.cpp 或 vLLM 会被自动发现。通过兼容 OpenAI 的地址（在你的私有网络中）添加另一台机器。",
+  "local.engines.desc": "此服务器上的 Ollama、LocalAI、LM Studio、llama.cpp、vLLM 或 Speaches 会被自动发现。也可以通过兼容 OpenAI 的地址添加另一台机器（位于你的专用网络内）。",
   "local.engines.harness": "Harness（听写和朗读）",
   "local.engines.models#one": "1 个模型",
   "local.engines.models": "{count} 个模型",

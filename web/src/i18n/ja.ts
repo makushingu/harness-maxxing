@@ -5251,7 +5251,7 @@ export const ja: Record<keyof typeof en, string> = {
   "local.access.how3": "チャット、completions、responses、embeddings、画像、文字起こし（audio/transcriptions）、音声合成（audio/speech）に対応し、ストリーミング応答も利用できます。キーでモデルをインストールしたり削除したりすることはできません。",
   "local.access.clients": "OpenAIクライアント：ベースURLは {url}。Anthropicクライアント：ベースURLは {base}、キーは x-api-key に指定します。",
   "local.engines.title": "エンジン",
-  "local.engines.desc": "このサーバー上の Ollama、LocalAI、LM Studio、llama.cpp、vLLM は自動的に見つかります。他のマシンは OpenAI 互換のアドレス（プライベートネットワーク上）で追加できます。",
+  "local.engines.desc": "このサーバー上のOllama、LocalAI、LM Studio、llama.cpp、vLLM、Speachesは自動的に検出されます。別のマシンを追加するには、OpenAI互換のアドレス（プライベートネットワーク内）を指定してください。",
   "local.engines.harness": "Harness（音声入力と読み上げ）",
   "local.engines.models#one": "1 モデル",
   "local.engines.models": "{count} モデル",

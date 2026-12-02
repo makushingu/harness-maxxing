@@ -65,7 +65,7 @@ export function Access({ st }: { st: LocalModelsStatus }) {
   const sample = (k: string) => sampleRequest(url, 'text', textModel, k)
   return (
     <SettingsCard title={t('local.access.title')} description={t('local.access.desc')}>
-      <div className="grid gap-4" data-testid="local-models-access">
+      <div className="grid grid-cols-1 gap-4" data-testid="local-models-access">
         {!st.url && <Callout tone="warning" title={t('local.access.noUrl')}><Link className="underline" to="/settings/general">{t('local.access.noUrlLink')}</Link></Callout>}
         <Field label={t('local.access.url')} value={url} testid="local-models-url" />
         {st.url && <Field label={t('local.access.localUrl')} hint={t('local.access.localUrlHint')} value={st.local_url} />}
@@ -177,7 +177,7 @@ export function Suggestions({ st, kinds }: { st: LocalModelsStatus; kinds: strin
           <div key={x.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
             <span className="font-mono text-[13px]">{x.name}</span>
             <Badge variant="muted">{t(`local.use.${x.use}` as 'local.use.chat')}</Badge>
-            <span className="flex-1 text-[12px] text-muted-foreground">{x.gb} GB · {x.engine}</span>
+            <span className="flex-1 text-[12px] text-muted-foreground">{fmtBytes(x.gb * 1024 ** 3)} · {x.engine}</span>
             {x.installed ? (
               <Badge variant="success">{t('local.sugg.installed')}</Badge>
             ) : (
@@ -255,7 +255,10 @@ export function Engines({ st }: { st: LocalModelsStatus }) {
           <div className="divide-y">
             {others.map((s) => (
               <div key={s.source + s.base} className="flex flex-wrap items-center gap-3 py-2 text-[13px]">
-                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{s.added ? s.base : s.source === 'Harness' ? t('local.engines.harness') : s.source}</span>
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className={cn('[overflow-wrap:anywhere]', s.added ? 'font-mono' : 'font-medium')}>{s.added ? s.base : s.source === 'Harness' ? t('local.engines.harness') : s.source}</span>
+                  {!s.added && s.base && <span className="font-mono text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{s.base}</span>}
+                </span>
                 {s.ok ? <Badge variant="success">{t('local.engines.models', { count: s.count })}</Badge> : <Badge variant="warning">{t('local.engines.down')}</Badge>}
                 {s.added && (
                   <Button size="sm" variant="ghost" aria-label={t('local.engines.remove')} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>
