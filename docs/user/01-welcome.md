@@ -70,6 +70,14 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
 - **Devices** (Settings -> Features): Claude uses your own computers and phones with the Harness Link app - it sees
   the screen, clicks, types and opens apps; you choose View only or Control per device, watch it live and take over.
   See [Devices](devices).
+- **Engines** (Settings -> Engine): the coding agent that does the work, the same for the whole of Harness. Claude
+  Code by default, or Codex (ChatGPT subscription or OpenAI key) and OpenCode (any model with a provider's key, free
+  OpenRouter models included), Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build and Antigravity, all in beta: what differs from Claude Code is listed in Settings -> Engine. **Switch all of Harness to …** first lists what that engine would
+  refuse; what it cannot do stays greyed with the reason. Subscriptions and keys are chosen in Settings -> Providers. See [Engines](engines) and the page of each engine:
+  [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi),
+  [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot),
+  [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity). Several subscription
+  accounts per engine, with an automatic switch at the usage limit: [Accounts](engine-accounts).
 - **Local models** (Settings -> Features): a page with every AI model of your server: text (Ollama, LM Studio...) and
   images (LocalAI...) behind one address and an API key, usable from any app, anywhere your Harness answers, and the
   voice models Harness uses; a session installs what is missing. See

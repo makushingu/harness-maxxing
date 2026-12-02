@@ -36,7 +36,14 @@ export function useCostIsBilled(): boolean {
   return (data?.auth.method as ClaudeAuthMethod) === 'api_key'
 }
 
-export function costTip(t: ReturnType<typeof useT>, billed: boolean, turns?: number): string {
+/** `kind`: what the engine said of this cost (`cost_kind` of the result): Claude Code's own figures keep their
+ *  texts (billed with an API key, an estimate on a subscription); an engine that reports dollars: billed by its
+ *  provider; one whose tokens Harness prices: an estimate at list prices. */
+export function costTip(t: ReturnType<typeof useT>, billed: boolean, turns?: number, kind?: 'reported' | 'estimated' | 'none', own = true): string {
+  if (!own || kind === 'estimated') {
+    const what = turns == null ? t('sessions.result.costTurnAny') : t('sessions.result.costTotalAny', { count: turns })
+    return `${what} ${t(kind === 'estimated' ? 'sessions.result.costListPrices' : 'sessions.result.costReported')}`
+  }
   const what = turns == null ? t('sessions.result.costTurn') : t('sessions.result.costTotal', { count: turns })
   return `${what} ${billed ? t('sessions.result.costBilled') : t('sessions.result.costEstimate')}`
 }

@@ -4,7 +4,7 @@ A template fills the creation form: name, face, role (its CLAUDE.md), safety set
 created by reading it; the user edits it, then creates the agent the usual way (POST /api/agents + its cron /
 webhook). Texts exist in the interface languages (config.LANGUAGES); any other language gets the English ones.
 
-Safety of every template: permission mode "default" with a short list of allowed tools. In a run (`claude -p`) a
+Safety of every template: permission mode "default" with a short list of allowed tools. In a run a
 tool outside the list is refused, or asked when approvals are on: the agent can read, learn in its memory.md
 (`Edit(./memory.md)`, the run's folder is the agent's) and do the few things its role needs, nothing else. Runs
 started by a webhook ask before anything else anyway (agents.run_settings). `keys`: vault names worth giving it

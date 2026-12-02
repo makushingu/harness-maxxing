@@ -83,7 +83,7 @@ are. Successful reports arrive silently; failures ring.
 | Reply in the **main chat** to a message of a session (its bell, for instance) | it goes to that session |
 
 A thread is named `<project>/<topic> · <session title>`, with the project's emoji in front when it has one (project
-**…** menu in Sessions -> *Set an emoji…*), e.g. `🛒 acme/blog · Launch plan`. Changing only the emoji does not rename
+**…** menu in Sessions -> **Style ›**), e.g. `🛒 acme/blog · Launch plan`. Changing only the emoji does not rename
 existing threads (each rename posts a notice in the chat); new threads get it.
 
 Mirrored sessions: the ones you talk to (not those started by scheduled jobs - their reports go to

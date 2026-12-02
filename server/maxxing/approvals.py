@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from . import approval_mcp, config
+from .engines import rules as tool_rules
+from .engines.contract import TOOL_KINDS
 
 log = logging.getLogger("maxxing.approvals")
 
@@ -57,18 +59,33 @@ def _redact(v: Any) -> Any:
     return v
 
 
-# keys that change nothing of what a tool does: a summary without them still shows the whole request
-_MINOR = {"Bash": {"description", "timeout", "run_in_background"}, "Read": {"offset", "limit"}}
+# keys that change nothing of what a tool does, by kind: a summary without them still shows the whole request
+# (`timeout` is Claude Code's own shell field)
+_MINOR = {"shell": {"description", "timeout", "run_in_background"}, "read": {"offset", "limit"}}
+# never offered as "Always allow": a subagent / skill runs under the same rules, each plan / question is read by
+# the user, and the bare read tools would allow reading any file
+_ASK_EACH_TIME = ("subagent", "skill", "plan", "ask_user", "read", "search")
 
 
-def summary(tool: str, inp: Any) -> tuple[str, bool]:
+def tool_kind(d: dict) -> str:
+    """The kind (engines/contract.py TOOL_KINDS) of the tool a request is about: the one the request carries
+    (`tool_kind`, set by the turn's engine), else the kind of the tool's native name (Claude Code's)."""
+    k = d.get("tool_kind")
+    if isinstance(k, str) and k in TOOL_KINDS:
+        return k
+    return tool_rules.parse(str(d.get("tool") or ""))[0] or "other"
+
+
+def summary(tool: str, inp: Any, kind: str | None = None) -> tuple[str, bool]:
     """`short()` and whether it shows the whole request (False: cut, or other keys left out such as the content of
     a Write). Only a complete summary may be allowed from a one-tap button (feed, Telegram)."""
     inp = inp if isinstance(inp, dict) else {}
+    kind = kind or tool_rules.parse(tool)[0]
+    # canonical fields first; `notebook_path` is Claude Code's notebook tool, `host` / `prompt` are other tools'
     for k in ("command", "file_path", "notebook_path", "path", "url", "host", "pattern", "query", "prompt", "description"):
         if isinstance(inp.get(k), str) and inp[k].strip():
             text = " ".join(inp[k].split())
-            rest = {o for o, v in inp.items() if o != k and v not in (None, "", [], {})} - _MINOR.get(tool, set())
+            rest = {o for o, v in inp.items() if o != k and v not in (None, "", [], {})} - _MINOR.get(kind, set())
             break
     else:
         text = json.dumps(inp, ensure_ascii=False) if inp else ""
@@ -79,24 +96,23 @@ def summary(tool: str, inp: Any) -> tuple[str, bool]:
     odd = text != raw or any(unicodedata.category(c) in ("Cf", "Cc") for c in raw)
     whole = len(text) <= SHORT_MAX and not rest and not odd
     text = text if len(text) <= SHORT_MAX else text[:SHORT_MAX - 1] + "…"
-    if tool == "Bash" and inp.get("dangerouslyDisableSandbox") is True:
-        tool = "Bash outside the sandbox"            # the retry of a command the topic's sandbox refused
+    # `dangerouslyDisableSandbox` is Claude Code's shell field: the retry of a command the topic's sandbox refused
+    if kind == "shell" and inp.get("dangerouslyDisableSandbox") is True:
+        tool = f"{tool} outside the sandbox"
     return (f"{tool}: {text}" if text else tool), whole
 
 
-def short(tool: str, inp: Any) -> str:
+def short(tool: str, inp: Any, kind: str | None = None) -> str:
     """One line for a thread / a notification: "Bash: git push", "Write: /path/file"."""
-    return summary(tool, inp)[0]
-
-
-_EDITS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-_READS = ("Read", "Glob", "Grep", "LS", "NotebookRead")
+    return summary(tool, inp, kind)[0]
 
 
 def always_rule(d: dict) -> str:
-    """The Claude Code rule an "Always allow" of this request adds to its topic ("" = not offered: an agent's
-    request - agents have their own tool lists -, a cut request, a command of several lines). Narrow on purpose:
-    the exact command, the exact file, the site's domain; another tool = the tool (an MCP tool, WebSearch...)."""
+    """The tool rule (engines/rules.py, neutral form) an "Always allow" of this request adds to its topic ("" = not
+    offered: an agent's request - agents have their own tool lists -, a cut request, a command of several lines).
+    Narrow on purpose: the exact command, the exact file, the site's domain; another tool = its kind (WebSearch...),
+    an MCP tool = server/tool, a tool of kind `other` = its own name. `claude_code.native_rules` gives Claude Code's
+    syntax (`Bash(git push)`, `Edit(//abs/file)`, `WebFetch(domain:x)`, `mcp__srv__tool`)."""
     if d.get("agent_path") or d.get("clipped"):
         return ""
     tool = str(d.get("tool") or "")
@@ -109,14 +125,17 @@ def always_rule(d: dict) -> str:
         json.dumps(inp, ensure_ascii=False).encode("utf-8")
     except (UnicodeEncodeError, ValueError, RecursionError):
         return ""
-    if tool == "Bash":
+    kind = tool_kind(d)
+    if kind == "shell":
         cmd = inp.get("command")
-        # "*" and a final ":*" are wildcards in Bash rules: the rule would match more than what was allowed
+        if cmd is None and tool_rules.parse(tool)[2]:
+            return tool                              # a native tool of the shell family without a command (BashOutput)
+        # "*" and a final ":*" are wildcards in shell rules: the rule would match more than what was allowed
         if not isinstance(cmd, str) or not cmd.strip() or any(c in cmd.strip() for c in "\n\r\0*") or len(cmd) > 400:
             return ""
-        return f"Bash({cmd.strip()})"
-    if tool in _EDITS:
-        p = inp.get("file_path") or inp.get("notebook_path")
+        return tool_rules.shell(cmd.strip())
+    if kind in ("write", "edit"):
+        p = inp.get("file_path") or inp.get("notebook_path")     # notebook_path: Claude Code's notebook tool
         # Edit rules are gitignore patterns: "?", "[...]", "{...}", "!", "\\", "#", a final "/" (a whole folder)
         # or a "." / ".." segment would allow more than this one file; trailing spaces are dropped from a pattern
         # (the rule would cover "a" for "a "); a NUL or a rule over RULE_MAX could not be saved in the topic
@@ -125,17 +144,22 @@ def always_rule(d: dict) -> str:
                 p.endswith("/") or p != p.rstrip() or len(f"Edit(/{p})") > RULE_MAX or \
                 any(seg in (".", "..") for seg in p.split("/")):
             return ""
-        return f"Edit(/{p})"                        # "//abs": an absolute path; Edit rules cover Write too
-    if tool == "WebFetch":
+        return tool_rules.edit(p)                   # an edit rule covers writing the file too
+    if kind == "fetch":
         from urllib.parse import urlsplit
         try:
             host = urlsplit(str(inp.get("url") or "")).hostname or ""
         except ValueError:                           # "http://[::1": not a URL, no rule
             return ""
-        return f"WebFetch(domain:{host})" if re.fullmatch(r"[a-z0-9.-]{1,253}", host) else ""
-    # ask each time: a subagent / skill runs under the same rules, each plan / question is read by the user, and
-    # the bare read tool would allow reading any file
-    return "" if tool in ("Task", "Agent", "Skill", "ExitPlanMode", "AskUserQuestion", *_READS) else tool
+        return tool_rules.fetch(host) if re.fullmatch(r"[a-z0-9.-]{1,253}", host) else ""
+    if kind == "mcp":
+        _, target, native = tool_rules.parse(tool)
+        return tool_rules.rule("mcp", target) if native and target else ""
+    if kind in _ASK_EACH_TIME:
+        return ""
+    if kind == "other":
+        return tool                                  # a tool Harness has no kind for: its own name
+    return tool_rules.rule(kind)
 
 
 def topic_of_session(sid: str) -> str:
@@ -161,15 +185,15 @@ def public(d: dict) -> dict:
     return {"id": d.get("id"), "session": d.get("session") or "", "agent_path": d.get("agent_path") or "",
             "always_rule": always_rule(d), "full_access": bool(sandboxed_topic(str(d.get("session") or ""))),
             "tool": d.get("tool") or "", "input": _redact(d.get("input") if isinstance(d.get("input"), dict) else {}),
-            "summary": short(str(d.get("tool") or ""), d.get("input")), "at": d.get("at"),
-            "expires": d.get("expires"), "status": d.get("status"), "message": d.get("message") or "",
+            "summary": short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), "at": d.get("at"),
+            "tool_kind": tool_kind(d), "expires": d.get("expires"), "status": d.get("status"), "message": d.get("message") or "",
             "decided_at": d.get("decided_at"), "clipped": bool(d.get("clipped")), "kind": d.get("kind") or ""}
 
 
 _parsed: dict[str, tuple[tuple[int, int, int], dict | None]] = {}   # path -> ((inode, mtime_ns, size), content)
 
 
-TEXT_FIELDS = ("session", "agent_path", "tool", "status", "kind")
+TEXT_FIELDS = ("session", "agent_path", "tool", "status", "kind", "tool_kind")
 
 
 def _clean(d: dict) -> dict:
@@ -395,7 +419,7 @@ def _feed_new(d: dict) -> bool | None:
     try:
         from . import feed
         path = d.get("agent_path") or ""
-        text, whole = summary(str(d.get("tool") or ""), d.get("input"))
+        text, whole = summary(str(d.get("tool") or ""), d.get("input"), tool_kind(d))
         whole = whole and not d.get("clipped")
         acts = ([{"id": "allow", "label": "Allow", "style": "primary"}] if whole else
                 [{"id": "open", "label": "Open", "style": "link"}])
@@ -447,7 +471,7 @@ def feed_action(rid: str, action: str, by: str, ev: dict) -> None:
 
 def _note(d: dict) -> None:
     st = str(d.get("status") or "")
-    text = f"{NOTES.get(st, st)}: {short(str(d.get('tool') or ''), d.get('input'))}"
+    text = f"{NOTES.get(st, st)}: {short(str(d.get('tool') or ''), d.get('input'), tool_kind(d))}"
     if st == "deny" and d.get("message"):
         text += f" ({d['message']})"
     _post(d, "note", text, status=st)
@@ -499,7 +523,7 @@ def scan(force: bool = False) -> bool:
         _seen[rid] = str(st)
         changed = True
         if st == "pending":
-            _post(d, "approval", short(str(d.get("tool") or ""), d.get("input")), status="pending")
+            _post(d, "approval", short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), status="pending")
             _feed_new(d)
             _telegram("notify_approval", d)
         elif prev is not None:                  # decided elsewhere (timeout, expired): our own decide() noted it
@@ -523,7 +547,7 @@ def prime() -> None:
         if d.get("status") != "pending":
             _feed_done(d)                       # answered or expired while the server was down: its event says so
         elif (_running(d.get("session") or "") or d.get("kind") == "agent_change") and _feed_new(d) is not False:
-            _post(d, "approval", short(str(d.get("tool") or ""), d.get("input")), status="pending")
+            _post(d, "approval", short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), status="pending")
             _telegram("notify_approval", d)
         if d.get("status") != "pending" and now - _decided(d) > KEEP_S:
             _file(d["id"]).unlink(missing_ok=True)

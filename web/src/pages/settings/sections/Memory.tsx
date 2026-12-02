@@ -8,6 +8,7 @@ import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Select, Sensitive, Skeleton, toast, useMask } from '@/components/ui'
 import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
+import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
 
 const LIMITS = [0, 100, 150, 200, 300, 500, 1000]
 
@@ -109,6 +110,9 @@ export function MemorySection() {
             </table>
           </div>
         )}
+      </SettingsCard>
+      <SettingsCard title={t('memory.context.title')} description={t('memory.context.desc')}>
+        <ClaudeDefaults part="compaction" />
       </SettingsCard>
 
       <ReviewCard />

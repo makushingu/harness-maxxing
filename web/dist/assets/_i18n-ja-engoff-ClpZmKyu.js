@@ -1,0 +1,1 @@
+var e={"engoff.notWith":`{engine} では利用できません`,"engoff.notReady":`{engine}の準備ができていません。設定 -> エンジンを開いてください。`,"engoff.greyed":`{what}：{why}`,"engoff.noKey":`{provider}：キーなし`};export{e as default};

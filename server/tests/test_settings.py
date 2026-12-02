@@ -9,7 +9,7 @@ from maxxing import config
 def test_get_defaults(client, org):
     s = client.get("/api/settings").json()
     assert s == {"timezone": "UTC", "language": "en", "public_url": "", "files_root": str(org.tmp),
-                 "presentation_default": False, "daily_budget_usd": 0.0, "daily_budget_hard": False, "limit_retry": True, "limit_retry_delay_s": 60, "session_limit_retry": False, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "plan_alert_pct": 80, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "local_models_feature": False, "jarvis_feature": False,
+                 "presentation_default": False, "daily_budget_usd": 0.0, "daily_budget_hard": False, "limit_retry": True, "account_auto_switch": False, "limit_retry_delay_s": 60, "session_limit_retry": False, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "plan_alert_pct": 80, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "local_models_feature": False, "jarvis_feature": False,
                  "maxxing_mode": False,
                  "memory_max_lines": 100, "archive_keep_days": 90, "cpu_priorities": True, "result_line_hidden": [], "donation_hidden": False, "sidebar_order": [],
                  "nav_badges_hidden": []}

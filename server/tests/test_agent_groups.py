@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import wait_for
+from maxxing.engines import claude_code
 from maxxing import agent_rooms, agents
 
 G = "/api/agent-groups/acme/team"
@@ -129,11 +130,11 @@ def test_trust_members_and_shared_folder_in_the_turn(client, topic, mx):
     assert rs["approvals"] and rs["approvals_forced"]
     agents.update(R, {"sandbox": True})
     rs = agents.run_settings(R, session="s2", group=path)
-    assert str(agent_rooms.files_dir(path)) in rs["settings"]["sandbox"]["filesystem"]["allowWrite"]
-    assert str(agent_rooms.files_dir(path)) not in agents.run_settings(R)["settings"]["sandbox"]["filesystem"]["allowWrite"]
+    assert str(agent_rooms.files_dir(path)) in claude_code.policy_settings(rs["policy"])["sandbox"]["filesystem"]["allowWrite"]
+    assert str(agent_rooms.files_dir(path)) not in claude_code.policy_settings(agents.run_settings(R)["policy"])["sandbox"]["filesystem"]["allowWrite"]
     client.patch(G, json={"shared_files": False})
     assert str(agent_rooms.files_dir(path)) not in \
-        agents.run_settings(R, session="s3", group=path)["settings"]["sandbox"]["filesystem"]["allowWrite"]
+        claude_code.policy_settings(agents.run_settings(R, session="s3", group=path)["policy"])["sandbox"]["filesystem"]["allowWrite"]
 
 
 def test_budget_skip_reset_and_delete(client, topic, mx):

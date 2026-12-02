@@ -9,6 +9,8 @@ import threading
 import time
 from pathlib import Path
 
+from maxxing.engines import claude_code
+
 import pytest
 
 from conftest import wait_for, wait_idle
@@ -496,7 +498,8 @@ def test_a_topic_in_mode_ask_waits_for_the_user_and_always_allow_adds_a_rule(cli
     assert argv[argv.index("--permission-mode") + 1] == "default" and "--dangerously-skip-permissions" not in argv
     spec = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]["maxxing-approval"]
     assert spec["env"]["MAXXING_AGENT_PATH"] == ""          # a session, not an agent: no agent thread, a topic rule
-    assert p["agent_path"] == "" and p["always_rule"] == "Bash(git push)"
+    assert p["agent_path"] == "" and p["always_rule"] == "shell(git push)"
+    assert p["tool_kind"] == "shell"
     approvals.scan()
     assert approvals.requester(p)[1].endswith(f"&session={sid}")
     r = client.post(f"/api/approvals/{p['id']}", json={"decision": "allow", "always": True})
@@ -505,7 +508,7 @@ def test_a_topic_in_mode_ask_waits_for_the_user_and_always_allow_adds_a_rule(cli
     assert json.loads((mx["fake_dir"] / "approve.json").read_text())["behavior"] == "allow"
     t = client.get("/api/workspace/tree").json()
     blog = next(x for pr in t["projects"] for x in pr["topics"] if x["path"] == topic)
-    assert blog["permission_mode"] == "ask" and blog["allowed_tools"] == ["Bash(git push)"]
+    assert blog["permission_mode"] == "ask" and blog["allowed_tools"] == ["shell(git push)"]
     # the next turn: the rule goes with the deny rules, Claude asks for the rest
     client.post(f"/api/sessions/{sid}/messages", json={"text": "NOTOOL again"})
     wait_idle(client, sid)
@@ -584,8 +587,57 @@ def test_always_allow_is_refused_for_an_agent_and_with_deny(client, topic, mx):
     ("mcp__notion__search", {"query": "x"}, "mcp__notion__search"),
 ])
 def test_always_rule_is_narrow(tool, inp, rule):
+    """`rule` is what Claude Code gets (the old always_rule value); the stored rule is the neutral one, whose
+    translation by claude_code.native_rules is exactly `rule`."""
     from maxxing import approvals
-    assert approvals.always_rule({"tool": tool, "input": inp, "agent_path": ""}) == rule
+    from maxxing.engines import claude_code
+    neutral = approvals.always_rule({"tool": tool, "input": inp, "agent_path": ""})
+    assert (claude_code.native_rules(neutral)[0] if neutral else "") == rule
+
+
+@pytest.mark.parametrize("tool,inp,neutral", [
+    ("Bash", {"command": "git status"}, "shell(git status)"),
+    ("Write", {"file_path": "/root/x.md", "content": "hi"}, "edit(/root/x.md)"),
+    ("MultiEdit", {"file_path": "/root/x.md", "edits": []}, "edit(/root/x.md)"),
+    ("NotebookEdit", {"notebook_path": "/root/n.ipynb"}, "edit(/root/n.ipynb)"),
+    ("WebFetch", {"url": "https://Example.com/a"}, "fetch(domain:example.com)"),
+    ("WebSearch", {"query": "x"}, "web_search"),
+    ("TodoWrite", {"todos": []}, "todo"),
+    ("mcp__notion__search", {"query": "x"}, "mcp(notion/search)"),
+    ("mcp__a__b__c", {}, "mcp(a/b__c)"),
+    ("BashOutput", {"bash_id": "1"}, "BashOutput"),
+    ("EnterPlanMode", {}, "EnterPlanMode"),
+    ("Skill", {"skill": "x"}, ""), ("Agent", {"prompt": "x"}, ""), ("Task", {"prompt": "x"}, ""),
+    ("ExitPlanMode", {"plan": "x"}, ""), ("AskUserQuestion", {"questions": []}, ""),
+])
+def test_always_rule_is_neutral_and_a_request_kind_wins(tool, inp, neutral):
+    from maxxing import approvals
+    assert approvals.always_rule({"tool": tool, "input": inp, "agent_path": ""}) == neutral
+    assert approvals.public({"id": "a" * 16, "tool": tool, "input": inp})["tool_kind"] in approvals.TOOL_KINDS
+    # another engine's tool, its kind said by the request: same rule (the name is only a label)
+    assert approvals.always_rule({"tool": "run_shell", "tool_kind": "shell", "input": {"command": "ls"}}) == "shell(ls)"
+    assert approvals.always_rule({"tool": "patch", "tool_kind": "edit", "input": {"file_path": "/a/b"}}) == "edit(/a/b)"
+    assert approvals.always_rule({"tool": "plan_done", "tool_kind": "plan", "input": {}}) == ""
+    assert approvals.always_rule({"tool": "weird", "tool_kind": "bogus", "input": {}}) == "weird"   # unknown kind: other
+
+
+def test_the_approval_mcp_kinds_are_the_contract_kinds():
+    from maxxing import approval_mcp
+    from maxxing.engines.contract import TOOL_KINDS
+    assert tuple(approval_mcp.TOOL_KINDS) == tuple(TOOL_KINDS)
+
+
+def test_old_native_always_rules_still_work_in_a_topic(client, topic):
+    """A topic's `allowed_tools` written before neutral rules (Claude's syntax) is kept, listed and sent as it is."""
+    from maxxing import workspace
+    r = client.patch("/api/workspace/projects/acme/topics/blog", json={"allowed_tools": ["Bash(git push)", "shell(ls)", "Edit(//a/b)"]})
+    assert r.status_code == 200
+    assert workspace.topic_allowed_tools(topic) == ["Bash(git push)", "shell(ls)", "Edit(//a/b)"]
+    from maxxing.engines import claude_code
+    assert [x for r_ in workspace.topic_allowed_tools(topic) for x in claude_code.native_rules(r_)] == \
+        ["Bash(git push)", "Bash(ls)", "Edit(//a/b)"]
+
+
 
 
 def test_a_rule_with_a_lone_surrogate_is_refused_not_a_500(client, topic):
@@ -600,8 +652,9 @@ def test_mode_ask_is_accepted_everywhere(client, topic):
     assert client.put("/api/claude/settings", json={"permission_mode": "ask"}).status_code == 200
     assert client.put("/api/claude/settings", json={"permission_mode": "nope"}).status_code == 400
     assert client.patch("/api/workspace/projects/acme/topics/blog", json={"permission_mode": "ask"}).status_code == 200
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
-    assert spawn.permission_args("ask") == (["--permission-mode", "default"], {})
+    assert claude_code.permission_args("ask") == (["--permission-mode", "default"], {})
 
 
 def test_a_lone_surrogate_in_a_request_keeps_the_list_working_and_can_only_be_denied(client, mx):
@@ -667,7 +720,7 @@ def test_a_topic_in_mode_sandbox_runs_in_claude_codes_sandbox_and_full_access_le
 def test_a_sandboxed_topic_session_cannot_edit_anything_in_its_agents_folder(client, topic, mx):
     from maxxing import agent_guard, config
     folder = config.workspace() / topic
-    deny = agent_guard.topic_settings(topic)["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.topic_policy(topic))["permissions"]["deny"]
     assert f"Edit(/{folder}/agents/**)" in deny      # an agent's .claude/settings.json (hooks), .mcp.json, CLAUDE.md
     assert f"Edit(/{folder}/.maxxing.json)" in deny and f"Edit(/{folder}/.claude/settings.json)" in deny
 
@@ -734,7 +787,7 @@ def test_the_feed_buttons_of_a_request_that_is_gone_end_the_event(client, mx):
 
 def test_a_sandboxed_topic_never_runs_a_path_taking_command_outside_without_asking(topic):
     from maxxing import agent_guard
-    allow = agent_guard.topic_settings(topic)["permissions"]["allow"]
+    allow = claude_code.policy_settings(agent_guard.topic_policy(topic))["permissions"]["allow"]
     assert "Bash(maxxing tasks:*)" in allow
     assert not any(r.startswith(("Bash(maxxing pdf", "Bash(maxxing video")) for r in allow)
 
@@ -742,7 +795,7 @@ def test_a_sandboxed_topic_never_runs_a_path_taking_command_outside_without_aski
 def test_a_sandboxed_separate_copy_cannot_change_its_own_claude_settings(topic, tmp_path):
     from maxxing import agent_guard
     copy = str(tmp_path / "copy")
-    st = agent_guard.topic_settings(topic, copy)
+    st = claude_code.policy_settings(agent_guard.topic_policy(topic, copy))
     assert copy in st["sandbox"]["filesystem"]["allowWrite"]
     deny_write = st["sandbox"]["filesystem"]["denyWrite"]
     assert {f"{copy}/.claude/settings.json", f"{copy}/.mcp.json", f"{copy}/.maxxing.json"} <= set(deny_write)

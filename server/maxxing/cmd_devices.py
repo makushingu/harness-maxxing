@@ -1,5 +1,5 @@
 """`maxxing devices` - the person's devices Claude may use (maxxing/devices), from a terminal.
-Claude uses them with its tools (mcp__harness-devices__*), never with this command.
+Claude uses them with the tools of the `harness-devices` MCP server, never with this command.
 
     maxxing devices list [--json]               devices (online, rights, access), codes and requests waiting
     maxxing devices add [--os linux|darwin|windows|android]

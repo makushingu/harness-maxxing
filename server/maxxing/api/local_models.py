@@ -135,15 +135,44 @@ async def gw_models(request: Request):
                                         "owned_by": m["source"]} for m in d["models"]]}
 
 
+@router.get("/v1/models/{model:path}")
+async def gw_model(model: str, request: Request):
+    """One model (OpenAI clients check the model they were given with it)."""
+    if (e := await asyncio.to_thread(_gate, request)) is not None:
+        return e
+    m = await lm.route(model)
+    if m is None:
+        return _err(404, "model_not_found", f"No local model named {model!r} (GET /v1/models lists them)")
+    return {"id": model, "object": "model", "created": int(time.time()), "owned_by": m["source"]}
+
+
+MAX_UPLOADS = 4                  # multipart bodies (audio files) the gateway holds in memory at once
+_uploads = 0
+
+
 @router.post("/v1/{path:path}")
 async def gw_relay(path: str, request: Request):
+    global _uploads
     if (e := await asyncio.to_thread(_gate, request)) is not None:
         return e
     if path not in RELAYED:
         return _err(404, "not_found", f"Unknown endpoint /v1/{path}")
+    upload = request.headers.get("content-type", "").startswith("multipart/form-data")
+    if upload:
+        if _uploads >= MAX_UPLOADS:
+            return _err(429, "rate_limit_exceeded", "Too many files sent at once: try again in a moment")
+        _uploads += 1
+    try:
+        return await _relay(path, request, upload)
+    finally:
+        if upload:
+            _uploads -= 1
+
+
+async def _relay(path: str, request: Request, upload: bool):
     body = await request.body()
     form, data = None, {}
-    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+    if upload:
         form = await request.form()                  # read from the body already in memory
         model = form.get("model")
     else:
@@ -161,6 +190,7 @@ async def gw_relay(path: str, request: Request):
         return await _harness(path, m, form, data)
     headers = {k: v for k, v in request.headers.items()
                if k.lower() in ("content-type", "accept", "anthropic-version", "anthropic-beta")}
+    headers["accept-encoding"] = "identity"         # the raw bytes are relayed: never a compressed body
     client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5))
     try:
         req = client.build_request("POST", f"{m['base']}/v1/{path}", content=body, headers=headers,
@@ -180,12 +210,27 @@ async def gw_relay(path: str, request: Request):
     return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=keep, background=BackgroundTask(close))
 
 
+MAX_VOICE = 2                    # voice requests of the gateway at once: each waits in a thread of the shared pool
+_voice = 0
+
+
 async def _harness(path: str, m: dict, form, data: dict):
     """A voice model of Harness: Whisper (audio/transcriptions) or Piper (audio/speech), run on this server."""
-    from ..voice import VoiceError
+    global _voice
     want = {"transcript": "audio/transcriptions", "tts": "audio/speech"}[m["kind"]]
     if path != want:
         return _err(400, "invalid_request_error", f"{m['id']} is served on /v1/{want}")
+    if _voice >= MAX_VOICE:          # a queue of transcriptions would starve the other routes of threads
+        return _err(429, "rate_limit_exceeded", "The voice of Harness is busy: try again in a moment")
+    _voice += 1
+    try:
+        return await _harness_run(path, m, form, data, want)
+    finally:
+        _voice -= 1
+
+
+async def _harness_run(path: str, m: dict, form, data: dict, want: str):
+    from ..voice import VoiceError
     try:
         if form is not None:
             f = form.get("file")

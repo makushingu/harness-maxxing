@@ -74,7 +74,6 @@ MAX_RETRIES = 3                          # automatic retries of a Claude job aft
 MAX_SHELL_RETRIES = 5                    # `retries` of a shell job (0 = none, the default)
 LIMIT_RETRY_S = 1800                     # usage limit with no known reset time: try again after this
 LIMIT_RETRY_DELAY_S = 60                 # usage limit: try again this long after the reset (config limit_retry_delay_s)
-LIMIT_RESET_GRACE_S = 900                # "resets 4pm" read at 4:05pm: that reset, not tomorrow's
 TICK_ALIVE_S = 900                       # retries are planned only while the server's tick ran this recently
 RETRY_OVERDUE_S = 3600                   # a retry this late (server down, tick off) is given up: final failure
 ONCE_PAST_S = 60                         # a one-time job may be set at most this long in the past
@@ -1189,9 +1188,11 @@ def _job_env(job: dict) -> dict[str, str]:
     vault keys flagged `expose` (a key limited to topics: only when the job's `topic_path` is one of them)."""
     topic = str(job.get("topic_path") or "")
     try:
+        from .engines import claude_code
         from .sessions import spawn
         env = spawn.base_env()
-        env.update(spawn.auth_env(path=topic))
+        env.update(spawn.vault_env(path=topic))
+        env.update(claude_code.account_env())
     except Exception:
         env = dict(os.environ)
         try:
@@ -1425,86 +1426,28 @@ def _interrupted(cid: str, job: dict, lockf) -> dict | None:
 # =============================================================================================
 # Retries after a transient failure
 # =============================================================================================
-# A Claude job that failed because the plan's usage limit was reached is tried again limit_retry_delay_s after the
-# reset time (read from the answer or from the last limits Claude Code reported, else LIMIT_RETRY_S), unless the
+# A prompt job that failed because the plan's usage limit was reached is tried again limit_retry_delay_s after the
+# reset time (read by the engine's driver from its answer or its last reported limits, else LIMIT_RETRY_S), unless the
 # config's limit_retry is off; one that failed on an API or
 # network error is tried again after RETRY_BACKOFF_S. A shell job is retried only when it has `retries`. A timeout
 # is never retried (the job would most likely time out again). The retry waits in retries.json until the tick
 # starts it: it survives a restart and needs no extra unit.
-# Claude Code's own usage-limit message, at the start of a line (an answer quoting another service's "rate limit" is
-# not one): "Claude AI usage limit reached|<epoch>", "You've hit your limit · resets 4pm", "5-hour limit reached ∙ …"
-_LIMIT_RE = re.compile(r"^\W*(?:claude ai usage limit reached|you(?:'|’)ve hit your (?:\w+ )?limit"
-                       r"|(?:5-hour|session|weekly|opus|sonnet|usage) limit reached)", re.I | re.M)
-# An answer that is Claude Code's API error: "API Error: 529 {…overloaded_error…}", "API Error: Connection error."
-_API_ERROR_RE = re.compile(
-    r"^\W*API Error:?\s*(?:5\d\d|429|overloaded|connection|request timed out|fetch failed|terminated)"
-    r"|overloaded_error|\"type\":\s*\"api_error\"|rate_limit_error", re.I | re.M)
-# The turn's own error (the session's, not free text): API or network trouble
-_ERROR_TRANSIENT_RE = re.compile(
-    r"overloaded|api error|internal server error|bad gateway|service unavailable|gateway time-?out|rate_limit_error"
-    r"|too many requests|connection (?:error|refused|reset|closed)|econnreset|econnrefused|etimedout|enotfound"
-    r"|eai_again|socket hang up|network (?:error|is unreachable)|fetch failed|request timed out"
-    r"|temporarily unavailable|spawn failed", re.I)
-_EPOCH_RE = re.compile(r"limit reached\|(\d{10})")
-# "You've hit your session limit · resets 4pm (UTC)", "resets 4:30pm", "resets 4am (Europe/Paris)"
-_RESETS_RE = re.compile(r"\bresets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?:\s*\(([^)\s]{1,40})\))?", re.I)
+def _driver():
+    from . import engines
+    return engines.driver(engines.active(config.load_config()))
 
 
 def classify_failure(text: str, error: str = "") -> str | None:
-    """Why a Claude turn failed, when it is worth trying again: "limit" (Claude Code's usage-limit message) or
-    "transient" (an API error: overloaded, 5xx, 429, network) or None. Read from the turn's own error and from an
-    answer shaped like those messages only: a real answer may mention a 503 or a "rate limit" of another service.
-    Only the end of a long answer is read (the error comes last)."""
-    text = text or ""
-    tail = text if len(text) <= 2000 else text[-1000:]
-    error = error or ""
-    if _LIMIT_RE.search(error) or _LIMIT_RE.search(tail):
-        return "limit"
-    if _ERROR_TRANSIENT_RE.search(error) or _API_ERROR_RE.search(tail):
-        return "transient"
-    return None
+    """Why a turn failed, when it is worth trying again: "limit" (the plan's usage limit) or "transient" (an API
+    error: overloaded, 5xx, 429, network) or None - as the active engine's driver reads its own messages
+    (`Engine.failure_kind`; every engine at least tells network trouble in the turn's own error)."""
+    return _driver().failure_kind(text or "", error or "")
 
 
 def limit_reset(text: str, now: float) -> float | None:
-    """When the usage limit that stopped a turn resets: the time in an old-style answer ("…limit reached|<epoch>"),
-    else the reset of a full window among the limits Claude Code last reported, else the time in the message
-    ("resets 4pm (UTC)", text_reset). None = unknown."""
-    m = _EPOCH_RE.search(text or "")
-    if m and float(m.group(1)) > now:
-        return float(m.group(1))
-    try:
-        from . import claude_auth
-        lim = claude_auth.limits(now) or {}
-    except Exception:  # noqa: BLE001
-        lim = {}
-    full = [w["resets_at"] for w in (lim.get("five_hour"), lim.get("seven_day"))
-            if isinstance(w, dict) and isinstance(w.get("resets_at"), (int, float)) and w["resets_at"] > now
-            and (w.get("pct") or 0) >= 99.5]
-    return max(full) if full else text_reset(text, now)
-
-
-def text_reset(text: str, now: float) -> float | None:
-    """The reset time said in Claude Code's message ("resets 4pm (UTC)", "resets 4:30pm", "resets 4am"): the next
-    time it is that hour in the zone given (UTC when none or unknown), or one that passed less than
-    LIMIT_RESET_GRACE_S ago (the message was read a moment after the reset). None = no such time."""
-    m = None
-    for m in _RESETS_RE.finditer((text or "")[-2000:]):
-        pass                                           # the last one: the error comes last
-    if m is None:
-        return None
-    hour, minute = int(m.group(1)), int(m.group(2) or 0)
-    if not 1 <= hour <= 12 or minute > 59:
-        return None
-    hour = hour % 12 + (12 if m.group(3).lower() == "p" else 0)
-    try:
-        zone = ZoneInfo(m.group(4)) if m.group(4) else ZoneInfo("UTC")
-    except Exception:  # noqa: BLE001 - "(PST)", a typo: read as UTC
-        zone = ZoneInfo("UTC")
-    local = dt.datetime.fromtimestamp(now - LIMIT_RESET_GRACE_S, zone)
-    at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if at <= local:
-        at = (at.replace(tzinfo=None) + dt.timedelta(days=1)).replace(tzinfo=zone)   # same wall time, next day
-    return at.timestamp()
+    """When the usage limit that stopped a turn resets, as the active engine's driver knows it (the time in its
+    message, the limits it last reported). None = unknown."""
+    return _driver().limit_reset(text or "", now)
 
 
 def limit_retry_on() -> bool:

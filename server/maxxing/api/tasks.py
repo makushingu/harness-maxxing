@@ -436,12 +436,29 @@ def _today() -> dt.date:
 
 
 def summary() -> dict:
-    """Counts used by the dashboard widget: {doing, due_today, overdue, open, items:[task]}."""
+    """Counts used by the dashboard widget: {doing, due_today, overdue, open, items:[task], done_days:[7 counts, oldest
+    first, today last], projects:{id: {name, color}}}."""
     try:
         data = load(copy_=False)
     except CorruptFile as e:
         return {"error": str(e)}
-    today = _today().isoformat()
+    day0 = _today()
+    today = day0.isoformat()
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(config.load_config().get("timezone") or "UTC")
+    except Exception:
+        zone = dt.timezone.utc
+    week = [(day0 - dt.timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    done_days = dict.fromkeys(week, 0)
+    for t in data["tasks"]:
+        if t["status"] == "done" and t.get("done_at"):
+            try:
+                d = dt.datetime.fromtimestamp(t["done_at"], zone).date().isoformat()
+            except (OverflowError, OSError, ValueError):
+                continue
+            if d in done_days:
+                done_days[d] += 1
     open_ = [t for t in data["tasks"] if t["status"] != "done"]
     overdue = [t for t in open_ if t["due"] and t["due"] < today]
     due_today = [t for t in open_ if t["due"] == today]
@@ -449,7 +466,8 @@ def summary() -> dict:
     listed = {id(t) for t in overdue} | {id(t) for t in due_today}
     items = sorted(overdue, key=lambda t: t["due"]) + due_today + [t for t in doing if id(t) not in listed]
     return {"open": len(open_), "doing": len(doing), "due_today": len(due_today),
-            "overdue": len(overdue), "items": items, "today": today}
+            "overdue": len(overdue), "items": items, "today": today, "done_days": list(done_days.values()),
+            "projects": {p["id"]: {"name": p.get("name") or "", "color": p.get("color")} for p in data["projects"]}}
 
 
 # ---- validation -----------------------------------------------------------------------------

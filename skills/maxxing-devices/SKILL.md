@@ -30,6 +30,10 @@ The tools are `mcp__harness-devices__*`; a turn gets them only when a device is 
 How to work:
 - Start with `devices`, then `screenshot`. One tool at a time, never in parallel: each action answers with the new
   screen, look at it before the next one.
+- **Save context** (each picture costs ~1,400 tokens): `look: false` on an action skips its picture when the next step
+  is already known - a click before a `wait`, keys in a row (`type` then `key enter`). A click or anything at a position
+  is then refused until you look again (`screenshot`, `wait`, `ui_tree`); after a blind click, typing is refused too; at
+  most 3 blind actions in a row. Never with `look: false` when the action may open something unexpected.
 - **Several screens**: you see one at a time (the one chosen in Settings -> Devices, the same that Watch shows). If what
   you look for is not there, call `screen` with another number from `devices` instead of telling the user to change
   it. After a switch, take coordinates from the new screenshot only.

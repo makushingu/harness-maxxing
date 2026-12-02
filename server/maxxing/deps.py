@@ -870,7 +870,7 @@ def _drop_legacy_node() -> None:
 
 
 def _up_claude(c: dict, explicit: bool = False) -> tuple[str, str]:
-    """Claude Code updates itself (Settings -> Claude): installed here only when missing, from the pinned build."""
+    """Claude Code updates itself (Settings -> Engine -> Claude Code): installed here only when missing, from the pinned build."""
     inst = installed("claude")
     if inst["version"]:
         return "ok", f"{inst['version']} (updates itself)"

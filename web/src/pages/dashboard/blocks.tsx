@@ -9,6 +9,8 @@ import { NamedIcon, ProgressBar, Sensitive, Skeleton, StatusDot } from '@/compon
 import { reducedMotion } from '@/lib/presence'
 import { Chart, compact } from './charts'
 import { armPrompt } from '@/features/agents/EditWithClaude'
+import { InViewContext } from './inview'
+import { Avatar, Crumbs, Level, Pill, Rings, Spark, toneColor } from './rich'
 
 const Markdown = React.lazy(() => import('@/components/ui/markdown').then((m) => ({ default: m.Markdown })))
 
@@ -21,7 +23,7 @@ function fmtValue(v: string | number, lang: string) {
 /** A number that glides to its value: from 0 when it first shows, from the old value when it changes (ease-out,
  *  ~0.6 s; only the text changes, nothing is laid out again). Strings and reduced motion show the value at once. */
 /** False while the card is below the fold and has not been seen yet (its animations wait, see index.tsx). */
-export const InView = React.createContext(true)
+export const InView = InViewContext
 
 function useCountUp(value: string | number, ms = 600): string | number {
   const inView = React.useContext(InView)
@@ -91,7 +93,10 @@ function Stat({ b, size = 'lg' }: { b: Omit<StatBlock, 'type'>; size?: 'lg' | 'm
   const value = useCountUp(b.value)
   return (
     <div className="grid min-w-0 gap-1">
-      <span className="truncate text-[13px] text-muted-foreground">{b.label}</span>
+      <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+        {b.live && <StatusDot tone={b.tone ?? 'running'} pulse />}
+        <span className="truncate">{b.label}</span>
+      </span>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className={cn('min-w-0 truncate font-semibold tracking-tight', size === 'lg' ? 'text-[28px] leading-9' : 'text-xl leading-7', b.tone && toneText[b.tone])}>
           <Sensitive length={4}>{fmtValue(value, lang)}</Sensitive>
@@ -99,6 +104,50 @@ function Stat({ b, size = 'lg' }: { b: Omit<StatBlock, 'type'>; size?: 'lg' | 'm
         {b.delta != null && b.delta !== '' && <Delta delta={b.delta} />}
       </div>
       {b.hint && <span className="truncate text-xs text-muted-foreground">{b.hint}</span>}
+      {b.spark && b.spark.length > 1 && <Spark points={b.spark} kind={b.spark_kind} tone={b.tone} className="mt-1 h-8 w-full" />}
+    </div>
+  )
+}
+
+/** A stat drawn as a tile: its icon in a tinted chip, the value, then its hint or its curve. In a narrow tile (3 side
+ *  by side in a small card) the label goes under the value. */
+function StatTile({ b, i }: { b: Omit<StatBlock, 'type'>; i: number }) {
+  const lang = useLang()
+  const value = useCountUp(b.value)
+  const col = b.tone ? toneColor[b.tone] : 'var(--primary)'
+  const label = (
+    <>
+      <span className="truncate">{b.label}</span>
+      {b.live && <StatusDot tone={b.tone ?? 'running'} pulse className="ml-auto" />}
+    </>
+  )
+  return (
+    <div className="@container/tile mx-rise min-w-0 overflow-hidden rounded-xl border bg-sunken" style={{ '--i': i } as React.CSSProperties}>
+      <div className="flex h-full flex-col gap-1.5 p-2.5 @[140px]/tile:gap-2 @[140px]/tile:p-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {b.icon && (
+            <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4"
+              style={{ background: `color-mix(in oklch, ${col} 14%, transparent)`, color: `color-mix(in oklch, ${col} 85%, var(--foreground))` }}>
+              <NamedIcon name={b.icon} className={cn(b.live && b.icon === 'loader' && 'animate-spin [animation-duration:2.4s]')} />
+            </span>
+          )}
+          <span className="hidden min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-muted-foreground @[140px]/tile:flex">{label}</span>
+          <span className={cn('min-w-0 truncate text-xl font-semibold tracking-tight tabular-nums @[140px]/tile:hidden', b.tone && toneText[b.tone])}>
+            <Sensitive length={4}>{fmtValue(value, lang)}</Sensitive>
+          </span>
+        </div>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground @[140px]/tile:hidden">{label}</span>
+        <div className="hidden min-w-0 flex-col gap-1 @[140px]/tile:flex @[230px]/tile:flex-row @[230px]/tile:items-end @[230px]/tile:justify-between @[230px]/tile:gap-2">
+          <div className="grid min-w-0">
+            <span className={cn('truncate font-semibold leading-8 tracking-tight tabular-nums', String(b.value).length > 7 ? 'text-lg' : 'text-2xl', b.tone && toneText[b.tone])}>
+              <Sensitive length={4}>{fmtValue(value, lang)}</Sensitive>
+            </span>
+            {b.delta != null && b.delta !== '' && <Delta delta={b.delta} />}
+            {b.hint && <span className="truncate text-xs text-muted-foreground">{b.hint}</span>}
+          </div>
+          {b.spark && b.spark.length > 1 && <Spark points={b.spark} kind={b.spark_kind} tone={b.tone} className="h-7 w-full shrink-0 @[230px]/tile:mb-1 @[230px]/tile:h-8 @[230px]/tile:w-[52%] @[230px]/tile:max-w-28" />}
+        </div>
+      </div>
     </div>
   )
 }
@@ -287,6 +336,16 @@ export function BlockView({ block }: { block: Block }) {
     case 'stat':
       return <Stat b={block} />
     case 'stats':
+      if (block.items.some((it) => it.icon))
+        return (
+          <div className="@container">
+            <div className={cn('grid gap-2', block.items.length === 2 ? 'grid-cols-2' : block.items.length === 3 ? 'grid-cols-3' : 'grid-cols-2 @xl:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]')}>
+              {block.items.map((it, i) => (
+                <StatTile key={i} b={it} i={i} />
+              ))}
+            </div>
+          </div>
+        )
       return (
         <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(110px,1fr))]">
           {block.items.map((it, i) => (
@@ -351,23 +410,33 @@ export function BlockView({ block }: { block: Block }) {
           {block.items.map((it, i) => {
             const inner = (
               <>
-                {it.status && <StatusDot tone={it.status} className="mt-[7px] self-start" />}
-                {it.icon ? (
+                {it.avatar ? (
+                  <span className="relative shrink-0">
+                    <Avatar a={it.avatar} />
+                    {it.status && <StatusDot tone={it.status} className="absolute -right-0.5 -top-0.5 ring-2 ring-card" />}
+                  </span>
+                ) : (
+                  it.status && <StatusDot tone={it.status} className="mt-[7px] self-start" />
+                )}
+                {it.avatar ? null : it.icon ? (
                   <NamedIcon name={it.icon} className="mt-0.5 shrink-0 self-start text-muted-foreground" />
                 ) : it.emoji ? (
                   <span aria-hidden className="w-5 shrink-0 text-center">{it.emoji}</span>
                 ) : null}
                 <span className="grid min-w-0 flex-1">
-                  <span className="truncate text-sm">
+                  <span className={cn('truncate text-sm', it.avatar && 'font-medium')}>
                     <Sensitive length={10}>{it.title}</Sensitive>
                   </span>
-                  {it.subtitle && (
+                  {it.crumbs?.length ? (
+                    <Crumbs parts={it.crumbs} />
+                  ) : it.subtitle ? (
                     <span className="truncate text-xs text-muted-foreground">
                       <Sensitive length={8}>{it.subtitle}</Sensitive>
                     </span>
-                  )}
+                  ) : null}
                 </span>
-                {it.value != null && (
+                {!!it.level && <Level n={it.level} />}
+                {it.badge ? <Pill text={it.badge.text} tone={it.badge.tone} live={it.badge.live} /> : it.value != null && (
                   <span className="shrink-0 text-sm font-medium tabular-nums">
                     <Sensitive length={3}>{fmtValue(it.value, lang)}</Sensitive>
                   </span>
@@ -375,7 +444,7 @@ export function BlockView({ block }: { block: Block }) {
                 {it.href && <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:opacity-100" />}
               </>
             )
-            const cls = 'group flex min-h-10 items-center gap-2.5 rounded-md px-2 py-1.5'
+            const cls = cn('group flex min-h-10 items-center gap-2.5 rounded-md px-2', it.avatar ? 'py-2' : 'py-1.5')
             return (
               <li key={i} {...rise(i)}>
                 {it.href ? (
@@ -456,6 +525,8 @@ export function BlockView({ block }: { block: Block }) {
       )
     case 'timeline':
       return <Timeline b={block} />
+    case 'rings':
+      return <Rings items={block.items} title={block.title} icon={block.icon} />
     default:
       return null
   }

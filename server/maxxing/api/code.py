@@ -7,7 +7,6 @@ import contextlib
 import json
 import logging
 import re
-import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -17,7 +16,7 @@ from pydantic import BaseModel, Field
 from .. import codediff, config, gitview
 from ..gitsafe import GitError
 from ..security import require_auth
-from ..sessions import spawn, store
+from ..sessions import journal, store
 
 router = APIRouter(tags=["code"], dependencies=[Depends(require_auth)])
 log = logging.getLogger("maxxing.code")
@@ -289,19 +288,13 @@ async def message(body: MessageIn):
 
 
 def _ask_claude(system: str, prompt: str, failed: str) -> str:
-    """One short answer of Claude (MESSAGE_MODEL, no tools, no session): commit messages, PR descriptions."""
-    cmd = [spawn.claude_bin(), "-p", "--output-format", "json", "--model", MESSAGE_MODEL, "--tools", "",
-           "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", system]
-    try:
-        p = subprocess.run(cmd, input=prompt.encode("utf-8", "replace").decode("utf-8"), capture_output=True,
-                           text=True, timeout=90, cwd=config.state_dir("claude-titles"),
-                           env=spawn.claude_env(None, "default"))
-        data = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        log.info("short Claude call failed: %s", e)
-        raise GitError(502, "no_message", failed) from None
-    text = str((data or {}).get("result") or "").strip().strip("`").strip()
-    if p.returncode != 0 or not text or (data or {}).get("is_error"):
+    """One short answer of the active engine (MESSAGE_MODEL = its small model, no tools, no session): commit
+    messages, PR descriptions."""
+    from .. import engines
+    r = engines.quick(prompt, system=system, model=MESSAGE_MODEL, timeout=90, cwd=str(config.state_dir("claude-titles")))
+    text = r["text"].strip().strip("`").strip()
+    if not r["ok"] or not text:
+        log.info("short call failed: %s", r["error"])
         raise GitError(502, "no_message", failed)
     return text
 
@@ -319,21 +312,11 @@ PR_PROMPT = (
 def _conversation(sid: str, limit: int = CONVERSATION_CHARS) -> str:
     """What the user asked and what Claude answered at the end of each turn (no tool calls), the newest kept."""
     parts: list[str] = []
-    try:
-        with open(store.log_path(sid), errors="replace") as f:
-            for ln in f:
-                if '"mx_user"' not in ln and '"result"' not in ln:
-                    continue
-                try:
-                    ev = json.loads(ln)
-                except ValueError:
-                    continue
-                if ev.get("type") == "mx_user" and (ev.get("text") or "").strip():
-                    parts.append("User: " + ev["text"].strip()[:4000])
-                elif ev.get("type") == "result" and isinstance(ev.get("result"), str) and ev["result"].strip():
-                    parts.append("Claude: " + ev["result"].strip()[:4000])
-    except OSError:
-        return ""
+    for ev in journal.read(sid, ("mx_user", "result")):
+        if ev.get("type") == "mx_user" and (ev.get("text") or "").strip():
+            parts.append("User: " + ev["text"].strip()[:4000])
+        elif ev.get("type") == "result" and isinstance(ev.get("final_text"), str) and ev["final_text"].strip():
+            parts.append("Claude: " + ev["final_text"].strip()[:4000])
     return "\n\n".join(parts)[-limit:]
 
 

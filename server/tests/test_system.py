@@ -336,6 +336,7 @@ def test_usage(client, org, monkeypatch):
                            "seven_day": {"utilization": 7, "resets_at": None}})
     monkeypatch.setattr(httpx, "get", fake_get)
     u = client.get("/api/usage?force=1").json()
+    assert u.pop("engine")["provider"] == "claude"              # the active engine and what pays it (the sidebar)
     assert seen["url"] == health.USAGE_URL and seen["headers"]["anthropic-beta"] == "oauth-2025-04-20"
     assert seen["headers"]["Authorization"] == "Bearer tok"
     assert u == {"available": True, "five_hour": {"pct": 42.0, "resets_at": 1791633600.0},
@@ -440,9 +441,10 @@ def test_plan_names_and_an_ultra_plan_without_a_five_hour_window(client, org, mo
         "seven_day": {"utilization": 0.4, "resetsAt": time.time() + 86400}}})
     u = client.get("/api/usage").json()
     assert u["plan"] == "Ultra" and u["five_hour"] is None and u["seven_day"]["pct"] == 40.0
-    w = widgets.usage()
-    assert w["blocks"][0]["type"] == "markdown" and "Ultra" in w["blocks"][0]["text"]
-    assert [b["value"] for b in w["blocks"] if b["type"] == "progress"] == [40.0]
+    w = widgets.server()
+    rings = [b for b in w["blocks"] if b["type"] == "rings"]
+    assert len(rings) == 1 and rings[0]["title"].endswith("· Ultra") and [r["value"] for r in rings[0]["items"]] == [40.0]
+    assert any(b["type"] == "markdown" and "Ultra" in b["text"] for b in w["blocks"])
     assert claude_auth.auth_method()[1].endswith("(Ultra plan)")
     f.unlink()
     assert client.get("/api/usage").json()["plan"] is None
@@ -461,7 +463,7 @@ def test_a_deeply_nested_credentials_file_is_an_unknown_plan(client, org, monkey
     assert claude_auth.plan_name() is None
     assert claude_auth.auth_method() == ("credentials", "Signed in with `claude` on this server")
     assert client.get("/api/usage").status_code == 200
-    widgets.usage()
+    widgets.server()
     f.unlink()
 
 

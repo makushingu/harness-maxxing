@@ -17,7 +17,8 @@ from pydantic import BaseModel, Field, field_validator
 from .. import media, security, streamcap
 from .. import uploads as upload_limits
 from ..security import require_auth
-from ..sessions import costfix, limitretry, maintenance, opened, service, wake
+from ..engines import claude_costfix as costfix
+from ..sessions import limitretry, maintenance, opened, service, wake
 from ..sessions.service import SessionError
 
 router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(require_auth)])

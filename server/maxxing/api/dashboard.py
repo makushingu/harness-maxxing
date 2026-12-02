@@ -81,6 +81,8 @@ def _defs() -> list[dict[str, Any]]:
     saved_hidden = saved_hidden if isinstance(saved_hidden, list) else []
     # never arranged (no saved order): the default set; once saved, exactly what the user chose
     hidden = {x for x in saved_hidden if isinstance(x, str)} if order else widgets.default_hidden()
+    if "usage" in order and "usage" not in hidden and "server" in hidden:
+        hidden.discard("server")        # the old "Claude usage" card lives in "Server and usage" now: still shown
     rank = {wid: i for i, wid in enumerate(order)}
     # stable: unknown ids keep the default order, after the saved ones; "Make it yours" stays last until placed
     defs.sort(key=lambda d: rank.get(d["id"], len(order) + (d["id"] == custom.id)))

@@ -1,6 +1,6 @@
 """Devices: Claude uses the user's own computers and phones (computer use), the user watches and takes over.
 
-    session (claude -p) --stdio MCP--> devices_mcp.py --loopback HTTP + the turn's token--> POST /api/devices/mcp/<sid>
+    session (the engine) --stdio MCP--> devices_mcp.py --loopback HTTP + the turn's token--> POST /api/devices/mcp/<sid>
        server: devices/ (store, hub, tools) --WS /api/devices/ws (out of the device, Bearer)--> Harness Link
     UI: Settings -> Devices, WS /api/devices/<id>/live (pictures + the person's input)
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .. import config
 
-MCP_NAME = "harness-devices"                   # Claude Code's MCP server name: tools are mcp__harness-devices__*
+MCP_NAME = "harness-devices"                   # the name of its MCP server in every engine
 PROTOCOL = 2
 ID_RE = re.compile(r"^dev_[0-9a-f]{8}\Z")
 OSES = ("linux", "darwin", "windows", "android")

@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 
 from conftest import all_events, wait_idle
-from maxxing.sessions import costfix, normalize, store
+from maxxing.engines import claude_costfix as costfix
+from maxxing.sessions import normalize, store
 
 
 def test_turn_cost_is_the_increase_of_the_thread_total():

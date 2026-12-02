@@ -19,12 +19,12 @@ Extensions live in `<workspace>/extensions/<id>/` (workspace from `maxxing statu
 - **Overview view** (Agents page): `manifest.json` (`"type": "view"`, `"agents_view": {...}`) + `agents-view.html`. Listed
   in the view menu of the Overview; draws the agents its own way. See "Overview view" below.
 
-## Built-in Shopify widget
-"Connect my Shopify store" needs no extension: guide the user to create a custom app in Shopify admin
-(Settings → Apps and sales channels → Develop apps → Create an app → Admin API scopes `read_orders`
-→ Install → reveal the `shpat_…` token) and to add `SHOPIFY_STORE` (`myshop.myshopify.com`) and
-`SHOPIFY_ADMIN_TOKEN` in Settings → Keys. For more shop figures (products, ads, other platforms),
-build extra widgets: they sit next to it on the dashboard.
+## Shop sales (Shopify, WooCommerce, Stripe…)
+There is no built-in shop widget: build an extension. Shopify: a custom app in Shopify admin (Settings → Apps and
+sales channels → Develop apps → Create an app → Admin API scopes `read_orders` → Install → reveal the `shpat_…`
+token), keys `SHOPIFY_STORE` (`myshop.myshopify.com`) and `SHOPIFY_ADMIN_TOKEN` in Settings → Keys, read with the
+Admin GraphQL API (`orders`, paginated) from `api.py`; a `stats` row with icons, a `chart` of the last 14 days and a
+`list` of the latest orders.
 
 ## Which kind? (and never the product code)
 | The user wants… | Build |
@@ -63,11 +63,18 @@ authors to add something an extension can do.
 ## Card schema
 ```
 Card  = {title?, status?: "ok"|"warn"|"error", link?: "/route or https://…", blocks: [Block], updated?: unix}
-Block = {type:"stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error"}
+Block = {type:"stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error", icon?, live?: true,
+         spark?: [numbers], spark_kind?: "line"|"bar"}      a stats row with icons = tiles; spark = small curve
       | {type:"stats", items:[stat…]}
-      | {type:"list", items:[{title, subtitle?, value?, href?, status?, icon?}], empty?: "text when no items",
+      | {type:"list", items:[{title, subtitle?, crumbs?: [str], value?, href?, status?, icon?,
+         avatar?: {emoji?, text?, color?}, badge?: {text, tone?, live?}, level?: 0-3}], empty?: "text when no items",
          grid?: true}                                       grid = tiles side by side (shortcuts, examples)
                                                             icon = icon name (as the manifest), accent-coloured
+                                                            crumbs = "a › b"; avatar = round chip (color
+                                                            "hue/chroma" or #rrggbb); badge = pill instead of
+                                                            value (live = running); level = priority bars
+      | {type:"rings", items:[{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}], title?, icon?}
+                                                            round gauges (CPU, quota, goal reached)
       | {type:"chart", kind:"bar"|"line", series:[{name, points:[[x, y], …]}], unit?}
       | {type:"table", columns:[str], rows:[[cell, …]]}
       | {type:"progress", label, value, max, hint?}

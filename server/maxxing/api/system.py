@@ -402,7 +402,9 @@ def changelog(limit: int = Query(10, ge=1, le=500)):
 
 @router.get("/usage")
 async def usage(force: bool = False):
-    return await asyncio.to_thread(health.usage, force)
+    def run() -> dict:                                 # + the active engine and what pays it (the sidebar's quota)
+        return {**health.usage(force), "engine": health.engine_usage()}
+    return await asyncio.to_thread(run)
 
 
 # ---- hourly: move an install still on archives to git, optional registration heartbeat -------------

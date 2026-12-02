@@ -17,8 +17,8 @@ runs on it from left to right. A card further down the page waits until you scro
 When the notifications panel opens or closes, the cards slide to their new place. Everything stays still when
 your system asks for reduced motion.
 
-A new install shows Activity, Server, Today's schedule, Tasks and **Make it yours**. The others are hidden
-until you need them (**Edit layout** shows them); Shopify appears by itself once a store is connected.
+A new install shows Activity, Server and usage, Today's schedule, Tasks and **Make it yours**. The others are hidden
+until you need them (**Edit layout** shows them).
 
 **Make it yours** is the card at the end: click an example ("Today's Shopify sales", "Visitors on my
 website"...) and a new session opens in `system/harness` with the request already typed - send it, and
@@ -29,30 +29,17 @@ that shows ...". Hide the card with **Edit layout** once you have yours.
 
 | Widget | Shows |
 |---|---|
-| Activity | recent sessions, running turns, unread answers in green (before the first session: where to start) |
-| Tasks | in progress, due today, overdue |
+| Activity | sessions running, unread and active today, today's tokens with a 14-day curve, the latest sessions with their project's chip (emoji and colour) and a "Running" pill (before the first session: where to start) |
+| Tasks | a ring of the tasks done over 7 days with a bar per day, in progress, due today, overdue, the urgent tasks with their due date (red when late) and priority |
 | Today's schedule | the day of your scheduled jobs on a 00:00 - 24:00 line: one row per job, runs done (green, red if failed), runs still to come (hollow), the one running now (pulsing) and a "now" line; a job that runs too often for round dots gets thin bars, one per run at its exact time, and a job that runs every minute or so a band (done up to now, planned after); hover a dot or a bar for its time and duration |
 | Scheduled jobs | next runs and recent failures |
-| Server | CPU, memory, disk, uptime, health issues |
+| Server and usage | the usage of the active engine as round gauges - a Claude plan (5-hour window, week; the same figures as the bottom of the sidebar), a ChatGPT plan with Codex (its windows, once a turn has run), the credits of an OpenRouter key - then CPU, memory and disk as bars, uptime, health issues; an engine on an API key has no quota to show: only the server |
 | Memory backup | last run, age, repository |
 | Telegram | bot and link status |
-| Shopify | revenue today and over 7 days (vs the week before), orders today, orders to ship, 14-day revenue chart, latest orders — once a store is connected (below); beyond 5000 orders in 14 days it warns that older days are incomplete |
 | Make it yours | how to get your own widgets, with examples that open a session ready to send |
-| Claude usage | *on for new installs* (Settings -> Usage -> Show plan usage): plan usage windows, the same as the bars at the bottom of the sidebar (read from the last Claude answer; when none came for 10 minutes it asks an undocumented Anthropic endpoint, which may stop working; when that endpoint fails or asks to wait, the last figures read from Claude stay shown). |
 
-## Connect a Shopify store
-
-The Shopify widget shows a "Connect your store" card until you add two keys:
-
-1. In Shopify admin: **Settings → Apps and sales channels → Develop apps → Create an app**, then
-   **Configure Admin API scopes** → tick `read_orders` → **Install app** → reveal the **Admin API
-   access token** (`shpat_…`, shown once).
-2. In Harness Maxxing: **Settings → Keys** → add `SHOPIFY_STORE` = `myshop.myshopify.com` and
-   `SHOPIFY_ADMIN_TOKEN` = the token.
-
-The widget refreshes every 2 minutes (or with its refresh button) and only reads orders. Another
-shop (WooCommerce, Stripe, PrestaShop…)? Ask Claude for a widget: it builds an extension the same
-way (see below).
+Your shop's sales (Shopify, WooCommerce, Stripe, PrestaShop…), your site's visitors, an ads account: ask Claude
+for a widget, it builds an extension that reads them (see below).
 
 ## Writing your own widget
 
@@ -73,7 +60,7 @@ The fastest way: ask Claude in a session, "create a dashboard widget that shows 
 ```
 
 The id (folder name) is a lowercase slug: letters, digits, dashes. Reserved ids: `activity`,
-`tasks`, `day`, `crons`, `server`, `backup`, `telegram`, `shopify`, `usage`, `customize`. A folder whose name is
+`tasks`, `day`, `crons`, `server`, `backup`, `telegram`, `customize`. A folder whose name is
 not valid UTF-8 is ignored.
 
 ### 2. manifest.json
@@ -130,11 +117,21 @@ Never hard-code a token: store it in Settings -> Keys and read it with `ctx["sec
 ```
 Card  = {title?, status?: "ok"|"warn"|"error", link?, blocks: [Block], updated?}
 Block =
-  {type: "stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error"}
+  {type: "stat", label, value, hint?, delta?, tone?: "ok"|"warn"|"error", icon?, live?, spark?, spark_kind?}
+                                                            icon: a stats row with icons is drawn as tiles
+                                                            live: a pulsing dot; spark: [numbers] = a small
+                                                            curve ("line") or bars ("bar"), oldest first
 | {type: "stats", items: [stat, ...]}                      several stats in a row
-| {type: "list", items: [{title, subtitle?, value?, href?, status?, icon?, emoji?}], empty?, grid?}
+| {type: "list", items: [{title, subtitle?, crumbs?, value?, href?, status?, icon?, emoji?, avatar?, badge?, level?}],
+   empty?, grid?}
                                                             grid: true = tiles side by side (shortcuts)
                                                             icon: an icon name (below), drawn like the app's
+                                                            crumbs: ["acme", "blog"] = "acme › blog"
+                                                            avatar: {emoji?, text?, color?} = a round chip
+                                                            badge: {text, tone?, live?} = a pill on the right
+                                                            level: 1-3 small bars (a priority)
+| {type: "rings", items: [{label, value, max, hint?, format?: "percent"|"fraction", tone?, spark?}], title?, icon?}
+                                                            round gauges side by side (title: in one box)
 | {type: "chart", kind: "bar"|"line", series: [{name, points: [[x, y], ...]}], unit?}
                                                             y: a number (or a number as text, "40");
                                                             null = a point without a value (a gap)

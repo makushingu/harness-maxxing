@@ -359,7 +359,7 @@ def test_names_that_redirect_git_python_node_or_tls_are_never_exported(mx):
     v = config.load_secrets()["vault"]
     config.set_secret("vault", {**v, **{n: {"value": "/x", "expose": True} for n in DANGEROUS_NAMES}})
     assert vault.exposed_env() == {"GITHUB_TOKEN": "x"}
-    assert spawn.auth_env(keys=["GITHUB_TOKEN", *DANGEROUS_NAMES]) == {"GITHUB_TOKEN": "x"}
+    assert spawn.vault_env(keys=["GITHUB_TOKEN", *DANGEROUS_NAMES]) == {"GITHUB_TOKEN": "x"}
 
 
 def test_import_skips_claude_settings():

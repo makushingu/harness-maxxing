@@ -373,7 +373,23 @@ See [Harness Browser](33-browser.md).
 | `maxxing local-models key new NAME` / `key revoke ID` | another key (shown once) / stop a key |
 | `maxxing local-models server add URL` / `server rm URL` | serve an OpenAI-compatible engine the scan does not find (another port or machine) |
 
-See [Local models](40-local-models.md).
+See [Local models](52-local-models.md).
+
+## Engines
+
+| Command | Purpose |
+|---|---|
+| `maxxing engines list [--json]` | the active engine, and what each engine can do and is missing (not installed, no key, not signed in) |
+| `maxxing engines use ENGINE` | switch the whole of Harness to an engine (as **Switch all of Harness to …** in Settings -> Engine); refused with the reason when something is missing |
+| `maxxing engines install ENGINE` | install the pinned version of an engine |
+| `maxxing engines model ENGINE MODEL [--small]` | an engine's default model; `--small`: its small model (titles, summaries) |
+| `maxxing engines favorite ENGINE MODEL [--remove]` | a model offered in the chat's model menu |
+| `maxxing engines provider PROVIDER KEY` | the entry of Settings -> Keys used for a key provider (`maxxing engines provider openrouter OPENROUTER_API_KEY`) |
+| `maxxing engines accounts [ENGINE] [--json]` / `accounts use ENGINE ID` | the subscription accounts of an engine (never a credential) / make one the active account |
+| `maxxing engines test ENGINE [--only WORD] [--json]` | run the conformance scenarios against an engine of your own (its folder, or its id in `<workspace>/engines`) |
+
+`ENGINE` = `claude-code`, `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok` or
+`antigravity`. See [Engines](40-engines.md) and [Several accounts per engine](44-engine-accounts.md).
 
 ## Memory and sessions
 

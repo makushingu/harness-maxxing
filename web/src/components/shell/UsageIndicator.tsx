@@ -4,7 +4,7 @@ import { useUsage } from '@/lib/queries'
 import { fmtDate, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
-import type { UsageWindow } from '@/lib/types'
+import type { UsagePayload, UsageWindow } from '@/lib/types'
 import { Sensitive, Tooltip } from '@/components/ui'
 import { usePulseOnChange, useTween } from '@/lib/useTween'
 import { MeterValue, RingArc, toneText, type MeterTone } from './Meter'
@@ -118,6 +118,48 @@ function ClaudeMark({ className, style }: { className?: string; style?: CSSPrope
  *  tooltip; a link to Settings -> Usage. The ring keeps its size and place in both states (only the text around it
  *  changes), and it is the same link, so the keyboard focus survives folding. Nothing without plan usage. */
 export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
+  const { data: u } = useUsage(true, true)
+  // another engine or another provider pays the models: its own entry (credits of the key), not the Claude plan
+  if (u?.engine && u.engine.provider !== 'claude') return <EngineQuota e={u.engine} collapsed={collapsed} />
+  return <ClaudePlanStatus collapsed={collapsed} />
+}
+
+/** The sidebar's entry (a link to Settings -> Usage, as the Claude plan's) when the active engine is not paid by the Claude plan: "OpenCode · OpenRouter" and what is left
+ *  of the key's credits (a ring when the key has a limit). Nothing to read (another provider): the engine's name only. */
+function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
+  const t = useT()
+  const q = e.quota
+  const pct = q && q.limit ? Math.min(100, Math.max(0, Math.round((q.used / q.limit) * 100))) : null
+  const usd = (n: number) => '$' + n.toFixed(2)
+  const detail = q ? (q.remaining != null ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
+  const heading = `${e.label} · ${e.provider_label}`
+  return (
+    <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
+      <Link
+        to="/settings/usage"
+        aria-label={`${heading}: ${detail}`}
+        data-testid="status-engine"
+        className={cn(
+          'flex h-[50px] min-w-0 items-center gap-2.5 rounded-md px-0.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          collapsed && 'w-11 justify-center px-0',
+        )}
+      >
+        <svg viewBox="0 0 40 40" className="size-10 shrink-0 -rotate-90" aria-hidden>
+          <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className="stroke-muted" />
+          {pct != null && <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" strokeLinecap="round" className={pct >= 90 ? 'stroke-destructive' : pct >= 70 ? 'stroke-warning' : 'stroke-primary'} strokeDasharray={`${Math.max(2, (pct / 100) * 100.5)} 100.5`} />}
+        </svg>
+        {!collapsed && (
+          <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
+            <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
+            <span className="truncate font-mono text-[11.5px] whitespace-nowrap text-muted-foreground"><Sensitive length={8}>{detail}</Sensitive></span>
+          </span>
+        )}
+      </Link>
+    </Tooltip>
+  )
+}
+
+function ClaudePlanStatus({ collapsed }: { collapsed?: boolean }) {
   const t = useT()
   const lang = useLang()
   const c = useClaudeRing()

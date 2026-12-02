@@ -148,7 +148,7 @@ function KindPanel({ st, tab }: { st: LocalModelsStatus; tab: KindTab }) {
   const t = useT()
   const list = ofKind(st, tab)
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {(tab === 'dictation' || tab === 'voice') && <HarnessUses st={st} tab={tab} />}
       {['text', 'vision', 'images', 'video'].includes(tab) && <NoGpu st={st} images={tab === 'images' || tab === 'video'} />}
       <Models st={st} models={list} title={t('local.models.title')} empty={t('local.models.none')} codeFilter={tab === 'text'} />
@@ -203,7 +203,7 @@ export default function LocalModelsPage() {
         ) : isKindTab(tab) ? (
           <KindPanel key={tab} st={st} tab={tab} />
         ) : tab === 'access' ? (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <Access st={st} />
             <Keys st={st} />
           </div>

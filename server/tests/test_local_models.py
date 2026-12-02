@@ -53,6 +53,16 @@ class FakeOllama(BaseHTTPRequestHandler):
                 self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")
             return
+        if self.path == "/v1/embeddings" and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            import gzip                              # an engine (or a proxy in front of it) that compresses
+            data = gzip.compress(json.dumps({"ok": self.path, "model": body.get("model")}).encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path in ("/v1/chat/completions", "/v1/messages", "/v1/embeddings"):
             return self._json({"ok": self.path, "model": body.get("model")})
         self._json({"error": "no"}, 404)
@@ -177,6 +187,40 @@ def test_the_gateway_lists_and_relays_with_either_header(on):
     assert SEEN[-1]["auth"] is None and SEEN[-1]["key"] is None       # our key never reaches the model server
 
 
+def test_the_gateway_answers_for_one_model(on):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    r = anon.get("/api/local-models/v1/models/llama3.2:3b", headers=h)
+    assert r.status_code == 200 and r.json()["id"] == "llama3.2:3b" and r.json()["object"] == "model"
+    r = anon.get("/api/local-models/v1/models/gpt-9", headers=h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+    assert anon.get("/api/local-models/v1/models/llama3.2:3b").status_code == 401
+
+
+def test_a_loop_on_an_unknown_model_does_not_rescan_every_time(on, monkeypatch):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    discover, fresh = lm.discover, []
+
+    async def counted(f=False):
+        fresh.append(f)
+        return await discover(f)
+    monkeypatch.setattr(lm, "discover", counted)
+    anon = _anon(on)
+    for _ in range(20):
+        assert anon.post("/api/local-models/v1/chat/completions", headers=h, json={"model": "gpt-9"}).status_code == 404
+    assert fresh.count(True) <= 1
+
+
+def test_a_compressed_engine_reply_reaches_the_client_readable(on):
+    on.get("/api/local-models")
+    key = on.get("/api/local-models/key").json()["value"]
+    r = _anon(on).post("/api/local-models/v1/embeddings", headers={"Authorization": f"Bearer {key}"},
+                       json={"model": "nomic-embed-text:latest", "input": "x"})
+    assert r.status_code == 200 and r.json() == {"ok": "/v1/embeddings", "model": "nomic-embed-text:latest"}
+
+
 def test_the_gateway_streams(on):
     on.get("/api/local-models")
     key = on.get("/api/local-models/key").json()["value"]
@@ -226,6 +270,44 @@ def test_a_new_default_key_replaces_the_old_one(on):
     assert anon.get("/api/local-models/v1/models", headers={"Authorization": f"Bearer {new}"}).status_code == 200
 
 
+def test_two_first_uses_at_once_make_one_default_key_kept_in_the_vault(client, monkeypatch):
+    import time
+    load = lm._load
+
+    def slow_load():
+        data = load()
+        time.sleep(0.05)                 # both callers read the file before either writes
+        return data
+    monkeypatch.setattr(lm, "_load", slow_load)
+    set_secret, calls = config.set_secret, []
+
+    def late_first_write(name, value):
+        calls.append(value)
+        if len(calls) == 1:
+            time.sleep(0.3)              # the first key's vault write lands after the second key's
+        set_secret(name, value)
+    monkeypatch.setattr(config, "set_secret", late_first_write)
+    threads = [threading.Thread(target=lm.ensure_default_key) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(1 for k in load()["keys"] if k.get("default")) == 1
+    assert lm.default_key_value()
+
+
+def test_a_key_check_reads_the_file_only_when_it_changed(client, monkeypatch):
+    _, value = lm.create_key("app")
+    read, reads = config.read_json, []
+    monkeypatch.setattr(config, "read_json", lambda *a, **k: reads.append(1) or read(*a, **k))
+    assert all(lm.check_key(value) for _ in range(30))
+    assert len(reads) <= 1
+    k2, v2 = lm.create_key("other")                  # a new key is seen at once
+    assert lm.check_key(v2) == k2["id"]
+    lm.revoke_key(k2["id"])
+    assert lm.check_key(v2) is None and lm.check_key(value)
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})
@@ -234,6 +316,16 @@ def test_backends_are_checked_and_listed(on):
     added = [s for s in servers if s["added"]]
     assert added == [{"source": "http://127.0.0.1:9", "base": "http://127.0.0.1:9", "ok": False, "count": 0,
                       "added": True}]
+
+
+def test_the_gateway_itself_cannot_be_added_as_an_engine(on, capsys):
+    from maxxing import cli
+    own = [f"http://127.0.0.1:{config.local_port()}/api/local-models/v1", "https://ui.example.com/api/local-models"]
+    for url in own:
+        r = on.put("/api/local-models/backends", json={"urls": [url]})
+        assert r.status_code == 400, url
+    assert on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9"]}).status_code == 200
+    assert cli.main(["local-models", "server", "add", own[0]]) == 2 and "own address" in capsys.readouterr().err
 
 
 def test_the_page_says_what_each_model_does(on, localai):
@@ -310,6 +402,19 @@ def test_the_voice_of_harness_is_listed_and_served_like_the_other_models(on, har
     assert r.status_code == 400 and "audio/speech" in r.json()["error"]["message"]
 
 
+def test_the_voice_of_harness_takes_a_few_requests_at_once(on, harness_voice, monkeypatch):
+    from maxxing.api import local_models as gw
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    speak = lambda: anon.post("/api/local-models/v1/audio/speech", headers=h,  # noqa: E731
+                              json={"model": "harness/piper", "input": "Salut", "response_format": "wav"})
+    assert speak().status_code == 200 and gw._voice == 0               # the slot is given back
+    monkeypatch.setattr(gw, "_voice", gw.MAX_VOICE)                   # every slot taken
+    r = speak()
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limit_exceeded"
+
+
 def test_a_transcription_goes_to_the_engine_that_has_the_model(on, localai):
     on.get("/api/local-models")
     h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
@@ -317,6 +422,21 @@ def test_a_transcription_goes_to_the_engine_that_has_the_model(on, localai):
                        data={"model": "whisper-1"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
     assert r.status_code == 200 and r.json() == {"text": "from localai"}
     assert SEEN[-1]["type"].startswith("multipart/form-data") and b"RIFF" in SEEN[-1]["raw"]
+
+
+def test_files_sent_at_once_are_capped(on, localai, monkeypatch):
+    from maxxing.api import local_models as gw
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    send = lambda: anon.post("/api/local-models/v1/audio/transcriptions", headers=h,  # noqa: E731
+                             data={"model": "whisper-1"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert send().status_code == 200 and gw._uploads == 0             # the slot is given back
+    monkeypatch.setattr(gw, "_uploads", gw.MAX_UPLOADS)               # every slot taken
+    r = send()
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limit_exceeded"
+    r = anon.post("/api/local-models/v1/chat/completions", headers=h, json={"model": "llama3.2:3b", "messages": []})
+    assert r.status_code == 200                                       # JSON requests are not capped
 
 
 def test_no_install_download_or_remove_routes(on):

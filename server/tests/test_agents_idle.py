@@ -8,6 +8,7 @@ import time
 
 from conftest import wait_for, wait_idle
 from maxxing import agent_cost, agent_rooms, agents
+from maxxing.engines import claude_code, contract
 
 A = "projects/acme/topics/blog/agents/writer"
 
@@ -30,6 +31,34 @@ def _asst(mid: str, model: str, cr: int, cw: int = 0, out: int = 0, parent: str 
                            "cache_creation_input_tokens": cw}}})
 
 
+def _use(model: str, cr: int = 0, cw: int = 0, out: int = 0, mid: str = "") -> str:
+    """A `usage` event of the contract (one per call to the model)."""
+    return json.dumps(contract.ev("usage", model=model, input=0, output=out, cache_read=cr, cache_write=cw,
+                                  **({"id": mid} if mid else {})))
+
+
+def test_last_turn_prices_a_turn_of_the_contract_without_result():
+    old = [json.dumps({"type": "mx_user", "text": "before"}), _use("claude-opus-5-5", 10 ** 9),
+           json.dumps(contract.ev("result", ok=True)), json.dumps({"type": "mx_done", "code": 0, "at": 1})]
+    turn = [json.dumps({"type": "mx_user", "text": "Run de TRAVAIL."}),
+            _use("claude-opus-5-5", 1_000_000, cw=100_000, out=1000), _use("claude-sonnet-5-5", 2_000_000),
+            json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
+    done, usage, usd = agent_cost.last_turn(old + turn)
+    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000 + claude_code.HIDDEN_PER_MESSAGE
+    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)     # the sonnet call: no output reported, the hidden 300 x 10
+    assert agent_cost.last_turn(old)[0] is None
+    assert agent_cost.last_turn(old + turn[:-1])[0] is None
+    stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True})]
+    assert agent_cost.last_turn(old + stopped)[0] is None
+    # Add to plan: the injected message does not start a new turn; the one sent at `at` is found by its time
+    inj = [turn[0], turn[1], json.dumps({"type": "mx_user", "text": "more", "injected": True}), turn[2], turn[3]]
+    assert agent_cost.last_turn(inj)[1]["cache_read"] == 3_000_000
+    lost = [json.dumps({"type": "mx_user", "text": "work", "at": 10.0}), _use("claude-opus-5-5", out=1_000_000), turn[3]]
+    nxt = [json.dumps({"type": "mx_user", "text": "queued", "at": 60.0}), _use("claude-opus-5-5", out=5)]
+    assert agent_cost.last_turn(lost + nxt)[0] is None
+    assert agent_cost.last_turn(lost + nxt, 10.0)[2] == 20.0 and agent_cost.last_turn(lost + nxt, 999.0)[0] is None
+
+
 def test_last_turn_prices_a_turn_without_result():
     old = [json.dumps({"type": "mx_user", "text": "before"}), _asst("m0", "claude-opus-5-5", 10 ** 9),
            json.dumps({"type": "result", "total_cost_usd": 1}), json.dumps({"type": "mx_done", "code": 0, "at": 1})]
@@ -39,19 +68,20 @@ def test_last_turn_prices_a_turn_without_result():
             _asst("s1", "claude-sonnet-5-5", 2_000_000, parent="toolu_x"),        # a sub-agent counts too
             json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
     done, usage, usd = agent_cost.last_turn(old + turn)
-    assert done["timed_out"] and usage["cache_read_input_tokens"] == 3_000_000 and usage["output_tokens"] == 1000 + agent_cost.HIDDEN_PER_MESSAGE
-    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)      # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1, hidden output 300 x 10
+    hidden = claude_code.HIDDEN_PER_MESSAGE
+    assert done["timed_out"] and usage["cache_read"] == 3_000_000 and usage["output"] == 1000 + hidden
+    assert usd == round(0.2 + 0.5 + 0.02 + 0.2 + 0.003, 6)  # opus: read 0.2, write 5, out 20 / sonnet 5.5: read 0.1, hidden output 300 x 10
     # a turn that reported its cost, one stopped by the owner, one still running: nothing to estimate
     assert agent_cost.last_turn(old)[0] is None
     stopped = turn[:-1] + [json.dumps({"type": "mx_done", "code": 143, "stopped": True, "timed_out": False})]
     assert agent_cost.last_turn(old + stopped)[0] is None
     assert agent_cost.last_turn(old + turn[:-1])[0] is None
-    assert agent_cost.price("claude-unknown-9") == agent_cost.PRICES[-1][1]
+    assert claude_code.price("claude-unknown-9") == claude_code.PRICES[-1][1]
     # list prices of platform.claude.com (2026-11): a newer Fable costs less, its cache reads 0.025x the input
-    assert agent_cost.price("claude-fable-5-2") == (8.0, 40.0, 0.2, 10.0)
-    assert agent_cost.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
-    assert agent_cost.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
-    assert agent_cost.price("claude-sonnet-5-5")[2] == 0.1 and agent_cost.price("claude-sonnet-5")[2] == 0.2
+    assert claude_code.price("claude-fable-5-2") == (8.0, 40.0, 0.2, 10.0)
+    assert claude_code.price("claude-fable-5-1") == (10.0, 50.0, 0.25, 12.5)
+    assert claude_code.price("claude-fable-5") == (10.0, 50.0, 1.0, 12.5)
+    assert claude_code.price("claude-sonnet-5-5")[2] == 0.1 and claude_code.price("claude-sonnet-5")[2] == 0.2
 
 
 def test_last_turn_estimates_the_output_from_what_the_messages_wrote():
@@ -60,17 +90,22 @@ def test_last_turn_estimates_the_output_from_what_the_messages_wrote():
     def line(mid, blocks, out):
         return json.dumps({"type": "assistant", "message": {"id": mid, "model": "claude-opus-5-5", "content": blocks,
                            "usage": {"input_tokens": 0, "output_tokens": out, "cache_read_input_tokens": 0}}})
-    assert agent_cost.written_tokens([{"type": "text", "text": "x" * 400},
-                                      {"type": "tool_use", "name": "Bash", "input": {"command": "y" * 380}},
-                                      {"type": "thinking", "thinking": ""}]) == 200
+    hidden = claude_code.HIDDEN_PER_MESSAGE
+    drv = claude_code.Driver()
+    assert drv.estimate_output(800, 0) == 200 + hidden and drv.estimate_output(800, 50_000) == 50_000
     turn = [json.dumps({"type": "mx_user", "text": "go"}),
             line("a", [{"type": "thinking", "thinking": ""}], 7),                       # the same message, two lines
             line("a", [{"type": "text", "text": "z" * 4000}], 12),
             line("b", [{"type": "text", "text": "hi"}], 50_000),                      # a snapshot above the estimate wins
             json.dumps({"type": "mx_done", "code": 143, "at": 5})]
     done, usage, usd = agent_cost.last_turn(turn)
-    assert usage["output_tokens"] == 1000 + agent_cost.HIDDEN_PER_MESSAGE + 50_000
-    assert usd == round(usage["output_tokens"] * 20 / 1e6, 6)
+    assert usage["output"] == 1000 + hidden + 50_000        # a: 4000 characters + hidden; b: its snapshot
+    assert usd == round(usage["output"] * 20 / 1e6, 6)
+    # the same turn written as the events of the contract: what follows a `usage` event is that call's
+    events = [json.dumps({"type": "mx_user", "text": "go"}), _use("claude-opus-5-5", out=7, mid="a"),
+              json.dumps(contract.ev("assistant", text="z" * 4000)), _use("claude-opus-5-5", out=50_000, mid="b"),
+              json.dumps(contract.ev("assistant", text="hi")), json.dumps({"type": "mx_done", "code": 143, "at": 5})]
+    assert agent_cost.last_turn(events)[1]["output"] == usage["output"]
 
 
 def test_last_turn_keeps_the_tokens_before_a_message_added_to_the_turn():
@@ -79,9 +114,9 @@ def test_last_turn_keeps_the_tokens_before_a_message_added_to_the_turn():
             json.dumps({"type": "mx_user", "text": "more", "kind": "user", "injected": True}),
             _asst("m2", "claude-opus-5-5", 0, out=1_000_000),
             json.dumps({"type": "mx_done", "code": 143, "stopped": False, "timed_out": True, "at": 50})]
-    assert agent_cost.last_turn(turn)[1]["output_tokens"] == 2_000_000
+    assert agent_cost.last_turn(turn)[1]["output"] == 2_000_000
     fake = [json.dumps({"type": "mx_user", "text": '"injected": true'})]          # only the field counts
-    assert agent_cost.last_turn(turn[:2] + fake + turn[3:])[1]["output_tokens"] == 1_000_000
+    assert agent_cost.last_turn(turn[:2] + fake + turn[3:])[1]["output"] == 1_000_000
 
 
 def test_last_turn_is_the_one_sent_at_its_time_even_when_the_next_already_started():
@@ -91,7 +126,7 @@ def test_last_turn_is_the_one_sent_at_its_time_even_when_the_next_already_starte
     nxt = [json.dumps({"type": "mx_user", "text": "queued", "at": 60.0}), _asst("m2", "claude-opus-5-5", 0, out=5)]
     assert agent_cost.last_turn(lost + nxt)[0] is None                       # the last message's turn: still running
     done, usage, usd = agent_cost.last_turn(lost + nxt, 10.0)
-    assert done["timed_out"] and usage["output_tokens"] == 1_000_000 and usd == 20.0
+    assert done["timed_out"] and usage["output"] == 1_000_000 and usd == 20.0
     assert agent_cost.last_turn(lost + nxt, 999.0)[0] is None                 # unknown time: as before
 
 
@@ -106,8 +141,13 @@ def test_the_next_turn_does_not_count_an_estimated_turn_again():
 
 
 def test_only_claudes_own_exit_after_a_sigterm_saved_the_turn():
-    assert agent_cost.saved_by_claude({"code": 143})
-    assert not any(agent_cost.saved_by_claude({"code": c}) for c in (-9, 137, -15, 1, 0, None))
+    from maxxing import engines
+    saved = engines.driver("claude-code").stopped_cost_saved
+    assert saved(143)
+    assert not any(saved(c) for c in (-9, 137, -15, 1, 0))
+    assert not any(engines.driver(e).stopped_cost_saved(143) for e in ("opencode", "codex"))   # theirs: per turn
+    u = {"input": 1_000_000, "output": 0, "cache_read": 0, "cache_write": 0}
+    assert agent_cost.cost_of(u, "claude-sonnet-5-5") == 2.0 and agent_cost.cost_of(u, "any", "opencode") == 0.0
 
 
 def test_a_turn_killed_before_its_result_counts_in_the_budget(client, topic, mx):

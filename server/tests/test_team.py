@@ -418,6 +418,26 @@ def test_a_message_file_named_part_survives_the_restart(client, sent, monkeypatc
     assert (d / "draft.part").read_bytes() == b"draft"
 
 
+def test_a_sent_file_survives_the_restart_when_the_workspace_is_a_symlink(client, sent, monkeypatch, tmp_path):
+    def got(frm, fid, dest, *a, **k):
+        dest.write_bytes(b"")
+        return True
+    dm, mid = _received_file(monkeypatch, got)
+    real = config.workspace()
+    link = tmp_path / "ws-link"
+    link.symlink_to(real.resolve(), target_is_directory=True)
+    d = team.files_dir()
+    doc = team._load()                                  # an empty file of a message, stored resolved (as _clean_files does)
+    f = doc["chats"][0]["messages"][0]["files"][0]
+    kept = (d / "a.cafebabe.part").resolve()
+    Path(f["path"]).rename(kept)
+    f["path"], f["name"] = str(kept), "a.cafebabe.part"
+    team._save(doc)
+    monkeypatch.setattr(config, "workspace", lambda: link)
+    team.fail_stale_downloads()
+    assert kept.exists()
+
+
 def test_two_files_of_the_same_id_from_a_contact_leave_no_orphan(client, sent, monkeypatch):
     import time
     def got(frm, fid, dest, *a, **k):

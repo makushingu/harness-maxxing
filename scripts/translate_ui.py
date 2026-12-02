@@ -101,8 +101,8 @@ def claude_env() -> dict[str, str]:
     if not any(env.get(n) for n in names):
         try:
             sys.path.insert(0, str(chk.ROOT / "server"))
-            from maxxing.sessions import spawn
-            env.update({k: v for k, v in spawn.auth_env().items() if k in names})
+            from maxxing.engines import claude_code
+            env.update({k: v for k, v in claude_code.credentials_env().items() if k in names})
         except Exception:  # noqa: BLE001 - no Harness here: `claude login` of this machine is used
             pass
     return env

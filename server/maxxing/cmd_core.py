@@ -785,13 +785,6 @@ def _c(cid: str, level: str, title: str, detail: str = "", fix: str = "") -> Che
     return {"id": cid, "level": level, "title": title, "detail": detail, "fix": fix}
 
 
-def claude_bin() -> str | None:
-    found = os.environ.get("MAXXING_CLAUDE_BIN") or shutil.which("claude")
-    if found:
-        return found
-    return next((str(p) for p in (home() / ".local" / "bin" / "claude", Path("/usr/local/bin/claude")) if p.exists()),
-                None)
-
 
 def uv_bin() -> str | None:
     if USER_MODE and (home() / ".local" / "bin" / "uv").exists():     # the user's own, not the system's
@@ -801,21 +794,6 @@ def uv_bin() -> str | None:
     p = home() / ".local" / "bin" / "uv"
     return shutil.which("uv") or (str(p) if p.exists() else None)
 
-
-def claude_auth() -> tuple[str | None, str]:
-    """-> (method, detail). method None = not signed in."""
-    if config.get_secret("claude_oauth_token"):
-        return "oauth_token", "long-lived token stored in Harness Maxxing"
-    if config.get_secret("anthropic_api_key"):
-        return "api_key", "API key stored in Harness Maxxing"
-    if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        return "oauth_token", "CLAUDE_CODE_OAUTH_TOKEN in the environment"
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return "api_key", "ANTHROPIC_API_KEY in the environment"
-    cred = config.claude_dir() / ".credentials.json"
-    if cred.is_file():
-        return "credentials", f"Claude CLI sign-in ({cred})"
-    return None, "no token, API key or CLI sign-in found"
 
 
 def _listen_addrs(port: int) -> list[str]:
@@ -900,45 +878,10 @@ def check_uv() -> Check:
     return _c("uv", OK if code == 0 else WARN, out.strip() or "uv", b)
 
 
-def check_claude_cli() -> Check:
-    b = claude_bin()
-    if not b:
-        return _c("claude_cli", FAIL, "Claude Code CLI not installed", "",
-                  "maxxing deps update claude  (the pinned build, checked by its sha256)")
-    code, out = run([b, "--version"], timeout=20)
-    if code != 0:
-        return _c("claude_cli", FAIL, "Claude Code CLI does not start", out.strip()[:200], f"run `{b} --version`")
-    return _c("claude_cli", OK, f"Claude Code {out.strip().splitlines()[0] if out.strip() else ''}".strip(), b)
-
-
-def check_claude_version(fetch: bool = True) -> Check | None:
-    """Claude Code behind its latest release (its own auto-update may be off): updates carry security fixes."""
-    b = claude_bin()
-    if not b or not fetch:
-        return None
-    from . import depcheck
-    code, out = run([b, "--version"], timeout=20)
-    installed = (re.findall(r"\d+\.\d+\.\d+", out) or [""])[0] if code == 0 else ""
-    latest = depcheck.claude_latest()
-    if not installed or not latest:
-        return None
-    n = depcheck.claude_behind(installed, latest)
-    if not n:
-        return _c("claude_version", OK, f"Claude Code {installed} is the latest release")
-    from . import claude_update
-    if claude_update.enabled():
-        last = claude_update.load().get("last") or {}
-        why = (f"the automatic update failed: {last.get('error')}" if last.get("ok") is False and last.get("to") == latest
-               else "the server updates it by itself when nothing has run for 10 min (Settings -> Claude)")
-    else:
-        why = "releases carry fixes, security ones included; automatic update is off (Settings -> Claude)"
-    return _c("claude_version", INFO, f"Claude Code {installed}, {latest} available ({n} release(s) behind)",
-              why[:300], f"{b} update   (then maxxing doctor --live)")
-
 
 def check_skill_listing(cfg: dict) -> Check | None:
     """Every skill's name + description is in every prompt, within Claude Code's budget (1% of the context window, raised
-    to 3% for Harness's turns, spawn.skill_listing_fraction): what the newest sessions really got, else the size."""
+    to 3% for Harness's turns, engines/claude_code.py skill_listing_fraction): what the newest sessions really got, else the size."""
     from . import depcheck
     roots = [Path(str(cfg.get("workspace") or "/root/maxxing")) / ".claude" / "skills", skills_target()]
     st = depcheck.skill_listing(roots)
@@ -973,56 +916,6 @@ def check_deps() -> Check:
     return _c("deps", WARN, f"{len(lines)} installed package(s) with a known vulnerability", "; ".join(lines),
               "maxxing update --check (a newer release may fix it), else tell the maintainers")
 
-
-def check_claude_auth(live: bool = False) -> Check:
-    method, detail = claude_auth()
-    if not method:
-        return _c("claude_auth", FAIL, "Claude is not signed in", detail,
-                  "run `claude setup-token` (any machine with a browser) and paste the token in "
-                  "Settings -> Claude, or set an API key there")
-    if not live:
-        from . import claude_auth as ca
-        st = ca.status()
-        if st["method"] == method and not st["ok"]:
-            return _c("claude_auth", FAIL, "Claude sign-in expired", st.get("error") or st["detail"],
-                      "run `claude` then /login on the server, or `claude setup-token` and paste the token "
-                      "in Settings -> Claude (`maxxing doctor --live` re-tests)")
-        ends = ca.ending(st) if st["method"] == method else None
-        if ends:
-            return _c("claude_auth", WARN, f"Claude sign-in ends on {ends}", detail,
-                      "run `claude` then /login on the server again, or `claude setup-token` and paste the "
-                      "long-lived token in Settings -> Claude")
-        when = (f", verified {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['checked_at']))}"
-                if st["method"] == method and st.get("checked_at") else ", not verified yet")
-        return _c("claude_auth", OK, f"Claude auth: {method}{when}", detail)
-    b = claude_bin()
-    env = dict(os.environ)
-    tok, key = config.get_secret("claude_oauth_token"), config.get_secret("anthropic_api_key")
-    if tok:
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
-    if key:
-        env["ANTHROPIC_API_KEY"] = key
-    t0 = time.time()
-    # an empty folder of its own, under the state folder: in /tmp any local account could leave project settings
-    # (hooks) or a CLAUDE.md that this call, made as root with the Claude sign-in, would load
-    import tempfile
-    cwd = tempfile.mkdtemp(prefix="doctor-live-", dir=config.STATE if config.STATE.is_dir() else None)
-    try:
-        code, out = run([b or "claude", "-p", "Reply with the single word: ok"], timeout=120, cwd=cwd, env=env)
-    finally:
-        shutil.rmtree(cwd, ignore_errors=True)
-    from . import claude_auth as ca
-    if code == 0 and "ok" in out.lower():
-        ca.record(True, None, "check")
-        return _c("claude_auth", OK, f"Claude auth: {method} (live test {time.time() - t0:.1f}s)", detail)
-    auth_err = ca.detect(out)
-    if auth_err:
-        ca.record(False, auth_err, "check")
-        return _c("claude_auth", FAIL, "Claude sign-in expired", auth_err,
-                  "run `claude` then /login on the server, or `claude setup-token` and paste the token "
-                  "in Settings -> Claude")
-    return _c("claude_auth", FAIL, f"Claude auth: {method} but the test call failed", out.strip()[-300:],
-              "renew the token (`claude setup-token`) or check the API key in Settings -> Claude")
 
 
 def check_service() -> Check:
@@ -1835,7 +1728,7 @@ def check_setup() -> Check:
 def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -> list[Check]:
     cfg = config.load_config()
     steps: list[Callable[[], Check | None]] = [
-        check_python, check_uv, check_claude_cli, lambda: check_claude_version(fetch), lambda: check_claude_auth(live),
+        check_python, check_uv,
         lambda: check_skill_listing(cfg), check_setup,
         check_service, check_wsl, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
         lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
@@ -1850,6 +1743,24 @@ def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -
             c = _c(getattr(fn, "__name__", "check"), WARN, "check failed to run", repr(e))
         if c:
             out.append(c)
+    try:
+        out[2:2] = engine_checks(live, fetch)             # after Python and uv: the engine that runs the turns
+    except Exception as e:  # noqa: BLE001
+        out.insert(2, _c("engine", WARN, "check failed to run", repr(e)))
+    return out
+
+
+def engine_checks(live: bool = False, fetch: bool = True) -> list[Check]:
+    """The active engine's own checks (its driver's `doctor`: installed, signed in or its key selected, a live call),
+    and every engine module that could not be loaded, with the reason."""
+    from . import engines
+    out = [_c(f"engine_module_{name}", WARN, f"The engine module `{name}` cannot be used", why,
+              "fix it or remove it (docs/dev/ENGINES.md, Adding another engine)")
+           for name, why in engines.problems().items()]
+    act = engines.active(config.load_config())
+    for c in engines.driver(act).doctor(live=live, fetch=fetch):
+        out.append(_c(str(c.get("id") or "engine"), str(c.get("level") or WARN), str(c.get("title") or ""),
+                      str(c.get("detail") or ""), str(c.get("fix") or "")))
     return out
 
 
@@ -2755,14 +2666,19 @@ OPTIONAL_PAGES = (("agents_page", "Agents"), ("tasks_page", "Tasks"), ("team_pag
 def collect_status() -> dict:
     cfg = config.load_config()
     code, out = systemctl("is-active", SERVICE, timeout=10)
-    method, _ = claude_auth()
+    from . import engines
+    eng = engines.active(cfg)
+    acct = engines.driver(eng).account()
     tg = check_telegram(cfg)
     return {
         "version": __version__,
         "url": cli._base(cfg),
         "service": out.strip() if code != 127 else "no systemd",
         "password_set": _password_set(),
-        "claude_auth": method,
+        "engine": eng,
+        "engine_label": engines.caps(eng)["label"],
+        "engine_account": acct["method"] if acct["ok"] else None,
+        "claude_auth": acct["method"] if acct["ok"] and eng == engines.DEFAULT else None,   # (older readers of --json)
         "telegram": tg["title"],
         "backup": backup_info(cfg),
         "workspace": cfg["workspace"],
@@ -2782,7 +2698,7 @@ def cmd_status(a) -> int:
         ("Version", s["version"]),
         ("URL", s["url"] + ("" if s["password_set"] else "   (setup not done: maxxing setup-link)")),
         ("Service", s["service"]),
-        ("Claude", s["claude_auth"] or "not signed in"),
+        ("Engine", f"{s['engine_label']} ({s['engine_account'] or 'not ready: maxxing doctor'})"),
         ("Telegram", s["telegram"]),
         ("Backup", (f"{b['repo']}" + (f", {b['age_h']:.0f} h ago" if b["age_h"] is not None else ", never ran"))
          if b["repo"] else "not configured"),

@@ -36,7 +36,7 @@ the service is the user's own - add `--user` to every `systemctl` and `journalct
 | Tailscale URL dead after reboot | Tailscale IP changed / not up | `tailscale ip -4`; `maxxing init --bind <ip> --public-url http://<ip>:8787`; restart |
 | Sign-in: "too many attempts" | login throttle (15 min window) | wait, or restart the service (clears the in-memory counter) |
 | Password lost | - | user runs `maxxing password` on the server |
-| Every session errors immediately | Claude not signed in / token expired | `maxxing doctor --live`; renew with `claude setup-token` -> Settings -> Claude |
+| Every session errors immediately | Claude not signed in / token expired | `maxxing doctor --live`; renew with `claude setup-token` -> Settings -> Engine -> Claude Code |
 | Session stuck "running" | turn unit died | `systemctl list-units 'maxxing-*'`; press Stop in the UI; check the unit journal |
 | "resume failed" note in a session | Claude transcript missing | normal fallback: a new Claude context is started automatically |
 | Scheduled job never runs | crontab block out of sync, cron daemon stopped, job disabled | `maxxing cron list`, `crontab -l`, `maxxing cron sync`, `systemctl status cron` |

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from maxxing import cmd_core, depcheck
+from maxxing.engines import contract
 
 
 def test_lockfile_readers(tmp_path):
@@ -97,10 +98,11 @@ def test_skill_listing_reads_what_the_last_session_got(tmp_path, monkeypatch):
 
 def test_turns_raise_the_skill_listing_budget(tmp_path, monkeypatch):
     import json
-    from maxxing.sessions import spawn
-    monkeypatch.setattr(spawn.config, "claude_dir", lambda: tmp_path)
-    frac = lambda cfg: json.loads(spawn.settings_args(cfg)[1]).get("skillListingBudgetFraction")  # noqa: E731
-    assert frac({}) == spawn.SKILL_LISTING_FRACTION == 0.03
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: claude_code.turn_settings(contract.Policy(), cfg).get("skillListingBudgetFraction")  # noqa: E731
+    assert frac({}) == claude_code.SKILL_LISTING_FRACTION == 0.03
     assert frac({"skill_listing_fraction": 0.05}) == 0.05
     assert frac({"skill_listing_fraction": 0}) is None                  # 0 = Claude Code's own budget
     assert frac({"skill_listing_fraction": "bad"}) == 0.03
@@ -109,9 +111,10 @@ def test_turns_raise_the_skill_listing_budget(tmp_path, monkeypatch):
 
 
 def test_skill_listing_fraction_true_one_or_huge_is_not_the_whole_context(tmp_path, monkeypatch):
-    from maxxing.sessions import spawn
-    monkeypatch.setattr(spawn.config, "claude_dir", lambda: tmp_path)
-    frac = lambda cfg: json.loads(spawn.settings_args(cfg)[1]).get("skillListingBudgetFraction")  # noqa: E731
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
+    frac = lambda cfg: claude_code.turn_settings(contract.Policy(), cfg).get("skillListingBudgetFraction")  # noqa: E731
     assert frac({"skill_listing_fraction": True}) == 0.03               # true is not 1.0
     assert frac({"skill_listing_fraction": 1}) is None
     assert frac({"skill_listing_fraction": "1"}) is None
@@ -187,10 +190,11 @@ def test_a_transcript_gone_between_the_list_and_its_date_does_not_hide_the_listi
 
 
 def test_a_settings_json_nested_too_deep_does_not_stop_every_turn(tmp_path, monkeypatch):
-    from maxxing.sessions import spawn
-    monkeypatch.setattr(spawn.config, "claude_dir", lambda: tmp_path)
+    from maxxing import config
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(config, "claude_dir", lambda: tmp_path)
     tmp_path.joinpath("settings.json").write_text("[" * 100000 + "]" * 100000)
-    assert json.loads(spawn.settings_args({})[1])["skillListingBudgetFraction"] == 0.03
+    assert claude_code.turn_settings(contract.Policy(), {})["skillListingBudgetFraction"] == 0.03
 
 
 def test_skill_overrides_not_a_dict_still_reads_the_listing(tmp_path):

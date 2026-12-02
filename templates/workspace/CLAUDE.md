@@ -102,6 +102,7 @@ UI; the server CLI is `maxxing`:
 | `maxxing keys list\|get\|set\|delete` | the Keys vault from a script: `printf %s "$V" \| maxxing keys set NAME` (value on stdin); scripts read keys as env vars (`$NAME`) |
 | `maxxing packs list\|add <id>` | starter packs: ready-made projects (only missing files are added) |
 | `maxxing infra status\|list\|site\|db\|bucket\|server` | where every site / database / bucket / domain / server is; create them on this server the standard way |
+| `maxxing engines list\|use\|install\|model\|favorite\|provider\|accounts` | the engine that runs the whole of Harness (Claude Code by default; Codex, OpenCode and others in beta), its models and keys, as in Settings -> Engine and Providers |
 | `maxxing mcp list\|add\|remove` | MCP servers of Claude Code (every session or one topic), as in Settings -> MCP |
 | `maxxing team send NAME "message" [--file PATH]` / `team list` | write to a Team contact or group (Settings -> Features -> Team) by their name, as the user: only when the user asks for it |
 | `maxxing sessions send SESSION "message"` / `sessions new PROJECT/TOPIC "message"` / `sessions list` | write to another session (id or title), as a message typed in it, or start a new one in a topic: when the user asks for it (an `@` mention tells you which) |

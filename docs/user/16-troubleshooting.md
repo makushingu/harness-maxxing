@@ -34,7 +34,7 @@ checks and the logs, explains, and fixes what is safe to fix.
 |---|---|
 | python, uv | runtime and toolchain |
 | claude_cli, claude_auth | Claude Code installed and signed in |
-| claude_version | Claude Code behind its latest release (info; releases carry security fixes). With Settings -> Claude -> Update Claude Code automatically (off by default) the server installs the stable release by itself when nothing has run for 10 min; the hint says why it did not - fix: `claude update` |
+| claude_version | Claude Code behind its latest release (info; releases carry security fixes). With Settings -> Engine -> Claude Code -> Update Claude Code automatically (off by default) the server installs the stable release by itself when nothing has run for 10 min; the hint says why it did not - fix: `claude update` |
 | skill_listing | how many skills the last session got and their size; the ones listed by their name only, past Claude Code's budget (info) - see [Skills](skills) |
 | deps | with `--deps`: installed packages (server, web, video tools) with a known vulnerability, from osv.dev |
 | setup | first sign-in done |
@@ -121,8 +121,15 @@ certificate on the first request: `journalctl -u caddy` shows why it failed. Val
 
 **Lost setup link.** `maxxing setup-link`.
 
-**Every session fails at once.** Claude is not signed in or the token expired: Settings -> Claude ->
+**Every session fails at once.** Claude is not signed in or the token expired: Settings -> Engine -> Claude Code ->
 Test, or `maxxing doctor --live`. Renew with `claude setup-token`.
+
+**An agent or a session is refused on Codex or OpenCode.** The message names the reason: these engines apply deny
+rules, an agent's forbidden tools and "Protect the secrets" only inside the Sandbox, so an agent that has forbidden
+tools or rules is refused outside it. Turn on the agent's (or the topic's) Sandbox, or switch to Claude Code
+(Settings -> Engine). A Sandbox that cannot start says what is missing: run `maxxing agents sandbox-setup`. A budget
+is refused when the cost cannot be known (a ChatGPT subscription, a model without a list price). A dropped engine file
+that does not load is named by `maxxing doctor`.
 
 **A session stays "running".** Press Stop. If it persists: `systemctl list-units 'maxxing-*'` and
 read that unit's journal.

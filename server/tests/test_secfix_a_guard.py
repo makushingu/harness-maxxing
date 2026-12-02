@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from maxxing.engines import claude_code
+
 from conftest import wait_idle
 from test_agents import A, _create, _on, _run
 
@@ -24,11 +26,11 @@ def test_an_agent_without_sandbox_never_edits_its_own_settings(client, topic, mx
     _on(client)
     _create(client, sandbox=False, permission_mode="acceptEdits")
     root = mx["ws"]
-    deny = agent_guard.settings(A, agents.load(A))["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.policy(A, agents.load(A)))["permissions"]["deny"]
     assert f"Edit(/{root}/{A}/agent.json)" in deny and f"Edit(/{root}/{A}/CLAUDE.md)" in deny
     assert f"Edit(/{root}/{A}/.claude/**)" in deny
     agents.update(A, {"writable": ["."]})
-    deny = agent_guard.settings(A, agents.load(A))["permissions"]["deny"]
+    deny = claude_code.policy_settings(agent_guard.policy(A, agents.load(A)))["permissions"]["deny"]
     assert len(deny) == len(set(deny)) and f"Edit(/{root}/{TOPIC}/CLAUDE.md)" in deny
 
 
@@ -169,7 +171,7 @@ def test_a_side_question_in_an_agent_session_keeps_the_agents_walls(client, topi
     fake = tmp_path / "claude"
     fake.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {seen}\ncat >/dev/null\necho '{{\"result\": \"hi\"}}'\n")
     fake.chmod(0o755)
-    monkeypatch.setattr(spawn, "claude_bin", lambda: str(fake))
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
 
     def settings() -> dict:
         argv = seen.read_text().splitlines()
@@ -188,14 +190,14 @@ def test_a_side_question_in_an_agent_session_keeps_the_agents_walls(client, topi
 
 def test_a_side_question_in_an_agent_session_keeps_its_forbidden_tools_and_budget(client, topic, tmp_path, monkeypatch):
     from maxxing import config
-    from maxxing.sessions import aside, spawn
+    from maxxing.sessions import aside
     _on(client)
     _create(client, disallowed_tools=["WebFetch", "Bash"], allowed_tools=["Read"], limits={"usd_per_day": 2.0})
     seen = tmp_path / "argv"
     fake = tmp_path / "claude"
     fake.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {seen}\ncat >/dev/null\necho '{{\"result\": \"hi\"}}'\n")
     fake.chmod(0o755)
-    monkeypatch.setattr(spawn, "claude_bin", lambda: str(fake))
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
     m = {"id": "s", "model": "", "path": A, "env": {"MAXXING_AGENT": A}}
     assert aside._run(m, "c", str(tmp_path), config.load_config(), "q")["answer"] == "hi"
     argv = seen.read_text().splitlines()
@@ -240,13 +242,15 @@ def test_a_relayed_message_is_not_the_users_own_in_the_summary_turn():
 
 def test_doctor_live_runs_claude_in_a_folder_of_its_own(mx, monkeypatch):
     from maxxing import cmd_core, config
+    from maxxing.engines import claude_doctor
     seen: dict = {}
 
     def run(cmd, timeout=60, cwd=None, input=None, env=None):
         seen.update(cwd=Path(cwd), there=Path(cwd).is_dir(), kids=list(Path(cwd).iterdir()))
         return 0, "ok"
-    monkeypatch.setattr(cmd_core, "run", run)
-    monkeypatch.setattr(cmd_core, "claude_bin", lambda: "claude")
-    assert cmd_core.check_claude_auth(live=True)["level"] == cmd_core.OK
+    monkeypatch.setattr(claude_doctor, "run", run)
+    monkeypatch.setattr(claude_doctor, "claude_bin", lambda: "claude")
+    monkeypatch.setattr(claude_doctor, "sign_in", lambda: ("oauth_token", "a stored token"))   # not this machine's
+    assert claude_doctor.check_auth(live=True)["level"] == cmd_core.OK
     assert seen["there"] and not seen["kids"] and seen["cwd"].parent == config.STATE and not seen["cwd"].exists()
     assert seen["cwd"].name.startswith("doctor-live-")

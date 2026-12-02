@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -268,22 +267,15 @@ def _clean_card(raw: Any, step: str, d: dict, topics: set[str], default_topic: s
 
 
 def ask_opus(step: str, facts: dict) -> Any:
-    """One `claude -p` call without tools -> the parsed JSON object, or None."""
-    from .sessions import spawn
+    """One call of the active engine without tools -> the parsed JSON object, or None."""
+    from . import engines
     payload = json.dumps({"step": step, "brief": STEPS[step], **facts}, ensure_ascii=False)
-    cmd = [spawn.claude_bin(), "-p", "--output-format", "json", "--model", MODEL, "--tools", "",
-           "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", RULES]
-    try:
-        r = subprocess.run(cmd, input=payload.encode("utf-8", "replace").decode("utf-8"), capture_output=True, text=True,
-                           timeout=TIMEOUT_S, cwd=config.state_dir("claude-guide"), env=spawn.claude_env(None, "default"))
-        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        log.info("guide card %s failed: %s", step, e)
+    r = engines.quick(payload, system=RULES, model=MODEL, small=False, timeout=TIMEOUT_S,
+                      cwd=str(config.state_dir("claude-guide")))
+    if not r["ok"]:
+        log.info("guide card %s failed: %s", step, r["error"])
         return None
-    if r.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
-        log.info("guide card %s failed: exit %s", step, r.returncode)
-        return None
-    text = str(data.get("result") or "")
+    text = r["text"]
     m = re.search(r"\{.*\}", text, re.DOTALL)
     try:
         return json.loads(m.group(0)) if m else None

@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from maxxing.sessions import runner
+from maxxing.engines import claude_code
 
 
 def test_a_claim_left_by_a_dead_process_is_removed(tmp_path):
@@ -16,7 +16,7 @@ def test_a_claim_left_by_a_dead_process_is_removed(tmp_path):
         me = fh.read().rsplit(")", 1)[1].split()[19]
     (root / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "abc", "procStart": me}))
     (root / "999999999.json").write_text(json.dumps({"sessionId": "other"}))
-    assert runner._free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)}) == 1
+    assert claude_code.free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)}) == 1
     assert not (root / f"{dead.pid}.json").exists()           # dead process: freed
     assert (root / f"{os.getpid()}.json").exists()            # running: kept
     assert (root / "999999999.json").exists()                 # another thread: untouched
@@ -26,7 +26,7 @@ def test_a_reused_pid_does_not_keep_the_claim(tmp_path):
     root = tmp_path / "sessions"
     root.mkdir()
     (root / f"{os.getpid()}.json").write_text(json.dumps({"sessionId": "abc", "procStart": "1"}))
-    assert runner._free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)}) == 1
+    assert claude_code.free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)}) == 1
 
 
 def test_a_fifo_a_link_or_a_huge_file_never_holds_the_turn(tmp_path):
@@ -37,9 +37,9 @@ def test_a_fifo_a_link_or_a_huge_file_never_holds_the_turn(tmp_path):
     target = tmp_path / "elsewhere.json"
     target.write_text(json.dumps({"sessionId": "abc"}))
     (root / "999999992.json").symlink_to(target)
-    (root / "999999993.json").write_text(json.dumps({"sessionId": "abc", "pad": "x" * runner.CLAIM_MAX}))
+    (root / "999999993.json").write_text(json.dumps({"sessionId": "abc", "pad": "x" * claude_code.CLAIM_MAX}))
     out = []
-    t = threading.Thread(target=lambda: out.append(runner._free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)})),
+    t = threading.Thread(target=lambda: out.append(claude_code.free_stale_claim("abc", {"CLAUDE_CONFIG_DIR": str(tmp_path)})),
                          daemon=True)
     t.start()
     t.join(5)

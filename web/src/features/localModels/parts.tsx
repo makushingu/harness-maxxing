@@ -65,11 +65,11 @@ export function Access({ st }: { st: LocalModelsStatus }) {
   const sample = (k: string) => sampleRequest(url, 'text', textModel, k)
   return (
     <SettingsCard title={t('local.access.title')} description={t('local.access.desc')}>
-      <div className="grid gap-4" data-testid="local-models-access">
+      <div className="grid grid-cols-1 gap-4" data-testid="local-models-access">
         {!st.url && <Callout tone="warning" title={t('local.access.noUrl')}><Link className="underline" to="/settings/general">{t('local.access.noUrlLink')}</Link></Callout>}
         <Field label={t('local.access.url')} value={url} testid="local-models-url" />
         {st.url && <Field label={t('local.access.localUrl')} hint={t('local.access.localUrlHint')} value={st.local_url} />}
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 grid-cols-1 gap-1.5">
           <div className="text-[13px] font-medium">{t('local.access.key')}</div>
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded-md border bg-sunken px-2.5 py-1.5 font-mono text-[12.5px]" data-testid="local-models-key">
@@ -95,12 +95,12 @@ export function Access({ st }: { st: LocalModelsStatus }) {
           </div>
           <p className="text-[12px] text-muted-foreground">{t('local.access.vault', { name: st.vault_key })}</p>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 grid-cols-1 gap-1.5">
           <div className="text-[13px] font-medium">{t('local.access.example')}</div>
           <CodeBlock code={sample(shown && key ? key : '$LOCAL_MODELS_API_KEY')} language="bash" />
           <p className="text-[12px] text-muted-foreground">{t('local.access.clients', { url, base: url.replace(/\/v1$/, '') })}</p>
         </div>
-        <div className="grid gap-1.5" data-testid="local-models-how">
+        <div className="grid min-w-0 grid-cols-1 gap-1.5" data-testid="local-models-how">
           <div className="text-[13px] font-medium">{t('local.access.howTitle')}</div>
           <ul className="grid list-disc gap-1 pl-5 text-[12.5px] text-muted-foreground">
             <li>{t('local.access.how1', { url })}</li>
@@ -115,7 +115,7 @@ export function Access({ st }: { st: LocalModelsStatus }) {
 
 function Field({ label, hint, value, testid }: { label: string; hint?: string; value: string; testid?: string }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 grid-cols-1 gap-1.5">
       <div className="text-[13px] font-medium">{label}</div>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded-md border bg-sunken px-2.5 py-1.5 font-mono text-[12.5px]" data-testid={testid}>{value}</code>
@@ -150,7 +150,7 @@ export function AskSession({ st, title, description, asks, testid }: { st: Local
     <SettingsCard title={title} description={description}>
       <div className="flex flex-wrap gap-2" data-testid={testid}>
         {asks.map((a) => (
-          <Button key={a} size="sm" variant="outline" onClick={() => open(a)}>
+          <Button key={a} size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left" onClick={() => open(a)}>
             <MessageSquarePlus /> {a}
           </Button>
         ))}
@@ -177,7 +177,7 @@ export function Suggestions({ st, kinds }: { st: LocalModelsStatus; kinds: strin
           <div key={x.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
             <span className="font-mono text-[13px]">{x.name}</span>
             <Badge variant="muted">{t(`local.use.${x.use}` as 'local.use.chat')}</Badge>
-            <span className="flex-1 text-[12px] text-muted-foreground">{x.gb} GB · {x.engine}</span>
+            <span className="flex-1 text-[12px] text-muted-foreground">{fmtBytes(x.gb * 1024 ** 3)} · {x.engine}</span>
             {x.installed ? (
               <Badge variant="success">{t('local.sugg.installed')}</Badge>
             ) : (
@@ -255,7 +255,10 @@ export function Engines({ st }: { st: LocalModelsStatus }) {
           <div className="divide-y">
             {others.map((s) => (
               <div key={s.source + s.base} className="flex flex-wrap items-center gap-3 py-2 text-[13px]">
-                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{s.added ? s.base : s.source === 'Harness' ? t('local.engines.harness') : s.source}</span>
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className={cn('[overflow-wrap:anywhere]', s.added ? 'font-mono' : 'font-medium')}>{s.added ? s.base : s.source === 'Harness' ? t('local.engines.harness') : s.source}</span>
+                  {!s.added && s.base && <span className="font-mono text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{s.base}</span>}
+                </span>
                 {s.ok ? <Badge variant="success">{t('local.engines.models', { count: s.count })}</Badge> : <Badge variant="warning">{t('local.engines.down')}</Badge>}
                 {s.added && (
                   <Button size="sm" variant="ghost" aria-label={t('local.engines.remove')} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>

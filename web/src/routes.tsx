@@ -27,7 +27,7 @@ const routes: RouteObject[] = [
     children: [
       { path: 'setup', lazy: page(() => import('./pages/auth/Setup'), ['auth']) },
       { path: 'login', lazy: page(() => import('./pages/auth/Login'), ['auth']) },
-      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ['auth', 'settings']) },
+      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ['auth', 'settings', 'engines']) },
       {
         Component: AppShell,
         errorElement: <RouteError />,
@@ -44,7 +44,7 @@ const routes: RouteObject[] = [
           { index: true, lazy: page(() => import('./pages/dashboard')) },
           // Feature pages — implemented in src/pages/<name>/index.tsx
           { path: 'jarvis', lazy: page(() => import('./pages/jarvis'), ['jarvis', 'files']) },
-          { path: 'sessions/*', lazy: page(() => import('./pages/sessions'), ['files']) },
+          { path: 'sessions/*', lazy: page(() => import('./pages/sessions'), ['files', 'engoff', 'pcolor']) },
           { path: 'files/*', lazy: page(() => import('./pages/files'), ['files', 'media', 'ctext']) },
           { path: 'tasks/*', lazy: page(() => import('./pages/tasks'), ['tasks']) },
           // Crons moved into Settings (links in old notifications, Telegram reports and bookmarks keep working)
@@ -60,7 +60,7 @@ const routes: RouteObject[] = [
           { path: 'local-models', lazy: page(() => import('./features/localModels/LocalModelsPage'), ['local']) },
           { path: 'browser', element: <BrowserMoved /> },
           // Settings & docs
-          { path: 'settings/:section?', lazy: page(() => import('./pages/settings'), ['settings', 'auth', 'show', 'tasks', 'team', 'vmode', 'listen']) },
+          { path: 'settings/:section?', lazy: page(() => import('./pages/settings'), ['settings', 'auth', 'show', 'tasks', 'team', 'vmode', 'engines', 'listen']) },
           { path: 'docs', lazy: page(() => import('./pages/docs')) },
           { path: 'docs/:slug', lazy: page(() => import('./pages/docs')) },
           // Extension pages: /x/<id> loads /ext/<id>/page.js

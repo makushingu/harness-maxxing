@@ -60,6 +60,7 @@ export const qk = {
     logs: (unit: string, lines: number, since = '', level = '', q = '') => ['system', 'logs', unit, lines, since, level, q] as const,
     metrics: ['system', 'metrics'] as const,
     version: ['system', 'version'] as const,
+    security: ['system', 'security'] as const,
     usage: ['system', 'usage'] as const,
     changelog: ['system', 'changelog'] as const,
     preflight: ['system', 'preflight'] as const,
@@ -128,6 +129,8 @@ export const BUS_KEYS: Record<BusTopic, readonly (readonly unknown[])[]> = {
   jarvis: [['jarvis']],
   // a webhook or an event was added, changed, removed, or one of them was called (Settings -> Webhooks / Events)
   webhooks: [['webhooks']],
+  // the default engine, OpenCode's model or install changed (Settings -> Engine)
+  engines: [['engines']],
 }
 
 /** Query keys of one bus topic: `agents:<path>` = that agent's thread or unread changed (a message, a feed event

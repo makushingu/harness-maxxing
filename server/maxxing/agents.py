@@ -110,7 +110,8 @@ CHAT_TEXT_MAX = 50000                          # ...of a message of the owner's 
 MAX_DEPTH = 3                                  # agent -> agent hops
 MAX_DOMAINS = 50
 MAX_RULES = 20
-RULE_TOOLS = ("Bash", "Write", "Edit", "WebFetch", "*")   # `rules`: the tool a rule watches (* = any tool)
+RULE_KINDS = ("shell", "write", "edit", "fetch", "*")     # `rules`: the kind of tool a rule watches (* = any tool)
+RULE_OLD_NAMES = {"Bash": "shell", "Write": "write", "Edit": "edit", "WebFetch": "fetch"}   # written before kinds: still read
 DOMAIN_RE = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}\Z")
 # a wildcard covers a site, never a whole extension: "*.com" or "*.co.uk" (or a host where anyone gets a name) would
 # open most of the internet to the agent's sandbox
@@ -398,7 +399,8 @@ def _clean_writable(v: Any, strict: bool = False) -> list[str]:
 
 def _clean_rules(v: Any, strict: bool = False) -> list[dict]:
     """Fixed rules checked before every tool call (a Claude Code PreToolUse hook): {tool, match, reason} refuses a
-    call of `tool` whose input contains `match` (case-insensitive)."""
+    call of a `tool` kind (shell, write, edit, fetch or *) whose input contains `match` (case-insensitive). The old
+    names (Bash, Write, Edit, WebFetch) are still read, and saved as the kind."""
     out: list[dict] = []
     for r in v if isinstance(v, list) else []:
         if not isinstance(r, dict):
@@ -408,9 +410,10 @@ def _clean_rules(v: Any, strict: bool = False) -> list[dict]:
         if strict and (_utf8(match) != match or _utf8(reason) != reason):
             raise AgentError(400, "bad_rule", "A rule cannot hold a lone surrogate character")
         match, reason = _utf8(match), _utf8(reason)
-        if tool not in RULE_TOOLS or not match:
+        tool = RULE_OLD_NAMES.get(tool, tool)
+        if tool not in RULE_KINDS or not match:
             if strict:
-                raise AgentError(400, "bad_rule", "A rule needs a tool (Bash, Write, Edit, WebFetch or *) and a text")
+                raise AgentError(400, "bad_rule", "A rule needs a tool (shell, write, edit, fetch or *) and a text")
             continue
         out.append({"tool": tool, "match": match, "reason": reason})
     return out[:MAX_RULES]
@@ -735,12 +738,13 @@ def manager_turn(meta: dict | None) -> bool:
 
 def run_settings(path: str, outside: bool = False, session: str | None = None, group: str = "",
                  manager: bool = False) -> dict:
-    """{model, permission_mode, args, sandbox, settings, approvals, approval_timeout_s, keys, system_note} of a turn
-    in an agent folder ({} elsewhere). args = extra claude flags (tool lists, `--max-budget-usd` = what is left of the
-    daily budget). outside: the session was started by text from outside (a webhook, a feed event, another agent,
+    """{model, permission_mode, tools_free, tools_off, budget_usd, add_dirs, sandbox, policy, approvals,
+    approval_timeout_s, keys, system_note} of a turn in an agent folder ({} elsewhere): what the runner puts in the
+    turn's TurnSpec (engines/contract.py). tools_free / tools_off: its tool lists; budget_usd: what is left of the
+    daily budget; policy: its walls and rules (agent_guard.policy). outside: the session was started by text from outside (a webhook, a feed event, another agent,
     `run --data`: MAXXING_AGENT_OUTSIDE, set by fire), which may carry injected orders; it always asks before risky
     tools unless the agent trusts outside events (`trust_outside`). keys: the only vault entries its turns see.
-    system_note: goes into the turn's one `--append-system-prompt` (spawn.agents_args). session: the session whose
+    system_note: goes into the turn's added instructions (TurnSpec.system). session: the session whose
     turn starts now - the budget cap it gets is held for it until the turn ends, so turns running side by side never
     get the same money twice. group: the agent group whose session this is (MAXXING_AGENT_GROUP, agent_rooms.py): its
     shared folder is writable, a hand-over is outside text unless the group trusts its members."""
@@ -752,43 +756,40 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
         if agent_rooms.is_member(group, path):
             a = {**a, "writable": list(a["writable"]) + agent_rooms.turn_writable(group)}
             outside = outside or bool(session and agent_rooms.turn_outside(group, session))
-    args: list[str] = []
     forced = outside and not a["trust_outside"]
     # pre-allowed tools never ask: in a turn started by outside text they would skip the approvals it gets
-    if a["allowed_tools"] and not forced:
-        args += ["--allowedTools", ",".join(a["allowed_tools"])]
-    if a["disallowed_tools"]:
-        args += ["--disallowedTools", ",".join(a["disallowed_tools"])]
-    if a["limits"]["usd_per_day"]:                  # Claude Code stops the turn itself once the day's budget is spent
+    tools: dict = {"tools_free": list(a["allowed_tools"]) if not forced else [],
+                   "tools_off": list(a["disallowed_tools"]), "budget_usd": None}
+    if a["limits"]["usd_per_day"]:                  # the engine stops the turn itself once the day's budget is spent
         with _lock:
             st = _read_state(path)
             left = max(a["limits"]["usd_per_day"] - day_cost(path, cold=bool(session)) - _held(st, but=session),
                        0.01)
             if session:                         # the run holds all that is left (no other run starts on it)
                 _hold(path, st, session, left)
-            # the cap Claude gets is rounded down to a step of the budget: the flag stays the same from one run to
-            # the next (a kept Claude is reused only while its command line is the same), at most a step less
+            # the cap the engine gets is rounded down to a step of the budget: it stays the same from one run to the
+            # next (a kept process is reused only while its turn is asked the same way), at most a step less
             step = max(0.5, a["limits"]["usd_per_day"] / 20)
             cap = math.floor(left / step + 1e-9) * step if left >= step else left
-        args += ["--max-budget-usd", f"{cap:.2f}"]
+        tools["budget_usd"] = round(cap, 2)
     from . import agent_guard
-    args += agent_guard.add_dirs(path, a)
+    tools["add_dirs"] = agent_guard.add_dirs(path, a)
     if manager and not outside and not group:
         # the manager: the owner asked for it, so no sandbox and no approvals (its runs keep both); a safety change
         # still waits for the owner (agent_change), its keys stay its own, and `maxxing` limits it to itself
         box = a["sandbox"]
-        settings = agent_guard.chat_settings(path, a) if box else agent_guard.settings(path, a, chat=True)
+        policy = agent_guard.chat_policy(path, a) if box else agent_guard.policy(path, a, chat=True)
         note = MANAGER_NOTE.format(box=MANAGER_BOX if box else MANAGER_FREE, path=path)
-        return {"model": a["chat_model"] or a["model"], "permission_mode": a["permission_mode"], "args": args,
-                "sandbox": False, "settings": settings, "approvals": False, "approvals_forced": False, "manager": True,
+        return {"model": a["chat_model"] or a["model"], "permission_mode": a["permission_mode"], **tools,
+                "sandbox": False, "policy": policy, "approvals": False, "approvals_forced": False, "manager": True,
                 "subagent_model": a["subagent_model"],
                 "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"],
                 # its change requests answered since its last turn (said once, whatever box the owner typed in)
                 "system_note": "\n\n".join(x for x in (note, schedule_zone_note(),
                                                         "" if _has_role(path) else MANAGER_NEW,
                                                         _take_chat_notes(path)) if x)}
-    return {"model": a["model"], "permission_mode": a["permission_mode"], "args": args,
-            "sandbox": a["sandbox"], "settings": agent_guard.settings(path, a, approvals=a["approvals"] or forced),
+    return {"model": a["model"], "permission_mode": a["permission_mode"], **tools,
+            "sandbox": a["sandbox"], "policy": agent_guard.policy(path, a, approvals=a["approvals"] or forced),
             "approvals": a["approvals"] or forced, "approvals_forced": forced and not a["approvals"],
             "outside_forced": forced,               # started by outside text: no tool is pre-allowed (browser, devices)
             "subagent_model": a["subagent_model"],
@@ -1125,6 +1126,8 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
                 last_text=src.get("last_text") or "", turns=src.get("turns") or 0)
     if isinstance(src.get("thread_cost"), dict):
         meta["thread_cost"] = dict(src["thread_cost"])
+    if src.get("csid_engine"):                      # the thread stays its engine's (engines.thread_engine)
+        meta["csid_engine"] = src["csid_engine"]
     if src.get("seed"):                             # the compaction summary still waiting for the next message
         meta["seed"] = src["seed"]
     if src.get("push") is False:                    # a run muted on the phones stays muted (as a handoff does)
@@ -1134,13 +1137,8 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
     with suppress(OSError):
         shutil.copyfile(store.log_path(sid), store.log_path(meta["id"]))
     root = config.workspace()
-    projects = config.claude_dir() / "projects"
-    t_src = projects / service._claude_slug(root / path) / f"{csid}.jsonl"
-    t_dst = projects / service._claude_slug(root / topic_of(path)) / f"{csid}.jsonl"
-    if t_src.is_file() and not t_dst.exists():
-        t_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(t_src, t_dst)
-    elif not t_src.is_file():
+    from . import engines
+    if not engines.driver(engines.thread_engine(src)).copy_thread(csid, str(root / path), str(root / topic_of(path))):
         meta["fresh"] = True                         # nothing to resume: the history is shown, Claude starts anew
         meta["csid"] = meta["id"]
     store.create(meta)

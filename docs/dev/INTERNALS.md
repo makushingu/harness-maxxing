@@ -28,6 +28,12 @@ Python modules call each other only through these functions. Keep signatures sta
   None when it spawns a runner. The runner clears its stop / steer flags inside `_pop`'s locked edit, so a signal
   sent for the turn it just popped is never wiped.
 - `read_events(sid, offset=0) -> (list[event], next_offset)` - normalised events (API.md).
+  The journal (`<state>/sessions/<sid>.log`) holds Harness events (lines with `"v": 2`, engines/contract.py); old
+  lines are Claude Code's raw ones, translated by `claude_code.legacy_events`. Every reader goes through
+  `sessions/journal.py` (`events(lines, types)`, `read(sid, types, tail)`, `last(sid, type)`) or
+  `sessions/normalize.py` (the API's events): nothing else parses a journal line. What an engine printed is kept apart
+  in `<state>/engine-raw/<sid>.log` for `engine_raw_log_days` (config, default 3, 0 = not kept; pruned by
+  `sessions/maintenance.py`).
 - `end_offset(sid) -> int` - offset after the last complete line of the log (where the next turn's events start).
 - `read_back(sid, end=None, limit=200) -> {events, start, next, more_before} | {reset: True}` - backward
   reading (tail / "show earlier"), never loads the whole log. `offset_valid(sid, offset)`, `log_ident(sid)`
@@ -95,7 +101,7 @@ Python modules call each other only through these functions. Keep signatures sta
   `store.edit` only if the title is still `current` (the provisional one), then `bus.invalidate("sessions")`.
 - `ask_claude(message) -> str | None` - `claude -p --output-format json --model haiku --tools ""
   --no-session-persistence --strict-mcp-config --system-prompt …`, stdin = first 1000 chars, cwd
-  `<state>/claude-titles`, env `spawn.claude_env(None, "default")`, timeout 30 s; answer through `clean()`.
+  `<state>/claude-titles`, env `claude_code.claude_env(None, "default")`, timeout 30 s; answer through `clean()`.
 - `heuristic(message) -> str` - first sentence, leading FR/EN filler removed, cut at 40 chars on a word.
 - `provisional(message) -> str` - first 60 chars (+ "…"): the instant title, and the title when the switch is off.
 - `pending(sid) -> bool` - a short title is being made (between `schedule` and the end of its thread) or meta
@@ -298,9 +304,9 @@ call it), only the API and the page are cut.
   writable, rules, subagent, limits: {usd_per_day, runs_per_hour, timeout_s, debounce_s, approval_timeout_s},
   triggers: [{id, kind: "feed", enabled, source, levels, match, prompt, hook_id?}], created}`. Unknown / bad values
   fall back to defaults on read (`sandbox` missing = false: agents made before it; `create` sets true); `strict`
-  (API) refuses them. `run_settings(path, outside)` is read by the runner: `--model`, `--allowedTools`,
-  `--disallowedTools`, `--max-budget-usd` (what is left of `usd_per_day` today, min 0.01), `--add-dir` per writable
-  folder, `settings` (`agent_guard.settings`), approvals (forced when `outside` and not `trust_outside`), `keys` (the
+  (API) refuses them. `run_settings(path, outside)` is read by the runner for the turn's `TurnSpec`: `model`, `tools_free`
+  (`allowed_tools`), `tools_off` (`disallowed_tools`), `budget_usd` (what is left of `usd_per_day` today, min 0.01),
+  `add_dirs` (one per writable folder), `policy` (`agent_guard.policy`: the walls and rules, a `Policy`), approvals (forced when `outside` and not `trust_outside`), `keys` (the
   only vault entries put in the turn's env; with `MAXXING_AGENT` set, `cmd_keys` answers `get` only for them and refuses `set` / `delete`).
 - **fire(path, trigger, text="", prompt="", source, attachments, depth, cron_env, timeout_s, reply_to)** is the only
   way in:
@@ -364,9 +370,9 @@ call it), only the API and the page are cut.
 - **maxxing.agent_guard** (imports stay light: the runner reads it): `available(fresh)` -> `{ok, missing}` (bwrap,
   socat, the AppArmor profile `/etc/apparmor.d/bwrap-maxxing` when `kernel.apparmor_restrict_unprivileged_userns=1`;
   cached), `setup()` (root: apt `bubblewrap socat` + the profile; `maxxing agents sandbox-setup`), `secret_paths()`,
-  `mode(requested)` (bypass -> acceptEdits for a sandboxed turn), `settings(path, a)` (the `sandbox` block +
+  `mode(requested)` (bypass -> acceptEdits for a sandboxed turn), `policy(path, a)` (a `Policy`, which `claude_code.policy_settings` writes as: the `sandbox` block +
   `permissions.deny` on secrets + `allow Bash(maxxing:*)` / `WebFetch(domain:..)` + `hooks.PreToolUse` when `rules`),
-  `add_dirs`, `merge(base, extra)` (`spawn.settings_args`: over 64 KiB, the JSON goes in
+  `add_dirs`, `Policy.merged` (`claude_code.settings_args`: over 64 KiB, the JSON goes in
   `STATE/settings/<sha256>.json`, 0600, a week unused then removed: one argument is at most 128 KiB), `check_rules` / `hook(path)` (`python -m
   maxxing.agent_guard hook <agent path>`, deny + reason), `sandboxed_turn()` (cgroup `maxxing-<sid8>.service` of a
   sandboxed agent session), `locked_paths(path)` (`denyWrite` + `Edit` deny: the agent's `agent.json`, `CLAUDE.md`,
@@ -384,7 +390,7 @@ call it), only the API and the page are cut.
 - **maxxing.approval_mcp** (stdlib only, a stdio MCP server started by Claude Code from the turn's `--mcp-config`,
   `--permission-prompt-tool mcp__maxxing-approval__approve`): writes `<state>/approvals/<id>.json` (pending, input
   clipped) and polls it until `maxxing.approvals.decide` sets allow / deny or `MAXXING_APPROVAL_TIMEOUT` passes
-  (deny); stdin closed -> `expired`. `maxxing.approvals` lists / decides them and its watcher (api/approvals.py)
+  (deny); stdin closed -> `expired`. `maxxing.approvals` (by tool kind: `tool_kind(d)`, the request's own or that of its native name; "Always allow" writes a neutral rule in the topic's `allowed_tools`, old native rules still read) lists / decides them and its watcher (api/approvals.py)
   posts to the agent thread, the bus and Telegram (`gateway.notify_approval` / `approval_done`).
 
 ## maxxing.agent_rooms  (owner: organisation)
@@ -491,8 +497,7 @@ Agent groups: the owner talks to 2-6 agents of one project in one conversation (
   so a write by any process is seen on the next call.
 - User secrets (Keys vault) live in secrets.json under `"vault": {name: {value, note, expose, updated}}`.
   `config.exposed_env()` (owner: organisation, in maxxing/vault.py) -> dict of secrets flagged `expose`,
-  merged into every Claude turn's environment by the runner spawner (sessions/spawn.py currently reads the vault
-  itself - same result) and into shell cron jobs. Secret files: see `maxxing.vault_files` (`vault_files` key).
+  merged into every turn's environment (`sessions.spawn.vault_env`) and into shell cron jobs. Secret files: see `maxxing.vault_files` (`vault_files` key).
 
 ## maxxing.vault_files  (owner: organisation)
 Secret FILES of the Keys vault (a keystore, a service-account JSON, a certificate): content a text value cannot hold
@@ -512,8 +517,8 @@ either a text key or a file, never both (`name_taken`; `vault.put` refuses a nam
   its stale file.
 - `exposed_files_env() -> {NAME: "/abs/path"}` for entries flagged `expose` whose file exists (a regular file, not a
   symlink, the entry's bytes); never raises. The value is the PATH, never the content. Merged wherever `vault.exposed_env()` is:
-  `sessions.spawn._exposed_vault` (so `auth_env()` and the shell cron jobs through it) and the fallback of
-  `crons._job_env`. An agent's turn (`auth_env(keys=...)`) never gets a file: its `keys` setting is about text keys.
+  `sessions.spawn.vault_env` (so every engine's turns and the shell cron jobs through it) and the fallback of
+  `crons._job_env`. An agent's turn (`vault_env(keys=...)`) never gets a file: its `keys` setting is about text keys.
 - Not in the backup: `backup.collect` walks the workspace only and prunes any `secret-files` folder
   (`PRUNE_DIRS`); `secrets.json` is on its deny list. The folder is under the state dir, which the sandbox of agents
   already hides (`agent_guard.secret_paths`), and with `protect_secrets` Claude's tools refuse `STATE/secret-files/**`
@@ -602,11 +607,6 @@ either a text key or a file, never both (`name_taken`; `vault.put` refuses a nam
   (no unit: background programs live on, as in a69). `maxxing init` re-syncs the block.
 - `split_crontab`: a BEGIN marker without END (edited by hand) keeps only the ` cron run ` lines as managed; every other
   line after it stays the user's.
-
-## maxxing.shopify  (owner: organisation)
-- Built-in widget `shopify` (widgets.BUILTINS): `card(force)` -> connect card, error card, or figures; `fetch(store, token, since)`
-  (Admin GraphQL `orders`, 250/page, ≤ 4 pages, cancelled orders skipped) and `build_card(data, today, tz)` are pure enough to test.
-  Keys from the vault: `SHOPIFY_STORE`, `SHOPIFY_ADMIN_TOKEN`. `MAXXING_SHOPIFY_API` overrides the base URL (tests, demo).
 
 ## maxxing.gitview  (owner: organisation)
 Read-only git: `local_repos(refresh)` (walk of the files root, MAX_DEPTH 6, MAX_DIRS budget, PRUNE + dot folders,
@@ -749,7 +749,7 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 Claude Code owns the data: user scope = `mcpServers` of `.claude.json` (in `CLAUDE_CONFIG_DIR` when Harness has its
 own Claude folder, else `~/.claude.json`), local scope = `projects[<abs folder>].mcpServers` (= one topic),
 project scope = `<folder>/.mcp.json` (read; remove edits the file). Writes go through the official CLI
-(`claude mcp add-json -s user|local`, `remove`) run with the turn environment (`spawn.claude_env()`) and the topic
+(`claude mcp add-json -s user|local`, `remove`) run with the turn environment (`claude_code.claude_env()`) and the topic
 folder as cwd; `.claude.json` is edited directly only for what the CLI cannot do (`on_workspace_change`: a renamed
 project/topic moves its `projects` keys; removing a server of a deleted folder) and to put back the literal
 secrets that `_add_json` leaves out of the `add-json` argument (visible in `ps`): the CLI gets `_redacted(cfg)`, then the
@@ -766,6 +766,65 @@ optional auth scheme word) or a `PLAIN_HEADERS` header; URL userinfo and query v
 `restore()` = `_maxxing/mcp.json` of the memory backup (masked values blanked). Every mapping read from
 `.claude.json` / `.mcp.json` goes through `_dict()` (hand-edited files). `.claude.json` rewrites use a unique
 0600 temp file + `os.replace`.
+
+## maxxing.engines  (stdlib only, also used by the runner) - Engines
+ONE active engine for the whole of Harness (docs/dev/ENGINES.md):
+- `CAPS` / `ORDER`: the capability matrix; `active(cfg)` (config `engine`, unknown / planned = Claude Code), `caps(id)`,
+  `usable(id)`, `command(id)` (argv replacing `claude`; tests: `MAXXING_ENGINE_<ID>_CMD`), `runner_caps(id)`,
+  `provider_of(model)`, `model_fits(id, model)`, `settings_of(cfg, id)` / `settings_changes(cfg, id, patch)`
+  (`{model, small_model, favorites}`), `resolve_model(id, ref, cfg, small=)` (an agent's / cron's / template's model
+  for that engine), `thread_key(id, model)` (`<engine>` or `<engine>@<provider>`), `thread_engine(meta)`,
+  `unsupported(id, plan=, mode=, agent=, approvals=, sandbox=, tools=(tools_off, policy deny rules), guard=)` (the
+  reason a turn is refused, "" = it runs), `driver(id)` (the engine's `contract.Engine`), `quick(prompt, ...)` (internal one-shot calls on the active engine: titles, summaries, Team, commit messages,
+  guide, memory review, feedback), `state(id, ...)`. Claude Code has its row and goes through the same functions.
+- Session meta: `csid_engine` (thread key of `csid`), `engine_threads` `{key: {csid, fresh, thread_cost, log_at,
+  seed?}}` (`Runner._switch_thread`), `thread_log_at` (log offset the current thread has seen: catch-up from
+  `runner.history_text`), `engine_usage` `{engine: {tokens, cost}}` (`store.add_usage(..., engine)`, read by
+  `stats._by_engine`, `health.engine_usage`).
+- `engines.module(id)`: the engine's module (`maxxing.engines.<id>`); every module has `info(cfg, keys)` (`installed`,
+  `pinned`, `needs`), `SETTINGS`, `FORWARDED_ENV` and a `class Driver`; installed engines add `PIN`, `install()`,
+  `version()`, `models()` (docs/dev/ENGINES.md 5.3). Outside `engines/`, nothing knows an engine's format.
+- `engines.contract` (stdlib only): Harness's own words. Events (`ev`, `tool_use`, `result`, `check`, `TOOL_KINDS`,
+  `INPUT_FIELDS`, journal lines with `"v": 2`), `TurnSpec`, `Policy`, `LaunchPlan`, the helper's commands
+  (`cmd_start`), `Stream` and the driver interface `Engine` (`launch`, `stream`, `encode_*`, `quick`, `enforces`,
+  `start_failure`...), `ENFORCE_KEYS`. Docs/dev/ENGINES.md 2.
+- `engines.rules`: tool rules in Harness's words (`shell(git push:*)`, `edit(/srv/**)`, `mcp(server)`):
+  `parse(rule)` -> `(kind, arg, native)` (a native rule such as `Bash(npm test:*)` counts by the kind of its tool),
+  builders `read` / `edit`...
+- `engines.claude_code`: Claude Code's driver, translating in the runner's process (`Driver`, `translate`,
+  `legacy_events` for journals written before the contract, `policy_settings(policy)` = a Policy as `--settings`,
+  `claude_bin()`, `claude_env()`, `account_env()`, `TUNING_ENV`), with `claude_costfix` (cost repair of old journals)
+  and `claude_tokenreport` (tokens of Claude's transcripts).
+- `engines.helper`: the shared half of the engines driven by a helper program (docs/dev/ENGINES.md 5.2-5.4): the
+  driver base `HelperEngine`, `main(argv, module)` (start command, message loop, `init` / `result` events, the thread
+  map `Threads` in `<state>/engines/<id>/threads.json`, the markers `harness: thread lost` / `harness: thread exists`
+  on stderr, Stop), `Turn` (the engine's process through `sandbox.popen`, its own group, `interrupt()` = the stop
+  signal to the engine itself - found inside bubblewrap -, its group killed after `GRACE_S`, `spend(cost)` = the
+  turn's cost and an agent's `spec.budget_usd`), `stderr_error`, `imported_files`, `translate(raw)` /
+  `servers_of(run)` (MCP servers), `npm_install`, `version_of`.
+- `engines.opencode` / `engines.codex`: the helper programs and drivers (`main(argv)`, `Turn`, `setup`, `install()`,
+  `version()`, `binary()` - `MAXXING_OPENCODE_BIN` / `MAXXING_CODEX_BIN` in tests -, `models()`, `PIN`);
+  `opencode.thread_alive`; `codex.signed_in()`, `codex.login_device(timeout)` / `login_cancel(proc)` /
+  `login_error(output, rc, timed_out)` (ChatGPT device sign-in, `CODEX_HOME` under `<state>/engines/codex`),
+  `codex.Rollout` (tokens, model, context window read from Codex's rollout file), `codex.prices()` /
+  `cost_of(model, usage)` (cost estimated at OpenRouter's list prices); `API_DOMAINS` of each (reachable from a walled
+  sandbox).
+- `engines.sandbox`: Harness's own sandbox for `sandbox: "harness"` engines: `walls_of(spec, protect)` (the walls of
+  the turn's `Policy` + forbidden tools), `tool_walls` / `unenforceable`, `prepare(spec, protect)` (-> `(Box, error)`),
+  `popen(argv, box, own, api, **kw)` (bubblewrap, CONNECT proxy `Proxy` + socat when the sites are limited, the
+  `CliRelay` of `maxxing` and local MCP servers), `host_allowed`, `available()`.
+- `engines.skills`: `catalogue(cwd)` / `found(cwd)` (Claude Code's skills folder + `.claude/skills` from the workspace
+  down to the folder) for the engines' instructions.
+- `engines.mcp_bridge`: `servers(spec, cwd, engine)` (Harness's servers + those of Settings -> MCP when not strict,
+  `${VAR}` expanded, Claude Code's OAuth tokens passed while valid), `marks()` (`<state>/engines/mcp-auth.json`:
+  servers to reconnect per engine, read by `mcp.servers` -> `engine_auth`), `note(stale, label)`.
+
+## maxxing.providers  (stdlib only) - Providers
+`PROVIDERS` (data: subscriptions and key providers, the engines that use them, their compatible URLs, quota, catalogue),
+`get(id)`, `chosen_key(cfg, id)` (config `providers.<id>.key` = a vault entry name), `key_value`, `connected`,
+`for_engine(engine)`, `engine_env(cfg, engine, model)` (the env a turn or a one-shot call adds: selected keys under
+`env`, Claude Code on OpenRouter's Anthropic API), `cli_model(engine, model)`, `missing_for(cfg, engine, model)`,
+`openrouter_usage(key)`, `catalog(id)`.
 
 ## maxxing.devices  (owner: organisation) - Devices
 The person's computers and phones running Harness Link (API.md "Devices", user doc 34, protocol `link/PROTOCOL.md`
@@ -806,8 +865,8 @@ v2). Off unless `devices_feature`. Modules:
   hands back (`decide_device` from the live view, `decide` from a card or the feed button `devask:<id>`), `ASK_WAIT_S`
   (600 s) or the turn is gone (`alive()`: the HTTP client still there and `turns.turn_alive`). Feed event + a line in
   an agent's thread.
-- `turns`: `<state>/devices/turns/<sid>.json` {owner, path, token} + `.mcp.json` (`mcp_args`, called by
-  `runner.devices_args`; removed by `runner.devices_done`, stale ones by `clear_turns` at startup).
+- `turns`: `<state>/devices/turns/<sid>.json` {owner, path, token} + `.mcp.json` (`mcp_config`, called by
+  `runner.devices_config`; removed by `runner.devices_done`, stale ones by `clear_turns` at startup).
 Visibility (`devices.visible(path)`): confirmed, `in_scope` (`*`, `project:<name>`, `agent:<path>`) and, for an agent
 folder, `agent_allows` (in its agent.json `devices`; a free agent also when the scope names it). `devices` is in
 `agents.SECURITY_FIELDS`: the manager asks to add one, removing one applies at once. `agent_guard.check_cli` refuses
@@ -832,7 +891,7 @@ there get the tools (makes the project's profile). `agent_profile(path, block, s
 already read (`navs.agents_on(s)`: Settings -> Browser reads each agent once).
 Sites: any public site for every turn and the person, except a sandboxed agent's run (its owner's conversation is not
 sandboxed): `agent_sites(owner)` = its `domains` (`rules.clean_site`; `[]` = nothing, an unreadable agent too; None =
-any public site), read once when the turn starts (runner `browser_args` -> `turns/<sid>.json` `sites`,
+any public site), read once when the turn starts (runner `browser_config` -> `turns/<sid>.json` `sites`,
 `turns.sites_of`, `Turn.sites`), checked on a tool's `url` (`Pool.call`), on every DevTools command that opens a page
 (the `/cdp` relay of its turn) and after each tool call (`Pool._keep_to`: a tab of its navigator outside them goes
 back to `about:blank`, Claude is told). A page refused for the list only (`rules.off_domains`) -> `domains.blocked`:
@@ -1080,13 +1139,13 @@ administers the host; units started with systemd-run are created by PID 1 and do
 
 ## Claude tuning variables (production)
 
-`sessions/spawn.TUNING_ENV` - `CLAUDE_CODE_EFFORT_LEVEL`, `MAX_THINKING_TOKENS`,
+`engines/claude_code.TUNING_ENV` (forwarded to the runner's unit with `FORWARDED_ENV`) - `CLAUDE_CODE_EFFORT_LEVEL`, `MAX_THINKING_TOKENS`,
 `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_EFFORT`,
 `FORCE_PROMPT_CACHING_5M`,
 `ENABLE_PROMPT_CACHING_1H`, `DISABLE_PROMPT_CACHING`, `ENABLE_TOOL_SEARCH`,
 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` (names checked in the Claude Code binary) - set on the
 `claude-maxxing` service, reach every turn runner in direct and systemd modes (as `--setenv`, so
-visible in `ps`: never add a secret to this list; credentials go through `auth_env()` inside the
+visible in `ps`: never add a secret to this list; credentials go through `claude_code.claude_env()` inside the
 runner). Simplest for users: the `env` block of `~/.claude/settings.json`, read by Claude Code itself.
 To set them on the service: `systemctl edit claude-maxxing` -> `[Service]` `Environment=NAME=value`.
 

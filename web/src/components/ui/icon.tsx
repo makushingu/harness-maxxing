@@ -14,11 +14,12 @@ import {
   Trophy, Truck, Upload, User, Users, Wallet, Wifi, Wrench, Zap, DatabaseBackup, Radar, NotebookPen, TriangleAlert,
   BookOpen, CloudUpload, ChartColumn, Notebook, Bug, Image, Video, Music, Handshake, Clapperboard, GraduationCap, FolderPlus,
   CreditCard, AppWindow, ArrowRight, ExternalLink, Info, Plus, Check, X, Pencil, Trash, Funnel, RefreshCw, Phone, MapPin,
-  Building, MessageCircle, Lightbulb, FilePlus, Contact, WandSparkles, Gamepad2, StickyNote, type LucideIcon,
+  Building, MessageCircle, Lightbulb, FilePlus, Contact, WandSparkles, Gamepad2, StickyNote, Loader, BellDot, History, Files, Radio, Play, Plug, Banknote, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const ICONS: Record<string, LucideIcon> = {
+  loader: Loader, 'bell-dot': BellDot, history: History, files: Files, radio: Radio, play: Play, plug: Plug, banknote: Banknote,
   activity: Activity, 'alarm-clock': AlarmClock, archive: Archive, 'bar-chart': BarChart3, 'bar-chart-3': BarChart3,
   bell: Bell, bot: Bot, brain: Brain, briefcase: Briefcase, calendar: Calendar, 'calendar-clock': CalendarClock, 'calendar-days': CalendarDays,
   'chart-line': ChartLine, 'chart-pie': ChartPie, 'check-circle': CheckCircle2, 'circle-dollar-sign': CircleDollarSign,

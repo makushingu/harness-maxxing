@@ -48,10 +48,10 @@ def test_a_session_s_sub_agents_follow_the_server_setting(client, topic, mx):
 def test_the_budget_cap_moves_by_steps(client, topic, mx, monkeypatch):
     _on(client)
     _create(client, limits={"usd_per_day": 10})                       # step: 0.50 (5 % of the day, at least 0.50)
-    for spent, cap in ((0, "10.00"), (0.3, "9.50"), (0.5, "9.50"), (0.51, "9.00"), (9.8, "0.20"), (10, "0.01")):
+    for spent, cap in ((0, 10.0), (0.3, 9.5), (0.5, 9.5), (0.51, 9.0), (9.8, 0.2), (10, 0.01)):
         monkeypatch.setattr(agents, "day_cost", lambda path, cold=False, v=spent: v)
         rs = agents.run_settings(A)
-        assert rs["args"][rs["args"].index("--max-budget-usd") + 1] == cap, spent
+        assert rs["budget_usd"] == cap, spent
 
 
 def test_a_run_is_told_before_its_time_limit(client, topic, mx, monkeypatch):

@@ -8,7 +8,9 @@ import {
   FileText,
   FolderSearch,
   Globe,
+  ListChecks,
   ListTodo,
+  MessageCircleQuestion,
   type LucideIcon,
   Plug,
   Search,
@@ -16,7 +18,8 @@ import {
   SquareTerminal,
   Wrench,
 } from 'lucide-react'
-import type { Agent, ClaudeModel, Session, Topic, WorkspaceTree } from '@/lib/types'
+import type { Agent, ClaudeModel, Session, ToolKind, Topic, WorkspaceTree } from '@/lib/types'
+import { legacyKind } from '@/engines'
 import { AGENT_PATH_RE, agentRunRoute } from '@/lib/queries/agents'
 
 /** Fallback context window when the server does not know it yet (no turn reported it). */
@@ -29,7 +32,7 @@ const CONTEXT_MAX = 200_000
  * 3. the window known for the last turn's model;
  * 4. a fallback: 200k, or 1M once the tokens already exceed 200k.
  */
-export function contextWindow(
+export function windowOf(
   tokens: number,
   reported: number | null | undefined,
   opts: { chosen?: string | null; real?: string | null; windows?: Record<string, number | null | undefined> } = {},
@@ -52,21 +55,38 @@ export function modelLabel(id: string | null | undefined, models?: ClaudeModel[]
   return id
 }
 
-export function toolIcon(name: string): LucideIcon {
-  if (name === 'Bash' || name === 'BashOutput' || name === 'KillShell') return SquareTerminal
-  if (name === 'Read' || name === 'NotebookRead') return FileText
-  if (name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') return FilePen
-  if (name === 'Write') return FilePlus2
-  if (name === 'Grep') return Search
-  if (name === 'Glob' || name === 'LS') return FolderSearch
-  if (name === 'WebFetch' || name === 'WebSearch') return Globe
-  if (name === 'Task' || name === 'Agent') return Bot
-  if (name === 'TodoWrite') return ListTodo
-  if (name === 'Skill') return Sparkles
-  if (name.startsWith('mcp__')) return Plug
-  if (/code|notebook/i.test(name)) return FileCode2
+/** The kind of a tool call, 'other' when the event has none. */
+export const kindOf = (use: { kind?: ToolKind }): ToolKind => use.kind ?? 'other'
+
+/** The icon of a tool: by its kind (the name only tells a search from a listing, or says more for an unknown tool). */
+export function toolIcon(name: string, kind: ToolKind = legacyKind(name)): LucideIcon {
+  switch (kind) {
+    case 'shell': return SquareTerminal
+    case 'read': return FileText
+    case 'edit': return FilePen
+    case 'write': return FilePlus2
+    case 'search': return /^(glob|ls|list|find)$/i.test(name) ? FolderSearch : Search
+    case 'fetch':
+    case 'web_search': return Globe
+    case 'subagent': return Bot
+    case 'todo': return ListTodo
+    case 'skill': return Sparkles
+    case 'mcp': return Plug
+    case 'plan': return ListChecks
+    case 'ask_user': return MessageCircleQuestion
+    case 'other': return /code|notebook/i.test(name) ? FileCode2 : Wrench
+  }
   return Wrench
 }
+
+/** The tool part of an MCP tool's name: `mcp__acme__list`, `acme__list`, `acme_list` or `acme.list` -> `list`. */
+export function mcpToolName(name: string, server?: string): string {
+  if (server) for (const p of [`mcp__${server}__`, `${server}__`, `${server}_`, `${server}.`]) if (name.startsWith(p) && name.length > p.length) return name.slice(p.length)
+  return name.startsWith('mcp__') ? name.split('__').slice(2).join('__') || name : name
+}
+
+/** The label of a tool: the engine's own name, an MCP tool without its server. */
+export const toolName = (name: string, kind: ToolKind, server?: string): string => (kind === 'mcp' ? mcpToolName(name, server) : name)
 
 /** An agent path (projects/<p>/topics/<t>/agents/<a>) -> [project, topic, agent], else null. */
 export function parseAgentPath(path: string | null | undefined): [string, string, string] | null {

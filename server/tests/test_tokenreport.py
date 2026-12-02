@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from maxxing.sessions import tokenreport
+from maxxing.engines import claude_tokenreport as tokenreport
 
 
 def _assistant(mid, ctx_read, write, out=100, at="2026-10-16T10:00:00Z", model="claude-opus-5-5", tool=None):

@@ -1,0 +1,1 @@
+var e={"aside.ask":`質問`,"aside.askTip":`補足の質問として送信：Harnessは作業を中断せずにこのセッションについて回答します（回答は会話に追加されません）`,"aside.title":`補足の質問`,"aside.subtitle":`Harnessは作業を続けています - 会話には追加されません`,"aside.pending":`Harnessは作業を止めずに回答しています…`,"aside.close":`閉じる`,"aside.meta":`{s}秒で回答`,"aside.copied":`回答をコピーしました`};export{e as default};

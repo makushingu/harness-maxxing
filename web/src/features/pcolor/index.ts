@@ -5,6 +5,7 @@ import { workspaceQuery } from '@/lib/queries/workspace'
 import { pcVars } from './store'
 
 export { ColorPickerHost, openColorPicker } from './ColorPicker'
+export { ProjectStyleSub } from './StyleMenu'
 export { nearestAccent } from './colors'
 export { ProjectColorsRows } from './SettingsRows'
 export { pcGroup, pcVars, usePc } from './store'

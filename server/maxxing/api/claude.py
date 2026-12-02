@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from .. import claude_auth, claude_models, claude_update, config
 from ..security import require_auth
+from .. import engines
+from ..engines import accounts, claude_code
 from ..sessions import service, spawn
 
 router = APIRouter(prefix="/api/claude", tags=["claude"], dependencies=[Depends(require_auth)])
@@ -29,7 +31,7 @@ _version_cache: dict[str, tuple[float, str | None]] = {}
 
 # ---- detection -----------------------------------------------------------------------------
 def _resolved_bin() -> str | None:
-    b = spawn.claude_bin()
+    b = claude_code.claude_bin()
     if os.path.isabs(b):
         return b if os.access(b, os.X_OK) else None
     return shutil.which(b, path=spawn.base_env()["PATH"])
@@ -73,7 +75,7 @@ def run_test(model: str = TEST_MODEL, source: str = "test", timeout_s: int = TES
     try:
         r = subprocess.run([b, "-p", "--output-format", "json", "--model", model], input=TEST_PROMPT,
                            capture_output=True, text=True, timeout=timeout_s, cwd=cwd,
-                           env=spawn.claude_env(None, "default"))
+                           env=claude_code.claude_env(None, "default"))
     except subprocess.TimeoutExpired:
         out.update(ms=int((time.time() - t0) * 1000), error=f"No answer within {timeout_s} s")
         return _remember(out, source)
@@ -201,6 +203,11 @@ async def set_auth(body: AuthIn):
         if not res["ok"] and any(before.values()):      # a token that fails its test: the one stored before stays
             config.set_secrets({name: v or None for name, v in before.items()})
             claude_auth.forget()
+    if res["ok"] and body.kind == "oauth_token":
+        try:                                            # a new account after "Add an account", else the same one
+            await asyncio.to_thread(accounts.signed_in, engines.DEFAULT)
+        except Exception:  # noqa: BLE001 - the sign-in itself worked
+            pass
     return {"ok": res["ok"], **({"error": res["error"]} if not res["ok"] else {})}
 
 

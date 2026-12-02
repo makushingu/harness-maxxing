@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { BarChart3, Download, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
+import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
 import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -81,7 +81,31 @@ function QuotaCard() {
           )}
         </div>
       )}
+      <OtherEnginesQuota />
     </SettingsCard>
+  )
+}
+
+/** The credits left on the providers paid by key (OpenRouter): the plan usage above is the Claude subscription's. */
+function OtherEnginesQuota() {
+  const t = useT()
+  const { data } = useProviders(true)
+  const rows = (data?.providers || []).filter((p) => p.connected && p.usage)
+  if (!rows.length) return null
+  const usd = (n: number) => '$' + n.toFixed(2)
+  return (
+    <ul className="mt-4 grid gap-1 border-t pt-3 text-sm" data-testid="quota-engines">
+      {rows.map((p) => (
+        <li key={p.id} className="flex flex-wrap gap-x-2">
+          <span className="font-medium">{p.label}</span>
+          <span className="text-muted-foreground">
+            {p.usage!.remaining != null
+              ? t('providers.credits', { left: usd(p.usage!.remaining), limit: usd(p.usage!.limit ?? 0) })
+              : t('providers.used', { used: usd(p.usage!.used) })}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -275,6 +299,7 @@ function rowsOf(data: TokenStats, group: Group, root: string) {
 
 function TokensCard() {
   const t = useT()
+  const defaultEngine = useEngines().data?.default
   const lang = useLang()
   const qc = useQueryClient()
   const q = useTokenStats()
@@ -322,6 +347,16 @@ function TokensCard() {
               />
             )}
           </div>
+          {data.engines && (data.engines.length > 1 || data.engines.some((e) => !!defaultEngine && e.engine !== defaultEngine)) && (
+            <div className="grid gap-1.5" data-testid="usage-engines">
+              <h4 className="text-[13px] font-medium">{t('stats.byEngine')}</h4>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {data.engines.map((e) => (
+                  <Tile key={e.engine} label={e.label} value={n(e.total)} hint={t('stats.engineHint', { cost: `$${e.cost_usd.toFixed(2)}`, count: e.sessions })} />
+                ))}
+              </div>
+            </div>
+          )}
           {days.length > 1 && (
             <div className="grid gap-1.5">
               <h4 className="text-[13px] font-medium">{t('stats.perDay')}</h4>

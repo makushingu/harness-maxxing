@@ -105,7 +105,7 @@ def test_reply_quote_and_forward_context():
 
 
 def test_resolve_model():
-    models = gateway.FALLBACK_MODELS
+    models = [("", "Default"), *__import__("maxxing.engines.claude_code", fromlist=["x"]).FALLBACK_MODELS]
     assert gateway.resolve_model("opus", models) == "claude-opus-5-5"
     assert gateway.resolve_model("Sonnet 5.5", models) == "claude-sonnet-5-5"
     assert gateway.resolve_model("claude-haiku-5-5", models) == "claude-haiku-5-5"
