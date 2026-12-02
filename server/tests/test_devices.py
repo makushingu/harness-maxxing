@@ -1069,7 +1069,14 @@ def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
     cache = home() / "bin" / "1.1-harness-link-linux-amd64"
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(data)
-    calls, real = [], hashlib.file_digest
+    # a file just written is hashed again (a rewrite within the precision of the file dates would not be seen)
+    monkeypatch.setattr(dist, "FRESH_NS", 10**12)
+    seen, real = [], hashlib.file_digest
+    monkeypatch.setattr(hashlib, "file_digest", lambda *a, **k: seen.append(1) or real(*a, **k))
+    assert dist.app_file("linux-amd64") == cache and dist.app_file("linux-amd64") == cache and len(seen) == 2
+    monkeypatch.setattr(dist, "FRESH_NS", 50_000_000)
+    time.sleep(0.1)
+    calls = []
     monkeypatch.setattr(hashlib, "file_digest", lambda *a, **k: calls.append(1) or real(*a, **k))
     for _ in range(5):
         assert dist.app_file("linux-amd64") == cache

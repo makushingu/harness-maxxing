@@ -457,6 +457,29 @@ def test_usage_times_in_the_workspace_time_zone(client, org, monkeypatch):
     assert widgets._reset(later) == dt.datetime.fromtimestamp(later, ZoneInfo("Asia/Kathmandu")).strftime("%d/%m %H:%M")
 
 
+def test_two_layout_saves_at_once_both_keep_their_change(client, org, monkeypatch):
+    from maxxing.api import dashboard as dash
+    real = config._lock
+
+    class Late:                                    # another save gets in just before this one takes the lock
+        done = False
+
+        def __enter__(self):
+            if not Late.done:
+                Late.done = True
+                monkeypatch.setattr(config, "_lock", real)
+                dash._save(desk=[{"id": "server", "x": 1, "y": 2, "w": 300, "h": 200}])
+            return real.__enter__()
+
+        def __exit__(self, *a):
+            return real.__exit__(*a)
+
+    monkeypatch.setattr(config, "_lock", Late())
+    dash._save(spans={"server": 3})
+    saved = config.load_config()["dashboard"]
+    assert saved["spans"] == {"server": 3} and [it["id"] for it in saved["desk"]] == ["server"]
+
+
 def test_layout_keeps_widths_and_desktop_widgets(client, org):
     ids = [w["id"] for w in client.get("/api/dashboard").json()["widgets"]]
     assert client.put("/api/dashboard/layout", json={"order": ids, "hidden": ["server"],

@@ -185,11 +185,14 @@ def _ok_id(x: Any) -> bool:
 
 def _save(**changes: Any) -> None:
     """Change keys of the saved layout, keeping the others; an empty `spans` / `desk` is not stored."""
-    cur = {k: v for k, v in _layout().items() if k in ("order", "hidden", "spans", "desk")}
-    cur = {"order": cur.get("order") or [], "hidden": cur.get("hidden") or [], **cur, **changes}
     # update_config deep-merges a dict: a width or a desktop widget taken away would stay. The whole value is written.
     with config._lock:                    # noqa: SLF001 - one writer at a time, as update_config
         cfg = config.load_config()
+        # read under the lock: two saves at once (a width, a widget moved on the desktop) both keep their change
+        saved = cfg.get("dashboard")
+        cur = {k: v for k, v in (saved if isinstance(saved, dict) else {}).items()
+               if k in ("order", "hidden", "spans", "desk")}
+        cur = {"order": cur.get("order") or [], "hidden": cur.get("hidden") or [], **cur, **changes}
         cfg["dashboard"] = {k: v for k, v in cur.items() if k in ("order", "hidden") or v}
         config.save_config(cfg)
     bus.invalidate("extensions")

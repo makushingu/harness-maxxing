@@ -13,6 +13,7 @@ import json
 import os
 import struct
 import tempfile
+import time
 import threading
 from pathlib import Path
 from urllib.parse import quote
@@ -38,23 +39,28 @@ def _lock_for(name: str) -> threading.Lock:
 
 
 _verified: dict[str, tuple] = {}                    # a cached file already hashed, while it stays the same file
+# A file written this recently is hashed again next time: a rewrite in place, of the same size, within the precision of
+# the file dates would otherwise look like the file already checked. Older than this, any later write changes its dates.
+FRESH_NS = 2_000_000_000
 
 
 def _cached_ok(cache: Path, want: str) -> bool:
-    """The cached app matches its checksum: hashed once (tens of MB), then known by its size, date and inode."""
+    """The cached app matches its checksum: hashed once (tens of MB), then known by its size, dates and inode."""
     try:
         st = cache.stat()
     except OSError:
         return False
     if not cache.is_file():
         return False
-    key = (st.st_size, st.st_mtime_ns, st.st_ino, want)
+    key = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, want)
     if _verified.get(str(cache)) == key:
         return True
     with cache.open("rb") as f:
         ok = hashlib.file_digest(f, "sha256").hexdigest() == want
-    if ok:
+    if ok and time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) >= FRESH_NS:
         _verified[str(cache)] = key
+    elif not ok:
+        _verified.pop(str(cache), None)
     return ok
 
 
