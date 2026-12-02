@@ -31,6 +31,7 @@ import {
   MailOpen,
   ListTree,
   MoreHorizontal,
+  Palette,
   Pencil,
   Plus,
   ShieldAlert,
@@ -66,6 +67,7 @@ import {
   useDeleteSession,
   useDeleteTopic,
   usePatchProject,
+  useSetProjectEmoji,
   usePatchSession,
   useMarkUnread,
   useMarkAllRead,
@@ -111,6 +113,8 @@ import {
   useMask,
 } from '@/components/ui'
 import { SlugPreview } from '@/features/workspace/CreateProjectTopic'
+import { ColorPickerHost, openColorPicker, pcGroup, useProjectColorOf } from '@/features/pcolor'
+import { useFold } from './fold'
 import { forgetLog } from './log'
 import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
 
@@ -264,6 +268,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
   return (
     <nav aria-label={t('sessions.tree.label')} data-tour="tree" className={cn('flex min-h-0 flex-col', className)}>
       {header}
+      <ColorPickerHost />
       {narrowing && !touch && shown.length > 1 && (
         <div className="mx-2 mb-1 flex shrink-0 items-center gap-1.5 px-1 text-xs text-muted-foreground animate-in" role="status">
           <span className="tabular-nums">{t('sessions.tree.shownCount', { count: shown.length })}</span>
@@ -726,12 +731,15 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
   const errors = project.topics.reduce((n, tp) => n + (tp.errors || 0), 0)
   const dnd = useReorderRow(DND_PROJECT, project.name, onMove)
   const bySession = React.useContext(TreeSessions)
+  const pc = pcGroup(project.color)
+  const [groupShown, foldRef] = useFold(open)
   const press = useLongPress(() => setMenu(true))
   return (
-    <div role="treeitem" aria-expanded={open} className={cn('mt-1 first:mt-0 max-md:[contain-intrinsic-size:auto_48px] max-md:[content-visibility:auto]', intro && 'mx-rise')} style={{ '--i': stagger } as React.CSSProperties}>
+    <div role="treeitem" aria-expanded={open} className={cn('mt-1 first:mt-0 max-md:[contain-intrinsic-size:auto_48px] max-md:[content-visibility:auto]', intro && 'mx-rise')} {...pc} style={{ '--i': stagger, ...pc.style } as React.CSSProperties}>
       <div
         {...dnd.props}
         {...press}
+        data-pc-lvl="p"
         data-testid="tree-project"
         className="group/row relative flex h-8 items-center gap-1 rounded-md pr-1 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]"
         onContextMenu={(e) => {
@@ -746,7 +754,7 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
               {project.emoji}
             </span>
           )}
-          <span className="truncate">
+          <span className="mx-cap truncate">
             <Sensitive length={8}>{project.name}</Sensitive>
           </span>
           {!open && <Badges running={running} unread={unread} errors={errors} />}
@@ -756,8 +764,8 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
         </RowMenu>
         <DropLine pos={dnd.pos} />
       </div>
-      {open && (
-        <div role="group" className={cn(!intro && 'mx-unfold')}>
+      {groupShown && (
+        <div ref={foldRef} role="group">
           {children}
         </div>
       )}
@@ -920,6 +928,7 @@ function TopicNode({
   const toggle = useFoldToggle(forceOpen)
   const folded = useSessionsUI((s) => forceOpen && !!s.narrowFolded[id])
   const open = forceOpen ? !folded : (stored ?? (active || sessions.some((s) => openIds.has(s.id))))
+  const [groupShown, foldRef] = useFold(open)
   const [intro] = React.useState(React.useContext(TreeIntro))
   const [all, setAll] = React.useState(false)
   const [menu, setMenu] = React.useState(false)
@@ -946,6 +955,7 @@ function TopicNode({
         {...mergeDnd(dnd.props, drop.props)}
         {...press}
         data-testid="tree-topic"
+        data-pc-lvl="t"
         className={cn('group/row relative flex h-8 items-center gap-0.5 rounded-md pr-1 pl-3 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]', active && 'bg-muted', drop.over && dropCls)}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -955,7 +965,7 @@ function TopicNode({
         <button type="button" onClick={(e) => (withModifier(e) ? void pickAll(sessions.map((s) => s.id)) : toggle(id, !open))} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-md pl-1 text-left text-sm focus-visible:ring-2 max-md:gap-2 max-md:text-[15px] focus-visible:ring-ring focus-visible:outline-none">
           <Chevron open={open} />
           <Hash className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">
+          <span className="mx-cap truncate">
             <Sensitive length={8}>{topic.name}</Sensitive>
           </span>
           {(!open || topic.running > 0 || topic.unread > 0) && <Badges running={topic.running} unread={topic.unread} errors={topic.errors} count={open ? 0 : topic.session_count} />}
@@ -977,8 +987,8 @@ function TopicNode({
         <DropLine pos={dnd.pos} />
       </div>
       <TopicAgents topic={topic} className="pl-[30px] max-md:pl-8" />
-      {open && (
-        <div role="group" className={cn(!intro && 'mx-unfold')}>
+      {groupShown && (
+        <div ref={foldRef} role="group">
           {sessions.length === 0 && nArchived === 0 && (
             <button type="button" onClick={() => onNewSession(topic.path)} className="ml-9 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-10">
               <Plus className="size-3.5" /> {t('sessions.newSession')}
@@ -996,6 +1006,7 @@ function TopicNode({
                 type="button"
                 onClick={() => toggle(`a:${topic.path}`, !archOpen)}
                 aria-expanded={archOpen}
+                data-pc-lvl="a"
                 className="ml-7 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground max-md:h-10"
               >
                 <Chevron open={archOpen} />
@@ -1208,6 +1219,7 @@ const SessionRow = React.memo(function SessionRow({
   const mask = useMask()
   const model = s.real_model || s.model
   const drop = useSessionDrop(s.path)
+  const pcStyle = useProjectColorOf(depth === 0 ? s.path : '')
   const sort = useSessionSort(s, onPlace)
   const press = useLongPress(() => setMenu(true))
   const oneLine = compact && !touchLayout
@@ -1220,6 +1232,8 @@ const SessionRow = React.memo(function SessionRow({
       {...mergeDnd(drop.props, sort.props)}
       {...press}
       data-testid="tree-session"
+      data-pc-lvl={depth === 3 ? 'a' : depth === 0 ? undefined : 's'}
+      {...(depth === 0 && pcStyle ? { 'data-pc-row': '' } : {})}
       className={cn(
         'group/row relative flex items-center rounded-md pr-1 hover:bg-muted max-md:h-14 max-md:select-none max-md:[-webkit-touch-callout:none]',
         compact ? 'h-8' : 'h-9',
@@ -1228,7 +1242,7 @@ const SessionRow = React.memo(function SessionRow({
         s.unread && 'font-medium',
         drop.over && dropCls,
       )}
-      style={{ paddingLeft: depth * 12 + 8 }}
+      style={{ paddingLeft: depth * 12 + 8, ...pcStyle }}
       onContextMenu={(e) => {
         e.preventDefault()
         setMenu(true)
@@ -1408,6 +1422,9 @@ function ProjectMenuItems({ project, onDialog }: { project: Project; onDialog: (
       <DropdownMenuItem onSelect={() => onDialog({ kind: 'emoji-project', project })} data-testid="project-emoji">
         <Smile /> {project.emoji ? t('sessions.emoji.change') : t('sessions.emoji.set')}
       </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => openColorPicker(project.name)} data-testid="project-color">
+        <Palette /> {t('pcolor.menu')}
+      </DropdownMenuItem>
       {settings?.browser_feature && (
         <DropdownMenuItem onSelect={() => onDialog({ kind: 'browser-project', project })} data-testid="project-browser">
           <Globe /> {t('browser.menu')}
@@ -1478,7 +1495,7 @@ function TopBlocks({ sessions, openIds, focusedId, onOpen, labelOf }: { sessions
   return (
     <div className="mb-2 grid gap-1 border-b pb-2" data-testid="tree-blocks">
       {withFavs && (
-        <section aria-label={t('sessions.fav.title')} className="mx-unfold" data-testid="block-favorites">
+        <section aria-label={t('sessions.fav.title')} className="mx-unfold" data-testid="block-favorites" data-pc-favs="">
           <h3 className="flex h-7 items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             <Star className="size-3" /> {t('sessions.fav.title')}
           </h3>
@@ -1898,6 +1915,7 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
   const createProject = useCreateProject()
   const createTopic = useCreateTopic()
   const patchProject = usePatchProject()
+  const setEmoji = useSetProjectEmoji()
   const patchTopic = usePatchTopic()
   const delProject = useDeleteProject()
   const delTopic = useDeleteTopic()
@@ -1931,7 +1949,7 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
         project={state.project}
         onClose={onClose}
         onSubmit={async (emoji) => {
-          await patchProject.mutateAsync({ project: state.project.name, emoji })
+          setEmoji.mutate({ project: state.project.name, emoji })
         }}
       />
     )

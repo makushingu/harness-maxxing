@@ -56,6 +56,8 @@ export const GROUPS = {
   sel: ['sel'],
   // the `sandbox` permission mode (Settings -> Claude, a topic's Permissions, a job): on its first text asked
   pbox: ['pbox'],
+  // project colors: the ⋯ menu entry and dialog of a project, the rows of Settings -> Appearance (features/pcolor)
+  pcolor: ['pcolor'],
   // "Mark as read / unread" of a session's menu (pages/sessions/Tree.tsx): on its first text asked
   rmark: ['rmark'],
   // the quotes card above the message box (pages/sessions/Composer.tsx): on its first text asked

@@ -13,7 +13,7 @@ def test_create_tree_and_files(client, mx):
     r = client.post("/api/workspace/projects", json={"name": "acme", "description": "Acme shop"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p == {"name": "acme", "path": "projects/acme", "description": "Acme shop", "emoji": "", "topics": [],
+    assert p == {"name": "acme", "path": "projects/acme", "description": "Acme shop", "emoji": "", "color": "", "topics": [],
                  "session_count": 0}
     t = client.post("/api/workspace/projects/acme/topics", json={"name": "blog", "description": "Posts"}).json()
     assert t["path"] == "projects/acme/topics/blog"
@@ -131,6 +131,18 @@ def test_requires_auth(mx):
     from maxxing.app import create_app
     with TestClient(create_app()) as c:
         assert c.get("/api/workspace/tree").status_code == 401
+
+
+def test_project_color(client, mx):
+    client.post("/api/workspace/projects", json={"name": "shop"})
+    p = client.patch("/api/workspace/projects/shop", json={"color": "150/0.160"}).json()
+    assert p["color"] == "150/0.16"
+    assert client.get("/api/workspace/tree").json()["projects"][0]["color"] == "150/0.16"
+    for bad in ("red", "360/0.1", "150/0.5", "150", "150/0.1234", "-1/0.1"):
+        r = client.patch("/api/workspace/projects/shop", json={"color": bad})
+        assert r.status_code == 400 and "bad_color" in r.text
+    assert client.patch("/api/workspace/projects/shop", json={"name": "store"}).json()["color"] == "150/0.16"
+    assert client.patch("/api/workspace/projects/store", json={"color": ""}).json()["color"] == ""
 
 
 def test_project_emoji(client, mx):
