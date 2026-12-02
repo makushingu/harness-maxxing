@@ -296,6 +296,18 @@ def test_two_first_uses_at_once_make_one_default_key_kept_in_the_vault(client, m
     assert lm.default_key_value()
 
 
+def test_a_key_check_reads_the_file_only_when_it_changed(client, monkeypatch):
+    _, value = lm.create_key("app")
+    read, reads = config.read_json, []
+    monkeypatch.setattr(config, "read_json", lambda *a, **k: reads.append(1) or read(*a, **k))
+    assert all(lm.check_key(value) for _ in range(30))
+    assert len(reads) <= 1
+    k2, v2 = lm.create_key("other")                  # a new key is seen at once
+    assert lm.check_key(v2) == k2["id"]
+    lm.revoke_key(k2["id"])
+    assert lm.check_key(v2) is None and lm.check_key(value)
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})

@@ -127,7 +127,25 @@ def _load() -> dict:
 
 
 def _save(data: dict) -> None:
+    global _seen
     config.write_json(_path(), data, mode=0o600)
+    _seen = (None, [])
+
+
+_seen: tuple = (None, [])            # (signature of the keys file, [(hash, id)]): the gateway checks a key per request
+
+
+def _key_hashes() -> list[tuple[str, str]]:
+    """The keys' hashes, read again only when the file changed (here or by the CLI, another process)."""
+    global _seen
+    try:
+        st = _path().stat()
+    except OSError:
+        return []
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    if sig != _seen[0]:
+        _seen = (sig, [(k.get("hash", ""), k["id"]) for k in _load()["keys"]])
+    return _seen[1]
 
 
 def _hash(key: str) -> str:
@@ -199,14 +217,14 @@ def check_key(value: str) -> str | None:
     if not value or not value.startswith(KEY_PREFIX) or len(value) > 200:
         return None
     h = _hash(value)
-    for k in _load()["keys"]:
-        if hmac.compare_digest(h, k.get("hash", "")):
+    for kh, kid in _key_hashes():
+        if hmac.compare_digest(h, kh):
             now = time.time()
-            _used[k["id"]] = now
+            _used[kid] = now
             if now - _used_saved > 60:
                 _used_saved = now
                 _flush_used()
-            return k["id"]
+            return kid
     return None
 
 
