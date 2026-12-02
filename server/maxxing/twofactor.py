@@ -314,7 +314,7 @@ def totp_verify(code: str, now: float | None = None) -> bool:
         step = _match_step(str(st["secret"]), _clean(code), now)
         try:
             last = int(st.get("last") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):              # OverflowError: Infinity in a damaged file
             last = 0
         if step is None or step <= last:
             return False

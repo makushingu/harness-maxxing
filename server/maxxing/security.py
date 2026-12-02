@@ -34,6 +34,7 @@ import hashlib
 import ipaddress
 import hmac
 import logging
+import math
 import os
 import secrets
 import threading
@@ -188,7 +189,8 @@ def signins_path():
 
 def _num(d, key: str) -> float:
     v = d.get(key) if isinstance(d, dict) else None
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+    # a damaged or hand-edited file may hold Infinity / NaN: int() of it would raise
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0.0
 
 
 def _signins_valid(data: object) -> bool:

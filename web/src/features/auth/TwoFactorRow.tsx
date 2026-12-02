@@ -112,7 +112,7 @@ export function TwoFactorRow({ on, id = 'tg-2fa' }: { on: boolean; id?: string }
                 // what the approval changed: the second factor and the security report (Settings -> Security)
                 qc.invalidateQueries({ queryKey: secondFactorKey })
                 qc.invalidateQueries({ queryKey: qk.authState })
-                qc.invalidateQueries({ queryKey: ['system', 'security'] })
+                qc.invalidateQueries({ queryKey: qk.system.security })
                 if (err === null) toast.success(t('twofa.enabled'))
                 else if (err) toast.error(err)
               }}

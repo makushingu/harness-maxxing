@@ -253,3 +253,10 @@ def test_cli_way_out(client, capsys):
     assert cmd_twofactor._handler(A) == 0
     assert not twofactor.totp_on() and twofactor.recovery_left() == 0
     assert _login(_stranger(client)) == {"ok": True}
+
+
+def test_an_infinite_last_step_does_not_raise(mx):
+    """A damaged vault holding Infinity as the last used step: the code is checked, nothing raises."""
+    config.set_secret("totp", {"secret": RFC_SECRET, "last": float("inf")})
+    now = 1_700_000_015.0
+    assert twofactor.totp_verify(twofactor.totp_at(RFC_SECRET, int(now // 30)), now)
