@@ -839,11 +839,13 @@ def account_apply(cred: dict) -> None:
     accounts.write_private(_auth_file(), json.dumps(cred))
     _status.update(key=None, ok=False)
     (home() / "auth-error.json").unlink(missing_ok=True)
+    limits_file().unlink(missing_ok=True)             # the other account's plan windows
 
 
 def account_clear() -> None:
     _auth_file().unlink(missing_ok=True)
     _status.update(key=None, ok=False)
+    limits_file().unlink(missing_ok=True)
 
 
 def _identity(cred: dict) -> str:

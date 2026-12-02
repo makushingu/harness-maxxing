@@ -1259,7 +1259,7 @@ Extension folder: `<workspace>/extensions/<id>/manifest.json`
 Extension details: `ctx` (Python) = `{id, workspace, state_dir, secret(name) -> str|None, config:{timezone, language,
 public_url}}`; `state_dir` = `<state>/extensions/<id>/` (created). Extensions are rescanned automatically when a
 folder, `manifest.json`, `api.py` or `page.js` changes (hot reload). Widget ids of the built-ins (`activity, tasks,
-crons, server, backup, telegram, usage`) are reserved. In `page.js`, `ctx.api(path, {method, body})` is expected to
+day, crons, server, backup, telegram, customize`) are reserved. In `page.js`, `ctx.api(path, {method, body})` is expected to
 call `/api/ext/<id>/<path>` with the CSRF header and resolve to the parsed JSON (see examples/extensions/notes-page).
 Built-in card links are SPA routes: `/sessions/<id>`, `/sessions`, `/tasks?task=<id>`, `/crons?job=<id>`,
 `/settings/{system,backup,telegram}`. Built-in card labels follow the configured language (en/fr).

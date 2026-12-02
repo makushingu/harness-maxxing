@@ -40,7 +40,7 @@ authors to add something an extension can do.
 
 ## Rules
 - `id`: lowercase slug `^[a-z0-9][a-z0-9-]{0,47}$`, same as the folder name. Reserved:
-  `activity tasks day crons server backup telegram shopify usage customize`.
+  `activity tasks day crons server backup telegram customize`.
 - `name`: a string, or `{"en": "...", "fr": "..."}` to follow the UI language.
 - `api`: always write `"api": 1` in the manifest (the extension contract version this extension is written
   for; the update preflight uses it to tell the user before a new version stops supporting it).

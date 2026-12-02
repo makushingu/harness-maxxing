@@ -20,7 +20,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   removed (a saved layout that names it ignores it): `server` = "Server and usage", `_usage_blocks` = the active engine
   (`health.engine_usage`) as a `rings` block with `title`: quota `claude` -> `health.usage`, `chatgpt` ->
   `engines.codex.limits()` (new: `Rollout.poll` records `token_count.rate_limits` primary/secondary {used_percent,
-  window_minutes, resets_at} in `<engine home>/limits.json`; never seen with a real ChatGPT account yet), OpenRouter
+  window_minutes, resets_at} in `<engine home>/limits.json`, removed by `account_apply` / `account_clear`; never seen with a real ChatGPT account yet), OpenRouter
   credits when a limit is set; then the server bars (`progress`, unchanged). `usage_widget` now only means the
   experimental endpoint (the figures seen in turns are always shown), `backup` / `telegram` stats with icons,
   `_not_configured` = a grid tile.
