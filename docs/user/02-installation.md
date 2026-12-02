@@ -30,11 +30,17 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
 
 (`--proto '=https' --tlsv1.2`: curl only speaks HTTPS with TLS 1.2 or newer, even if a redirect points elsewhere.)
 
-It asks a few questions (access mode, domain, restore a backup, the anonymous daily count), then clones the public git repository
+It asks a few questions (access mode, domain, the engine, restore a backup, the anonymous daily count), then clones the public git repository
 (`github.com/makushingu/harness-maxxing`, branch `stable` = the published versions) - no key, no account. Updates then come from that branch
 (`maxxing update`). Unattended install:
 `curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=domain DOMAIN=ui.example.com ASSUME_YES=1 bash`.
 Harness Maxxing is free under a fair source license: see [License](license).
+
+**Which engine will run your sessions?** Claude Code (recommended, the default), Codex or OpenCode (both beta).
+Claude Code is installed in every case; another choice installs that engine too and makes it the active one. You
+connect it (subscription sign-in or key) in the web onboarding, where the other beta engines (Kimi Code, Qwen Code,
+GitHub Copilot CLI...) can be chosen as well, and Settings -> Engine changes it at any time. Nothing to decide now:
+press Enter and Harness runs on Claude Code. See [Engines](engines).
 
 No license key is asked. A company that needs an Enterprise key gives it after the install, in Settings → About
 (or the onboarding step About you); see [License](license).

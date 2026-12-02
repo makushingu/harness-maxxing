@@ -670,6 +670,8 @@ export const zh: Record<keyof typeof en, string> = {
   "onb.language.desc": "用于界面、日期以及定时任务的计划。",
   "onb.engine.title": "连接 {engine}",
   "onb.engine.desc": "所有会话、智能体和定时任务都运行在此引擎上（安装时选择；可在 设置 -> 引擎 中更改）。如有需要请先安装，然后登录或选择其提供商的密钥。",
+  "onb.engine.other": "使用其他引擎",
+  "onb.engine.otherDesc": "Claude Code 是默认引擎。Codex、OpenCode 和其他编程智能体（测试版）也可以代替运行 Harness：先了解一个，安装、连接，然后切换。你也可以稍后在 设置 → 引擎 中操作。",
   "onb.claude.title": "连接 Claude",
   "onb.claude.desc": "Harness Maxxing 会在此服务器上驱动官方 Claude Code CLI，使用你自己的账号或 API 密钥。不会与任何人共享任何内容。",
   "onb.claude.defaults": "默认值",

@@ -670,6 +670,8 @@ export const ja: Record<keyof typeof en, string> = {
   "onb.language.desc": "インターフェース、日付、定期ジョブのスケジュールに使われます。",
   "onb.engine.title": "{engine} に接続",
   "onb.engine.desc": "すべてのセッション、エージェント、ジョブはこのエンジンで動作します（インストール時に選択。設定 -> エンジンで変更できます）。必要に応じてインストールし、サインインするか、プロバイダーのキーを選択してください。",
+  "onb.engine.other": "別のエンジンを使う",
+  "onb.engine.otherDesc": "デフォルトは Claude Code です。Codex、OpenCode などのコーディングエージェント（ベータ）で Harness を動かすこともできます。内容を確認して、インストールし、接続してから切り替えてください。あとから 設定 → エンジン で行うこともできます。",
   "onb.claude.title": "Claudeに接続",
   "onb.claude.desc": "Harness Maxxing は、このサーバー上の公式 Claude Code CLI を、あなた自身のアカウントまたは API キーで操作します。他の誰とも共有されません。",
   "onb.claude.defaults": "デフォルト",

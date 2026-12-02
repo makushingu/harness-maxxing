@@ -4,7 +4,7 @@ import * as React from 'react'
 import { ENGINE_UI } from '@/engines'
 import { store as lsStore } from '@/lib/utils'
 import { useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
 import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings } from '@/lib/queries'
 import { browserTimezone } from '@/lib/timezones'
 import { useUI } from '@/stores/ui'
@@ -19,7 +19,7 @@ import { useDocumentTitle } from '@/components/shell/Page'
 import { RegionFields } from '@/features/general/RegionFields'
 import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
-import { ActiveEngineSetup } from '@/features/engines/EnginesSettings'
+import { ActiveEngineSetup, EngineSettingsSection } from '@/features/engines/EnginesSettings'
 import { CreateProjectTopic } from '@/features/workspace/CreateProjectTopic'
 import { TelegramSetup } from '@/features/telegram/TelegramSetup'
 import { BackupSetup, BackupWhy } from '@/features/backup/BackupSetup'
@@ -302,12 +302,30 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
   const t = useT()
   const { data: s } = useClaudeStatus()
   const { id, caps } = useActiveEngine()
+  // the engine is chosen here too, not only in the installer: the tiles of Settings -> Engine (look at an engine,
+  // install it, connect it, switch), folded until asked for; after a switch this step is that engine's
+  const [other, setOther] = React.useState(false)
+  const others = (
+    <section className="grid gap-4 border-t pt-6" data-testid="onb-other-engine">
+      <button type="button" className="flex items-start gap-3 text-left" aria-expanded={other} data-testid="onb-other-engine-toggle" onClick={() => setOther((v) => !v)}>
+        <span className="grid flex-1 gap-1">
+          <span className="text-[15px] font-semibold">{t('onb.engine.other')}</span>
+          <span className="text-sm text-muted-foreground">{t('onb.engine.otherDesc')}</span>
+        </span>
+        <ChevronDown className={cn('mt-1 size-4 shrink-0 text-muted-foreground transition-transform', other && 'rotate-180')} />
+      </button>
+      {other && <EngineSettingsSection />}
+    </section>
+  )
   if (!ENGINE_UI[id]?.ownOnboarding) {            // an engine without a step of its own: the generic one connects it
     const ready = !!caps?.ready
     return (
       <>
         <StepHeader step="claude" title={t('onb.engine.title', { engine: caps?.label || id })} description={t('onb.engine.desc')} />
-        <ActiveEngineSetup />
+        <div className="grid gap-10">
+          {!other && <ActiveEngineSetup />}
+          {others}
+        </div>
         <StepFooter onBack={onBack} onNext={onNext} onSkip={ready ? undefined : onNext} skipLabel={t('onb.claude.later')} nextDisabled={!ready} />
       </>
     )
@@ -325,6 +343,7 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
           </div>
           <ClaudeDefaults />
         </section>
+        {others}
       </div>
       <StepFooter onBack={onBack} onNext={onNext} onSkip={ok ? undefined : onNext} skipLabel={t('onb.claude.later')} nextDisabled={!ok} />
     </>

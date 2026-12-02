@@ -844,6 +844,7 @@ choose_engine() {
     printf '        %s1%s  %sClaude Code%s  Claude plan or Anthropic key %s(recommended)%s\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0" "$C_G" "$C_0"
     printf '        %s2%s  %sCodex%s        ChatGPT plan or OpenAI key (beta)\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0"
     printf '        %s3%s  %sOpenCode%s     OpenRouter, Anthropic or OpenAI key (beta)\n' "$C_A$C_B" "$C_0" "$C_B" "$C_0"
+    printf '        %sOther engines (Kimi Code, Qwen Code, GitHub Copilot CLI...): in the web UI afterwards, at the step "Connect Claude"%s\n' "$C_D" "$C_0"
     ask ENG "Choice (1/2/3)" 1
     case "${ENG:-1}" in 2|codex) ENGINE=codex ;; 3|opencode) ENGINE=opencode ;; *) ENGINE=claude-code ;; esac
   fi

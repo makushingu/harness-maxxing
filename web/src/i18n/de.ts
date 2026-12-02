@@ -670,6 +670,8 @@ export const de: Record<keyof typeof en, string> = {
   "onb.language.desc": "Wird für die Oberfläche, Datumsangaben und den Zeitplan deiner geplanten Jobs verwendet.",
   "onb.engine.title": "{engine} verbinden",
   "onb.engine.desc": "Jede Sitzung, jeder Agent und jeder Job läuft auf dieser Engine (bei der Installation gewählt; unter Einstellungen -> Engine änderst du sie). Installiere sie bei Bedarf, melde dich an oder wähle den Schlüssel ihres Anbieters.",
+  "onb.engine.other": "Andere Engine verwenden",
+  "onb.engine.otherDesc": "Claude Code ist der Standard. Codex, OpenCode und andere Coding-Agenten (Beta) können stattdessen Harness ausführen: Sieh dir einen an, installiere ihn, verbinde ihn und wechsle dann. Du kannst das auch später unter Einstellungen -> Engine tun.",
   "onb.claude.title": "Claude verbinden",
   "onb.claude.desc": "Harness Maxxing steuert die offizielle Claude Code CLI auf diesem Server, mit deinem eigenen Konto oder API-Schlüssel. Nichts wird mit anderen geteilt.",
   "onb.claude.defaults": "Standardwerte",

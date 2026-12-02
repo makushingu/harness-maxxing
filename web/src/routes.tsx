@@ -26,7 +26,7 @@ const routes: RouteObject[] = [
     children: [
       { path: 'setup', lazy: page(() => import('./pages/auth/Setup'), ['auth']) },
       { path: 'login', lazy: page(() => import('./pages/auth/Login'), ['auth']) },
-      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ['auth', 'settings']) },
+      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ['auth', 'settings', 'engines']) },
       {
         Component: AppShell,
         errorElement: <RouteError />,

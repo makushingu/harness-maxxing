@@ -685,6 +685,8 @@ export const en = {
   'onb.language.desc': 'Used for the interface, dates and the schedule of your crons.',
   "onb.engine.title": "Connect {engine}",
   "onb.engine.desc": "Every session, agent and job runs on this engine (chosen at installation; Settings -> Engine changes it). Install it if needed, sign it in or select the key of its provider.",
+  "onb.engine.other": "Use another engine",
+  "onb.engine.otherDesc": "Claude Code is the default. Codex, OpenCode and other coding agents (beta) can run Harness instead: look at one, install it, connect it, then switch. You can also do it later in Settings -> Engine.",
   'onb.claude.title': 'Connect Claude',
   'onb.claude.desc': 'Harness Maxxing drives the official Claude Code CLI on this server, with your own account or API key. Nothing is shared with anyone else.',
   'onb.claude.defaults': 'Defaults',

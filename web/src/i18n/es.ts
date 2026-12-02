@@ -670,6 +670,8 @@ export const es: Record<keyof typeof en, string> = {
   "onb.language.desc": "Se usan para la interfaz, las fechas y la programación de tus tareas programadas.",
   "onb.engine.title": "Conectar {engine}",
   "onb.engine.desc": "Todas las sesiones, agentes y tareas programadas se ejecutan en este motor (elegido en la instalación; Ajustes -> Motor lo cambia). Instálalo si hace falta, inicia sesión o selecciona la clave de su proveedor.",
+  "onb.engine.other": "Usar otro motor",
+  "onb.engine.otherDesc": "Claude Code es el motor por defecto. Codex, OpenCode y otros agentes de programación (beta) pueden ejecutar Harness en su lugar: échale un vistazo a uno, instálalo, conéctalo y luego cambia. También puedes hacerlo más tarde en Ajustes -> Motor.",
   "onb.claude.title": "Conectar Claude",
   "onb.claude.desc": "Harness Maxxing controla la CLI oficial de Claude Code en este servidor, con tu propia cuenta o clave de API. No se comparte nada con nadie más.",
   "onb.claude.defaults": "Valores predeterminados",
