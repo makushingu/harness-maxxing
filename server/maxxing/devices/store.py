@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import ID_RE, MODES, OS_NAMES, OSES, DevicesError, clean_scope, home, kind_of
+from . import FUNCTIONS, ID_RE, MODES, OS_NAMES, OSES, DevicesError, clean_scope, harness_functions, home, kind_of
 
 log = logging.getLogger("maxxing.devices")
 
@@ -258,9 +258,9 @@ def remove(device_id: str) -> bool:
 
 
 def update(device_id: str, name: str | None = None, mode: str | None = None, scope: list | None = None,
-           display: int | None = None) -> dict:
-    """Rename it, change its rights (view / control), who may use it, or the screen used (index in the app's
-    `screens`, -1 = its main screen)."""
+           display: int | None = None, functions: list | None = None) -> dict:
+    """Rename it, change its rights (view / control), who may use it, the screen used (index in the app's
+    `screens`, -1 = its main screen), or the functions Harness allows on it."""
     with _lock:
         d = load()
         dev = next((x for x in d["devices"] if x["id"] == device_id), None)
@@ -283,6 +283,10 @@ def update(device_id: str, name: str | None = None, mode: str | None = None, sco
             if not -1 <= int(display) < 16:
                 raise DevicesError(422, "invalid", "display: -1 (the main screen) or a screen number")
             dev["display"] = int(display)
+        if functions is not None:
+            if not isinstance(functions, list) or any(f not in FUNCTIONS for f in functions):
+                raise DevicesError(422, "invalid", "functions: " + ", ".join(FUNCTIONS))
+            dev["functions"] = [f for f in FUNCTIONS if f in functions]
         save(d)
     from .. import bus
     bus.invalidate("devices")
@@ -317,7 +321,9 @@ def resolve(ref: str) -> dict | None:
 
 def public(dev: dict) -> dict:
     out = {k: dev.get(k) for k in ("id", "name", "os", "kind", "arch", "version", "created", "last_seen", "confirmed",
-                                   "mode", "scope", "caps", "screen", "note", "ip", "display", "screens")}
+                                   "mode", "scope", "caps", "screen", "note", "ip", "display", "screens", "allow",
+                                   "models")}
+    out["functions"] = harness_functions(dev)
     out["os_name"] = OS_NAMES.get(str(dev.get("os")), str(dev.get("os") or ""))
     return out
 
@@ -330,7 +336,8 @@ def invites_public() -> list[dict]:
 
 # ---- actions log ---------------------------------------------------------------------------------------------------
 _alock = threading.Lock()
-SAFE_ARGS = ("x", "y", "x2", "y2", "w", "h", "dx", "dy", "button", "double", "keys", "app", "name", "screen", "element", "ms", "s")
+SAFE_ARGS = ("x", "y", "x2", "y2", "w", "h", "dx", "dy", "button", "double", "keys", "app", "name", "screen", "element", "ms", "s",
+             "command", "cwd", "src", "dest")
 
 
 def log_action(device: str, tool: str, args: dict, ok: bool, ms: int, session: str = "", owner: str = "",

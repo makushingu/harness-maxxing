@@ -5,7 +5,11 @@ Signed in:
                                            codes waiting, requests (ask_human) waiting, the last actions
   POST   /api/devices/invites              {os?} a one-time code (15 min) -> commands, phone link, QR target
   POST   /api/devices/{id}/confirm         {ok} accept / refuse a device that paired
-  PUT    /api/devices/{id}                 {name?, mode?: view|control, scope?: ["*"] | ["project:<name>", "agent:<path>"], display?: -1..15}
+  PUT    /api/devices/{id}                 {name?, mode?: view|control, scope?: ["*"] | ["project:<name>", "agent:<path>"], display?: -1..15,
+                                            functions?: [screen, browser, models, compute, terminal] (Harness's key)}
+  WS     /api/devices/{id}/terminal?t=<live token>&cols=&rows=   a terminal on the device (Terminal on for both keys):
+                                           output as binary frames; text frames {"i": input} / {"r": [cols, rows]}
+                                           (the protocol of /api/term); closes 4403 refused (reason: why), 4404 offline
   DELETE /api/devices/{id}                 remove it: its token is revoked, its app forgets this server and stops
   GET    /api/devices/session/{sid}        the devices this session's Claude is using now + its requests waiting
   GET    /api/devices/asks?session=        requests waiting       POST /api/devices/asks/{rid}  {action: done|skip, note?}
@@ -96,7 +100,9 @@ async def _code_ok(request: Request, fn, *a):
 
 # ---- signed in ---------------------------------------------------------------------------------------------------------
 def _view(dev: dict) -> dict:
-    return {**store.public(dev), **hub().public(dev["id"])}
+    h = hub()
+    return {**store.public(dev), **h.public(dev["id"]),
+            "function_states": {f: h.function(dev, f) for f in devices.FUNCTIONS}}
 
 
 def _status() -> dict:
@@ -149,15 +155,19 @@ class DeviceIn(BaseModel):
     mode: Optional[Literal["view", "control"]] = None
     scope: Optional[list[str]] = None
     display: Optional[int] = Field(default=None, ge=-1, le=15)
+    functions: Optional[list[Literal["screen", "browser", "models", "compute", "terminal"]]] = None
 
 
 @router.put(P + "/{device_id}", dependencies=AUTH)
 async def put_device(device_id: str, body: DeviceIn) -> dict:
     try:
-        dev = await asyncio.to_thread(store.update, device_id, body.name, body.mode, body.scope, body.display)
+        dev = await asyncio.to_thread(store.update, device_id, body.name, body.mode, body.scope, body.display,
+                                      body.functions)
     except devices.DevicesError as e:
         raise _err(e) from None
     await hub().access_changed(device_id)
+    if body.functions is not None:
+        await hub().functions_changed(device_id)
     return _view(dev)
 
 
@@ -363,6 +373,71 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
     finally:
         if _waiting.get(device_id) is ws:
             _waiting.pop(device_id, None)
+
+
+# ---- signed in: a terminal on the device ----------------------------------------------------------------------------------
+@router.websocket(P + "/{device_id}/terminal")
+async def device_terminal(ws: WebSocket, device_id: str):
+    """The owner's terminal on one of their devices: the same frames as /api/term, carried by a `pty` stream of
+    Harness Link. The signed-in cookie, the same origin and a live token (POST /api/devices/live-token)."""
+    from .term import _same_origin
+    await ws.accept()
+    if not _live.take(ws.query_params.get("t", "")) or not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
+        await ws.close(code=4401)
+        return
+
+    def size(k: str, d: int) -> int:
+        try:
+            return max(1, min(1000, int(ws.query_params.get(k) or d)))
+        except ValueError:
+            return d
+    try:
+        s = await hub().open_stream(device_id, "pty", cols=size("cols", 100), rows=size("rows", 30))
+    except Offline:
+        await ws.close(code=4404, reason="offline")
+        return
+    except (DeviceError, asyncio.TimeoutError) as e:
+        msg = e.message if isinstance(e, DeviceError) else "the device did not answer"
+        await ws.close(code=4403, reason=msg[:120])
+        return
+    log.info("device %s: terminal opened", device_id)
+
+    async def down():
+        while True:
+            data = await s.read()
+            if not data:
+                break
+            await ws.send_bytes(data)
+            await s.consumed(len(data))
+        with contextlib.suppress(Exception):
+            await ws.close(code=4000)
+
+    pump = asyncio.create_task(down())
+    guard = hold_socket(ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                m = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(m, dict):
+                continue
+            if isinstance(m.get("i"), str):
+                await s.write(m["i"].encode("utf-8", "replace"))
+            elif isinstance(m.get("r"), list) and len(m["r"]) == 2 and all(isinstance(v, int) for v in m["r"]):
+                c = hub().conn(device_id)
+                if c is not None:
+                    with contextlib.suppress(Exception):
+                        await hub().send(c, {"t": "pty_size", "c": s.c, "cols": max(1, min(1000, m["r"][0])),
+                                             "rows": max(1, min(1000, m["r"][1]))})
+    except (WebSocketDisconnect, RuntimeError, ConnectionError):
+        pass
+    finally:
+        pump.cancel()
+        guard.cancel()
+        await s.close()
+        log.info("device %s: terminal closed", device_id)
 
 
 # ---- signed in: the live view ------------------------------------------------------------------------------------------

@@ -128,6 +128,7 @@ class Stream:
 
     def __init__(self, hub, conn, c: int) -> None:
         self.hub, self.conn, self.c = hub, conn, c
+        self.kind = "tcp"             # tcp (a browser exit), local (a model server of the computer), pty (a terminal)
         self.q: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.pending = 0
         self.ended = False            # the device said end (or went away)

@@ -1,0 +1,211 @@
+"""Functions of a device (protocol v3): two keys (Harness and the device), Claude's terminal tools (run, send_file,
+get_file), the owner's terminal on a device (a `pty` stream), and a function turned off ending its streams."""
+from __future__ import annotations
+
+import base64
+import json
+import struct
+import threading
+
+from conftest import wait_for
+from maxxing import config, security
+from maxxing.devices import function_state, store, turns
+from test_devices import CAPS_PC, T, _call, _online, _pair, _text, _ws, dv  # noqa: F401 - the fixture
+
+CAPS_V3 = CAPS_PC + ["relay", "exec", "files", "pty", "compute", "local"]
+
+
+class V3Device:
+    """Harness Link 0.2 on the other end of WS /api/devices/ws: functions, commands, files, a terminal that echoes."""
+
+    def __init__(self, ws, allow=("screen", "browser"), caps=None) -> None:
+        self.ws, self.allow, self.caps = ws, list(allow), caps or CAPS_V3
+        self.got: list[dict] = []
+        self.files: dict[str, bytes] = {"~/report.txt": b"hello from the laptop"}
+        self.ends: list[int] = []
+        self.ptys: set[int] = set()
+        self.lock = threading.Lock()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def send(self, m: dict) -> None:
+        with self.lock:
+            self.ws.send_json(m)
+
+    def send_bytes(self, b: bytes) -> None:
+        with self.lock:
+            self.ws.send_bytes(b)
+
+    def hello(self) -> None:
+        self.send({"t": "hello", "v": "0.2.0", "os": "linux", "arch": "amd64", "name": "fake", "caps": self.caps,
+                   "screen": {"w": 1920, "h": 1080, "scale": 1}, "note": "", "allow": self.allow,
+                   "models": [{"name": "ollama", "port": 11434}]})
+
+    def of(self, t: str) -> list[dict]:
+        return [m for m in self.got if m.get("t") == t]
+
+    def run(self) -> None:
+        self.hello()
+        while True:
+            try:
+                m = self.ws.receive()
+            except Exception:  # noqa: BLE001
+                return
+            if m.get("type") == "websocket.close":
+                return
+            if m.get("bytes") is not None:
+                op, c = struct.unpack(">BI", m["bytes"][:5])
+                if op == 1:
+                    self.ends.append(c)
+                elif op == 0 and c in self.ptys:                  # the terminal echoes, upper-cased
+                    data = m["bytes"][5:]
+                    self.send_bytes(struct.pack(">BII", 2, c, len(data)))
+                    self.send_bytes(struct.pack(">BI", 0, c) + data.upper())
+                continue
+            msg = json.loads(m["text"])
+            self.got.append(msg)
+            t, rid = msg.get("t"), msg.get("id")
+            if rid is None:
+                continue
+            if t == "exec":
+                self.send({"t": "ok", "id": rid, "code": 0 if "ok" in msg["cmd"] else 2, "out": "out of " + msg["cmd"],
+                           "err": "", "ms": 12})
+            elif t == "file_write":
+                data = base64.b64decode(msg["data"])
+                old = b"" if msg.get("truncate") else self.files.get(msg["path"], b"")
+                self.files[msg["path"]] = old[:msg["offset"]] + data
+                self.send({"t": "ok", "id": rid, "path": "/home/me/" + msg["path"].lstrip("~/"), "size": len(data)})
+            elif t == "file_read":
+                if msg["path"] not in self.files:
+                    self.send({"t": "err", "id": rid, "code": "not_found", "message": "no such file"})
+                    continue
+                b = self.files[msg["path"]]
+                part = b[msg["offset"]:msg["offset"] + 5]           # small chunks: several requests
+                self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(), "size": len(b),
+                           "eof": msg["offset"] + len(part) >= len(b)})
+            elif t == "stream" and msg.get("kind") == "pty":
+                self.ptys.add(msg["c"])
+                self.send({"t": "ok", "id": rid})
+            elif t == "shot":
+                self.send({"t": "ok", "id": rid, "jpeg": base64.b64encode(b"\xff\xd8JPEG").decode(), "w": 1280,
+                           "h": 720, "sw_screen": 1920, "sh_screen": 1080})
+            else:
+                self.send({"t": "ok", "id": rid})
+
+
+def _dev(c, did) -> dict:
+    return next(d for d in c.get("/api/devices").json()["devices"] if d["id"] == did)
+
+
+def test_two_keys_and_older_apps():
+    old = {"caps": CAPS_PC}                                       # an app of protocol v2: no allow
+    dev = {"id": "dev_00000001"}
+    assert function_state(dev, old, "screen") == "on" and function_state(dev, old, "browser") == "on"
+    assert function_state(dev, old, "terminal") == "harness_off"
+    dev["functions"] = ["screen", "terminal"]
+    assert function_state(dev, old, "terminal") == "unsupported"
+    assert function_state(dev, old, "browser") == "harness_off"
+    v3 = {"caps": CAPS_V3, "allow": ["screen"]}
+    assert function_state(dev, v3, "terminal") == "device_off"
+    v3["allow"].append("terminal")
+    assert function_state(dev, v3, "terminal") == "on"
+
+
+def test_functions_in_settings(dv):
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    assert _dev(dv, did)["functions"] == ["screen", "browser"]
+    r = dv.put(f"/api/devices/{did}", json={"functions": ["terminal", "nope"]})
+    assert r.status_code == 422
+    r = dv.put(f"/api/devices/{did}", json={"functions": ["terminal", "screen"]})
+    assert r.status_code == 200 and r.json()["functions"] == ["screen", "terminal"]
+    with _ws(dv, p["token"]) as ws:
+        V3Device(ws, allow=["screen", "models"])
+        _online(dv, did)
+        wait_for(lambda: _dev(dv, did)["function_states"]["terminal"] == "device_off", 5)
+        st = _dev(dv, did)["function_states"]
+        assert st == {"screen": "on", "browser": "harness_off", "models": "harness_off", "compute": "harness_off",
+                      "terminal": "device_off"}
+        assert _dev(dv, did)["hello"]["models"] == [{"name": "ollama", "port": 11434}]
+
+
+def test_claude_runs_commands_and_copies_files(dv):
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "terminal"])
+        _online(dv, did)
+        tok = turns.write_turn("sess01", T)
+        r = _call(dv, "sess01", "run", {"device": "laptop", "command": "echo ok"}, tok)
+        assert r.get("isError") and "Settings -> Devices" in _text(r), r            # off in Harness
+        assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "terminal"]}).status_code == 200
+        assert "functions: screen, terminal" in _text(_call(dv, "sess01", "devices", token=tok))
+        r = _call(dv, "sess01", "run", {"device": "laptop", "command": "echo ok", "cwd": "~/x", "timeout": 5000}, tok)
+        assert not r.get("isError") and "Exit code 0" in _text(r) and "out of echo ok" in _text(r), r
+        ex = d.of("exec")[-1]
+        assert ex["cmd"] == "echo ok" and ex["cwd"] == "~/x" and ex["timeout"] == 3000
+        r = _call(dv, "sess01", "run", {"device": "laptop", "command": "false"}, tok)
+        assert r.get("isError") and "Exit code 2" in _text(r)
+
+        ws_root = config.workspace()
+        src = ws_root / T / "notes.txt"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"x" * 10)
+        r = _call(dv, "sess01", "send_file", {"device": did, "src": "notes.txt", "dest": "~/n.txt"}, tok)
+        assert not r.get("isError") and d.files["~/n.txt"] == b"x" * 10, r
+        r = _call(dv, "sess01", "send_file", {"device": did, "src": "/etc/hostname", "dest": "~/h"}, tok)
+        assert r.get("isError") and "outside the workspace" in _text(r)
+        r = _call(dv, "sess01", "get_file", {"device": did, "src": "~/report.txt", "dest": "got/report.txt"}, tok)
+        assert not r.get("isError"), r
+        assert (ws_root / T / "got" / "report.txt").read_bytes() == b"hello from the laptop"
+        r = _call(dv, "sess01", "get_file", {"device": did, "src": "~/missing", "dest": "got/m.txt"}, tok)
+        assert r.get("isError") and not (ws_root / T / "got" / "m.txt").exists()
+        acts = store.actions(10, did)
+        assert any(a["tool"] == "run" and a["args"].get("command") == "echo ok" for a in acts)
+
+        # the person turns Screen off on the computer: screenshots are refused, commands still work
+        d.allow = ["terminal"]
+        d.hello()
+        wait_for(lambda: _dev(dv, did)["function_states"]["screen"] == "device_off", 5)
+        r = _call(dv, "sess01", "screenshot", {"device": did}, tok)
+        assert r.get("isError") and "turned off on the device" in _text(r)
+        assert not d.of("shot")
+
+
+def test_the_owner_opens_a_terminal_on_the_device(dv):
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "terminal"]}).status_code == 200
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen"])
+        _online(dv, did)
+        cookie = security.make_cookie()
+        dv.cookies.set(security.COOKIE, cookie)
+        origin = {"origin": "http://testserver"}
+
+        def term():
+            tok = dv.post("/api/devices/live-token").json()["token"]
+            return dv.websocket_connect(f"/api/devices/{did}/terminal?t={tok}&cols=90&rows=20", headers=origin)
+
+        with term() as t:                                          # off on the device: closed with the reason
+            m = t.receive()
+            assert m["type"] == "websocket.close" and m["code"] == 4403 and "turned off on the device" in m["reason"]
+        d.allow = ["screen", "terminal"]
+        d.hello()
+        wait_for(lambda: _dev(dv, did)["function_states"]["terminal"] == "on", 5)
+        with term() as t:
+            wait_for(lambda: d.ptys, 5)
+            opened = d.of("stream")[-1]
+            assert opened["kind"] == "pty" and opened["cols"] == 90 and opened["rows"] == 20
+            t.send_text(json.dumps({"i": "ls\r"}))
+            assert t.receive_bytes() == b"LS\r"
+            t.send_text(json.dumps({"r": [120, 40]}))
+            wait_for(lambda: d.of("pty_size"), 5)
+            assert d.of("pty_size")[-1] == {"t": "pty_size", "c": opened["c"], "cols": 120, "rows": 40}
+            # turned off in Harness: the terminal ends on the device and here
+            assert dv.put(f"/api/devices/{did}", json={"functions": ["screen"]}).status_code == 200
+            wait_for(lambda: opened["c"] in d.ends, 5)
+            m = t.receive()
+            assert m["type"] == "websocket.close"
+        tok = dv.post("/api/devices/live-token").json()["token"]
+        with dv.websocket_connect(f"/api/devices/{did}/terminal?t={tok}", headers={"origin": "http://evil"}) as t:
+            assert t.receive()["code"] == 4401                     # another origin

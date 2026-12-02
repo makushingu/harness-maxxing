@@ -4,15 +4,22 @@ Coordinates are pixels of the latest screenshot Claude got of that device (at mo
 them with that picture's size (`sw`, `sh`) and converts. Every action answers with a new screenshot (SETTLE_S later).
 Refused: a device offline, paused on the device, in "view" mode (only VIEW_TOOLS), outside the turn's access, while
 the person has it (the live view), or a protected / locked screen (the device says so).
+
+Functions (two keys, devices/__init__.py): the screen tools need `screen`; `run`, `send_file` and `get_file` need
+`terminal` (a computer's commands and files, with the person's rights). Files on this server: inside the workspace
+(an agent: inside its own folder).
 """
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import os
 import time
+from pathlib import Path
 from typing import Awaitable, Callable
 
-from . import OS_NAMES, DevicesError, store, visible
+from . import FUNCTIONS, OS_NAMES, DevicesError, store, visible
 from .asks import ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
 
@@ -32,6 +39,13 @@ BLIND_TOOLS = frozenset({"click", "long_press", "move", "drag", "scroll", "type"
                          "open_app"})
 KEYBOARD = frozenset({"type", "key", "set_text"})
 MAX_BLIND = 3
+TERMINAL_TOOLS = frozenset({"run", "send_file", "get_file"})
+NO_SCREEN = frozenset({"devices", "wait", "ask_human"}) | TERMINAL_TOOLS   # tools that need no Screen function
+RUN_DEFAULT_S = 120
+RUN_MAX_S = 3000
+RUN_OUT_MAX = 30_000                 # characters of a command's output given to Claude (its end is kept)
+FILE_CHUNK = 4 * 1024 * 1024
+FILE_MAX = 4 * 1024 ** 3
 _blind: dict[str, tuple[int, bool]] = {}          # device id -> (actions since its latest picture, all keyboard)
 
 _D = {"device": {"type": "string", "description": "The device id (or its name) from `devices`."}}
@@ -87,6 +101,20 @@ TOOLS = [
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
                   "screenshot after it).",
           {"s": {"type": "number", "description": "Seconds, 0.5 to 30."}}, ["s"]),
+    _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
+                 "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
+                 "output. No input can be typed: use non-interactive options. Ask before anything that deletes or "
+                 "changes the person's files, settings or software.",
+          {"command": {"type": "string"},
+           "cwd": {"type": "string", "description": "Folder to run it in (default: the home folder; ~ works)."},
+           "timeout": {"type": "integer", "description": f"Seconds, at most {RUN_MAX_S} (default {RUN_DEFAULT_S})."}},
+          ["command"]),
+    _spec("send_file", "Copy a file from this server (the workspace) to the computer (Terminal function).",
+          {"src": {"type": "string", "description": "Path on this server, inside the workspace."},
+           "dest": {"type": "string", "description": "Path on the computer (~ = its home folder)."}}, ["src", "dest"]),
+    _spec("get_file", "Copy a file from the computer to this server (Terminal function), e.g. a render or a log.",
+          {"src": {"type": "string", "description": "Path on the computer (~ = its home folder)."},
+           "dest": {"type": "string", "description": "Path on this server, inside the workspace."}}, ["src", "dest"]),
     _spec("ask_human", "Ask the person to do a step themselves on the device (type a password or a code received by "
                        "SMS, solve a captcha, confirm a payment, choose) or take over when they want to (\"let me do it\", "
                        "play), then wait until they hand it back (with a word) or skip. Use it instead of guessing a "
@@ -151,7 +179,10 @@ WHY = {"paused": "The person paused Harness Link on {name}: wait, or ask them in
        "unsupported": "{name} cannot do that: {message}",
        "denied": "{name} refused: {message}",
        "view_only": "{name} is View only in Harness Maxxing: you can look, not act (the person changes it in "
-                    "Settings -> Devices)."}
+                    "Settings -> Devices).",
+       "off": "{name}: {message}. The person turns it on in Settings -> Devices -> Functions.",
+       "device_off": "{name}: {message}. Ask the person to turn it on on {name} (or do without).",
+       "not_found": "{name}: {message}"}
 
 
 def _device_error(dev: dict, e: DeviceError) -> str:
@@ -172,6 +203,8 @@ def _describe(dev: dict) -> str:
         bits.append(f"{len(screens)} screens (" + "; ".join(
             f"{x['i']} {x['name']} {x['w']}x{x['h']}" + (" main" if x.get("main") else "") for x in screens) +
             f"), you see {cur.get('i', 0)} {cur.get('name', '')}: switch with the screen tool")
+    fns = [f for f in FUNCTIONS if hub().function(dev, f) == "on"]
+    bits.append("functions: " + (", ".join(fns) if fns else "none"))
     if h["paused"]:
         bits.append("paused by the person")
     if h["human"]:
@@ -287,6 +320,20 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     did = dev["id"]
     ok, error = False, ""
     try:
+        if name not in NO_SCREEN:
+            st = hub().function(dev, "screen")
+            if st != "on":
+                raise Refused(f"{dev['name']}: the Screen function is " + (
+                    "off in Harness (Settings -> Devices -> Functions)" if st == "harness_off" else
+                    "turned off on the device itself (there: harness-link allow screen)") + ".")
+        if name in TERMINAL_TOOLS:
+            if not hub().online(did):
+                raise Refused(f"{dev['name']} is offline.")
+            await hub().need(did, "terminal")
+            await hub().claude_acted(did, sid, owner, acting=False)
+            res = await _terminal(did, dev, name, args, path)
+            ok = not res.get("isError")
+            return res
         if name not in VIEW_TOOLS and dev.get("mode") == "view":
             raise Refused(f"{dev['name']} is \"view only\": you may look (screenshot, zoom, ui_tree) and guide the "
                           "person, not click or type. The person can give you control in Settings -> Devices.")
@@ -456,6 +503,93 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         inp.update(a="key", keys=keys)
     await _req(did, inp)
     return await _after(did, dev, "Done. ", name, args)
+
+
+def server_path(turn_path: str, raw: str) -> Path:
+    """A path on this server a terminal tool may read or write: inside the workspace; an agent's turn: inside its own
+    folder (its sandbox would not let it reach more)."""
+    from .. import agents, config
+    root = config.workspace().resolve()
+    p = Path(str(raw or "").strip()).expanduser()
+    if not str(raw or "").strip():
+        raise Refused("a path on this server is needed")
+    if not p.is_absolute():
+        p = root / (turn_path or "") / p
+    p = Path(os.path.realpath(p))
+    allowed = root
+    if agents.is_agent_path((turn_path or "").strip("/")):
+        allowed = (root / turn_path.strip("/")).resolve()
+    if p != allowed and allowed not in p.parents:
+        raise Refused(f"{raw[:120]!r} is outside " + ("this agent's folder" if allowed != root else "the workspace") + ".")
+    return p
+
+
+def _cut(t: str) -> str:
+    return t if len(t) <= RUN_OUT_MAX else f"[... {len(t) - RUN_OUT_MAX} characters cut ...]\n" + t[-RUN_OUT_MAX:]
+
+
+async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) -> dict:
+    h = hub()
+    if name == "run":
+        cmd = str(args.get("command") or "").strip()
+        if not cmd:
+            raise Refused("command: what to run")
+        secs = int(min(RUN_MAX_S, max(1, _num(args, "timeout", RUN_DEFAULT_S))))
+        r = await h.request(did, {"t": "exec", "cmd": cmd, "cwd": str(args.get("cwd") or ""), "timeout": secs},
+                            timeout=secs + 30)
+        code = r.get("code")
+        lines = [f"Exit code {code}" + (" (stopped: time limit)" if r.get("timed_out") else "")
+                 + f" on {dev['name']} after {int(r.get('ms') or 0) / 1000:g} s."]
+        if r.get("out"):
+            lines.append("stdout:\n" + _said(_cut(str(r["out"]))))
+        if r.get("err"):
+            lines.append("stderr:\n" + _said(_cut(str(r["err"]))))
+        res = {"content": [_text("\n".join(lines))]}
+        if code != 0:
+            res["isError"] = True
+        return res
+    src, dest = str(args.get("src") or ""), str(args.get("dest") or "")
+    if name == "send_file":
+        p = server_path(turn_path, src)
+        if not p.is_file():
+            raise Refused(f"No file {src[:120]!r} on this server.")
+        size = p.stat().st_size
+        if size > FILE_MAX:
+            raise Refused("That file is too large (4 GB at most).")
+        off = 0
+        with p.open("rb") as f:
+            while True:
+                chunk = await asyncio.to_thread(f.read, FILE_CHUNK)
+                r = await h.request(did, {"t": "file_write", "path": dest, "offset": off, "truncate": off == 0,
+                                          "data": base64.b64encode(chunk).decode()})
+                off += len(chunk)
+                if len(chunk) < FILE_CHUNK:
+                    break
+        return {"content": [_text(f"Copied {p.name} ({off} bytes) to {dev['name']}: "
+                                  + _said(store._text(r.get("path") or dest, 300)))]}
+    p = server_path(turn_path, dest)
+    if p.is_dir():
+        raise Refused(f"{dest[:120]!r} is a folder: give the file name too.")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.part")
+    off, size = 0, 0
+    try:
+        with tmp.open("wb") as f:
+            while True:
+                r = await h.request(did, {"t": "file_read", "path": src, "offset": off, "len": FILE_CHUNK})
+                data = base64.b64decode(str(r.get("data") or ""), validate=False)
+                size = int(r.get("size") or 0)
+                if size > FILE_MAX:
+                    raise Refused("That file is too large (4 GB at most).")
+                await asyncio.to_thread(f.write, data)
+                off += len(data)
+                if r.get("eof") or not data:
+                    break
+        os.replace(tmp, p)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            tmp.unlink()
+    return {"content": [_text(f"Copied {off} bytes from {dev['name']} to {p}.")]}
 
 
 async def _switch(did: str, dev: dict, n: int) -> dict:

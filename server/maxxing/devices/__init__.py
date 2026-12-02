@@ -15,6 +15,12 @@ asks (`ask_human`: the person takes over), turns (a turn's token file and MCP co
 Who sees a device: its `scope` (["*"] = every project and agent; "project:<name>", "agent:<path>"), and for an agent
 turn its agent.json `devices` (ids the owner turned on; a sandboxed agent: only those). Its `mode`: "view" (Claude
 looks and guides) or "control" (Claude clicks and types).
+
+Functions (protocol v3): what a device may do for Harness - `screen` (look, and act in Control), `browser` (a browser
+exit), `models` (the AI model servers of the computer), `compute` (video renders), `terminal` (commands, files, an
+interactive terminal). Two keys: the person turns them on ON the device (`harness-link allow ...`, the phone app: the
+hello's `allow`) and in Harness (the device's `functions`); a function works only when both say yes. An older app
+(no `allow` in its hello) has `screen` and `browser`, as before.
 """
 from __future__ import annotations
 
@@ -29,6 +35,9 @@ ID_RE = re.compile(r"^dev_[0-9a-f]{8}\Z")
 OSES = ("linux", "darwin", "windows", "android")
 OS_NAMES = {"linux": "Linux", "darwin": "macOS", "windows": "Windows", "android": "Android"}
 MODES = ("view", "control")
+FUNCTIONS = ("screen", "browser", "models", "compute", "terminal")
+DEFAULT_FUNCTIONS = ("screen", "browser")      # what a device always did: on in Harness until the person changes it
+FUNCTION_CAPS = {"models": "local", "compute": "compute", "terminal": "exec"}   # the app version knows it
 PROJECT_SCOPE_RE = re.compile(r"^project:[^/\s:]{1,80}\Z")
 AGENT_SCOPE_RE = re.compile(r"^agent:projects/[^/\s]{1,80}/topics/[^/\s]{1,80}/agents/[^/\s]{1,80}\Z")
 
@@ -105,6 +114,35 @@ def agent_allows(dev: dict, path: str) -> bool:
     if dev.get("id") in (a.get("devices") or []):
         return True
     return not a.get("sandbox") and f"agent:{p}" in (dev.get("scope") or [])
+
+
+def harness_functions(dev: dict) -> list[str]:
+    """The functions Harness allows on this device (its own switches, Settings -> Devices)."""
+    f = dev.get("functions")
+    if not isinstance(f, list):
+        return list(DEFAULT_FUNCTIONS)
+    return [x for x in FUNCTIONS if x in f]
+
+
+def device_functions(hello: dict | None) -> list[str]:
+    """The functions the person turned on on the device itself (its latest hello; an older app: screen + browser)."""
+    allow = (hello or {}).get("allow")
+    if not isinstance(allow, list):
+        return list(DEFAULT_FUNCTIONS)
+    caps = (hello or {}).get("caps") or []
+    return [x for x in FUNCTIONS if x in allow and (x not in FUNCTION_CAPS or FUNCTION_CAPS[x] in caps)]
+
+
+def function_state(dev: dict, hello: dict | None, f: str) -> str:
+    """"on" (both keys), "harness_off" (off in Harness), "device_off" (off on the device), "unsupported" (too old an
+    app to do it)."""
+    if f not in harness_functions(dev):
+        return "harness_off"
+    if hello is not None and f in FUNCTION_CAPS and FUNCTION_CAPS[f] not in (hello.get("caps") or []):
+        return "unsupported"
+    if f not in device_functions(hello if hello is not None else dev):
+        return "device_off"
+    return "on"
 
 
 def visible(path: str, devices: list[dict] | None = None) -> list[dict]:
