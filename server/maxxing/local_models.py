@@ -42,13 +42,17 @@ MAX_KEYS = 50
 MAX_BACKENDS = 20
 GATEWAY = "/api/local-models/v1"
 # OpenAI-compatible servers looked for on this machine (127.0.0.1 only): port -> name shown
-PROBE_PORTS = {8080: "LocalAI / llama.cpp", 1234: "LM Studio", 9931: "llama.cpp", 8000: "vLLM", 8090: "LocalAI"}
+PROBE_PORTS = {8080: "LocalAI / llama.cpp", 1234: "LM Studio", 9931: "llama.cpp", 8000: "vLLM / Speaches", 8090: "LocalAI"}
 # What a model does (`kind`), from the capabilities a server reports (LocalAI's /v1/models/capabilities, Ollama's
 # /api/show): the first match wins, a model with capabilities but none of these is a text model.
 KINDS = ("text", "vision", "embeddings", "image", "transcript", "tts", "video")
 CAP_KIND = (("video", "video"), ("image", "image"), ("upscale", "image"), ("transcript", "transcript"),
             ("tts", "tts"), ("sound_generation", "tts"), ("embeddings", "embeddings"), ("embedding", "embeddings"),
             ("rerank", "embeddings"), ("vision", "vision"))
+# Speech models by name, for servers that do not say what a model does (vLLM, Speaches, LM Studio...).
+STT_WORDS = ("whisper", "parakeet", "canary", "voxtral", "moonshine", "sensevoice", "granite-speech", "transcribe",
+             "stt-", "-stt", "asr-", "-asr")
+TTS_WORDS = ("piper", "kokoro", "tts", "bark", "chatterbox", "orpheus", "vibevoice")
 CODE_WORDS = ("coder", "code", "codestral", "devstral", "starcoder")
 LIST_TTL = 5.0
 HARNESS = "harness/"                 # the voice models of Harness itself (voice.py, tts.py), served by the gateway too
@@ -270,9 +274,9 @@ def kind_of(model_id: str, caps: list[str] | None = None) -> str:
     n = model_id.lower()
     if any(w in n for w in ("embed", "rerank", "bge-", "e5-")):
         return "embeddings"
-    if "whisper" in n:
+    if any(w in n for w in STT_WORDS):
         return "transcript"
-    if any(w in n for w in ("piper", "kokoro", "tts", "bark")):
+    if any(w in n for w in TTS_WORDS):
         return "tts"
     if any(w in n for w in ("video", "ltx-", "wan2")):
         return "video"

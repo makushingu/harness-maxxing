@@ -258,6 +258,10 @@ def test_kind_from_capabilities_then_from_the_name():
     assert lm.kind_of("x", ["sound_generation"]) == "tts"
     assert lm.kind_of("x", ["video"]) == "video"
     names = {"qwen2.5vl:3b": "vision", "llava:7b": "vision", "bge-m3": "embeddings", "whisper-large-v3": "transcript",
+             "Systran/faster-distil-whisper-small.en": "transcript", "nvidia/parakeet-tdt-0.6b-v3": "transcript",
+             "nvidia/canary-1b-flash": "transcript", "mistralai/Voxtral-Mini-3B-2507": "transcript",
+             "UsefulSensors/moonshine-base": "transcript", "kyutai/stt-1b-en_fr": "transcript",
+             "gpt-4o-mini-transcribe": "transcript", "ResembleAI/chatterbox": "tts", "hexgrad/Kokoro-82M": "tts",
              "kokoro": "tts", "ltx-video": "video", "flux.2-klein-4b": "image", "qwen2.5-coder:7b": "text"}
     assert {n: lm.kind_of(n) for n in names} == names
     assert lm._model("qwen2.5-coder:7b", "Ollama", "", "ollama", "text")["code"]

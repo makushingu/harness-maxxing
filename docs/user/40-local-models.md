@@ -31,10 +31,13 @@ The list on the left of the page:
   - **Vision**: text models that also read images (screenshots, photos, scanned documents);
   - **Search**: embedding and rerank models, to search your documents by meaning (RAG);
   - **Images**: image generation;
-  - **Dictation**: speech to text (Whisper);
+  - **Dictation**: speech to text (Whisper, Parakeet, Canary, Voxtral, Moonshine...);
   - **Voice**: reading text aloud (Piper, Kokoro...);
   - **Video**: only once an engine serves a video model (they answer on their engine, not yet at the address);
 - **Use them**: **Address and keys**, **Engines**.
+
+A model's use comes from what its engine says about it (Ollama, LocalAI); engines that do not say (vLLM, Speaches,
+LM Studio...) are read from the model's name.
 
 Every use has the same tab: its **Models**, **Suggestions**, **Ask a session**, and **Try it** (the request that calls
 one of its models, once there is one).
