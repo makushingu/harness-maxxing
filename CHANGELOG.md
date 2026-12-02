@@ -1,9 +1,11 @@
 # Changelog
 
-All notable changes to Harness Maxxing. Versions follow semantic versioning.
+All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.0.0 - 2026-12-02
+
+First version out of alpha. From now on a fix raises the last number (2.0.1) and a new feature the middle one (2.1.0).
 
 New:
 - **Local models: your own AI models, with an API key, from anywhere.** A new *Local models* page (Settings -> Features, off by default) shows every model running on your server by use: text, vision, search (embeddings), images, dictation and voice, whatever runs them (Ollama, LocalAI, llama.cpp, LM Studio, vLLM..., and Harness's own Whisper and Piper). A session installs what is missing in one click, picking the engine and the models that suit your machine (slower without a graphics card, and the page says so), and the page gives one address and an API key that work from any app that speaks the OpenAI or Anthropic API, images, transcription and speech included: your laptop, your phone, n8n, a script. Free, and nothing leaves your server. Add a key per app and revoke it when you want; the default key is also in Settings -> Keys as `LOCAL_MODELS_API_KEY` for your sessions, jobs and scripts. `maxxing local-models` does the same from the terminal.

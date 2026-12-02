@@ -5,7 +5,9 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## Unreleased
+## 2.0.0 - 2026-12-02
+
+- Version scheme: `2.0.0` ends the alphas (`cmd_core.version_key` and `changelog` already sort a < b < rc < final). Next: patch for fixes, minor for features; entries go under `## Unreleased` until the number is set at release. Upgrade notes of the entries below are gathered in `docs/upgrade/2.0.0.md` (the notes about the engines preview were dropped: it was never released). The tag `v2.0.0` is signed with a key of `server/maxxing/release-signers`: installs from 2.0.0 on check it (`update_verify_signature: "stable"`).
 
 - Local models (`feat/local-models`): `maxxing/local_models.py`, `api/local_models.py` (page routes + public gateway
   `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`
