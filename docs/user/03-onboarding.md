@@ -21,7 +21,7 @@ every step also exists in Settings.
    - paste an Anthropic API key (pay-as-you-go).
    A real one-line test call confirms it works.
    **Use another engine**, under it, opens the engines of Settings -> Engine: look at Codex, OpenCode or another
-   beta engine, install it, connect it (its subscription or a key), then **Switch all of Harness to …**; the step
+   beta engine, install it, connect it (its subscription, or **Paste a key** next to its provider), then **Switch all of Harness to …**; the step
    then shows that engine instead. If another engine was chosen in the installer, the step is already named after
    it (**Connect Codex**...), and the same block brings you back to Claude Code. See [Engines](engines).
 4. **Import** (optional) – coming from another agent (Hermes, Claude Code, OpenClaw…)? Copy the

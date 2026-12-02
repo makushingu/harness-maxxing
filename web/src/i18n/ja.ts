@@ -5331,6 +5331,8 @@ export const ja: Record<keyof typeof en, string> = {
   "providers.keyOf": "{provider} のキー",
   "providers.use": "{name} を使用",
   "providers.lost": "キー {name} は設定 -> キーにありません。",
+  "providers.paste": "キーを貼り付け",
+  "providers.pasteHint": "設定 → キーに {name} として保存され、このプロバイダーに選択されます。",
   "providers.noKeys": "設定 -> キーにはまだキーがありません。",
   "providers.keysLink": "キーを開く",
   "providers.credits": "{limit} 中 残り {left}",

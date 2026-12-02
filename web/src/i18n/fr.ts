@@ -5367,6 +5367,8 @@ export const fr: Record<keyof typeof en, string> = {
   'providers.keyOf': "Clé de {provider}",
   'providers.use': "Utiliser {name}",
   'providers.lost': "La clé {name} n'est plus dans Réglages -> Clés.",
+  "providers.paste": "Coller une clé",
+  "providers.pasteHint": "Enregistrée dans Réglages → Clés sous le nom {name}, puis sélectionnée pour ce fournisseur.",
   'providers.noKeys': "Réglages -> Clés n'a encore aucune clé.",
   'providers.keysLink': "Ouvrir Clés",
   'providers.credits': "{left} restants sur {limit}",

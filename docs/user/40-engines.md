@@ -178,7 +178,8 @@ A provider is who you pay for the AI models:
   the same one as **Add another account**. An engine that is not installed yet shows **Set up …** instead, which
   opens its panel in Settings -> Engine. Signing in from Settings -> Engine does the same thing.
 - **API keys**: OpenRouter (Claude Code, Codex, OpenCode), Anthropic API (OpenCode), OpenAI API (Codex, OpenCode). Put
-  the key in **Settings -> Keys**, then **choose it** here in the provider's list. A key already named the usual way
+  the key in **Settings -> Keys**, then **choose it** here in the provider's list; or, when no key of that provider is
+  stored yet, **Paste a key** on its row: it is stored in Settings -> Keys under its usual name and selected. A key already named the usual way
   (`OPENROUTER_API_KEY`...) is suggested with a **Use** button, never taken by itself. The row shows whether it is
   connected and, for OpenRouter, the credits left (also in Settings -> Usage, and in the sidebar when the active
   engine uses OpenRouter: a click there opens Settings -> Usage).

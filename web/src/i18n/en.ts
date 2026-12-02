@@ -5385,6 +5385,8 @@ export const en = {
   'providers.keyOf': "Key of {provider}",
   'providers.use': "Use {name}",
   'providers.lost': "The key {name} is no longer in Settings -> Keys.",
+  "providers.paste": "Paste a key",
+  "providers.pasteHint": "Stored in Settings -> Keys as {name}, then selected for this provider.",
   'providers.noKeys': "Settings -> Keys has no key yet.",
   'providers.keysLink': "Open Keys",
   'providers.credits': "{left} left of {limit}",

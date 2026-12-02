@@ -5331,6 +5331,8 @@ export const zh: Record<keyof typeof en, string> = {
   "providers.keyOf": "{provider} 的密钥",
   "providers.use": "使用 {name}",
   "providers.lost": "密钥 {name} 已不在 设置 -> 密钥 中。",
+  "providers.paste": "粘贴密钥",
+  "providers.pasteHint": "将以 {name} 为名保存到 设置 -> 密钥，并为此提供商选中。",
   "providers.noKeys": "设置 -> 密钥 中还没有任何密钥。",
   "providers.keysLink": "打开密钥",
   "providers.credits": "{limit} 中剩余 {left}",

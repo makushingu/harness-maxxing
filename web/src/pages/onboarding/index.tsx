@@ -20,6 +20,7 @@ import { RegionFields } from '@/features/general/RegionFields'
 import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
 import { ActiveEngineSetup, EngineSettingsSection } from '@/features/engines/EnginesSettings'
+import { ProvidersSettingsSection } from '@/features/engines/ProvidersSettings'
 import { CreateProjectTopic } from '@/features/workspace/CreateProjectTopic'
 import { TelegramSetup } from '@/features/telegram/TelegramSetup'
 import { BackupSetup, BackupWhy } from '@/features/backup/BackupSetup'
@@ -314,7 +315,13 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
         </span>
         <ChevronDown className={cn('mt-1 size-4 shrink-0 text-muted-foreground transition-transform', other && 'rotate-180')} />
       </button>
-      {other && <EngineSettingsSection />}
+      {other && (
+        <div className="grid gap-6">
+          <EngineSettingsSection />
+          {/* the subscriptions and keys of every engine: a key is pasted here, no detour by Settings -> Keys */}
+          <ProvidersSettingsSection />
+        </div>
+      )}
     </section>
   )
   if (!ENGINE_UI[id]?.ownOnboarding) {            // an engine without a step of its own: the generic one connects it
@@ -336,6 +343,7 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
       <StepHeader step="claude" title={t('onb.claude.title')} description={t('onb.claude.desc')} />
       <div className="grid gap-10">
         <ClaudeConnect />
+        {others}
         <section className={cn('grid gap-4 transition-opacity', !ok && 'pointer-events-none opacity-50')} aria-disabled={!ok}>
           <div className="grid gap-1">
             <h2 className="text-[15px] font-semibold">{t('onb.claude.defaults')}</h2>
@@ -343,7 +351,6 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
           </div>
           <ClaudeDefaults />
         </section>
-        {others}
       </div>
       <StepFooter onBack={onBack} onNext={onNext} onSkip={ok ? undefined : onNext} skipLabel={t('onb.claude.later')} nextDisabled={!ok} />
     </>

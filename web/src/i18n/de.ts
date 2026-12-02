@@ -5331,6 +5331,8 @@ export const de: Record<keyof typeof en, string> = {
   "providers.keyOf": "Schlüssel von {provider}",
   "providers.use": "{name} verwenden",
   "providers.lost": "Der Schlüssel {name} ist nicht mehr unter Einstellungen -> Schlüssel.",
+  "providers.paste": "Schlüssel einfügen",
+  "providers.pasteHint": "Gespeichert unter Einstellungen -> Schlüssel als {name} und danach für diesen Anbieter ausgewählt.",
   "providers.noKeys": "Unter Einstellungen -> Schlüssel gibt es noch keinen Schlüssel.",
   "providers.keysLink": "Schlüssel öffnen",
   "providers.credits": "{left} übrig von {limit}",
