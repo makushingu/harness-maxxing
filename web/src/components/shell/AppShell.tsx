@@ -27,9 +27,7 @@ import { useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
 import { useNav } from './nav'
 import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
-import { framed } from '@/features/desktop/frame'
 import { useDesktopOn } from '@/features/desktop/on'
-import { WindowBridge, WindowList } from '@/features/desktop/WindowShell'
 
 // Rarely-used overlays are separate chunks: they are fetched when the browser is idle (or at first use),
 // not before the first paint.
@@ -192,9 +190,7 @@ function GlobalHotkeys() {
   const toggleSidebar = useUI((s) => s.toggleSidebar)
   const setShortcuts = useShortcutsDialog((s) => s.setOpen)
   const nav = useNav()
-  // in a window of the desktop (features/desktop), the palette is the desktop's
-  const win = framed()
-  useHotkey('mod+k', () => (win ? win.host.palette() : setPalette(!useCommandStore.getState().open)), { allowInInput: true, repeat: false })
+  useHotkey('mod+k', () => setPalette(!useCommandStore.getState().open), { allowInInput: true, repeat: false })
   useHotkey('mod+\\', toggleSidebar, { allowInInput: true, repeat: false })
   useHotkey('?', () => setShortcuts(true))
   useHotkey('shift+p', () => useUI.getState().setPresentation(!useUI.getState().presentation), { repeat: false })
@@ -244,30 +240,23 @@ function useTeamOn() {
   return !!s?.team_page
 }
 
-/** What one document per browser tab does, not every window of the desktop (features/desktop: each window is the
- *  app in a frame): sharing the look with the server, warming the other pages, the "turn finished" notifications. */
-function TabOnly() {
-  useShareLook()
-  usePrefetch()
-  useDoneNotifier()
-  return null
-}
-
 export function AppShell() {
   const bus = useGlobalBus(true)
   useSyncLanguage()
+  useShareLook()
   useThemeSync()
   useBootReadyWhenIdle()
-  // a window of the desktop (this document is framed by it), or the desktop itself (the Windows layout)
-  const win = framed()
-  const desktop = useDesktopOn()
+  usePrefetch()
+  useDoneNotifier()
   const main = React.useRef<HTMLElement>(null)
   useScrollReset(main)
   useMobileViewport()
   const touch = useCompact()
   const goSessions = useTouchHome(touch)
-  const teamBubbles = useTeamBubbles(touch) && !win
-  const teamOn = useTeamOn() && !win
+  const teamBubbles = useTeamBubbles(touch)
+  const teamOn = useTeamOn()
+  // the Windows layout: every page in a window of a desktop, instead of the sidebar and one page
+  const desktop = useDesktopOn()
   return (
     <div className="mx-shell flex h-dvh w-full overflow-hidden">
       <RouteProgress />
@@ -275,10 +264,7 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:shadow-pop">
         Skip to content
       </a>
-      {!win && <TabOnly />}
-      {win && <WindowBridge win={win} />}
-      {!touch && !win && !desktop && <Sidebar />}
-      {!touch && win && <WindowList />}
+      {!touch && !desktop && <Sidebar />}
       {desktop ? (
         <React.Suspense fallback={null}>
           <Desktop />
@@ -307,8 +293,6 @@ export function AppShell() {
       <GlobalHotkeys />
       <FileViewer />
       <MyBrowserHost />
-      {/* a window of the desktop leaves these to the desktop: one palette, one tour, one "What's new" */}
-      {!win && (
       <WhenIdle>
         <CommandPalette />
         <ShortcutsDialog />
@@ -318,7 +302,6 @@ export function AppShell() {
         <TourHost />
         <GuideHost />
       </WhenIdle>
-      )}
     </div>
   )
 }

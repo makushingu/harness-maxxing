@@ -245,9 +245,6 @@ html:not([data-compact]) .mx-content {
   background: var(--background);
 }
 html[data-compact] .mx-shell { background: var(--background); }
-/* A window of the Windows layout (features/desktop: the app in a frame, html[data-framed]): the page fills it. */
-html[data-framed]:not([data-compact]) .mx-content { margin: 0; border-radius: 0; box-shadow: none; }
-html[data-framed]:not([data-compact]) .mx-content { border-top: 1px solid var(--sidebar-border); }
 
 html[data-material='glass'] {
   --glass-blur: 22px;

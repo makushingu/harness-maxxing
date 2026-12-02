@@ -1,0 +1,1 @@
+var e={"desktop.minimize":`Minimizar`,"desktop.maximize":`Maximizar`,"desktop.restore":`Restaurar`,"desktop.status":`Estado del servidor`};export{e as default};

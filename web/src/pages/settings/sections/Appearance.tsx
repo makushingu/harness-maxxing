@@ -1,6 +1,6 @@
 // Settings -> Appearance (2.0.0a132, was the first card of General): how the interface looks in this browser, in
-// three cards - the theme (Solid, the default, or Glass), the options of that theme (mode, accent, background, fonts),
-// the layout of this device. Everything here is saved in this browser (the last choice also colors the sign-in page).
+// four cards - the layout of this device (sidebar, touch, or every page in a window), the theme (Solid, the default,
+// or Glass), the options of that theme (mode, accent, background, fonts), spacing and colors. Everything here is saved in this browser (the last choice also colors the sign-in page).
 import * as React from 'react'
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import { useNavigate } from 'react-router'
@@ -231,6 +231,84 @@ export function useAskHarness() {
   return (prompt: string) => navigate(draftUrl(topic, prompt))
 }
 
+/** A layout drawn small: the bars and panels it puts on screen (the accent marks what is particular to it). */
+function LayoutSketch({ kind }: { kind: Layout }) {
+  const line = 'fill-none stroke-current [stroke-width:1.5]'
+  const soft = 'fill-current opacity-25'
+  const mark = 'fill-primary'
+  return (
+    <svg viewBox="0 0 64 40" className="h-10 w-16 shrink-0 text-muted-foreground" aria-hidden>
+      {kind === 'auto' && (
+        <>
+          <rect x="3" y="5" width="40" height="28" rx="3" className={line} />
+          <rect x="3" y="5" width="11" height="28" rx="3" className={soft} />
+          <rect x="47" y="11" width="14" height="24" rx="3" className={cn(line, 'fill-background')} />
+          <rect x="51" y="14" width="6" height="2" rx="1" className={mark} />
+        </>
+      )}
+      {kind === 'touch' && (
+        <>
+          <rect x="22" y="3" width="20" height="34" rx="4" className={line} />
+          <rect x="26" y="7" width="12" height="2.5" rx="1.25" className={mark} />
+          <rect x="26" y="13" width="12" height="18" rx="2" className={soft} />
+        </>
+      )}
+      {kind === 'desktop' && (
+        <>
+          <rect x="6" y="5" width="52" height="30" rx="3" className={line} />
+          <rect x="6" y="5" width="15" height="30" rx="3" className={mark} opacity="0.85" />
+          <rect x="26" y="11" width="26" height="18" rx="2" className={soft} />
+        </>
+      )}
+      {kind === 'windows' && (
+        <>
+          <rect x="6" y="5" width="52" height="30" rx="3" className={line} />
+          <rect x="11" y="9" width="24" height="15" rx="2" className={soft} />
+          <rect x="27" y="13" width="25" height="14" rx="2" className={cn(line, 'fill-background')} />
+          <rect x="23" y="30" width="18" height="3" rx="1.5" className={mark} />
+        </>
+      )}
+    </svg>
+  )
+}
+
+/** How the interface is laid out on this device: the first choice of Appearance. */
+function LayoutPicker() {
+  const t = useT()
+  const layout = useUI((s) => s.layout)
+  const setLayout = useUI((s) => s.setLayout)
+  const options: { id: Layout; name: TKey; desc: TKey }[] = [
+    { id: 'auto', name: 'layout.auto', desc: 'layout.autoDesc' },
+    { id: 'desktop', name: 'layout.desktop', desc: 'layout.desktopDesc' },
+    { id: 'windows', name: 'layout.windows', desc: 'layout.windowsDesc' },
+    { id: 'touch', name: 'layout.touch', desc: 'layout.touchDesc' },
+  ]
+  return (
+    <div role="radiogroup" aria-label={t('settings.layout')} data-testid="layout-picker" className="grid grid-cols-4 gap-3 max-lg:grid-cols-2">
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={layout === o.id}
+          data-layout={o.id}
+          onClick={() => setLayout(o.id)}
+          className={cn(
+            'grid content-start justify-items-start gap-2 rounded-lg border p-3 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-ring',
+            layout === o.id ? 'border-primary ring-1 ring-primary' : 'hover:bg-accent',
+          )}
+        >
+          <LayoutSketch kind={o.id} />
+          <span className="grid gap-0.5">
+            <span className="text-sm font-medium">{t(o.name)}</span>
+            <span className="text-xs text-muted-foreground">{t(o.desc)}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function AppearanceSection() {
   const t = useT()
   const ui = useUI()
@@ -241,6 +319,9 @@ export function AppearanceSection() {
   const themeName = ct ? (installed ? label(installed.name, ui.language) : ct.id) : t(ui.material === 'glass' ? 'material.glass' : 'material.solid')
   return (
     <SectionStack>
+      <SettingsCard title={t('settings.layout')} description={t('layout.cardDesc')}>
+        <LayoutPicker />
+      </SettingsCard>
       <SettingsCard title={t('appearance.theme')} description={t('appearance.themeDesc')}>
         <ThemePicker />
       </SettingsCard>
@@ -325,19 +406,6 @@ export function AppearanceSection() {
             />
           </SettingRow>
           <ProjectColorsRows />
-          <SettingRow label={t('settings.layout')} description={t('settings.layoutDesc')}>
-            <Segmented<Layout>
-              value={ui.layout}
-              onChange={ui.setLayout}
-              aria-label={t('settings.layout')}
-              options={[
-                { value: 'auto', label: t('layout.auto') },
-                { value: 'touch', label: t('layout.touch') },
-                { value: 'desktop', label: t('layout.desktop') },
-                { value: 'windows', label: t('layout.windows') },
-              ]}
-            />
-          </SettingRow>
           <SettingRow label={t('settings.touchHome')} description={t('settings.touchHomeDesc')}>
             <Segmented<TouchHome>
               value={ui.touchHome}

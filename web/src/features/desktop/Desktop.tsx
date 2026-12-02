@@ -1,27 +1,35 @@
 // The desktop of the Windows layout (Settings -> Appearance -> Layout): a bar at the top, a dock at the bottom, and
-// every page of the app in a window between them. A window is the app itself in a same-origin frame (frame.ts), so
-// nothing here knows the pages: the dock is the sidebar's own list (nav.ts: the pages switched on, in the user's
-// order, the pinned extension pages, Settings), the status menu is the sidebar's own block.
+// every page of the app in a window between them. It is a layout, not another app: a window draws the very routes
+// of the app shell (routes.tsx `pageRoutes`) at its own address, in the same React tree, with the same router, the
+// same data cache and the same live stream as the sidebar layout. So opening a window loads nothing again, and
+// nothing here knows the pages: the dock is the sidebar's own list (nav.ts), the status menu the sidebar's block.
 //
-// The address bar follows the window in front (a reload or a shared link comes back to it), and anything that
-// navigates up here (the palette, a notification, a link of the status menu) opens the window of that page.
+// One address bar for several pages: it is the front window's. A window keeps the address its page was last drawn
+// at; any navigation (a link in a window, the palette, a notification) changes the address bar, and the window of
+// that address's app opens or comes to the front and takes it (paths.ts `appOf`: one window per app). Two things a
+// page shares with the others are scoped per window: its second-level bar (PageList.tsx `ListScope`) and its
+// keyboard shortcuts (shortcuts.ts `HotkeyScope`: the front window answers).
 import * as React from 'react'
-import { useLocation, useNavigate } from 'react-router'
-import { Activity, AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, RotateCw, Search, X } from 'lucide-react'
-import { CountDot, Kbd, MOD, NamedIcon, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui'
+import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
+import { Activity, AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, PanelLeftOpen, Search, X } from 'lucide-react'
+import { CountDot, Kbd, MOD, NamedIcon, Popover, PopoverContent, PopoverTrigger, Spinner, Tooltip } from '@/components/ui'
+import { ErrorBoundary } from '@/components/ui/error-boundary'
+import { HotkeyScope } from '@/commands/shortcuts'
 import { openPalette } from '@/commands/registry'
 import { useT, type TKey } from '@/i18n'
 import { useHealth } from '@/lib/queries'
-import { busRelay } from '@/lib/sse'
+import { pageRoutes } from '@/routes'
+import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
 import { healthTone, StatusBlock } from '@/components/shell/HealthIndicator'
 import { HelpMenu } from '@/components/shell/HelpMenu'
 import { Logo } from '@/components/shell/Logo'
 import { navTourId, useNavEntries, useSessionBadge, type NavItem } from '@/components/shell/nav'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from '@/components/shell/Sidebar'
+import { ListScope, SecondBar, useClosedList } from '@/components/shell/PageList'
 import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
-import { appOf, FRAME_ATTR, safePath, type Host } from './frame'
-import { focused, frames, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
+import { appOf } from './paths'
+import { focused, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
 import './desktop.css'
 
 /** The address while no window is in front: any real path asked from here, `/` included, is then a change. */
@@ -83,24 +91,52 @@ function shown(w: Win, area: { w: number; h: number }): Rect {
 
 type Snap = { max: true } | { snap: 'left' | 'right' } | null
 
+/** The page's list (Sessions, Agents, Team...) beside it, as in the sidebar layout: this window's own second-level
+ *  bar. Closed, a thin rail brings it back (in the sidebar layout the page's sidebar entry does, on hover). */
+function WindowList() {
+  const t = useT()
+  const closed = useClosedList()
+  return (
+    <>
+      {closed && (
+        <div className="mx-frame flex w-9 shrink-0 justify-center pt-2">
+          <Tooltip content={t('shell.listKeep')} side="right">
+            <button type="button" aria-label={t('shell.listKeep')} data-testid="window-list-open" onClick={() => useUI.getState().setSecondBarOpen(true)} className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <PanelLeftOpen className="size-4" strokeWidth={1.7} />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      <div className="relative flex shrink-0">
+        <SecondBar left={0} />
+      </div>
+    </>
+  )
+}
+
+/** A window's page: the app's own routes at the window's address. In front, that is the address bar's location
+ *  itself (its state and key too); behind, the last one it had, kept as it was so the page does not re-render when
+ *  another window takes the address bar. */
+const WindowPage = React.memo(function WindowPage({ path, front }: { path: string; front: boolean }) {
+  const global = useLocation()
+  const last = React.useRef<Location | string>(path)
+  const mine = (l: Location | string) => (typeof l === 'string' ? l : l.pathname + l.search + l.hash)
+  if (front && mine(global) === path) last.current = global
+  else if (mine(last.current) !== path) last.current = path
+  return useRoutes(pageRoutes, last.current)
+})
+
 function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: App; area: { w: number; h: number }; front: boolean; z: number; root: React.RefObject<HTMLDivElement | null>; ghost: (r: Rect | null) => void }) {
   const t = useT()
   const el = React.useRef<HTMLDivElement>(null)
-  const frame = React.useRef<HTMLIFrameElement>(null)
   const d = useDesktop
   const r = shown(win, area)
-  const [loaded, setLoaded] = React.useState(false)
-
-  React.useEffect(() => {
-    const f = frame.current
-    if (f) frames.set(win.id, f)
-    return () => {
-      if (frames.get(win.id) === f) frames.delete(win.id)
-    }
-  }, [win.id])
+  const isFront = React.useRef(front)
+  isFront.current = front
+  const answers = React.useCallback(() => isFront.current, [])
 
   /** A drag of the title bar (move) or of an edge (resize): the element follows the pointer, the store takes the
-   *  result at the end. While it lasts the frames let the pointer through (data-busy), else they would swallow it. */
+   *  result at the end. */
   const drag = (e: React.PointerEvent, mode: 'move' | { dx: -1 | 0 | 1; dy: -1 | 0 | 1 }) => {
     if (e.button !== 0 || (e.target as Element).closest('[data-win-btn]')) return
     const node = el.current
@@ -195,11 +231,6 @@ function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: 
           <span className="truncate">{app.label}</span>
         </span>
         <span className="flex items-center gap-0.5" data-win-btn>
-          <Tooltip content={t('desktop.reload')}>
-            <button type="button" className={btn} aria-label={t('desktop.reload')} onClick={() => frame.current?.contentWindow?.location.reload()}>
-              <RotateCw />
-            </button>
-          </Tooltip>
           <button type="button" className={btn} aria-label={t('desktop.minimize')} data-testid="win-min" onClick={() => d.getState().minimize(win.id)}>
             <Minus />
           </button>
@@ -211,9 +242,19 @@ function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: 
           </button>
         </span>
       </div>
-      <div className="relative min-h-0 flex-1">
-        {!loaded && <div className="mx-win-wait" aria-hidden>{app.icon}</div>}
-        <iframe ref={frame} src={win.src} title={app.label} {...{ [FRAME_ATTR]: win.id }} className="absolute inset-0 size-full border-0" onLoad={() => setLoaded(true)} />
+      <div className="mx-win-body">
+        <ListScope>
+          <HotkeyScope.Provider value={answers}>
+            <WindowList />
+            <div className="mx-content mx-win-page">
+              <ErrorBoundary variant="page">
+                <React.Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
+                  <WindowPage path={win.path} front={front} />
+                </React.Suspense>
+              </ErrorBoundary>
+            </div>
+          </HotkeyScope.Provider>
+        </ListScope>
       </div>
       {!fills && (
         <>
@@ -345,24 +386,10 @@ export function Desktop() {
   const [ghost, setGhost] = React.useState<Rect | null>(null)
   const full = loc.pathname + loc.search + loc.hash
 
-  // What the windows may ask (frame.ts). A path asked by a window goes through the address bar like any other.
-  React.useEffect(() => {
-    const host: Host = {
-      open: (path) => safePath(path) && navigate(path),
-      focus: (id) => useDesktop.getState().focus(id),
-      located: (id, path) => useDesktop.getState().located(id, path),
-      palette: openPalette,
-      bus: busRelay,
-    }
-    window.__mxDesktop = host
-    return () => {
-      if (window.__mxDesktop === host) delete window.__mxDesktop
-    }
-  }, [navigate])
-
-  // The address changed to a page that is not the front window's: the palette, a notification, a link, a path asked
-  // by a window, or the address the app was opened with. Its window opens or comes to the front.
-  React.useEffect(() => {
+  // The address changed (a link in a window, the palette, a notification, the address the app was opened with): the
+  // window of its app takes it, opening or coming to the front if it was not. Before the paint, so the front
+  // window never shows a frame at its old address.
+  React.useLayoutEffect(() => {
     if (full === IDLE) return
     const cur = focused(useDesktop.getState())
     if (cur?.path === full) return
@@ -370,7 +397,7 @@ export function Desktop() {
   }, [full])
   // The address follows the front window (read after the effect above, which may just have opened one).
   const frontPath = front?.path
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const want = focused(useDesktop.getState())?.path ?? IDLE
     if (want !== window.location.pathname + window.location.search + window.location.hash) navigate(want, { replace: true })
   }, [frontPath, navigate])

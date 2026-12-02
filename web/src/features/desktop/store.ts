@@ -2,27 +2,25 @@
 // (localStorage `mx-desktop`), so a reload finds the desktop as it was.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { appOf, safePath } from './frame'
+import { appOf, safePath } from './paths'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Win = Rect & {
-  /** its app (frame.ts appOf): one window per app */
+  /** its app (paths.ts appOf): one window per app */
   id: string
-  /** where its page is now (told by the window itself) */
+  /** the address its page is drawn at (the address bar's while it is the front window) */
   path: string
-  /** the path its frame was loaded with (changing it reloads the frame: only at open) */
-  src: string
   /** fills the desktop; `back` is the rectangle it returns to */
   max: boolean
   /** snapped to a half of the desktop */
   snap: 'left' | 'right' | null
   back: Rect | null
-  /** put away in the dock (its frame stays alive) */
+  /** put away in the dock (its page stays mounted) */
   min: boolean
 }
 
-export const MIN_W = 380
-export const MIN_H = 260
+export const MIN_W = 480
+export const MIN_H = 320
 
 type State = {
   wins: Win[]
@@ -32,13 +30,9 @@ type State = {
   close: (id: string) => void
   focus: (id: string) => void
   minimize: (id: string) => void
-  located: (id: string, path: string) => void
   place: (id: string, r: Partial<Rect> & { max?: boolean; snap?: Win['snap']; back?: Rect | null }) => void
   toggleMax: (id: string) => void
 }
-
-/** The live frames, by window id (Desktop.tsx registers them): to send a path to a window already open. */
-export const frames = new Map<string, HTMLIFrameElement>()
 
 /** The window with the focus: the front one that is not minimized. */
 export function focused(s: Pick<State, 'wins' | 'order'>): Win | undefined {
@@ -71,16 +65,9 @@ export const useDesktop = create<State>()(
         const id = appOf(path)
         const cur = get().wins.find((w) => w.id === id)
         if (!cur) {
-          const win: Win = { id, path, src: path, ...firstRect(get().wins.length, area), max: false, snap: null, back: null, min: false }
+          const win: Win = { id, path, ...firstRect(get().wins.length, area), max: false, snap: null, back: null, min: false }
           set((s) => ({ wins: [...s.wins, win], order: front(s.order, id) }))
           return
-        }
-        if (cur.path !== path) {
-          // the window goes there by its own router (no reload); a frame still loading takes it as its address
-          const frame = frames.get(id)
-          const go = frame?.contentWindow?.__mxNavigate
-          if (go) go(path)
-          else if (frame) frame.src = path
         }
         set((s) => ({ wins: s.wins.map((w) => (w.id === id ? { ...w, path, min: false } : w)), order: front(s.order, id) }))
       },
@@ -92,7 +79,6 @@ export const useDesktop = create<State>()(
           return { wins: w.min ? s.wins.map((x) => (x.id === id ? { ...x, min: false } : x)) : s.wins, order: front(s.order, id) }
         }),
       minimize: (id) => set((s) => ({ wins: s.wins.map((w) => (w.id === id ? { ...w, min: true } : w)) })),
-      located: (id, path) => set((s) => (safePath(path) && s.wins.some((w) => w.id === id && w.path !== path) ? { wins: s.wins.map((w) => (w.id === id ? { ...w, path } : w)) } : s)),
       place: (id, r) => set((s) => ({ wins: s.wins.map((w) => (w.id === id ? { ...w, ...r } : w)) })),
       toggleMax: (id) =>
         set((s) => ({
@@ -113,8 +99,7 @@ export const useDesktop = create<State>()(
         const wins: Win[] = []
         for (const w of Array.isArray(p.wins) ? p.wins : []) {
           if (!w || !safePath(w.path) || appOf(w.path) !== w.id || wins.some((x) => x.id === w.id)) continue
-          // a reload starts every frame again where its page was
-          wins.push({ id: w.id, path: w.path, src: w.path, x: num(w.x, 40), y: num(w.y, 40), w: Math.max(MIN_W, num(w.w, 900)), h: Math.max(MIN_H, num(w.h, 600)), max: w.max === true, snap: w.snap === 'left' || w.snap === 'right' ? w.snap : null, back: w.back && typeof w.back === 'object' ? { x: num(w.back.x, 40), y: num(w.back.y, 40), w: Math.max(MIN_W, num(w.back.w, 900)), h: Math.max(MIN_H, num(w.back.h, 600)) } : null, min: w.min === true })
+          wins.push({ id: w.id, path: w.path, x: num(w.x, 40), y: num(w.y, 40), w: Math.max(MIN_W, num(w.w, 900)), h: Math.max(MIN_H, num(w.h, 600)), max: w.max === true, snap: w.snap === 'left' || w.snap === 'right' ? w.snap : null, back: w.back && typeof w.back === 'object' ? { x: num(w.back.x, 40), y: num(w.back.y, 40), w: Math.max(MIN_W, num(w.back.w, 900)), h: Math.max(MIN_H, num(w.back.h, 600)) } : null, min: w.min === true })
         }
         const ids = wins.map((w) => w.id)
         const order = [...new Set((Array.isArray(p.order) ? p.order : []).filter((id) => ids.includes(id)))]

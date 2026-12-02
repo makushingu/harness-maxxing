@@ -1,1 +1,0 @@
-var e={"desktop.reload":`このウィンドウを再読み込み`,"desktop.minimize":`最小化`,"desktop.maximize":`最大化`,"desktop.restore":`元に戻す`,"desktop.status":`サーバーの状態`};export{e as default};

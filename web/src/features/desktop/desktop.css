@@ -28,9 +28,17 @@ html:not([data-material='glass']) .mx-desk-room {
     height 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s, visibility 0s;
   animation: mx-win-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.mx-win > :is(.mx-win-bar, .relative) { overflow: hidden; }
 .mx-win > .mx-win-bar { border-radius: calc(var(--radius) + 4px) calc(var(--radius) + 4px) 0 0; }
-.mx-win > .relative { border-radius: 0 0 calc(var(--radius) + 4px) calc(var(--radius) + 4px); }
+/* the page: as under the sidebar layout (a list bar, then the content panel), in the window's own box. `contain`
+ * makes the window the reference of anything a page pins to the screen (position: fixed). */
+.mx-win-body {
+  position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; contain: layout;
+  border-radius: 0 0 calc(var(--radius) + 4px) calc(var(--radius) + 4px);
+}
+html .mx-win .mx-win-page {
+  position: relative; display: flex; min-width: 0; flex: 1; flex-direction: column; overflow-y: auto;
+  margin: 0; border-radius: 0; box-shadow: none; border-top: 1px solid var(--sidebar-border); background: var(--background);
+}
 .mx-win[data-front] { box-shadow: var(--shadow-panel), var(--shadow-pop); }
 .mx-win[data-fill] { border-radius: 0; }
 .mx-win[data-fill] > * { border-radius: 0; }
@@ -46,10 +54,8 @@ html:not([data-material='glass']) .mx-desk-room {
 }
 .mx-win[data-front] .mx-win-bar { color: var(--foreground); }
 .mx-win-edge { position: absolute; z-index: 3; touch-action: none; }
-.mx-win-wait { position: absolute; inset: 0; display: grid; place-items: center; background: var(--background); color: var(--muted-foreground); }
-.mx-win-wait svg { width: 40px; height: 40px; opacity: 0.35; }
-/* a drag or a resize: the frames let the pointer through to the desktop */
-.mx-desk-room[data-busy] iframe { pointer-events: none; }
+/* a drag or a resize: the pages do not react to the pointer passing over them */
+.mx-desk-room[data-busy] .mx-win-body { pointer-events: none; }
 
 .mx-dock {
   position: absolute; bottom: 10px; left: 50%; z-index: 1000; display: flex; max-width: calc(100% - 24px); align-items: center; gap: 2px;

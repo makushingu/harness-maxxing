@@ -110,21 +110,20 @@ domain components reused by onboarding **and** settings: `ClaudeConnect`, `Claud
   `globals.css` on that attribute (not on the width): `md:` = desktop layout, `max-md:` = touch layout. `sm:`,
   `lg:`, `xl:` stay width breakpoints.
 - **Windows layout** (`ui.layout === 'windows'`, `features/desktop/`; touch screens and narrow windows keep the touch
-  layout): `AppShell` renders `Desktop` instead of the sidebar and the page. Every window is **the app itself in a
-  same-origin `<iframe>`** (one per app: `frame.ts` `appOf(path)`), so no page knows about it and a new page or
-  extension page needs nothing. Rules:
-  - the dock, the palette and the status menu are built from the shell's own parts (`useNavEntries`, the `*NavExtra`
-    badges, `StatusBlock`, `UpdateIndicator`): add a page to `nav.ts` and it is in the dock;
-  - a framed document (`framed()`) renders `AppShell` without the sidebar and without what exists once per tab
-    (palette, tour, What's new, Team bubbles and presence, done notifications, idle prefetch); the page's list keeps
-    its second-level bar (`WindowList`); `html[data-framed]` removes the content panel's outer gap;
-  - the bridge (`frame.ts`): `window.__mxDesktop` (top) = open a path, focus, located, palette, bus;
-    `window.__mxNavigate` (frame) = go to a path without a reload. A navigation to another app inside a frame is
-    blocked (`useBlocker`) and handed to the desktop, which goes through its own router: the address bar is the front
-    window's path, and any top-level `navigate()` opens that path's window;
-  - **one** `/api/stream` per tab: the frames listen to the desktop's (`lib/sse.ts` `busRelay`), never their own;
-  - `mx-ui` changes reach every document through the `storage` event (`main.tsx`); the windows are kept in
-    `localStorage` `mx-desktop` (`store.ts`).
+  layout): `AppShell` renders `Desktop` instead of the sidebar and the page. It is a layout, not another app: every
+  window draws the app shell's own routes (`routes.tsx` `pageRoutes`, derived from the route table) at its own
+  address with `useRoutes(pageRoutes, location)`, in the same React tree: same router, same query cache, same live
+  stream, nothing loaded again. A new page or extension page needs nothing. Rules:
+  - one address bar for several pages: it is the front window's. A window keeps the address its page was last drawn
+    at (`store.ts`, `localStorage` `mx-desktop`); any `navigate()` changes the address bar, and the window of that
+    address's app (`paths.ts` `appOf`, one window per app) opens or comes to the front and takes it;
+  - what a page shares with the rest of the app and must not share with another page on screen is scoped per window:
+    its second-level bar (`PageList.tsx` `ListScope`) and its shortcuts (`shortcuts.ts` `HotkeyScope`: the front
+    window answers). A new page-level singleton of that kind needs the same;
+  - the dock, the palette and the status menu are the shell's own parts (`useNavEntries`, the `*NavExtra` badges,
+    `StatusBlock`, `UpdateIndicator`): add a page to `nav.ts` and it is in the dock;
+  - `sm:` / `lg:` / `xl:` stay viewport breakpoints: a window is at least 480 px wide, the width a page already gets
+    beside both sidebars.
 - **Touch layout** (`components/shell/TouchNav.tsx`): no sidebar, no tab bar. Every top bar has ☰ on the left
   (`TouchSessionsButton`: sessions drawer = `SessionTree touch`, `pages/sessions/SessionsPanel.tsx`) and ⊞ on the
   right (`TouchAppButton`: app drawer = every entry of the sidebar). Drawers = `components/ui/drawer.tsx` (side

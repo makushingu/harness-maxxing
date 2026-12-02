@@ -14,9 +14,16 @@ function isEditable(el: EventTarget | null): boolean {
  * ignored while typing in a field. Sequences: 'g s' (press g then s within 1 s).
  * `repeat: false` for a toggle: a key held down (auto-repeat) runs it once, not on every repeat.
  */
+/** Whether the shortcuts of the components below answer. Everywhere true, except in a window of the Windows
+ *  layout (features/desktop) that is not the front one: several pages are on screen, one takes the keys. */
+export const HotkeyScope = React.createContext<() => boolean>(() => true)
+
 export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, opts: { enabled?: boolean; allowInInput?: boolean; repeat?: boolean } = {}) {
   const ref = React.useRef(handler)
   ref.current = handler
+  const scope = React.useContext(HotkeyScope)
+  const active = React.useRef(scope)
+  active.current = scope
   const { enabled = true, allowInInput, repeat = true } = opts
   React.useEffect(() => {
     if (!enabled) return
@@ -25,7 +32,7 @@ export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, op
     let timer: ReturnType<typeof setTimeout> | undefined
     const match = matchStep
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return
+      if (e.defaultPrevented || e.isComposing || !active.current()) return
       const hasMod = steps[0].includes('mod+')
       if (!allowInInput && !hasMod && isEditable(e.target)) return
       if (e.repeat && !repeat) {

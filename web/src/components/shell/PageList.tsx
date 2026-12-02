@@ -10,7 +10,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
-import { create } from 'zustand'
+import { create, useStore } from 'zustand'
 import { ChevronLeft, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import { SECOND_W, useUI } from '@/stores/ui'
 import { secondMax } from './barWidths'
@@ -29,7 +29,17 @@ const CLOSE_MS = 220
 /** `slot`: where the lists go (SecondBar, or the touch drawer's ListSlot); `list`: the id of the page's list mounted;
  *  `entry`: the main sidebar entry that shows it on hover when closed (its path without the slash); `peek`: shown over
  *  the page. */
-const useLists = create<{ slot: HTMLElement | null; list: string | null; entry: string | null; peek: boolean }>(() => ({ slot: null, list: null, entry: null, peek: false }))
+type Lists = { slot: HTMLElement | null; list: string | null; entry: string | null; peek: boolean }
+const makeLists = () => create<Lists>(() => ({ slot: null, list: null, entry: null, peek: false }))
+const useLists = makeLists()
+/** The Windows layout (features/desktop) shows several pages at once, each in its window with its own second-level
+ *  bar: below a <ListScope>, the bar and the page's list meet in that scope's store instead of the app's. */
+const Scope = React.createContext<typeof useLists | null>(null)
+export function ListScope({ children }: { children: React.ReactNode }) {
+  const [store] = React.useState(makeLists)
+  return <Scope.Provider value={store}>{children}</Scope.Provider>
+}
+const useScope = () => React.useContext(Scope) ?? useLists
 let timer: number | undefined
 /** A peek is on its way (the hover intent delay runs). */
 let opening = false
@@ -67,7 +77,7 @@ const closeList = () => {
 /** The id of the page open's list when the second-level sidebar is closed (its main sidebar entry then shows it on
  *  hover), else null. */
 export function useClosedList() {
-  const entry = useLists((s) => s.entry)
+  const entry = useStore(useScope(), (s) => s.entry)
   const open = useUI((s) => s.secondBarOpen)
   return open ? null : entry
 }
@@ -104,8 +114,9 @@ export const entryPeek = {
 /** The slot of the second-level sidebar, right of the main sidebar (Sidebar.tsx): in the flow when open, over the page
  *  when shown from a hover. `left`: the main sidebar's width. */
 export function SecondBar({ left }: { left: number }) {
-  const list = useLists((s) => s.list)
-  const peek = useLists((s) => s.peek)
+  const lists = useScope()
+  const list = useStore(lists, (s) => s.list)
+  const peek = useStore(lists, (s) => s.peek)
   const open = useUI((s) => s.secondBarOpen)
   const maxW = secondMax(useViewportWidth(), left, SECOND_W)
   const width = Math.min(useUI((s) => s.secondBarWidth) ?? SECOND_W.default, maxW)
@@ -113,9 +124,9 @@ export function SecondBar({ left }: { left: number }) {
   const ref = React.useRef<HTMLDivElement>(null)
   const box = React.useRef<HTMLDivElement>(null)
   React.useLayoutEffect(() => {
-    useLists.setState({ slot: box.current })
-    return () => useLists.setState({ slot: null })
-  }, [])
+    lists.setState({ slot: box.current })
+    return () => lists.setState({ slot: null })
+  }, [lists])
   const over = !!list && !open
   const shown = !!list && (open || peek)
 
@@ -216,22 +227,23 @@ export function PageList({ id, entry, label, icon: Icon, inline, search, actions
   children: React.ReactNode
 }) {
   const t = useT()
-  const slot = useLists((s) => s.slot)
+  const lists = useScope()
+  const slot = useStore(lists, (s) => s.slot)
   const open = useUI((s) => s.secondBarOpen)
   const setOpen = useUI((s) => s.setSecondBarOpen)
   const touch = useCompact()
   const here = touch && !!inline
   React.useLayoutEffect(() => {
     if (here) return
-    useLists.setState({ list: id, entry: entry ?? id })
+    lists.setState({ list: id, entry: entry ?? id })
     const a = armed
     armed = null
     if (a && a.entry === (entry ?? id) && Date.now() - a.at < 5000 && !useUI.getState().secondBarOpen && a.el.isConnected && a.el.matches(':hover')) {
       opening = false
-      useLists.setState({ peek: true })
+      lists.setState({ peek: true })
     }
-    return () => useLists.setState((s) => (s.list === id ? { list: null, entry: null, peek: false } : s))
-  }, [id, entry, here])
+    return () => lists.setState((s) => (s.list === id ? { list: null, entry: null, peek: false } : s))
+  }, [id, entry, here, lists])
   // in place, the drawer's level of the list would be empty (a page picked in the menu slides to it): closed
   const panel = useTouchNav((s) => s.panel)
   React.useEffect(() => {

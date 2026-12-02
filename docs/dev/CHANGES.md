@@ -7,7 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
-- Windows layout (web only, no API change): `Layout` gains `'windows'` (`stores/ui.ts`, this browser). `features/desktop/`: `Desktop.tsx` (top bar, dock, windows), `store.ts` (localStorage `mx-desktop`), `frame.ts` (bridge `window.__mxDesktop` / `window.__mxNavigate`, `appOf`), `WindowShell.tsx` (what a framed `AppShell` adds), `on.ts`. Each window is the app in a same-origin iframe; `AppShell` skips the per-tab parts when `framed()`. `lib/sse.ts`: `busRelay`, the frames reuse the top document's `/api/stream`. `main.tsx`: `mx-ui` follows the `storage` event. `Sidebar.tsx` exports its `*NavExtra` badges. See DESIGN.md "Windows layout".
+- Windows layout (web only, no API change): `Layout` gains `'windows'` (`stores/ui.ts`, this browser). `features/desktop/`: `Desktop.tsx` (top bar, dock, windows), `store.ts` (localStorage `mx-desktop`), `paths.ts` (`appOf`), `on.ts`. Each window renders `routes.tsx` `pageRoutes` (the AppShell children as plain routes, lazy chunks through `React.lazy`) at its own location, in the same tree. Scoped per window: `PageList.tsx` `ListScope` (second-level bar store), `shortcuts.ts` `HotkeyScope`. `Sidebar.tsx` exports its `*NavExtra` badges. Settings -> Appearance: the layout is the first card (`LayoutPicker`), `settings.layoutDesc` removed. See DESIGN.md "Windows layout".
 
 - Local models (`feat/local-models`): `maxxing/local_models.py`, `api/local_models.py` (page routes + public gateway
   `/api/local-models/v1/*`, key = permission, added to `bodylimit._public` with a 32 MB cap), `cmd_local_models.py`

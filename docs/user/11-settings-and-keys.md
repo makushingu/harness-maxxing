@@ -12,7 +12,7 @@ blocks):
 | Block | Section | What you find |
 |---|---|---|
 | **General** | **General** | language (English, French, Spanish, German, Simplified Chinese or Japanese - see [Language](#language)), time zone, **App** (install it on this computer or phone, below), the getting started guide and the tutorial |
-| | **Appearance** | saved in this browser, in three cards. **Theme**: *Solid* (the default: plain colors) or *Glass* (the bars, menus and dialogs become see-through over a soft backdrop in your accent color; off when your system asks for less transparency), and the themes Harness installed for you next to them ([Themes](39-themes.md); **Ask Harness** for a new one), each shown as a small preview. **Options of the theme**: mode (dark, light or system), accent color (the logo takes it too), background (neutral or tinted with the accent), interface font (23, grouped by style: modern, with character, rounded, serif, easy to read, monospace) and code font (11; a font other than the default loads the first time you pick it) - the last mode, accent and background you pick also color the sign-in page and any browser that never chose one (new phone, private window). **Layout**: density, **layout** of this device (*Auto*: the touch layout on phones and tablets, the sidebar on computers; *Touch*; *Desktop* when the screen is wide enough), the first screen of the touch layout (*Last session* or *Dashboard*) |
+| | **Appearance** | saved in this browser, in four cards. **Layout**, first: *Auto*, *Desktop* (the sidebar), *Windows* (every page in a window, see below) or *Touch*, each with a small drawing. **Theme**: *Solid* (the default: plain colors) or *Glass* (the bars, menus and dialogs become see-through over a soft backdrop in your accent color; off when your system asks for less transparency), and the themes Harness installed for you next to them ([Themes](39-themes.md); **Ask Harness** for a new one), each shown as a small preview. **Options of the theme**: mode (dark, light or system), accent color (the logo takes it too), background (neutral or tinted with the accent), interface font (23, grouped by style: modern, with character, rounded, serif, easy to read, monospace) and code font (11; a font other than the default loads the first time you pick it) - the last mode, accent and background you pick also color the sign-in page and any browser that never chose one (new phone, private window). **Layout**: density, **layout** of this device (*Auto*: the touch layout on phones and tablets, the sidebar on computers; *Touch*; *Desktop* when the screen is wide enough), the first screen of the touch layout (*Last session* or *Dashboard*) |
 | | **Profile** | your pseudo, a **photo** (kept on this server, shown instead of the color and emoji, also to your Team contacts), color and emoji (picked from a searchable list) for messages, notifications and Team, with a preview; **Stay in touch**: the optional e-mail, news and anonymous counter (see [License](license)) |
 | | **Security** | **Protections** (what protects this server, and what is left to turn on), change the password, **Two-step sign-in** (Telegram, an authenticator app, recovery codes), **Privacy**: the presentation mode by default (new browsers start with your data masked), **Signed-in devices** (the browsers signed in, **Disconnect**, **Disconnect all the others**), sign out - see [Security](security#sign-in) |
 | | **Features** | every page of the sidebar: the ones always there, the optional ones with their switch, the options of the sessions under Sessions (below) |
@@ -208,14 +208,14 @@ full screen on a phone). Two places: **Install app** in the ⊞ menu on a phone,
 
 ### Every page in a window
 
-Settings -> Appearance -> Layout -> **Windows** turns the interface into a desktop: the sidebar gives way to a
+Settings -> Appearance -> **Layout** (the first choice of the page) -> **Windows** turns the interface into a desktop: the sidebar gives way to a
 **dock** at the bottom (the same pages, in your order, with their counters, then your pinned extension pages and
 Settings) and every page opens in its own **window**, so several stay on screen at once: your sessions beside your
 agents, Files beside Tasks.
 - **Windows**: drag one by its title bar, resize it by an edge or a corner. Dragged against the left or right edge
   it takes that half of the screen, against the top the whole screen (a frame shows where it will land); double-click
-  the title bar for the same. The buttons of the title bar reload, minimize, maximize and close. A narrow window
-  shows its page as on a phone.
+  the title bar for the same. The buttons of the title bar minimize, maximize and close. A window you leave keeps
+  its page as it was: what you were typing, where you had scrolled.
 - **Dock**: a click opens a page, brings its window to the front, or puts it away when it is already in front (a dot
   marks the pages that are open).
 - **Top bar**: the search and the commands (Ctrl K, from any window), the update button, and the status of the
@@ -224,8 +224,9 @@ agents, Files beside Tasks.
   page's window. The address bar follows the window in front, and the desktop comes back as you left it after a
   reload.
 
-Saved in this browser, like the rest of Appearance: your phone keeps the touch layout, and *Auto* brings the sidebar
-back. Nothing else changes: every page, every extension and every setting works the same in its window.
+Saved in this browser, like the rest of Appearance: your phone keeps the touch layout, and *Auto* or *Desktop* brings
+the sidebar back. It is only a layout: the pages are the same, nothing loads again when a window opens, and every
+extension and setting works the same in its window.
 
 ### On a phone or a tablet
 
