@@ -960,6 +960,7 @@ export type Settings = {
   daily_budget_hard?: boolean
   limit_retry?: boolean
   limit_retry_delay_s?: number
+  session_limit_retry?: boolean
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
   alert_spend_factor?: number
   alert_turn_usd?: number

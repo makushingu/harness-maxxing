@@ -204,7 +204,8 @@ function AlertsCard() {
 }
 
 /** A job or an agent run stopped by the plan's usage limit starts again after the reset (config `limit_retry`,
- *  `limit_retry_delay_s`; server/maxxing/crons.py limit_retry_at). */
+ *  `limit_retry_delay_s`; server/maxxing/crons.py limit_retry_at); the owner's sessions only when
+ *  `session_limit_retry` is on (off by default; server/maxxing/sessions/limitretry.py). */
 function LimitRetryCard() {
   const t = useT()
   const { data: s } = useSettings()
@@ -223,6 +224,17 @@ function LimitRetryCard() {
       <SettingRow label={t('stats.limitRetry')} description={t('stats.limitRetryDesc')} htmlFor="mx-limit-retry">
         <Switch id="mx-limit-retry" data-testid="limit-retry" checked={on} disabled={!s} onCheckedChange={(v) => save.mutate({ limit_retry: v })} />
       </SettingRow>
+      {on && (
+        <SettingRow label={t('stats.sessionLimitRetry')} description={t('stats.sessionLimitRetryDesc')} htmlFor="mx-session-limit-retry">
+          <Switch
+            id="mx-session-limit-retry"
+            data-testid="session-limit-retry"
+            checked={s?.session_limit_retry === true}
+            disabled={!s}
+            onCheckedChange={(v) => save.mutate({ session_limit_retry: v })}
+          />
+        </SettingRow>
+      )}
       {on && (
         <SettingRow label={t('stats.limitRetryDelay')} description={t('stats.limitRetryDelayDesc')} htmlFor="mx-limit-retry-delay">
           <Input

@@ -1,7 +1,8 @@
 """A conversation's turn stopped by Claude's usage limit goes on by itself after the reset.
 
-Same plan as a cron job's or an agent's retry (crons.limit_retry_at: config `limit_retry`, reset +
-`limit_retry_delay_s`, nothing past CATCH_UP_WINDOW_S, at most crons.MAX_RETRIES times in a row). Only the owner's
+Off unless the owner switches it on (config `session_limit_retry`, Settings -> Usage, false by default): the server
+then sends messages in their sessions by itself, which costs usage. Same plan as a cron job's or an agent's retry
+(crons.limit_retry_at: config `limit_retry`, reset + `limit_retry_delay_s`, nothing past CATCH_UP_WINDOW_S, at most crons.MAX_RETRIES times in a row). Only the owner's
 conversations: an agent's runs (agents._plan_limit_retry) and a cron job's (crons.retry_plan) have their own, and a
 turn Harness queued itself (a summary) is not the owner's. The plan is kept in the session's meta (`limit_retry` =
 {at, attempt}): it survives a restart, and a note in the conversation says when the turn starts again. Any message
@@ -27,6 +28,21 @@ SOURCE = "limit"     # not "system": the conversation shows that one as a summar
 TICK_S = 15.0
 _waiting: set[str] = set()              # sessions with a planned retry (seeded from their metas by the first pass)
 _seeded = False
+
+
+def setting() -> bool:
+    """config session_limit_retry (Settings -> Usage): off by default."""
+    from .. import config
+    v = config.load_config().get("session_limit_retry", False)
+    if isinstance(v, str):                          # config.json edited by hand: "true", "on", "1" turn it on
+        return v.strip().lower() in ("true", "on", "yes", "1")
+    return bool(v) if isinstance(v, (bool, int, float)) else False
+
+
+def on() -> bool:
+    """The owner's sessions start again: session_limit_retry and limit_retry (on by default) both on."""
+    from .. import crons
+    return setting() and crons.limit_retry_on()
 
 
 def _local(when: float) -> str:
@@ -86,7 +102,7 @@ def plan(session: dict, result: dict | None, now: float | None = None) -> float 
     except Exception:  # noqa: BLE001
         text = ""
     error = str(session.get("error") or "")
-    if ok or crons.classify_failure(text or error, error) != "limit":
+    if ok or not on() or crons.classify_failure(text or error, error) != "limit":
         if meta.get("limit_retry"):
             _clear(sid)
         return None
@@ -161,8 +177,8 @@ def due(now: float | None = None) -> int:
                 why = None
                 if not at or now_ - at > crons.CATCH_UP_WINDOW_S or m.get("archived") or busy:
                     why = "gone"
-                elif not crons.limit_retry_on():
-                    why = "Automatic restart after the usage limit was turned off (Settings -> Usage): this turn " \
+                elif not on():
+                    why = "Automatic restart of sessions after the usage limit is off (Settings -> Usage): this turn " \
                           "does not start again by itself."
                 elif stop := budget.hard_block():
                     why = f"The daily budget is reached: this turn does not start again by itself. {stop}"

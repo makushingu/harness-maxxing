@@ -23,6 +23,7 @@ def _notes(client, sid: str) -> list[str]:
 
 
 def _stopped(client, topic) -> str:
+    assert client.put("/api/settings", json={"session_limit_retry": True}).status_code == 200
     sid = client.post("/api/sessions", json={"path": topic, "message": "NOTOOL HITLIMIT"}).json()["id"]
     wait_for(lambda: _plan(sid))
     return sid
@@ -85,7 +86,7 @@ def test_retry_follows_the_setting_and_drops_late_or_damaged_entries(client, top
     assert client.put("/api/settings", json={"limit_retry": False}).status_code == 200
     _due_now(sid)
     assert limitretry.due() == 0 and not _plan(sid)
-    assert "turned off" in _notes(client, sid)[-1]
+    assert "is off (Settings -> Usage)" in _notes(client, sid)[-1]
     store.update(sid, limit_retry={"at": time.time() - crons.CATCH_UP_WINDOW_S - 60, "attempt": 1})
     limitretry._waiting.add(sid)
     assert client.put("/api/settings", json={"limit_retry": True}).status_code == 200
@@ -94,3 +95,16 @@ def test_retry_follows_the_setting_and_drops_late_or_damaged_entries(client, top
     limitretry._waiting.add(sid)
     assert limitretry.due() == 0 and not _plan(sid)
     assert store.read(sid)["turns"] == 1
+
+
+def test_sessions_do_not_start_again_unless_the_owner_switches_it_on(client, topic):
+    assert client.get("/api/settings").json()["session_limit_retry"] is False             # off by default
+    sid = client.post("/api/sessions", json={"path": topic, "message": "NOTOOL HITLIMIT"}).json()["id"]
+    wait_idle(client, sid)
+    assert not _plan(sid) and not any("starts again by itself" in t for t in _notes(client, sid))
+    assert limitretry.due() == 0 and store.read(sid)["turns"] == 1
+    assert client.put("/api/settings", json={"session_limit_retry": True}).status_code == 200
+    assert client.put("/api/settings", json={"limit_retry": False}).status_code == 200   # the main switch wins
+    assert limitretry.on() is False
+    assert client.put("/api/settings", json={"limit_retry": True}).status_code == 200
+    assert limitretry.on() is True and client.get("/api/settings").json()["session_limit_retry"] is True
