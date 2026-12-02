@@ -1,6 +1,7 @@
 // The commands of the composer's "/" menu (SlashMenu.tsx): the session's own, then the skills of its topic.
 import * as React from 'react'
 import { useT } from '@/i18n'
+import { toast } from '@/components/ui'
 import { useClaudeStatus, useTopicSkills, type Skill } from '@/lib/queries'
 import { EFFORTS, type Effort } from '@/lib/types'
 import type { SlashCommand } from './SlashMenu'
@@ -13,6 +14,8 @@ type SlashActions = {
   onEffort: (effort: Effort | '') => void
   plan?: boolean
   onPlan?: () => void
+  /** Why plan mode is not offered (the active engine has none): /plan stays listed with it, and says it when run. */
+  planOff?: string
   onCompact?: () => void
   onHandoff?: () => void
   onNew?: () => void
@@ -69,6 +72,7 @@ export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] 
     ]
     if (a.onPlan)
       out.push({ name: 'plan', kind: 'action', description: t(a.plan ? 'slash.planOff' : 'slash.planOn'), run: () => live.current.onPlan?.() })
+    else if (a.planOff) out.push({ name: 'plan', kind: 'action', description: `${t('slash.planOn')} · ${a.planOff}`, run: () => toast.info(live.current.planOff || '') })
     if (a.onCompact) out.push({ name: 'compact', kind: 'action', description: t('slash.compact'), run: () => live.current.onCompact?.() })
     if (a.onHandoff) out.push({ name: 'handoff', kind: 'action', description: t('slash.handoff'), run: () => live.current.onHandoff?.() })
     if (a.onNew) out.push({ name: 'new', kind: 'action', description: t(a.newChat ? 'slash.newChat' : 'slash.new'), run: () => live.current.onNew?.() })
@@ -85,5 +89,5 @@ export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] 
       out.push({ name: s.name, kind: 'skill', group: rank(s) < 2 ? 'here' : 'other', description: s.description })
     }
     return out
-  }, [t, models, def, skills, a.model, a.effort, a.plan, !!a.onPlan, !!a.onCompact, !!a.onHandoff, !!a.onNew, !!a.newChat, !!a.onRename, !!a.onTerminal, a.defaultModel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, models, def, skills, a.model, a.effort, a.plan, !!a.onPlan, a.planOff, !!a.onCompact, !!a.onHandoff, !!a.onNew, !!a.newChat, !!a.onRename, !!a.onTerminal, a.defaultModel]) // eslint-disable-line react-hooks/exhaustive-deps
 }

@@ -21,6 +21,7 @@ export function SessionOptions({
   running,
   agentRun,
   onPlan,
+  planOff,
   onNotify,
   onPush,
   onCompact,
@@ -39,7 +40,10 @@ export function SessionOptions({
   running: boolean
   /** A run of an agent: it is neither archived nor deleted from here. */
   agentRun?: boolean
-  onPlan: () => void
+  /** Absent: the active engine has no plan mode (greyed; it can still be switched off). */
+  onPlan?: () => void
+  /** Why plan mode is greyed (the active engine has none): shown instead of its hint. */
+  planOff?: string
   onNotify: () => void
   /** Mobile notifications of this session on / off (shown once a device gets them). */
   onPush: () => void
@@ -71,7 +75,7 @@ export function SessionOptions({
         </div>
 
         <div className="border-t px-2 py-2">
-          <Toggle icon={ListChecks} label={t('plan.toggle')} hint={t('sessions.options.planHint')} checked={!!session.plan_mode} onChange={onPlan} />
+          <Toggle icon={ListChecks} label={t('plan.toggle')} hint={planOff || t('sessions.options.planHint')} checked={!!session.plan_mode} onChange={() => onPlan?.()} disabled={!onPlan} />
           {tgLinked ? (
             <Toggle icon={Bell} label={t('sessions.options.notify')} hint={t('sessions.options.notifyHint')} checked={!!session.notify} onChange={onNotify} />
           ) : (
@@ -122,16 +126,16 @@ export function SessionOptions({
 }
 
 /** A switch row with an icon and a hint (also the Jarvis settings). */
-export function Toggle({ icon: Icon, label, hint, checked, onChange }: { icon: LucideIcon; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Toggle({ icon: Icon, label, hint, checked, onChange, disabled }: { icon: LucideIcon; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   const id = React.useId()
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted">
+    <label htmlFor={id} className={cn('flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted', disabled && 'cursor-default opacity-50 hover:bg-transparent')}>
       <Icon className={cn('size-4 shrink-0', checked ? 'text-primary' : 'text-muted-foreground')} />
       <span className="min-w-0 flex-1">
         <span className="block text-sm">{label}</span>
         <span className="block text-xs text-muted-foreground">{hint}</span>
       </span>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </label>
   )
 }

@@ -151,7 +151,7 @@ answers you, and the message of a run you reply to shows as a card on top of it.
   (the speech-bubble button next to Send) starts a fresh one; a new one also starts by itself after 6 hours without a message (**New
   conversation after**, in Settings -> Limits; 0 = never) or when the last one failed. A new conversation gets the
   agent's last results as context, so "and the second point?" still makes sense.
-  A long conversation is summarized like a session's (Settings -> Claude, **Automatic compaction**): from its first
+  A long conversation is summarized like a session's (Settings -> Engine, **Automatic compaction**): from its first
   answer on, a big context continues in a fresh thread seeded with a summary, and the agent keeps its role and
   memory. A run of the agent (a schedule, a webhook) is one turn and is never summarized.
 - **The box works like a session's**: the model and the intelligence are picked under it (they change the next turns
@@ -206,7 +206,7 @@ it starts folded on screens narrower than 1600 px so the conversation keeps its 
   and only when they apply: whether it asks you first, the keys it gets.
 - **What it remembers**: the start of its `memory.md`; **See / edit** opens it.
 - **Settings**, in four sections (the chips on top jump to them): **Essentials** (on, silent, its look, the model, the
-  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the **Model of its sub-agents** (the searches it hands off with the Task tool or a `.claude/agents` file without a `model:` line; a cheaper model such as Sonnet or Haiku costs much less for the same work; empty = the server setting, Settings -> Claude -> **Sub-agents model**, Sonnet by default), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets);
+  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the **Model of its sub-agents** (the searches it hands off with the Task tool or a `.claude/agents` file without a `model:` line; a cheaper model such as Sonnet or Haiku costs much less for the same work; empty = the server setting, Settings -> Engine -> Claude Code -> **Sub-agents model**, Sonnet by default), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets);
   **E-mail** (shown once it has a mailbox, or with **Give it a mailbox**); **Advanced**, folded (permission mode,
   outside events, callable from the topic's sessions, allowed and forbidden tools, rules, the other limits, export as
   a Claude Code file, grouped under Permissions, Tools and rules, Limits and export). Delete is at the bottom.
@@ -445,7 +445,8 @@ page and its settings.
 
 **Rules** (settings -> **Rules**, 20 at most) are fixed refusals checked before every action: "refuse **Bash** when it
 contains `sendmail` - write a draft instead". Claude receives the reason and adapts. They hold in every mode, sandbox
-or not (a Claude Code hook).
+or not (a Claude Code hook). A rule watches a kind of action (command, write, edit, web fetch, or any); rules saved
+under the older tool names (`Bash`, `Write`, `Edit`, `WebFetch`) keep working and are saved as the kind.
 
 ### Approvals
 

@@ -1,0 +1,16 @@
+{
+  "id": "acme",
+  "binary_env": "MAXXING_ACME_BIN",
+  "cli": "fake_acme.py",
+  "env": {"FAKE_ACME_DIR": "{fake}"},
+  "plain": "hello",
+  "tool": "TOOL please",
+  "slow": "SLOW work",
+  "tool_kinds": ["write"],
+  "cost_kind": "reported",
+  "interrupted": ["interrupted"],
+  "shell": "SHELL: {cmd}",
+  "calls": "calls.jsonl",
+  "resumed_argv": "--resume",
+  "forget": "forget"
+}

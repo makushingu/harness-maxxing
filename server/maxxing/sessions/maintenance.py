@@ -64,6 +64,10 @@ def run() -> dict:
         out["photos"] = codediff.prune(live={sid[:8] for sid in store.list_ids()})
     except Exception:                                   # never worth a failed maintenance pass
         log.exception("pruning the Changes view photos failed")
+    try:                                                # what the engines printed, raw: a few days
+        out["raw_logs"] = store.prune_raw_logs(config.int_setting(config.load_config(), "engine_raw_log_days"))
+    except Exception:
+        log.exception("pruning the engines' raw logs failed")
     try:
         config.write_json(_state_path(), {"at": t0, "retry": skipped})
     except OSError:

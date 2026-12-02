@@ -114,8 +114,8 @@ export type AgentTriggerInput = Partial<AgentTrigger>
 type AgentThreadKind = 'note' | 'run' | 'result' | 'skip' | 'approval'
 export type AgentMessage = { id: string; at: number; kind: AgentThreadKind; text: string; trigger?: string; source?: string; session?: string; ok?: boolean; cost?: number; reason?: string; /** run: the thread message it answers (its session went on) */ reply_to?: string; /** approval / its note: the request id */ approval?: string; /** note of an approval: allow, deny, timeout, expired */ status?: string; /** run: the files sent with it (absolute paths) */ attachments?: string[]; /** run: typed by the owner (page, Telegram) */ owner?: boolean; /** run: it started a new conversation */ chat?: 'new'; /** result: the tools its turn used (the last 40), how many in all, its model and duration */ tools?: AgentStep[]; tools_total?: number; model?: string; duration_ms?: number; /** note of a change: the files changed */ files?: string[]; /** its text was cut: its whole length */ cut?: number; /** run of the owner: waits for the run that holds the budget */ waiting?: boolean; /** run of the owner: a voice message sent directly (its recording; `text` = its transcript once heard) */ voice?: string[]; /** its voice message could not be transcribed */ voice_error?: string }
 /** A tool a turn of an agent used, as kept in its thread. */
-type AgentStep = { name: string; summary: string; error?: boolean }
-export type AgentRuleTool = 'Bash' | 'Write' | 'Edit' | 'WebFetch' | '*'
+type AgentStep = { name: string; summary: string; error?: boolean; /** What the tool does (ToolKind), and its MCP server: absent on runs stored before engines. */ kind?: ToolKind; server?: string }
+export type AgentRuleTool = 'shell' | 'write' | 'edit' | 'fetch' | '*' | 'Bash' | 'Write' | 'Edit' | 'WebFetch' // the old names are still read (and saved as the kind)
 /** "Refuse <tool> when it contains <match>", `reason` shown to Claude. */
 export type AgentRule = { tool: AgentRuleTool; match: string; reason: string }
 /** GET /api/agents/sandbox: what the sandbox needs on this server (missing among bwrap, socat, apparmor, linux). */
@@ -402,6 +402,8 @@ export type Session = {
   device_asks?: number
   /** Its own compaction threshold (Jarvis's conversation), else null: the server's auto_compact_tokens. */
   compact_tokens?: number | null
+  /** The engine that answered it last (one active engine for all, Settings -> Engine). */
+  engine?: string
 }
 /** A session's separate copy (server: maxxing/worktrees.py). */
 type SessionCopy = {
@@ -422,6 +424,8 @@ export type Approval = {
   tool: string
   /** agent_change: an agent's conversation asks to change its safety settings (input.description = the change) */
   kind?: string
+  /** What kind of tool it is (shell, edit, fetch, mcp...), whatever the engine calls it. Missing in old servers: the name tells. */
+  tool_kind?: ToolKind
   /** The tool's input, long strings clipped, secrets redacted. */
   input: Record<string, unknown>
   /** One line: "Bash: git push". */
@@ -440,7 +444,7 @@ export type Approval = {
 }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof EFFORTS)[number]
-export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean } }
+export type CreateSessionBody = { path: string; message?: string; title?: string; model?: string; effort?: Effort | ''; attachments?: string[]; plan_mode?: boolean; /** false: never rings the phones. */ push?: boolean; /** Absolute path of a voice message sent directly. */ voice?: string; /** This page's id for the first message (see SendMessageBody). */ client_id?: string; /** Work on a separate copy (Code mode). */ worktree?: { repo: string; base?: string; prepare?: string; copy_env?: boolean; remember?: boolean }; }
 export type PatchSessionBody = { title?: string; model?: string; effort?: Effort | ''; archived?: boolean; notify?: boolean; push?: boolean; plan_mode?: boolean; favorite?: boolean; /** Move to another topic (idle sessions only). */ path?: string }
 export type SendMessageBody = { text: string; attachments?: string[]; /** Sent during a voice call, in that language: Claude answers short and easy to say. */ call?: string; /** Absolute path of a voice message sent directly: the server transcribes it, then sends it. */ voice?: string; /** This page's id for the message, found again in `client_ids` of its queue item and its log event (a reload mid-send checks it). */ client_id?: string; /** The @ of the composer: the server tells Claude how to write to each. */ mentions?: Mention[] }
 export type SendMessageResult = { queued: boolean; session: Session }
@@ -457,6 +461,10 @@ export type SearchResult = { results: SearchHit[]; took_ms: number }
 type Upload = { path: string; name: string; size: number; mime: string }
 export type UploadResult = { files: Upload[] }
 
+/** What a tool does, whatever its engine calls it (server/maxxing/engines/contract.py TOOL_KINDS). */
+export type ToolKind = 'shell' | 'read' | 'write' | 'edit' | 'search' | 'fetch' | 'web_search' | 'mcp' | 'subagent' | 'todo' | 'skill' | 'plan' | 'ask_user' | 'other'
+type StopReason = 'done' | 'error' | 'interrupted' | 'budget' | 'auth' | 'rate_limit' | 'resume_lost'
+
 type Usage = { input: number; output: number; cache_read: number; cache_write: number }
 export type SessionEvent =
   | { type: 'user'; text: string; attachments: string[]; at: number; source: SessionSource; /** Audio of a voice message sent directly. */ voice?: string[]; /** The web pages' ids of the message(s) it carries (SendMessageBody.client_id). */ client_ids?: string[]; /** Added to a running turn (Add to task): read at Claude's next step. */ injected?: boolean; /** Not typed by the owner (another session, an agent, a job, Harness): shown as a folded card (MessageCard). */ from?: MessageFrom; /** The part of the text for the owner when the rest is instructions for Claude. */ shown?: string; /** The @ it names (composer menu): drawn as chips. */ mentions?: SentMention[] }
@@ -464,10 +472,10 @@ export type SessionEvent =
   | { type: 'voice_text'; text: string; error: string | null; stopped?: boolean; at: number }
   | { type: 'assistant'; text: string; at: number; /** Written by Claude Code in place of an answer, the API refused the call: why (rate_limit, server_error…). */ error?: string }
   | { type: 'thinking'; text: string; at: number }
-  | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number }
+  | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number; /** What the tool does; `name` is the engine's own label. */ kind: ToolKind; /** kind mcp: the MCP server. */ server?: string; /** kind write / edit: the files written. */ paths?: string[] }
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
-  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean }
-  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number }
+  | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The id of the engine that runs the turn. */ engine?: string }
+  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; context_tokens?: number; context_window?: number; errors?: string[] }
   | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
   | ChangesEvent
@@ -515,7 +523,7 @@ export type SessionEventsBackPage = {
 export type SessionStreamEvents = { events: SessionEvent[]; next: number }
 
 /* ---------------------------------------------------------------- Global bus */
-export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks'
+export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines'
 
 /* ---------------------------------------------------------------- MCP servers (Settings -> MCP) */
 export type McpState = 'connected' | 'needs_auth' | 'failed' | 'pending' | 'unknown'
@@ -537,6 +545,8 @@ export type McpServer = {
   state: McpState
   detail: string | null
   approved?: boolean
+  /** engines (labels) for which its Claude Code sign-in had expired: Connect again */
+  engine_auth?: string[]
 }
 export type McpView = { servers: McpServer[]; checking: boolean; checked_at: number | null; config_file: string; /** config `mcp_auto`: each turn loads only the servers its session needs */ auto?: boolean }
 export type McpAddBody = { name: string; where: string; type: 'http' | 'sse' | 'stdio'; url?: string; command?: string; headers?: Record<string, string>; env?: Record<string, string> }
@@ -959,6 +969,8 @@ export type Settings = {
   /** ...and once reached, your own messages and "Run now" stop too (default off) */
   daily_budget_hard?: boolean
   limit_retry?: boolean
+  /** Settings -> Providers: a usage limit switches to another subscription account of the engine (default off) */
+  account_auto_switch?: boolean
   limit_retry_delay_s?: number
   session_limit_retry?: boolean
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
@@ -1035,6 +1047,8 @@ export type TokenStats = {
   /** One row per agent folder (what `topics` counts for it), with its own last 30 days. */
   agents?: (TokenCounts & { path: string; name: string; label: string; days: { date: string; tokens: number; cost_usd: number }[] })[]
   sessions: (Omit<TokenCounts, 'sessions'> & { id: string; title: string; path: string; archived: boolean; updated: number })[]
+  /** What each engine used (Claude Code, OpenCode...): tokens, cost, sessions that used it. */
+  engines?: { engine: string; label: string; total: number; cost_usd: number; sessions: number }[]
   days: { date: string; tokens: number; cost_usd: number }[]
   /** Recent turns: median seconds until Claude Code's first event (start) and its first answer. */
   latency?: { start_s: number | null; first_answer_s: number | null; turns: number }
@@ -1175,6 +1189,9 @@ export type UsagePayload = {
   stale?: string | boolean
   /** Rate limited: no new reading before this time (Unix seconds). */
   retry_at?: number
+  /** The active engine and what pays its default model: provider "claude" = the plan above; "openrouter" = the credits
+   *  of its key (`quota`, dollars). */
+  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
 /* ---------------------------------------------------------------- Docs */
@@ -1905,6 +1922,107 @@ export interface JarvisStatus {
   open: number
   asks: number
   conversations: { id: string; title: string; updated: number; state: string; current: boolean }[]
+}
+
+/** Engines (GET /api/engines): the capability matrix and each engine's state. */
+/** `beta`: a secondary engine (what differs from Claude Code is declared); `preview` is its old name. */
+export type EngineStatus = 'ready' | 'beta' | 'preview' | 'planned'
+export type Engine = {
+  id: string
+  label: string
+  vendor: string
+  status: EngineStatus
+  auth: ('subscription' | 'api_key')[]
+  resume: boolean
+  steer: boolean
+  inject: boolean
+  aside: boolean
+  plan_mode: boolean
+  approvals: boolean
+  modes: string[]
+  sandbox: 'native' | 'none'
+  /** Deny rules and "Protect the secrets": `native` = applied by the engine itself, `sandbox` = only in Sandbox mode (Harness's sandbox). */
+  rules: 'native' | 'sandbox'
+  memory: 'native' | 'injected'
+  skills: boolean
+  mcp: boolean
+  cost: 'reported' | 'tokens' | 'estimated' | 'none'
+  quotas: boolean
+  effort: string[]
+  models: 'default' | 'provider'
+  images: boolean
+  thinking: boolean
+  agents: boolean
+  oneshot: boolean
+  /** The agents of a topic marked "callable from its sessions" are offered to the model. */
+  subagents: boolean
+  /** The model can ask the user a question with choices in the middle of a turn. */
+  ask_user: boolean
+  /** The voice mode can talk through it. */
+  voice: boolean
+  /** Providers other than its own a model may go through (`openrouter/vendor/model`). */
+  via: string[]
+  installed: string | boolean | null
+  pinned: string | null
+  settings: { model: string; small_model: string; favorites: string[] }
+  /** The providers it accepts (Settings -> Providers); `connected` null = a subscription its engine signs in to. */
+  providers: { id: string; label: string; kind: 'subscription' | 'key'; connected: boolean | null }[]
+  key?: { provider: string; names: string[]; ok: boolean }
+  needs: ('install' | 'key' | 'signin' | 'planned')[]
+  /** Nothing missing: Harness can be switched to it. */
+  ready: boolean
+  installing: boolean
+  /** signed in to its own account (Claude plan, ChatGPT plan): its subscription provider shows connected */
+  signed_in?: boolean
+  /** 'device': it signs in to its own subscription by device code (/api/engines/<id>/login); '' = no sign-in of its own. */
+  login?: 'device' | ''
+  /** It can hold several subscription accounts (/api/engines/<id>/accounts), and how many are stored. */
+  accounts?: boolean
+  account_count?: number
+  /** What its module says of its limits (English), shown as they are after the generated lines of the box. */
+  note?: string | string[]
+}
+/** ONE active engine for the whole of Harness; `default`: the engine of an installation that never chose. */
+export type EnginesState = { active: string; default: string; engines: Engine[]; problems?: Record<string, string> }
+/** GET /api/engines/{id}/impact: what a switch to it would refuse. */
+export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; modes: string[]; aside: boolean }
+/** GET /api/engines/models: the chat's list for the active engine (its own models, then the favourites). */
+export type ChatModel = { id: string; label?: string; provider: string; base: boolean; missing: string; free: boolean; context_window?: number | null }
+export type ChatModels = { engine: string; label: string; default: string; models: ChatModel[] }
+/** GET /api/engines/{id}/catalog: every model it could run, by provider (favourites). */
+export type EngineCatalog = { engine: string; groups: { provider: string; label: string; connected: boolean | null; models: { id: string; name: string; free: boolean }[] }[] }
+/** GET /api/providers (Settings -> Providers). */
+export type Provider = {
+  id: string
+  label: string
+  kind: 'subscription' | 'key'
+  /** A key provider that is a monthly plan used with its key or token (listed with the subscriptions). */
+  plan?: boolean
+  engines: string[]
+  env?: string
+  url?: string
+  /** The vault entry selected for it ("" = none: never taken without being chosen). */
+  key?: string
+  connected?: boolean
+  /** The entry named like its usual variable, offered (not selected). */
+  suggested?: string
+  usage?: { used: number; limit: number | null; remaining: number | null; free_tier: boolean } | null
+}
+export type ProvidersState = { providers: Provider[]; keys: string[] }
+
+/** GET /api/engines/<id>/accounts (never a credential). */
+export interface EngineAccounts {
+  accounts: { id: string; label: string; active: boolean; limited_until: number; added: number }[]
+  auto: boolean
+  can_add: boolean
+  pending: boolean
+}
+
+export interface EngineLogin {
+  state: 'idle' | 'waiting' | 'done' | 'failed'
+  url: string
+  code: string
+  error: string
 }
 
 // ---- Local models (api/local_models.py) ----

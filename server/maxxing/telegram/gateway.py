@@ -213,12 +213,6 @@ _early_renames: set[str] = set()
 
 
 
-FALLBACK_MODELS = [
-    ("", "Default"),
-    ("claude-opus-5-5", "Opus 5.5"),
-    ("claude-sonnet-5-5", "Sonnet 5.5"),
-    ("claude-haiku-5-5", "Haiku 5.5"),
-]
 
 
 def poll_timeout() -> int:
@@ -681,13 +675,19 @@ def _topic_dir(path: str) -> Path:
 
 
 def _models() -> list[tuple[str, str]]:
-    """(id, label) of selectable models (sessions.service.models() when available)."""
+    """(id, label) of selectable models: the active engine's list, as the chat's model picker (its own models and
+    the favourites of Settings -> Engine)."""
     try:
-        out = [("", "Default")] + [(m["id"], m.get("label") or m["id"]) for m in _service().models()
-                                   if isinstance(m, dict) and m.get("id")]
+        from .. import config, engines
+        from ..api.engines import chat_models
+        got = chat_models(engines.active(config.load_config()))
+        out = [("", "Default")] + [(m["id"], m.get("label") or m["id"].split("/")[-1]) for m in got["models"]
+                                   if m.get("id") and not m.get("missing")]
+        fallback = [("", "Default")] + [tuple(m) for m in
+                                        getattr(engines.module(got["engine"]), "FALLBACK_MODELS", ())]
     except Exception:
-        out = []
-    return out[:12] if len(out) > 1 else list(FALLBACK_MODELS)
+        out, fallback = [], [("", "Default")]
+    return out[:12] if len(out) > 1 else fallback          # (its list could not be read: the engine's known models)
 
 
 def _expand_entities(text: str, entities: list | None) -> str:
@@ -2236,7 +2236,7 @@ class Gateway:
         for ev in events or []:
             if ev.get("type") == "tool_use":
                 inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
-                if ev.get("name") == "TodoWrite" and isinstance(inp.get("todos"), list):
+                if ev.get("kind") == "todo" and isinstance(inp.get("todos"), list):
                     p["todos"] = [t for t in inp["todos"] if isinstance(t, dict)]
                     continue
                 p["steps"].append({"id": ev.get("id"), "state": "run",
@@ -2711,7 +2711,7 @@ class Gateway:
                 d = await asyncio.to_thread(approvals.get, rid)
                 if d.get("clipped"):
                     return approvals.CLIPPED_NOTE[:190]
-                if not approvals.summary(str(d.get("tool") or ""), d.get("input"))[1]:
+                if not approvals.summary(str(d.get("tool") or ""), d.get("input"), approvals.tool_kind(d))[1]:
                     return _w("approval_cut")[:190]
             await asyncio.to_thread(approvals.decide, rid, decision, "", "telegram")
             approval_done(rid, decision)                   # edited here: with feed alerts approvals.py no longer does
@@ -3697,7 +3697,7 @@ def _approval_send_sync(d: dict) -> None:
     path = d.get("agent_path") or ""
     target = _agent_target(tok, chat, path)
     name = fmt.escape(_agent_display(path) if path else approvals.requester(d)[0])
-    what, whole = approvals.summary(str(d.get("tool") or ""), d.get("input"))
+    what, whole = approvals.summary(str(d.get("tool") or ""), d.get("input"), approvals.tool_kind(d))
     html = _w("approval_ask", name=name, what=fmt.escape(what))
     if not whole:                                  # part of it only: Allow from the request card, which shows it all
         html += "\n" + _w("approval_cut")

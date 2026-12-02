@@ -19,6 +19,7 @@ export function Combobox({
   className,
   id,
   trigger,
+  contentClassName,
   ...aria
 }: {
   value: string
@@ -31,6 +32,8 @@ export function Combobox({
   id?: string
   /** Custom trigger (replaces the select-looking button). */
   trigger?: React.ReactElement
+  /** Classes of the popover (a wider list than its trigger). */
+  contentClassName?: string
   'aria-describedby'?: string
   'aria-invalid'?: boolean
   'aria-label'?: string
@@ -60,7 +63,7 @@ export function Combobox({
         </button>
         )}
       </PopoverTrigger>
-      <PopoverContent sheet className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0" align="start">
+      <PopoverContent sheet className={cn('w-[var(--radix-popover-trigger-width)] min-w-64 p-0', contentClassName)} align="start">
         <Cmdk loop>
           <Cmdk.Input placeholder={searchPlaceholder || t('common.search')} className="h-10 w-full border-b bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground max-md:h-12 max-md:text-base" />
           <Cmdk.List className="max-h-64 overflow-y-auto p-1">

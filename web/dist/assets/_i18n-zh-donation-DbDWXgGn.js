@@ -1,0 +1,1 @@
+var e={"donation.title":`支持 Harness Maxxing`,"donation.desc":`对所有人免费，无广告，无追踪。`,"donation.body":`Harness Maxxing 免费，代码公开。如果它为你节省了时间，捐赠能帮助我们持续改进。按钮会在新标签页中打开我们的网站；此应用不会发送任何数据。`,"donation.donate":`捐赠`,"donation.whatsnew":`喜欢这次更新吗？`,"donation.feedback":`你也可以支持这个项目。`,"donation.hide":`隐藏捐赠按钮`,"donation.hideDesc":`在所有浏览器中，移除“新功能”和反馈窗口里的捐赠按钮。此卡片会保留。`};export{e as default};

@@ -5,7 +5,7 @@ description: Install, show, add, remove or use the AI models that run on this se
 
 # Local models
 
-Docs: `docs/user/40-local-models.md` (Docs -> Local models).
+Docs: `docs/user/52-local-models.md` (Docs -> Local models).
 
 - Off by default: `maxxing status` / `"local_models_feature"` in config.json. When off, say in one line that
   Settings -> Features -> Local models turns it on (or `maxxing local-models enable` if the user agrees).

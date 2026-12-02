@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from .sessions import store
+from .sessions import journal, store
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _lock = threading.Lock()
@@ -27,21 +27,11 @@ AGENT_DAYS = 30            # days of an agent's own history in the payload
 
 def _scan_log(sid: str) -> dict:
     tk = store.empty_tokens()
-    try:
-        with open(store.log_path(sid), "rb") as f:
-            for raw in f:
-                if b'"result"' not in raw or b'"usage"' not in raw:
-                    continue
-                try:
-                    ev = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(ev, dict) or ev.get("type") != "result" or not isinstance(ev.get("usage"), dict):
-                    continue
-                for k, src in store.TOKEN_KEYS:
-                    tk[k] += _int(ev["usage"].get(src))
-    except OSError:
-        pass
+    for ev in journal.read(sid, ("result",)):           # old raw lines and v2 events alike
+        u = ev.get("usage")
+        if isinstance(u, dict):
+            for k, _ in store.TOKEN_KEYS:
+                tk[k] += _int(u.get(k))
     return tk
 
 
@@ -123,6 +113,25 @@ def _add(acc: dict, tk: dict, cost: float, turns: int) -> None:
     acc["sessions"] = acc.get("sessions", 0) + 1
 
 
+def _by_engine(acc: dict, m: dict, total: int, cost: float) -> None:
+    """What each engine used (meta `engine_usage`, written per turn); what was used before it existed is the
+    session's own engine (Claude Code for every session older than Engines)."""
+    from . import engines
+    eu = m.get("engine_usage") if isinstance(m.get("engine_usage"), dict) else {}
+    parts = {str(k): (_int(v.get("tokens")), _float(v.get("cost"))) for k, v in eu.items() if isinstance(v, dict)}
+    rest = (total - sum(t for t, _ in parts.values()), cost - sum(c for _, c in parts.values()))
+    own = _text(m.get("engine")) or engines.DEFAULT
+    if rest[0] > 0 or rest[1] > 1e-9:
+        t, c = parts.get(own, (0, 0.0))
+        parts[own] = (t + max(rest[0], 0), c + max(rest[1], 0.0))
+    for eid, (t, c) in parts.items():
+        row = acc.setdefault(eid, {"engine": eid, "label": engines.caps(eid)["label"] if engines.known(eid) else eid,
+                                   "total": 0, "cost_usd": 0.0, "sessions": 0})
+        row["total"] += t
+        row["cost_usd"] = round(row["cost_usd"] + c, 6)
+        row["sessions"] += 1
+
+
 def _median(values: list[float]) -> float | None:
     v = sorted(values)
     if not v:
@@ -139,6 +148,7 @@ def compute(full: bool = False) -> dict:
     days: dict[str, dict] = {}
     path_days: dict[str, dict[str, dict]] = {}      # per folder, for the agents: {path: {day: {tokens, cost_usd}}}
     sessions = []
+    by_engine: dict[str, dict] = {}
     starts: list[float] = []
     firsts: list[float] = []
     for sid in store.list_ids():
@@ -164,6 +174,7 @@ def compute(full: bool = False) -> dict:
                 for cur in (cur, path_days.setdefault(path, {}).setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})):
                     cur["tokens"] += _int(d.get("tokens"))
                     cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
+        _by_engine(by_engine, m, sum(tk.values()), cost)
         title = _text(m.get("title"))
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
                          "archived": bool(m.get("archived")), "updated": _when(m.get("updated")) or _when(m.get("created")),
@@ -181,6 +192,7 @@ def compute(full: bool = False) -> dict:
         "topics": sorted(topics.values(), key=by_total, reverse=True),
         "agents": sorted(agents, key=by_total, reverse=True),
         "sessions": sessions if full else sessions[:100],
+        "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
         "days": [days[k] for k in sorted(days)][-store.DAYS_KEPT:],
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},

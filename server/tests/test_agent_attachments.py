@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from conftest import wait_for
+from maxxing.engines import claude_code
 from maxxing import agent_guard, agents, search
 from test_agent_groups import G, W, _calls, _idle, _setup
 
@@ -87,12 +88,12 @@ def test_sandbox_keeps_attachments_read_only(client, topic, mx):
     (topic_dir / "attachments").mkdir(exist_ok=True)
     (topic_dir / "notes").mkdir()
     a = {**agents.load(A), "sandbox": True, "writable": ["."]}
-    st = agent_guard.settings(A, a)
+    st = claude_code.policy_settings(agent_guard.policy(A, a))
     assert str(topic_dir / "notes") in st["sandbox"]["filesystem"]["allowWrite"]
     assert str(topic_dir / "attachments") not in st["sandbox"]["filesystem"]["allowWrite"]
     assert f"Edit(/{att}/**)" in st["permissions"]["deny"]
     assert f"Edit(/{topic_dir / 'attachments'}/**)" in st["permissions"]["deny"]
-    named = agent_guard.settings(A, {**a, "writable": ["attachments", "attachments/2026-11"]})
+    named = claude_code.policy_settings(agent_guard.policy(A, {**a, "writable": ["attachments", "attachments/2026-11"]}))
     assert str(topic_dir / "attachments") in named["sandbox"]["filesystem"]["denyWrite"]
 
 

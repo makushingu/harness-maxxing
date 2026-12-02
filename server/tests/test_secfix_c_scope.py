@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from maxxing import cli, config, crons, vault, vault_files
+from maxxing.engines import claude_code
 from maxxing.sessions import spawn
 
 from conftest import wait_idle
@@ -27,7 +28,7 @@ def test_without_topics_nothing_changes(mx):
     assert vault.list_secrets()[0]["topics"] == []
     for path in ("", None, "projects/acme", T, T + "/agents/writer"):
         assert vault.exposed_env(path) == {"OPEN_KEY": "v1"}
-    assert vault.exposed_env() == {"OPEN_KEY": "v1"} and spawn.auth_env()["OPEN_KEY"] == "v1"
+    assert vault.exposed_env() == {"OPEN_KEY": "v1"} and spawn.vault_env()["OPEN_KEY"] == "v1"
 
 
 def test_a_key_follows_its_topics_by_segment(mx):
@@ -90,7 +91,7 @@ def test_secret_files_follow_the_same_rule(mx):
     assert set(vault_files.exposed_files_env()) == {"OPEN_FILE"} == set(vault_files.exposed_files_env("projects/acme"))
     assert vault_files.exposed_files_env(T)["SA_JSON"] == path
     assert {f["name"]: f["topics"] for f in vault_files.list_files()} == {"OPEN_FILE": [], "SA_JSON": [T]}
-    assert spawn.auth_env(path=T)["SA_JSON"] == path and "SA_JSON" not in spawn.auth_env()
+    assert spawn.vault_env(path=T)["SA_JSON"] == path and "SA_JSON" not in spawn.vault_env()
     with pytest.raises(vault.VaultError):
         vault_files.put("SA_JSON", topics=["nope"])
     vault_files.put("SA_JSON", note="kept")                                   # metadata only: the scope stays
@@ -101,21 +102,21 @@ def test_secret_files_follow_the_same_rule(mx):
 
 def test_spawn_env_takes_the_path_and_agents_keep_their_list(mx):
     vault.put("BLOG_KEY", "b", expose=True, topics=[T])
-    assert "BLOG_KEY" not in spawn.claude_env() and "BLOG_KEY" not in spawn.claude_env(None, "default")
-    assert spawn.claude_env(path=T)["BLOG_KEY"] == "b"
-    assert "BLOG_KEY" not in spawn.claude_env(path="projects/acme/topics/shop")
-    assert "BLOG_KEY" not in spawn.claude_env(keys=[], path=T)                 # an agent: its own list only
-    assert spawn.claude_env(keys=["BLOG_KEY"], path=T + "/agents/b")["BLOG_KEY"] == "b"
+    assert "BLOG_KEY" not in claude_code.claude_env() and "BLOG_KEY" not in claude_code.claude_env(None, "default")
+    assert claude_code.claude_env(path=T)["BLOG_KEY"] == "b"
+    assert "BLOG_KEY" not in claude_code.claude_env(path="projects/acme/topics/shop")
+    assert "BLOG_KEY" not in claude_code.claude_env(keys=[], path=T)                 # an agent: its own list only
+    assert claude_code.claude_env(keys=["BLOG_KEY"], path=T + "/agents/b")["BLOG_KEY"] == "b"
 
 
 def test_agent_keys_respect_topic_scope(mx):
     """An agent's list of keys does not bypass the topics a key is limited to."""
     vault.put("STRIPE", "sk_live_A", expose=True, topics=["projects/a"])
     vault.put("OPEN_KEY", "o", expose=False)
-    env = spawn.auth_env(secrets={}, keys=["STRIPE", "OPEN_KEY"], path="projects/b/topics/t")
+    env = spawn.vault_env(keys=["STRIPE", "OPEN_KEY"], path="projects/b/topics/t")
     assert env == {"OPEN_KEY": "o"}
-    assert spawn.auth_env(secrets={}, keys=["STRIPE"], path="projects/a/topics/t/agents/x") == {"STRIPE": "sk_live_A"}
-    assert "STRIPE" not in spawn.auth_env(secrets={}, keys=["STRIPE"])          # the workspace root: no topic
+    assert spawn.vault_env(keys=["STRIPE"], path="projects/a/topics/t/agents/x") == {"STRIPE": "sk_live_A"}
+    assert "STRIPE" not in spawn.vault_env(keys=["STRIPE"])          # the workspace root: no topic
 
 
 def test_api_accepts_and_returns_topics(client):

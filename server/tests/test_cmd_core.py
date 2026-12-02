@@ -95,8 +95,8 @@ def test_init_claude_dir_keeps_home_claude_untouched(env, tmp_path):
         assert (own / "skills" / n / "SKILL.md").is_file()
     assert json.loads((own / "settings.json").read_text())["cleanupPeriodDays"] == 3650
     assert not (env["home"] / ".claude").exists()       # the Claude Code already used here is left alone
-    from maxxing.sessions import spawn
-    assert spawn.base_env()["CLAUDE_CONFIG_DIR"] == str(own.resolve())
+    from maxxing.engines import claude_code
+    assert claude_code.claude_env()["CLAUDE_CONFIG_DIR"] == str(own.resolve())
     assert run_cli("init", "--quiet") == 0               # a later init (update) keeps it
     assert config.claude_dir() == own.resolve()
 

@@ -23,7 +23,7 @@ def _raw(sid: str) -> list[dict]:
 def _turn_started(sid: str) -> bool:
     m = store.read(sid) or {}
     return m.get("state") == "running" and bool(m.get("pid")) and "inject" in (m.get("runner_caps") or []) \
-        and any(e.get("type") == "system" and e.get("subtype") == "init" for e in _raw(sid))
+        and any(e.get("type") == "init" for e in _raw(sid))
 
 
 def _waiting(sid: str) -> bool:

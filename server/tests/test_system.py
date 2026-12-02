@@ -336,6 +336,7 @@ def test_usage(client, org, monkeypatch):
                            "seven_day": {"utilization": 7, "resets_at": None}})
     monkeypatch.setattr(httpx, "get", fake_get)
     u = client.get("/api/usage?force=1").json()
+    assert u.pop("engine")["provider"] == "claude"              # the active engine and what pays it (the sidebar)
     assert seen["url"] == health.USAGE_URL and seen["headers"]["anthropic-beta"] == "oauth-2025-04-20"
     assert seen["headers"]["Authorization"] == "Bearer tok"
     assert u == {"available": True, "five_hour": {"pct": 42.0, "resets_at": 1791633600.0},

@@ -206,8 +206,9 @@ def test_off_removes_the_ufw_rules_even_without_a_secret(mx, monkeypatch):
 
 
 def test_the_traefik_block_is_denied_to_claude(mx):
+    from maxxing.engines import claude_code
     from maxxing.sessions import spawn
-    assert any("reverse-proxy.conf" in r for r in spawn.deny_rules(config.load_config()))
+    assert any("reverse-proxy.conf" in r for r in claude_code.policy_settings(spawn.base_policy(config.load_config()))["permissions"]["deny"])
 
 
 def test_the_domain_and_the_secret(mx):

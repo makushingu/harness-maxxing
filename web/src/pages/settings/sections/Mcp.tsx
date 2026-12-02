@@ -247,6 +247,11 @@ function Row({ s, onConnect }: { s: McpServer; onConnect: () => void }) {
               <Badge variant="warning">{t('mcp.literal')}</Badge>
             </Tooltip>
           )}
+          {!!s.engine_auth?.length && (
+            <Tooltip content={t('mcp.engineAuthTip')}>
+              <Badge variant="warning">{t('mcp.engineAuth', { engines: s.engine_auth.join(', ') })}</Badge>
+            </Tooltip>
+          )}
         </span>
         <span className="truncate font-mono text-xs text-muted-foreground" title={target}>
           {target}
@@ -261,7 +266,7 @@ function Row({ s, onConnect }: { s: McpServer; onConnect: () => void }) {
         </Badge>
       </Tooltip>
       <div className="col-start-2 row-start-1 flex items-center gap-1 md:col-start-auto md:row-start-auto">
-        {s.state === 'needs_auth' && (
+        {(s.state === 'needs_auth' || !!s.engine_auth?.length) && (
           <Button size="sm" onClick={onConnect}>
             <LogIn /> {t('mcp.connect')}
           </Button>

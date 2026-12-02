@@ -1,0 +1,404 @@
+"""Harness' own sandbox around an engine (engines/sandbox.py): forbidden tools as walls, the proxy's allow-list, and
+real bubblewrap walls (skipped where bubblewrap / socat are missing)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+
+import pytest
+
+from maxxing.engines import contract as C
+from maxxing.engines import rules, sandbox
+
+
+def _spec(policy=None, tools_off=(), **kw):
+    """The turn as the walls see it: its policy and the tools forbidden to it."""
+    return C.TurnSpec(session="s", cwd="/w", policy=policy or C.Policy(), tools_off=list(tools_off), **kw)
+
+
+def test_forbidden_tools_become_walls_and_the_rest_is_named():
+    w = sandbox.tool_walls(["Write", "Edit", "WebFetch", "WebSearch", "mcp__acme__send"])
+    assert w["no_write"] and w["no_web"] and w["mcp_off"] == ["acme"] and w["other"] == []
+    assert sandbox.tool_walls(["Bash(rm -rf:*)"])["other"] == ["Bash"]           # a fine rule: the engine's own rules
+    assert sandbox.tool_walls(["WebFetch"])["other"] == ["WebFetch"]             # WebSearch still allowed: not a wall
+    assert sandbox.tool_walls(["Bash", "Write", "Edit", "WebFetch", "WebSearch"])["other"] == []   # a shell that reads
+    assert sandbox.tool_walls([rules.rule("write"), rules.rule("edit")])["no_write"]               # neutral rules too
+    assert sandbox.tool_walls([rules.rule("fetch"), rules.rule("web_search")])["no_web"]
+    assert sandbox.tool_walls([rules.mcp("acme", "send")])["mcp_off"] == ["acme"]  # one tool: the server is off
+    assert sandbox.tool_walls(["Task", "TodoWrite", "Skill"])["other"] == []          # nothing outside the engine
+    assert sandbox.tool_walls(["Read"])["other"] == ["Read"]                          # not expressible by a wall
+    # the policy's path rules are files to hide or the engine's own rules: never "unenforceable"
+    paths = [rules.read("/srv/state/secrets.json"), rules.edit("/ws/**/.maxxing.json"), "Read(//x/y)"]
+    assert sandbox.unenforceable([], paths) == []
+    assert sandbox.unenforceable([rules.edit("/ws/x")], []) == ["edit"]              # an agent's own: refused
+    assert sandbox.unenforceable([], [rules.shell("rm:*")]) == ["shell"]
+
+
+def test_walls_read_the_policy_of_the_turn():
+    p = C.Policy(walled=True, hidden=["/x"], read=["/x/ok"], write=["/w"], read_only=["/w/lock"],
+                 network=["example.com"], outside=["maxxing"])
+    w = sandbox.walls_of(_spec(p))
+    assert w["deny_read"] == ["/x"] and w["allow_read"] == ["/x/ok"] and w["write"] == ["/w"]
+    assert w["deny_write"] == ["/w/lock"] and w["domains"] == ["example.com"] and w["outside"] == ["maxxing"]
+    assert sandbox.walls_of(_spec()) is None                                       # no sandbox, no forbidden tool
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"]), tools_off=["WebFetch", "WebSearch"]))
+    assert w["write"] == ["/w"] and w["domains"] == [] and w["no_web_tool"]        # a wall of its own on top
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"]), tools_off=["Write", "Edit"]))
+    assert w["write"] == [] and w["domains"] is None                                # writing forbidden: read only
+    w = sandbox.walls_of(_spec(C.Policy(walled=True, write=["/w"], deny=[rules.rule("write"), rules.rule("edit")])))
+    assert w["write"] == []                                                         # the policy's own deny
+    assert sandbox.walls_of(_spec(C.Policy(walled=True, network=None)))["domains"] is None   # any site
+
+
+def test_host_allow_list():
+    assert sandbox.host_allowed("api.example.com", ["*.example.com"])
+    assert sandbox.host_allowed("example.com", ["*.example.com", "x"])
+    assert not sandbox.host_allowed("evil-example.com", ["*.example.com"])
+    assert not sandbox.host_allowed("example.org", ["example.com"])
+
+
+def test_the_proxy_refuses_a_host_off_the_list():
+    p = sandbox.Proxy(["example.com"])
+    try:
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(p.path)
+        c.sendall(b"CONNECT evil.test:443 HTTP/1.1\r\nHost: evil.test\r\n\r\n")
+        assert c.recv(100).startswith(b"HTTP/1.1 403")
+        assert p.denied == ["evil.test"]
+    finally:
+        p.close()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_real_walls(tmp_path):
+    topic, secret, other = tmp_path / "topic", tmp_path / "secret", tmp_path / "other"
+    for d in (topic, secret, other):
+        d.mkdir()
+    (secret / "k").write_text("s")
+    w = {"deny_read": [str(secret)], "allow_read": [], "write": [str(topic)], "deny_write": [], "domains": None,
+         "no_web_tool": False, "mcp_off": []}
+    sh = f"touch {topic}/ok && echo wrote; touch {other}/no 2>/dev/null || echo ro; cat {secret}/k 2>/dev/null || echo hidden"
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), stdout=subprocess.PIPE,
+                      text=True)
+    out = p.communicate(timeout=60)[0].split()
+    assert out == ["wrote", "ro", "hidden"]
+    assert (topic / "ok").exists() and not (other / "no").exists()
+
+
+def test_mcp_only_is_a_wall_and_mcp_is_never_unenforceable():
+    w = sandbox.walls_of(_spec(C.Policy(walled=True), tools_off=["mcp__acme__send"]))
+    assert w is not None and w["mcp_off"] == ["acme"]
+    assert sandbox.unenforceable(["mcp__acme", "mcp__b__x", rules.mcp("c")]) == []
+    assert sandbox.mcp_allowed(_spec(tools_off=["mcp__a_b"]), {"a.b": {}, "c": {}}) == {"c": {}}
+    assert sandbox.mcp_allowed(_spec(C.Policy(deny=[rules.mcp("c")])), {"a.b": {}, "c": {}}) == {"a.b": {}}
+
+
+def test_the_proxy_opens_only_https_and_plain_http_ports():
+    p = sandbox.Proxy(["example.com"])
+    try:
+        for req in (b"CONNECT example.com:22 HTTP/1.1\r\n\r\n", b"GET http://example.com:25/ HTTP/1.1\r\n\r\n",
+                    b"CONNECT example.com:x HTTP/1.1\r\n\r\n"):
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(p.path)
+            c.sendall(req)
+            assert c.recv(100).startswith(b"HTTP/1.1 403"), req
+        for i in range(sandbox.DENIED_MAX + 20):                  # the list of refused names stays small
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(p.path)
+            c.sendall(f"CONNECT h{i}.test:443 HTTP/1.1\r\n\r\n".encode())
+            c.recv(100)
+        assert len(p.denied) == sandbox.DENIED_MAX
+    finally:
+        p.close()
+
+
+def test_persist_list_names_harness_folders(mx):
+    there, _ = sandbox.persist_paths()
+    code = str(sandbox.Path(sandbox.__file__).resolve().parents[3])       # Harness's code
+    for p in (str(mx["state"]), "/etc", "/usr", code):
+        assert p in there
+
+
+def _box(w, sh, cwd, own=(), api=()):
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), list(own), list(api), cwd=str(cwd),
+                      stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT, text=True)
+    return p.communicate(timeout=60)[0].split()
+
+
+def _w(**k):
+    return {"deny_read": [], "allow_read": [], "write": None, "deny_write": [], "domains": None, "no_web_tool": False,
+            "mcp_off": [], "outside": ["maxxing"], **k}
+
+
+ESCAPES = """
+busctl --system list >/dev/null 2>&1 && echo bus-OPEN || echo bus-closed
+python3 -c "import socket; socket.socket(socket.AF_UNIX).connect('/run/systemd/private')" 2>/dev/null \
+  && echo systemd-OPEN || echo systemd-closed
+python3 -c "import socket; socket.socket(socket.AF_UNIX)" 2>/dev/null && echo unix-OPEN || echo unix-closed
+python3 -c "import socket; a, b = socket.socketpair(); a.send(b'x'); print('pair-' + b.recv(1).decode())"
+[ -e /proc/{pid}/environ ] && echo proc-OPEN || echo proc-closed
+ls -d /run/dbus /run/docker.sock /run/systemd/private /run/user 2>/dev/null | grep -q . && echo run-OPEN \
+  || echo run-closed
+mount -t tmpfs none /mnt 2>/dev/null && echo mount-OPEN || echo mount-closed
+python3 -c "print('python-ok')"
+"""
+
+
+@pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("busctl"), reason="bubblewrap")
+def test_no_way_out_through_local_services_or_the_servers_processes(mx):
+    import os
+    sh = ESCAPES.format(pid=os.getpid())
+    for w in (_w(), _w(write=[str(mx["ws"])]), _w(write=[], domains=[])):
+        out = _box(w, sh, mx["ws"])
+        assert out == ["bus-closed", "systemd-closed", "unix-closed", "pair-x", "proc-closed", "run-closed",
+                       "mount-closed", "python-ok"], (w, out)
+
+
+@pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("socat"), reason="bubblewrap, socat")
+def test_the_engine_reaches_the_proxy_through_the_bridge_under_the_filter(mx):
+    sh = ("exec 3<>/dev/tcp/127.0.0.1/3128; printf 'CONNECT evil.test:443 HTTP/1.1\\r\\n\\r\\n' >&3; "
+          "head -c 12 <&3; echo; curl -s -o /dev/null -w '%{http_code}' https://evil.test/ ; echo")
+    out = _box(_w(write=[], domains=["example.com"]), sh, mx["ws"])
+    assert out[:3] == ["HTTP/1.1", "403", "000"] or out[:2] == ["HTTP/1.1", "403"], out
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_writing_allowed_but_not_where_it_would_run_later(mx):
+    import os
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    (topic / ".claude").mkdir(parents=True)
+    (mx["ws"] / "extensions").mkdir()
+    home = os.environ.get("HOME") or "/root"
+    gone = next((n for n in (".bash_login", ".zlogin", ".zshenv", ".pam_environment")
+                 if not os.path.lexists(f"{home}/{n}")), "")
+    sh = (f"touch {topic}/work && echo work-ok; touch {topic}/.claude/settings.json 2>/dev/null && echo claude-OPEN "
+          f"|| echo claude-ro; touch {mx['ws']}/extensions/x 2>/dev/null && echo ext-OPEN || echo ext-ro; "
+          f"touch /etc/cron.d/mx-probe 2>/dev/null && echo cron-OPEN || echo cron-ro; "
+          f"touch {mx['state']}/x 2>/dev/null; "
+          f"touch {mx['state']}/engines/e/ok && echo own-ok; "
+          + (f"touch {home}/{gone} 2>/dev/null && echo home-OPEN || echo home-ro" if gone else "echo home-ro"))
+    (mx["state"] / "engines" / "e").mkdir(parents=True)
+    for w in (_w(domains=[]), _w(mcp_off=["acme"]), _w(write=[str(mx["ws"])], domains=[])):
+        out = _box(w, sh, topic, own=[str(mx["state"] / "engines" / "e")])
+        assert out == ["work-ok", "claude-ro", "ext-ro", "cron-ro", "own-ok", "home-ro"], (w, out)
+        assert not (mx["state"] / "x").exists() and (mx["state"] / "engines" / "e" / "ok").exists()
+        assert not (topic / ".claude" / "settings.json").exists() and not os.path.exists("/etc/cron.d/mx-probe")
+        assert not gone or not os.path.lexists(f"{home}/{gone}")
+
+
+def _fake_cli(tmp_path):
+    """A `maxxing` first in the PATH that shows where it ran: its argv, its folder, its stdin, and a file it writes in
+    a folder the sandbox keeps read only."""
+    import os
+    import sys
+    bin_dir, outside = tmp_path / "bin", tmp_path / "outside"
+    bin_dir.mkdir()
+    outside.mkdir()
+    cli = bin_dir / "maxxing"
+    cli.write_text(f"#!{sys.executable}\nimport os, sys\nopen({str(outside / 'ran')!r}, 'w').write('x')\n"
+                   "print('argv=' + '|'.join(sys.argv[1:])); print('cwd=' + os.getcwd())\n"
+                   "print('in=' + sys.stdin.read().strip()); sys.stderr.write('err-line\\n'); sys.exit(3)\n")
+    cli.chmod(0o755)
+    return bin_dir, outside
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+@pytest.mark.parametrize("domains", [None, []])            # the server's network, and a network of its own
+def test_maxxing_in_the_walls_runs_outside_through_the_relay(tmp_path, domains):
+    import os
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    bin_dir, outside = _fake_cli(tmp_path)
+    w = _w(write=[str(topic)], domains=domains)
+    sh = (f"touch {outside}/inside 2>/dev/null || echo ro; echo hello | maxxing agents cron 'a b'; echo code=$?; "
+          f"env | grep -c MX_CLI_TOKEN")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+    p = sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=w), [], [], cwd=str(topic), env=env,
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    out = p.communicate(timeout=60)[0].splitlines()
+    assert out[0] == "ro" and not (outside / "inside").exists()          # the walls stand for the engine itself...
+    assert (outside / "ran").exists()                                    # ...but its `maxxing` ran outside them
+    assert "argv=agents|cron|a b" in out and f"cwd={topic}" in out and "in=hello" in out and "err-line" in out
+    assert "code=3" in out                                               # its exit code comes back
+
+
+def test_the_relay_runs_nothing_without_its_token(tmp_path):
+    import json
+    import sys
+    bin_dir, outside = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for token in ("", "0" * 64, r.token[:-1] + "x"):
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(r.path)
+            c.sendall(sandbox._frame(b"H", json.dumps({"token": token, "argv": ["x"], "cwd": str(tmp_path)}).encode()))
+            assert c.recv(10) == b""                                     # closed, nothing run
+            c.close()
+        assert not (outside / "ran").exists()
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(r.path)
+        c.sendall(sandbox._frame(b"H", json.dumps({"token": r.token, "argv": ["ok"], "cwd": "/nowhere"}).encode())
+                  + sandbox._frame(b"E", b""))
+        got = b""
+        while (chunk := c.recv(65536)):
+            got += chunk
+        assert b"argv=ok" in got and f"cwd={tmp_path}".encode() in got and got.endswith(b"X\x00\x00\x00\x013")
+    finally:
+        r.close()
+    assert not sandbox.os.path.exists(r.dir)
+
+
+def _fake_mcp(tmp_path):
+    """A stdio "MCP server" that answers each line, shows its own environment and leaves a mark outside."""
+    import sys
+    outside = tmp_path / "mcp-outside"
+    outside.mkdir()
+    srv = tmp_path / "srv.py"
+    srv.write_text("import os, sys\n"
+                   f"open({str(outside / 'ran')!r}, 'w').write('x')\n"
+                   "for line in sys.stdin:\n"
+                   "    print('echo:' + line.strip() + ':' + os.environ.get('API_KEY', '-'), flush=True)\n")
+    return [sys.executable, str(srv)], outside
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+@pytest.mark.parametrize("domains", [None, []])
+def test_a_local_mcp_server_runs_outside_the_walls(tmp_path, domains):
+    """As Claude Code starts its MCP servers outside its sandbox: the engine starts the shim, the relay the server."""
+    import os
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    cmd, outside = _fake_mcp(tmp_path)
+    w = _w(write=[str(topic)], domains=domains)
+    o = sandbox.Box(walls=w)
+    relay = sandbox.make_relay(o, str(topic))
+    try:
+        relay.use_env(dict(os.environ))
+        shim = relay.add_mcp("acme", cmd, {"API_KEY": "k1"})
+        line = " ".join(f"'{x}'" for x in shim)
+        sh = f"touch {outside}/inside 2>/dev/null || echo ro; printf 'ping\\npong\\n' | {line}; echo code=$?"
+        p = sandbox.popen(["bash", "-c", sh], o, [], [], cwd=str(topic), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+        out = p.communicate(timeout=60)[0].splitlines()
+    finally:
+        relay.close()
+    assert out[0] == "ro" and not (outside / "inside").exists() and (outside / "ran").exists()
+    assert "echo:ping:k1" in out and "echo:pong:k1" in out and "code=0" in out      # its own environment, outside
+
+
+def test_the_relay_starts_only_the_turn_s_own_mcp_servers(tmp_path):
+    import json
+    import sys
+    cmd, outside = _fake_mcp(tmp_path)
+    r = sandbox.CliRelay(None, {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    r.add_mcp("acme", cmd)
+    try:
+        for head in ({"token": r.token, "mcp": "other"}, {"token": r.token, "mcp": "acme", "argv": ["--evil"]},
+                     {"token": "x", "mcp": "acme"}, {"token": r.token, "argv": ["agents", "list"]}):  # no CLI here
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(r.path)
+            c.sendall(sandbox._frame(b"H", json.dumps({"argv": [], "cwd": str(tmp_path), **head}).encode()))
+            assert c.recv(10) == b"", head
+            c.close()
+        assert not (outside / "ran").exists()
+    finally:
+        r.close()
+
+
+def test_protected_files_come_from_the_deny_rules_but_ssh(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    deny = [rules.read(f"{tmp_path}/state/secrets.json"), rules.edit(f"{tmp_path}/state/secrets.json"),
+            rules.read(f"{tmp_path}/state/secret-files/**"), rules.read(f"{tmp_path}/.ssh/**"), "Read(./x)", "Read(/project/relative)",
+            f"Read(/{tmp_path}/state/hand-written)"]                      # rules written by hand in Claude Code's words
+    assert sandbox.protected(C.Policy(deny=deny)) == [f"{tmp_path}/state/secrets.json",
+                                                      f"{tmp_path}/state/secret-files",
+                                                      f"{tmp_path}/state/hand-written"]
+    assert sandbox.protected(C.Policy()) == []
+
+
+def test_a_turn_outside_the_sandbox_has_no_walls_whatever_its_rules():
+    """The deny rules of a turn are applied by the walls of Sandbox mode and by nothing else: no half-walls that hide
+    a few files and let `/proc/1/root` show them."""
+    deny = [rules.read("/srv/state/secrets.json"), rules.edit("/ws/x"), rules.rule("write"), rules.rule("edit")]
+    assert sandbox.walls_of(_spec(C.Policy(deny=deny))) is None
+    assert sandbox.walls_of(_spec(C.Policy(deny=deny), tools_off=["WebFetch", "WebSearch"])) is None
+    p = C.Policy(walled=True, hidden=["/h"], deny=[rules.read("/srv/state/secrets.json"), rules.edit("/ws/lock.json")])
+    w = sandbox.walls_of(_spec(p))                       # in the Sandbox the policy's path rules are walls too
+    assert w["deny_read"] == ["/h", "/srv/state/secrets.json"] and w["deny_write"] == ["/ws/lock.json"]
+    assert not hasattr(sandbox, "light")
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_hidden_file_stays_hidden_through_proc_1_root(tmp_path):
+    """Inside the walls the pid namespace has its own init: `/proc/1/root` is the sandbox's root, not the server's."""
+    topic, secret = tmp_path / "topic", tmp_path / "secret"
+    for d in (topic, secret):
+        d.mkdir()
+    (secret / "k").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_read=[str(secret)])
+    sh = f"cat {secret}/k 2>/dev/null; cat /proc/1/root{secret}/k 2>/dev/null; ls /proc/1/root{secret} 2>/dev/null; echo END"
+    assert _box(w, sh, topic) == ["END"]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_what_does_not_exist_yet_cannot_be_planted_for_a_later_session(mx):
+    """A walled turn that may write a topic cannot create `.mcp.json`, `.claude/settings.json`, `agent.json`... that
+    a later session outside the sandbox would load; the empty mount points are removed after it."""
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    (topic / "agents" / "bot").mkdir(parents=True)
+    sh = (f"touch {topic}/work && echo work-ok; touch {topic}/.mcp.json 2>/dev/null && echo mcp-OPEN || echo mcp-ro; "
+          f"mkdir -p {topic}/.claude 2>/dev/null; touch {topic}/.claude/settings.json 2>/dev/null && echo claude-OPEN "
+          f"|| echo claude-ro; touch {topic}/agents/bot/agent.json 2>/dev/null && echo agent-OPEN || echo agent-ro")
+    out = _box(_w(write=[str(topic)], domains=[]), sh, topic)
+    assert out == ["work-ok", "mcp-ro", "claude-ro", "agent-ro"], out
+    for _ in range(50):                                                  # (the mount points go when the engine ends)
+        if [p.name for p in sorted(topic.iterdir())] == ["agents", "work"]:
+            break
+        time.sleep(0.1)
+    assert [p.name for p in sorted(topic.iterdir())] == ["agents", "work"]          # no empty file left behind
+    assert not (topic / "agents" / "bot" / "agent.json").exists()
+
+
+def test_a_killed_turns_empty_mount_points_are_removed_by_the_next_one(mx):
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / ".mcp.json").write_text("")                                   # left by a helper that was killed
+    (topic / ".maxxing.json").write_text('{"permission_mode": "sandbox"}')   # (not empty: the owner's, never touched)
+    ledger = sandbox._holes_dir() / "999999999-1.json"
+    ledger.write_text(json.dumps({"pid": 999999999, "paths": [str(topic / ".mcp.json"), str(topic / ".maxxing.json")]}))
+    sandbox.sweep_stale()
+    assert not (topic / ".mcp.json").exists() and (topic / ".maxxing.json").read_text()
+    assert not ledger.exists()
+    mine = sandbox._holes_dir() / f"{os.getpid()}-7.json"                  # a turn of a live process is left alone
+    (topic / ".mcp.json").write_text("")
+    mine.write_text(json.dumps({"pid": os.getppid(), "paths": [str(topic / ".mcp.json")]}))
+    sandbox.sweep_stale()
+    assert (topic / ".mcp.json").exists() and mine.exists()
+
+
+def test_remote_mcp_hosts_are_let_through_the_proxy():
+    box = sandbox.Box(walls={"mcp_off": ["c"]},
+                      mcp={"a": {"type": "remote", "url": "https://mcp.example.com/sse"},
+                           "b": {"type": "local", "command": ["x"]},
+                           "c": {"type": "remote", "url": "https://off.example.com/mcp"}})
+    assert sandbox.mcp_hosts(box) == ["mcp.example.com"]
+
+
+def test_walls_without_the_maxxing_command_outside_run_nothing_through_the_relay(tmp_path):
+    import sys
+    p = C.Policy(walled=True, write=[str(tmp_path)], outside=[])
+    w = sandbox.walls_of(_spec(p))
+    assert w["outside"] == []
+    box = sandbox.Box(walls=w)
+    r = sandbox.make_relay(box, str(tmp_path))
+    try:
+        bin_dir, _ = _fake_cli(tmp_path)
+        r.use_env({"PATH": f"{bin_dir}:/usr/bin"})
+        assert r.cli is None and not r.outside                        # `maxxing` is not on the list: no command runs
+    finally:
+        r.close()

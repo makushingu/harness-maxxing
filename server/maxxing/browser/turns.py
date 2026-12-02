@@ -96,9 +96,9 @@ def clear_turns() -> None:
             f.unlink(missing_ok=True)
 
 
-def mcp_args(sid: str, owner: str, profile: str, settings: dict, sites: list[str] | None = None,
-             token: str | None = None) -> list[str]:
-    """`--mcp-config <file>` giving the turn the browser tools + ask_human (browser_mcp.py, stdio)."""
+def mcp_config(sid: str, owner: str, profile: str, settings: dict, sites: list[str] | None = None,
+               token: str | None = None) -> str:
+    """The MCP config file (0600) giving the turn the browser tools + ask_human (browser_mcp.py, stdio)."""
     from .. import browser_mcp
     token = write_turn(sid, owner, profile, sites, token)
     wait = int(settings.get("wait_min") or 30) * 60 if settings.get("ask", True) else 0
@@ -111,4 +111,4 @@ def mcp_args(sid: str, owner: str, profile: str, settings: dict, sites: list[str
             "args": ["-I", str(Path(browser_mcp.__file__).resolve())], "env": env}
     f = turn_file(sid).with_suffix(".mcp.json")
     config.write_json(f, {"mcpServers": {browser.MCP_NAME: spec}}, mode=0o600)
-    return ["--mcp-config", str(f)]
+    return str(f)

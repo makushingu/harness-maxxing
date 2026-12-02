@@ -32,6 +32,9 @@ import time
 from pathlib import Path
 
 from . import config
+from .engines import rules
+from .engines.rules import parse as parse_rule
+from .engines.contract import Policy
 
 log = logging.getLogger("maxxing.agent_guard")
 
@@ -205,15 +208,14 @@ def ensure_profile() -> None:
 
 # ---- settings of a sandboxed turn ------------------------------------------------------------------
 def secret_paths() -> list[str]:
-    """What a sandboxed agent never reads: the server state (vault, config), SSH keys, Claude and other CLI logins,
-    the Claude transcripts of every session."""
+    """What a sandboxed agent never reads: the server state (vault, config, the engines' own homes), SSH keys, the
+    logins of other CLIs, every engine's sign-in and its transcripts of every session."""
     home = _home()
-    paths = [config.STATE, home / ".ssh", home / ".claude" / ".credentials.json", home / ".claude.json",
-             config.claude_dir() / ".credentials.json", home / ".git-credentials", home / ".netrc",
-             home / ".config" / "gh", home / ".aws", home / ".docker" / "config.json", home / ".config" / "rclone"]
-    paths += [config.claude_dir() / "projects", home / ".claude" / "projects", config.claude_dir() / "history.jsonl",
-              home / ".config", home / ".local" / "share"]       # transcripts of every session; other tools' logins
-    paths += [config.claude_dir() / "file-history", home / ".claude" / "file-history"]   # copies of edited files
+    paths = [config.STATE, home / ".ssh", home / ".git-credentials", home / ".netrc",
+             home / ".config" / "gh", home / ".aws", home / ".docker" / "config.json", home / ".config" / "rclone",
+             home / ".config", home / ".local" / "share"]        # other tools' logins
+    from . import engines
+    paths += engines.secret_paths(home)   # each engine's sign-in and transcripts (its module's `secret_paths`)
     paths += [home / f for f in HOME_SECRETS]
     ws = config.workspace()
     paths += [ws / "infra.json", ws / "team"]       # where every site / server is; the Team chats and their files
@@ -458,20 +460,20 @@ def writable_dirs(path: str, a: dict) -> list[str]:
 
 
 def topic_edit_denied(path: str) -> list[str]:
-    """`permissions.deny` for Write/Edit (not sandboxed, --add-dir lets them into the `writable` folders): the other
-    agents' folders, any agent's settings / role / Claude Code files (a new agent included), the topic's own files."""
+    """Deny rules for the file tools (not walled, add_dirs lets them into the `writable` folders): the other agents'
+    folders, any agent's settings / role / engine files (a new agent included), the topic's own files."""
     folder = config.workspace() / path
     topic = folder.parent.parent
     ag = topic / "agents"
-    out = [f"Edit(/{ag}/*/{f})" for f in ("agent.json", "CLAUDE.md", ".mcp.json")] + [f"Edit(/{ag}/*/.claude/**)"]
+    out = [rules.edit(f"{ag}/*/{f}") for f in ("agent.json", "CLAUDE.md", ".mcp.json")] + [rules.edit(f"{ag}/*/.claude/**")]
     try:
-        out += [f"Edit(/{d}/**)" for d in sorted(ag.iterdir()) if d.is_dir() and d.name != folder.name]
+        out += [rules.edit(f"{d}/**") for d in sorted(ag.iterdir()) if d.is_dir() and d.name != folder.name]
     except OSError:
         pass
     # the topic's .mcp.json even while missing: unlike the sandbox mount (locked_paths), a deny rule needs no
     # placeholder, and a new one would bring its servers into every session of the topic
-    return out + [f"Edit(/{topic / f})" for f in (*TOPIC_LOCKED[1:6], ".maxxing.json")] + \
-        [f"Edit(/{topic / d}/**)" for d in (".claude", "attachments")]
+    return out + [rules.edit(str(topic / f)) for f in (*TOPIC_LOCKED[1:6], ".maxxing.json")] + \
+        [rules.edit(f"{topic / d}/**") for d in (".claude", "attachments")]
 
 
 def _overlaps(p: Path, q: Path) -> bool:
@@ -505,42 +507,41 @@ def mode(requested: str) -> str:
     return requested if requested in ("default", "acceptEdits", "plan") else "acceptEdits"
 
 
-def settings(path: str, a: dict, approvals: bool = False, chat: bool = False) -> dict:
-    """The `--settings` part of an agent turn: sandbox (when on) and the hook of its rules. approvals: the turn asks
-    before risky tools (the agent's setting, or forced for an outside event): Claude Code would let every sandboxed
-    command through without asking (`autoAllowBashIfSandboxed`), and `maxxing` too if pre-allowed, so neither is.
-    The owner's conversation with the agent is never sandboxed (chat_settings); chat: that conversation, which the
+def policy(path: str, a: dict, approvals: bool = False, chat: bool = False) -> Policy:
+    """What an agent turn may do (engines/contract.py `Policy`): its walls (when its sandbox is on) and its rules.
+    approvals: the turn asks before risky tools (the agent's setting, or forced for an outside event): a command
+    inside the walls would pass without asking (`auto_shell`), and `maxxing` too if pre-allowed, so neither is.
+    The owner's conversation with the agent is never sandboxed (chat_policy); chat: that conversation, which the
     walls of an agent in acceptEdits / default without sandbox do not apply to either."""
-    out: dict = {}
+    out = Policy()
     folder = config.workspace() / path
     if a.get("sandbox"):
-        write = [str(folder)] + writable_dirs(path, a)
         secrets = secret_paths() + private_paths(path)
         locked = locked_paths(path)
-        out["sandbox"] = {"enabled": True, "allowUnsandboxedCommands": False, "failIfUnavailable": True,
-                          "autoAllowBashIfSandboxed": not approvals, "excludedCommands": ["maxxing:*"],
-                          "filesystem": {"denyRead": secrets + [p for p in home_wall() if p not in secrets], "allowRead": read_back(),
-                                         "allowWrite": write,
-                                         "denyWrite": locked},
-                          "network": {"allowedDomains": list(a.get("domains") or [])}}
+        out.walled, out.retry_outside, out.auto_shell, out.outside = True, False, not approvals, ["maxxing"]
+        out.hidden = secrets + [p for p in home_wall() if p not in secrets]
+        out.read = read_back()
+        out.write = [str(folder)] + writable_dirs(path, a)
+        out.read_only = locked
+        out.network = list(a.get("domains") or [])
         deny = _deny_secrets(secrets) + [_deny_edit(p) for p in locked]   # its settings and role: the owner's
-        deny += [r for r in topic_edit_denied(path) if r not in deny]
-        # an excluded command still needs a permission to run outside the sandbox (else it runs inside, where the
-        # server state is hidden): `maxxing` is allowed, check_cli limits what it does; with approvals it is asked
-        out["permissions"] = {"deny": deny,
-                              "allow": ([] if approvals else ["Bash(maxxing:*)"])
-                              + [f"WebFetch(domain:{d})" for d in a.get("domains") or []]
-                              + topic_read(path)}
+        out.deny = deny + [r for r in topic_edit_denied(path) if r not in deny]
+        # a command that runs outside the walls still needs a permission (else it runs inside, where the server
+        # state is hidden): `maxxing` is allowed, check_cli limits what it does; with approvals it is asked
+        out.allow = ([] if approvals else [rules.shell("maxxing:*")]) \
+            + [rules.fetch(d) for d in a.get("domains") or []] + topic_read(path)
     elif not chat and a.get("permission_mode") in ("acceptEdits", "default"):
-        # no sandbox, and not free (bypass): Write/Edit reach its `writable` folders (--add-dir), so the files that
-        # are the owner's keep off them as in the sandbox; the topic is read without asking, its .env files excepted
+        # no sandbox, and not free (bypass): the file tools reach its `writable` folders (add_dirs), so the files
+        # that are the owner's keep off them as in the sandbox; the topic is read without asking, its .env files
+        # excepted
         topic = folder.parent.parent
-        deny = [f"Read(/{topic}/{g})" for g in ENV_GLOBS] + [_deny_edit(p) for p in locked_paths(path)]
+        deny = [rules.read(f"{topic}/{g}") for g in ENV_GLOBS] + [_deny_edit(p) for p in locked_paths(path)]
         if a.get("writable"):
             deny += [r for r in topic_edit_denied(path) if r not in deny]
-        out["permissions"] = {"deny": deny, "allow": topic_read(path) + ([] if approvals else list(FREE_CLI))}
+        out.deny = deny
+        out.allow = topic_read(path) + ([] if approvals else list(FREE_CLI))
     if a.get("rules"):
-        out["hooks"] = {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(path)}]}]}
+        out.guard = path
     return out
 
 
@@ -551,14 +552,14 @@ TOPIC_CLI = ("status", "tasks", "feed", "mcp load", "cron list", "sessions list"
 TOPIC_OWNED = (".maxxing.json", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json", "agents")
 
 
-def topic_settings(path: str, cwd: str = "") -> dict:
-    """The `--settings` part of a session of a topic in mode `sandbox`: shell commands write in the topic folder only
-    (`cwd`: its separate copy, when it has one), read neither the server's secrets nor the home folder (as an
-    agent's sandbox: `home_wall`, `read_back`), reach any site. What cannot work there is tried again outside by
-    Claude Code (`allowUnsandboxedCommands`), and that retry is asked to the owner (the turn runs in acceptEdits
-    with the approval tool; never bypass, where the retry would pass without a question). `maxxing` runs outside
-    (the server state is hidden inside): a short list passes, the rest is asked. The files that decide what the
-    topic may do (its mode, its MCP servers, its agents) are not writable from inside."""
+def topic_policy(path: str, cwd: str = "") -> Policy:
+    """What a session of a topic in mode `sandbox` may do: shell commands write in the topic folder only (`cwd`: its
+    separate copy, when it has one), read neither the server's secrets nor the home folder (as an agent's sandbox:
+    `home_wall`, `read_back`), reach any site. What cannot work there is tried again outside (`retry_outside`), and
+    that retry is asked to the owner (the turn runs in acceptEdits with the approval tool; never bypass, where the
+    retry would pass without a question). `maxxing` runs outside (the server state is hidden inside): a short list
+    passes, the rest is asked. The files that decide what the topic may do (its mode, its MCP servers, its agents)
+    are not writable from inside."""
     ws = config.workspace()
     folder = ws / path.strip("/")
     secrets = secret_paths()
@@ -567,59 +568,57 @@ def topic_settings(path: str, cwd: str = "") -> dict:
     # loaded by the next turn outside the sandbox) are kept off as the topic's
     owned = [str(Path(w) / p) for w in write for p in TOPIC_OWNED]
     memory = [str(ws / "memory.md"), str(folder.parent.parent / "memory.md")]     # the levels above: the memory skill
-    deny = _deny_secrets(secrets) + [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED]   # as denyWrite
-    return {"sandbox": {"enabled": True, "allowUnsandboxedCommands": True, "failIfUnavailable": True,
-                        "autoAllowBashIfSandboxed": True, "excludedCommands": ["maxxing:*"],
-                        "filesystem": {"denyRead": secrets + [p for p in home_wall() if p not in secrets],
-                                       "allowRead": read_back(), "allowWrite": write, "denyWrite": owned}},
-            "permissions": {"deny": deny,
-                            "allow": ["WebFetch(domain:*)", "WebSearch"] + [f"Bash(maxxing {c}:*)" for c in TOPIC_CLI]
-                            + [f"Edit(/{m})" for m in memory]}}
+    return Policy(
+        walled=True, retry_outside=True, auto_shell=True, outside=["maxxing"],
+        hidden=secrets + [p for p in home_wall() if p not in secrets], read=read_back(), write=write, read_only=owned,
+        deny=_deny_secrets(secrets) + [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED],
+        allow=[rules.fetch("*"), "web_search"] + [rules.shell(f"maxxing {c}:*") for c in TOPIC_CLI]
+        + [rules.edit(m) for m in memory])
 
 
 def _deny_secrets(paths: list[str]) -> list[str]:
-    """Read and Edit deny rules of secret / private paths (a folder: all it holds)."""
+    """Read and edit deny rules of secret / private paths (a folder: all it holds)."""
     out: list[str] = []
     for p in paths:
         g = p + "/**" if not Path(p).is_file() and not p.endswith((".json", ".jsonl")) and "*" not in p \
             and not Path(p).name.startswith(".env") else p
-        out += [f"Read(/{g})", f"Edit(/{g})"]
+        out += [rules.read(g), rules.edit(g)]
     return out
 
 
 def _deny_edit_owned(folder: Path, p: str) -> str:
     """Edit deny of a TOPIC_OWNED entry: a folder (agents/) with all it holds, so a session never plants an agent's
     hooks, MCP servers or role there."""
-    return f"Edit(/{folder}/{p}/**)" if p == "agents" else f"Edit(/{folder}/{p})"
+    return rules.edit(f"{folder}/{p}/**") if p == "agents" else rules.edit(f"{folder}/{p}")
 
 
 def _deny_edit(p: str) -> str:
-    return f"Edit(/{p + '/**' if p.endswith(('/.claude', '/attachments')) else p})"
+    return rules.edit(p + "/**" if p.endswith(("/.claude", "/attachments")) else p)
 
 
-def chat_settings(path: str, a: dict) -> dict:
-    """The `--settings` of the owner's conversation with a sandboxed agent: no sandbox, no approvals (the owner is
-    talking), but the files tools still keep off its secrets and its settings (a safety change goes through
-    `maxxing agents set`, which asks the owner); its role (CLAUDE.md) is its own to write; its rules hook stays."""
-    out = settings(path, {**a, "sandbox": False}, chat=True)
+def chat_policy(path: str, a: dict) -> Policy:
+    """The owner's conversation with a sandboxed agent: no walls, no approvals (the owner is talking), but the file
+    tools still keep off its secrets and its settings (a safety change goes through `maxxing agents set`, which
+    asks the owner); its role (CLAUDE.md) is its own to write; its rules stay."""
+    out = policy(path, {**a, "sandbox": False}, chat=True)
     folder = config.workspace() / path
     deny = _deny_secrets(secret_paths() + private_paths(path))
-    deny += [_deny_edit(p) for p in locked_paths(path) if p != str(folder / "CLAUDE.md")]
-    out["permissions"] = {"deny": deny}
+    out.deny = deny + [_deny_edit(p) for p in locked_paths(path) if p != str(folder / "CLAUDE.md")]
+    out.allow = []
     return out
 
 
 # Without a sandbox and without bypass (acceptEdits, default), a command asks, i.e. is refused when nobody answers:
 # these `maxxing` ones are let through, so the agent can still hand work over and post to the feed (check_cli says
 # which of them an agent turn may run, and on whom).
-FREE_CLI = ("Bash(maxxing agents:*)", "Bash(maxxing feed:*)")
+FREE_CLI = ("shell(maxxing agents:*)", "shell(maxxing feed:*)")
 
 
 def topic_read(path: str) -> list[str]:
-    """`permissions.allow`: the files tools read the agent's topic without asking (its work is there; the deny rules
-    of the secrets and private paths still win). Else a turn that is not in bypass is refused each file outside its
-    own folder, and one started by outside text asks for every one of them."""
-    return [f"Read(/{(config.workspace() / path).parent.parent}/**)"]
+    """Allow rule: the file tools read the agent's topic without asking (its work is there; the deny rules of the
+    secrets and private paths still win). Else a turn that is not in bypass is refused each file outside its own
+    folder, and one started by outside text asks for every one of them."""
+    return [rules.read(f"{(config.workspace() / path).parent.parent}/**")]
 
 
 def hook_command(path: str) -> str:
@@ -631,34 +630,26 @@ def hook_command(path: str) -> str:
 
 
 def add_dirs(path: str, a: dict) -> list[str]:
-    """`--add-dir` for the `writable` folders: acceptEdits then lets Write/Edit work there too (with or without the
+    """The `writable` folders, for the file tools: acceptEdits then lets them work there too (with or without the
     sandbox: without it and without bypass, they are the only way the agent writes in its topic)."""
     topic = (config.workspace() / path).parent.parent
     dirs = writable_dirs(path, a)
-    if "." in (a.get("writable") or []):            # the whole topic: Write/Edit keep to it (topic_edit_denied)
+    if "." in (a.get("writable") or []):            # the whole topic: the file tools keep to it (topic_edit_denied)
         dirs = [str(topic.resolve())] + [d for d in dirs if not Path(d).is_relative_to(topic.resolve())]
-    return [x for d in dirs for x in ("--add-dir", d)]
-
-
-def merge(base: dict, extra: dict) -> dict:
-    """Two settings objects in one (`--settings` is given once): lists of `permissions` add up."""
-    out = json.loads(json.dumps(base))
-    for k, v in extra.items():
-        if k == "permissions":
-            p = out.setdefault("permissions", {})
-            for kk, vv in v.items():
-                p[kk] = list(p.get(kk) or []) + [x for x in vv if x not in (p.get(kk) or [])]
-        else:
-            out[k] = v
-    return out
+    return dirs
 
 
 # ---- rules (PreToolUse hook) -----------------------------------------------------------------------
-def check_rules(rules: list[dict], tool: str, tool_input: object) -> str | None:
-    """The reason a tool call breaks one of the rules, else None."""
+def check_rules(rules: list[dict], tool: str, tool_input: object, kind: str | None = None) -> str | None:
+    """The reason a tool call breaks one of the rules, else None. A rule watches a kind of tool (`shell`, `write`,
+    `edit`, `fetch`, `*`; the names written before kinds - Bash, Write, Edit, WebFetch - count the same): the call's
+    `kind` when its engine says it, else the kind of its native name."""
+    from .agents import RULE_OLD_NAMES
     text = json.dumps(tool_input, ensure_ascii=False).lower() if tool_input is not None else ""
+    kind = kind or parse_rule(tool)[0]
     for r in rules:
-        if r.get("tool") in ("*", tool) and str(r.get("match") or "").lower() in text:
+        watched = str(r.get("tool"))
+        if RULE_OLD_NAMES.get(watched, watched) in ("*", kind) and str(r.get("match") or "").lower() in text:
             return r.get("reason") or f"Refused by a rule of this agent: {r['tool']} with {r['match']!r}"
     return None
 

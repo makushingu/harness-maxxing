@@ -327,7 +327,7 @@ function conversation(s, d) {
   ev.push({ type: 'init', model, cwd, at: at() })
   ev.push({ type: 'thinking', text: 'The user wants me to work in this topic. I should first read the topic memory to understand the conventions, then look at the existing files before changing anything.', at: at() })
   const r1 = tid()
-  ev.push({ type: 'tool_use', id: r1, name: 'Read', input: { file_path: `${cwd}/memory.md` }, summary: `Read ${s.path}/memory.md`, at: at() })
+  ev.push({ type: 'tool_use', id: r1, name: 'Read', kind: 'read', input: { file_path: `${cwd}/memory.md` }, summary: `Read ${s.path}/memory.md`, at: at() })
   ev.push({ type: 'tool_result', tool_use_id: r1, text: `# ${s.path.split('/').pop()} — memory\n\n## Conventions\n- Write in plain English, short paragraphs.\n- Keep a changelog of decisions below.\n\n## Decisions\n- 2026-09-30: use the shared style guide in ../../CLAUDE.md`, is_error: false, at: at() })
   const b1 = tid()
   const cmd = isOps ? 'df -h / && du -sh /var/log/journal /var/lib/docker 2>/dev/null' : isSite ? 'npm run build 2>&1 | tail -5' : 'ls -la'
@@ -336,22 +336,22 @@ function conversation(s, d) {
     : isSite
       ? '> acme-website@1.4.0 build\n> astro build\n\n 12 page(s) built in 3.41s\n Complete!'
       : 'total 48\ndrwxr-xr-x 6 root root 4096 Oct 11 08:12 .\ndrwxr-xr-x 5 root root 4096 Sep 02 10:40 ..\n-rw-r--r-- 1 root root  412 Sep 02 10:40 CLAUDE.md\n-rw-r--r-- 1 root root 1893 Oct 10 18:02 memory.md\ndrwxr-xr-x 2 root root 4096 Oct 11 08:12 drafts\ndrwxr-xr-x 2 root root 4096 Oct 09 14:55 images'
-  ev.push({ type: 'tool_use', id: b1, name: 'Bash', input: { command: cmd, description: 'Inspect the current state' }, summary: `Bash: ${cmd}`, at: at() })
+  ev.push({ type: 'tool_use', id: b1, name: 'Bash', kind: 'shell', input: { command: cmd, description: 'Inspect the current state' }, summary: `Bash: ${cmd}`, at: at() })
   ev.push({ type: 'tool_result', tool_use_id: b1, text: out, is_error: false, at: at() })
 
   if (s.state === 'running') {
     ev.push({ type: 'assistant', text: d.last, at: at() })
     const g = tid()
-    ev.push({ type: 'tool_use', id: g, name: 'Grep', input: { pattern: 'checkout', path: `${cwd}/drafts` }, summary: 'Grep "checkout" in drafts/', at: at() })
+    ev.push({ type: 'tool_use', id: g, name: 'Grep', kind: 'search', input: { pattern: 'checkout', path: `${cwd}/drafts` }, summary: 'Grep "checkout" in drafts/', at: at() })
     ev.push({ type: 'tool_result', tool_use_id: g, text: 'drafts/2026-09-cart-abandonment.md:14: …a slow checkout is the first reason…\ndrafts/2026-10-payment-methods.md:3: …one-page checkout…', is_error: false, at: at() })
     const w = tid()
-    ev.push({ type: 'tool_use', id: w, name: 'Write', input: { file_path: `${cwd}/drafts/2026-10-speed-up-checkout.md`, content: '# 5 ways to speed up checkout\n…' }, summary: 'Write drafts/2026-10-speed-up-checkout.md', at: at() })
+    ev.push({ type: 'tool_use', id: w, name: 'Write', kind: 'write', input: { file_path: `${cwd}/drafts/2026-10-speed-up-checkout.md`, content: '# 5 ways to speed up checkout\n…' }, summary: 'Write drafts/2026-10-speed-up-checkout.md', at: at() })
     if (s.title.includes('checkout')) {
       // a sub-agent at work (its progress ticks while the session runs: MOCK_AGENT_ACTIVITY below)
       ev.push({ type: 'tool_result', tool_use_id: w, text: 'File created successfully.', is_error: false, at: at() })
       const a = tid()
       const desc = 'Check the numbers in section 2'
-      ev.push({ type: 'tool_use', id: a, name: 'Agent', input: { description: desc, subagent_type: 'general-purpose', prompt: 'Verify every statistic quoted in section 2 of the draft against its source.' }, summary: `Agent: ${desc}`, at: at() })
+      ev.push({ type: 'tool_use', id: a, name: 'Agent', kind: 'subagent', input: { description: desc, subagent_type: 'general-purpose', prompt: 'Verify every statistic quoted in section 2 of the draft against its source.' }, summary: `Agent: ${desc}`, at: at() })
       const started = now() - 47
       ev.push({ type: 'task', id: `task_${a}`, tool_use_id: a, at: started, state: 'running', kind: 'agent', description: desc, agent_type: 'general-purpose', activity: 'WebFetch baymard.com/lists/cart-abandonment-rate', last_tool: 'WebFetch', tools: 6, tokens: 18400 })
       s.mockAgent = { id: `task_${a}`, tool_use_id: a, desc, n: 0 }
@@ -367,7 +367,7 @@ function conversation(s, d) {
     ev.push({ type: 'user', text: 'Great, thanks. Can you also update the topic memory with what we decided?', attachments: [], at: at(), source: s.source })
     ev.push({ type: 'init', model, cwd, at: at() })
     const e1 = tid()
-    ev.push({ type: 'tool_use', id: e1, name: 'Edit', input: { file_path: `${cwd}/memory.md`, old_string: '## Decisions', new_string: `## Decisions\n- 2026-10-11: ${s.title}` }, summary: `Edit ${s.path}/memory.md`, at: at() })
+    ev.push({ type: 'tool_use', id: e1, name: 'Edit', kind: 'edit', input: { file_path: `${cwd}/memory.md`, old_string: '## Decisions', new_string: `## Decisions\n- 2026-10-11: ${s.title}` }, summary: `Edit ${s.path}/memory.md`, at: at() })
     ev.push({ type: 'tool_result', tool_use_id: e1, text: 'The file has been updated successfully.', is_error: false, at: at() })
     if (s.state === 'error') {
       // a turn the API refused, as the server writes it: the line of Claude Code, the failed result, the process's end
@@ -733,7 +733,7 @@ function startTurn(s, text, attachments = [], cid = '') {
   bus('sessions', 'workspace')
   const tu = `toolu_${crypto.randomBytes(6).toString('hex')}`
   later(s, 700 * k, () => addEvents(s, { type: 'thinking', text: `Let me look at the files in this topic before answering: "${text.slice(0, 80)}"`, at: now() }))
-  later(s, 1500 * k, () => addEvents(s, { type: 'tool_use', id: tu, name: 'Bash', input: { command: 'ls -la', description: 'List topic files' }, summary: 'Bash: ls -la', at: now() }))
+  later(s, 1500 * k, () => addEvents(s, { type: 'tool_use', id: tu, name: 'Bash', kind: 'shell', input: { command: 'ls -la', description: 'List topic files' }, summary: 'Bash: ls -la', at: now() }))
   later(s, 2200 * k, () => addEvents(s, { type: 'tool_result', tool_use_id: tu, text: 'total 24\n-rw-r--r-- 1 root root  412 CLAUDE.md\n-rw-r--r-- 1 root root 1893 memory.md\ndrwxr-xr-x 2 root root 4096 drafts', is_error: false, at: now() }))
   later(s, 3400 * k, () => {
     const answer = `Sure. Here is what I found for **“${text.slice(0, 60)}”**:\n\n- The topic contains a \`CLAUDE.md\`, a \`memory.md\` and a \`drafts/\` folder.\n- Nothing needed to change yet.\n\n\`\`\`bash\nls -la ${s.path}\n\`\`\`\n\nTell me if you want me to go further.`
@@ -916,7 +916,7 @@ Harness Maxxing runs **Claude Code** on your server and gives you a web UI, a Te
 
 ## First steps
 
-1. Connect Claude (Settings → Claude). A long-lived token from §claude setup-token§ is the easiest.
+1. Connect Claude (Settings → Engine → Claude Code). A long-lived token from §claude setup-token§ is the easiest.
 2. Create a project and a first topic.
 3. Open the topic and start a [session](sessions).
 4. Optionally link [Telegram](telegram) to talk to the same sessions from your phone.
@@ -2057,7 +2057,7 @@ R('GET', '/api/settings', () => S.settings)
 R('PUT', '/api/settings', ({ body }) => {
   if (body.language !== undefined && !UI_LANGS.includes(body.language)) fail(422, 'invalid', `language must be one of ${UI_LANGS.join(', ')}`)
   if (body.public_url !== undefined && body.public_url && !/^https?:\/\//.test(body.public_url)) fail(422, 'invalid', 'public_url must start with http(s)://')
-  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'archive_keep_days', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden']) if (body[k] !== undefined) S.settings[k] = body[k]
+  for (const k of ['timezone', 'language', 'public_url', 'files_root', 'presentation_default', 'daily_budget_usd', 'alert_spend_factor', 'alert_turn_usd', 'alert_tool_errors', 'usage_widget', 'browser_feature', 'devices_feature', 'code_mode', 'memory_max_lines', 'archive_keep_days', 'donation_hidden', ...PAGE_FLAGS, 'sidebar_order', 'nav_badges_hidden', 'account_auto_switch']) if (body[k] !== undefined) S.settings[k] = body[k]
   return S.settings
 })
 /* ---- feedback: checked first (a word decides here: "bug" or "idea" is sent, "model" or "API" is for this
@@ -2267,6 +2267,38 @@ R('GET', '/api/sessions/:id/turns/:n', ({ params }) => {
   return { turn: { ...turn, steps_dropped: 0, steps: [model(0.4, 61000), tool(3.1, 'Read', 'Read drafts/article.md'), tool(4.9, 'Bash', 'npm run lint', { error: true, duration_s: 6.2 }),
     model(11.6, 64500), tool(14.2, 'Edit', 'Edit drafts/article.md'), { kind: 'note', at: at + 15, level: 'info', text: 'Context compacted' }, model(16, 66200)] } }
 })
+// Engines (Settings -> Engine): the reference engine and two beta ones, to look at the "What changes" box.
+const ENGINE_BASE = { vendor: 'x', auth: ['subscription'], resume: true, steer: true, inject: true, aside: true, plan_mode: true, approvals: true,
+  modes: ['bypass', 'acceptEdits', 'default', 'plan', 'sandbox', 'ask'], sandbox: 'native', rules: 'native', memory: 'native', skills: true, mcp: true,
+  cost: 'reported', quotas: true, effort: ['low', 'high'], models: 'default', images: true, thinking: true, agents: true, oneshot: true,
+  subagents: true, ask_user: true, voice: true, via: [], installed: '1.0.0', pinned: '1.0.0', settings: { model: '', small_model: '', favorites: [] },
+  providers: [], needs: [], ready: true, installing: false, signed_in: true, login: '' }
+const ENGINES = [
+  { ...ENGINE_BASE, id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', status: 'ready' },
+  { ...ENGINE_BASE, id: 'opencode', label: 'OpenCode', vendor: 'OpenCode', status: 'beta', rules: 'sandbox', inject: false, aside: false, plan_mode: false,
+    approvals: false, modes: ['bypass', 'sandbox'], cost: 'estimated', quotas: false, images: false, subagents: false, ask_user: false, via: ['openrouter'], models: 'provider' },
+  { ...ENGINE_BASE, id: 'codex', label: 'Codex', vendor: 'OpenAI', status: 'beta', rules: 'sandbox', inject: false, aside: false, plan_mode: false,
+    approvals: false, modes: ['bypass', 'sandbox'], cost: 'estimated', quotas: false, login: 'device', note: ['Needs bubblewrap on the server.'] },
+]
+// Subscription accounts (Settings -> Providers): MOCK_ACCOUNTS=1 (default 2 for claude-code, 1 for codex), never a credential.
+const ACCOUNTS = { 'claude-code': [{ id: 'a_1', label: 'Account 1', limited_until: 0 }, { id: 'a_2', label: 'Work', limited_until: Math.floor(Date.now() / 1000) + 5400 }], codex: [{ id: 'a_3', label: 'Account 1', limited_until: 0 }] }
+const ACTIVE = { 'claude-code': 'a_2', codex: 'a_3' }
+const accountsOf = (id) => {
+  if (!ACCOUNTS[id]) fail(404, 'no_accounts', 'This engine has no accounts')
+  return { accounts: ACCOUNTS[id].map((a) => ({ ...a, active: ACTIVE[id] === a.id, added: now() - 5 * DAY })), auto: !!S.settings.account_auto_switch, can_add: true, pending: false }
+}
+for (const e of ENGINES) if (ACCOUNTS[e.id]) Object.defineProperties(e, { accounts: { value: true, enumerable: true }, account_count: { get: () => ACCOUNTS[e.id].length, enumerable: true } })
+R('GET', '/api/engines/:id/accounts', ({ params }) => accountsOf(params.id))
+R('POST', '/api/engines/:id/accounts', ({ params }) => accountsOf(params.id))
+R('POST', '/api/engines/:id/accounts/:aid/use', ({ params }) => { accountsOf(params.id); ACTIVE[params.id] = params.aid; bus('engines'); return accountsOf(params.id) })
+R('PATCH', '/api/engines/:id/accounts/:aid', ({ params, body }) => { accountsOf(params.id); const a = ACCOUNTS[params.id].find((x) => x.id === params.aid); if (a) a.label = String(body.label || a.label).slice(0, 40); bus('engines'); return accountsOf(params.id) })
+R('DELETE', '/api/engines/:id/accounts/:aid', ({ params }) => { accountsOf(params.id); ACCOUNTS[params.id] = ACCOUNTS[params.id].filter((x) => x.id !== params.aid); if (ACTIVE[params.id] === params.aid && ACCOUNTS[params.id][0]) ACTIVE[params.id] = ACCOUNTS[params.id][0].id; bus('engines'); return accountsOf(params.id) })
+R('GET', '/api/providers', () => ({ keys: [], providers: [
+  { id: 'claude', label: 'Claude subscription', kind: 'subscription', engines: ['claude-code'], connected: true },
+  { id: 'chatgpt', label: 'ChatGPT subscription', kind: 'subscription', engines: ['codex'], connected: true },
+  { id: 'openrouter', label: 'OpenRouter', kind: 'key', engines: ['opencode'], env: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/keys', key: '', connected: false }] }))
+R('GET', '/api/engines', () => ({ active: 'claude-code', default: 'claude-code', engines: ENGINES, problems: {} }))
+R('GET', '/api/engines/:id/impact', ({ params }) => ({ engine: params.id, plan_sessions: 2, agents: 1, agents_boxed: 0, modes: ['ask'], aside: false }))
 R('GET', '/api/usage', () => ({ available: true, plan: 'Max', source: 'api', seen_at: now(),
   five_hour: { pct: +meters().five.toFixed(1), resets_at: now() + 2 * HOUR }, seven_day: { pct: +meters().week.toFixed(1), resets_at: now() + 3 * DAY } }))
 // MOCK_FEATURES=all: three agents in acme (two in blog, one in seo) for the Office and the rail's agent preview card;

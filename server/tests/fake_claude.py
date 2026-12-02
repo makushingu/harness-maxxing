@@ -8,6 +8,7 @@ Behaviour is driven by the prompt (read from stdin, or a positional argument):
   SLOW          long turn (~30 s) - for stop / queue tests
   AGENTS        two background sub-agents and a background command (task_* lines), FAKE_CLAUDE_AGENTS_S long
   FAIL          prints an error, exits 1 (after init)
+  FAKE_CLAUDE_LIMITED_TOKENS=a,b  the tokens (CLAUDE_CODE_OAUTH_TOKEN) that hit the limit below, whatever the prompt
   HITLIMIT      fails like the plan's usage limit: "You've hit your session limit · resets 4pm (UTC)"
   RESUME_FAIL   with --resume: fails like the real CLI when the thread is gone
   PAUSE         short turn (~1.5 s) - for queue tests
@@ -47,7 +48,8 @@ title") as its `-p --output-format json` answer; FAIL / AUTH_EXPIRED in the mess
 An `--append-system-prompt` about the Feedback button (the check before a feedback is sent) gets
 $FAKE_CLAUDE_FEEDBACK (default: a "send" verdict) the same way.
 A `--system-prompt` that writes a pull request answers "Title: Make two loud", then "Asked: <the first User: line>".
-Threads are remembered in $FAKE_CLAUDE_DIR (default /tmp/fake-claude-<uid>): --resume of an
+Threads are remembered in $FAKE_CLAUDE_DIR (default /tmp/fake-claude-<uid>); a file `forget` there makes it forget them
+all (the conformance suite's "the CLI lost the thread"): --resume of an
 unknown id fails ("No conversation found…"), --session-id of a known id fails ("already in use").
 Every call is appended to $FAKE_CLAUDE_DIR/calls.jsonl (argv, prompt, cwd, a few env vars).
 `claude mcp list|add-json|remove|login` edit $CLAUDE_CONFIG_DIR/.claude.json like the real CLI; an http server
@@ -265,7 +267,8 @@ def record(o: dict, prompt: str, images: int = 0, continued: bool = False) -> No
                                                                    "ANTHROPIC_API_KEY", "MX_TEST_VAR", "MAXXING_PORT",
                                                                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
                                                                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                                                   "MAXXING_SESSION", "CLAUDE_CODE_SUBAGENT_MODEL")},
+                                                                   "MAXXING_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+                                                                   "CLAUDE_CODE_SUBAGENT_MODEL")},
                             "at": time.time(), **({"continued": True} if continued else {})}) + "\n")
 
 
@@ -408,7 +411,7 @@ def main() -> int:
 
     if o["resume"]:
         sid = o["resume"]
-        if "RESUME_FAIL" in prompt or not (STORE / sid).exists():
+        if "RESUME_FAIL" in prompt or (STORE / "forget").exists() or not (STORE / sid).exists():
             err = f"No conversation found with session ID: {sid}"
             if "RESUME_FAIL0" not in prompt:
                 sys.stderr.write(err + "\n")
@@ -523,7 +526,8 @@ def turn(o: dict, sid: str, model: str, prompt: str, t0: float) -> int | None:
         sys.stderr.write("API Error: simulated failure\n")
         emit(result(sid, model, "API Error: simulated failure", ok=False, errors=["simulated failure"], t0=t0))
         return 1
-    if "HITLIMIT" in prompt:                           # the plan's usage limit: Claude Code's own message
+    limited = [t for t in (os.environ.get("FAKE_CLAUDE_LIMITED_TOKENS") or "").split(",") if t]
+    if "HITLIMIT" in prompt or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") in limited:   # the plan's usage limit
         text = "You've hit your session limit · resets 4pm (UTC)"
         emit(msg(sid, model, [{"type": "text", "text": text}]))
         emit(result(sid, model, text, ok=False, t0=t0))

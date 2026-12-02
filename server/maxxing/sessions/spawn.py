@@ -1,4 +1,4 @@
-"""Start a turn runner, and build the environment of a `claude` process.  STDLIB ONLY.
+"""Start a turn runner, and what every turn gets whatever its engine (base environment, vault keys, base policy).  STDLIB ONLY.
 
 Production: one transient systemd unit per runner (`systemd-run --collect --unit maxxing-<sid8>`),
 so a turn survives a browser close and a server restart. Tests/dev: MAXXING_SPAWN=direct starts a
@@ -6,7 +6,6 @@ detached subprocess (new session) instead.
 """
 from __future__ import annotations
 
-import json
 import os
 import pwd
 import re
@@ -19,34 +18,19 @@ import time
 from pathlib import Path
 
 from .. import config, cpu
+from ..engines import rules
+from ..engines.contract import Policy
 
 SERVER_DIR = Path(__file__).resolve().parent.parent.parent      # …/server
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-TUNING_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "MAX_THINKING_TOKENS", "CLAUDE_CODE_PROMPT_CACHE_TTL",
-              "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "CLAUDE_CODE_SUBAGENT_EFFORT", "FORCE_PROMPT_CACHING_5M",
-              "ENABLE_PROMPT_CACHING_1H", "DISABLE_PROMPT_CACHING", "ENABLE_TOOL_SEARCH",
-              "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "BASH_MAX_OUTPUT_LENGTH",
-              "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")  # never secrets: shown in `ps`
 EFFORTS = ("low", "medium", "high", "xhigh", "max")   # `claude --effort` of a session ("" = Claude Code's default)
-# Characters of a Bash command's output Claude keeps (Claude Code's own default is 30 000): every byte stays in the
-# conversation and is re-sent on each later call; the end of a longer output is cut, Claude sees it was cut.
-BASH_OUTPUT_MAX = 15000
-# Claude Code's own compaction inside a turn (between tool calls): it starts about 43k tokens below the window it is
-# given (measured with a 100k window: compacted at ~57k), so the window is the session threshold + this margin - a
-# long turn is summarized near `auto_compact_tokens` too, instead of growing up to ~1M.
-COMPACT_WINDOW_MARGIN = 45000
-COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX = 100000, 1000000     # the range Claude Code accepts
-# `claude_quiet_start`: no update check, telemetry or feature-flag fetch at start - measured 0.87 -> 0.52 s to the
-# first event, and ~900 fewer prompt tokens per call; the 1-hour prompt cache of subscriptions is unchanged.
-QUIET_START_ENV = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
-FORWARDED = ("MAXXING_STATE", "MAXXING_LISTEN_PORT", "MAXXING_CLAUDE_BIN", "MAXXING_SPAWN", "MAXXING_TELEGRAM_API",
-             "FAKE_CLAUDE_DIR", "LANG", "LC_ALL") + TUNING_ENV
+GENERIC_FORWARDED = ("MAXXING_STATE", "MAXXING_LISTEN_PORT", "MAXXING_SPAWN", "MAXXING_TELEGRAM_API", "LANG", "LC_ALL")
 
 
 # ---- environment ---------------------------------------------------------------------------
 def base_env() -> dict[str, str]:
     """os.environ with HOME set and ~/.local/bin + /usr/local/bin on PATH (where the official
-    installers put `claude`). A systemd unit starts with a bare environment, hence this."""
+    installers put the engines' CLIs). A systemd unit starts with a bare environment, hence this."""
     env = dict(os.environ)
     home = env.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
     env["HOME"] = home
@@ -62,18 +46,7 @@ def base_env() -> dict[str, str]:
     if managed.is_dir() and str(managed) not in path and not shutil.which("node", path=":".join(path)):
         path.insert(0, str(managed))
     env["PATH"] = ":".join(path)
-    own_dir = config.load_config().get("claude_dir")
-    if own_dir:
-        env["CLAUDE_CONFIG_DIR"] = own_dir
     return env
-
-
-def claude_bin() -> str:
-    """Claude executable: MAXXING_CLAUDE_BIN, else `claude` resolved on the fixed PATH."""
-    explicit = os.environ.get("MAXXING_CLAUDE_BIN")
-    if explicit:
-        return explicit
-    return shutil.which("claude", path=base_env()["PATH"]) or "claude"
 
 
 def _named_vault(names: list[str], path: str | None = "") -> dict[str, str]:
@@ -88,45 +61,23 @@ def _named_vault(names: list[str], path: str | None = "") -> dict[str, str]:
     return out
 
 
-def auth_env(secrets: dict | None = None, keys: list[str] | None = None, path: str | None = "") -> dict[str, str]:
-    """Claude credentials stored in secrets.json + the user's vault entries flagged `expose` that the topic `path`
-    may get ("" = the workspace root: only the keys not limited to topics).
+def vault_env(keys: list[str] | None = None, path: str | None = "") -> dict[str, str]:
+    """The user's vault entries flagged `expose` that the topic `path` may get ("" = the workspace root: only the keys
+    not limited to topics).
     keys: only these vault entries instead (an agent's turn sees the keys of its agent.json that its topic may get,
     nothing else)."""
-    s = secrets if secrets is not None else config.load_secrets()
-    if keys is None:
-        from .. import vault, vault_files
-        out = {**vault.exposed_env(path), **vault_files.exposed_files_env(path)}     # a file: its path
-    else:
-        out = _named_vault(keys, path)
-    if s.get("claude_oauth_token"):
-        out["CLAUDE_CODE_OAUTH_TOKEN"] = str(s["claude_oauth_token"])
-    if s.get("anthropic_api_key"):
-        out["ANTHROPIC_API_KEY"] = str(s["anthropic_api_key"])
-    return out
+    if keys is not None:
+        return _named_vault(keys, path)
+    from .. import vault, vault_files
+    return {**vault.exposed_env(path), **vault_files.exposed_files_env(path)}     # a file: its path
 
 
-def permission_args(mode: str) -> tuple[list[str], dict[str, str]]:
-    """CLI flags + env for a permission mode (bypass | sandbox | acceptEdits | default | ask). `ask` = default + the
-    approval tool (runner.approval_args): what is not pre-allowed waits for the user's Allow / Deny instead of being
-    refused. `sandbox` = acceptEdits + Claude Code's sandbox around the topic (agent_guard.topic_settings) + the
-    approval tool for what leaves it."""
-    if mode in ("acceptEdits", "sandbox"):
-        return ["--permission-mode", "acceptEdits"], {}
-    if mode in ("default", "ask"):
-        return ["--permission-mode", "default"], {}
-    if mode == "plan":                                       # read-only: explore, then propose a plan
-        return ["--permission-mode", "plan"], {}
-    env = {"IS_SANDBOX": "1"} if os.geteuid() == 0 else {}   # bypass refuses root otherwise
-    return ["--dangerously-skip-permissions"], env
-
-
-def compact_window(cfg: dict) -> int | None:
-    """CLAUDE_CODE_AUTO_COMPACT_WINDOW for `auto_compact_tokens` (None: automatic compaction is off)."""
-    limit = config.int_setting(cfg, "auto_compact_tokens")
-    if limit <= 0:
-        return None
-    return max(COMPACT_WINDOW_MIN, min(COMPACT_WINDOW_MAX, max(limit, 100000) + COMPACT_WINDOW_MARGIN))
+def engine_mode(mode: str) -> str:
+    """A permission mode of Harness as a TurnSpec's: `sandbox` = acceptEdits inside the topic's walls
+    (agent_guard.topic_policy) + the approval tool for what leaves them; `ask` = default + the approval tool: what
+    is not pre-allowed waits for the user's Allow / Deny instead of being refused."""
+    return {"sandbox": "acceptEdits", "ask": "default"}.get(mode, mode if mode in (
+        "acceptEdits", "default", "plan") else "bypass")
 
 
 def protected_paths() -> list[str]:
@@ -160,29 +111,22 @@ def _spellings(*dirs: Path) -> list[tuple[Path, ...]]:
     return [tuple(dirs), tuple(real(d) for d in dirs)]
 
 
-def deny_rules(cfg: dict) -> list[str]:
+def base_policy(cfg: dict) -> Policy:
+    """What every turn is refused, whatever its permission mode (engines/contract.py `Policy`, rules:
+    engines/rules.py)."""
     # Folder settings (a topic's permission mode lives in <topic>/.maxxing.json, inside the turn's working
-    # directory): Claude never edits them, or a stricter topic could switch itself back to bypass. The UI changes
-    # them through the server. Edit rules cover Write too.
-    rules = [f"Edit(/{config.workspace()}/**/.maxxing.json)",
-             f"Edit(/{config.workspace()}/infra.json)"]     # its servers are reached through ssh by the server
+    # directory): a turn never edits them, or a stricter topic could switch itself back to bypass. The UI changes
+    # them through the server. Edit rules cover writing too.
+    deny = [rules.edit(f"{config.workspace()}/**/.maxxing.json"),
+            rules.edit(f"{config.workspace()}/infra.json")]     # its servers are reached through ssh by the server
     if cfg.get("protect_secrets", True):
-        for p in protected_paths():                     # "//abs/path": an absolute path in Claude Code rules
-            rules += [f"Read(/{p})", f"Edit(/{p})"]
-    extra = cfg.get("claude_deny") or []
+        for p in protected_paths():
+            deny += [rules.read(p), rules.edit(p)]
+    extra = cfg.get("claude_deny") or []                # rules in Claude Code's own syntax, written by hand
     if isinstance(extra, str):                          # written by hand as one rule
         extra = [extra]
-    rules += [r for r in extra if isinstance(r, str) and r.strip()] if isinstance(extra, list) else []
-    return rules
-
-
-# Claude Code sends subagents to the background by default: the turn ends, then waits for a notification to carry on
-# (slower, and in Harness 91 % of the agents went there). Unless `background_agents` is on, each turn asks for
-# foreground agents - several in one message still run in parallel - and keeps background ones for when the user
-# asks for them.
-FOREGROUND_AGENTS = ("Subagents (Agent tool): run them in the foreground, always passing run_in_background: false, "
-                     "unless the user explicitly asks for a background agent. To run several at once, put several "
-                     "Agent calls in the same message: they run in parallel and their results come back in this turn.")
+    deny += [r for r in extra if isinstance(r, str) and r.strip()] if isinstance(extra, list) else []
+    return Policy(deny=deny)
 
 
 # A turn started by a scheduled job that reports every run (notify "always", queue item `silent_ok`): Claude may say
@@ -193,23 +137,13 @@ CRON_SILENT = ("This turn was started by a scheduled job. If there is nothing wo
 
 # Every level's CLAUDE.md imports its memory (`@memory.md`), but Claude Code follows an import from outside the
 # working folder only once the user approved it by hand in that folder (hasClaudeMdExternalIncludesApproved), which
-# a turn started by Harness never does: the memory of the levels above was never read. It is passed with the turn.
+# a turn started by Harness never does: the memory of the levels above was never read. It is passed with the turn
+# (unless the engine reads them itself: Engine.loads_upper_memory).
 UPPER_MEMORY = ("The CLAUDE.md files above this folder import their memory (`@memory.md`); Claude Code does not load "
                 "those imports in this turn, so here is what they hold, with the same standing as these CLAUDE.md "
                 "files (as written when this turn started):")
 UPPER_MEMORY_MAX = 12_000       # characters of one level's memory.md (the memory skill keeps them far shorter)
 CLAUDE_MD_HEAD = 256 * 1024     # bytes of a level's CLAUDE.md searched for its `@memory.md` import
-
-
-def _includes_approved(cwd: Path) -> bool:
-    env = base_env()
-    own = env.get("CLAUDE_CONFIG_DIR")
-    try:
-        f = Path(own) / ".claude.json" if own else Path(env.get("HOME") or Path.home()) / ".claude.json"
-        d = json.loads(f.read_text(encoding="utf-8"))
-        return bool(d["projects"][str(cwd)].get("hasClaudeMdExternalIncludesApproved"))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
 
 
 def _has_facts(text: str) -> bool:
@@ -241,13 +175,13 @@ def _read_head(f: Path, top: Path, size: int) -> str:
     return _head(real, size)
 
 
-def upper_memory(cwd: str, root: str) -> str:
+def upper_memory(cwd: str, root: str, engine_loads: bool = False) -> str:
     """The memory.md of the levels above the working folder, up to the workspace (project and workspace for a topic;
-    the topic too for an agent), for `--append-system-prompt`. "" outside the workspace, when there is none, or when
-    Claude Code loads them itself (imports approved for this folder)."""
+    the topic too for an agent), for the turn's instructions. "" outside the workspace, when there is none, or when
+    the engine loads them itself (`engine_loads`: Engine.loads_upper_memory)."""
     try:
         here, top = Path(cwd).resolve(), Path(root or "/").resolve()
-        if top == Path("/") or here == top or top not in here.parents or _includes_approved(here):
+        if top == Path("/") or here == top or top not in here.parents or engine_loads:
             return ""
     except (OSError, RuntimeError):     # RuntimeError: a link loop (Python 3.12)
         return ""
@@ -275,106 +209,15 @@ RECALL = ('When you need a fact that is not in your context (a past decision, a 
           "`memory-archive.md` files: what memory compaction took out of a memory.md.")
 
 
-def agents_args(cfg: dict, extra: str = "") -> list[str]:
-    """`--append-system-prompt` asking for foreground subagents, unless config `background_agents` is on, followed by
-    `extra` (the MCP servers not loaded, mcp_auto.py). One flag only: Claude Code keeps the last of several."""
-    parts = ([] if cfg.get("background_agents") else [FOREGROUND_AGENTS]) + [RECALL] + ([extra] if extra else [])
-    return ["--append-system-prompt", "\n\n".join(parts)]
-
-
-# Claude Code lists every skill (name + description) in each prompt within 1% of the context window (x4 characters):
-# 8,000 on a 200k model, where its own skills already take ~6,000 and those of Harness lose their description (picked
-# 13 times in 16 instead of 16, bench of 30/11). 3% fits them all; it is a ceiling, a listing costs only its length.
-SKILL_LISTING_FRACTION = 0.03
-SKILL_LISTING_MAX = 0.2                     # above: the list would crowd out the conversation, Claude Code's own is used
-
-
-def skill_listing_fraction(cfg: dict) -> float:
-    """The `skillListingBudgetFraction` of the turns: config `skill_listing_fraction` (0 = Claude Code's own), unless
-    the user's ~/.claude/settings.json sets it (theirs wins)."""
-    raw = cfg.get("skill_listing_fraction", SKILL_LISTING_FRACTION)
-    try:                                    # true is not a number here (float(True) = the whole context)
-        frac = SKILL_LISTING_FRACTION if isinstance(raw, bool) else float(raw or 0)
-    except (TypeError, ValueError, OverflowError):
-        frac = SKILL_LISTING_FRACTION
-    if not 0 < frac <= SKILL_LISTING_MAX:
-        return 0
-    try:
-        if "skillListingBudgetFraction" in json.loads((config.claude_dir() / "settings.json").read_text()):
-            return 0
-    except (OSError, ValueError, TypeError, RecursionError):  # a settings.json nested too deep: read every turn
-        pass
-    return frac
-
-
-def settings_args(cfg: dict, extra: dict | None = None, allow: list[str] | None = None) -> list[str]:
-    """`--settings` for the turn: deny rules (they apply in every permission mode, bypass included, and add to
-    the user's own settings files), + `allow` (the topic's "Always allow" rules: they pass without asking; deny
-    rules still win), + `extra` (an agent's sandbox and hooks, agent_guard.settings). One flag only."""
-    s: dict = {"permissions": {"deny": deny_rules(cfg)}}
-    frac = skill_listing_fraction(cfg)
-    if frac:
-        s["skillListingBudgetFraction"] = frac
-    if allow:
-        s["permissions"]["allow"] = list(allow)
-    if extra:
-        from maxxing import agent_guard
-        s = agent_guard.merge(s, extra)
-    text = json.dumps(s, separators=(",", ":"))
-    if len(text.encode()) <= SETTINGS_INLINE_MAX:
-        return ["--settings", text]
-    return ["--settings", str(_settings_file(text))]
-
-
-# one argument of a command line is at most 128 KiB (MAX_ARG_STRLEN): a larger `--settings` (an agent's sandbox in a
-# home folder of thousands of entries) goes in a file, named by its content (the same turn settings, the same file)
-SETTINGS_INLINE_MAX = 64 * 1024
-
-
-def _settings_file(text: str) -> Path:
-    import hashlib
-    d = config.state_dir("settings")
-    p = d / f"{hashlib.sha256(text.encode()).hexdigest()[:32]}.json"
-    try:
-        os.utime(p)                                 # in use again
-        return p
-    except FileNotFoundError:                       # new, or just removed by another turn's clean-up: written again
-        pass
-    now = time.time()
-    for old in d.glob("*.json"):                    # a week unused: gone (a running turn read its file at start)
-        try:
-            if old != p and now - old.stat().st_mtime > 7 * 86400:
-                old.unlink()
-        except OSError:
-            pass
-    tmp = d / f".{p.name}.{os.getpid()}.{threading.get_ident()}"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, p)
-    return p
-
-
-def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys: list[str] | None = None,
-               path: str | None = "") -> dict[str, str]:
-    """`path`: the topic of the turn, for the vault keys limited to some topics (see auth_env)."""
-    env = base_env()
-    cfg = config.load_config()
-    env.setdefault("BASH_MAX_OUTPUT_LENGTH", str(BASH_OUTPUT_MAX))
-    if cfg.get("claude_quiet_start", True):
-        env.setdefault(QUIET_START_ENV, "1")
-    window = compact_window(cfg)
-    if window:
-        env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", str(window))
-    env.update(auth_env(keys=keys, path=path))
-    env.update(permission_args(permission_mode)[1])
-    env.update({str(k): str(v) for k, v in (extra or {}).items() if ENV_NAME_RE.match(str(k))})
-    return env
-
-
 # ---- runner start --------------------------------------------------------------------------
 def unit_name(sid: str) -> str:
     return "maxxing-" + sid[:8]
+
+
+def forwarded() -> tuple[str, ...]:
+    """The environment names the runner unit receives: the generic ones + each engine's own (engines.forwarded_env)."""
+    from .. import engines
+    return GENERIC_FORWARDED + engines.forwarded_env()
 
 
 def _runner_cmd(sid: str) -> list[str]:
@@ -476,7 +319,7 @@ def unit_end_reason(unit: str | None) -> str | None:
 def _start_unit(sid: str) -> str:
     env = _runner_env()
     sets = []
-    for k in FORWARDED + ("HOME", "PATH", "PYTHONPATH"):
+    for k in forwarded() + ("HOME", "PATH", "PYTHONPATH"):
         if env.get(k):
             sets += ["--setenv", f"{k}={env[k]}"]
     base = unit_name(sid)

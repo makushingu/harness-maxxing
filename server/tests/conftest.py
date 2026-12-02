@@ -3,6 +3,7 @@ and a signed-in TestClient. Nothing here touches the real system."""
 from __future__ import annotations
 
 import os
+import pathlib
 import stat
 import tempfile
 import time
@@ -14,6 +15,8 @@ import pytest
 # before importing maxxing: never the real state dir (each test then gets its own, see `mx`)
 os.environ.setdefault("MAXXING_STATE", os.path.join(tempfile.gettempdir(), "mx-test-boot-state"))
 os.environ["MAXXING_SPAWN"] = "direct"
+# the vendors' own model lists and prices (models.dev) come from a small file, never from the network
+os.environ.setdefault("MAXXING_MODELS_DEV_URL", (pathlib.Path(__file__).parent / "data" / "models-dev.json").as_uri())
 os.environ["MAXXING_SYSTEM_TZ"] = "0"                # never switch the real system clock
 os.environ.setdefault("MAXXING_SANDBOX_CHECK", "0")  # agents' sandbox: never depends on bubblewrap here
 os.environ.setdefault("MAXXING_AUTH_CHECK", "0")     # no background `claude -p` check (tests opt in)

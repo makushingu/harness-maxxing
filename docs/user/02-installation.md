@@ -102,7 +102,7 @@ already has its own `node`: Harness Maxxing uses its copy, your programs keep th
 
 Each `maxxing update` moves them to the versions of the new release (installed next to the old ones, switched once
 they work). Claude Code is updated apart: by hand (`claude update`), or by the server when **Update Claude Code automatically**
-is on (Settings -> Claude, off by default). System packages (Caddy, ffmpeg, git...) get their
+is on (Settings -> Engine -> Claude Code, off by default). System packages (Caddy, ffmpeg, git...) get their
 security updates from `unattended-upgrades`.
 
 Open the link: the [onboarding](onboarding) does the rest.
@@ -321,6 +321,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=d
 | `SYSTEM_CLOCK` | `auto` | `follow` = the system zone follows yours (default on a fresh server), `keep` = never touch it (default on a server already in use; jobs still run at your times) |
 | `CLAUDE_DIR` | `~/.claude` (`~/.claude-harness` when Claude Code is already used and you keep the default answer) | Claude Code folder used by Harness Maxxing; set it to skip the question. Another folder (e.g. `/root/.claude-harness`) keeps it apart from a Claude Code you already use on this server: its own skills, global `CLAUDE.md`, conversations and sign-in; your `~/.claude` is not touched. Bring skills over one by one when you need them |
 | `RESTORE_FROM`, `RESTORE_TOKEN` | – | restore an existing memory backup (see below) |
+| `ENGINE` | asked (`claude-code` without a terminal) | the engine every session runs on: `claude-code`, `codex` (beta) or `opencode` (beta); Claude Code is installed in every case, Settings -> Engine changes it later |
 | `RESTORE_TRUST` | `0` | `1` = turn on what the restore brought back and kept off (scheduled jobs, extensions, Claude Code hooks, local MCP servers, customizations of the product) without asking |
 | `CLAUDE_TOKEN` / `ANTHROPIC_API_KEY` | – | optional: Claude credentials stored right away |
 | `FIREWALL` | `auto` | `auto` = ufw only on a server with nothing else exposed (an active ufw is kept, rules added), `1` = always, `0` = never (security updates and fail2ban are still set up) |

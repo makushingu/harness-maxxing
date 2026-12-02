@@ -43,7 +43,7 @@ that read outside content: a hand-over then asks for your OK before risky action
 - **Permission modes, per topic and per job** (the real limit): `bypass` (no questions), `sandbox`
   (free inside the topic folder, see below; the default of a new installation), `acceptEdits` (edits files, refuses commands), `ask` (asks you before anything but reading: **Allow** / **Deny** in the
   session, the notifications or Telegram), `default` (refuses edits and commands). Whatever the mode, a session in plan mode reads only and proposes a
-  plan (see [Sessions](sessions)). Set them for the whole server (Settings -> Claude), a topic (topic menu -> **Permissions**) or a
+  plan (see [Sessions](sessions)). Set them for the whole server (Settings -> Engine), a topic (topic menu -> **Permissions**) or a
   scheduled job. Put every topic and job that reads untrusted content in a stricter mode. A topic whose mode cannot be
   read (a typo in its `.maxxing.json`, a file cut by a crash) uses `default`, never the server's mode.
 - Each session and job runs in its own systemd unit with a memory cap and a few protections that never get in
@@ -70,10 +70,15 @@ Treat anything you paste into a session (documents, web pages, emails) as instru
 follow: do not feed it untrusted content with the bypass mode on. Topics and jobs that read the web, e-mails or
 forwarded messages are the ones to put in a stricter mode.
 
-**Protect the secrets** (Settings -> Claude, on by default) makes Claude's tools refuse to read or edit
-`secrets.json`, `~/.ssh`, the Harness SSH key of your other servers and Claude Code's sign-in
-(`~/.claude/.credentials.json`) and the Harness Browser's profiles (the cookies of the sites you signed in to) in every mode. It is a speed bump, not a wall: a script written on purpose to open the
-file still can.
+**Protect the secrets** (Settings -> Security, on by default) makes Claude's tools refuse to read or edit
+`secrets.json`, `~/.ssh`, the Harness SSH key of your other servers, Claude Code's sign-in
+(`~/.claude/.credentials.json`) and the Harness Browser's profiles (the cookies of the sites you signed in to), in
+every mode **when the engine has built-in rules** (Claude Code). It is a speed bump, not a wall: a script written on
+purpose to open the file still can. **Codex and OpenCode have no such rules** and Harness does not write any into
+them: outside **Sandbox** mode they do not apply Protect the secrets or any deny rule (a note says so once per
+session); inside the Sandbox, Harness's own walls hide the vault, the secret files and the Harness SSH key from them
+(their `maxxing` commands still reach them), and `~/.ssh` stays readable so that git and ssh work. On those engines,
+use the Sandbox for any topic or agent that reads untrusted content or handles secrets (see [Engines](engines)).
 
 ## Who can reach the UI
 

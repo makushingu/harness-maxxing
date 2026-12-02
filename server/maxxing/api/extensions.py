@@ -174,7 +174,7 @@ async def ui_kit(request: Request):
 
 
 def _own_file(ext: extensions.Extension, name: str) -> Path:
-    """`name` inside the extension's folder, resolved: a link to a file outside it (~/.claude/.credentials.json...) is
+    """`name` inside the extension's folder, resolved: a link to a file outside it (an engine's sign-in file...) is
     never served."""
     try:
         p = (ext.dir / name).resolve(strict=True)

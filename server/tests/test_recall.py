@@ -52,10 +52,15 @@ def test_one_word_too_many_still_finds(client, mx, capsys):
     assert search.fts_query_any("the and for") is None                              # only common words: no query
 
 
-def test_every_session_is_told_to_search():
+def test_every_session_is_told_to_search(mx, monkeypatch):
+    from maxxing.engines import claude_code, contract as C
+    real = config.load_config
     for cfg in ({}, {"background_agents": True}):
-        argv = spawn.agents_args(cfg, "HINT")
-        assert argv[0] == "--append-system-prompt" and "maxxing search" in argv[1] and argv[1].endswith("HINT")
+        monkeypatch.setattr(config, "load_config", lambda cfg=cfg: {**real(), **cfg})
+        argv = claude_code.Driver().launch(C.TurnSpec(session="s", cwd="/tmp", thread="t",
+                                                      system=spawn.RECALL + "\n\nHINT")).argv
+        text = argv[argv.index("--append-system-prompt") + 1]
+        assert "maxxing search" in text and text.endswith("HINT")
 
 
 def test_search_in_a_folder_finds_its_memory_files(client, mx, capsys):

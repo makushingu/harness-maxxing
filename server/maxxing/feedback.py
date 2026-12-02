@@ -39,7 +39,7 @@ _MAGIC = {"image/png": b"\x89PNG", "image/jpeg": b"\xff\xd8\xff", "image/webp": 
 FORCED_NOTE = "\n\n[Sent anyway: the sender's own Harness had answered this message]"
 
 CHECK_TIMEOUT_S = 90
-CHECK_TOOLS = "Read,Grep,Glob"     # read-only: the check looks things up, it changes nothing
+CHECK_TOOLS = ("read", "search")     # read-only: the check looks things up, it changes nothing
 MAX_ANSWER = 6000
 MAX_PROMPT = 4000
 ENTERPRISE_URL = "https://harness-maxxing.com/#enterprise"
@@ -229,7 +229,8 @@ def parse_check(text: str, topics: list[dict], message: str = "") -> dict:
 
 
 def _ask(kind: str, message: str, topics: list[dict]) -> str | None:
-    """One read-only `claude -p` call (no saved thread) in the help topic -> its reply, None when it did not answer."""
+    """One read-only call of the active engine (no saved thread) in the help topic -> its reply, None when it did not
+    answer."""
     from . import workspace
     from .sessions import spawn
     cfg = config.load_config()
@@ -238,11 +239,7 @@ def _ask(kind: str, message: str, topics: list[dict]) -> str | None:
         cwd = str(workspace.topic_dir(workspace.topic_path("system", "help")))
     except (OSError, ValueError):
         cwd = str(config.state_dir("claude-titles"))
-    model = (cfg.get("default_model") or "").strip()
     system = CHECK_PROMPT.replace("__DOCS__", str(docs)).replace("__ENTERPRISE__", ENTERPRISE_URL)
-    cmd = [spawn.claude_bin(), "-p", "--output-format", "json", "--tools", CHECK_TOOLS, "--allowedTools", CHECK_TOOLS,
-           "--add-dir", str(docs), "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
-           *spawn.settings_args(cfg), "--append-system-prompt", system] + (["--model", model] if model else [])
     lines = [f"Type chosen by the user: {kind if kind in TYPES else 'other'}",
              f"Harness Maxxing version: {license.disk_version()}",
              "What this installation changed (a bug there is not the team's):", *_local_changes(),
@@ -251,20 +248,13 @@ def _ask(kind: str, message: str, topics: list[dict]) -> str | None:
     lines += ["", "<feedback>", message.replace("</feedback", "< /feedback"), "</feedback>"]  # the closing tag: ours only
     # a lone surrogate (the message, a folder name that is not UTF-8) cannot be written to the pipe
     text = "\n".join(lines).encode("utf-8", "replace").decode("utf-8")
-    try:
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=CHECK_TIMEOUT_S,
-                           cwd=cwd, env=spawn.claude_env(None, "default"), start_new_session=True)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        log.info("feedback check failed: %s", e)
+    from . import engines
+    r = engines.quick(text, small=False, tools=CHECK_TOOLS, add_dirs=[str(docs)], timeout=CHECK_TIMEOUT_S, cwd=cwd,
+                      guarded=True, append_system=system)
+    if not r["ok"]:
+        log.info("feedback check failed: %s", r["error"])
         return None
-    try:
-        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except ValueError:
-        data = {}
-    if r.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
-        log.info("feedback check failed: exit %s", r.returncode)
-        return None
-    return str(data.get("result") or "")
+    return r["text"]
 
 
 def check(kind: str, message: str) -> dict:

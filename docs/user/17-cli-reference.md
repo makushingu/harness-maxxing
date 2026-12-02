@@ -373,7 +373,7 @@ See [Harness Browser](33-browser.md).
 | `maxxing local-models key new NAME` / `key revoke ID` | another key (shown once) / stop a key |
 | `maxxing local-models server add URL` / `server rm URL` | serve an OpenAI-compatible engine the scan does not find (another port or machine) |
 
-See [Local models](40-local-models.md).
+See [Local models](52-local-models.md).
 
 ## Memory and sessions
 

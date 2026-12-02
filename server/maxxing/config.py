@@ -70,6 +70,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # (the same as "Compact"): long sessions stop re-sending their whole history. 0 = off. This threshold and the two
     # below follow the model: never above its context window - 70k (sessions/resume.fit), 130k on a 200k model.
     "auto_compact_tokens": 300000,
+    "engine_raw_log_days": 3,           # what the engine printed, kept apart for debugging (0 = not kept)
     # Idle compaction: a message that comes back to a session after its prompt cache expired (last call more than
     # idle_compact_after_s ago) with a context of at least idle_compact_tokens is preceded by the same summary turn:
     # the history would be re-sent uncached anyway. 0 = off; a lower non-zero value is raised to 20000.
@@ -115,6 +116,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "browser_feature": False,          # Settings -> Features: the Harness Browser (one Chromium for the user, sessions, agents)
     "browser": {},                     # its settings (maxxing/browser DEFAULTS: sites, sign-ins, asks, sleep)
     "devices_feature": False,          # Settings -> Features: Devices (Claude uses the user's computers and phones)
+    "engine": "claude-code",           # Settings -> Engine: THE engine of the whole of Harness (engines.active)
+    "engines": {},                     # per engine settings: {<engine id>: {"model", "small_model", "favorites"}}
+    "providers": {},                   # Settings -> Providers: {"openrouter": {"key": "<vault entry>"}}
     "local_models_feature": False,     # Settings -> Features: Local models (Ollama & co. behind one address and API keys)
     "local_models_backends": [],       # its OpenAI-compatible servers added by hand (base URLs, local_models.py)
     "jarvis_feature": False,           # Settings -> Features: Jarvis (one assistant who runs Harness: jarvis.py)
@@ -170,6 +174,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "alert_spend_factor": 3.0,
     "alert_turn_usd": 0.0,
     "alert_tool_errors": True,
+    # Settings -> Providers: a turn stopped by the usage limit runs again under another subscription account of
+    # its engine (engines/accounts.py): sessions, agents and scheduled jobs
+    "account_auto_switch": False,
     "plan_alert_pct": 80,              # ...a window of the Claude plan (5 hours, 7 days) is that much used (0 = off)
 }
 

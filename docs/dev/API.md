@@ -106,10 +106,10 @@ Session = {
   sent_items: [{text, attachments: [path], source, voice?:[path], client_ids?}],  // sent but not in the log yet (held at the head while a summary runs first, or its turn starting; text cut at 4000 chars): the thread shows them as sent, also after a reload or in another window
   created, updated, turns, cost_usd,
   model: string,                      // chosen ("" = default)
-  effort: string,                     // `claude --effort` of the next turns: low|medium|high|xhigh|max, "" = Claude Code's default
+  effort: string,                     // reasoning effort of the next turns (the levels of the engine's `CAPS`: low|medium|high|xhigh|max), "" = the engine's default
   real_model: string|null,            // model that actually answered last turn (from the log)
   context_tokens: int|null,           // last turn input+cache tokens
-  context_window: int|null,           // context window of the model of the last turn (Claude Code `modelUsage[..].contextWindow`, e.g. 1000000); null = unknown
+  context_window: int|null,           // context window of the model of the last turn (`result.context_window`, e.g. 1000000); null = unknown
   archived: bool, favorite: bool, notify: bool, push: bool,
   source: "web"|"telegram"|"cron",
   cron: bool,                         // started by a scheduled job (not mirrored on Telegram)
@@ -134,7 +134,7 @@ Session = {
 | POST | `/api/sessions/{id}/messages` | `{text, attachments?:[filepath], voice?:filepath, client_id?, mentions?:[{kind: jarvis|session|agent|team, ref}]}` (`mentions`: the @ of the composer, refs from `/mentions` below; the server resolves them (unknown ones and the session itself dropped, at most 8) and adds to the prompt, not to the displayed message, the command that writes to each (`maxxing sessions send` / `agents send` / `team send`); its `user` event keeps `mentions: [{kind, ref, label, group?, avatar?}]` (never the command), drawn as chips; `client_id`: the sender's own id for the message, `[A-Za-z0-9_-]{1,64}`, kept in `client_ids` of its queue item (`queue_items`) and of its `user` event, so a page reloaded mid-send can tell whether it arrived; `voice`: a voice message sent directly - uploaded first with `/api/uploads`, queued at once, transcribed by the server, then its transcript is the prompt) | `{queued:bool, session:Session}` · `409 voice_off` (transcription not ready) |
 | GET | `/api/sessions/{id}/mentions` | - | `{items:[{kind: jarvis|session|agent|team, ref, label, hint, state?, avatar?, group?}]}`: who the composer's @ can name - Jarvis (its feature on, not from its own conversations: one row `ref: jarvis`, its conversation of the moment), the other sessions (running first, then the most recent 60, not archived, no agent chats, none of Jarvis's conversations), the agents (Agents page on), the Team contacts and groups (Team page on) |
 | DELETE | `/api/sessions/{id}/queue` | – | clears queued messages |
-| POST | `/api/sessions/{id}/ask` | `{question}` | `{answer, cost_usd, duration_ms}` — side question: Claude answers from a throwaway copy of the session's thread (read-only, nothing saved: the running turn, queue and log are untouched). 409 `no_thread` (never answered yet) / `busy` (one already running for this session), 429 (2 running), 504 (240 s) |
+| POST | `/api/sessions/{id}/ask` | `{question}` | `{answer, cost_usd, duration_ms}` — side question: Claude answers from a throwaway copy of the session's thread (read-only, nothing saved: the running turn, queue and log are untouched). 409 `no_thread` (never answered yet) / `busy` (one already running for this session) / `engine_unsupported` (the active engine has no side questions: `engines.CAPS[…].aside`) / `no_thread` also when the session's current thread is not the active engine's (it has not answered on it yet), 429 (2 running), 504 (240 s) |
 | POST | `/api/sessions/{id}/queue/take` | – | `{messages:[{text, attachments}], session}` — removes the queued user messages and returns them (the composer's **Edit**: they come back in the composer and are sent again as a normal message) |
 | POST | `/api/sessions/{id}/hide` | `{at, hidden=true}` | `{ok}` — hides (or shows again) the user message whose `at` is given: appends `{type:"mx_hide", ref, hidden}` to the raw log (nothing is erased; Claude's own thread is untouched), streamed as a `hide` event; 404 when no user message has that `at`, nothing written when it is already in that state. The UI offers it for a message whose turn ended without any answer (stopped) and drops that turn's rows |
 | POST | `/api/sessions/{id}/inject` | – | `{injected:bool, reason, session}` — **Add to plan**, without interrupting: the queued user messages become ONE message written into the running turn (SIGUSR2: the runner writes it to Claude's stream-json stdin), read by Claude at its next step, between two tool calls. When the runner cannot write it (the turn just ended), the message stays queued and runs after the turn - never lost, never sent twice. `injected: false` with `reason`: `idle` (no turn running / nothing queued), `unsupported` (a runner from before this route), `summary` (a compact / hand-off summary runs), `voice` / `plan` (voice messages and plan approvals run as their own turn: steer or wait) |
@@ -153,7 +153,7 @@ Session = {
 | GET / POST | `/api/sessions/open` | POST `{open?:[id], close?:[id], order?:[id], tabs?:bool, front?:id}` | `{ids:[id]\|null, rev, tabs?, front?}` — the sessions open on screen, shared by every browser of the user (a column on a computer, a tab on a phone), with the Tabs / Zones mode and the session in front last chosen on one of them: ids in the order they were opened, `null` while no browser has shared its own; `rev` grows with each change (a browser ignores an answer older than the one it applied). POST opens, closes, then sorts by `order` (ids it does not name stay after); bus topic `open_sessions`. A deleted session leaves the list |
 | POST | `/api/uploads?path=<topic path>` | multipart `file` (multi) | `{files:[{path, name, size, mime}]}` saved in `<topic>/attachments/YYYY-MM/` · each file `413 too_large` over `upload_max_mb`, `507 disk_full` when it would leave less than `upload_min_free_mb` free on the destination disk (all or nothing: the files saved before it in the same request are removed); the whole request is capped at 10 files' worth (see Conventions) |
 
-`from`/`next`/`start`/`before` = byte offsets in the raw log (always line boundaries). Backward reads scan at
+`from`/`next`/`start`/`before` = byte offsets in the session's log (`<state>/sessions/<id>.log`, Harness events: always line boundaries; what the engine printed is in `<state>/engine-raw/<id>.log`, never served). Backward reads scan at
 most 64 MB per call (then `more_before` with the `start` reached; a single line longer than that is skipped). A `task` whose `task_started` line is before the
 page gets that line's `kind`/`background`/`description`/`agent_type` on its first event of the page (looked up at
 most 32 MB further back, found or not remembered per log file). The runner clips tool outputs before
@@ -170,15 +170,32 @@ previous night — open streams then receive `reset`. **Event** (normalised):
   // from?: {kind: session|agent|cron|feed|mail|group|manual|cli|github|system, title?, path?, session?,
   //         reports?:[{id, outcome: done|asks|failed}]} - not typed by the owner (shown as a card); shown?: the part
   //         of the text meant for the owner (the rest is instructions for Claude)
+  // client_ids?:[str] - the web pages' ids of the message(s) it carries (a reload checks them) ·
+  // injected?:true - added to a running turn (POST /inject), not the start of a turn ·
+  // mentions?:[{kind: jarvis|session|agent|team, ref, label, group?, avatar?}] - the @ of the composer (drawn as chips)
 {type:"voice_text", text, error:str|null, stopped?:true, at}   // transcript of the voice message just above (error: not transcribed, nothing sent to Claude)
-{type:"assistant", text, at}                       // markdown
+{type:"assistant", text, error?, at}                // markdown; error = the API refused the call (short code: rate_limit, server_error…)
 {type:"thinking", text, at}
-{type:"tool_use", id, name, input, input_lines?, summary, at}     // summary = one-line human string ("Read src/app.py", "Bash: ls -la")
+{type:"tool_use", id, name, kind, server?, paths?, input, input_lines?, summary, at}   // summary = one-line human string ("Read src/app.py", "Bash: ls -la")
+                                                    // name = the engine's own tool name (a label, nothing else: Claude Code `Bash`, OpenCode `bash`…);
+                                                    // kind = what it does, one of shell|read|write|edit|search|fetch|web_search|mcp|subagent|todo|
+                                                    // skill|plan|ask_user|other: the UI draws by kind, on every event (the server translates old sessions);
+                                                    // server = the MCP server (kind mcp); paths = the files written (kinds write / edit);
+                                                    // input, whatever the engine, for the kinds: shell {command, description?, run_in_background?} ·
+                                                    // read {file_path, offset?, limit?} · write {file_path, content} · edit {file_path, old_string,
+                                                    // new_string} or {file_path, edits:[{old_string,new_string}]} · search {pattern, path?} ·
+                                                    // fetch {url, prompt?} · web_search {query} · subagent {description, prompt, subagent_type?} ·
+                                                    // todo {todos:[{content, status: pending|in_progress|completed}]} · skill {skill}; other kinds: as given
                                                     // input text fields over 20,000 chars are clipped; input_lines = {field: real line count} of the clipped top-level ones
 {type:"tool_result", tool_use_id, text, is_error, at}   // text truncated to 20 kB
-{type:"init", model, cwd, at, same?}        // same: a turn of a Claude process that already ran one (its background tasks run on)
-{type:"result", ok, cost_usd, duration_ms, model, usage:{input,output,cache_read,cache_write}, at}   // cost_usd = this turn only (the raw total_cost_usd is the thread's running total)
-{type:"note", text, level:"info"|"warn"|"error", at}   // compact, handoff, resume fallback, stop…
+{type:"init", model, cwd, engine, at, same?}        // engine: claude-code|opencode|codex; same: a turn of a Claude process that already ran one (its background tasks run on)
+{type:"result", ok, cost_usd, duration_ms, model, usage:{input,output,cache_read,cache_write}, at,
+         stop_reason?, cost_kind?, context_tokens?, context_window?, errors?}   // cost_usd = this turn only (Claude Code reports its thread's running total, the server keeps the difference; the other engines report the turn's cost)
+                                                    // stop_reason: done|error|interrupted|budget|auth|rate_limit|resume_lost · cost_kind: reported (said by the
+                                                    // engine) | estimated (from its tokens) | none (unknown) · context_* = the context of the last call · errors = short texts
+{type:"note", text, level:"info"|"warn"|"error", failed?:true, at}   // compact, handoff, resume fallback, stop…; failed: the turn's process ended on a failure
+{type:"changes", n, repos:[{root, name, branch, approx, add, del, files, more}], at}   // what turn n changed in git repositories (Changes view);
+                                                    // files = [{path, old, status, add, del, binary}] (the first ones; more = how many are left out)
 {type:"hide", ref, hidden, at}                      // ref = `at` of a user event: hidden (true) or shown again{type:"task", id, tool_use_id?, at, state?, kind?, background?, description?, agent_type?, activity?, last_tool?, tokens?, tools?, duration_ms?, summary?}
                                                     // background work of Claude Code (task_started / _progress / _updated / _notification):
                                                     // a partial update, merged on `id`; `tool_use_id` = the Agent / Bash call that started it.
@@ -423,7 +440,9 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
     value that is not only ${KEY} references (an auth scheme word aside; Content-Type, Accept... stay), the
     user:password and query values of url)
   literal_secret:bool, keys:[vault names referenced as ${KEY}],
-  state:"connected"|"needs_auth"|"failed"|"pending"|"unknown", detail, checked_at, approved? (project scope)}
+  state:"connected"|"needs_auth"|"failed"|"pending"|"unknown", detail, checked_at, approved? (project scope),
+  engine_auth:[engine label] (engines for which its Claude Code OAuth sign-in had expired when they needed it:
+    "To reconnect for <engine>", Connect signs in again; engines/mcp_bridge.py)}
 ```
 | Method | Path | Body | Response |
 |---|---|---|---|
@@ -435,6 +454,58 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
 | POST | `/api/mcp/login` | `{id}` | `{login, url}` - runs `claude mcp login --no-browser` in a pseudo-terminal; replaces an attempt already open for that server · `400 no_login_url`, `404 folder_missing\|not_found` (no such server), `429 too_many_logins` (4 attempts of other servers open), `500 no_claude\|cli_failed` |
 | POST | `/api/mcp/login/{login}` | `{redirect}` (the localhost callback URL, 8,192 characters at most) | `{ok, message}` · `400 bad_redirect\|login_failed`, `404 login_expired` (also cancelled meanwhile), `409 busy` (already being finished), `504 timeout` |
 | DELETE | `/api/mcp/login/{login}` | – | `{ok}` |
+
+## Engines
+`maxxing/engines/` + `api/engines.py` (docs/dev/ENGINES.md). **One active engine for the whole of Harness** (config
+`engine`, default `claude-code`): every session (archived ones too), agent, Jarvis, cron, Telegram message and internal
+one-shot call runs on it. No per-session engine and no fallback: a turn the active engine cannot do is refused with
+the reason (session `note` of kind `error`), the UI greys it. Config: `engines.<id>.{model, small_model, favorites}`
+(Claude Code's model = `default_model`). Session meta: `csid_engine` (the thread key `<engine>` or
+`<engine>@<provider>`), `engine_threads`, `thread_log_at`; the public `Session.engine` = the engine of its current thread.
+
+`Engine` = `{id, label, vendor, status:"ready"|"beta"|"planned", rules:"native"|"sandbox", auth:["subscription"|"api_key"], resume,
+steer, inject, aside, plan_mode, approvals, modes:[permission modes], sandbox:"native"|"harness"|"none", memory:"native"|"injected",
+skills, mcp, cost:"reported"|"estimated"|"tokens"|"none", quotas, effort:[levels], models:"default"|"provider", images, thinking,
+agents, oneshot, via:[provider], subagents, ask_user, voice, installed:version|true|null, pinned:version|null, installing,
+settings:{model, small_model, favorites:[model]}, providers:[{id, label, kind:"subscription"|"key", connected:bool|null}],
+needs:["install"|"signin"|"key"|"planned"], ready, signed_in?, login:"device"|"", note:[string]}`
+(the capability table: what Harness does TODAY with each engine, `engines.CAPS`, + its state, its module's `info`).
+`status` `beta` = every engine but the reference (a dropped module that says `preview` is read as `beta`). `rules` says
+who applies Harness's deny rules, "Protect the secrets" and an agent's rules: `native` (the engine, in every mode) or
+`sandbox` (Harness's walls, in Sandbox mode only; outside it a plain session runs with no rule applied and an agent with
+forbidden tools, deny rules or rules of its own is refused: `ENGINE_REFUSED`). `login` is `device` when the engine has a
+sign-in by code (the `/login` routes below). `note` is a list of short English sentences from the engine module's `NOTE`
+(a string there is one item; at most 10, 300 characters each; the interface shows them after the lines it generates from
+the capabilities, for an engine it has no translated text for).
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/engines` | – | `{active, default, engines:[Engine], problems:{<id>: reason}}` (`problems`: engine modules that could not be loaded) |
+| PUT | `/api/engines` | `{engine?, settings?: {<id>: {model?, small_model?, favorites?:[model]}}}` | same as GET · `settings` first (`engines.settings_changes`: at most 40 favourites), then `engine` switches the whole of Harness (every session at its next message) · `400 bad_engine` (unknown), `400 bad_model` (not a model that engine runs: `engines.model_fits`), `409 not_ready` (message = what it lacks: not installed, not signed in, its model's provider key not selected, not available yet) |
+| GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode, agents if it has none, agents with a sandbox / approvals / forbidden tools / own rules it cannot give (`rules: sandbox` engine and the Sandbox off), permission modes in use it cannot do): counts only · `404 bad_engine` |
+| GET | `/api/engines/models?engine=` | – | `{engine, label, default, models:[{id, provider, base:bool, missing:"" \| reason, free:bool}]}` - the chat's model list (composer, new session, Telegram) of the active engine (or `engine`): its own models, then its favourites; `missing` = its provider has no key selected (shown, not usable) · `404 bad_engine` |
+| GET | `/api/engines/{id}/catalog` | – | `{engine, groups:[{provider, label, connected:bool\|null, models:[{id, name, free}]}]}` - every model it could run, by provider (to pick favourites: OpenCode's catalogue; the engine's own list + the catalogues of its `via` providers) · `404 bad_engine` |
+| POST | `/api/engines/{id}/install` | – | same as GET, once the pinned version is installed (a download: minutes) · `400 bad_engine` (its module has no `install`: Claude Code updates itself), `409 busy`, `502 install_failed` |
+| POST | `/api/engines/{id}/login` | – | `{state:"waiting"\|"done"\|"failed"\|"idle", url, code, error}` - starts the engine's sign-in by a code (its module's `login_device`; Codex: `codex login --device-auth`) · `404 no_login` (the engine has no sign-in of its own) · `409 not_installed` |
+| GET | `/api/engines/{id}/login` | – | the same object: `waiting` until the code is entered, then `done` (bus `engines`) or `failed` (`error`: what to do) |
+| DELETE | `/api/engines/{id}/login` | – | the same object, the sign-in in progress cancelled (`login_cancel`) |
+| GET | `/api/engines/{id}/accounts` | – | `{accounts:[{id, label, active, limited_until (epoch, 0 = free), added}], auto:bool, can_add:bool, pending:bool}` - the subscription accounts of an engine (`engines/accounts.py`; the live credential becomes "Account 1" on first read). **Never a credential**, not even masked. `auto` = config `account_auto_switch`, set with `PUT /api/settings`; `pending` = "Add an account" is waiting for its sign-in (15 min) · `404 no_accounts` (an engine whose module has no `account_capture` / `account_apply`) |
+| POST | `/api/engines/{id}/accounts` | `{label?}` (40 chars) | the same object - "Add an account": the NEXT successful sign-in of that engine (`POST /api/claude/auth` with a token, the device-code login) is stored as a new account and becomes the active one; the current credential is captured first. The UI then runs the engine's own sign-in · `404 no_accounts` |
+| POST | `/api/engines/{id}/accounts/{aid}/use` | – | the same object - makes it the live account (a running turn keeps its own) · `404 not_found` |
+| PATCH | `/api/engines/{id}/accounts/{aid}` | `{label}` | the same object · `400 invalid` (empty), `404 not_found` |
+| DELETE | `/api/engines/{id}/accounts/{aid}` | – | the same object - removes it (the active one: another takes its place; the last one: signed out); `aid` = `pending` cancels an "Add an account" · `404 not_found` |
+
+Bus topic `engines` (also on a provider change). `/api/usage` gains `engine`: the active engine and what pays its default model, `{id, label, model, provider, provider_label, quota}` (`provider` `claude` = the Claude plan of the same payload; `openrouter` = `quota` `{used, limit, remaining}` in dollars of the selected key, `limit` / `remaining` null without a limit; another provider: `quota` null).
+
+## Providers
+`maxxing/providers.py` + `api/providers.py`: who the models are paid to (a subscription its engine signs in to, or an
+API key of the vault). Config `providers.<id>.key` = the NAME of the vault entry selected for a key provider (never
+taken without being chosen).
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/providers?usage=1` | – | `{providers:[{id, label, kind, engines:[id], env, url, key?, connected?, suggested?, usage?}], keys:[vault entry names]}` - `key`: the entry selected (key providers), `connected`: selected and still in the vault, `suggested`: an entry named like `env` not selected yet, `usage` (`usage=1`, OpenRouter): `{used, limit, remaining, free_tier}` in dollars |
+| PUT | `/api/providers/{id}` | `{key: "<vault entry>" \| ""}` | same as GET · `404 bad_provider` (unknown or a subscription), `400 no_key` (no such vault entry) |
 
 ## Devices
 `maxxing/devices/` + `api/devices.py`, feature `devices_feature` (Settings -> Features, off by default). The person's
@@ -616,13 +687,14 @@ Agent  = {path, project, topic, name (folder slug), display_name, description, a
           permission_mode, allowed_tools, disallowed_tools, telegram, approvals, trust_outside, keys, limits: Limits,
           triggers: [Trigger], sandbox: bool (false when missing: agents made before the sandbox; new ones: false, true with a mailbox or a feed trigger),
           domains: [host] (sandbox network allow list, "*.x" ok), writable: [folder of the topic, "." = all],
-          rules: [{tool: "Bash"|"Write"|"Edit"|"WebFetch"|"*", match, reason}], subagent: bool,
+          rules: [{tool: "shell"|"write"|"edit"|"fetch"|"*", match, reason}], subagent: bool,
           created, session_count, archived_count, running, unread}
 Status = {cost_today: number (USD, sessions of the agent today), runs_last_hour: int, last_run: AgentMessage|null
           (last result or skip), failed_seen: bool (that last run failed and was marked as read: `seen` `errors`), running_now: int, running_sessions: [{id, title, started}],
           thread_unread: int (results after the last `seen`), waiting: int (approval requests pending),
           alerts: int (its open, unread feed alerts other than requests: failed run, budget, runs/h, broken trigger)}
-Rule   = {tool: "Bash"|"Write"|"Edit"|"WebFetch"|"*", match: string, reason: string}
+Rule   = {tool: "shell"|"write"|"edit"|"fetch"|"*", match: string, reason: string}   # a kind of tool; the old names
+         (Bash, Write, Edit, WebFetch) are still accepted and saved as the kind; matching is by kind (engines/rules.py)
 Avatar = {color (outfit), skin, hair, hair_color, face, accessory}   each one of the names listed by GET /api/agents (unknown -> default)
 Limits = {usd_per_day: 2.0 (0 = none), runs_per_hour: 6 (0 = none), timeout_s: 1800, debounce_s: 60,
           approval_timeout_s: 1800}
@@ -647,8 +719,8 @@ create <p>/<t>/<a> | show | cron | webhook | watch | export <agent> | import <fi
 
 ## Sandbox, rules, subagents (agent_guard.py, agent_format.py)
 
-A turn in an agent folder gets one `--settings` (spawn.settings_args merges the server deny rules with
-`agent_guard.settings`): with `sandbox`, `sandbox: {enabled, allowUnsandboxedCommands: false, failIfUnavailable: true,
+A turn in an agent folder gets one `--settings` (`claude_code.policy_settings` of the server's base policy merged with
+`agent_guard.policy`): with `sandbox`, `sandbox: {enabled, allowUnsandboxedCommands: false, failIfUnavailable: true,
 autoAllowBashIfSandboxed: true, excludedCommands: ["maxxing:*"], filesystem: {denyRead: secret_paths(), allowWrite:
 [agent folder, writable...]}, network: {allowedDomains: domains}}` + `permissions.deny` Read/Edit on the same secret
 paths (the sandbox covers shell commands only) + `permissions.allow` `Bash(maxxing:*)` (an excluded command still needs a
@@ -722,8 +794,12 @@ Claude Code): every tool call that is not pre-allowed (`allowed_tools`) waits fo
 decided with `by: "telegram"`); the message is edited when the request ends, wherever it was answered.
 
 ```
-Approval { id: string (16 hex), session: string, agent_path: string, tool: string, input: object (clipped, secrets
-           redacted), summary: string ("Bash: git push"), at: number, expires: number,
+Approval { id: string (16 hex), session: string, agent_path: string, tool: string (the engine's own name),
+           tool_kind: string (shell|read|write|edit|search|fetch|web_search|mcp|subagent|todo|skill|plan|ask_user|other,
+           `kind` being taken by `agent_change`), input: object (clipped, secrets
+           redacted), summary: string ("Bash: git push"), always_rule: string (neutral tool rule such as `shell(git push)`,
+           `edit(/abs/file)`, `fetch(domain:x)`, `mcp(srv/tool)`; "" = not offered; the topic's `allowed_tools` keep accepting
+           Claude Code's syntax too), at: number, expires: number,
            status: "pending"|"allow"|"deny"|"timeout"|"expired", message: string, decided_at: number|null }
 ```
 
@@ -1202,7 +1278,7 @@ Web Push (VAPID) with no dependency: ES256 on P-256 in pure Python (`webpush.py`
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/stats/tokens?force=1` | – | `{totals, projects:[{name, …}], topics:[{path, label ("acme / blog", "acme / blog / Writer" for an agent folder), agent (display name or null), …}], agents:[{path, name, label, agent, …, days:[{date, tokens, cost_usd}] (30 days)}] (one row per agent folder: the `topics` row of that folder + its own days), sessions:[{id, title, path, archived, updated, …}] (top 100), days:[{date, tokens, cost_usd}] (90 days), latency:{start_s, first_answer_s, turns}, at}` (latency: medians over the last 20 turns of every session: seconds from starting `claude` to its first event / first answer); each group has `input, output, cache_read, cache_write, total, cost_usd, turns, sessions` (sorted by `total`; project `""` = workspace root). Cached 20 s |
+| GET | `/api/stats/tokens?force=1` | – | `{totals, projects:[{name, …}], topics:[{path, label ("acme / blog", "acme / blog / Writer" for an agent folder), agent (display name or null), …}], agents:[{path, name, label, agent, …, days:[{date, tokens, cost_usd}] (30 days)}] (one row per agent folder: the `topics` row of that folder + its own days), sessions:[{id, title, path, archived, updated, …}] (top 100), engines:[{engine, label, total, cost_usd, sessions}] (what each engine used: meta `engine_usage` per turn, older usage = the session's engine), days:[{date, tokens, cost_usd}] (90 days), latency:{start_s, first_answer_s, turns}, at}` (latency: medians over the last 20 turns of every session: seconds from starting `claude` to its first event / first answer); each group has `input, output, cache_read, cache_write, total, cost_usd, turns, sessions` (sorted by `total`; project `""` = workspace root). Cached 20 s |
 | GET | `/api/stats/export?group=days\|projects\|topics\|agents\|sessions&format=csv\|json` | – | the usage as a file (`Content-Disposition: attachment`, `harness-usage-<group>.<format>`), **every** session (not the top 100). CSV: a header line then one row per item; a text cell starting with `= + - @` gets a leading `'` (never run as a formula by a spreadsheet). JSON: `{group, columns:[str], rows:[{…}]}`. Columns: days `date, tokens, cost_usd`; projects `project, total, input, output, cache_read, cache_write, cost_usd, turns, sessions`; topics `path, label, agent, …`; agents `path, agent, label, …`; sessions `id, title, path, archived, updated, …` (no `sessions`) · `400 bad_group\|bad_format`. CLI: `maxxing usage export` |
 | GET | `/api/stats/budget` | – | the server's daily budget: `{usd_per_day (settings `daily_budget_usd`, 0 = none), spent_today ($ of today in the Harness time zone, every session, job and agent), reached:bool}`. Once reached, scheduled prompt jobs and agent triggers wait for the next day (run `skipped`, reason `limit`); the user's own messages and "Run now" still run. Notifications: one at 80 %, an alert when reached (ref `budget:reached`, closed when work runs again) |
 

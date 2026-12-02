@@ -1,0 +1,249 @@
+"""What an engine's turn gets around it: credentials (providers.engine_env), the small model of internal calls
+(engines.quick), the switch's impact and checks (api/engines), the providers' key (one function for the API and the
+CLI), the sidebar's provider label (health.engine_usage), the MCP servers' sign-in (engines/mcp_bridge)."""
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+import time
+
+import pytest
+
+from maxxing import config, engines, health, providers, vault
+
+
+def _apply(env: dict, changes: dict) -> dict:
+    """As the runner and engines.quick apply engine_env: "" removes."""
+    env = dict(env)
+    for k, v in changes.items():
+        if v:
+            env[k] = v
+        else:
+            env.pop(k, None)
+    return env
+
+
+BASE = {"CLAUDE_CODE_OAUTH_TOKEN": "oauth", "ANTHROPIC_API_KEY": "sk-ant-own", "OPENAI_API_KEY": "exposed",
+        "OPENROUTER_API_KEY": "exposed-or", "XAI_API_KEY": "x", "PATH": "/usr/bin", "MY_SCRIPT_KEY": "kept"}
+
+
+def _keys(mx, **sel):
+    cur = {}
+    for pid, (name, value) in sel.items():
+        vault.put(name, value)
+        cur[pid] = {"key": name}
+    config.update_config(providers=cur)
+    return config.load_config()
+
+
+def test_codex_gets_only_the_key_of_its_models_provider(mx):
+    cfg = _keys(mx, openai=("MY_OPENAI", "sk-oa"), openrouter=("MY_OR", "sk-or"))
+    env = _apply(BASE, providers.engine_env(cfg, "codex", "gpt-6"))
+    assert env["OPENAI_API_KEY"] == "sk-oa" and env["MY_SCRIPT_KEY"] == "kept" and env["PATH"] == "/usr/bin"
+    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"):
+        assert k not in env                                   # Claude Code's sign-in, other providers: never
+    env = _apply(BASE, providers.engine_env(cfg, "codex", "openrouter/openai/gpt-6"))
+    assert env["OPENROUTER_API_KEY"] == "sk-or" and "OPENAI_API_KEY" not in env
+
+
+def test_a_key_not_selected_is_never_taken_even_if_exposed(mx):
+    cfg = config.load_config()                                # nothing selected in Settings -> Providers
+    env = _apply(BASE, providers.engine_env(cfg, "codex", "gpt-6"))
+    assert "OPENAI_API_KEY" not in env and "CODEX_API_KEY" not in env
+    env = _apply(BASE, providers.engine_env(cfg, "opencode", "openrouter/x/y"))
+    assert "OPENROUTER_API_KEY" not in env and "ANTHROPIC_API_KEY" not in env
+
+
+def test_opencode_anthropic_key_only_when_selected_and_agents_get_no_guess(mx):
+    cfg = _keys(mx, anthropic=("MY_ANT", "sk-ant-sel"), openrouter=("MY_OR", "sk-or"))
+    env = _apply(BASE, providers.engine_env(cfg, "opencode", "anthropic/claude-x"))
+    assert env["ANTHROPIC_API_KEY"] == "sk-ant-sel" and "OPENROUTER_API_KEY" not in env
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    loose = providers.engine_env(cfg, "opencode", "")         # a session without a model: its selected keys
+    assert loose["ANTHROPIC_API_KEY"] == "sk-ant-sel" and loose["OPENROUTER_API_KEY"] == "sk-or"
+    agent = providers.engine_env(cfg, "opencode", "", agent=True)   # an agent: nothing it may not need
+    assert not any(agent.values())
+
+
+def test_claude_code_on_its_subscription_gets_no_openrouter_key(mx):
+    cfg = _keys(mx, openrouter=("MY_OR", "sk-or"))
+    out = providers.engine_env(cfg, "claude-code", "sonnet")
+    assert "OPENROUTER_API_KEY" not in out and out == {}
+    via = _apply(BASE, providers.engine_env(cfg, "claude-code", "openrouter/z-ai/glm-4.6"))
+    assert via["ANTHROPIC_AUTH_TOKEN"] == "sk-or" and via["ANTHROPIC_BASE_URL"].startswith("https://openrouter.ai")
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in via and "ANTHROPIC_API_KEY" not in via
+
+
+def test_quick_calls_of_claude_code_on_openrouter_go_through_openrouter(mx, monkeypatch):
+    import subprocess
+    cfg = _keys(mx, openrouter=("MY_OR", "sk-or"))
+    config.update_config(default_model="openrouter/z-ai/glm-4.6")
+    seen: list = []
+
+    def run(cmd, **kw):
+        seen.append((cmd, kw["env"]))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ok", "total_cost_usd": 0}), "")
+    monkeypatch.setattr(subprocess, "run", run)
+    for model in ("", "haiku", "sonnet", "claude-haiku-5-5"):            # titles, Team, memory review...
+        r = engines.quick("hi", model=model)
+        assert r["ok"] and r["model"] == "openrouter/z-ai/glm-4.6", (model, r)
+        cmd, env = seen[-1]
+        assert cmd[cmd.index("--model") + 1] == "z-ai/glm-4.6"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "sk-or" and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    config.update_config(engines={"claude-code": {"small_model": "openrouter/z-ai/glm-4.5-air"}})
+    assert engines.quick("hi")["model"] == "openrouter/z-ai/glm-4.5-air"     # its small model, when chosen
+    assert engines.quick("hi", model="haiku")["model"] == "openrouter/z-ai/glm-4.5-air"
+    assert engines.quick("hi", model="sonnet", small=False)["model"] == "openrouter/z-ai/glm-4.6"
+    config.update_config(default_model="", engines={"claude-code": {"small_model": ""}})
+    assert engines.quick("hi")["model"] == "haiku"                          # on its own provider: unchanged
+    assert cfg is not None
+
+
+def test_impact_says_what_the_turns_refuse(client, topic, mx):
+    from maxxing.api import engines as api
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    for name, body in (("free", {"permission_mode": "bypass"}),
+                       ("web", {"permission_mode": "bypass", "disallowed_tools": ["WebFetch"]}),     # not a wall
+                       ("walled", {"permission_mode": "acceptEdits", "sandbox": True}),
+                       ("edits", {"permission_mode": "acceptEdits"})):
+        r = client.post("/api/agents", json={"topic_path": topic, "name": name, "description": "x.", **body})
+        assert r.status_code == 200, r.text
+    from maxxing import agents
+    listed = {a["name"]: a for a in agents.list_agents(counts=False)}
+    cfg = config.load_config()
+    for a in listed.values():                                 # one source of truth: engines.unsupported
+        assert bool(api._agent_refused("codex", a, cfg)) == (a["name"] in ("web", "edits")), a["name"]
+    imp = api.impact("codex")
+    assert imp["agents_boxed"] == 2 and imp["agents"] == 0
+    for m, refused in (("bypass", False), ("sandbox", False), ("acceptEdits", True), ("ask", True), ("plan", True)):
+        assert bool(api._mode_refused("codex", m)) == refused, m
+
+
+def test_a_switch_that_fails_writes_nothing(client, mx):
+    before = config.load_config()
+    r = client.put("/api/engines", json={"engine": "opencode", "settings": {"opencode": {"model": "openrouter/x/y"}}})
+    assert r.status_code == 409 and r.json()["error"] == "not_ready"
+    after = config.load_config()
+    assert after.get("engines") == before.get("engines") and after.get("engine") == before.get("engine")
+    r = client.put("/api/engines", json={"settings": {"opencode": {"model": "openrouter/x/y"}}})
+    assert r.status_code == 200 and config.load_config()["engines"]["opencode"]["model"] == "openrouter/x/y"
+
+
+def test_one_function_selects_a_providers_key_for_the_api_and_the_cli(client, mx, capsys):
+    from maxxing import cmd_engines
+    from maxxing.api import providers as api
+    vault.put("MY_OR", "sk-or")
+    assert client.put("/api/providers/openrouter", json={"key": "NOPE"}).status_code == 400
+    assert client.put("/api/providers/claude", json={"key": "MY_OR"}).status_code == 404
+    calls: list = []
+    real = api.bus.invalidate
+    api.bus.invalidate = lambda *t: (calls.append(t), real(*t))
+    try:
+        rc = cmd_engines._handler(argparse.Namespace(engines_cmd="provider", provider="openrouter", key="MY_OR"))
+    finally:
+        api.bus.invalidate = real
+    assert rc == 0 and providers.chosen_key(config.load_config(), "openrouter") == "MY_OR" and calls == [("engines",)]
+    rc = cmd_engines._handler(argparse.Namespace(engines_cmd="provider", provider="nope", key=""))
+    assert rc == 2 and "Unknown key provider" in capsys.readouterr().err
+
+
+def test_the_sidebar_names_what_pays_codex(mx):
+    from maxxing.engines import codex
+    config.update_config(engine="codex")
+    _keys(mx, openai=("MY_OPENAI", "sk-oa"))
+    auth = codex.home() / "codex-home" / "auth.json"
+    auth.parent.mkdir(parents=True, exist_ok=True)
+    auth.write_text(json.dumps({"OPENAI_API_KEY": "sk-oa", "tokens": None, "auth_mode": "apikey"}))
+    assert health.engine_usage()["provider"] == "openai"     # signed in with a key: not "ChatGPT subscription"
+    auth.unlink()
+    assert health.engine_usage()["provider"] == "openai"     # the selected OpenAI key
+    auth.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": {"access_token": "t"}}))
+    assert health.engine_usage()["provider"] == "chatgpt"
+    auth.unlink()
+    config.update_config(providers={"openai": {"key": ""}})
+    assert health.engine_usage()["provider"] == "chatgpt"    # nothing yet: the plan to sign in to
+
+
+@pytest.fixture
+def claude_home(mx, monkeypatch):
+    own = mx["tmp"] / "claude-home"                          # never the real Claude Code folder of this server
+    own.mkdir()
+    config.update_config(claude_dir=str(own))
+    assert str(config.claude_dir()).startswith(str(mx["tmp"]))
+    return own
+
+
+def _spec(mx, servers: dict, **kw):
+    """A turn whose MCP servers are given by Harness (a file, as the runner writes them), nothing else."""
+    from maxxing.engines import contract
+    f = mx["tmp"] / f"mcp-{len(list(mx['tmp'].glob('mcp-*.json')))}.json"
+    f.write_text(json.dumps({"mcpServers": servers}))
+    return contract.TurnSpec(session="s", cwd="/", mcp_configs=[str(f)], mcp_strict=True, **kw)
+
+
+def test_an_oauth_token_goes_only_to_the_server_of_its_url(claude_home, mx):
+    from maxxing.engines import mcp_bridge
+    soon = (time.time() + 3600) * 1000
+    (claude_home / ".credentials.json").write_text(json.dumps({"mcpOAuth": {
+        "a": {"serverName": "ads", "accessToken": "no-url", "expiresAt": soon},
+        "b": {"serverName": "crm", "serverUrl": "https://other.example.com/mcp", "accessToken": "other",
+              "expiresAt": soon},
+        "c": {"serverName": "docs", "serverUrl": "https://docs.example.com/mcp/", "accessToken": "good",
+              "expiresAt": soon}}}))
+    cfg = {"mcpServers": {"ads": {"type": "http", "url": "https://ads.example.com/mcp"},
+                          "crm": {"type": "http", "url": "https://crm.example.com/mcp"},
+                          "docs": {"type": "http", "url": "https://docs.example.com/mcp"}}}
+    out, stale = mcp_bridge.servers(_spec(mx, cfg["mcpServers"]), "/", "codex")
+    assert "headers" not in out["ads"] and "headers" not in out["crm"] and stale == []
+    assert out["docs"]["headers"]["Authorization"] == "Bearer good"
+
+
+def test_forbidden_mcp_servers_are_never_given(claude_home, mx):
+    from maxxing.engines import mcp_bridge, rules, sandbox
+    servers = {"acme": {"command": "acme-mcp"}, "harness-devices": {"command": "d"}, "notes": {"command": "n"},
+               "crm": {"command": "c"}}
+    spec = _spec(mx, servers, tools_off=["mcp__acme__send", "mcp__harness-devices"])
+    spec.policy.deny = [rules.mcp("crm")]                          # forbidden by the policy: the same
+    out, _ = mcp_bridge.servers(spec, "/", "codex")
+    assert set(out) == {"notes"}
+    assert sandbox.walls_of(_spec(mx, servers, tools_off=["mcp__acme"])) is None   # outside the Sandbox: no walls
+    walled = _spec(mx, servers, tools_off=["mcp__acme"])
+    walled.policy.walled = True
+    w = sandbox.walls_of(walled)                                         # in it, the server is off for the walls too
+    assert w is not None and w["mcp_off"] == ["acme"] and w["domains"] is None
+
+
+def test_marks_survive_turns_writing_at_once(mx):
+    from maxxing.engines import mcp_bridge
+    names = [f"s{i}" for i in range(24)]
+    ts = [threading.Thread(target=mcp_bridge._mark, args=("codex", n, True)) for n in names]  # noqa: SLF001
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert set(mcp_bridge.marks()) == set(names)
+    assert not [p for p in mcp_bridge._marks_file().parent.iterdir() if p.suffix == ".tmp"]   # noqa: SLF001
+    mcp_bridge._mark("codex", "s0", False)                    # noqa: SLF001
+    assert "s0" not in mcp_bridge.marks()
+
+
+def test_a_helper_engine_gets_only_the_key_of_its_models_provider_in_its_environment(mx, monkeypatch):
+    """The process of a helper (HelperEngine.launch): the server's environment and the turn's own variables, Claude
+    Code's sign-in and every key of another provider removed, the one key selected for the model's provider given."""
+    from maxxing.engines import contract
+    for k, v in BASE.items():
+        monkeypatch.setenv(k, v)
+    cfg = _keys(mx, openrouter=("MY_OR", "sk-or"))
+    assert cfg
+    spec = contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t", model="openrouter/acme/coder",
+                             env={"MAXXING_SESSION": "s", "MY_TURN_VAR": "1", "bad name": "x"})
+    for eid in ("opencode", "codex"):
+        plan = engines.driver(eid).launch(spec)
+        env = plan.env
+        assert env["OPENROUTER_API_KEY"] == "sk-or" and env["MAXXING_SESSION"] == "s" and env["MY_TURN_VAR"] == "1"
+        assert env["MY_SCRIPT_KEY"] == "kept" and "bad name" not in env
+        for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY"):
+            assert k not in env, (eid, k)
+        assert json.loads(plan.first)["cmd"] == "start" and plan.cwd == str(mx["ws"])
+        assert plan.argv[-3:] == [plan.argv[-3], "maxxing.engines", eid] or plan.argv[-1].endswith(f"{eid}.py")

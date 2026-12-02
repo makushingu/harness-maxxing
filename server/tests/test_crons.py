@@ -563,7 +563,7 @@ def test_claude_job_budget_per_run(mx, monkeypatch, tmp_path):
     calls = tmp_path / "fake-claude" / "calls.jsonl"
     ok = crons.create_job({**base, "prompt": "NOTOOL hi", "budget_usd": 0.5})
     assert crons.run_job(ok["id"])["ok"]
-    assert any(l for l in calls.read_text().splitlines() if '"--max-budget-usd", "0.5000"' in l)
+    assert any(l for l in calls.read_text().splitlines() if '"--max-budget-usd", "0.50"' in l)
     over = crons.create_job({**base, "name": "Over", "prompt": "OVERBUDGET please", "budget_usd": 0.25})
     r = crons.run_job(over["id"])
     assert not r["ok"] and r["budget_stop"] and "Run budget of 0.25 $ reached" in r["output_tail"]

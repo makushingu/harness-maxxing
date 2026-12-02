@@ -20,7 +20,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
 import threading
 import time
 import uuid
@@ -29,7 +28,6 @@ from pathlib import Path
 from . import config
 
 log = logging.getLogger("maxxing.memory_review")
-MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
 TRANSCRIPT_MAX = 40_000        # characters of the conversation sent (the start and the end are kept)
 MEMORY_MAX = 12_000            # characters of each memory file sent
 TIMEOUT_S = 180
@@ -431,23 +429,19 @@ def _reject(pid: str) -> str:
 
 def _ask(system: str, payload: str, model: str) -> tuple[dict, float, str]:
     """One call without tools -> (the JSON object of the answer, its cost, an error or "")."""
-    from .sessions import spawn
-    cmd = [spawn.claude_bin(), "-p", "--output-format", "json", "--model", MODELS.get(model, model), "--tools", "",
-           "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", system]
-    try:
-        r = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=TIMEOUT_S,
-                           cwd=config.state_dir("claude-memory"), env=spawn.claude_env(None, "default"))
-        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        return {}, 0.0, str(e) or type(e).__name__
-    if r.returncode != 0 or not isinstance(data, dict) or data.get("is_error"):
-        return {}, 0.0, f"exit {r.returncode}"
-    m = re.search(r"\{.*\}", str(data.get("result") or ""), re.DOTALL)
+    from . import engines
+    eng = engines.active(config.load_config())
+    pinned = getattr(engines.module(eng), "REVIEW_MODELS", {})     # an alias -> the exact model the review was tuned on
+    r = engines.quick(payload, system=system, model=pinned.get(model, model),
+                      small=False, timeout=TIMEOUT_S, cwd=str(config.state_dir("claude-memory")))
+    if not r["ok"]:
+        return {}, 0.0, r["error"] or "failed"
+    m = re.search(r"\{.*\}", r["text"], re.DOTALL)
     try:
         out = json.loads(m.group(0)) if m else {}
     except ValueError:
         out = {}
-    return (out if isinstance(out, dict) else {}), float(data.get("total_cost_usd") or 0.0), ""
+    return (out if isinstance(out, dict) else {}), float(r["cost"] or 0.0), ""
 
 
 def learn(path: str, model: str = "haiku") -> dict:
@@ -664,12 +658,9 @@ def _own_skills() -> list[dict]:
             for k in skills.list_skills() if k.get("origin") != "product"]
 
 
-_USED = re.compile(r'"name": ?"Skill", ?"input": ?\{"skill": ?"([^"]+)"')
-
-
 def _used_skills(since: float) -> set[str]:
     """The names of the skills started (by Claude, or by /name) in the sessions written since `since`."""
-    from .sessions import store
+    from .sessions import journal, store
     used: set[str] = set()
     for i in store.list_ids():
         f = store.log_path(i)
@@ -677,11 +668,14 @@ def _used_skills(since: float) -> set[str]:
             if f.stat().st_mtime < since:
                 continue
             with f.open(encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if '"Skill"' in line:
-                        used.update(_USED.findall(line))
-                    elif '"mx_user"' in line and '"text": "/' in line:
-                        m = re.search(r'"text": "/([\w:-]+)', line)
+                wanted = (ln for ln in fh if '"Skill"' in ln or '"mx_user"' in ln)      # (parsed only these)
+                for ev in journal.events(wanted, ("tool_use", "mx_user")):
+                    if ev.get("type") == "tool_use":
+                        skill = (ev.get("input") or {}).get("skill") if isinstance(ev.get("input"), dict) else None
+                        if ev.get("name") == "Skill" and isinstance(skill, str) and skill:
+                            used.add(skill)
+                    else:
+                        m = re.match(r"/([\w:-]+)", ev["text"]) if isinstance(ev.get("text"), str) else None
                         if m:
                             used.add(m.group(1))
         except OSError:

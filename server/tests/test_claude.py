@@ -83,7 +83,7 @@ def test_a_broken_default_model_is_refused(client):
 
 
 def test_status_survives_a_hand_edited_number(client):
-    """The Settings -> Claude page must load to fix a "300k" typed into config.json (it was a 500)."""
+    """The Settings -> Engine -> Claude Code page must load to fix a "300k" typed into config.json (it was a 500)."""
     config.update_config(auto_compact_tokens="300k", smart_resume_tokens=[100000])
     st = client.get("/api/claude/status").json()
     assert st["auto_compact_tokens"] == config.DEFAULT_CONFIG["auto_compact_tokens"]

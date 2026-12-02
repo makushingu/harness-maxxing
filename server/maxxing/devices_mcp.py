@@ -2,7 +2,7 @@
 
     python -I /path/to/maxxing/devices_mcp.py          (started by Claude Code from the turn's --mcp-config)
 
-Only turns that may see at least one device get it (runner.devices_args). Every call is forwarded to this server
+Only turns that may see at least one device get it (runner.devices_config). Every call is forwarded to this server
 (loopback HTTP with the turn's token: POST /api/devices/mcp/<session>), which checks which devices this turn may use and
 talks to them. `ask_human` waits there too (the person takes over the device, then hands it back).
 

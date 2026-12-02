@@ -458,8 +458,9 @@ RULE_MAX = 500
 
 
 def topic_allowed_tools(path: str) -> list[str]:
-    """The topic's "Always allow" rules (Claude Code permission rules such as `Bash(git status)`, `WebFetch(domain:x)`,
-    `Write`), added from an Allow of a session in mode ask. They pass without asking in modes ask and default.
+    """The topic's "Always allow" rules (engines/rules.py: neutral `shell(git status)`, `fetch(domain:x)`, or an
+    engine's own words such as Claude Code's `Bash(git status)` written before), added from an Allow of a session in
+    mode ask. They pass without asking in modes ask and default.
     `.maxxing.json` is out of Claude's reach (deny rule): a session cannot allow itself more."""
     from . import agents
     if agents.is_agent_path(path):
@@ -484,7 +485,7 @@ def check_allowed_tools(rules: list) -> list[str]:
     for r in rules:
         r = r.strip() if isinstance(r, str) else ""
         if not r or len(r) > RULE_MAX or any(c in r for c in "\x00\n\r") or not _utf8_ok(r):
-            raise WorkspaceError(400, "bad_rule", "allowed_tools: one Claude Code rule per entry, one line each")
+            raise WorkspaceError(400, "bad_rule", "allowed_tools: one tool rule per entry, one line each")
         if r not in out:
             out.append(r)
     if len(out) > ALLOWED_MAX:

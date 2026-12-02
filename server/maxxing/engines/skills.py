@@ -1,0 +1,65 @@
+"""The skills of Harness for an engine that does not read Claude Code's folders: the same SKILL.md files (Claude
+Code's skills folder, then `.claude/skills` of the session's folder and of every folder above it in the workspace -
+the nearer one wins on a name), given as a short catalogue in the engine's instructions. The engine reads a SKILL.md
+when a task matches, as Claude Code does (only the names and descriptions are sent up front). Stdlib only."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+MAX_SKILLS = 120
+MAX_DESC = 300
+INTRO = ("## Skills\nSkills are written procedures for specific tasks. When a task matches one, first read its "
+         "SKILL.md (the path below) and follow it; it may point to other files of its folder.")
+
+
+def _front(text: str) -> dict:
+    m = re.match(r"^---\s*\n(.*?)\n---", text, re.S)
+    out: dict = {}
+    for line in (m.group(1) if m else "").splitlines():
+        k, _, v = line.partition(":")
+        if v and k.strip() in ("name", "description"):
+            out[k.strip()] = v.strip().strip("\"'")
+    return out
+
+
+def folders(cwd: str) -> list[Path]:
+    """Where the skills are, farthest first: Claude Code's own folder, then the workspace down to `cwd`."""
+    from maxxing import config
+    out = [config.claude_dir() / "skills"]
+    here = Path(cwd).resolve()
+    try:
+        ws = config.workspace().resolve()
+        chain = [p for p in [here, *here.parents] if p == ws or ws in p.parents]
+    except Exception:  # noqa: BLE001 - no workspace: the folder itself
+        chain = [here]
+    out += [p / ".claude" / "skills" for p in reversed(chain)]
+    return out
+
+
+def found(cwd: str) -> dict[str, dict]:
+    """{name: {description, path}} of every skill the session's folder sees."""
+    out: dict[str, dict] = {}
+    for d in folders(cwd):
+        try:
+            entries = sorted(d.iterdir())
+        except OSError:
+            continue
+        for s in entries:
+            f = s / "SKILL.md"
+            try:
+                fm = _front(f.read_text(errors="replace")[:4000])
+            except OSError:
+                continue
+            name = fm.get("name") or s.name
+            out[name] = {"description": (fm.get("description") or "")[:MAX_DESC], "path": str(f)}
+    return out
+
+
+def catalogue(cwd: str) -> str:
+    """The text added to the engine's instructions ("" = no skill)."""
+    sk = found(cwd)
+    if not sk:
+        return ""
+    lines = [f"- {n}: {v['description']} ({v['path']})" for n, v in sorted(sk.items())[:MAX_SKILLS]]
+    return INTRO + "\n" + "\n".join(lines)

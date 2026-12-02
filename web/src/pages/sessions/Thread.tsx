@@ -19,7 +19,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { endingCut, setHiddenLocal, turnKeys, unanswered, withoutHidden, type Item, type LogState } from './log'
 import { runningTasks, TasksRunning } from './Tasks'
 import type { Pending, Seed } from './store'
-import { baseName, fmtElapsed } from './util'
+import { baseName, fmtElapsed, kindOf } from './util'
 import { toolLabel } from './toolLabel'
 
 const PAGE = 120
@@ -451,8 +451,8 @@ export function RunningRow({ session, log, tasks = true }: { session: Session; l
     if (it.kind === 'tool') {
       if (!it.result) {
         // What Claude does now, in plain words ("Runs the tests", "Reads Items.tsx")
-        const l = toolLabel(it.use.name, (it.use.input && typeof it.use.input === 'object' ? it.use.input : {}) as Record<string, unknown>, t, baseName)
-        activity = l.title ? (l.detail && it.use.name !== 'Bash' ? `${l.title} ${l.detail}` : l.title) : it.use.summary
+        const l = toolLabel(it.use.name, kindOf(it.use), (it.use.input && typeof it.use.input === 'object' ? it.use.input : {}) as Record<string, unknown>, t, baseName)
+        activity = l.title ? (l.detail && kindOf(it.use) !== 'shell' ? `${l.title} ${l.detail}` : l.title) : it.use.summary
         pending = it.use.id
       }
       break

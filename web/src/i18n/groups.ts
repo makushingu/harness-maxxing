@@ -19,6 +19,11 @@ export const GROUPS = {
   browser: ['browser'],
   // Devices (Settings -> Devices, the session line, the live view window, an agent's devices)
   devices: ['devices'],
+  // Engines (Settings -> Engine, its switch in Features, the engine of a new session)
+  engines: ['engines', 'providers'],
+  // what the active engine cannot do, as the chat says it (greyed buttons, a favourite without its key): with the
+  // sessions page, a few lines
+  engoff: ['engoff'],
   // the Local models page (/local-models)
   local: ['local'],
   // Jarvis's page (Settings -> Features -> Jarvis)
@@ -56,7 +61,7 @@ export const GROUPS = {
   // "Copy the text" of a file (features/files/copyText.tsx): with the Files page, else on the first file shown in the viewer
   ctext: ['ctext'],
   sel: ['sel'],
-  // the `sandbox` permission mode (Settings -> Claude, a topic's Permissions, a job): on its first text asked
+  // the `sandbox` permission mode (Settings -> Engine, a topic's Permissions, a job): on its first text asked
   pbox: ['pbox'],
   // project colors: the ⋯ menu entry and dialog of a project, the rows of Settings -> Appearance (features/pcolor)
   pcolor: ['pcolor'],
@@ -78,6 +83,12 @@ export const GROUPS = {
   trace: ['trace'],
   // the plain-language titles of tool calls in a thread (pages/sessions/toolLabel.ts): on the first title shown
   tlabel: ['tl'],
+  // rarely shown, on their first text asked: the install dialog of the app (pwa/), the donation links, a diagram's
+  // and a presentation's controls, the side question panel of a session
+  pwa: ['pwa'],
+  donation: ['donation'],
+  diagram: ['diagram', 'presentation'],
+  aside: ['aside'],
 } as const satisfies Record<string, readonly string[]>
 
 export type Group = keyof typeof GROUPS

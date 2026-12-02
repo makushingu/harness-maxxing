@@ -1,0 +1,104 @@
+"""Grok Build (xAI), driven over ACP with its fake CLI (tests/fake_grok.py): what is its own. What every engine must
+do is in tests/test_engine_conformance.py."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from maxxing.engines import acp, contract, grok
+from test_engines_acp_more import PRICES, _kept, _run
+
+PRICES["x-ai/grok-4.3"] = ("0.00000125", "0.0000025", "0.0000002")      # prompt, completion, cache read
+
+
+def test_grok_gets_its_model_by_environment_its_own_home_and_one_instructions_file(mx):
+    (mx["ws"] / "CLAUDE.md").write_text("# Folder\n\nThe codeword is MANGO.\n")
+    evs, call, p = _run(mx, "grok", "hello", system="Be brief.",
+                        env={"XAI_API_KEY": "sk-of-the-server", "GROK_FOLDER_TRUST": "0", "GROK_SUBAGENTS": "1"})
+    assert evs[-1]["type"] == "result" and evs[-1]["ok"], (evs, p.stderr)
+    assert call["argv"] == ["agent", "--always-approve", "--no-leader", "stdio"] and not call["loaded"]
+    env = call["env"]
+    assert (env["XAI_API_KEY"], env["GROK_XAI_API_BASE_URL"], env["GROK_MODELS_BASE_URL"],
+            env["GROK_DEFAULT_MODEL"]) == ("sk-or-turn", "https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1",
+                                           "x-ai/grok-4.3")         # the turn's key, not the server's
+    assert "GROK_FOLDER_TRUST" not in env                 # the folder stays untrusted: only the home's file is read
+    assert call["home"] == str(mx["state"] / "engines" / "grok" / "homes" / "t-1") == env["GROK_HOME"]
+    assert "MANGO" in call["instructions"] and "Be brief." in call["instructions"]
+    assert (env["GROK_DISABLE_AUTOUPDATER"], env["GROK_TELEMETRY_ENABLED"], env["GROK_SUBAGENTS"],
+            env["GROK_CLAUDE_SKILLS_ENABLED"]) == ("1", "0", "0", "0")
+    assert "sk-or-turn" not in _kept(call)                                           # the key is never written
+    # its turn's tokens (in the prompt's reply), priced at list prices: 12030 fresh + 100 cached in, 40 out
+    res = evs[-1]
+    assert res["usage"] == {"input": 12030, "output": 40, "cache_read": 100, "cache_write": 0}
+    assert res["cost_kind"] == "estimated" and res["cost_usd"] == round(12030 * 1.25e-6 + 100 * 2e-7 + 40 * 2.5e-6, 6)
+    assert [e["type"] for e in evs] == ["init", "assistant", "result"]
+    assert evs[1]["text"] == "Fake grok answer to: hello"
+
+
+def test_grok_names_its_tools_resumes_and_says_a_lost_session(mx):
+    evs, call, _ = _run(mx, "grok", "TOOL please", thread="t-a")
+    use = next(e for e in evs if e["type"] == "tool_use")
+    assert (use["name"], use["kind"]) == ("write", "write") and use["paths"] == [str(mx["ws"] / "fake.txt")]
+    assert use["input"]["file_path"].endswith("fake.txt") and not call["asked"]
+    evs, call, _ = _run(mx, "grok", "again", thread="t-a", fresh=False)
+    assert call["loaded"] and [e["text"] for e in evs if e["type"] == "assistant"] == ["Fake grok answer to: again"]
+    (mx["tmp"] / "fake-grok" / "forget").write_text("")
+    evs, _, p = _run(mx, "grok", "again", thread="t-a", fresh=False)
+    assert p.returncode == 1 and "thread lost" in p.stderr and not evs
+
+
+def test_a_short_internal_call_of_grok_is_refused_what_it_asks(mx):
+    evs, call, _ = _run(mx, "grok", "TOOL please", ephemeral=True, only_kinds=[], instructions="Title only.")
+    assert call["argv"] == ["agent", "--no-leader", "stdio"]              # no `--always-approve`
+    assert call["asked"] and call["allowed"] is False and not (mx["ws"] / "fake.txt").exists()
+    assert call["instructions"] == "Title only." and not Path(call["home"]).exists()
+
+
+def test_a_provider_error_of_grok_reaches_the_result(mx):
+    evs, _, p = _run(mx, "grok", "FAIL now", thread="t-3")
+    assert not evs[-1]["ok"] and evs[-1]["stop_reason"] == "error" and p.returncode == 1 and evs[-1]["errors"]
+    # what it says is in the error's data (its message is "Internal error"), and an unknown model is not swallowed
+    seen: list[dict] = []
+    t = grok.Turn.__new__(grok.Turn)
+    t.model, t.thread, t.errors = "openrouter/x-ai/nope", "t", []
+    t._fail = lambda text, close=True: seen.append({"fail": text})
+    orig = acp.Turn._reply
+    acp.Turn._reply = lambda self, what, msg: seen.append(msg)
+    try:
+        t._reply("prompt", {"id": 3, "error": {"code": -32603, "message": "Internal error", "data": {
+            "message": "Unauthorized (401) from https://example.com/v1: User not found.\n\n  Model: x", "http_status": 401}}})
+        t._reply("session", {"id": 2, "result": {"models": {"currentModelId": "other", "availableModels": [
+            {"modelId": "other"}]}}})
+    finally:
+        acp.Turn._reply = orig
+    assert seen[0]["error"]["message"] == "Unauthorized (401) from https://example.com/v1: User not found."
+    assert seen[1] == {"fail": "Grok Build has no model x-ai/nope (check the model id in Settings -> Engines)"}
+
+
+def test_grok_mcp_tools_come_through_use_tool_and_a_lost_session_is_narrow(mx):
+    t = grok.Turn.__new__(grok.Turn)
+    t.mcp = {"tiny": {}, "my__srv": {}}
+    up = {"_meta": {"x.ai/tool": {"name": "use_tool"}}, "rawInput": {"tool_name": "my__srv__codeword", "tool_input": {"a": 1}}}
+    name = t.name_of(up)
+    assert name == "mcp__my__srv__codeword" and t.tool(name, "other", up["rawInput"]) == ("mcp", {"a": 1}, "my__srv")
+    search = {"_meta": {"x.ai/tool": {"name": "search_tool"}}, "rawInput": {"query": "tiny"}}
+    assert t.tool(t.name_of(search), "other", search["rawInput"])[0] == "other"
+    assert grok.Turn.LOST.search("Path not found.") and not grok.Turn.LOST.search("Path not found: /x/y is gone")
+    assert not grok.Turn.LOST.search("Unauthorized")
+    assert grok.Turn._missing({"data": {"code": "FS_NOT_FOUND"}}) and not grok.Turn._missing({"data": {"code": "EACCES"}})
+
+
+def test_grok_is_listed_as_beta_and_its_install_decompresses_once(mx, monkeypatch):
+    from maxxing import config, engines
+    assert "grok" not in engines.problems()
+    caps = engines.caps("grok")
+    assert caps["status"] == "beta" and caps["vendor"] == "xAI" and caps["cost"] == "estimated" and not caps["images"]
+    assert set(grok.info(config.load_config(), set())["needs"]) <= {"install", "key"}
+    assert {k for k, _ in grok.TOOLS.values()} <= set(contract.TOOL_KINDS)
+    monkeypatch.delenv(grok.BIN_ENV, raising=False)
+    assert grok.binary() is None                                  # npm's launcher is never the program run
+    b = grok.home() / grok.BIN_PATH
+    b.parent.mkdir(parents=True)
+    b.write_text("")
+    assert grok.binary() == str(b)
+    assert json.dumps(grok.SWITCHES)                              # nothing leaves, nothing updates

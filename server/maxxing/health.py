@@ -410,20 +410,20 @@ def _collect() -> dict:
     fails = security.failures_last_hour()
     if fails >= security.FAIL_MAX:
         issues.append(_issue("warn", "login_failures", f"{fails} failed sign-ins in the last hour"))
-    ast = claude_auth_state()
-    auth = bool(ast["ok"])
-    if ast["method"] is None:
-        issues.append(_issue("error", "claude_auth", "Claude is not connected (Settings > Claude)"))
+    from . import engines                         # the account of the engine that runs the turns, whichever it is
+    eng = engines.active(config.load_config())
+    name = engines.caps(eng)["label"].removesuffix(" Code")
+    acct = engines.driver(eng).account()
+    auth = bool(acct["ok"])
+    ast = {"error": (acct["error"] if not auth else None), "checked_at": acct.get("checked_at")}
+    if not auth and not acct["method"]:
+        issues.append(_issue("error", "claude_auth", f"{name} is not connected (Settings > Engine): {acct['error']}"))
     elif not auth:
-        issues.append(_issue("error", "claude_auth", "Claude sign-in expired - sign in again in Settings > Claude"
-                             + (f" ({ast['error'][:160]})" if ast.get("error") else "")))
-    else:
-        from . import claude_auth as ca
-        ends = ca.ending(ast)
-        if ends:
-            issues.append(_issue("warn", "claude_login_ends", f"The Claude sign-in of this server ends on {ends}: "
-                                 "sign in again (`claude`, then /login) or paste a long-lived token in "
-                                 "Settings > Claude"))
+        issues.append(_issue("error", "claude_auth", f"{name} sign-in expired - sign in again in Settings > Engine"
+                             + (f" ({acct['error'][:200]})" if acct["error"] else "")))
+    elif acct["ends"]:
+        issues.append(_issue("warn", "claude_login_ends", f"The {name} sign-in of this server ends on {acct['ends']}: "
+                             "sign in again or paste a long-lived token in Settings > Engine"))
     age_h = None
     if backup_configured():
         last = last_backup()
@@ -509,6 +509,42 @@ def usage(force: bool = False) -> dict:
     """
     from . import claude_auth
     return {**_usage_any(force), "plan": claude_auth.plan_name()}
+
+
+def engine_usage() -> dict:
+    """The active engine and what pays its default model (the sidebar's quota): `provider` "claude" = the Claude
+    plan above; "openrouter" = the credits of the selected key ({used, limit, remaining} in dollars); another
+    provider = nothing to show (`quota` None)."""
+    from . import engines, providers
+    cfg = config.load_config()
+    eng = engines.active(cfg)
+    model = engines.settings_of(cfg, eng)["model"]
+    via = engines.provider_of(model)
+    if not via:
+        pid = _own_provider(cfg, eng)
+    else:
+        pid = via
+    p = providers.get(pid) or {}
+    out = {"id": eng, "label": engines.caps(eng)["label"], "model": model, "provider": pid,
+           "provider_label": p.get("label") or pid, "quota": None}
+    if p.get("quota") == "openrouter" and providers.connected(cfg, pid):
+        out["quota"] = providers.openrouter_usage(providers.key_value(cfg, pid))
+    return out
+
+
+def _own_provider(cfg: dict, eng: str) -> str:
+    """What pays an engine's own model (a bare id): its subscription when it is signed in with one, else its vendor's
+    key when one is selected (Codex on an OpenAI key: "openai", never "ChatGPT subscription"), else the subscription
+    (to sign in to)."""
+    from . import engines, providers
+    subs = [p["id"] for p in providers.for_engine(eng) if p["kind"] == "subscription"]
+    keys = [p["id"] for p in providers.for_engine(eng)
+            if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai")) and providers.connected(cfg, p["id"])]
+    mod = engines.module(eng)
+    signed = getattr(mod, "subscription_signed_in", None) if mod is not None else None
+    if subs and (signed() if callable(signed) else not keys):
+        return subs[0]
+    return keys[0] if keys else (subs[0] if subs else "")
 
 
 def _usage_any(force: bool) -> dict:
