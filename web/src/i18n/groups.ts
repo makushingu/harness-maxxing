@@ -7,7 +7,7 @@ export const GROUPS = {
   settings: [
     'mcp', 'system', 'stats', 'keys', 'memory', 'trash', 'features', 'security', 'profile', 'fonts', 'accent',
     'density', 'tint', 'backup', 'import', 'telegram', 'packs', 'license', 'register', 'cdef',
-    'keyfiles', 'about', 'appearance', 'skills', 'emoji', 'push', 'pkg',
+    'keyfiles', 'about', 'appearance', 'layout', 'skills', 'emoji', 'push', 'pkg',
   ],
   auth: ['onb', 'setup', 'login', 'pw', 'twofa'],
   // the desktop of the Windows layout (Settings -> Appearance -> Layout): loaded with it
