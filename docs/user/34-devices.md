@@ -96,6 +96,12 @@ The topic's permission mode applies too. In **Bypass** (the default) Claude uses
 and **Default** Claude may only look. A turn started by an outside event (an e-mail, a webhook) never uses your device
 without asking, whatever its agent's settings.
 
+**Screenshots and context.** Each action answers with a picture of the screen, and every picture stays in the
+session's context: a long task on a device fills it fast and starts a compaction (the thread then says *Compacting
+the context…*). To save some, Claude may skip the picture of an action when the next step is already known (a click
+followed by a wait, keys typed in a row). Harness then refuses any click at a position until Claude looks at the screen
+again, and never allows more than three actions in a row without a picture.
+
 **Browser exit.** A device can also carry the pages of the Harness Browser, so that sites see your home connection (or
 the phone's 4G) instead of the server's address: Settings -> Browser -> **+ Add a connection** -> **One of my devices**
 ([Harness Browser](33-browser.md)). That uses no screen, mouse or keyboard: it runs in the background, works in View

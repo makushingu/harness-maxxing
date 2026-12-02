@@ -228,7 +228,9 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       case 'note': {
         // The end of a failed turn joins what the turn already said about it (one card, not three rows).
         const end = items[items.length - 1]
-        if (!ev.failed) items.push({ kind: 'note', key, ev })
+        // "Compacting…" then "Compacted" (or "Compaction failed"): one row, the outcome.
+        if (!ev.failed && end?.kind === 'note' && end.ev.compacting && !ev.compacting) items[items.length - 1] = { kind: 'note', key, ev }
+        else if (!ev.failed) items.push({ kind: 'note', key, ev })
         else if (end?.kind === 'result' && !end.ev.ok) items[items.length - 1] = { ...end, cut: { ...end.cut, detail: ev.text } }
         else if (end?.kind === 'assistant' && end.ev.error) items[items.length - 1] = { kind: 'note', key, ev, cut: { text: end.ev.text, api: end.ev.error, detail: ev.text } }
         else items.push({ kind: 'note', key, ev, cut: { detail: ev.text } })

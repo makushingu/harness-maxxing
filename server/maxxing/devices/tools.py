@@ -25,13 +25,26 @@ MAX_TREE_NODES = 300
 VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait", "screen"})
 SWITCH_WAIT_S = 3.0
 LOOKS = frozenset({"screenshot", "zoom", "ui_tree", "apps"})     # tools that only look (the rest act on the device)
+# `look: false`: an action answers without its picture (a click before a `wait`, keys typed in a row). Never blind
+# twice in a way that could go wrong: after it, only keyboard actions after keyboard actions, at most MAX_BLIND in a row;
+# anything at a position (or after a blind click) waits for a new picture (screenshot, wait, ui_tree).
+BLIND_TOOLS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
+                         "open_app"})
+KEYBOARD = frozenset({"type", "key", "set_text"})
+MAX_BLIND = 3
+_blind: dict[str, tuple[int, bool]] = {}          # device id -> (actions since its latest picture, all keyboard)
 
 _D = {"device": {"type": "string", "description": "The device id (or its name) from `devices`."}}
 _XY = {"x": {"type": "number"}, "y": {"type": "number"}}
 
 
+_LOOK = {"look": {"type": "boolean", "description": (
+    "false: no screenshot after it (saves context), only when the next step is known: a wait right after, keys in a "
+    "row. Look again before any action at a position.")}}
+
+
 def _spec(name: str, description: str, props: dict | None = None, required: list[str] | None = None) -> dict:
-    p = {**({} if name == "devices" else _D), **(props or {})}
+    p = {**({} if name == "devices" else _D), **(props or {}), **(_LOOK if name in BLIND_TOOLS else {})}
     req = ([] if name == "devices" else ["device"]) + (required or [])
     return {"name": name, "description": description,
             "inputSchema": {"type": "object", "properties": p, "required": req}}
@@ -213,6 +226,7 @@ async def _picture(did: str, dev: dict, caption: str) -> list[dict]:
     old = hub().shots.get(did)
     data, w, h = await _shot(did)
     hub().shots[did] = (w, h)
+    _blind.pop(did, None)                                 # a new picture: positions are known again
     c = hub().conn(did)
     note = ""
     if c is not None and c.resized:
@@ -306,6 +320,9 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is in use by another session (its last action {ago} s ago): your clicks and "
                           f"keys would mix with its own. Wait about {int(CLAUDE_BUSY_S)} s, take a screenshot, then try "
                           "again, or tell the person.")
+        if name in BLIND_TOOLS and did in _blind and not (name in KEYBOARD and _blind[did][1]):
+            raise Refused("Your previous action was done without a screenshot (look: false): the screen may have "
+                          "changed since your latest picture. Look first (screenshot or wait), then do this again.")
         await hub().claude_acted(did, sid, owner, acting=acts)
         res = await _run(did, dev, name, args)
         ok = not res.get("isError")
@@ -368,6 +385,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused(f"{dev['name']} has no element tree (computers: not available yet): use screenshot.")
         r = await _req(did, {"t": "tree", "sw": sw, "sh": sh})
         nodes = r.get("nodes") if isinstance(r.get("nodes"), list) else []
+        _blind.pop(did, None)                             # fresh element ids
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
     if name == "screen":
@@ -390,7 +408,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         if app is None:
             raise Refused(f"No app {want[:60]!r} on {dev['name']}: see `apps`.")
         await _req(did, {"t": "open", "app": app.get("id")})
-        return await _after(did, dev, f"Opened {store._text(app.get('name'), 80)}. ")
+        return await _after(did, dev, f"Opened {store._text(app.get('name'), 80)}. ", name, args)
     if name in ("tap_element", "set_text"):
         node = str(args.get("element") or "").strip()[:200]
         if not node:
@@ -402,7 +420,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                 raise Refused(f"text: at most {MAX_TEXT} characters at once")
             msg["text"] = text
         await _req(did, msg)
-        return await _after(did, dev, "Done. ")
+        return await _after(did, dev, "Done. ", name, args)
     # pointer and keyboard
     inp: dict = {"t": "input", "sw": sw, "sh": sh}
     if name == "click":
@@ -437,7 +455,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused("keys: a key or a shortcut")
         inp.update(a="key", keys=keys)
     await _req(did, inp)
-    return await _after(did, dev, "Done. ")
+    return await _after(did, dev, "Done. ", name, args)
 
 
 async def _switch(did: str, dev: dict, n: int) -> dict:
@@ -461,8 +479,15 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
     return {"content": await _picture(did, dev, f"Now on screen {want} ({name}). ")}
 
 
-async def _after(did: str, dev: dict, said: str) -> dict:
+async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
     await asyncio.sleep(SETTLE_S)
+    if (args or {}).get("look") is False:
+        n, keys = _blind.get(did, (0, True))
+        if n < MAX_BLIND:
+            _blind[did] = (n + 1, keys and name in KEYBOARD)
+            return {"content": [_text(said + "No screenshot (look: false). Look (screenshot or wait) before any "
+                                      "action at a position.")]}
+        said += f"(A screenshot anyway: at most {MAX_BLIND} actions in a row without one.) "
     try:
         return {"content": await _picture(did, dev, said + "Now: ")}
     except (Offline, DeviceError, asyncio.TimeoutError):

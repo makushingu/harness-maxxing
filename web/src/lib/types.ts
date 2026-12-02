@@ -476,7 +476,7 @@ export type SessionEvent =
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
   | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The id of the engine that runs the turn. */ engine?: string }
   | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; context_tokens?: number; context_window?: number; errors?: string[] }
-  | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean }
+  | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean; /** Claude Code started compacting its context (the next note says it ended). */ compacting?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
   | ChangesEvent
   /** `ref` = `at` of a user event: hidden from the thread (or shown again). */

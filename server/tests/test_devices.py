@@ -17,7 +17,7 @@ import pytest
 from conftest import wait_for
 from maxxing import security
 from maxxing.api import devices as devices_api
-from maxxing.devices import asks, dist, store, turns
+from maxxing.devices import asks, dist, store, tools, turns
 
 T = "projects/acme/topics/blog"
 A = "projects/acme/topics/blog/agents/writer"
@@ -377,6 +377,34 @@ def test_claude_switches_the_screen_itself(dv, capsys):
 
 
 # ---- tools -------------------------------------------------------------------------------------------------------------
+def test_an_action_without_its_screenshot_never_lets_a_click_land_blind(dv):
+    """`look: false` saves the picture of an action; a click (or any position) then waits for a new one, a blind
+    click is never followed by typing, and keys go blind at most MAX_BLIND times in a row."""
+    p = _pair(dv, "linux", "laptop", CAPS_PC)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "linux", CAPS_PC, (1280, 720)).start()
+        _online(dv, did)
+        tok = turns.write_turn("sessbl", T)
+        _call(dv, "sessbl", "screenshot", {"device": did}, tok)
+        shots = len(dev.of("shot"))
+        r = _call(dv, "sessbl", "click", {"device": did, "x": 10, "y": 10, "look": False}, tok)
+        assert not r.get("isError") and all(c["type"] == "text" for c in r["content"]) and len(dev.of("shot")) == shots
+        n = len(dev.of("input"))
+        for name, args in (("click", {"x": 20, "y": 20}), ("type", {"text": "hi"}), ("scroll", {"x": 5, "y": 5, "dy": 1})):
+            r = _call(dv, "sessbl", name, {"device": did, **args}, tok)
+            assert r["isError"] and "Look first" in _text(r), name
+        assert len(dev.of("input")) == n                                  # nothing reached the device
+        assert _call(dv, "sessbl", "wait", {"device": did, "s": 0.5}, tok)["content"][0]["type"] == "image"
+        assert not _call(dv, "sessbl", "click", {"device": did, "x": 20, "y": 20}, tok).get("isError")
+        # keys in a row: blind, then a picture anyway once MAX_BLIND is reached
+        kinds = [_call(dv, "sessbl", "key", {"device": did, "keys": "tab", "look": False}, tok)["content"][0]["type"]
+                 for _ in range(tools.MAX_BLIND + 1)]
+        assert kinds == ["text"] * tools.MAX_BLIND + ["image"]
+        _call(dv, "sessbl", "type", {"device": did, "text": "a", "look": False}, tok)
+        assert _call(dv, "sessbl", "click", {"device": did, "x": 1, "y": 1}, tok)["isError"]
+
+
 def test_screenshot_scales_and_actions_use_its_pixels(dv):
     p = _pair(dv, "linux", "laptop", CAPS_PC)
     with _ws(dv, p["token"]) as ws:

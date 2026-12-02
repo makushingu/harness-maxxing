@@ -448,6 +448,11 @@ export function RunningRow({ session, log, tasks = true }: { session: Session; l
   for (let i = log.items.length - 1; i >= 0; i--) {
     const it = log.items[i]
     if (it.kind === 'user' || it.kind === 'result') break
+    // Claude Code compacting its context in the middle of a turn, or Harness's own summary turn (Settings -> Memory)
+    if ((it.kind === 'note' && it.ev.compacting) || it.kind === 'request') {
+      activity = t('sessions.compacting')
+      break
+    }
     if (it.kind === 'tool') {
       if (!it.result) {
         // What Claude does now, in plain words ("Runs the tests", "Reads Items.tsx")

@@ -489,6 +489,11 @@ def _system(ev: dict) -> list[dict]:
         return [out]
     if sub == "compact_boundary":
         return [C.ev("note", text="Harness compacted its context automatically.", level="info")]
+    if sub == "status" and ev.get("status") == "compacting":    # the start: a summary that may take a minute
+        return [C.ev("note", text="Harness is compacting its context…", level="info", compacting=True)]
+    if sub == "status" and (ev.get("compact_result") == "failed" or ev.get("compact_error")):
+        why = str(ev.get("compact_error") or "").strip()[:300]
+        return [C.ev("note", text="Compaction failed" + (f": {why}" if why else "."), level="warn")]
     if sub == "background_tasks_changed" and isinstance(ev.get("tasks"), list):
         return [C.ev("tasks", running=[str(x.get("task_id")) for x in ev["tasks"] if isinstance(x, dict)])]
     if isinstance(sub, str) and sub.startswith("task_"):

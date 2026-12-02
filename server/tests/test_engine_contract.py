@@ -336,3 +336,16 @@ def test_non_finite_number_at_any_depth_drops_only_its_item():
         evs = normalize.normalize_lines([good[0], line, good[1], good[2]])
         json.dumps({"events": evs}, allow_nan=False)        # what the API's JSONResponse does
         assert {"hi", "hello", "old"} <= {e.get("text") for e in evs}, line
+
+
+def test_claude_code_says_when_a_compaction_starts_and_ends():
+    """A compaction in the middle of a turn may take a minute: its start is a note the page shows as the activity."""
+    start = claude_code.translate({"type": "system", "subtype": "status", "status": "compacting"})
+    assert len(start) == 1 and start[0]["type"] == "note" and start[0]["compacting"] is True
+    assert C.check(start[0]) == ""
+    assert claude_code.translate({"type": "system", "subtype": "status", "status": None}) == []
+    failed = claude_code.translate({"type": "system", "subtype": "status", "status": None, "compact_result": "failed",
+                                    "compact_error": "too long"})
+    assert failed[0]["level"] == "warn" and "too long" in failed[0]["text"]
+    done = claude_code.translate({"type": "system", "subtype": "compact_boundary"})
+    assert done[0]["type"] == "note" and not done[0].get("compacting")
