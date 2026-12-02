@@ -139,10 +139,23 @@ def _write(d: dict) -> None:
     tmp.replace(p)
 
 
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _seen(d: dict, key: str) -> dict:
+    """The map `key` of the state file (topic or session -> when it was last read); {} when damaged."""
+    v = d.get(key)
+    return v if isinstance(v, dict) else {}
+
+
 def load() -> list[dict]:
-    """The proposals; an entry without its id, state, level, action or path (a hand edit) is left out."""
-    return [x for x in _data().get("proposals") or [] if isinstance(x, dict) and x.get("id")
-            and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path"))]
+    """The proposals; an entry without its id, state, level, action, path or text, or with a date that is not a
+    number (a hand edit), is left out."""
+    items = _data().get("proposals")
+    return [x for x in items if isinstance(x, dict) and x.get("id")
+            and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path", "text"))
+            and isinstance(x.get("old", ""), str) and _num(x.get("at", 0))] if isinstance(items, list) else []
 
 
 def _save(items: list[dict]) -> None:
@@ -593,7 +606,7 @@ def after_run(session: dict) -> list[dict]:
 def _learnable() -> list[tuple[str, float]]:
     """(topic path, its newest session) for the topics with enough recent sessions and a new one since the last look."""
     from .sessions import store
-    seen = _data().get("learned") or {}
+    seen = _seen(_data(), "learned")
     since, by = time.time() - LEARN_DAYS * 86400, {}
     for i in store.list_ids():
         m = store.read(i) or {}
@@ -610,7 +623,7 @@ def _reviewable() -> list[tuple[str, int, str]]:
     read, quiet now. Agent runs (read after each run) and scheduled jobs are not the owner's."""
     from . import agents
     from .sessions import store
-    seen, now, out = _data().get("reviewed") or {}, time.time(), []
+    seen, now, out = _seen(_data(), "reviewed"), time.time(), []
     for i in store.list_ids():
         m = store.read(i) or {}
         turns, at, path = int(m.get("turns") or 0), float(m.get("updated") or 0), str(m.get("path") or "")
@@ -632,7 +645,7 @@ def _sessions_review() -> list[dict]:
             reject(it["id"])
         with _lock:
             d = _data()
-            d.setdefault("reviewed", {})[sid] = turns
+            d["reviewed"] = {**_seen(d, "reviewed"), sid: turns}
             _write(d)
         for it in new[:keep]:
             settle(it)
@@ -721,7 +734,8 @@ def _skills_review() -> list[dict]:
 def daily(force: bool = False) -> list[dict]:
     """Once a day: the skills and rules the recent sessions of each busy topic repeat, what the owner's sessions of
     the day should leave in memory, and the skills nobody uses -> the proposals announced."""
-    if not enabled() or (not force and time.time() - float(_data().get("learned_at") or 0) < LEARN_EVERY_S):
+    last = _data().get("learned_at")
+    if not enabled() or (not force and time.time() - (last if _num(last) else 0) < LEARN_EVERY_S):
         return []
     with _lock:
         d = _data()
@@ -747,8 +761,8 @@ def daily(force: bool = False) -> list[dict]:
             new = [x for x in new if x["text"] not in have]
         with _lock:
             d = _data()
-            d["proposals"] = (d.get("proposals") or []) + new
-            d.setdefault("learned", {})[path] = newest
+            d["proposals"] = load() + new
+            d["learned"] = {**_seen(d, "learned"), path: newest}
             _write(d)
         for it in new:
             settle(it)

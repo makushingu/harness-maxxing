@@ -3,6 +3,7 @@ notifications. By default they are written at once and the notification has Undo
 nothing is written before the owner accepts."""
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -462,3 +463,28 @@ def test_skills_review_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
     mr._skills_review()
     threads[0].join(5)
     assert {x["id"] for x in mr._data()["proposals"]} == {first, "later"}
+
+
+@pytest.mark.parametrize("state", [{"proposals": 5}, {"proposals": [
+    {"id": "a", "state": "new", "level": "global", "action": "add", "path": "", "text": "x", "at": "x"}]}])
+def test_history_survives_a_damaged_state_file(mx, state):
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps(state))
+    assert mr.history() == [] and mr.load() == []
+
+
+def test_known_survives_an_entry_without_text(mx):
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
+        {"id": "a", "state": "new", "level": "global", "action": "add", "path": ""}]}))
+    assert mr._known("") == ""
+
+
+@pytest.mark.parametrize("state", [{"learned_at": "x"}, {"learned_at": 0, "learned": []}, {"proposals": 5}])
+def test_daily_survives_a_damaged_state_file(mx, monkeypatch, state):
+    config.save_config({**config.load_config(), "memory_review": True})
+    monkeypatch.setattr(mr, "_learnable", lambda: [(T, 1.0)])
+    monkeypatch.setattr(mr, "learn", lambda path, model="haiku": {"skills": [], "rules": []})
+    monkeypatch.setattr(mr, "_sessions_review", lambda: [])
+    monkeypatch.setattr(mr, "_skills_review", lambda: [])
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps(state))
+    assert mr.daily() == []
+    assert mr._data()["learned"] == {T: 1.0} and mr._data()["proposals"] == []
