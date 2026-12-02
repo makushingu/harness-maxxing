@@ -79,12 +79,19 @@ class _Backend(httpcore.AsyncNetworkBackend):
 
 
 class DeviceTransport(httpx.AsyncHTTPTransport):
-    """httpx's own transport, its connections made through the device instead of a socket."""
+    """httpx's own transport, its connections made through the device instead of a socket. The request says
+    `Host: 127.0.0.1:<port>`, as a client of the computer itself would: model servers refuse another host (Ollama:
+    403, its guard against DNS rebinding)."""
 
     def __init__(self, device_id: str, port: int) -> None:
         super().__init__()
+        self.port = port
         self._pool = httpcore.AsyncConnectionPool(network_backend=_Backend(device_id, port), max_connections=8,
                                                   keepalive_expiry=20.0)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        request.headers["host"] = f"127.0.0.1:{self.port}"
+        return await super().handle_async_request(request)
 
 
 def servers(devs: list[dict] | None = None) -> list[dict]:

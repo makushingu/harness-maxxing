@@ -122,6 +122,7 @@ def render_on_device(project: Path, comp: str, out: str, device: str) -> int | N
     """Render on one of the person's computers (Devices, Compute function): the server bundles, the computer renders.
     None: no such device right now (`auto`: the caller renders here)."""
     import json
+    import urllib.error
     import urllib.request
     from .devices import render as dr
     url = f"http://{config.local_host()}:{config.local_port()}/api/devices/render"
@@ -141,8 +142,11 @@ def render_on_device(project: Path, comp: str, out: str, device: str) -> int | N
                     print(f"Render on a device failed: {line[6:]}")
                     return 1
                 print(f"  {line}", flush=True)
+    except urllib.error.HTTPError as e:                   # the server refused: say it (never a silent fallback)
+        print(f"Render on a device failed: the server answered {e.code}")
+        return 1
     except OSError as e:
-        if device == "auto":
+        if device == "auto":                              # the server is not running: render here
             return None
         print(f"Render on a device failed: the server of Harness Maxxing did not answer ({e})")
         return 1

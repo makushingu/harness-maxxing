@@ -329,7 +329,12 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         if name in TERMINAL_TOOLS:
             if not hub().online(did):
                 raise Refused(f"{dev['name']} is offline.")
-            await hub().need(did, "terminal")
+            try:
+                await hub().need(did, "terminal")
+            except DeviceError as e:                     # the server's own check: not text of the device
+                hint = {"off": " The person turns it on in Settings -> Devices -> Functions.",
+                        "device_off": f" Ask the person to turn it on on {dev['name']} (or do without)."}.get(e.code, "")
+                raise Refused(f"{dev['name']}: {e.message}.{hint}") from None
             await hub().claude_acted(did, sid, owner, acting=False)
             res = await _terminal(did, dev, name, args, path)
             ok = not res.get("isError")

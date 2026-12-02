@@ -265,3 +265,25 @@ func TestFunctionsOverTheProtocol(t *testing.T) {
 		t.Fatalf("screen off: %v", r)
 	}
 }
+
+func TestTypedCommands(t *testing.T) {
+	dir := t.TempDir()
+	var said []string
+	a := newAgent(&Config{Server: "https://a.example.com"}, newFakeBackend(), testLog)
+	a.say = func(_ lineKind, m string) { said = append(said, m) }
+	a.fn = newFunctions(dir, "https://a.example.com")
+	a.typedCommands(context.Background(), strings.NewReader("allow terminal\nfoo\n\ndeny screen,browser\nfunctions\nallow nope\n"))
+	if !a.fn.allowed("terminal") || a.fn.allowed("screen") || a.fn.allowed("browser") {
+		t.Fatalf("functions %v", a.fn.list())
+	}
+	all := strings.Join(said, "\n")
+	for _, want := range []string{"Turned on: Terminal", "Turned off: Screen", `Type "allow <function>"`, "ON   terminal",
+		`unknown function "nope"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("live log lacks %q:\n%s", want, all)
+		}
+	}
+	if g := newFunctions(dir, "https://a.example.com"); fmt.Sprint(g.list()) != "[terminal]" {
+		t.Fatalf("not saved: %v", g.list())
+	}
+}

@@ -163,6 +163,7 @@ type agent struct {
 	connMu    sync.Mutex
 	conn      *websocket.Conn
 	lastHello string
+	lastNote  string // the note last said in the live log
 
 	reqs  chan queued
 	relay *relay
@@ -283,9 +284,10 @@ func (a *agent) sendHello(conn *websocket.Conn, force bool) error {
 	if same && !force {
 		return nil
 	}
-	if note, _ := h["note"].(string); note != "" {
-		a.say(lWarn, note)
+	if note, _ := h["note"].(string); note != "" && (note != a.lastNote || force) {
+		a.say(lWarn, note) // once per change: a hello sent again for another reason does not repeat it
 	}
+	a.lastNote, _ = h["note"].(string)
 	return a.write(conn, h)
 }
 

@@ -120,7 +120,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
     try:
         yield f"bundling {project.name} (Remotion {version})"
         await _bundle(project, entry, tmp / "bundle")
-        files = [p for p in (tmp / "bundle").rglob("*") if p.is_file() and not p.name.endswith(".map")]
+        files = [p for p in (tmp / "bundle").rglob("*") if p.is_file()]   # source maps too: Remotion reads them
         total = sum(p.stat().st_size for p in files)
         if total > BUNDLE_MAX:
             yield "error the bundle is larger than 2 GB"

@@ -280,6 +280,7 @@ def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
                         json={"model": "laptop/llama3.2:3b", "messages": []})
             assert r.status_code == 200 and r.json() == {"ok": "/v1/chat/completions", "model": "llama3.2:3b"}, r.text
             assert SEEN[-1]["body"]["model"] == "llama3.2:3b"
+            assert SEEN[-1]["host"] == "127.0.0.1:11434"             # as a client of the computer (Ollama checks it)
             assert all(m.get("port") == 11434 for m in d.of("stream"))
     finally:
         srv.shutdown()
@@ -298,7 +299,7 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
         (out / "assets").mkdir(parents=True)
         (out / "index.html").write_text("<html>")
         (out / "assets" / "a.js").write_bytes(b"js" * 10)
-        (out / "a.js.map").write_text("map")                    # source maps stay here
+        (out / "bundle.js.map").write_text("map")               # Remotion reads it on the device
     monkeypatch.setattr(dr, "_bundle", fake_bundle)
 
     def go(device="auto", token=None):
@@ -307,6 +308,10 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
                        headers={"x-maxxing-local": token if token is not None else dr.local_token()}).text.splitlines()
 
     assert dv.post("/api/devices/render", json={"project": str(proj)}).status_code == 403
+    from fastapi.testclient import TestClient
+    anon = TestClient(dv.app)                                   # no cookie: the route checks its own token
+    r = anon.post("/api/devices/render", json={"project": str(proj)}, headers={"x-maxxing-local": "nope"})
+    assert r.status_code == 403 and r.json()["error"] == "forbidden"
     assert go()[-1].startswith("error no online device")
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
@@ -320,6 +325,6 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
         job = d.of("job")[-1]
         assert job["kind"] == "remotion" and job["version"] == "4.0.547" and job["args"] == ["bundle", "Intro", "out.mp4"]
         sent = {m["path"] for m in d.of("file_write")}
-        assert sent == {"bundle/index.html", "bundle/assets/a.js"}
+        assert sent == {"bundle/index.html", "bundle/assets/a.js", "bundle/bundle.js.map"}
         assert not [k for k in d.files if k.startswith("job:")]      # job folder emptied
         assert go(token="nope") == ['{"error":"forbidden","message":"Only `maxxing` commands of this server"}']

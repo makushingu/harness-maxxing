@@ -43,9 +43,10 @@ def _public(path: str) -> bool:
     # /api/team-peer/* (other Harness servers) checks its own signatures
     # /api/browser/mcp/<session>, /api/devices/mcp/<session> (loopback + the turn's token: api/browser.py, api/devices.py)
     # /api/local-models/v1/* (the local models gateway: its API key, api/local_models.py)
+    # /api/devices/render (loopback + the local token of `maxxing` commands: api/devices.py, devices/render.py)
     return path.startswith(("/api/auth/", "/api/hooks/", "/api/team-peer/", "/api/browser/mcp/", "/api/devices/mcp/",
                             "/api/local-models/v1/")) \
-        or path == "/api/devices/pair"
+        or path in ("/api/devices/pair", "/api/devices/render")
 
 
 def cap_for(method: str, path: str, authed: bool) -> int:
