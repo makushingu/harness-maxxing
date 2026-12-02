@@ -61,6 +61,28 @@ type request struct {
 	IP   string `json:"ip"`
 	Port int    `json:"port"`
 
+	// stream: kind of a stream (tcp, local, pty); pty / pty_size: its size
+	Kind string `json:"kind"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+
+	// exec: a command of the terminal function (exec.go)
+	Cmd     string `json:"cmd"`
+	Cwd     string `json:"cwd"`
+	Timeout int    `json:"timeout"`
+
+	// file_info / file_read / file_write (files.go); job: inside the folder of that job (compute.go)
+	Path     string `json:"path"`
+	Offset   int64  `json:"offset"`
+	Len      int    `json:"len"`
+	Data     string `json:"data"`
+	Truncate bool   `json:"truncate"`
+	Job      string `json:"job"`
+
+	// job (compute.go): kind is remotion or ffmpeg
+	Args    []string `json:"args"`
+	Version string   `json:"version"`
+
 	// state
 	Busy *bool  `json:"busy"`
 	By   string `json:"by"`
@@ -116,6 +138,8 @@ func (a *agent) serve(r request) map[string]any {
 	}
 	var err error
 	switch t := r.T; {
+	case screenReq[t] && !a.fn.allowed("screen"): // turned off on this computer: whatever the server says
+		err = &opError{"off", "the Screen function is turned off on this computer (harness-link allow screen turns it on)"}
 	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
 		err = &opError{"view_only", "this computer is View only (or not accepted yet) in Harness Maxxing: Claude can look, not act"}
 	case t == "shot":

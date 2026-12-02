@@ -29,6 +29,10 @@ const (
 // acting are the requests that change something on the computer: refused while the server says View only.
 var acting = map[string]bool{"input": true, "open": true, "tap_node": true, "set_text": true}
 
+// screenReq are the requests of the Screen function: refused while the person turned it off on this computer.
+var screenReq = map[string]bool{"shot": true, "input": true, "apps": true, "open": true, "tree": true, "tap_node": true,
+	"set_text": true}
+
 var (
 	pingEvery   = 30 * time.Second
 	pingTimeout = 20 * time.Second
@@ -162,6 +166,10 @@ type agent struct {
 
 	reqs  chan queued
 	relay *relay
+
+	fn     *functions // what the person allows on this computer (functions.go)
+	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
+	models *localModels
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -186,6 +194,8 @@ func stale(q queued, cur *websocket.Conn, now time.Time) string {
 func newAgent(cfg *Config, be backend, logf func(string, ...any)) *agent {
 	a := &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan queued, maxQueue)}
 	a.relay = newRelay(a)
+	a.jobs = newJobs()
+	a.models = newLocalModels()
 	return a
 }
 
@@ -205,6 +215,7 @@ func deviceName() string {
 // run keeps the control channel up until the token is revoked, the server unpairs, or ctx ends.
 func (a *agent) run(ctx context.Context) error {
 	go a.worker(ctx)
+	go safely(a.logf, "functions", func() { a.watchFunctions(ctx) })
 	for n := 0; ; {
 		start := time.Now()
 		err := a.session(ctx)
@@ -252,6 +263,12 @@ func (a *agent) hello() map[string]any {
 	}
 	if inf.Note != "" {
 		h["note"] = inf.Note
+	}
+	if a.fn != nil {
+		h["allow"] = a.fn.list()
+		if a.fn.allowed("models") {
+			h["models"] = a.models.list()
+		}
 	}
 	return h
 }
@@ -467,7 +484,7 @@ func (a *agent) handle(r request) bool {
 			}
 			a.busyBy = by
 		}
-	case "tcp":
+	case "tcp", "stream":
 		if len(r.ID) == 0 {
 			return false
 		}
@@ -475,8 +492,35 @@ func (a *agent) handle(r request) bool {
 			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
 			return false
 		}
+		if r.T == "tcp" {
+			r.Kind = "tcp"
+		}
 		ws := a.current()
 		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
+	case "pty_size":
+		a.relay.resize(r.C, r.Cols, r.Rows)
+	case "exec", "file_info", "file_read", "file_write", "job", "job_clean":
+		if len(r.ID) == 0 {
+			return false
+		}
+		if a.access != "view" && a.access != "control" {
+			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
+			return false
+		}
+		ws := a.current()
+		if !a.jobs.start() {
+			a.send(errReply(r.ID, &opError{"busy", "too many commands running on this computer"}))
+			return false
+		}
+		go safely(a.logf, r.T, func() {
+			defer a.jobs.done()
+			reply := a.serveWork(r)
+			if ws != nil && ws == a.current() {
+				if err := a.write(ws, reply); err != nil {
+					a.logf("reply to %s lost: %v", r.T, err)
+				}
+			}
+		})
 	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text":
 		if len(r.ID) == 0 {
 			a.logf("%s without id ignored", r.T)

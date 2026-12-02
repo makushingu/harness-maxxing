@@ -67,7 +67,8 @@ func (i backendInfo) capsList() []string {
 			l = append(l, c)
 		}
 	}
-	return append(l, capRelay) // a browser exit needs no screen nor permission
+	// a browser exit needs no screen nor permission; the functions of protocol v3 neither (functions.go)
+	return append(l, capRelay, "exec", "files", "pty", "compute", "local")
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);
