@@ -453,3 +453,12 @@ def test_settle_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
     mr.settle(it)
     threads[0].join(5)
     assert {x["id"] for x in mr._data()["proposals"]} == {it["id"], "later"}
+
+
+def test_skills_review_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
+    first, threads = _stored(), []
+    monkeypatch.setattr(mr, "_stale_skills", lambda: [])
+    _store_on_next_load(monkeypatch, [False], threads)
+    mr._skills_review()
+    threads[0].join(5)
+    assert {x["id"] for x in mr._data()["proposals"]} == {first, "later"}

@@ -711,7 +711,8 @@ def _safely(what: str, fn) -> list[dict]:
 
 def _skills_review() -> list[dict]:
     new = _stale_skills()
-    _save(load() + new)
+    with _lock:                                                                # read, change, write: one step
+        _save(load() + new)
     for it in new:
         settle(it)
     return new
