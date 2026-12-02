@@ -80,14 +80,23 @@ class V3Device:
                            "err": "", "ms": 12})
             elif t == "file_write":
                 data = base64.b64decode(msg["data"])
-                old = b"" if msg.get("truncate") else self.files.get(msg["path"], b"")
-                self.files[msg["path"]] = old[:msg["offset"]] + data
+                key = (f"job:{msg['job']}/" if msg.get("job") else "") + msg["path"]
+                old = b"" if msg.get("truncate") else self.files.get(key, b"")
+                self.files[key] = old[:msg["offset"]] + data
                 self.send({"t": "ok", "id": rid, "path": "/home/me/" + msg["path"].lstrip("~/"), "size": len(data)})
+            elif t == "job":
+                self.files[f"job:{msg['job']}/out.mp4"] = b"MP4" * 4
+                self.send({"t": "ok", "id": rid, "code": 0, "out": "", "err": "", "ms": 5})
+            elif t == "job_clean":
+                for k in [k for k in self.files if k.startswith(f"job:{msg['job']}/")]:
+                    del self.files[k]
+                self.send({"t": "ok", "id": rid})
             elif t == "file_read":
-                if msg["path"] not in self.files:
+                key = (f"job:{msg['job']}/" if msg.get("job") else "") + msg["path"]
+                if key not in self.files:
                     self.send({"t": "err", "id": rid, "code": "not_found", "message": "no such file"})
                     continue
-                b = self.files[msg["path"]]
+                b = self.files[key]
                 part = b[msg["offset"]:msg["offset"] + 5]           # small chunks: several requests
                 self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(), "size": len(b),
                            "eof": msg["offset"] + len(part) >= len(b)})
@@ -275,3 +284,42 @@ def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
     finally:
         srv.shutdown()
         lm.forget()
+
+
+def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
+    from maxxing.devices import render as dr
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "index.jsx").write_text("x")
+    (proj / "node_modules" / "remotion").mkdir(parents=True)
+    (proj / "node_modules" / "remotion" / "package.json").write_text('{"version": "4.0.547"}')
+
+    async def fake_bundle(project, entry, out):
+        (out / "assets").mkdir(parents=True)
+        (out / "index.html").write_text("<html>")
+        (out / "assets" / "a.js").write_bytes(b"js" * 10)
+        (out / "a.js.map").write_text("map")                    # source maps stay here
+    monkeypatch.setattr(dr, "_bundle", fake_bundle)
+
+    def go(device="auto", token=None):
+        return dv.post("/api/devices/render", json={"device": device, "project": str(proj), "comp": "Intro",
+                                                    "out": "out/video.mp4"},
+                       headers={"x-maxxing-local": token if token is not None else dr.local_token()}).text.splitlines()
+
+    assert dv.post("/api/devices/render", json={"project": str(proj)}).status_code == 403
+    assert go()[-1].startswith("error no online device")
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "compute"]}).status_code == 200
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "compute"])
+        _online(dv, did)
+        lines = go()
+        assert lines[-1] == f"done {(proj / 'out' / 'video.mp4').resolve()}", lines
+        assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" * 4
+        job = d.of("job")[-1]
+        assert job["kind"] == "remotion" and job["version"] == "4.0.547" and job["args"] == ["bundle", "Intro", "out.mp4"]
+        sent = {m["path"] for m in d.of("file_write")}
+        assert sent == {"bundle/index.html", "bundle/assets/a.js"}
+        assert not [k for k in d.files if k.startswith("job:")]      # job folder emptied
+        assert go(token="nope") == ['{"error":"forbidden","message":"Only `maxxing` commands of this server"}']

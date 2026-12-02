@@ -570,6 +570,8 @@ class Hub:
                     await self.unpair(c.id)
                     continue
                 await self._access(c, known[c.id])    # accepted / mode changed from the CLI
+                if c.streams:                         # a function turned off from the CLI: its streams end
+                    await self._functions_moved(c)
                 if c.busy == (True, "claude"):
                     await self._state(c)
                     if not c.busy[0]:

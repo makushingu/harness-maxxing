@@ -53,8 +53,16 @@ def _configure(p) -> None:
     s.add_argument("--all", action="store_true", help="every project and agent")
     s.add_argument("--project", action="append", default=[], help="a project name (repeatable)")
     s.add_argument("--agent", action="append", default=[], help="an agent path, projects/<p>/topics/<t>/agents/<a>")
+    s = sub.add_parser("functions", help="what Harness allows on it: screen, browser, models, compute, terminal "
+                                         "(the device has its own switch: harness-link allow ...)")
+    s.add_argument("id")
+    s.add_argument("--on", action="append", default=[], choices=list(FUNCTIONS_CLI), help="turn one on (repeatable)")
+    s.add_argument("--off", action="append", default=[], choices=list(FUNCTIONS_CLI), help="turn one off")
     sub.add_parser("enable", help="switch the feature on (Settings -> Features)")
     sub.add_parser("disable", help="switch the feature off")
+
+
+FUNCTIONS_CLI = ("screen", "browser", "models", "compute", "terminal")
 
 
 def _ago(t: float | None) -> str:
@@ -97,6 +105,10 @@ def _handler(a) -> int:
                 print(f"{d['id']}  {d['name']}  ({devices.OS_NAMES.get(d['os'], d['os'])}"
                       f"{', ' + d['version'] if d.get('version') else ''})  {d['mode']}  "
                       f"access: {', '.join(d.get('scope') or []) or 'nobody'}  {state}")
+                print("    functions: " + ", ".join(
+                    f + ("" if devices.function_state(d, None, f) == "on" else
+                         " (off on the device)" if devices.function_state(d, None, f) == "device_off" else " (off)")
+                    for f in devices.FUNCTIONS if f in devices.harness_functions(d) or f in (d.get("allow") or [])))
                 screens = d.get("screens") or []             # as the app last described them
                 if len(screens) > 1:
                     cur = d.get("display") if isinstance(d.get("display"), int) and d["display"] >= 0 else \
@@ -160,6 +172,18 @@ def _handler(a) -> int:
             out = store.update(dev["id"], display=n)
             print(f"{dev['name']}: " + ("the main screen" if out.get("display", -1) < 0 else f"screen {out['display']}") +
                   " (Harness Link switches within a few seconds)")
+            return 0
+        if cmd == "functions":
+            now = devices.harness_functions(dev)
+            if a.on or a.off:
+                now = [f for f in devices.FUNCTIONS if (f in now or f in a.on) and f not in a.off]
+                dev = store.update(dev["id"], functions=now)
+            for f in devices.FUNCTIONS:
+                st = devices.function_state(dev, None, f)
+                what = {"on": "on", "harness_off": "off in Harness",
+                        "device_off": f"on in Harness, off on the device (there: harness-link allow {f})",
+                        "unsupported": "on in Harness, the device's Harness Link is too old"}[st]
+                print(f"  {f:9} {what}")
             return 0
         if cmd == "access":
             scope = ["*"] if a.all else [f"project:{p}" for p in a.project] + [f"agent:{p.strip('/')}" for p in a.agent]

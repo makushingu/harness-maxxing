@@ -118,6 +118,37 @@ def render(project: Path, comp: str = "Intro", out: str = "out/video.mp4") -> in
     return cmd_heavy.run(render_cmd(entry, comp, out), cwd=project)
 
 
+def render_on_device(project: Path, comp: str, out: str, device: str) -> int | None:
+    """Render on one of the person's computers (Devices, Compute function): the server bundles, the computer renders.
+    None: no such device right now (`auto`: the caller renders here)."""
+    import json
+    import urllib.request
+    from .devices import render as dr
+    url = f"http://{config.local_host()}:{config.local_port()}/api/devices/render"
+    body = json.dumps({"device": device, "project": str(project.resolve()), "comp": comp, "out": out}).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "X-Maxxing-Local": dr.local_token()})
+    try:
+        with urllib.request.urlopen(req, timeout=dr.RENDER_TIMEOUT_S + 600) as r:   # noqa: S310 - this server
+            for raw in r:
+                line = raw.decode(errors="replace").rstrip("\n")
+                if line.startswith("done "):
+                    print(f"Rendered on the device: {line[5:]}")
+                    return 0
+                if line.startswith("error "):
+                    if device == "auto" and line.startswith("error no online device"):
+                        return None
+                    print(f"Render on a device failed: {line[6:]}")
+                    return 1
+                print(f"  {line}", flush=True)
+    except OSError as e:
+        if device == "auto":
+            return None
+        print(f"Render on a device failed: the server of Harness Maxxing did not answer ({e})")
+        return 1
+    return 1
+
+
 def _configure_video(p) -> None:
     sub = p.add_subparsers(dest="video_cmd", required=True)
     n = sub.add_parser("new", help="create a Remotion video project (linked to the shared install)")
@@ -127,6 +158,9 @@ def _configure_video(p) -> None:
     r.add_argument("dir", nargs="?", default=".", help="the video project (default: the current folder)")
     r.add_argument("--id", default="Intro", help="the composition to render (default: Intro)")
     r.add_argument("--out", default="out/video.mp4", help="the file to write (default: out/video.mp4)")
+    r.add_argument("--device", default="auto",
+                   help="render on one of your computers (Devices, Compute function on): its name, `auto` (default: "
+                        "one that is online with Compute on, else this server) or `server`")
 
 
 def _video(a) -> int:
@@ -140,7 +174,18 @@ def _video(a) -> int:
             print(HINT.format(code=config.CODE))
         return 0 if st["remotion"] else 1
     if a.video_cmd == "render":
-        return render(Path(a.dir).expanduser(), a.id, a.out)
+        project = Path(a.dir).expanduser()
+        if a.device != "server":
+            from . import devices
+            if devices.feature_on():
+                done = render_on_device(project, a.id, a.out, a.device)
+                if done == 0 or (done is not None and a.device != "auto"):
+                    return done
+                if done is not None:
+                    print("Rendering on this server instead.")
+            elif a.device != "auto":
+                print("Devices are off (Settings -> Features): rendering on this server")
+        return render(project, a.id, a.out)
     d = new_project(Path(a.dir).expanduser())
     print(f"Video project ready: {d}")
     print(f"  cd {d} && npm run still     # check one frame (out/still.png)")

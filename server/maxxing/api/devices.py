@@ -18,6 +18,8 @@ Public, gated by the pairing code (rate-limited): GET /api/devices/install/{code
   GET /api/devices/download/{target}?code=, GET /link/{code} (the phone's page), POST /api/devices/pair.
 Public, gated by the device's token: WS /api/devices/ws (Authorization: Bearer).
 Loopback only (+ the turn's token): POST /api/devices/mcp/{sid}.
+Loopback only (+ the local token, devices/render.py): POST /api/devices/render {device, project, comp, out} -> lines of
+  progress (text), the last `done <path>` or `error <why>` (`maxxing video render --device`).
 """
 from __future__ import annotations
 
@@ -539,6 +541,29 @@ async def live(ws: WebSocket, device_id: str):
                 await tk
         h.unwatch(device_id, vid)
         await h.release(device_id, vid)              # its requests stay pending: the person may come back
+
+
+# ---- loopback: a render on a device (maxxing video render --device) -----------------------------------------------------
+class RenderIn(BaseModel):
+    device: str = Field(default="auto", max_length=200)
+    project: str = Field(max_length=4000)
+    comp: str = Field(default="Intro", max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    out: str = Field(default="out/video.mp4", max_length=1000)
+
+
+@router.post(P + "/render")
+async def render_on_device(body: RenderIn, request: Request):
+    from ..devices import render as dr
+    if not loopback(request) or not dr.token_ok(request.headers.get("x-maxxing-local", "")):
+        return JSONResponse({"error": "forbidden", "message": "Only `maxxing` commands of this server"}, status_code=403)
+    if not devices.feature_on():
+        return PlainTextResponse("error Devices are off (Settings -> Features)\n")
+    from pathlib import Path
+
+    async def lines():
+        async for line in dr.render(body.device, Path(body.project), body.comp, body.out):
+            yield line + "\n"
+    return StreamingResponse(lines(), media_type="text/plain")
 
 
 # ---- loopback: a turn's tools --------------------------------------------------------------------------------------------
