@@ -109,7 +109,7 @@ def urls() -> dict:
 
 
 # ---- keys ---------------------------------------------------------------------------------------
-_lock = threading.Lock()
+_lock = threading.RLock()            # reentrant: ensure_default_key holds it around create_key
 _used: dict[str, float] = {}          # key id -> last use (written to the file at most once a minute)
 _used_saved = 0.0
 
@@ -127,7 +127,25 @@ def _load() -> dict:
 
 
 def _save(data: dict) -> None:
+    global _seen
     config.write_json(_path(), data, mode=0o600)
+    _seen = (None, [])
+
+
+_seen: tuple = (None, [])            # (signature of the keys file, [(hash, id)]): the gateway checks a key per request
+
+
+def _key_hashes() -> list[tuple[str, str]]:
+    """The keys' hashes, read again only when the file changed (here or by the CLI, another process)."""
+    global _seen
+    try:
+        st = _path().stat()
+    except OSError:
+        return []
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    if sig != _seen[0]:
+        _seen = (sig, [(k.get("hash", ""), k["id"]) for k in _load()["keys"]])
+    return _seen[1]
 
 
 def _hash(key: str) -> str:
@@ -161,16 +179,16 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
              "default": default, "created": int(time.time()), "last_used": None}
         data["keys"].append(k)
         _save(data)
-    if default:
-        config.set_secret(VAULT_KEY, value)
+        if default:                      # under the lock: the vault and the stored hash always match
+            config.set_secret(VAULT_KEY, value)
     return _public_key(k), value
 
 
 def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
-    data = _load()
-    if not any(k.get("default") for k in data["keys"]):
-        create_key("default", default=True)
+    with _lock:                          # two first uses at once (page + CLI) make one default key
+        if not any(k.get("default") for k in _load()["keys"]):
+            create_key("default", default=True)
 
 
 def default_key_value() -> str:
@@ -199,14 +217,14 @@ def check_key(value: str) -> str | None:
     if not value or not value.startswith(KEY_PREFIX) or len(value) > 200:
         return None
     h = _hash(value)
-    for k in _load()["keys"]:
-        if hmac.compare_digest(h, k.get("hash", "")):
+    for kh, kid in _key_hashes():
+        if hmac.compare_digest(h, kh):
             now = time.time()
-            _used[k["id"]] = now
+            _used[kid] = now
             if now - _used_saved > 60:
                 _used_saved = now
                 _flush_used()
-            return k["id"]
+            return kid
     return None
 
 
@@ -238,10 +256,29 @@ def clean_backend(url: str) -> str:
     return u
 
 
+def _origin(url: str) -> str:
+    from urllib.parse import urlsplit
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def _own_origins() -> set[str]:
+    """This server's own addresses: an engine there would be the gateway calling itself."""
+    port = config.local_port()
+    own = {f"http://{h}:{port}" for h in (config.local_host(), "127.0.0.1", "localhost", "0.0.0.0", "[::1]")}
+    public = (config.load_config().get("public_url") or "").strip()
+    if public:
+        own.add(_origin(public))
+    return {o.lower() for o in own}
+
+
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
+    own = _own_origins()
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
+        if _origin(c) in own:
+            raise ValueError("bad_url")
         if c not in out:
             out.append(c)
     config.update_config(local_models_backends=out)
@@ -382,13 +419,24 @@ async def discover(fresh: bool = False) -> dict:
 
 
 def forget() -> None:
+    global _rescanned
     _cache.update(at=0.0, data=None)
+    _rescanned = 0.0
+
+
+RESCAN_EVERY = 10.0                  # an unknown model looks again at most this often (a loop on a wrong name)
+_rescanned = 0.0
 
 
 async def route(model: str) -> dict | None:
     """The model `model` (with its server's base URL), looked up again once when it is not known; the usual OpenAI
     audio names (AUDIO_ALIASES) go to the voice of Harness when no engine has them."""
+    global _rescanned
     for fresh in (False, True):
+        if fresh:
+            if time.monotonic() - _rescanned < RESCAN_EVERY:
+                break
+            _rescanned = time.monotonic()
         models = (await discover(fresh))["models"]
         for m in models:
             if m["id"] == model:

@@ -3,8 +3,22 @@ import * as DM from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useMenuSheetDrag } from './sheet-drag'
+import { useOnlyOneOpen } from '@/lib/oneOpen'
 
-export const DropdownMenu = DM.Root
+/** A menu root that closes any other menu when it opens (one menu on screen at a time). */
+export function DropdownMenu({ open: openProp, defaultOpen, onOpenChange, ...props }: React.ComponentProps<typeof DM.Root>) {
+  const [inner, setInner] = React.useState(!!defaultOpen)
+  const open = openProp ?? inner
+  const set = React.useCallback(
+    (o: boolean) => {
+      if (openProp === undefined) setInner(o)
+      onOpenChange?.(o)
+    },
+    [openProp, onOpenChange],
+  )
+  useOnlyOneOpen(open, () => set(false))
+  return <DM.Root open={open} onOpenChange={set} {...props} />
+}
 export const DropdownMenuTrigger = DM.Trigger
 export const DropdownMenuSub = DM.Sub
 export const DropdownMenuRadioGroup = DM.RadioGroup
@@ -70,10 +84,11 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
     </DM.SubTrigger>
   )
 }
+/** A submenu: beside its menu; on phones a bottom sheet over it (beside a full-width sheet it would be off screen). */
 export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof DM.SubContent>) {
   return (
     <DM.Portal>
-      <DM.SubContent className={cn(panel, className)} {...props} />
+      <DM.SubContent className={cn(panel, 'mx-sheet', className)} {...props} />
     </DM.Portal>
   )
 }

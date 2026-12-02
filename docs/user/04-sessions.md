@@ -61,7 +61,7 @@ stopped.
   show that list in a full-height bar right next to the sidebar; here, the session tree. The button at the top
   right of its head closes or opens it, and this choice is the same for every page and kept when you change page.
   Closed, nothing is left of it: rest the mouse on the current page's entry in the sidebar to show the list over
-  the page. Drag its right edge to widen or narrow it (220 to 520 px). Pages without a list (Dashboard, Git,
+  the page (a click that opens a page does not show it: leave the entry and come back to it). Drag its right edge to widen or narrow it (220 to 520 px). Pages without a list (Dashboard, Git,
   Settings...) have no second bar. On a phone or a tablet, the same list opens from **☰** at the top left.
 - On a phone or a tablet (the *touch layout*), one session fills the screen and the app opens on the last one.
   **☰** at the top left opens all your sessions: the [filters](#the-sessions-list) with **New session** on
@@ -123,13 +123,34 @@ The top of the list is the same on a computer and on a phone:
 With a mouse, the **+** (new session in this topic) and **…** of a row show when you hover it, in place of its
 counters; on a touch screen **+** stays visible and a long press opens the menu.
 
+**The menus of the list**: the **…** of a row, a right-click or a long press opens its menu, beside the list on a
+computer. One menu or window is open at a time: opening another one closes it.
+
+- **Project**: *Project* (New topic, Rename, **Style ›**), *Organize* (Mark all as read, Browser…: shown only when
+  there is something in it), Delete.
+- **Topic**: *Topic* (New session, Rename, Open topic folder in Files, **Permissions ›**), *Organize* (Mark all as
+  read, Browser…, its agents), Delete.
+- **Session**: *Session* (Open, Rename session), *Organize* (Add to favorites, Mark as unread, Archive), Delete.
+- **Rename** a project or a topic: its name turns into a field right in the list. Enter or a click elsewhere saves,
+  Escape cancels. A name is a folder name: the one it will get shows beside while you type. (In the step-by-step
+  list of a phone, a small window asks for it.)
+- **Style ›** of a project: its emoji (common ones, or *Other emoji…*), its color (the palette, Random, No color, or
+  *Hue and intensity*), and the look of colored projects in the list: **Soft**, **Band** or **Edge** (one choice for
+  every project, the same as Settings -> Appearance). Each choice applies at once and the menu stays open, so the
+  project shows its new look while you pick.
+- **Permissions ›** of a topic: the permission mode of its sessions and scheduled jobs (Global setting, Full access,
+  Sandbox, Accept file edits, Ask me, Strict), applied at once, and the rules *Always allowed in this topic* that
+  *Ask me* collected (**×** removes one). See [Security](15-security.md).
+
+On a phone, a submenu (Style, Permissions) opens as a sheet over the menu.
+
 **Several sessions at once** (computer): click a session, then Ctrl+click (Cmd+click on a Mac, or Shift+click)
 another one: every session in between is selected, in the same topic, project or across them. Ctrl+click a topic or
 a project selects all its sessions (again to let them go). A bar above the list then **Opens** or **Closes** them
 all, archives or deletes them; the Delete key deletes them, Escape lets them go. In every confirmation window the
 confirm button has the focus: Enter confirms, Escape cancels, the arrows go from one button to the other.
 
-- **Project emoji**: the **…** menu of a project -> *Set an emoji…* (a list of common ones, or type / paste any emoji). It shows before the project in the list and labels, and its Telegram threads (`🛒 acme/blog · Launch plan`). It is saved with the project folder (kept by renames, the trash and the backup).
+- **Project emoji**: the **…** menu of a project -> **Style ›** (common ones, or *Other emoji…* to type / paste any emoji). It shows before the project in the list and labels, and its Telegram threads (`🛒 acme/blog · Launch plan`). It is saved with the project folder (kept by renames, the trash and the backup).
 - **Favorites**: add a session with its **…** menu (or a right-click) -> **Add to favorites**; same menu to
   remove it. A star marks favorite sessions. Favorites are saved on the server: the same on your computer,
   your phone and the installed app, and a continued session (*cont.*) stays a favorite.

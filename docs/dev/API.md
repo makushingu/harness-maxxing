@@ -1095,6 +1095,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | DELETE | `/api/local-models/keys/{id}` | 404 `not_found` |
 | PUT | `/api/local-models/backends` | `{urls: [http(s)://host:port[/v1]]}` (20 max) -> `{backends}`; 400 `bad_url` |
 | GET | `/api/local-models/v1/models` | public, key = permission (see Gateway below): OpenAI list of every model found |
+| GET | `/api/local-models/v1/models/{model}` | public, key = permission (see Gateway below): one model in the OpenAI shape, 404 `model_not_found` |
 | POST | `/api/local-models/v1/{path}` | public, key = permission (see Gateway below): relayed to the server that has the body's `model` |
 
 Installing an engine, downloading or removing a model is not an API: the page opens a session draft (skill `maxxing-local-models`).
@@ -1102,7 +1103,7 @@ Installing an engine, downloading or removing a model is not an API: the page op
 Mutations need the feature on (409 `off`).
 
 **Gateway** (public; the key is the permission: `Authorization: Bearer <key>` or `x-api-key: <key>`; body cap 32 MB):
-`GET /api/local-models/v1/models` (OpenAI list of every model found), `POST /api/local-models/v1/{chat/completions,
+`GET /api/local-models/v1/models` (OpenAI list of every model found), `GET /api/local-models/v1/models/{model}` (one model), `POST /api/local-models/v1/{chat/completions,
 completions, embeddings, responses, messages, messages/count_tokens, images/generations, audio/transcriptions,
 audio/speech}` relayed as is (streams unbuffered) to `<server>/v1/<path>` of the server that has the body's `model` (the
 form field `model` for the multipart `audio/transcriptions`). The voice models of Harness run here instead:
@@ -1110,9 +1111,9 @@ form field `model` for the multipart `audio/transcriptions`). The voice models o
 `harness/piper` on `audio/speech` (`input` <= 4000 characters, `voice` = an installed Piper voice, else picked from the
 text's language, `speed`, `response_format` mp3|opus|aac|flac|wav|pcm, default mp3); `whisper-1`, `gpt-4o-transcribe`,
 `gpt-4o-mini-transcribe`, `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` go to them when no engine has a model of that name. Only `content-type`, `accept`, `anthropic-version` and
-`anthropic-beta` are forwarded (never the key). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
+`anthropic-beta` are forwarded (never the key), with `accept-encoding: identity` (the bytes are relayed raw). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
 `not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`, a Harness voice model on the wrong path, a bad audio field), 404
-`model_not_found`, 502 `server_unreachable`; the voice of Harness answers its own errors (409 `tts_not_ready`, 503
+`model_not_found`, 502 `server_unreachable`, 429 `rate_limit_exceeded` (more than 4 multipart bodies, or 2 requests to the voice of Harness, at once); the voice of Harness answers its own errors (409 `tts_not_ready`, 503
 `not_installed`...).
 
 ## Mail

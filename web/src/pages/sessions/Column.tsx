@@ -726,6 +726,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   // The session's options: its "..." and a right click (a long press) on its header open the same window.
   const [options, setOptions] = React.useState(false)
+  const moreRef = React.useRef<HTMLSpanElement | null>(null)
   const menuCtx = useContextMenu({ disabled: !session, onOpen: () => setOptions(true) })
   const columnActions: OptionAction[] = []
   if (variant === 'column') {
@@ -772,6 +773,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
       column={columnActions}
       // "Layouts…": the focus goes to the picker, not back to the "..." (that would close the picker)
       keepFocus={() => useSessionsUI.getState().layoutPicker === col.key}
+      anchor={moreRef}
     />
   )
 
@@ -800,11 +802,13 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
           headProps={menuCtx.props}
           slim={slim}
           menu={
-            <Tooltip content={t('common.more')}>
-              <Button variant="ghost" size="icon-sm" aria-label={t('common.more')} aria-haspopup="dialog" disabled={!session} onClick={() => setOptions(true)}>
-                <MoreHorizontal />
-              </Button>
-            </Tooltip>
+            <span ref={moreRef} className="inline-flex">
+              <Tooltip content={t('common.more')}>
+                <Button variant="ghost" size="icon-sm" aria-label={t('common.more')} aria-haspopup="dialog" aria-expanded={options} disabled={!session} onClick={() => setOptions((o) => !o)} className={cn(options && 'bg-accent')}>
+                  <MoreHorizontal />
+                </Button>
+              </Tooltip>
+            </span>
           }
           contextMenu={optionsWindow}
           onRename={actions.rename}

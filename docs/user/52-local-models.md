@@ -119,9 +119,10 @@ curl https://ui.example.com/api/local-models/v1/chat/completions \
 
 Apps that speak the Anthropic API: base URL = the address without `/v1`, the key as `x-api-key`.
 
-What the address answers: the list of models (`GET /v1/models`), chat (`/v1/chat/completions`, `/v1/messages`),
+What the address answers: the list of models (`GET /v1/models`, one model with `GET /v1/models/<name>`), chat (`/v1/chat/completions`, `/v1/messages`),
 `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/transcriptions` and
 `/v1/audio/speech`, streamed answers included.
+A few files or voice requests are handled at once; past that the address answers `429`: try again a moment later.
 Installing, downloading or removing a model is never possible with a key.
 
 The default key is made when you turn the page on. **New key** makes another one, for one app or one person: it is
@@ -135,6 +136,8 @@ itself is listed when its voice models are installed. **Add a machine** adds ano
 OpenAI-compatible address (for example a computer with a graphics card on your private network:
 `http://100.64.0.2:11434`). An added machine is reached without a key: one that asks for its own API key cannot be added
 yet, and one that does not answer within a few seconds shows **Not answering**.
+Any program on this server that answers `GET /v1/models` on one of those ports is listed and reachable with a key:
+stop it or move it to another port if it should not be. This server's own address cannot be added as a machine.
 
 ## From the terminal
 
