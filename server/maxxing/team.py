@@ -1079,14 +1079,15 @@ def fail_stale_downloads() -> None:
                         f["failed"] = changed = True
         if changed:
             _save(doc)
-        kept = {str(x["path"]) for c in doc["chats"] for m in c.get("messages") or []
+        kept = {str(Path(str(x["path"])).resolve()) for c in doc["chats"] for m in c.get("messages") or []
                 for x in m.get("files") or [] if x.get("path")}
     # the download's own temporary file (X.<8 hex>.part, see teampeer.fetch_file) and the empty file reserved for a
     # download the restart cut; a file of a message (even one named draft.part) always stays
-    root = config.workspace() / "team" / "attachments"
+    # both sides resolved: sent files are stored resolved (_clean_files), the workspace may be reached via a symlink
+    root = (config.workspace() / "team" / "attachments").resolve()
     for f in root.glob("*/*") if root.is_dir() else []:
         try:
-            if str(f) in kept or not f.is_file():
+            if str(f.resolve()) in kept or not f.is_file():
                 continue
             if _DOWNLOAD_TMP.search(f.name) or f.stat().st_size == 0:
                 f.unlink(missing_ok=True)
