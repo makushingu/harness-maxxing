@@ -191,10 +191,23 @@ async def _relay(path: str, request: Request, upload: bool):
     headers = {k: v for k, v in request.headers.items()
                if k.lower() in ("content-type", "accept", "anthropic-version", "anthropic-beta")}
     headers["accept-encoding"] = "identity"         # the raw bytes are relayed: never a compressed body
-    client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5))
+    found = [s for s in await lm.device_servers() if s["base"] == m["base"]] if m.get("device") else None
+    client = lm.client(httpx.Timeout(600, connect=10 if found else 5), found)
+    up = m.get("upstream") or model
     try:
-        req = client.build_request("POST", f"{m['base']}/v1/{path}", content=body, headers=headers,
-                                   params=dict(request.query_params))
+        if up != model and upload:                   # a model of a device (`laptop/whisper`): its own name there
+            fields = {k: v for k, v in form.multi_items() if isinstance(v, str)}
+            fields["model"] = up
+            files = [(k, (v.filename or "file", await v.read(), v.content_type or "application/octet-stream"))
+                     for k, v in form.multi_items() if not isinstance(v, str)]
+            headers.pop("content-type", None)
+            req = client.build_request("POST", f"{m['base']}/v1/{path}", data=fields, files=files, headers=headers,
+                                       params=dict(request.query_params))
+        else:
+            if up != model:
+                body = json.dumps({**data, "model": up}).encode()
+            req = client.build_request("POST", f"{m['base']}/v1/{path}", content=body, headers=headers,
+                                       params=dict(request.query_params))
         r = await client.send(req, stream=True)
     except httpx.HTTPError:
         await client.aclose()

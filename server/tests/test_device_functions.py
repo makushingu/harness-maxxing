@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import base64
 import json
+import socket
 import struct
 import threading
+from http.server import ThreadingHTTPServer
+
 
 from conftest import wait_for
 from maxxing import config, security
 from maxxing.devices import function_state, store, turns
 from test_devices import CAPS_PC, T, _call, _online, _pair, _text, _ws, dv  # noqa: F401 - the fixture
+from test_local_models import SEEN, FakeOllama
 
 CAPS_V3 = CAPS_PC + ["relay", "exec", "files", "pty", "compute", "local"]
 
@@ -24,6 +28,8 @@ class V3Device:
         self.files: dict[str, bytes] = {"~/report.txt": b"hello from the laptop"}
         self.ends: list[int] = []
         self.ptys: set[int] = set()
+        self.socks: dict[int, socket.socket] = {}
+        self.local_port = 0                                        # a model server "of the computer"
         self.lock = threading.Lock()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -56,6 +62,9 @@ class V3Device:
                 op, c = struct.unpack(">BI", m["bytes"][:5])
                 if op == 1:
                     self.ends.append(c)
+                elif op == 0 and c in self.socks:
+                    self.socks[c].sendall(m["bytes"][5:])
+                    self.send_bytes(struct.pack(">BII", 2, c, len(m["bytes"]) - 5))
                 elif op == 0 and c in self.ptys:                  # the terminal echoes, upper-cased
                     data = m["bytes"][5:]
                     self.send_bytes(struct.pack(">BII", 2, c, len(data)))
@@ -82,6 +91,14 @@ class V3Device:
                 part = b[msg["offset"]:msg["offset"] + 5]           # small chunks: several requests
                 self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(), "size": len(b),
                            "eof": msg["offset"] + len(part) >= len(b)})
+            elif t == "stream" and msg.get("kind") == "local":
+                if msg.get("port") != 11434:
+                    self.send({"t": "err", "id": rid, "code": "refused", "message": "no model server there"})
+                    continue
+                sk = socket.create_connection(("127.0.0.1", self.local_port))
+                self.socks[msg["c"]] = sk
+                self.send({"t": "ok", "id": rid})
+                threading.Thread(target=self.pipe, args=(msg["c"], sk), daemon=True).start()
             elif t == "stream" and msg.get("kind") == "pty":
                 self.ptys.add(msg["c"])
                 self.send({"t": "ok", "id": rid})
@@ -90,6 +107,19 @@ class V3Device:
                            "h": 720, "sw_screen": 1920, "sh_screen": 1080})
             else:
                 self.send({"t": "ok", "id": rid})
+
+
+    def pipe(self, c: int, sk: socket.socket) -> None:
+        while True:
+            try:
+                data = sk.recv(32768)
+            except OSError:
+                data = b""
+            if not data:
+                self.socks.pop(c, None)
+                self.send_bytes(struct.pack(">BI", 1, c))
+                return
+            self.send_bytes(struct.pack(">BI", 0, c) + data)
 
 
 def _dev(c, did) -> dict:
@@ -209,3 +239,39 @@ def test_the_owner_opens_a_terminal_on_the_device(dv):
         tok = dv.post("/api/devices/live-token").json()["token"]
         with dv.websocket_connect(f"/api/devices/{did}/terminal?t={tok}", headers={"origin": "http://evil"}) as t:
             assert t.receive()["code"] == 4401                     # another origin
+
+
+def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
+    from maxxing import local_models as lm
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeOllama)         # Ollama "on the laptop"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("MAXXING_OLLAMA_URL", "http://127.0.0.1:9")   # none on the server
+    monkeypatch.setattr(lm, "PROBE_PORTS", {})
+    lm.forget()
+    SEEN.clear()
+    dv.put("/api/settings", json={"local_models_feature": True, "public_url": "https://ui.example.com"})
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    try:
+        with _ws(dv, p["token"]) as ws:
+            d = V3Device(ws, allow=["screen", "models"])
+            d.local_port = srv.server_port
+            _online(dv, did)
+            lm.forget()
+            assert not [m for m in dv.get("/api/local-models").json()["models"] if m["id"].startswith("laptop/")]
+            assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "models"]}).status_code == 200
+            lm.forget()
+            models = dv.get("/api/local-models").json()["models"]
+            mine = {m["id"]: m for m in models if m["id"].startswith("laptop/")}
+            assert set(mine) == {"laptop/llama3.2:3b", "laptop/nomic-embed-text:latest"}, models
+            assert mine["laptop/llama3.2:3b"]["source"] == "laptop · Ollama"
+            key = dv.get("/api/local-models/key").json()["value"]
+            # the same client: the device's websocket lives on its event loop
+            r = dv.post("/api/local-models/v1/chat/completions", headers={"Authorization": f"Bearer {key}"},
+                        json={"model": "laptop/llama3.2:3b", "messages": []})
+            assert r.status_code == 200 and r.json() == {"ok": "/v1/chat/completions", "model": "llama3.2:3b"}, r.text
+            assert SEEN[-1]["body"]["model"] == "llama3.2:3b"
+            assert all(m.get("port") == 11434 for m in d.of("stream"))
+    finally:
+        srv.shutdown()
+        lm.forget()

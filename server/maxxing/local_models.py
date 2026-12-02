@@ -353,11 +353,29 @@ async def _caps(client: httpx.AsyncClient, base: str, name: str) -> list[str]:
     return [c for c in caps if isinstance(c, str)] if isinstance(caps, list) else []
 
 
-async def _ollama(client: httpx.AsyncClient) -> tuple[dict, list[dict]]:
-    base = ollama_url()
+async def device_servers() -> list[dict]:
+    """The model servers of the person's computers (Devices, Models function on): devices/models.py."""
+    from . import devices
+    if not devices.feature_on():
+        return []
+    from .devices import models as dm, store as dstore
+    return dm.servers(await asyncio.to_thread(dstore.devices))
+
+
+def client(timeout: httpx.Timeout, found: list[dict] | None = None) -> httpx.AsyncClient:
+    """An httpx client that also reaches the model servers of devices (`found`: device_servers())."""
+    if not found:
+        return httpx.AsyncClient(timeout=timeout)
+    from .devices import models as dm
+    return httpx.AsyncClient(timeout=timeout, mounts=dm.mounts(found))
+
+
+async def _ollama(client: httpx.AsyncClient, base: str | None = None, source: str = "Ollama",
+                  prefix: str = "", **extra: Any) -> tuple[dict, list[dict]]:
+    base = base or ollama_url()
     ver, tags, ps = await asyncio.gather(_get(client, f"{base}/api/version"), _get(client, f"{base}/api/tags"),
                                          _get(client, f"{base}/api/ps"))
-    installed = bool(ver) or bool(shutil.which("ollama"))
+    installed = bool(ver) or (not prefix and bool(shutil.which("ollama")))
     info = {"installed": installed, "running": bool(ver), "version": (ver or {}).get("version", ""),
             "url": base}
     loaded = {m.get("name") for m in (ps or {}).get("models", []) if isinstance(m, dict)}
@@ -367,13 +385,15 @@ async def _ollama(client: httpx.AsyncClient) -> tuple[dict, list[dict]]:
     models = []
     for m, c in zip(found, caps):
         d = m.get("details") or {}
-        models.append(_model(m["name"], "Ollama", base, "ollama", kind_of(m["name"], c), size=m.get("size") or 0,
+        models.append(_model(prefix + m["name"], source, base, "ollama", kind_of(m["name"], c), size=m.get("size") or 0,
                              family=d.get("family", ""), params=d.get("parameter_size", ""),
-                             quant=d.get("quantization_level", ""), loaded=m["name"] in loaded))
+                             quant=d.get("quantization_level", ""), loaded=m["name"] in loaded,
+                             upstream=m["name"], **extra))
     return info, models
 
 
-async def _openai(client: httpx.AsyncClient, base: str, source: str) -> list[dict] | None:
+async def _openai(client: httpx.AsyncClient, base: str, source: str, prefix: str = "",
+                  **extra: Any) -> list[dict] | None:
     data, caps = await asyncio.gather(_get(client, f"{base}/v1/models"), _get(client, f"{base}/v1/models/capabilities"))
     if not isinstance(data, dict) or not isinstance(data.get("data"), list):
         return None
@@ -382,8 +402,18 @@ async def _openai(client: httpx.AsyncClient, base: str, source: str) -> list[dic
     out = []
     for m in data["data"]:
         if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]:
-            out.append(_model(m["id"], source, base, "openai", kind_of(m["id"], by_id.get(m["id"]))))
+            out.append(_model(prefix + m["id"], source, base, "openai", kind_of(m["id"], by_id.get(m["id"])),
+                              upstream=m["id"], **extra))
     return out
+
+
+async def _device(client: httpx.AsyncClient, srv: dict) -> list[dict] | None:
+    """The models of one model server of a device, named `<device name>/<model>`."""
+    prefix, extra = f"{srv['name']}/", {"device": srv["device"]}
+    if srv["server"] == "ollama":
+        info, models = await _ollama(client, srv["base"], srv["source"], prefix, **extra)
+        return models if info["running"] else None
+    return await _openai(client, srv["base"], srv["source"], prefix, **extra)
 
 
 async def discover(fresh: bool = False) -> dict:
@@ -393,8 +423,10 @@ async def discover(fresh: bool = False) -> dict:
     own = config.local_port()
     probes = [(f"http://127.0.0.1:{p}", f"{n} (port {p})") for p, n in PROBE_PORTS.items() if p != own]
     added = [(u, u) for u in backends()]
-    async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=0.8)) as client:
-        results = await asyncio.gather(_ollama(client), *[_openai(client, b, s) for b, s in probes + added])
+    devs = await device_servers()
+    async with client(httpx.Timeout(4.0, connect=0.8), devs) as cl:
+        results = await asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added])
+        on_devices = await asyncio.gather(*[_device(cl, d) for d in devs])
     own_voice = await asyncio.to_thread(harness_models)
     info, models = results[0]
     seen = {m["id"] for m in models}
@@ -410,6 +442,13 @@ async def discover(fresh: bool = False) -> dict:
                 models.append(m)
         servers.append({"source": source, "base": base, "ok": found is not None, "count": len(found or []),
                         "added": is_added})
+    for srv, found in zip(devs, on_devices):
+        for m in found or []:
+            if m["id"] not in seen:
+                seen.add(m["id"])
+                models.append(m)
+        servers.append({"source": srv["source"], "base": srv["base"], "ok": found is not None,
+                        "count": len(found or []), "added": False, "device": srv["device"]})
     if own_voice:
         models += own_voice
         servers.append({"source": "Harness", "base": "", "ok": True, "count": len(own_voice), "added": False})
