@@ -2848,6 +2848,8 @@ export const zh: Record<keyof typeof en, string> = {
   "show.telegramSetup.title": "Telegram 自动连接，或告诉你原因",
   "show.telegramSetup.body": "聊天关联完成后，设置即告完成。如果有问题阻碍，例如过早点击了 Start、链接已过期、Webhook 或其他程序正在使用该机器人、令牌已被撤销，此页面会告知原因并提供解决办法（新链接、移除 Webhook、更换机器人）。立即发送测试还会检查 Harness 是否能收到你的消息。",
   "show.textZoom.body": "在 .md 或文本文件中，“− 100% +”（空间不足时为 T 按钮）可放大或缩小文字，也可使用 Ctrl/⌘ + 滚轮。Harness 会记住你看到的位置：从预览切换到编辑，或重新打开文件时，会回到同一段落。",
+  "show.deviceFunctions.title": "设备的功能",
+  "show.deviceFunctions.body": "终端、计算和模型可让电脑为 Harness 运行命令、渲染视频并提供其 AI 模型。先在此处勾选，再在电脑上启用：harness-link allow terminal。",
   "show.themes.title": "主题",
   "show.themes.body": "实色、玻璃，以及 Harness 为你创建或安装的主题：你的颜色、玻璃后的壁纸、你的字体。可在这里向 Harness 要一个。",
   "show.look.title": "你的颜色，随处可见",

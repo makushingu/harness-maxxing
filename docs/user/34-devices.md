@@ -112,6 +112,45 @@ The live log of a computer says *Browser exit* when it starts.
 On the device itself you can stop Claude at any time: Ctrl+C in the Harness Link window of a computer, **Pause** on a
 phone. Removing a device (**Remove**) disconnects it, and Harness Link there forgets your server and stops.
 
+## Functions: what a device may do
+
+A device does more than show its screen. Each device has five **functions**, in Settings -> Devices -> **Functions**:
+
+| Function | What it does | On by default |
+|---|---|---|
+| **Screen** | Claude sees the screen, and clicks and types in Control | yes |
+| **Browser exit** | Harness Browser pages can go out through its internet connection ([Harness Browser](33-browser.md)) | yes |
+| **Models** | The AI models served on the computer (Ollama, LM Studio, llama.cpp, Jan, vLLM) show in [Local models](52-local-models.md), named `<device>/<model>`, and answer through its graphics card | no |
+| **Compute** | Video renders run on the computer instead of the server: `maxxing video render` uses it when it is online | no |
+| **Terminal** | Claude runs commands on the computer, copies files both ways, and you open a terminal on it from Harness | no |
+
+**Two keys.** A function works only when it is ticked in Harness **and** turned on on the device itself: the server
+can never turn one on by itself. On a computer, in any terminal:
+
+```
+harness-link functions            # what is on
+harness-link allow terminal       # turn one on (remembered)
+harness-link deny screen          # turn one off
+```
+
+or type `allow terminal` (or `deny terminal`) in the Harness Link window while it runs: it applies at once, and the
+window says so. On a phone, the switches are in the Harness Link app (Screen, Browser exit). When a function is ticked
+in Harness but off on the device, Settings -> Devices says what to type there.
+
+- **Terminal**: commands run in your shell (bash or zsh on Linux and macOS, PowerShell on Windows) with **your** rights,
+  never as administrator. Claude has three tools for it: `run` (a command, its output and exit code), `send_file` and
+  `get_file` (files between the server's workspace and the computer). Claude asks before deleting or changing your
+  files or system. Every command and file shows in the Harness Link window. Your own terminal on the computer:
+  **Terminal** in the device's row (it closes after 30 minutes without activity). Turning Terminal off ends both at
+  once.
+- **Compute**: Harness bundles the video on the server, sends the bundle to the computer, which renders it with
+  Remotion (installed the first time, about a minute; Node.js 18 or newer must be installed), then copies the video
+  back. It needs no shell: only the render runs, in a folder of its own. `maxxing video render DIR --device NAME`
+  picks a device, `--device server` renders on the server; without the option, an online computer with Compute on is
+  used, else the server.
+- **Models**: Harness Link looks for model servers on the computer itself (only there: never another machine of your
+  network) every 30 seconds. They appear in Local models and in its address and keys, like the server's own.
+
 ## Watching and taking over
 
 **Watch** opens the screen of the device live. While a session uses a device, a line above its message box says so,
@@ -133,7 +172,8 @@ Devices. The text Claude typed is not stored there, only its length.
 ## From the terminal
 
 `maxxing devices list | add [--os windows|darwin|linux|android] | confirm ID [--refuse] | remove ID | rename ID NAME |
-mode ID view|control | screen ID N|main | access ID --all|--project NAME|--agent PATH | enable | disable`. See the
+mode ID view|control | screen ID N|main | access ID --all|--project NAME|--agent PATH | functions ID [--on F] [--off F] |
+enable | disable`. See the
 [CLI reference](cli-reference).
 
 ## Limits

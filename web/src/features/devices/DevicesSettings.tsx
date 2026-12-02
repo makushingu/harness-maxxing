@@ -218,7 +218,7 @@ function Functions({ d }: { d: Device }) {
   const toggle = (f: DeviceFunction, on: boolean) =>
     save.mutate({ id: d.id, functions: FUNCTIONS.filter((x) => (x === f ? on : mine.includes(x))) })
   return (
-    <div className="grid w-full gap-2" data-testid="device-functions">
+    <div className="grid w-full gap-2" data-testid="device-functions" data-tour="device-functions">
       {list.map((f) => {
         const on = mine.includes(f)
         const st: DeviceFunctionState = d.function_states?.[f] ?? (on ? 'on' : 'harness_off')

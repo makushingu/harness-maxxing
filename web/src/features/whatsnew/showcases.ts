@@ -42,6 +42,7 @@ const SHOWCASES: Record<string, TourStep[]> = {
   'telegram-setup': [{ id: 'telegram-setup', targets: [], title: 'show.telegramSetup.title', body: 'show.telegramSetup.body', route: (c) => (c.pathname === '/settings/telegram' ? null : '/settings/telegram') }],
   'topic-permissions': [{ id: 'topic-permissions', targets: ['tree'], title: 'show.permissions.title', body: 'show.permissions.body', route: sessionsList, before: (c) => c.mobile && useTouchNav.getState().setPanel('sessions') }],
   jarvis: [{ id: 'jarvis', targets: [], title: 'show.jarvis.title', body: 'show.jarvis.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
+  'device-functions': [{ id: 'device-functions', targets: ['device-functions'], title: 'show.deviceFunctions.title', body: 'show.deviceFunctions.body', route: (c) => (c.pathname === '/settings/devices' ? null : '/settings/devices') }],
   devices: [{ id: 'devices', targets: ['devices-feature'], title: 'show.devices.title', body: 'show.devices.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   'mobile-header': [{ id: 'mobile-header', targets: [], title: 'show.mobileHeader.title', body: 'show.mobileHeader.body' }],
   webhooks: [{ id: 'webhooks', targets: ['webhooks-new'], title: 'show.webhooks.title', body: 'show.webhooks.body', route: (c) => (c.pathname === '/settings/webhooks' ? null : '/settings/webhooks') }],

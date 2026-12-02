@@ -2895,6 +2895,8 @@ export const en = {
   'show.telegramSetup.title': 'Telegram connects, or says why',
   'show.telegramSetup.body': 'The setup is done as soon as your chat is linked. If something blocks - Start pressed too early, an expired link, a webhook or another program using the bot, a revoked token - this page says so and offers the fix (New link, Remove the webhook, Change bot). Send test now also checks that Harness receives your messages.',
   'show.textZoom.body': 'In a .md or text file, "− 100% +" (or the T button when space is short) makes the text larger or smaller, also with Ctrl/⌘ + wheel. Harness remembers where you were: switching from Preview to Edit or opening the file again brings you back to the same passage.',
+  'show.deviceFunctions.title': 'Functions of a device',
+  'show.deviceFunctions.body': 'Terminal, Compute and Models let a computer run commands, render videos and serve its AI models for Harness. Tick them here, then turn them on on the computer: harness-link allow terminal.',
   'show.themes.title': 'Themes',
   'show.themes.body': 'Solid, Glass, and the themes Harness makes or installs for you: your colors, a wallpaper behind the glass, your fonts. Ask Harness for one from here.',
   'show.look.title': 'Your colors, everywhere',

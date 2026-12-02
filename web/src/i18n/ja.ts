@@ -2848,6 +2848,8 @@ export const ja: Record<keyof typeof en, string> = {
   "show.telegramSetup.title": "Telegram は接続するか、理由を教えます",
   "show.telegramSetup.body": "チャットが連携された時点でセットアップは完了です。何かが妨げている場合（Start を押すのが早すぎた、リンクの期限切れ、Webhook やほかのプログラムがボットを使用している、トークンが無効化された）は、このページが原因を表示し、対処法（新しいリンク、Webhook を削除、ボットを変更）を提案します。「テストを送信」では、Harness がメッセージを受信できるかも確認します。",
   "show.textZoom.body": ".md ファイルやテキストファイルでは、「− 100% +」（スペースが足りない場合は T ボタン）で文字を拡大・縮小できます。Ctrl/⌘ + ホイールでも操作できます。Harness は前回の位置を記憶しています。プレビューから編集に切り替えたときや、ファイルを開き直したときも、同じ箇所に戻ります。",
+  "show.deviceFunctions.title": "デバイスの機能",
+  "show.deviceFunctions.body": "ターミナル、コンピュート、モデルを使うと、コンピューターでコマンドを実行したり、動画をレンダリングしたり、AIモデルを Harness 向けに提供したりできます。ここでチェックを入れてから、コンピューター側でオンにしてください：harness-link allow terminal",
   "show.themes.title": "テーマ",
   "show.themes.body": "ソリッド、ガラス、そして Harness があなたのために作成・インストールするテーマ（好みの色、ガラスの後ろの壁紙、フォント）があります。ここから Harness にお願いできます。",
   "show.look.title": "どこでも自分の色に",

@@ -6,7 +6,7 @@
 
 Off unless the feature is on (Settings -> Features: `devices_feature`). A device runs Harness Link (`link/`: Linux,
 macOS, Windows; `android/`), pairs with a one-time code (15 min) and waits until the user accepts it. Protocol between
-the server and the app: `link/PROTOCOL.md` (v2).
+the server and the app: `link/PROTOCOL.md` (v3).
 
 Modules: store (devices.json: devices, hashed tokens, invitations, the actions log), dist (the app's downloads and
 install scripts), hub (the devices' websockets: requests with ids, state, the live pictures), tools (Claude's tools),
@@ -30,7 +30,7 @@ from pathlib import Path
 from .. import config
 
 MCP_NAME = "harness-devices"                   # the name of its MCP server in every engine
-PROTOCOL = 2
+PROTOCOL = 3
 ID_RE = re.compile(r"^dev_[0-9a-f]{8}\Z")
 OSES = ("linux", "darwin", "windows", "android")
 OS_NAMES = {"linux": "Linux", "darwin": "macOS", "windows": "Windows", "android": "Android"}

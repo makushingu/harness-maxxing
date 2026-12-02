@@ -2877,6 +2877,8 @@ export const fr: Record<keyof typeof en, string> = {
   'show.telegramSetup.title': 'Telegram se connecte, ou dit pourquoi',
   'show.telegramSetup.body': 'La configuration est terminée dès que votre chat est lié. Si quelque chose bloque - Start appuyé trop tôt, lien expiré, webhook ou autre programme qui utilise le bot, jeton révoqué - cette page le dit et propose la solution (Nouveau lien, Supprimer le webhook, Changer de bot). Envoyer un test vérifie aussi que Harness reçoit vos messages.',
   'show.textZoom.body': 'Dans un fichier .md ou texte, « − 100% + » (ou le bouton T quand la place manque) agrandit ou réduit le texte, aussi avec Ctrl/⌘ + molette. Harness retient où vous en étiez : en passant d’Aperçu à Modifier ou en rouvrant le fichier, vous retrouvez le même passage.',
+  'show.deviceFunctions.title': 'Les fonctions d’un appareil',
+  'show.deviceFunctions.body': 'Terminal, Calcul et Modèles permettent à un ordinateur de lancer des commandes, de rendre des vidéos et de servir ses modèles d’IA pour Harness. Coche-les ici, puis allume-les sur l’ordinateur : harness-link allow terminal.',
   'show.themes.title': 'Les thèmes',
   'show.themes.body': "Mat, Verre, et les thèmes que Harness crée ou installe pour vous : vos couleurs, un fond derrière le verre, vos polices. Demandez-en un à Harness d’ici.",
   'show.look.title': 'Tes couleurs, partout',

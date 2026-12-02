@@ -99,7 +99,7 @@ See [License](license).
 | Command | Effect |
 |---|---|
 | `maxxing video new DIR` | create a Remotion project in DIR (node_modules linked to the shared install) |
-| `maxxing video render [DIR] [--id Intro] [--out out/video.mp4]` | render a Remotion project with the background priority (through `maxxing heavy`) |
+| `maxxing video render [DIR] [--id Intro] [--out out/video.mp4] [--device auto\|NAME\|server]` | render a Remotion project: on one of your computers whose Compute function is on (Devices), else on this server with the background priority (through `maxxing heavy`) |
 | `maxxing video status` | Node.js, Remotion and the headless browser on this server (exit 1 if not ready) |
 | `maxxing pdf IN.html OUT.pdf` | print an HTML file or an `https://` URL to PDF (A4, backgrounds) |
 | `scrapling extract get\|fetch URL OUT.md` | fetch a page (HTTP / browser) to Markdown, text or HTML |
@@ -355,6 +355,7 @@ See [Harness Browser](33-browser.md).
 | `maxxing devices add [--os windows\|darwin\|linux\|android]` | a one-time code to connect a device (15 minutes), with the command to paste on it or the link for a phone |
 | `maxxing devices confirm ID [--refuse]` | accept a device waiting for your OK, or refuse it (it is disconnected and forgets this server) |
 | `maxxing devices remove ID` | remove a device: Claude can no longer use it, Harness Link there forgets this server |
+| `maxxing devices functions ID [--on F] [--off F]` | what Harness allows on the device: `screen`, `browser`, `models`, `compute`, `terminal` (the device has its own switch: `harness-link allow F`) |
 | `maxxing devices rename ID NAME` | rename a device |
 | `maxxing devices mode ID view\|control` | View only (Claude looks) or Control (Claude clicks and types) |
 | `maxxing devices screen ID N\|main` | a computer with several screens: the one Claude sees and uses (and Watch shows); `list` shows their numbers, `*` = the one used |

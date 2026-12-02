@@ -7,6 +7,22 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Devices, functions (`feat/link-power`, protocol v3, Harness Link 0.2): `screen`, `browser`, `models`, `compute`,
+  `terminal`, two keys. Device side: hello `allow` (+ `models`, caps `exec files pty compute local`), desktop
+  `functions.json` + `harness-link functions|allow|deny` (and typed in the running window), Android prefs
+  `fn_screen`/`fn_browser` + switches. Harness side: `Device.functions` (store, `PUT /api/devices/{id} functions`,
+  `maxxing devices functions`), `devices.function_state` / `hub.function` / `hub.need`, `function_states` in the API.
+  An app without `allow` = screen + browser (unchanged behaviour); `functions` absent = ["screen","browser"].
+  New requests (see PROTOCOL.md v3): `exec`, `file_*`, `job`, `job_clean`, `stream` (`local`, `pty`), `pty_size`.
+  `relay.go` streams are typed (tcp, local, pty), Link's `exec.go`, `files.go`, `compute.go`, `models.go`,
+  `pty_unix.go` (creack/pty, new dependency), `pty_windows.go` (ConPTY with x/sys). Server: MCP `run`, `send_file`,
+  `get_file` (`devices_mcp.LONG_TOOLS` wait up to an hour), `WS /api/devices/{id}/terminal` (owner, live token),
+  `devices/models.py` (httpx transport over `local` streams, `local_models.device_servers()` / `client()`, models
+  `upstream` + `device`, gateway rewrites `model`), `devices/render.py` + `POST /api/devices/render` (loopback +
+  `<state>/devices/.local-token`) + `maxxing video render --device auto|NAME|server` (auto falls back to the server).
+  A function turned off ends its streams (`hub._functions_moved`, also from the 3 s tick for CLI changes). Web:
+  `DevicesSettings` Functions field, `DeviceTerminal.tsx` (lazy, xterm). Android code changed but not built here
+  (no SDK on the build machine): build and try it before publishing the APK.
 - Extensions: `extensions._folders` skips a link back to the extensions folder or above it (`extensions/extensions -> ..`): it showed as a broken widget "manifest.json is missing". A link to a real extension folder still loads.
 - Dashboard cards (`feat/widget-style`): new optional fields, old cards unchanged. `stat`: `icon` (a `stats` row with
   an icon is drawn as tiles, `StatTile`; a narrow tile puts the label under the value), `live`, `spark` + `spark_kind`.
