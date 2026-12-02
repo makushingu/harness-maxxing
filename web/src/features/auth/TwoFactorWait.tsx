@@ -20,8 +20,9 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
   const trustRef = React.useRef(trust)
   trustRef.current = trust
   const done = React.useRef(false)
-  // a typed code: the poll waits while it is checked, and a poll answered after it was typed is ignored (the server
-  // used the request for the code: the poll would say "expired" before the code's own "approved")
+  // a typed code: the poll waits while it is checked, and a poll failure answered after it was typed is ignored (the
+  // server used the request for the code: the poll would say "expired" before the code's own "approved"). A poll that
+  // says "approved" always wins: the server already consumed the request and set the cookie, the code would get "expired".
   const typing = React.useRef(false)
   const typed = React.useRef(0)
   const deadline = React.useRef(Date.now() + challenge.expires_in * 1000)
@@ -51,8 +52,8 @@ export function TwoFactorWait({ challenge, trustOption = false, onDone }: { chal
       if (!typing.current) {
         try {
           const r = await pollTwoFactor(challenge.challenge, undefined, trustRef.current)
+          if (r.status === 'approved') return finish(null)
           if (typed.current === seen) {
-            if (r.status === 'approved') return finish(null)
             if (typeof r.expires_in === 'number') {
               setLeft(r.expires_in)
               deadline.current = Date.now() + r.expires_in * 1000
