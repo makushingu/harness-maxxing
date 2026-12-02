@@ -100,6 +100,14 @@ export function Access({ st }: { st: LocalModelsStatus }) {
           <CodeBlock code={sample(shown && key ? key : '$LOCAL_MODELS_API_KEY')} language="bash" />
           <p className="text-[12px] text-muted-foreground">{t('local.access.clients', { url, base: url.replace(/\/v1$/, '') })}</p>
         </div>
+        <div className="grid gap-1.5" data-testid="local-models-how">
+          <div className="text-[13px] font-medium">{t('local.access.howTitle')}</div>
+          <ul className="grid list-disc gap-1 pl-5 text-[12.5px] text-muted-foreground">
+            <li>{t('local.access.how1', { url })}</li>
+            <li>{t('local.access.how2')}</li>
+            <li>{t('local.access.how3')}</li>
+          </ul>
+        </div>
       </div>
     </SettingsCard>
   )

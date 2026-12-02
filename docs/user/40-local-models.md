@@ -98,6 +98,18 @@ Apps that ask for `whisper-1` or `tts-1` get them too, when no engine has a mode
 
 Any app that speaks the OpenAI API: base URL = the address, API key = the key, model = a name of the list.
 
+### How a request finds its model
+
+Every request names its model in its `model` field (for a transcription, the form field `model`): the exact name, as
+`GET /v1/models` lists it (`qwen3:4b`, `harness/whisper-small`...). Harness sends the request to the engine that has
+that model, and looks again once when the name is unknown (a model installed a moment ago). Two engines with the same
+name: the first one found answers (Ollama first). An unknown name gets `model_not_found`.
+
+It works with every engine that speaks the OpenAI API: Ollama, LocalAI, llama.cpp, vLLM, LM Studio, Speaches, and the
+dictation and voice of Harness. Engines with an API of their own (ComfyUI, Automatic1111, the whisper.cpp server) are not
+reachable through the address. The page says what each model does from what its engine reports (Ollama, LocalAI); for
+the others it reads the model's name (Whisper, Parakeet, Canary, Voxtral, Moonshine... are dictation models).
+
 ```bash
 curl https://ui.example.com/api/local-models/v1/chat/completions \
   -H "Authorization: Bearer $LOCAL_MODELS_API_KEY" \
@@ -117,9 +129,12 @@ shown once, copy it then. **Revoke** stops only that key. Each key shows when it
 
 ## Engines
 
-Ollama, and the OpenAI-compatible engines running on this server on their usual port (LocalAI, llama.cpp, LM Studio,
-vLLM) are found by themselves, and Harness itself is listed when its voice models are installed. **Add a machine** adds another machine or port by its OpenAI-compatible address (for example a computer with a graphics card on
-your private network: `http://100.64.0.2:11434`).
+Ollama, and the OpenAI-compatible engines running on this server on their usual port (LocalAI and llama.cpp on 8080,
+LM Studio on 1234, llama.cpp on 9931, vLLM or Speaches on 8000, LocalAI on 8090) are found by themselves, and Harness
+itself is listed when its voice models are installed. **Add a machine** adds another machine or port by its
+OpenAI-compatible address (for example a computer with a graphics card on your private network:
+`http://100.64.0.2:11434`). An added machine is reached without a key: one that asks for its own API key cannot be added
+yet, and one that does not answer within a few seconds shows **Not answering**.
 
 ## From the terminal
 
