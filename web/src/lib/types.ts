@@ -99,7 +99,7 @@ export type Topic = {
   /** Agents of the topic (Settings -> Features -> agents_page), without their status fields. */
   agents?: Agent[]
 }
-export type Project = { name: string; path: string; description: string; /** "" when none. */ emoji: string; topics: Topic[]; session_count: number }
+export type Project = { name: string; path: string; description: string; /** "" when none. */ emoji: string; /** Sidebar color, "hue/chroma" in OKLCH ("" when none). */ color: string; topics: Topic[]; session_count: number }
 export type WorkspaceTree = { root: string; projects: Project[] }
 
 /* ---------------------------------------------------------------- Agents (Settings -> Features -> agents_page) */
@@ -345,7 +345,7 @@ export type AgentRunResult = { started: boolean; /** the new session (its id in 
 export type AgentWebhookKind = 'generic' | 'stripe' | 'shopify' | 'github'
 export type AgentWebhookResult = { agent: AgentDetail; hook: { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean; /** Generic: the signing secret made for it, shown once. */ new_secret?: string } }
 export type NameBody = { name: string; description?: string }
-export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
+export type PatchNameBody = { name?: string; description?: string; /** Projects only; "" removes it. */ emoji?: string; /** Projects only: "hue/chroma" in OKLCH, "" removes it. */ color?: string; /** Topics only; "" = the global setting. */ permission_mode?: '' | PermissionMode; /** Topics only: the whole list of "Always allow" rules. */ allowed_tools?: string[] }
 
 /* ---------------------------------------------------------------- Sessions */
 type SessionState = 'idle' | 'running' | 'error'
@@ -960,6 +960,7 @@ export type Settings = {
   daily_budget_hard?: boolean
   limit_retry?: boolean
   limit_retry_delay_s?: number
+  session_limit_retry?: boolean
   /** Settings -> Usage -> Alerts: today costs this many times a usual day (0 = off); one turn costs at least this (0 = off); most tools of a turn failed */
   alert_spend_factor?: number
   alert_turn_usd?: number

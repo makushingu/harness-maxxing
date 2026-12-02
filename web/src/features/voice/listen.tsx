@@ -8,6 +8,7 @@ import { useT, useLang, translate } from '@/i18n'
 import type { Language } from '@/lib/types'
 import { Button, DropdownMenuItem, Spinner, toast } from '@/components/ui'
 import { useVoice } from './api'
+import { isJapanese, play, unlockedAudio } from './listen-audio'
 
 export type SpeakLine = {
   language?: string
@@ -29,8 +30,6 @@ const CARD = 'mx-listen'
 let ctrl: AbortController | null = null
 let audio: HTMLAudioElement | null = null
 
-/** Japanese text has no voice (Piper's only one forbids commercial use): said before asking the server. */
-export const isJapanese = (text: string) => /[぀-ヿ]/.test(text)
 
 async function* speak(text: string, language: string, signal: AbortSignal): AsyncGenerator<SpeakLine> {
   const r = await fetch('/api/voice/speak', {
@@ -73,19 +72,6 @@ export function stopListening() {
   toast.dismiss(CARD)
 }
 
-function play(url: string, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    const a = new Audio(url)
-    audio = a
-    const end = () => resolve()
-    a.onended = end
-    a.onerror = end
-    signal.addEventListener('abort', end, { once: true })
-    a.play().catch(end)
-  })
-}
-
 function fail(line: SpeakLine, lang: Language) {
   const t = (k: Parameters<typeof translate>[1], v?: Record<string, string>) => translate(lang, k, v)
   const name = (code?: string) => (code ? new Intl.DisplayNames([lang], { type: 'language' }).of(code) || code : '')
@@ -112,6 +98,8 @@ export async function startListening(text: string, language: Language) {
   stopListening()
   const c = new AbortController()
   ctrl = c
+  const el = unlockedAudio()                          // in the click: the parts are played on it later
+  audio = el
   const key = text
   useListening.setState({ key, phase: 'loading' })
   toast.card(CARD, () => <ListeningCard />, () => ctrl === c && stopListening())
@@ -119,6 +107,8 @@ export async function startListening(text: string, language: Language) {
   const w: { wake: (() => void) | null } = { wake: null }
   let ended = false
   let said = 0
+  let heard = 0
+  let refused: string | null = null
   void (async () => {
     try {
       for await (const line of speak(text, language, c.signal)) {
@@ -145,8 +135,11 @@ export async function startListening(text: string, language: Language) {
     }
     if (said === 0) useListening.setState({ phase: 'playing' })
     said++
-    await play(next.url!, c.signal)
+    const why = await play(el, next.url!, c.signal)
+    if (why === null) heard++
+    else refused = why
   }
+  if (!c.signal.aborted && said > 0 && heard === 0) fail({ code: 'failed', error: refused || undefined }, language)
   if (ctrl === c) stopListening()
 }
 

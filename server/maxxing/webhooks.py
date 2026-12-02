@@ -23,7 +23,7 @@ Secrets (secrets.json "webhooks"): {id: {token, secret, sign}} - never in hooks.
 The URL token is the permission. A Stripe / Shopify / GitHub hook refuses every call until its signing secret is
 set (as the feed's webhooks: feedhooks.py, whose checks are reused here); a generic hook checks an HMAC when it has
 a secret, a phone hook a `Bearer` key. A new generic hook gets a signing secret by default (created here and given
-back once as `new_secret` when the caller sent none), unless `trigger.unsigned` says the caller cannot sign; a
+back once as `new_secret` when the caller sent none; same when an update turns a phone or event hook into one), unless `trigger.unsigned` says the caller cannot sign; a
 generic hook without a secret is `open` (anyone holding its URL can call it) and the list warns about it. The calls of a hook run one at a time by default (`queue.parallel`), at most
 `queue.max_waiting` wait (then 503). A call is recorded before it runs, so a restart resumes it.
 """
@@ -452,13 +452,18 @@ def update(hid: str, spec: dict) -> dict:
             s.pop("secret", None)
         elif _is_phone(old) and not _is_phone(h):
             s.pop("secret", None)                 # only its hash is kept: never usable as an HMAC key, set a new one
+        made = ""
+        was_generic_in = old["trigger"]["kind"] == "in" and old["trigger"].get("source") == "generic"
+        if (h["trigger"]["kind"] == "in" and h["trigger"]["source"] == "generic" and not was_generic_in
+                and not h["trigger"].get("unsigned") and not s.get("secret")):
+            s["secret"] = made = _secrets.token_urlsafe(24)   # becomes generic: signed by default, as create
         if h["action"]["kind"] == "call" and h["action"].get("sign") and not s.get("sign"):
             s["sign"] = _secrets.token_hex(24)
         hooks = [h if x["id"] == hid else x for x in hooks]
         _save_store(store, hooks)                 # a hook that becomes a phone hook: its secret is a key, hashed
         _save(hooks)
     _changed()
-    return public(h)
+    return public(h) | ({"new_secret": made} if made else {})
 
 
 def set_enabled(hid: str, on: bool) -> dict:

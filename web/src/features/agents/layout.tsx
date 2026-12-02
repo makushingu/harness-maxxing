@@ -3,14 +3,15 @@
 // Never moved: projects in workspace order, agents by topic then name, colour projectColor(). Reordering: HTML5 drag
 // and drop (computers; an agent only inside its project) or ProjectMenu (the "..." of a project: Move up / down, colour).
 import * as React from 'react'
-import { ArrowDown, ArrowUp, Check, MoreHorizontal } from 'lucide-react'
-import { tDyn, useT } from '@/i18n'
+import { ArrowDown, ArrowUp, MoreHorizontal } from 'lucide-react'
+import { useT } from '@/i18n'
 import { useAgents, useAgentsLayoutData, useSaveAgentsLayout, useWorkspace } from '@/lib/queries'
 import type { Agent, AgentsLayout } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui'
 import { useCompact } from '@/stores/media'
-import { AVATAR_OPTIONS, OUTFIT, projectColor } from './Avatar'
+import { OUTFIT, projectColor } from './Avatar'
+import { nearestAccent } from '@/features/pcolor'
 
 const EMPTY: AgentsLayout = { projects: [], colors: {}, agents: {} }
 
@@ -55,10 +56,14 @@ export type AgentsLayoutApi = {
 /** The colour of a project: the one picked on the Agents page, else projectColor(). For the outfit of a new agent. */
 export function useProjectColorOf(): (project: string) => string {
   const { data: lay = EMPTY } = useAgentsLayoutData()
+  const { data: ws } = useWorkspace()
   return React.useCallback((p: string) => {
+    // the project's color (Sessions, features/pcolor) first: its nearest outfit colour
+    const near = nearestAccent(ws?.projects.find((x) => x.name === p)?.color || '')
+    if (near && near in OUTFIT) return near
     const c = own(lay.colors, p)
     return c && c in OUTFIT ? c : projectColor(p)
-  }, [lay])
+  }, [lay, ws])
 }
 
 /** THE helper of the Agents page for the order of projects and agents and the project colours. */
@@ -182,11 +187,10 @@ export function DropBar({ side, vertical = true, className }: { side: DropSide; 
   )
 }
 
-/** The "..." of a project: Move up, Move down (in `among`, the projects shown) and its colour. */
+/** The "..." of a project: Move up, Move down (in `among`, the projects shown). Its colour is chosen in Sessions only. */
 export function ProjectMenu({ project, layout, among, className }: { project: string; layout: AgentsLayoutApi; among: string[]; className?: string }) {
   const t = useT()
   const i = among.indexOf(project)
-  const current = layout.colorOf(project)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -210,23 +214,6 @@ export function ProjectMenu({ project, layout, among, className }: { project: st
         <DropdownMenuItem disabled={i < 0 || i >= among.length - 1} onSelect={() => layout.stepProject(project, 1, among)} data-testid="agents-project-down">
           <ArrowDown /> {t('agents.layout.down')}
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{t('agents.layout.color')}</DropdownMenuLabel>
-        <div className="flex gap-1 px-1.5 pb-1.5" role="radiogroup" aria-label={t('agents.layout.color')}>
-          {AVATAR_OPTIONS.color.map((c) => {
-            const name = tDyn(t, `agents.avatar.color.${c}`, c)
-            return (
-              <button key={c} type="button" role="radio" aria-checked={c === current} aria-label={name} title={name} onClick={() => layout.setColor(project, c)}
-                className={cn('grid size-7 place-items-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:size-9', c === current && 'bg-accent')}
-                data-testid={`agents-project-color-${c}`}
-              >
-                <span className="grid size-5 place-items-center rounded-full border border-black/15 text-white" style={{ background: OUTFIT[c] }}>
-                  {c === current && <Check className="size-3" strokeWidth={3} />}
-                </span>
-              </button>
-            )
-          })}
-        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   )

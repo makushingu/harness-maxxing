@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import bus, claude_models, config, voice, workspace
-from . import clip, normalize, opened, spawn, store, titles, voicejobs, wake
+from . import clip, limitretry, normalize, opened, spawn, store, titles, voicejobs, wake
 from .runner import SUMMARY_PROMPT  # noqa: F401  (also used by the runner's automatic compaction)
 
 log = logging.getLogger("maxxing.sessions")
@@ -352,6 +352,7 @@ def _enqueue(sid: str, item: dict, *, reset_cron: bool = False) -> bool:
     with store.edit(sid) as m:
         m.setdefault("queue", []).append(item)
         m["updated"] = time.time()
+        limitretry.cancel(m, item)        # the owner wrote before the usage limit reset: no automatic restart
         if reset_cron:                    # a cron session you talk to becomes a normal one
             m["cron"], m["archived"] = False, False
             m.pop("jarvis_archived", None)    # archived by Jarvis once its work was done: followed up

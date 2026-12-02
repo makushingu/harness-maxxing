@@ -49,10 +49,11 @@ class ActionError(Exception):
         self.code = code
 
 
-def _run(args: list[str], input: str | None = None, timeout: int = 60) -> tuple[int, str, str]:
+def _run(args: list[str], input: str | None = None, timeout: int = 60,
+         env: dict | None = None) -> tuple[int, str, str]:
     try:
         r = subprocess.run(args, input=input, capture_output=True, text=True, timeout=timeout, errors="replace",
-                           env={**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
+                           env={**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive", **(env or {})})
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
         return 127, "", f"{args[0]}: not installed"
@@ -79,14 +80,20 @@ def pg_installed() -> bool:
     return bool(shutil.which("psql")) and _run(["systemctl", "is-active", "postgresql"])[1].strip() == "active"
 
 
+# Same rules as Debian: peer on the socket, a password over TCP (the vault URL uses 127.0.0.1). Left alone, initdb
+# trusts everyone (Arch) and Fedora's postgresql-setup asks for ident, which refuses the password.
+PG_AUTH = ["--auth-local=peer", "--auth-host=scram-sha-256"]
+
+
 def pg_initdb() -> None:
     """Fedora and Arch ship PostgreSQL without a database cluster (Debian creates one): create it once."""
     if shutil.which("postgresql-setup"):                                   # Fedora and its family
         if not os.path.exists("/var/lib/pgsql/data/PG_VERSION"):
-            _run(["postgresql-setup", "--initdb"], timeout=120)
+            # passed after postgresql-setup's own --auth=ident, so these win
+            _run(["postgresql-setup", "--initdb"], timeout=120, env={"PGSETUP_INITDB_OPTIONS": " ".join(PG_AUTH)})
     elif pkg.manager() == "pacman" and not os.path.exists("/var/lib/postgres/data/PG_VERSION"):
         _run(["runuser", "-u", "postgres", "--", "initdb", "-D", "/var/lib/postgres/data", "--locale=C.UTF-8",
-              "--encoding=UTF8"], timeout=120)
+              "--encoding=UTF8", *PG_AUTH], timeout=120)
 
 
 def pg_install() -> dict:

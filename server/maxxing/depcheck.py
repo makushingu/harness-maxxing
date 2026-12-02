@@ -163,8 +163,11 @@ def last_listing(projects: Path, files: int = 40, lines: int = 400) -> dict | No
                 for _, line in zip(range(lines), fh):
                     if '"skill_listing"' not in line:
                         continue
-                    att = json.loads(line).get("attachment") or {}
-                    text = str(att.get("content") or "")
+                    try:                             # one truncated or too deep line: the next ones still count
+                        att = json.loads(line).get("attachment") or {}
+                        text = str(att.get("content") or "")
+                    except (ValueError, AttributeError, RecursionError):
+                        continue
                     if att.get("type") != "skill_listing" or not text:
                         continue
                     entries = [x[2:] for x in text.splitlines() if x.startswith("- ")]

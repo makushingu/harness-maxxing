@@ -268,7 +268,7 @@ function ProjectSection({ project: p, count: n, index, layout, children }: { pro
       <DropBar side={dnd.side} className="inset-x-0 h-1" />
       <h2 {...dnd.source} className={cn('group/head flex min-w-0 items-center gap-2 px-0.5 text-[13px] font-semibold', dnd.on && 'cursor-grab active:cursor-grabbing')} title={dnd.on ? t('agents.layout.dragProject') : undefined} data-testid="agents-project-head">
         <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: OUTFIT[layout.colorOf(p)] }} data-testid="agents-project-dot" />
-        <span className="min-w-0 truncate" title={mask(p, 8)}>
+        <span className="mx-cap min-w-0 truncate" title={mask(p, 8)}>
           <Sensitive length={8}>{p}</Sensitive>
         </span>
         <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{t('agents.overview.count', { count: n })}</span>

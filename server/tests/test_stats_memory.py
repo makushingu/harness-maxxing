@@ -308,3 +308,12 @@ def test_a_forced_refresh_never_blocks_cached_reads_and_is_shared(client, mx, mo
     for t in threads:
         t.join(5)
     assert calls["n"] == 1 and len(out) == 3 and out[0] is out[1] is out[2] and out[0] is not first
+
+
+def test_known_windows_ignores_an_infinite_huge_or_bool_window(client, mx):
+    store.windows_path().write_text('{"inf": Infinity, "huge": 1e999, "yes": true, "ok": 200000}')
+    assert store.known_windows() == {"ok": 200000}
+    assert store.window_for({"model": "inf", "context_window": 1000}, {}) == 1000
+    store.record_windows({"modelUsage": {"a": {"contextWindow": float("inf")}, "b": {"contextWindow": True},
+                                         "c": {"contextWindow": 400000}}})
+    assert store.known_windows() == {"ok": 200000, "c": 400000}

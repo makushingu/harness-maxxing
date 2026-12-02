@@ -158,3 +158,17 @@ def test_turns_ask_for_foreground_agents_unless_background_agents_is_on():
     assert args[0] == "--append-system-prompt" and "run_in_background: false" in args[1]
     assert spawn.agents_args({"background_agents": False}) == args
     assert spawn.agents_args({"background_agents": True}) == ["--append-system-prompt", spawn.RECALL]
+
+
+def test_settings_file_removed_by_another_turn_meanwhile_is_written_again(mx, monkeypatch):
+    import os
+    p = spawn._settings_file('{"a": 1}')
+    real = os.utime
+
+    def cleaned_first(path, *a, **kw):                         # another turn's clean-up removes it just now
+        if path == p and p.exists():
+            p.unlink()
+        return real(path, *a, **kw)
+    monkeypatch.setattr(spawn.os, "utime", cleaned_first)
+    assert spawn._settings_file('{"a": 1}') == p
+    assert p.read_text() == '{"a": 1}'

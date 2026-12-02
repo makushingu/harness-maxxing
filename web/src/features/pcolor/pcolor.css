@@ -1,0 +1,46 @@
+/* Project colors in the sessions sidebar (features/pcolor). Three styles (<html data-pc-style>, or a preview's own
+   data-pcs): soft = a tinted card with a thin outline; band = no outline, the project row a band with its name in white;
+   edge = a card with a solid left edge and a tint that fades toward the sessions. Topics take the color on their #.
+   Colors = the project's hue and chroma at a lightness per mode, mixed with the theme's tokens.
+   <html data-pc data-pc-style data-pc-favs>; a group = [data-pc-group] (--pc-h, --pc-c); rows [data-pc-lvl=p|t|s|a];
+   a favorite row outside its group = [data-pc-row]. Idea and first version: g0shtj0sh (PR #192). */
+:root { --pc-l: 0.6; }
+:root.dark { --pc-l: 0.7; }
+:is([data-pc-group], [data-pc-row], .pc-dot) {
+  --pcc: oklch(var(--pc-l) var(--pc-c) var(--pc-h));
+  --pc-text: color-mix(in srgb, var(--pcc) 70%, var(--foreground));
+}
+.pc-dot { background: var(--pcc); }
+
+/* every style: a card */
+:is(html[data-pc] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs]) { border-radius: var(--radius); overflow: hidden; margin-block: 4px 6px; transition: padding-bottom 220ms cubic-bezier(0.4, 0, 0.2, 1); }
+:is(html[data-pc] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs])[aria-expanded='true'] { padding-bottom: 2px; }
+:is(html[data-pc] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs]) [data-pc-lvl='p'] { border-radius: 0; transition: background-color 150ms, box-shadow 220ms cubic-bezier(0.4, 0, 0.2, 1), margin-bottom 220ms cubic-bezier(0.4, 0, 0.2, 1); }
+:is(html[data-pc] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs]) [data-pc-lvl='t'] svg.lucide-hash { color: var(--pc-text); }
+
+/* soft: tint 6 %, outline 28 %, the name in the color */
+:is(html[data-pc][data-pc-style='soft'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='soft']) { border: 1px solid color-mix(in oklch, var(--pcc) 28%, transparent); background: color-mix(in oklch, var(--pcc) 6%, transparent); }
+:is(html[data-pc][data-pc-style='soft'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='soft']) [data-pc-lvl='p'] { color: var(--pc-text); }
+
+/* band: no outline, body 3 %, the project row a band with its name in white (dark mode: deep; light mode: solid) */
+:is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) { background: color-mix(in oklch, var(--pcc) 3%, transparent); }
+:is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p'] { color: oklch(0.99 0 0); background: color-mix(in oklch, var(--pcc) 38%, transparent); }
+:is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p']:hover { background: color-mix(in oklch, var(--pcc) 48%, transparent); }
+html:not(.dark) :is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p'] { background: color-mix(in oklch, var(--pcc) 88%, black); }
+html:not(.dark) :is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p']:hover { background: color-mix(in oklch, var(--pcc) 76%, black); }
+:is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p'] > svg, :is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band']) [data-pc-lvl='p'] button:not([data-state='open']) { color: oklch(0.99 0 0 / 0.85); }
+:is(html[data-pc][data-pc-style='band'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='band'])[aria-expanded='true'] [data-pc-lvl='p'] { box-shadow: 0 1px 0 color-mix(in oklch, var(--pcc) 20%, transparent); margin-bottom: 2px; }
+
+/* edge: solid left edge, outline 20 %, tint 10 % -> 2 % */
+:is(html[data-pc][data-pc-style='edge'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='edge']) { border: 1px solid color-mix(in oklch, var(--pcc) 20%, transparent); border-left: 3px solid var(--pcc); background: linear-gradient(180deg, color-mix(in oklch, var(--pcc) 10%, transparent), color-mix(in oklch, var(--pcc) 2%, transparent)); }
+:is(html[data-pc][data-pc-style='edge'] [data-pc-group]:not([data-pcs]), [data-pc-group][data-pcs='edge']) [data-pc-lvl='p'] { color: var(--pc-text); }
+
+/* favorites keep their project's color as a small edge */
+html[data-pc][data-pc-favs] [data-pc-row]::before {
+  content: ''; position: absolute; left: 2px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--pcc);
+}
+
+/* names of projects and topics start with a capital letter (sessions tree) */
+.mx-cap::first-letter { text-transform: uppercase; }
+
+@media (prefers-reduced-motion: reduce) { [data-pc-group], [data-pc-group] [data-pc-lvl='p'] { transition: none !important; } }

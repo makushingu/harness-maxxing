@@ -47,7 +47,8 @@ _lock = threading.Lock()                             # sources list + their secr
 
 def _store() -> dict:
     v = config.load_secrets().get("feed_hooks")
-    return v if isinstance(v, dict) else {}
+    # one damaged entry (hand edit, restore) must not break every other hook with an AttributeError
+    return {k: e for k, e in v.items() if isinstance(e, dict)} if isinstance(v, dict) else {}
 
 
 def _save_store(store: dict) -> None:

@@ -63,3 +63,32 @@ def test_a_feed_generic_hook_is_signed_by_default(mx):
     assert feedhooks.create("st", "stripe").get("new_secret") is None
 
 
+
+
+def test_a_hook_that_becomes_generic_gets_a_secret_as_a_new_one(mx):
+    phone = webhooks.create({"name": "ph", "trigger": {"kind": "in", "source": "phone"}, "action": {"kind": "store"}},
+                            secret="k" * 30)
+    u = webhooks.update(phone["id"], {"name": "ph", "trigger": {"kind": "in", "source": "generic"},
+                                      "action": {"kind": "store"}})
+    sec = u["new_secret"]
+    assert u["has_secret"] and not u["open"]
+    body = json.dumps({"x": 1}).encode()
+    assert webhooks.receive(_tok(u["url"]), "POST", {"Content-Type": "application/json"}, {}, body)["status"] == 401
+    ok = webhooks.receive(_tok(u["url"]), "POST", {"Content-Type": "application/json", **_sig(sec, body)}, {}, body)
+    assert ok["status"] in (200, 202)
+    ev = webhooks.create({"name": "ev", "trigger": {"kind": "event", "on": "feed"}, "action": {"kind": "store"}})
+    u = webhooks.update(ev["id"], {"name": "ev", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    assert u["new_secret"] and not u["open"]
+    # the caller says it cannot sign: left open on purpose, no secret made
+    ev2 = webhooks.create({"name": "ev2", "trigger": {"kind": "event", "on": "feed"}, "action": {"kind": "store"}})
+    u = webhooks.update(ev2["id"], {"name": "ev2", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    assert "new_secret" not in u and u["open"]
+
+
+def test_editing_a_generic_hook_keeps_its_secret_state(mx):
+    h = webhooks.create({"name": "g", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    u = webhooks.update(h["id"], {"name": "g2", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    assert "new_secret" not in u and u["open"]
+    h = webhooks.create({"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    u = webhooks.update(h["id"], {"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    assert "new_secret" not in u and u["has_secret"]

@@ -13,13 +13,14 @@ from pydantic import BaseModel, StrictFloat, StrictInt
 
 from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts
 from ..security import require_auth
+from ..sessions import limitretry
 from ..vault import _is_text as _utf8
 
 router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_auth)])
 
 KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
         "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "nav_badges_hidden",
-        "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct")
+        "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "session_limit_retry", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
 BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar entries with a counter badge
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
@@ -60,6 +61,7 @@ class SettingsIn(BaseModel):
     daily_budget_hard: Optional[bool] = None      # ...once reached, the owner's messages and Run now stop too
     limit_retry: Optional[bool] = None            # Settings -> Usage: a run stopped by the usage limit starts again
     limit_retry_delay_s: Optional[StrictInt] = None  # ...this many seconds after the reset (0-3600)
+    session_limit_retry: Optional[bool] = None    # ...and a turn of the owner's sessions too (off by default)
     alert_spend_factor: Optional[StrictFloat] = None  # Settings -> Usage -> Alerts: today = N usual days, 0 = off
     alert_turn_usd: Optional[StrictFloat] = None      # ...one turn costs at least this, 0 = off
     alert_tool_errors: Optional[bool] = None          # ...most tool calls of a turn failed
@@ -79,6 +81,7 @@ def current() -> dict:
             **{k: bool(cfg.get(k)) for k in FLAGS},
             "daily_budget_usd": budget.limit(),
             "limit_retry": crons.limit_retry_on(),
+            "session_limit_retry": limitretry.setting(),
             "alert_spend_factor": usage_alerts.settings()["spend_factor"],
             "alert_turn_usd": usage_alerts.settings()["turn_usd"],
             "alert_tool_errors": usage_alerts.settings()["tool_errors"],
