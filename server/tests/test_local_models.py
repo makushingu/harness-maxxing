@@ -198,6 +198,21 @@ def test_the_gateway_answers_for_one_model(on):
     assert anon.get("/api/local-models/v1/models/llama3.2:3b").status_code == 401
 
 
+def test_a_loop_on_an_unknown_model_does_not_rescan_every_time(on, monkeypatch):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    discover, fresh = lm.discover, []
+
+    async def counted(f=False):
+        fresh.append(f)
+        return await discover(f)
+    monkeypatch.setattr(lm, "discover", counted)
+    anon = _anon(on)
+    for _ in range(20):
+        assert anon.post("/api/local-models/v1/chat/completions", headers=h, json={"model": "gpt-9"}).status_code == 404
+    assert fresh.count(True) <= 1
+
+
 def test_a_compressed_engine_reply_reaches_the_client_readable(on):
     on.get("/api/local-models")
     key = on.get("/api/local-models/key").json()["value"]

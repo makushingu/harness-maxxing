@@ -382,13 +382,24 @@ async def discover(fresh: bool = False) -> dict:
 
 
 def forget() -> None:
+    global _rescanned
     _cache.update(at=0.0, data=None)
+    _rescanned = 0.0
+
+
+RESCAN_EVERY = 10.0                  # an unknown model looks again at most this often (a loop on a wrong name)
+_rescanned = 0.0
 
 
 async def route(model: str) -> dict | None:
     """The model `model` (with its server's base URL), looked up again once when it is not known; the usual OpenAI
     audio names (AUDIO_ALIASES) go to the voice of Harness when no engine has them."""
+    global _rescanned
     for fresh in (False, True):
+        if fresh:
+            if time.monotonic() - _rescanned < RESCAN_EVERY:
+                break
+            _rescanned = time.monotonic()
         models = (await discover(fresh))["models"]
         for m in models:
             if m["id"] == model:
