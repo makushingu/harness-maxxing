@@ -256,10 +256,29 @@ def clean_backend(url: str) -> str:
     return u
 
 
+def _origin(url: str) -> str:
+    from urllib.parse import urlsplit
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def _own_origins() -> set[str]:
+    """This server's own addresses: an engine there would be the gateway calling itself."""
+    port = config.local_port()
+    own = {f"http://{h}:{port}" for h in (config.local_host(), "127.0.0.1", "localhost", "0.0.0.0", "[::1]")}
+    public = (config.load_config().get("public_url") or "").strip()
+    if public:
+        own.add(_origin(public))
+    return {o.lower() for o in own}
+
+
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
+    own = _own_origins()
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
+        if _origin(c) in own:
+            raise ValueError("bad_url")
         if c not in out:
             out.append(c)
     config.update_config(local_models_backends=out)

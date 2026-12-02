@@ -318,6 +318,16 @@ def test_backends_are_checked_and_listed(on):
                       "added": True}]
 
 
+def test_the_gateway_itself_cannot_be_added_as_an_engine(on, capsys):
+    from maxxing import cli
+    own = [f"http://127.0.0.1:{config.local_port()}/api/local-models/v1", "https://ui.example.com/api/local-models"]
+    for url in own:
+        r = on.put("/api/local-models/backends", json={"urls": [url]})
+        assert r.status_code == 400, url
+    assert on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9"]}).status_code == 200
+    assert cli.main(["local-models", "server", "add", own[0]]) == 2 and "own address" in capsys.readouterr().err
+
+
 def test_the_page_says_what_each_model_does(on, localai):
     s = on.get("/api/local-models").json()
     kinds = {m["id"]: m["kind"] for m in s["models"] if m["server"] != "harness"}

@@ -103,7 +103,11 @@ def _handler(a) -> int:
             print("An address: http(s)://host:port of an OpenAI-compatible server", file=sys.stderr)
             return 2
         have = lm.backends()
-        lm.set_backends([*have, url] if a.action == "add" else [u for u in have if u != url])
+        try:
+            lm.set_backends([*have, url] if a.action == "add" else [u for u in have if u != url])
+        except ValueError:
+            print("This server's own address cannot be added as an engine", file=sys.stderr)
+            return 2
         print(("Added: " if a.action == "add" else "Removed: ") + url)
         return 0
     return 2

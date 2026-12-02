@@ -136,6 +136,8 @@ itself is listed when its voice models are installed. **Add a machine** adds ano
 OpenAI-compatible address (for example a computer with a graphics card on your private network:
 `http://100.64.0.2:11434`). An added machine is reached without a key: one that asks for its own API key cannot be added
 yet, and one that does not answer within a few seconds shows **Not answering**.
+Any program on this server that answers `GET /v1/models` on one of those ports is listed and reachable with a key:
+stop it or move it to another port if it should not be. This server's own address cannot be added as a machine.
 
 ## From the terminal
 
