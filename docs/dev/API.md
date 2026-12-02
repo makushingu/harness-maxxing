@@ -1110,7 +1110,7 @@ form field `model` for the multipart `audio/transcriptions`). The voice models o
 `harness/piper` on `audio/speech` (`input` <= 4000 characters, `voice` = an installed Piper voice, else picked from the
 text's language, `speed`, `response_format` mp3|opus|aac|flac|wav|pcm, default mp3); `whisper-1`, `gpt-4o-transcribe`,
 `gpt-4o-mini-transcribe`, `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` go to them when no engine has a model of that name. Only `content-type`, `accept`, `anthropic-version` and
-`anthropic-beta` are forwarded (never the key). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
+`anthropic-beta` are forwarded (never the key), with `accept-encoding: identity` (the bytes are relayed raw). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
 `not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`, a Harness voice model on the wrong path, a bad audio field), 404
 `model_not_found`, 502 `server_unreachable`; the voice of Harness answers its own errors (409 `tts_not_ready`, 503
 `not_installed`...).

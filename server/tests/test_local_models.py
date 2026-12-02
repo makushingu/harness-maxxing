@@ -53,6 +53,16 @@ class FakeOllama(BaseHTTPRequestHandler):
                 self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")
             return
+        if self.path == "/v1/embeddings" and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            import gzip                              # an engine (or a proxy in front of it) that compresses
+            data = gzip.compress(json.dumps({"ok": self.path, "model": body.get("model")}).encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path in ("/v1/chat/completions", "/v1/messages", "/v1/embeddings"):
             return self._json({"ok": self.path, "model": body.get("model")})
         self._json({"error": "no"}, 404)
@@ -175,6 +185,14 @@ def test_the_gateway_lists_and_relays_with_either_header(on):
                   json={"model": "llama3.2:3b", "max_tokens": 5, "messages": []})
     assert r.status_code == 200 and r.json() == {"ok": "/v1/messages", "model": "llama3.2:3b"}
     assert SEEN[-1]["auth"] is None and SEEN[-1]["key"] is None       # our key never reaches the model server
+
+
+def test_a_compressed_engine_reply_reaches_the_client_readable(on):
+    on.get("/api/local-models")
+    key = on.get("/api/local-models/key").json()["value"]
+    r = _anon(on).post("/api/local-models/v1/embeddings", headers={"Authorization": f"Bearer {key}"},
+                       json={"model": "nomic-embed-text:latest", "input": "x"})
+    assert r.status_code == 200 and r.json() == {"ok": "/v1/embeddings", "model": "nomic-embed-text:latest"}
 
 
 def test_the_gateway_streams(on):

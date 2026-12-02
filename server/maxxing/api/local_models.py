@@ -161,6 +161,7 @@ async def gw_relay(path: str, request: Request):
         return await _harness(path, m, form, data)
     headers = {k: v for k, v in request.headers.items()
                if k.lower() in ("content-type", "accept", "anthropic-version", "anthropic-beta")}
+    headers["accept-encoding"] = "identity"         # the raw bytes are relayed: never a compressed body
     client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5))
     try:
         req = client.build_request("POST", f"{m['base']}/v1/{path}", content=body, headers=headers,
