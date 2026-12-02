@@ -244,6 +244,32 @@ def test_a_new_default_key_replaces_the_old_one(on):
     assert anon.get("/api/local-models/v1/models", headers={"Authorization": f"Bearer {new}"}).status_code == 200
 
 
+def test_two_first_uses_at_once_make_one_default_key_kept_in_the_vault(client, monkeypatch):
+    import time
+    load = lm._load
+
+    def slow_load():
+        data = load()
+        time.sleep(0.05)                 # both callers read the file before either writes
+        return data
+    monkeypatch.setattr(lm, "_load", slow_load)
+    set_secret, calls = config.set_secret, []
+
+    def late_first_write(name, value):
+        calls.append(value)
+        if len(calls) == 1:
+            time.sleep(0.3)              # the first key's vault write lands after the second key's
+        set_secret(name, value)
+    monkeypatch.setattr(config, "set_secret", late_first_write)
+    threads = [threading.Thread(target=lm.ensure_default_key) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(1 for k in load()["keys"] if k.get("default")) == 1
+    assert lm.default_key_value()
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})

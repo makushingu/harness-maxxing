@@ -109,7 +109,7 @@ def urls() -> dict:
 
 
 # ---- keys ---------------------------------------------------------------------------------------
-_lock = threading.Lock()
+_lock = threading.RLock()            # reentrant: ensure_default_key holds it around create_key
 _used: dict[str, float] = {}          # key id -> last use (written to the file at most once a minute)
 _used_saved = 0.0
 
@@ -161,16 +161,16 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
              "default": default, "created": int(time.time()), "last_used": None}
         data["keys"].append(k)
         _save(data)
-    if default:
-        config.set_secret(VAULT_KEY, value)
+        if default:                      # under the lock: the vault and the stored hash always match
+            config.set_secret(VAULT_KEY, value)
     return _public_key(k), value
 
 
 def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
-    data = _load()
-    if not any(k.get("default") for k in data["keys"]):
-        create_key("default", default=True)
+    with _lock:                          # two first uses at once (page + CLI) make one default key
+        if not any(k.get("default") for k in _load()["keys"]):
+            create_key("default", default=True)
 
 
 def default_key_value() -> str:
