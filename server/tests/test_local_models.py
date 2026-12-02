@@ -187,6 +187,17 @@ def test_the_gateway_lists_and_relays_with_either_header(on):
     assert SEEN[-1]["auth"] is None and SEEN[-1]["key"] is None       # our key never reaches the model server
 
 
+def test_the_gateway_answers_for_one_model(on):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    r = anon.get("/api/local-models/v1/models/llama3.2:3b", headers=h)
+    assert r.status_code == 200 and r.json()["id"] == "llama3.2:3b" and r.json()["object"] == "model"
+    r = anon.get("/api/local-models/v1/models/gpt-9", headers=h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+    assert anon.get("/api/local-models/v1/models/llama3.2:3b").status_code == 401
+
+
 def test_a_compressed_engine_reply_reaches_the_client_readable(on):
     on.get("/api/local-models")
     key = on.get("/api/local-models/key").json()["value"]

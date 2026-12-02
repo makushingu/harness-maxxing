@@ -135,6 +135,17 @@ async def gw_models(request: Request):
                                         "owned_by": m["source"]} for m in d["models"]]}
 
 
+@router.get("/v1/models/{model:path}")
+async def gw_model(model: str, request: Request):
+    """One model (OpenAI clients check the model they were given with it)."""
+    if (e := await asyncio.to_thread(_gate, request)) is not None:
+        return e
+    m = await lm.route(model)
+    if m is None:
+        return _err(404, "model_not_found", f"No local model named {model!r} (GET /v1/models lists them)")
+    return {"id": model, "object": "model", "created": int(time.time()), "owned_by": m["source"]}
+
+
 @router.post("/v1/{path:path}")
 async def gw_relay(path: str, request: Request):
     if (e := await asyncio.to_thread(_gate, request)) is not None:

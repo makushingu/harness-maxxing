@@ -119,7 +119,7 @@ curl https://ui.example.com/api/local-models/v1/chat/completions \
 
 Apps that speak the Anthropic API: base URL = the address without `/v1`, the key as `x-api-key`.
 
-What the address answers: the list of models (`GET /v1/models`), chat (`/v1/chat/completions`, `/v1/messages`),
+What the address answers: the list of models (`GET /v1/models`, one model with `GET /v1/models/<name>`), chat (`/v1/chat/completions`, `/v1/messages`),
 `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/transcriptions` and
 `/v1/audio/speech`, streamed answers included.
 Installing, downloading or removing a model is never possible with a key.

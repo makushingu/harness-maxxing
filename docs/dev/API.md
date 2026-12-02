@@ -1095,6 +1095,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | DELETE | `/api/local-models/keys/{id}` | 404 `not_found` |
 | PUT | `/api/local-models/backends` | `{urls: [http(s)://host:port[/v1]]}` (20 max) -> `{backends}`; 400 `bad_url` |
 | GET | `/api/local-models/v1/models` | public, key = permission (see Gateway below): OpenAI list of every model found |
+| GET | `/api/local-models/v1/models/{model}` | public, key = permission (see Gateway below): one model in the OpenAI shape, 404 `model_not_found` |
 | POST | `/api/local-models/v1/{path}` | public, key = permission (see Gateway below): relayed to the server that has the body's `model` |
 
 Installing an engine, downloading or removing a model is not an API: the page opens a session draft (skill `maxxing-local-models`).
@@ -1102,7 +1103,7 @@ Installing an engine, downloading or removing a model is not an API: the page op
 Mutations need the feature on (409 `off`).
 
 **Gateway** (public; the key is the permission: `Authorization: Bearer <key>` or `x-api-key: <key>`; body cap 32 MB):
-`GET /api/local-models/v1/models` (OpenAI list of every model found), `POST /api/local-models/v1/{chat/completions,
+`GET /api/local-models/v1/models` (OpenAI list of every model found), `GET /api/local-models/v1/models/{model}` (one model), `POST /api/local-models/v1/{chat/completions,
 completions, embeddings, responses, messages, messages/count_tokens, images/generations, audio/transcriptions,
 audio/speech}` relayed as is (streams unbuffered) to `<server>/v1/<path>` of the server that has the body's `model` (the
 form field `model` for the multipart `audio/transcriptions`). The voice models of Harness run here instead:
