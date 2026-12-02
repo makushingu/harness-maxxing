@@ -715,16 +715,37 @@ def machine() -> tuple[str, str]:
     return system, arch
 
 
+def node(install: bool = True) -> str | None:
+    """The Node.js an engine is downloaded (npm) or run with: the one on PATH, else Harness's own (deps.toml),
+    installed now when the server has none yet - a fresh server gets its tools in the background, after the
+    installer's engine step, and `TOOLS=0` never installs them."""
+    import shutil
+    from maxxing import deps
+    found = shutil.which("node")
+    if found:
+        return found
+    ours = deps.node_bin()
+    if not ours and install:
+        try:
+            deps.update(["node"], log=lambda *_: None)
+        except Exception:  # noqa: BLE001 - said by the caller: no Node.js
+            pass
+        ours = deps.node_bin()
+    return str(ours) if ours else None
+
+
 def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     """Install one npm package (the engine's binary for this platform) under <home>/npm, no install scripts."""
     import shutil
-    npm = shutil.which("npm")
+    n = node()
+    npm = shutil.which("npm", path=f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}") if n else None
     if not npm:
         return False, f"npm not found (Node.js is needed to download {eng.LABEL})"
     d = eng.home() / "npm"
     d.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "PATH": f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}    # npm runs `node`
     p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
-                        "--no-fund", pkg], capture_output=True, text=True, timeout=900)
+                        "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
     if p.returncode or not eng.binary():
         return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
     return True, version

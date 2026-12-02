@@ -983,3 +983,29 @@ def test_an_interrupt_that_arrives_before_its_turn_exists_still_stops_it(oc, mx)
     res = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")][-1]
     assert res["type"] == "result" and res["stop_reason"] == "interrupted" and not res["ok"], p.stdout
     assert len(_calls(oc)) == before and p.returncode == 0
+
+
+def test_an_engine_download_installs_node_when_the_server_has_none(mx, monkeypatch, tmp_path):
+    # a fresh server: the installer's engine step runs before the tools (Node.js) are there
+    import shutil
+    import types
+    from maxxing import deps
+    from maxxing.engines import helper
+    fake = tmp_path / "nodejs" / "bin"
+    asked = []
+
+    def update(names, log=print, explicit=None):                   # deps.update(["node"]): our pinned Node.js
+        asked.append(names)
+        fake.mkdir(parents=True)
+        for name in ("node", "npm"):
+            (fake / name).write_text("#!/bin/sh\nexit 0\n")
+            (fake / name).chmod(0o755)
+        return []
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda cmd, **kw: real(cmd, **kw) if kw.get("path") else None)
+    monkeypatch.setattr(deps, "node_bin", lambda: (fake / "node") if (fake / "node").exists() else None)
+    monkeypatch.setattr(deps, "update", update)
+    assert helper.node(install=False) is None and not asked
+    eng = types.SimpleNamespace(LABEL="Acme", home=lambda: tmp_path / "home", binary=lambda: "/bin/true")
+    assert helper.npm_install(eng, "acme@1.0.0", "1.0.0") == (True, "1.0.0")
+    assert asked == [["node"]] and helper.node() == str(fake / "node")

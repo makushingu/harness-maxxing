@@ -125,7 +125,7 @@ UNPACK = ("const z=require('zlib'),f=require('fs');"
 def install(version_: str = PIN) -> tuple[bool, str]:
     """Install the pinned Grok Build: npm (no install scripts) brings it compressed; it is decompressed once, here."""
     global _installing
-    node = shutil.which("node")
+    node = helper.node()
     have = helper.node_version(node)
     if have < NODE_MIN:
         need = ".".join(map(str, NODE_MIN))

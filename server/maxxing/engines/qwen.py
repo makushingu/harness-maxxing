@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 
 from maxxing.engines import acp, contract, helper, pricelist
@@ -81,7 +80,7 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
 
 def install(version: str = PIN) -> tuple[bool, str]:
     """Install the pinned Qwen Code (npm, no install scripts). It is a Node.js program: Node NODE_MIN at least."""
-    have = helper.node_version(shutil.which("node"))
+    have = helper.node_version(helper.node())
     if have < NODE_MIN:
         need = ".".join(map(str, NODE_MIN))
         return False, f"{LABEL} needs Node.js {need} or newer (found: {'.'.join(map(str, have)) or 'none'})"
