@@ -773,6 +773,18 @@ def test_two_domain_adds_at_once_keep_both(client, topic, mx):
     assert sorted(agents.load(A)["domains"]) == sorted(hosts)
 
 
+def test_a_domain_past_the_cap_is_refused_not_dropped(client, topic, mx):
+    """At MAX_DOMAINS, one more add answers an error instead of 200 with the new site silently left out."""
+    from maxxing import agents
+    _agent(client)
+    full = [f"h{i}.example.net" for i in range(agents.MAX_DOMAINS)]
+    agents._save(A, {**agents.load(A), "sandbox": True, "domains": full})
+    r = client.post("/api/browser/owner/domains", json={"path": A, "host": "new.org"})
+    assert r.status_code == 400, r.text
+    assert agents.load(A)["domains"] == full
+    assert client.post("/api/browser/owner/domains", json={"path": A, "host": full[0]}).status_code == 200
+
+
 def test_the_sites_of_a_turn_are_fixed_when_it_starts(client, topic, mx):
     """A sandboxed run: its domains, written in its turn file (no agent read per page); the owner's conversation
     (not sandboxed) and sessions: any public site."""
