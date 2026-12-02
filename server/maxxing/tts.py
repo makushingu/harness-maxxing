@@ -251,7 +251,7 @@ _URL = re.compile(r"https?://\S+")
 _PATH = re.compile(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@+-]+/)+[\w.@+-]*")
 _CODE = re.compile(r"`([^`\n]{1,40})`|`[^`\n]*`")
 _MARK = re.compile(r"(?m)^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)")
-_EMPH = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1")
+_EMPH = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)([^\n]{1,300}?)(?<=\S)\1")   # bounded: an unclosed _ or * is not O(n²)
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿️‍]")
 
 
@@ -454,8 +454,9 @@ def language_of(plain: str, hint: str | None = None) -> str:
 
 def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
     """Markdown answer -> (pieces of about CHUNK_CHARS to say one after the other, cut?)."""
-    plain = spoken_text(text)
-    cut = len(plain) > limit
+    md = text or ""
+    plain = spoken_text(md[: limit * 2])                  # never the whole of a huge answer: only its start is said
+    cut = len(plain) > limit or len(md) > limit * 2
     plain = _cut(plain, limit) if cut else plain
     out: list[str] = []
     cur = ""

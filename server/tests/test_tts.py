@@ -181,3 +181,14 @@ def test_chunks_cut_long_answers_at_sentences():
     assert cut and all(len(p) <= tts.CHUNK_CHARS * 1.5 + 10 for p in parts) and sum(map(len, parts)) <= 1000
     assert tts.chunks("```py\nx\n```") == ([], False)
     assert tts.chunks("Un. Deux. Trois.") == (["Un. Deux. Trois."], False)
+
+
+def test_a_long_answer_with_unclosed_emphasis_is_read_fast():
+    """An unclosed _ or * rescanned the whole line for each one (O(n²), the GIL held): 100000 characters froze the
+    server for about 36 s. Only the start of the answer is read, and an emphasis is bounded."""
+    import time
+    t0 = time.monotonic()
+    parts, cut = tts.chunks("_a " * 33333)
+    assert time.monotonic() - t0 < 3
+    assert parts and cut
+    assert tts.spoken_text("Some **bold** and _italic_ words") == "Some bold and italic words."
