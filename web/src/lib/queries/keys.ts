@@ -60,6 +60,7 @@ export const qk = {
     logs: (unit: string, lines: number, since = '', level = '', q = '') => ['system', 'logs', unit, lines, since, level, q] as const,
     metrics: ['system', 'metrics'] as const,
     version: ['system', 'version'] as const,
+    security: ['system', 'security'] as const,
     usage: ['system', 'usage'] as const,
     changelog: ['system', 'changelog'] as const,
     preflight: ['system', 'preflight'] as const,

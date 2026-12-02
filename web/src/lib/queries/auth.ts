@@ -48,7 +48,7 @@ export const pollTwoFactor = (challenge: string, code?: string, trust = true) =>
 export function useSetTwoFactor() {
   // turning it off needs the current password
   return useMut((b: { enabled: boolean; password?: string }) => api.put<LoginResult>('/api/auth/two-factor', b), {
-    invalidate: [qk.telegram.all, qk.authState, secondFactorKey],
+    invalidate: [qk.telegram.all, qk.authState, secondFactorKey, qk.system.security],
     errorToast: false,
   })
 }
