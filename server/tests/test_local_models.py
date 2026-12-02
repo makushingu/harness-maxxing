@@ -392,6 +392,19 @@ def test_the_voice_of_harness_is_listed_and_served_like_the_other_models(on, har
     assert r.status_code == 400 and "audio/speech" in r.json()["error"]["message"]
 
 
+def test_the_voice_of_harness_takes_a_few_requests_at_once(on, harness_voice, monkeypatch):
+    from maxxing.api import local_models as gw
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    speak = lambda: anon.post("/api/local-models/v1/audio/speech", headers=h,  # noqa: E731
+                              json={"model": "harness/piper", "input": "Salut", "response_format": "wav"})
+    assert speak().status_code == 200 and gw._voice == 0               # the slot is given back
+    monkeypatch.setattr(gw, "_voice", gw.MAX_VOICE)                   # every slot taken
+    r = speak()
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limit_exceeded"
+
+
 def test_a_transcription_goes_to_the_engine_that_has_the_model(on, localai):
     on.get("/api/local-models")
     h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}

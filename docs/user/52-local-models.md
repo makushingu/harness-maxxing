@@ -122,6 +122,7 @@ Apps that speak the Anthropic API: base URL = the address without `/v1`, the key
 What the address answers: the list of models (`GET /v1/models`, one model with `GET /v1/models/<name>`), chat (`/v1/chat/completions`, `/v1/messages`),
 `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/transcriptions` and
 `/v1/audio/speech`, streamed answers included.
+A few files or voice requests are handled at once; past that the address answers `429`: try again a moment later.
 Installing, downloading or removing a model is never possible with a key.
 
 The default key is made when you turn the page on. **New key** makes another one, for one app or one person: it is
