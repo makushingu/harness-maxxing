@@ -2,7 +2,7 @@
 // (localStorage `mx-desktop`), so a reload finds the desktop as it was.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { appOf, safePath } from './paths'
+import { addressIn, appOf, safePath } from './paths'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Win = Rect & {
@@ -28,10 +28,9 @@ type State = {
   order: string[]
   /** the project space on screen ('' = every project): focus.ts */
   space: string
-  /** the windows of the other spaces, as they were left */
-  spaces: Record<string, { wins: Win[]; order: string[] }>
-  /** show another space: the windows on screen are put away, its own come back (focus.ts `setFocusProject`) */
-  setSpace: (space: string) => void
+  /** show another space (focus.ts `setFocusProject`): the windows stay where they are, what they show follows
+   *  (paths.ts `addressIn`; `folder` = the project's folder, for Files) */
+  setSpace: (space: string, folder?: string | null) => void
   open: (path: string, area?: { w: number; h: number }) => void
   close: (id: string) => void
   focus: (id: string) => void
@@ -67,14 +66,10 @@ export const useDesktop = create<State>()(
       wins: [],
       order: [],
       space: '',
-      spaces: {},
-      setSpace: (space) =>
+      setSpace: (space, folder) =>
         set((s) => {
           if (space === s.space) return s
-          const spaces = { ...s.spaces, [s.space]: { wins: s.wins, order: s.order } }
-          const next = spaces[space] || { wins: [], order: [] }
-          delete spaces[space]
-          return { space, spaces, wins: next.wins, order: next.order }
+          return { space, wins: s.wins.map((w) => { const path = addressIn(w.path, space, folder); return path === w.path ? w : { ...w, path } }) }
         }),
       open: (path, area = { w: window.innerWidth, h: window.innerHeight - 40 }) => {
         if (!safePath(path)) return
@@ -108,7 +103,7 @@ export const useDesktop = create<State>()(
     {
       name: 'mx-desktop',
       version: 1,
-      partialize: (s) => ({ wins: s.wins, order: s.order, space: s.space, spaces: s.spaces }),
+      partialize: (s) => ({ wins: s.wins, order: s.order, space: s.space }),
       merge: (persisted, current) => {
         const p = (persisted || {}) as Partial<State>
         const num = (n: unknown, d: number) => (typeof n === 'number' && Number.isFinite(n) ? n : d)
@@ -123,10 +118,7 @@ export const useDesktop = create<State>()(
           for (const id of ids) if (!order.includes(id)) order.push(id)
           return { wins, order }
         }
-        const space = typeof p.space === 'string' ? p.space : ''
-        const spaces: State['spaces'] = {}
-        for (const [k, v] of Object.entries(p.spaces && typeof p.spaces === 'object' ? p.spaces : {})) if (k !== space && v && typeof v === 'object') spaces[k] = read(v)
-        return { ...current, ...read(p), space, spaces }
+        return { ...current, ...read(p), space: typeof p.space === 'string' ? p.space : '' }
       },
     },
   ),

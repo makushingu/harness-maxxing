@@ -10,8 +10,8 @@
 // page shares with the others are scoped per window: its second-level bar (PageList.tsx `ListScope`) and its
 // keyboard shortcuts (shortcuts.ts `HotkeyScope`: the front window answers).
 //
-// Project spaces (focus.ts, the strip of the top bar): each project has its own desktop - its windows, its open
-// sessions, its topics as folders - and the pages show that project only. The desktop itself (Surface.tsx) holds
+// Project spaces (focus.ts, the strip of the top bar): each project has its own desktop - its open sessions, its
+// topics as folders - and the pages show that project only; the windows are the same in every space. The desktop itself (Surface.tsx) holds
 // the folders and the widgets of the dashboard the user keeps there.
 import * as React from 'react'
 import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
@@ -33,6 +33,7 @@ import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from '@/components/shell/S
 import { ListScope, SecondBar, useClosedList } from '@/components/shell/PageList'
 import { projectOfAddress, setFocusProject, useFocusProject } from './focus'
 import { appOf } from './paths'
+import { InFront } from './on'
 import { filesAt, Surface } from './Surface'
 import { TopBar } from './TopBar'
 import { focused, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
@@ -255,7 +256,7 @@ function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: 
             <div className="mx-content mx-win-page">
               <ErrorBoundary variant="page">
                 <React.Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-                  <WindowPage path={win.path} front={front} />
+                  <InFront.Provider value={front}><WindowPage path={win.path} front={front} /></InFront.Provider>
                 </React.Suspense>
               </ErrorBoundary>
             </div>
@@ -362,7 +363,8 @@ export function Desktop() {
     // a session of another project, asked from a project's space: its own space comes on screen with it
     const here = useDesktop.getState().space
     const there = here ? projectOfAddress(full) : null
-    if (there && there !== here && qc.getQueryData<WorkspaceTree>(workspaceQuery().queryKey)?.projects.some((p) => p.name === there)) setFocusProject(there)
+    const tree = there && there !== here ? qc.getQueryData<WorkspaceTree>(workspaceQuery().queryKey) : null
+    if (there && tree?.projects.some((p) => p.name === there)) setFocusProject(there, tree)
     const cur = focused(useDesktop.getState())
     if (cur?.path === full) return
     useDesktop.getState().open(full, areaRef.current)
@@ -381,7 +383,7 @@ export function Desktop() {
         <Surface area={area} />
         {ghost && <div className="mx-desk-ghost" style={{ left: ghost.x + 6, top: ghost.y + 6, width: ghost.w - 12, height: ghost.h - 12 }} />}
         {wins.map((w) => (
-          <WindowView key={`${space}:${w.id}`} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
+          <WindowView key={w.id} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
         ))}
         <Dock apps={dock} byId={byId} area={area} />
       </div>

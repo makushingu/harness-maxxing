@@ -26,6 +26,7 @@ type FolderItem = { key: string; label: string; emoji: string; color: string; fi
 function FolderIcon({ f }: { f: FolderItem }) {
   const t = useT()
   const navigate = useNavigate()
+  const { data: ws } = useWorkspace()
   const ctx = useContextMenu()
   const open = () => navigate(f.files)
   const items = (
@@ -43,7 +44,7 @@ function FolderIcon({ f }: { f: FolderItem }) {
           </DropdownMenuItem>
         </>
       ) : (
-        <DropdownMenuItem onSelect={() => setFocusProject(f.project)}>
+        <DropdownMenuItem onSelect={() => setFocusProject(f.project, ws)}>
           <Target /> {t('desktop.focus')}
         </DropdownMenuItem>
       )}

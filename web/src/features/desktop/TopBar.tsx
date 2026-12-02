@@ -64,7 +64,7 @@ function Spaces() {
       {projects.map((p) => {
         const mark = marks.get(p.name)
         return (
-          <button key={p.name} type="button" className={chip(focus === p.name)} aria-pressed={focus === p.name} data-space={p.name} style={pcVars(p.color)} data-pc-chip={p.color ? '' : undefined} onClick={() => setFocusProject(p.name)}>
+          <button key={p.name} type="button" className={chip(focus === p.name)} aria-pressed={focus === p.name} data-space={p.name} style={pcVars(p.color)} data-pc-chip={p.color ? '' : undefined} onClick={() => setFocusProject(p.name, ws)}>
             {p.emoji ? <span aria-hidden>{p.emoji}</span> : <i aria-hidden className="mx-desk-space-dot" />}
             <Sensitive length={8}>{p.name}</Sensitive>
             {mark && <i className={cn('size-1.5 shrink-0 rounded-full', mark === 'unread' ? 'bg-primary' : 'animate-pulse bg-success')} aria-hidden />}

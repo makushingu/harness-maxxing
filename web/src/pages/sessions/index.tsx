@@ -5,6 +5,7 @@
 //   path alone → reveal the topic in the tree · open → other open columns (shareable layout).
 // /sessions/solo/<id> → one full-screen column (detached window) · /sessions/<id> → redirect.
 import { useFocusProject } from '@/features/desktop/focus'
+import { useInFront } from '@/features/desktop/on'
 import * as React from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Columns2, Keyboard, LayoutGrid, MessageSquarePlus, MessagesSquare, PanelLeftOpen } from 'lucide-react'
@@ -95,6 +96,7 @@ function Workspace() {
   // A project space of the Windows layout holds its project's sessions only: one of another project that got
   // here (opened from the palette, a mention) leaves, and its address takes the desktop to its own space.
   const focusProject = useFocusProject()
+  const inFront = useInFront()
   React.useEffect(() => {
     if (!focusProject || !sessions) return
     const inside = (p: string) => p.startsWith(`projects/${focusProject}/`)
@@ -168,6 +170,8 @@ function Workspace() {
   // State → URL (desktop): the focused column + the other open sessions, replace-only.
   React.useEffect(() => {
     if (mobile || agentRun) return // leaving for the Agents page (above)
+    // a window of the desktop behind another: the address bar is the front window's, ours is written once in front
+    if (!inFront) return
     // the state as it is now, not as rendered: a link just opened by the effect above (same pass) must not be
     // replaced by the session that was in front before it
     const st = useSessionsUI.getState()
@@ -185,7 +189,7 @@ function Workspace() {
     if (others.length) next.set('open', others.join(','))
     const s = next.toString()
     if (s !== params.toString()) navigate({ search: s ? `?${s}` : '' }, { replace: true })
-  }, [mobile, focusedCol, focusedSession?.path, cols]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mobile, focusedCol, focusedSession?.path, cols, inFront]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const mobileOpen = mobile && (!!params.get('session') || params.get('new') === '1') && !!focusedCol
   // Phone: a session brought in front from another device (openSync) is the one shown: the URL follows it.
