@@ -192,3 +192,33 @@ def test_a_long_answer_with_unclosed_emphasis_is_read_fast():
     assert time.monotonic() - t0 < 3
     assert parts and cut
     assert tts.spoken_text("Some **bold** and _italic_ words") == "Some bold and italic words."
+
+
+def test_two_listens_at_once_share_the_cache_without_error(tmp_path, monkeypatch):
+    """say_cached purged its cache while another thread wrote to it: dictionary changed size during iteration."""
+    import itertools
+    import sys
+    import threading
+    n = itertools.count()
+    monkeypatch.setattr(tts, "pick_voice", lambda *a, **k: "v")
+    monkeypatch.setattr(tts, "synth", lambda *a, **k: {"file": f"{next(n)}.wav"})
+    monkeypatch.setattr(tts, "_said", {f"old{i}": (0.0, {"file": "x"}) for i in range(2000)})
+    errors: list[BaseException] = []
+
+    def many(t: int) -> None:
+        try:
+            for i in range(800):
+                tts.say_cached(f"{t}-{i}", None, 1.0, "en")
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=many, args=(t,)) for t in range(8)]
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)                     # switch threads often: the race shows at once
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(old)
+    assert not errors
