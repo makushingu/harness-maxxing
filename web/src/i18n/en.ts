@@ -5508,7 +5508,7 @@ export const en = {
   'local.access.how3': "Answers: chat, completions, responses, embeddings, images, transcriptions (audio/transcriptions) and speech (audio/speech), streamed answers included. A key can never install or remove a model.",
   'local.access.clients': "OpenAI clients: base URL {url}. Anthropic clients: base URL {base} with the key as x-api-key.",
   'local.engines.title': "Engines",
-  'local.engines.desc': "Ollama, LocalAI, LM Studio, llama.cpp or vLLM on this server are found by themselves. Add another machine by its OpenAI-compatible address (on your private network).",
+  'local.engines.desc': "Ollama, LocalAI, LM Studio, llama.cpp, vLLM or Speaches on this server are found by themselves. Add another machine by its OpenAI-compatible address (on your private network).",
   'local.engines.harness': "Harness (dictation and reading aloud)",
   'local.engines.models#one': "1 model",
   'local.engines.models': "{count} models",

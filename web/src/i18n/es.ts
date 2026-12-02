@@ -5454,7 +5454,7 @@ export const es: Record<keyof typeof en, string> = {
   "local.access.how3": "Responde: chat, completions, responses, embeddings, imágenes, transcripciones (audio/transcriptions) y voz (audio/speech), incluidas las respuestas en streaming. Una clave nunca puede instalar ni eliminar un modelo.",
   "local.access.clients": "Clientes OpenAI: URL base {url}. Clientes Anthropic: URL base {base} con la clave como x-api-key.",
   "local.engines.title": "Motores",
-  "local.engines.desc": "Ollama, LocalAI, LM Studio, llama.cpp o vLLM en este servidor se encuentran solos. Añade otra máquina con su dirección compatible con OpenAI (en tu red privada).",
+  "local.engines.desc": "Ollama, LocalAI, LM Studio, llama.cpp, vLLM o Speaches en este servidor se detectan automáticamente. Añade otra máquina con su dirección compatible con OpenAI (en tu red privada).",
   "local.engines.harness": "Harness (dictado y lectura en voz alta)",
   "local.engines.models#one": "1 modelo",
   "local.engines.models": "{count} modelos",

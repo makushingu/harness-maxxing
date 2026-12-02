@@ -17,7 +17,7 @@ on a server (no bubblewrap, an AppArmor profile in the way), the installation ke
 says so.
 
 **A server that was installed before this default keeps the mode it had** (full access, unless you changed it): nothing switches by
-itself. `maxxing doctor` shows the mode in use; Settings → Claude → Permissions changes the default, a topic's
+itself. `maxxing doctor` shows the mode in use; Settings → Security changes the default, a topic's
 menu → Permissions changes one topic.
 
 ### Full access (bypass mode)
