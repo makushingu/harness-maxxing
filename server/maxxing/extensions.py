@@ -371,11 +371,20 @@ def _import(ext: Extension) -> ModuleType:
 
 
 def _folders(r: Path) -> list[Path]:
-    """The extension folders. A name that is not UTF-8 is skipped: it would make every list of extensions a 500."""
+    """The extension folders. A name that is not UTF-8 is skipped: it would make every list of extensions a 500; so is
+    a link back to the extensions folder or above it (`extensions/extensions -> ..`): not an extension, a loop."""
     out = []
+    home = r.resolve()
     for d in sorted(r.iterdir()):
         if not d.is_dir() or d.name.startswith((".", "_")):
             continue
+        if d.is_symlink():
+            try:
+                to = d.resolve()
+            except (OSError, RuntimeError):
+                continue
+            if to == home or to in home.parents:
+                continue
         try:
             d.name.encode()
         except UnicodeEncodeError:

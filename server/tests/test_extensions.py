@@ -30,7 +30,11 @@ def test_scan_isolates_errors(client, org):
     _ext(org, "mismatch", {"id": "other", "type": "page"}, page="export function mount(){}")
     _ext(org, "nopage", {"type": "page"})
     (org.ws / "extensions" / "Bad_Name").mkdir()
+    (org.ws / "extensions" / "extensions").symlink_to(org.ws / "extensions")    # a loop: not an extension
+    (org.ws / "extensions" / "up").symlink_to(org.ws)
+    (org.ws / "extensions" / "linked").symlink_to(_ext(org, "_real", {"type": "widget"}, "def card(ctx): return {}\n"))
     lst = {e["id"]: e for e in client.get("/api/extensions").json()}
+    assert "extensions" not in lst and "up" not in lst and lst["linked"]["error"] is None
     assert lst["good"]["error"] is None and lst["good"]["span"] == 3 and lst["good"]["has_api"]
     assert lst["good"]["name"] == "Good" and lst["good"]["enabled"] is True
     assert "not valid JSON" in lst["broken-json"]["error"]
@@ -348,7 +352,11 @@ def test_scan_isolates_errors(client, org):
     _ext(org, "mismatch", {"id": "other", "type": "page"}, page="export function mount(){}")
     _ext(org, "nopage", {"type": "page"})
     (org.ws / "extensions" / "Bad_Name").mkdir()
+    (org.ws / "extensions" / "extensions").symlink_to(org.ws / "extensions")    # a loop: not an extension
+    (org.ws / "extensions" / "up").symlink_to(org.ws)
+    (org.ws / "extensions" / "linked").symlink_to(_ext(org, "_real", {"type": "widget"}, "def card(ctx): return {}\n"))
     lst = {e["id"]: e for e in client.get("/api/extensions").json()}
+    assert "extensions" not in lst and "up" not in lst and lst["linked"]["error"] is None
     assert lst["good"]["error"] is None and lst["good"]["span"] == 3 and lst["good"]["has_api"]
     assert lst["good"]["name"] == "Good" and lst["good"]["enabled"] is True
     assert "not valid JSON" in lst["broken-json"]["error"]

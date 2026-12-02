@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Extensions: `extensions._folders` skips a link back to the extensions folder or above it (`extensions/extensions -> ..`): it showed as a broken widget "manifest.json is missing". A link to a real extension folder still loads.
 - Dashboard cards (`feat/widget-style`): new optional fields, old cards unchanged. `stat`: `icon` (a `stats` row with
   an icon is drawn as tiles, `StatTile`; a narrow tile puts the label under the value), `live`, `spark` + `spark_kind`.
   List item: `crumbs`, `avatar {emoji?, text?, color?}` (project colour "h/c", task colour name or #hex, else a hue from
