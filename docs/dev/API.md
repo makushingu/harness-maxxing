@@ -1113,7 +1113,7 @@ text's language, `speed`, `response_format` mp3|opus|aac|flac|wav|pcm, default m
 `gpt-4o-mini-transcribe`, `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` go to them when no engine has a model of that name. Only `content-type`, `accept`, `anthropic-version` and
 `anthropic-beta` are forwarded (never the key), with `accept-encoding: identity` (the bytes are relayed raw). Errors in the OpenAI shape `{error: {message, type, code}}`: 404
 `not_found` (feature off, unknown path), 401 `invalid_api_key`, 400 `invalid_request_error` (no `model`, a Harness voice model on the wrong path, a bad audio field), 404
-`model_not_found`, 502 `server_unreachable`; the voice of Harness answers its own errors (409 `tts_not_ready`, 503
+`model_not_found`, 502 `server_unreachable`, 429 `rate_limit_exceeded` (more than 4 multipart bodies at once); the voice of Harness answers its own errors (409 `tts_not_ready`, 503
 `not_installed`...).
 
 ## Mail

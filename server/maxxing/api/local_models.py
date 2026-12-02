@@ -146,15 +146,33 @@ async def gw_model(model: str, request: Request):
     return {"id": model, "object": "model", "created": int(time.time()), "owned_by": m["source"]}
 
 
+MAX_UPLOADS = 4                  # multipart bodies (audio files) the gateway holds in memory at once
+_uploads = 0
+
+
 @router.post("/v1/{path:path}")
 async def gw_relay(path: str, request: Request):
+    global _uploads
     if (e := await asyncio.to_thread(_gate, request)) is not None:
         return e
     if path not in RELAYED:
         return _err(404, "not_found", f"Unknown endpoint /v1/{path}")
+    upload = request.headers.get("content-type", "").startswith("multipart/form-data")
+    if upload:
+        if _uploads >= MAX_UPLOADS:
+            return _err(429, "rate_limit_exceeded", "Too many files sent at once: try again in a moment")
+        _uploads += 1
+    try:
+        return await _relay(path, request, upload)
+    finally:
+        if upload:
+            _uploads -= 1
+
+
+async def _relay(path: str, request: Request, upload: bool):
     body = await request.body()
     form, data = None, {}
-    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+    if upload:
         form = await request.form()                  # read from the body already in memory
         model = form.get("model")
     else:

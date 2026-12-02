@@ -389,6 +389,21 @@ def test_a_transcription_goes_to_the_engine_that_has_the_model(on, localai):
     assert SEEN[-1]["type"].startswith("multipart/form-data") and b"RIFF" in SEEN[-1]["raw"]
 
 
+def test_files_sent_at_once_are_capped(on, localai, monkeypatch):
+    from maxxing.api import local_models as gw
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    send = lambda: anon.post("/api/local-models/v1/audio/transcriptions", headers=h,  # noqa: E731
+                             data={"model": "whisper-1"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert send().status_code == 200 and gw._uploads == 0             # the slot is given back
+    monkeypatch.setattr(gw, "_uploads", gw.MAX_UPLOADS)               # every slot taken
+    r = send()
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limit_exceeded"
+    r = anon.post("/api/local-models/v1/chat/completions", headers=h, json={"model": "llama3.2:3b", "messages": []})
+    assert r.status_code == 200                                       # JSON requests are not capped
+
+
 def test_no_install_download_or_remove_routes(on):
     assert on.post("/api/local-models/install", json={}).status_code in (404, 405)
     assert on.post("/api/local-models/pull", json={"name": "x"}).status_code in (404, 405)
