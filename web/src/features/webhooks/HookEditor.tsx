@@ -151,9 +151,12 @@ export function HookEditor({ seed, onOpenChange }: { seed: HookSeed | null; onOp
     if (!seed) setMade(null)
   }, [seed])
   const kind = seed?.kind ?? 'in'
+  // a secret shown once: a stray tap outside, a swipe or Escape must not lose it, only "Done" closes
+  const keep = !!made?.new_secret
+  const hold = (e: Event) => keep && e.preventDefault()
   return (
-    <Dialog open={!!seed} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl" data-testid="hook-editor">
+    <Dialog open={!!seed} onOpenChange={(o) => (o || !keep) && onOpenChange(o)}>
+      <DialogContent className="md:max-w-2xl" data-testid="hook-editor" hideClose={keep} onPointerDownOutside={hold} onInteractOutside={hold} onEscapeKeyDown={hold}>
         {seed && made ? (
           <Ready hook={made} onClose={() => onOpenChange(false)} />
         ) : (
@@ -167,7 +170,7 @@ export function HookEditor({ seed, onOpenChange }: { seed: HookSeed | null; onOp
                 key={seed.mode === 'new' ? `new:${kind}` : `edit:${seed.hook.id}`}
                 seed={seed}
                 onCancel={() => onOpenChange(false)}
-                onSaved={(h) => (seed.mode === 'new' && h.trigger.kind === 'in' ? setMade(h) : onOpenChange(false))}
+                onSaved={(h) => ((seed.mode === 'new' && h.trigger.kind === 'in') || h.new_secret ? setMade(h) : onOpenChange(false))}
               />
             </>
           )
