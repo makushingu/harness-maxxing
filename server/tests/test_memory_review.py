@@ -420,3 +420,36 @@ def test_a_skill_is_never_written_outside_the_workspace(mx):
     assert not (config.workspace().parent / "escape").exists()
     f = mr.write_skill("projects/acme/topics/blog", skill)
     assert f == config.workspace() / "projects/acme/topics/blog/.claude/skills/evil/SKILL.md" and f.is_file()
+
+
+def _store_on_next_load(monkeypatch, armed: list, threads: list) -> None:
+    """Once `armed` gets a False: right after the next load(), another run stores its proposal (as review() does)."""
+    import threading
+    real = mr.load
+
+    def load():
+        items = real()
+        if armed and not armed[-1]:
+            armed[-1] = True
+
+            def later():
+                with mr._lock:
+                    mr._save(real() + [{**real()[0], "id": "later", "state": "new"}])
+            t = threading.Thread(target=later)
+            t.start()
+            t.join(0.3)
+            threads.append(t)
+        return items
+    monkeypatch.setattr(mr, "load", load)
+
+
+def test_settle_keeps_a_proposal_stored_meanwhile(mx, monkeypatch):
+    config.save_config({**config.load_config(), "memory_review": True})
+    _stored()
+    it, armed, threads, real_apply = mr.load()[0], [], [], mr.apply
+    monkeypatch.setattr(mr, "apply", lambda p: (real_apply(p), armed.append(False))[0])
+    monkeypatch.setattr(mr, "announce", lambda it, done=False: None)
+    _store_on_next_load(monkeypatch, armed, threads)
+    mr.settle(it)
+    threads[0].join(5)
+    assert {x["id"] for x in mr._data()["proposals"]} == {it["id"], "later"}

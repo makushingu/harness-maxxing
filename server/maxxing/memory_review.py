@@ -565,11 +565,12 @@ def settle(it: dict) -> None:
         reject(it["id"])
         return
     if said in ("added", "replaced", "removed", "skill written"):
-        items = load()
-        for x in items:
-            if x["id"] == it["id"]:
-                x["auto"] = True
-        _save(items)
+        with _lock:                                                            # read, change, write: one step
+            items = load()
+            for x in items:
+                if x["id"] == it["id"]:
+                    x["auto"] = True
+            _save(items)
         announce(it, done=True)
     elif said != "a skill of that name exists":
         reject(it["id"])
