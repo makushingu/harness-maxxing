@@ -57,7 +57,7 @@ DISTRO_CHILD = "unpriv_bwrap"                                   # ...and the pro
 # changes the server (a cron or an MCP server would run outside the sandbox).
 CLI_ALLOWED = {                        # show/list/feed list are narrowed further (cmd_agents, cmd_feed)
     "feed": {"post", "list"},
-    "agents": {"send", "show", "list", "templates", "check", "need", "later", "ask"},   # check: its own readiness; need / later / ask: on itself only
+    "agents": {"send", "show", "list", "templates", "check", "need", "later", "ask", "propose-role"},   # check: its own readiness; need / later / ask / propose-role: on itself only
     "keys": {"get", "list"},          # filtered by the agent's `keys` (cmd_keys)
     # filtered by the agent's `mail` (cmd_mail.Guard): its mailboxes, rights and senders
     "mail": {"accounts", "folders", "list", "read", "attachment", "write", "move", "mkdir", "refresh", "outbox",
@@ -739,9 +739,10 @@ def _sandboxed(p: str) -> bool:
 
 
 # changing an agent (any agent) is the owner's: refused in every agent turn, sandboxed or not
-AGENT_OWNER_ONLY = {"create", "cron", "webhook", "watch", "after", "on", "off", "silent", "loud", "set", "import", "sandbox-setup", "group"}
+AGENT_OWNER_ONLY = {"create", "cron", "webhook", "watch", "after", "on", "off", "silent", "loud", "set", "import", "sandbox-setup", "group",
+                    "teach", "role-restore"}
 # ...but the owner's conversation with an agent (its manager) runs these on that agent itself
-AGENT_MANAGER = {"cron", "webhook", "watch", "after", "on", "off", "silent", "loud", "set", "show", "run"}
+AGENT_MANAGER = {"cron", "webhook", "watch", "after", "on", "off", "silent", "loud", "set", "show", "run", "teach"}
 # ...and every turn of an agent (its runs too, sandboxed or not) runs these on itself only: `need` asks the owner for
 # an access (a card, never applied by the run), `later` schedules one run of its own (its budget and limits apply)
 AGENT_SELF = {"need", "later"}
@@ -794,8 +795,8 @@ WEBHOOKS_OWNER_ONLY = frozenset({"add", "edit", "remove", "on", "off", "rotate",
                                  "describe"})
 OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent turn, why)
     "agents": (AGENT_OWNER_ONLY, "an agent never changes agents (its own triggers, settings or role included). Say "
-                                 "what should change in your answer; the owner applies it from the agent page or a "
-                                 "session."),
+                                 "what should change in your answer, or propose a new role with `maxxing agents "
+                                 "propose-role`; the owner applies it."),
     "browser": (BROWSER_OWNER_ONLY, "its browser settings belong to the owner. Say what should change in your answer "
                                     "(the owner's conversation asks for its browser with `maxxing agents set <itself> "
                                     "browser.enabled=true`: a request the owner allows)."),

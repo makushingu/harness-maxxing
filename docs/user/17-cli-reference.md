@@ -250,6 +250,10 @@ OAuth sign-ins (state "To connect") are done in Settings -> MCP -> **Connect**. 
 | `maxxing agents after AGENT OTHER [--on ok\|error\|any] [--match W] [--prompt T] [--json]` | start AGENT on the result of each automatic run of OTHER |
 | `maxxing agents need AGENT FIELD=VALUE... --why TEXT` | from the agent's own turns: ask the owner for an access (keys, domains, browser, devices, writable, limits...; list values are added); an Allow / Deny card, never applied by itself |
 | `maxxing agents later AGENT DELAY "TEXT" [--json]` / `--list` / `--cancel ID` | one run of the agent in DELAY (15m, 2h, 1d; 5 min to 7 days) with that instruction; at most 10 pending |
+| `maxxing agents teach AGENT "RULE" [--section NAME]` | add a dated rule of the owner to its role (default section `Owner's rules`); refused in its runs |
+| `maxxing agents propose-role AGENT FILE --why "REASON" [--json]` | propose a whole new role (FILE = the new CLAUDE.md): a card with Apply / Refuse for the owner (its runs: itself only) |
+| `maxxing agents role-history AGENT [--json]` | the kept versions of its role (the last 20) |
+| `maxxing agents role-restore AGENT N` | put version N of its role back (owner only) |
 | `maxxing agents export AGENT [-o FILE]` | the agent as a Claude Code agent file (`.claude/agents/<name>.md`) |
 | `maxxing agents import FILE --topic P/T [--name N]` | create an agent from a Claude Code agent file |
 | `maxxing agents sandbox-setup` | install what the agents' sandbox needs (root): `bubblewrap`, `socat`, the AppArmor profile |

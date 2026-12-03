@@ -37,12 +37,21 @@ is the expected outcome.
      about the whole topic in an agent's memory);
    - **never remove**: what is needed to understand the project, the user's preferences and rules,
      structural decisions, conventions, paths/URLs still in use.
-4. Nothing to do -> change nothing.
-5. End with one line per file changed (`projects/acme/memory.md: 412 -> 160 lines, 61 -> 14 KB, merged 8 duplicates`)
-   or `nothing to compact`.
+4. **Agents' roles** (`projects/*/topics/*/agents/*/CLAUDE.md`): for each one over 12 000 characters, or holding
+   superseded sections ("ignore everything about X below", stopped work, two rules that contradict each other):
+   - write a compacted role in a new file of the agent's folder (`CLAUDE.proposed.md`): keep every ID, path, command,
+     number and owner decision; drop only what is explicitly marked stopped or obsolete; settle each contradiction in
+     favour of the most recent dated owner decision;
+   - submit it with `maxxing agents propose-role <agent> <file> --why "compacted: <N> -> <M> chars; resolved: <each
+     contradiction settled, one short clause each>"`: the owner applies or refuses it from a card;
+   - **never** edit an agent's CLAUDE.md directly, and never apply a proposal yourself.
+5. Nothing to do -> change nothing.
+6. End with one line per file changed (`projects/acme/memory.md: 412 -> 160 lines, 61 -> 14 KB, merged 8 duplicates`)
+   and per role proposed (`role of acme/blog/writer proposed: 37 -> 11 KB`), or `nothing to compact`.
 
 ## Safety
-- Only edit `memory.md` files (and append to `memory-archive.md`). Never `CLAUDE.md`, code, tasks.json or anything else.
+- Only edit `memory.md` files (and append to `memory-archive.md`). Never `CLAUDE.md` (an agent's role changes only
+  through `maxxing agents propose-role`), code, tasks.json or anything else.
 - If unsure whether something is still useful, keep it.
 - Never paste secrets; if you find one in a memory file, replace it by the key name and tell the
   user to rotate it (Settings -> Keys).

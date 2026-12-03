@@ -439,6 +439,8 @@ type SessionCopy = {
   removed: boolean
   preparing: boolean
 }
+/** A kept version of an agent's role (GET /api/agents/{p}/{t}/{a}/role/history): `why` = the change that replaced it. */
+export type AgentRoleVersion = { version: number; at: number; by: string; why: string; chars: number }
 /** A tool call an agent waits on (agents with `approvals`): Allow / Deny in the session. */
 export type Approval = {
   id: string
@@ -447,6 +449,8 @@ export type Approval = {
   tool: string
   /** agent_change: an agent's conversation asks to change its safety settings (input.description = the change) */
   kind?: string
+  /** agent_role: a new role proposed by the agent (or the compaction job): why, the line diff, lines added / removed */
+  role?: { why: string; diff: string; plus: number; minus: number; cut: boolean }
   /** What kind of tool it is (shell, edit, fetch, mcp...), whatever the engine calls it. Missing in old servers: the name tells. */
   tool_kind?: ToolKind
   /** The tool's input, long strings clipped, secrets redacted. */

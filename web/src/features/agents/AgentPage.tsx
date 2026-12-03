@@ -22,11 +22,11 @@ import {
 import { useLang, useT, type TFn } from '@/i18n'
 import { errorMessage } from '@/lib/api'
 import {
-  agentRoute, useAgent, useAgentSandbox, useAgentSeen, useAgentTemplates, useAgentThread, fetchAgentThreadBefore, useCrons, useFileContent, useNewAgentChat, usePatchAgent, useRunAgent, useStopSession, useWorkspace, useWriteFile,
+  agentRoute, useAgent, useAgentSandbox, useAgentSeen, useAgentTemplates, useAgentThread, fetchAgentThreadBefore, useCrons, useFileContent, useNewAgentChat, usePatchAgent, useAgentRoleHistory, useRestoreAgentRole, useRunAgent, useStopSession, useWorkspace, useWriteFile,
   uploadAttachment, useCompactSession, usePatchSession, useSession,
 } from '@/lib/queries'
 import type { AgentDetail, AgentMessage, Approval, Cron, Effort, ToolKind } from '@/lib/types'
-import { fmtDuration } from '@/lib/format'
+import { fmtDuration, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/stores/media'
 import {
@@ -441,7 +441,7 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
     }
     let node: React.ReactNode
     if (m.kind === 'note' && m.status === 'new_chat') node = <Divider testid="agent-new-chat-line">{t('agents.chat.new')}</Divider>
-    else if (m.kind === 'note' && m.status === 'changed_chat') node = <ChangeLine apart icon={Settings2} text={changedText(t, m.files)} />
+    else if (m.kind === 'note' && m.status === 'changed_chat') node = <ChangeLine apart icon={Settings2} text={changedText(t, m.files) + (m.detail ? `: ${m.detail}` : '')} />
     else if (m.kind === 'run' && byOwner(m)) {
       // a conversation that started afresh (6 h without a word, not the first one): said above the message that opened it
       if (m.chat === 'new' && talked && !String(rows[rows.length - 1]?.key).startsWith('new:'))
@@ -1328,6 +1328,7 @@ function RoleEditor({ agent: a }: { agent: AgentDetail }) {
   const patch = usePatchAgent()
   const { data: ws } = useWorkspace()
   const [v, setV] = React.useState<string | null>(null)
+  const [hist, setHist] = React.useState(false)
   const dir = absTopicDir(ws, a.path)
   if (v === null)
     return (
@@ -1348,7 +1349,11 @@ function RoleEditor({ agent: a }: { agent: AgentDetail }) {
               CLAUDE.md
             </Link>
           )}
+          <button type="button" onClick={() => setHist((h) => !h)} aria-expanded={hist} className="shrink-0 hover:text-foreground hover:underline pointer-coarse:-my-3 pointer-coarse:py-3" data-testid="agent-role-history-link">
+            {t('agents.role.history')}
+          </button>
         </span>
+        {hist && <RoleHistory agent={a} />}
       </div>
     )
   return (
@@ -1363,6 +1368,40 @@ function RoleEditor({ agent: a }: { agent: AgentDetail }) {
         </Button>
       </div>
     </div>
+  )
+}
+
+/** The kept versions of its role (each traced change keeps the one it replaced), each with Restore. */
+function RoleHistory({ agent: a }: { agent: AgentDetail }) {
+  const t = useT()
+  const lang = useLang()
+  const { data, isLoading } = useAgentRoleHistory(a.path)
+  const restore = useRestoreAgentRole()
+  if (isLoading) return <Skeleton className="h-10 rounded-lg" />
+  const versions = data?.versions || []
+  if (!versions.length) return <p className="text-[11px] text-muted-foreground">{t('agents.role.historyEmpty')}</p>
+  return (
+    <ul className="grid max-h-60 gap-1 overflow-y-auto text-[12px]" data-testid="agent-role-history">
+      {versions.map((x) => (
+        <li key={x.version} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1">
+          <span className="shrink-0 font-mono text-muted-foreground tabular-nums">v{x.version}</span>
+          <span className="min-w-0 flex-1 truncate" title={x.why}>
+            <span className="text-muted-foreground">{fmtRelative(x.at, lang)} · </span>
+            <Sensitive>{x.why}</Sensitive>
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 px-2 text-[12px]"
+            loading={restore.isPending && restore.variables?.version === x.version}
+            disabled={restore.isPending}
+            onClick={() => restore.mutate({ path: a.path, version: x.version }, { onSuccess: () => toast.success(t('agents.role.restored', { n: x.version })) })}
+          >
+            {t('agents.role.restore')}
+          </Button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

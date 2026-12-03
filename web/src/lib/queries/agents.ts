@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type {
-  Agent, AgentCheck, AgentDetail, AgentReview, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
+  Agent, AgentCheck, AgentDetail, AgentReview, AgentRoleVersion, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
   AgentWebhookResult, Cron, FeedLevel, Ok, Session,
 } from '../types'
 import { qk } from './keys'
@@ -82,6 +82,18 @@ export function useAgentThread(path: string | null, limit = 200) {
 }
 
 const inv = [agentKeys.all, qk.workspace] as const
+
+/** The kept versions of its role (newest first): each traced change keeps the role it replaced (agent_role.py). */
+export function useAgentRoleHistory(path: string, enabled = true) {
+  return useQuery({
+    queryKey: [...agentKeys.one(path), 'role-history'] as const,
+    queryFn: () => api.get<{ versions: AgentRoleVersion[] }>(agentUrl(path, '/role/history')),
+    enabled,
+  })
+}
+export function useRestoreAgentRole() {
+  return useMut(({ path, version }: { path: string; version: number }) => api.post<{ version: number; restored: number }>(agentUrl(path, '/role/restore'), { version }), { invalidate: inv })
+}
 
 /** The order of projects and agents and the project colours of the Agents page (shared by every device). */
 export function useAgentsLayoutData(enabled = true) {

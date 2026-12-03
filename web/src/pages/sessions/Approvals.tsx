@@ -4,7 +4,7 @@
 // shows it (the command, the file and its diff), Allow / Deny with an optional message. Server: api/approvals.py.
 import * as React from 'react'
 import { legacyKind } from '@/engines'
-import { Check, CheckCheck, ShieldAlert, ShieldQuestion, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronRight, ShieldAlert, ShieldQuestion, X } from 'lucide-react'
 import { useDecideApproval, useSessionApprovals } from '@/lib/queries'
 import type { Approval, Session } from '@/lib/types'
 import { fmtDuration } from '@/lib/format'
@@ -59,7 +59,8 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
   const kind = a.tool_kind ?? legacyKind(a.tool)
   const Icon = toolIcon(a.tool, kind)
   const change = a.kind === 'agent_change'          // an agent's own safety settings: one line per change
-  const name = change ? t('approval.agentChange') : kind === 'mcp' ? mcpToolName(a.tool) : a.tool
+  const role = a.kind === 'agent_role' ? a.role : undefined   // a new role: its reason and line diff, Apply / Refuse
+  const name = change ? t('approval.agentChange') : role ? t('approval.agentRole') : kind === 'mcp' ? mcpToolName(a.tool) : a.tool
   const diff = React.useMemo(() => toolDiff(a.tool, a.input, 0, true, kind), [a.tool, a.input, kind])
   const left = useSecondsLeft(a.expires)
   const send = (decision: 'allow' | 'deny', always = false, full = false) => {
@@ -82,7 +83,9 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
       </div>
       <div className={cn('grid min-w-0 gap-2', !plain && 'px-2.5 py-2')}>
         <Sensitive block>
-          {change ? (
+          {role ? (
+            <RoleDiff role={role} />
+          ) : change ? (
             <ul className="grid gap-0.5 font-mono text-[12px]" data-testid="approval-agent-change">
               {String(a.input.description || '').split('; ').map((x, i) => (
                 <li key={i} className="break-words">{changeLine(t, x)}</li>
@@ -107,7 +110,7 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
           />
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <Button size="sm" variant="outline" onClick={() => send('deny')} loading={choice === 'deny'} disabled={decide.isPending}>
-              <X className="size-3.5" /> {t('approval.deny')}
+              <X className="size-3.5" /> {role ? t('approval.refuse') : t('approval.deny')}
             </Button>
             {a.full_access && !a.clipped && (
               <Button size="sm" variant="outline" onClick={() => send('allow', false, true)} loading={choice === 'full'} disabled={decide.isPending} title={t('approval.fullTitle')}>
@@ -120,11 +123,38 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
               </Button>
             )}
             <Button size="sm" onClick={() => send('allow')} loading={choice === 'allow'} disabled={decide.isPending || a.clipped}>
-              <Check className="size-3.5" /> {t('approval.allow')}
+              <Check className="size-3.5" /> {role ? t('approval.apply') : t('approval.allow')}
             </Button>
           </span>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** A proposed role: why, "+N / -M lines", then the line diff (monospace, added lines green, removed ones red), folded
+ *  when long. */
+function RoleDiff({ role }: { role: NonNullable<Approval['role']> }) {
+  const t = useT()
+  const lines = React.useMemo(() => role.diff.split('\n'), [role.diff])
+  const [open, setOpen] = React.useState(lines.length <= 12)
+  return (
+    <div className="grid min-w-0 gap-1.5" data-testid="approval-agent-role">
+      <p className="min-w-0 break-words">{role.why}</p>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+        <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+        <span className="text-success">+{role.plus}</span> / <span className="text-destructive">-{role.minus}</span> {t('approval.roleLines')}
+      </button>
+      {open && (
+        <pre className="max-h-80 min-w-0 overflow-auto rounded-md border bg-muted p-1.5 font-mono text-[11px] leading-snug" data-testid="approval-role-diff">
+          {lines.map((ln, i) => (
+            <div key={i} className={cn('px-1 whitespace-pre-wrap break-words', ln.startsWith('+') ? 'bg-success/10 text-success' : ln.startsWith('-') ? 'bg-destructive/10 text-destructive' : ln.startsWith('@@') ? 'text-muted-foreground' : '')}>
+              {ln || ' '}
+            </div>
+          ))}
+          {role.cut && <div className="px-1 text-muted-foreground italic">{t('approval.roleCut')}</div>}
+        </pre>
+      )}
     </div>
   )
 }

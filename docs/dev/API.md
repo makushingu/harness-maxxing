@@ -681,6 +681,8 @@ INTERNALS.md#agents); its path is a session path. Every trigger goes through `ag
 | GET | `/api/agents/sandbox` | – | `{ok, missing: ["bwrap"\|"socat"\|"apparmor"\|"linux"]}`: what Claude Code's sandbox needs on this server (`agent_guard.available`) |
 | POST | `/api/agents/import` | `{topic_path, markdown, name?}` | `Agent & Status & {ignored: [string]}`: a Claude Code agent file (`agent_format.parse_md`) made an agent (sandbox on, no trigger) · `400 bad_file` + the create errors |
 | GET | `/api/agents/{p}/{t}/{a}/export` | – | `text/markdown` attachment `<a>.md`: the agent as a Claude Code agent file |
+| GET | `/api/agents/{p}/{t}/{a}/role/history` | – | `{versions: [{version, at, by, why, chars}]}` newest first: the roles its CLAUDE.md had before each traced change (teach, applied proposal, restore; the last 20, `agent_role.py`) · `404` |
+| POST | `/api/agents/{p}/{t}/{a}/role/restore` | `{version}` | `{version, restored}`: that version is the role again (the one it replaces is kept as `version`), a "Changed its role" line in the thread · `404 no_version` |
 | POST | `/api/agents/{p}/{t}/{a}/runs/{sid}/continue` | – | `{session: Session}`: a copy of run `sid` as a normal session of the topic (`from_agent: {path, session}`), its log copied and its Claude transcript copied to the topic's project folder (same `csid`, resumed from there) · `404 not_found` (not a run of this agent) · `409 busy` |
 | DELETE | `/api/agents/{p}/{t}/{a}/later/{id}` | – | `{ok}`: one pending follow-up cancelled (`maxxing agents later --cancel`) · `404 not_found` |
 | POST | `/api/agents/{p}/{t}/{a}/crons` | `{name?, schedule?, prompt?, enabled?}` | `CronJob` (`kind: "claude"`, `topic_path` = the agent path, `notify: "never"`) |
@@ -809,11 +811,13 @@ decided with `by: "telegram"`); the message is edited when the request ends, whe
 ```
 Approval { id: string (16 hex), session: string, agent_path: string, tool: string (the engine's own name),
            tool_kind: string (shell|read|write|edit|search|fetch|web_search|mcp|subagent|todo|skill|plan|ask_user|other,
-           `kind` being taken by `agent_change`), input: object (clipped, secrets
+           `kind` being taken by `agent_change` / `agent_role`), input: object (clipped, secrets
            redacted), summary: string ("Bash: git push"), always_rule: string (neutral tool rule such as `shell(git push)`,
            `edit(/abs/file)`, `fetch(domain:x)`, `mcp(srv/tool)`; "" = not offered; the topic's `allowed_tools` keep accepting
            Claude Code's syntax too), at: number, expires: number,
-           status: "pending"|"allow"|"deny"|"timeout"|"expired", message: string, decided_at: number|null }
+           status: "pending"|"allow"|"deny"|"timeout"|"expired", message: string, decided_at: number|null,
+           role?: {why, diff, plus, minus, cut} (kind `agent_role`: a role proposal, `maxxing agents propose-role`;
+           allow = Apply, written only if the role did not change since, else `409 stale_change`) }
 ```
 
 | Method | Path | Body | Response |
