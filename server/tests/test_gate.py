@@ -392,3 +392,22 @@ def test_with_merge_by_itself_the_copy_of_a_task_is_reviewed_and_merged_without_
     gate.scan()
     assert (clone / "x.txt").exists()
     assert next(x for x in client.get("/api/tasks").json()["tasks"] if x["id"] == t["id"])["status"] == "done"
+
+
+def test_merge_by_itself_asks_the_author_to_merge_a_base_that_moved(client, code, monkeypatch):
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "gate": True, "automerge": True})
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: APPROVE)
+    rid = client.post("/api/code/gate/review", json={"session": s["id"]}).json()["started"]
+    wait_idle(client, rid)
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    base = s["worktree"]["base"]
+    (clone / "other.txt").write_text("merged first\n")                  # another task merged meanwhile
+    _git(clone, "add", "other.txt")
+    _git(clone, "commit", "-qm", "another task")
+    assert gate.auto_merge(clone) == []
+    assert [r.get("merge") for r in gate._load(clone)["reviews"].values()] == ["base_moved"]
+    wait_idle(client, s["id"])
+    sent = [e["text"] for e in client.get(f"/api/sessions/{s['id']}/events", params={"from": 0}).json()["events"]
+            if e["type"] == "user" and "merge by itself" in e.get("text", "")]
+    assert len(sent) == 1 and f"git merge {base}" in sent[0]

@@ -512,6 +512,21 @@ def _review_task_copies(clone: Path, data: dict) -> None:
             log.info("review of the copy of %s not started: %s", meta["id"], e.message)
 
 
+def _ask_base_merge(author: dict, t: Target) -> bool:
+    """Another branch was merged first (tasks run side by side): the author merges the base into its branch."""
+    from .sessions import service
+    from .sessions.service import SessionError
+    try:
+        service.send_message(author["id"], f"[Harness, merge by itself] `{t.base}` moved since this branch was "
+                             f"reviewed (another task was merged first). Merge `{t.base}` into this branch (`git merge "
+                             f"{t.base}`), resolve any conflict keeping both changes, run the repository's verification "
+                             "command, then commit: the new commit is reviewed and merged by itself.", source="system")
+        return True
+    except SessionError as e:
+        log.info("base merge not asked to %s: %s", author["id"], e.message)
+        return False
+
+
 def auto_merge(clone: Path) -> list[str]:
     """Merge the branches whose last reviewed commit is accepted and whose gate is open -> the branches merged. Tried
     once per commit: a refusal (GitHub, a conflict) is kept on the review and said in the notifications."""
@@ -544,8 +559,12 @@ def auto_merge(clone: Path) -> list[str]:
             feed.system(f"Merged by itself: {branch}", f"Verified and reviewed ({r.get('model')}): merged into "
                         f"{t.base or 'its base'}.", "success", "code", "")
         except GitError as e:
-            outcome = "refused"
-            feed.system(f"Not merged: {branch}", f"The merge by itself was refused: {e.message}", "warning", "code", "")
+            if e.code == "base_moved" and author and _ask_base_merge(author, t):
+                outcome = "base_moved"               # its answer is a new commit: reviewed, then merged, by the rounds
+            else:
+                outcome = "refused"
+                feed.system(f"Not merged: {branch}", f"The merge by itself was refused: {e.message}", "warning",
+                            "code", "")
         with _lock:
             fresh = _load(clone)
             if sha in fresh["reviews"]:
