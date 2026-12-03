@@ -115,19 +115,28 @@ def _chain_from(tid: str, tasks: list[dict]) -> None:
 def _start(task: dict, by: dict[str, dict]) -> str:
     """The session of a chained task whose wait is over -> its id."""
     from .sessions import service, store
-    repo = None
+    repo = base = None
     for d in task.get("after") or []:
         dep = by.get(d)
         meta = store.read(dep["session"]) if dep and dep.get("session") else None
         wt = (meta or {}).get("worktree")
         if isinstance(wt, dict) and wt.get("repo") and Path(wt["repo"]).is_dir():
             repo = wt["repo"]
+            merged = ((dep.get("work") or {}).get("merged") or {}) if isinstance(dep.get("work"), dict) else {}
+            if isinstance(merged, dict) and merged.get("local") and wt.get("base"):
+                base = wt["base"]                    # merged here: the local branch holds it, not origin's
+            else:                                    # merged on GitHub: origin's branch is read again first
+                try:
+                    codediff._git(Path(repo), "fetch", "-q", "origin", write=True, timeout=codediff.WRITE_TIMEOUT)
+                except GitError as e:
+                    log.info("chained task %s: fetch refused (%s), the copy starts from what is here", task["id"],
+                             e.message)
             break
     text = task["title"] + (f"\n\n{task['notes']}" if task.get("notes") else "") + \
         ("\n\n(A task of a chain the owner started: the tasks it waited for are merged. When the work is done and "
          "checked, commit it on this branch: it is then verified, reviewed and merged.)" if repo else "")
     s = service.create_session(task["topic_path"], message=text, title=task["title"][:120], source="web",
-                               **({"worktree": {"repo": repo}} if repo else {}))
+                               **({"worktree": {"repo": repo, **({"base": base} if base else {})}} if repo else {}))
     return s["id"]
 
 

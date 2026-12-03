@@ -304,7 +304,9 @@ def test_a_chain_starts_each_task_once_the_ones_it_waits_for_are_done(client, co
     assert taskflow.advance() == [b["id"]]
     tb = _task(client, b["id"])
     assert tb["status"] == "doing" and tb["session"] and not tb["chain"]
-    assert store.read(tb["session"])["worktree"]["repo"] == str(clone)   # a copy of the same repository
+    wt = store.read(tb["session"])["worktree"]
+    assert wt["repo"] == str(clone)                                  # a copy of the same repository...
+    assert _git(Path(wt["path"]), "log", "--oneline", "-1", "--format=%s").strip() == "login fixed"   # ...with it
     assert _task(client, c["id"])["session"] is None and taskflow.advance() == []
     wait_idle(client, tb["session"])
 
