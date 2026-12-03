@@ -123,7 +123,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
   }, [matchingRooms, filter])
   const markAll = useMarkAllSeen()
   const unread = {
-    agents: matching.filter((a) => a.thread_unread || failedUnseen(a)).map((a) => a.path), // failed runs too
+    agents: matching.filter((a) => a.thread_unread || a.alerts || failedUnseen(a)).map((a) => a.path), // failed runs and alerts too
     groups: matchingRooms.filter((g) => g.unread).map((g) => g.path),
   }
 

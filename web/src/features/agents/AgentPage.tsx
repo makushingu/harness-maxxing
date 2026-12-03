@@ -8,7 +8,7 @@
 //   opens it in place (RunView), never in Sessions;
 // - its profile on the right (a sheet on a phone): role edited in place, "When it works" (triggers as sentences,
 //   webhook address, what came in, test; one menu adds one), protection and budget, memory, settings (a sheet).
-// Opening the page marks its results as read (POST /seen).
+// Opening the page marks its results and its errors (failed run, open alerts) as read (POST /seen).
 import { AgentUsage } from './AgentUsage'
 import { legacyKind } from '@/engines'
 import * as React from 'react'
@@ -286,7 +286,13 @@ function ownSessions(a: AgentDetail, msgs: AgentMessage[]): Set<string> {
  *  and what its automations did (what started each, its steps folded, its result), a day line between days. */
 function AgentCenter({ agent: a }: { agent: AgentDetail }) {
   const [replyTo, setReplyTo] = React.useState<AgentMessage | null>(null)
-  useMarkSeen(useAgentSeen().mutate, a.thread_unread || 0, a.path)
+  // opening the agent reads its results and its errors (failed run, open alerts): the red badges go
+  const seen = useAgentSeen().mutate
+  const errs = (a.alerts || 0) + (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen ? 1 : 0)
+  React.useEffect(() => {
+    if (errs > 0) seen({ path: a.path, errors: true })
+  }, [errs, a.path, seen])
+  useMarkSeen(seen, errs > 0 ? 0 : a.thread_unread || 0, a.path)
   const composer = React.useRef<AgentComposerApi>(null)
   const flow = React.useRef<FlowApi>(null)
   return (

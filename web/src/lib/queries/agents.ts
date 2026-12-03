@@ -135,13 +135,13 @@ export function useRunAgent() {
     { invalidate: [agentKeys.all] },
   )
 }
-/** `errors`: marked as read on purpose (its menu): its last failed run stops showing as failed. */
+/** `errors`: its errors read too (its page opened, its menu): its last failed run and its open alerts. */
 export function useAgentSeen() {
   return useMut(({ path, errors }: { path: string; errors?: boolean }) => api.post<{ ok: boolean }>(agentUrl(path, '/seen'), errors ? { errors: true } : {}), {
     invalidate: [agentKeys.all],
     errorToast: false,
     optimistic: ({ path, errors }) => [
-      { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (a.path === path ? { ...a, thread_unread: 0, ...(errors ? { failed_seen: true } : {}) } : a)) }) },
+      { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (a.path === path ? { ...a, thread_unread: 0, ...(errors ? { failed_seen: true, alerts: 0 } : {}) } : a)) }) },
     ],
   })
 }

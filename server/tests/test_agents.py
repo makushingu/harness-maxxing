@@ -1233,6 +1233,23 @@ def test_a_failed_run_is_marked_as_read_only_on_purpose(client, topic):
     assert client.get(url).json()["failed_seen"] is False
 
 
+def test_reading_its_errors_reads_its_open_alerts_not_its_requests(client, topic):
+    from maxxing import agents, feed
+    _on(client)
+    _create(client)
+    url = "/api/agents/acme/blog/writer"
+    feed.post("Memory of acme / blog / writer: a bullet added", source="agents", ref="memory:abc", agent=A,
+              actions=[{"id": "seen", "label": "Seen"}], notify=False)
+    feed.post("Writer asks", source="agents", ref="approval:x1", agent=A,
+              actions=[{"id": "allow", "label": "Allow"}], notify=False)
+    assert client.get(url).json()["alerts"] == 1
+    client.post(url + "/seen")                                  # results only: the badge stays
+    assert client.get(url).json()["alerts"] == 1
+    client.post(url + "/seen", json={"errors": True})           # opening it, its menu: the red badge goes
+    assert client.get(url).json()["alerts"] == 0
+    assert feed.find("approval:x1")["read"] == 0                # its request still waits for a decision
+
+
 def test_a_failure_marked_as_read_before_its_alert_opens_none(client, topic):
     from maxxing import agents
     _on(client)

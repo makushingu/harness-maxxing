@@ -308,7 +308,7 @@ def agent_new_chat(project: str, topic: str, name: str):
 
 
 class SeenIn(BaseModel):
-    errors: bool = False                     # also its last failed run (marked as read on purpose, not by opening it)
+    errors: bool = False                     # also its errors: last failed run, open alerts (opening it, its menu)
 
 
 @router.post("/{project}/{topic}/{name}/seen")

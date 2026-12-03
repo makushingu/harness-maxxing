@@ -26,9 +26,10 @@ export function RunView() {
   const seen = useAgentSeen()
   const seenMutate = seen.mutate
   const unread = a?.thread_unread || 0
+  const errs = a ? (a.alerts || 0) + (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen ? 1 : 0) : 0   // its errors too, as on its page
   React.useEffect(() => {
-    if (unread > 0) seenMutate({ path })
-  }, [unread, path, seenMutate])
+    if (unread > 0 || errs > 0) seenMutate({ path, errors: errs > 0 })
+  }, [unread, errs, path, seenMutate])
   // Not a run of this agent (an old link, a session moved away): open it where it lives.
   if (session && session.path !== path) return <Navigate to={sessionsUrl(session)} replace />
 

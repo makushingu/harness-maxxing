@@ -14,6 +14,9 @@ New:
 - **Devices: fewer screenshots in the context.** Each action on a device answers with a picture of the screen (about 1,400 tokens), and a long task filled the context in minutes. Claude may now skip the picture of an action when the next step is already known (a click followed by a wait, keys typed in a row); Harness refuses any click at a position until it looks again, any typing after a click it did not see, and more than three actions in a row without a picture.
 - **You see when Harness compacts its context.** When the context filled up in the middle of a long task, Claude Code summarized it for up to a minute with nothing on screen but *Working…*. The thread now says *Compacting the context…* until it is done (and says so if the compaction fails); Harness's own summary between two messages shows the same line.
 
+Fixed:
+- **Opening an agent reads its errors.** The red badge of an agent in the list (its alerts: a failed run, a memory change to check) stayed after you opened it, and even *Mark as read* left some of them. Opening the agent or one of its runs, its menu's *Mark as read* and *Mark all as read* now clear it; its requests still wait for your answer.
+
 ## 2.0.0 - 2026-12-02
 
 First version out of alpha. From now on a fix raises the last number (2.0.1) and a new feature the middle one (2.1.0).

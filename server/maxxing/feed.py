@@ -329,6 +329,16 @@ def agent_alerts(path: str) -> int:
                          "AND (ref IS NULL OR ref NOT LIKE 'approval:%')", (path,)).fetchone()[0]
 
 
+def read_agent_alerts(path: str) -> int:
+    """The agent's open alerts (not its requests) read: its page was opened or marked as read -> how many."""
+    with _conn() as c:
+        ids = [r[0] for r in c.execute("SELECT id FROM events WHERE agent=? AND resolved IS NULL AND read=0 "
+                                       "AND (ref IS NULL OR ref NOT LIKE 'approval:%')", (path,))]
+    if ids:
+        mark_read(ids)
+    return len(ids)
+
+
 def open_events(source: str) -> list[dict]:
     """The events of `source` that follow something and are not resolved yet."""
     with _conn() as c:

@@ -24,7 +24,7 @@ export function useAgentMenu(a: Agent) {
   const del = useDeleteAgentAsk()
   const seen = useAgentSeen()
   // something to mark as read: unread results, or a failed last run still shown as failed
-  const toRead = (a.thread_unread || 0) > 0 || (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen)
+  const toRead = (a.thread_unread || 0) > 0 || (a.alerts || 0) > 0 || (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen)
   // the dialogs opened from the menu; mounted once asked for (not one per agent of the list before that)
   const [dialog, setDialog] = React.useState<'role' | 'look' | null>(null)
   const [asked, setAsked] = React.useState(false)

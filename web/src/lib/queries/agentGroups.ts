@@ -115,7 +115,7 @@ export function useGroupSeen() {
   })
 }
 /** Mark all as read (Agents list): POST /seen for each agent and group, badges at 0 right away; the agents' failed
- *  runs too (`errors`: their red dot goes, as from their menu - opening an agent keeps it). */
+ *  runs and alerts too (`errors`: their red badges go, as from their menu or opening the agent). */
 export function useMarkAllSeen() {
   type Unread = { agents: string[]; groups: string[] }
   return useMut(
@@ -124,7 +124,7 @@ export function useMarkAllSeen() {
     {
       invalidate: [agentKeys.list, groupKeys.list],
       optimistic: ({ agents, groups }) => [
-        { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (agents.includes(a.path) ? { ...a, thread_unread: 0, failed_seen: true } : a)) }) },
+        { key: agentKeys.list, update: (d: AgentsPayload) => ({ ...d, agents: d.agents.map((a) => (agents.includes(a.path) ? { ...a, thread_unread: 0, failed_seen: true, alerts: 0 } : a)) }) },
         { key: groupKeys.list, update: (d: AgentGroup[]) => d.map((g) => (groups.includes(g.path) ? { ...g, unread: 0 } : g)) },
       ],
     },

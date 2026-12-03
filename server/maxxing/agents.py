@@ -2011,8 +2011,8 @@ def telegram_reply_to(path: str, telegram_id: Any, chat: Any = None) -> str | No
 
 def mark_seen(path: str, errors: bool = False) -> None:
     """The user read the agent's thread: its results stop counting as unread (and their sessions fold away).
-    errors: marked as read on purpose (its menu, Mark all as read): its last failed run stops showing as failed
-    (`failed_seen`) and the open "run failed" notification ends. Opening the agent does not: it keeps the red dot."""
+    errors: its errors read too (opening its page or a run, its menu, Mark all as read): its last failed run stops
+    showing as failed (`failed_seen`), the open "run failed" notification ends and its other open alerts are read."""
     now = time.time()
     with _edit_state(path) as st:
         st["seen_at"] = now
@@ -2020,6 +2020,11 @@ def mark_seen(path: str, errors: bool = False) -> None:
             st["errors_seen_at"] = now
     if errors:
         _alerts_end(path, ("failed",), "Marked as read")
+        try:
+            from . import feed
+            feed.read_agent_alerts(path)
+        except Exception:  # noqa: BLE001 - a broken feed.db never blocks reading the thread
+            log.exception("agent %s: alerts read", path)
     _invalidate_thread(path)
     tidy(path)
 
