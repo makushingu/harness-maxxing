@@ -115,7 +115,8 @@ def _changed_print(repo: Path) -> str:
     out, files = [], []
     names = [os.fsdecode(n) for n in                 # bytes: a name that is not UTF-8 (caf\xe9.txt) stays findable
              codediff._run(repo, "diff", "--name-only", "-z", "HEAD", check=False, raw=True).stdout.split(b"\0") +
-             codediff._run(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False, raw=True).stdout.split(b"\0")]
+             [n for n in codediff._run(repo, "ls-files", "-z", "-o", "--exclude-standard", check=False,
+                                       raw=True).stdout.split(b"\0") if not _cache(n)]]
     for name in dict.fromkeys(names):
         f = repo / name
         if not name or not f.exists() and not f.is_symlink():
@@ -159,9 +160,31 @@ def _changed_print(repo: Path) -> str:
     return "\n".join(out)
 
 
+# untracked files that tools write while they run (tests, linters, installs): never source, so they neither make a
+# tree "not clean" nor make a result stale - a repository without a .gitignore is verified like one that has it
+CACHES = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.tox|\.nox|\.hypothesis|"
+                    r"node_modules|\.venv|\.cache)(/|$)|\.py[co]$|(^|/)\.coverage$|(^|/)\.DS_Store$")
+
+
+def _cache(name: bytes | str) -> bool:
+    return bool(CACHES.search(os.fsdecode(name).strip('"')))
+
+
+def _status(repo: Path) -> bytes:
+    """`git status` of the working tree without the untracked caches (CACHES)."""
+    out = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False, raw=True).stdout
+    return b"".join(line for line in out.splitlines(keepends=True)
+                    if not (line.startswith(b"?? ") and _cache(line[3:].rstrip(b"\n"))))
+
+
+def clean(repo: Path) -> bool:
+    """Nothing differs from the commit, untracked caches aside: what a verification there checks is that commit."""
+    return not _status(repo).strip()
+
+
 def tree_print(repo: Path) -> dict:
     """What a run verified: the commit, and a print of what differs from it in the working tree."""
-    status = codediff._run(repo, "status", "--porcelain=v1", "-uall", check=False, raw=True).stdout
+    status = _status(repo)
     changed = _changed_print(repo) if status.strip() else ""   # the content of each changed file: no whole patch
     return {"sha": codediff.head_sha(repo), "clean": not status.strip(),
             "print": hashlib.sha1(status + b"\0" + os.fsencode(changed)).hexdigest()}

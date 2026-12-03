@@ -4657,6 +4657,8 @@ export const de: Record<keyof typeof en, string> = {
   "code.gate.holdTip": "Das Mergen eines Pull Requests oder einer separaten Kopie dieses Repositorys aus Harness wartet dann auf grüne Checks, eine bestandene Prüfung und ein Review durch ein anderes Claude-Modell. „Trotzdem mergen“ bleibt möglich.",
   "code.gate.open": "Geprüft und gegengelesen: bereit zum Mergen.",
   "code.gate.closed": "Dieses Repository hält seine Merges zurück, bis die Punkte unten grün sind.",
+  "code.gate.conflict": "Konflikt",
+  "code.gate.conflict.text": "Der Branch steht im Konflikt mit seiner Basis: Führe zuerst die Basis in ihn zusammen.",
   "code.gate.checks": "Checks",
   "code.gate.checks.ok": "{ok} von {total} bestanden",
   "code.gate.checks.none": "keine für diesen Commit",

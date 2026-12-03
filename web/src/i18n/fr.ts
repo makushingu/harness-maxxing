@@ -4691,6 +4691,8 @@ export const fr: Record<keyof typeof en, string> = {
   'code.gate.holdTip': "Fusionner une PR ou une copie séparée de ce dépôt depuis Harness attend alors des checks verts, une vérification réussie et une relecture par un autre modèle Claude. Fusionner quand même reste possible.",
   'code.gate.open': "Vérifié et relu : prêt à fusionner.",
   'code.gate.closed': "Ce dépôt retient ses fusions tant que les points ci-dessous ne sont pas verts.",
+  'code.gate.conflict': "Conflit",
+  'code.gate.conflict.text': "La branche est en conflit avec sa base : fusionnez d'abord la base dedans.",
   'code.gate.checks': "Checks",
   'code.gate.checks.ok': "{ok} sur {total} réussis",
   'code.gate.checks.none': "aucun sur ce commit",

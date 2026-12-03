@@ -277,3 +277,74 @@ def test_an_untrusted_copy_without_a_pr_runs_nothing(client, code, mx):
         "repo": str(clone), "base": base, "untrusted": True, "prepare": "echo ran > ran.txt", "copy_env": True})
     wt = store.read(s["id"])["worktree"]
     assert not (Path(wt["path"]) / ".env").exists() and "env_copied" not in wt and "prepare" not in wt
+
+
+def test_any_new_commit_after_a_review_is_reviewed_again(client, code, monkeypatch):
+    """A push that answers no request (a conflict resolved, a check fixed) is reviewed again too, with no click."""
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "command": "true", "gate": True})
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: APPROVE)
+    first = client.post("/api/code/gate/review", json={"session": s["id"]}).json()["started"]
+    wait_idle(client, first)
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    gate.scan()
+    assert _status(client, s["id"])["review"]["session"] == first       # nothing new: no second review
+    (folder / "x.txt").write_text("base merged\n")
+    _git(folder, "commit", "-qam", "merge main")
+    (folder / "__pycache__").mkdir()
+    (folder / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\0")   # a cache left by the tests: not a change
+    gate.scan()
+    second = _status(client, s["id"])["review"]["session"]
+    assert second and second != first
+    wait_idle(client, second)
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    assert _status(client, s["id"])["review"]["rounds"] == 0                # not a round: nothing was sent back
+
+
+def test_the_review_session_is_archived_and_its_copy_removed_even_with_leftovers(client, code, monkeypatch):
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "gate": True})
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: APPROVE)
+    rid = client.post("/api/code/gate/review", json={"session": s["id"]}).json()["started"]
+    wait_idle(client, rid)
+    (Path(store.read(rid)["worktree"]["path"]) / "notes.tmp").write_text("left by the reviewer\n")
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    meta = store.read(rid)
+    assert meta["worktree"].get("removed") and meta["archived"]
+
+
+def test_a_conflicting_pull_request_holds_the_gate(client, code, monkeypatch):
+    s, folder, clone = _copy(client, code)
+    sha = _git(folder, "rev-parse", "HEAD").strip()
+    pull = {"number": 7, "head": {"sha": sha, "ref": s["worktree"]["branch"]}, "base": {"ref": "main"},
+            "mergeable": False}
+    monkeypatch.setattr(gitview, "local_repos", lambda refresh=False: [{"path": str(clone), "github": "acme/app"}])
+    monkeypatch.setattr(gitview, "_gh_repo", lambda full, path, *a, **k: pull)
+    monkeypatch.setattr(gitview, "_checks", lambda full, sha: [])
+    monkeypatch.setattr(gitview, "pull_merge", lambda full, n, method, sha: {"merged": True})
+    client.put("/api/code/verify", json={"repo": str(clone), "gate": True})
+    data = gate._load(clone)
+    data["reviews"][sha] = {"state": "accepted", "session": "x", "model": "claude-sonnet-5-5", "branch": "b", "at": 1}
+    gate._save(clone, data)
+    at = {"repo": "github:acme/app", "number": 7}
+    st = client.get("/api/code/gate", params=at).json()
+    assert st["conflict"] and not st["open"]
+    r = client.post("/api/git/pull/merge", json=at)
+    assert r.status_code == 409 and "conflicts with main" in r.json()["message"]
+    pull["mergeable"] = None                                              # GitHub still computing: not held for it
+    gate.invalidate()
+    assert client.get("/api/code/gate", params=at).json()["open"]
+
+
+def test_verify_says_a_folder_on_the_commit_is_not_clean(client, code):
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "command": "true", "gate": True})
+    (folder / "draft.txt").write_text("not committed\n")
+    (clone / "other.txt").write_text("x\n")            # the clone is on another commit: only the copy is there
+    r = client.post("/api/code/gate/verify", json={"session": s["id"]})
+    assert r.status_code == 409 and r.json()["error"] == "not_clean" and "draft" not in r.json()["message"]
+    (folder / "draft.txt").unlink()
+    (folder / ".pytest_cache").mkdir()
+    (folder / ".pytest_cache" / "v").write_text("{}")
+    assert verify.clean(folder)
+    assert client.post("/api/code/gate/verify", json={"session": s["id"]}).status_code == 200

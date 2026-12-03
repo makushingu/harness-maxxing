@@ -4657,6 +4657,8 @@ export const ja: Record<keyof typeof en, string> = {
   "code.gate.holdTip": "Harness からこのリポジトリのプルリクエストや別コピーをマージする際、チェックの成功、検証の合格、別の Claude モデルによるレビューを待ちます。それでもマージすることは可能です。",
   "code.gate.open": "検証とレビューが完了しました。マージできます。",
   "code.gate.closed": "このリポジトリでは、下記の項目がすべて成功するまでマージを保留します。",
+  "code.gate.conflict": "競合",
+  "code.gate.conflict.text": "ブランチがベースと競合しています。先にベースをマージしてください。",
   "code.gate.checks": "チェック",
   "code.gate.checks.ok": "{total} 件中 {ok} 件が成功",
   "code.gate.checks.none": "このコミットにはありません",

@@ -4657,6 +4657,8 @@ export const es: Record<keyof typeof en, string> = {
   "code.gate.holdTip": "Fusionar un pull request o una copia separada de este repositorio desde Harness esperará entonces a que los checks estén en verde, a que la verificación se supere y a que otro modelo de Claude haga una revisión. Fusionar de todos modos sigue siendo posible.",
   "code.gate.open": "Verificado y revisado: listo para fusionar.",
   "code.gate.closed": "Este repositorio retiene sus fusiones hasta que los puntos de abajo estén en verde.",
+  "code.gate.conflict": "Conflicto",
+  "code.gate.conflict.text": "La rama tiene conflictos con su base: fusiona primero la base en ella.",
   "code.gate.checks": "Checks",
   "code.gate.checks.ok": "{ok} de {total} superados",
   "code.gate.checks.none": "ninguno en este commit",

@@ -4709,6 +4709,8 @@ export const en = {
   'code.gate.holdTip': "Merging a pull request or a separate copy of this repository from Harness then waits for green checks, a passed verification and a review by another Claude model. Merge anyway stays possible.",
   'code.gate.open': "Verified and reviewed: ready to merge.",
   'code.gate.closed': "This repository holds its merges until the points below are green.",
+  'code.gate.conflict': "Conflict",
+  'code.gate.conflict.text': "The branch conflicts with its base: merge the base into it first.",
   'code.gate.checks': "Checks",
   'code.gate.checks.ok': "{ok} of {total} passed",
   'code.gate.checks.none': "none on this commit",

@@ -4657,6 +4657,8 @@ export const zh: Record<keyof typeof en, string> = {
   "code.gate.holdTip": "在 Harness 中合并此仓库的 PR 或独立副本时，将等待检查全部通过、验证成功，并由另一个 Claude 模型完成审阅。仍可选择强制合并。",
   "code.gate.open": "已验证并审阅：可以合并。",
   "code.gate.closed": "在以下各项全部通过前，此仓库暂不合并。",
+  "code.gate.conflict": "冲突",
+  "code.gate.conflict.text": "该分支与其基础分支存在冲突：请先将基础分支合并到该分支。",
   "code.gate.checks": "检查",
   "code.gate.checks.ok": "{total} 项中 {ok} 项通过",
   "code.gate.checks.none": "此提交没有检查",

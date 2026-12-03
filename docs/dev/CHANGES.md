@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Gate: `scan` reviews again any new clean commit of the author's copy on a reviewed branch (accepted, failed, or changes sent back; a `changes` not sent = rounds spent = last review), reads the folder before asking GitHub; `Target.conflict` (`mergeable` false; None = unknown, not held) closes the gate, `status` returns `conflict`; `run_verify` raises `not_clean` when a folder is on the commit with changes; `settle` removes the review copy with `force` and archives the review session. `verify.CACHES` / `verify.clean`: untracked caches are left out of `tree_print` and `_changed_print`.
 - Devices: `dist._cached_ok` keeps a cached Harness Link app as "already hashed" only once the file is older than
   `FRESH_NS` (2 s), and its key includes the inode change time: a rewrite in place of the same size within the precision
   of the file dates was taken for the file already checked (`test_a_cached_app_is_hashed_once_until_it_changes` failed

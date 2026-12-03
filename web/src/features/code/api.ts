@@ -58,6 +58,7 @@ export type Gate =
       branch: string
       checks: { state: 'ok' | 'failed' | 'pending' | 'none'; total: number; ok: number; failed: number } | null
       verify: { state: 'none' | 'missing' | 'running' | 'passed' | 'failed'; command: string }
+      conflict?: boolean
       review: { state: 'missing' | 'running' | 'accepted' | 'changes' | 'failed'; session: string | null; model: string | null; summary: string; comments: number; rounds: number; max: number }
       open: boolean
     }

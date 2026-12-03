@@ -95,7 +95,10 @@ to merge**:
   the review** starts it for any other pull request or copy.
 
 When the review asks for changes, they go to the session that wrote the code, which fixes and commits; the new
-commit is reviewed again a few minutes later, three rounds at most for a branch. A new commit always needs its own
+commit is reviewed again a few minutes later, three rounds at most for a branch. Any other new commit of that session
+(the base merged after a conflict, a check fixed) is reviewed again by itself too. A pull request that conflicts with
+its base is held until the base is merged into it. Each review leaves the sessions list once it gave its verdict
+(**Read it** still opens it), and its copy is removed. A new commit always needs its own
 verification and its own review: nothing carries over. The same goes when the base moved after the review: merging
 the copy would first merge the base into it, a commit nobody checked, so the merge is held until you merge the base
 into the copy (or ask Claude to) and that commit is verified and reviewed in turn.

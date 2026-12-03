@@ -3,7 +3,7 @@
 // Merge in the PR view and in the end of a separate copy; "Merge anyway" stays there, behind a confirmation.
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Bot, Check, CircleAlert, CircleDashed, ListChecks, Loader2, ShieldCheck } from 'lucide-react'
+import { Bot, Check, CircleAlert, CircleDashed, GitMerge, ListChecks, Loader2, ShieldCheck } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Button, toast } from '@/components/ui'
 import { errorMessage } from '@/lib/api'
@@ -54,6 +54,7 @@ export function GatePanel({ target, gate, onLeave }: { target: GateTarget; gate:
     <div className="space-y-1.5 rounded-md border px-2.5 py-2 text-[13px]" data-testid="gate" data-open={gate.open}>
       <p className="text-[11px] text-muted-foreground">{gate.open ? t('code.gate.open') : t('code.gate.closed')}</p>
       <ul className="list-none space-y-1.5 p-0">
+        {gate.conflict && <Row icon={GitMerge} label={t('code.gate.conflict')} tone="bad" text={t('code.gate.conflict.text')} />}
         {checks && (
           <Row icon={ListChecks} label={t('code.gate.checks')} tone={checks.state === 'ok' || checks.state === 'none' ? 'ok' : checks.state === 'failed' ? 'bad' : 'wait'} text={t(`code.gate.checks.${checks.state}`, { ok: checks.ok, total: checks.total, failed: checks.failed })} />
         )}
