@@ -443,3 +443,18 @@ def test_two_damaged_versions_in_the_same_second_are_both_kept(code):
     worktrees.set_prefs(clone, prepare="b")
     kept = [p.read_text() for p in config.damaged_copies(f)]
     assert "{garbage-one" in kept and "{garbage-two" in kept, kept
+
+
+def test_a_copy_with_only_test_caches_left_is_merged_and_removed(client, code):
+    topic, clone = code
+    s = _new(client, topic, clone)
+    wait_idle(client, s["id"])
+    folder = Path(s["worktree"]["path"])
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-qm", "work")
+    (folder / "__pycache__").mkdir()
+    (folder / "__pycache__" / "m.cpython-313.pyc").write_bytes(b"\0")    # no .gitignore in the repository
+    r = client.post(f"/api/sessions/{s['id']}/copy/merge", json={})
+    assert r.status_code == 200, r.text
+    assert not folder.exists()
+    (clone / "notes.txt").write_text("x")                                # real work is still refused elsewhere
