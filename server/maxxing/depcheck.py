@@ -165,10 +165,10 @@ def last_listing(projects: Path, files: int = 40, lines: int = 400) -> dict | No
                         continue
                     try:                             # one truncated or too deep line: the next ones still count
                         att = json.loads(line).get("attachment") or {}
-                        text = str(att.get("content") or "")
+                        text = att.get("content")
                     except (ValueError, AttributeError, RecursionError):
                         continue
-                    if att.get("type") != "skill_listing" or not text:
+                    if att.get("type") != "skill_listing" or not text or not isinstance(text, str):
                         continue
                     entries = [x[2:] for x in text.splitlines() if x.startswith("- ")]
                     dropped = [x.split(" (")[0] for x in entries

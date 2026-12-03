@@ -217,3 +217,15 @@ def test_a_bad_transcript_line_does_not_hide_the_listing_after_it(tmp_path):
         live = depcheck.last_listing(claude / "projects")
         assert live is not None and live["dropped"] == ["maxxing-cron"]
         _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron")
+
+
+def test_a_listing_line_with_non_text_content_is_skipped(tmp_path):
+    claude = tmp_path / "claude"
+    _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron\n- pdf: Make a PDF")
+    f = claude / "projects" / "-p" / "a.jsonl"
+    for content in ('["- z"]', '{"a": 1}', "42"):
+        bad = '{"type": "attachment", "attachment": {"type": "skill_listing", "content": %s}}\n' % content
+        f.write_text(bad + f.read_text())
+        live = depcheck.last_listing(claude / "projects")
+        assert live is not None and live["count"] == 3 and live["dropped"] == ["maxxing-cron"]
+        _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron\n- pdf: Make a PDF")
