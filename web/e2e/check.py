@@ -30,6 +30,7 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent.parent
 DESKTOP = {"width": 1280, "height": 900}
 PHONE = {"width": 400, "height": 800}
+SMALL_PHONE = {"width": 360, "height": 740}
 PAGES = ["/", "/sessions", "/jarvis", "/agents", "/tasks", "/team", "/mail", "/infra", "/git", "/files", "/feed",
          "/docs", "/x/radar", "/settings"]
 SESSION = "Draft: 5 ways to speed up checkout"          # a session of the mock (scenario "ready")
@@ -137,7 +138,7 @@ class Run:
 
     def page(self, size: dict = DESKTOP, lang: str = "en"):
         self.least = 8 if lang in ("zh", "ja") else 20      # characters a drawn page has at least: fewer in Chinese or Japanese
-        phone = size is PHONE
+        phone = size is PHONE or size is SMALL_PHONE
         ctx = self.browser.new_context(viewport=size, is_mobile=phone, has_touch=phone,
                                        locale=LOCALES.get(lang, "en-US"))
         pg = ctx.new_page()
@@ -394,6 +395,21 @@ def j_session_phone(r: Run) -> None:
     drawer.get_by_text(SESSION).first.click()
     drawer.wait_for(state="hidden")
     pg.locator("main textarea").first.wait_for()
+    r.healthy(pg, phone=True)
+
+
+def j_agent_phone(r: Run) -> None:
+    """On a small phone the agent's name fits in its header, and a tap on the avatar opens the profile."""
+    r.mock.scenario("ready")
+    pg = r.page(SMALL_PHONE)
+    r.go(pg, "/agents/acme/blog/proofreader")
+    name = pg.locator("h1 span.truncate").first
+    name.wait_for()
+    pg.wait_for_timeout(300)
+    if name.evaluate("e => e.scrollWidth > e.clientWidth"):
+        raise Failure(f"the agent's name is cut on a 360 px phone: {name.inner_text()!r}")
+    pg.get_by_role("button", name=text_of("en", "agents.panel.open") or "Profile").first.click()
+    pg.get_by_test_id("agent-profile").wait_for()
     r.healthy(pg, phone=True)
 
 
@@ -811,7 +827,7 @@ JOURNEYS = {
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
     "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "setup": j_setup, "login": j_login,
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
-    "new-session": j_new_session, "session-phone": j_session_phone, "palette": j_palette, "theme": j_theme,
+    "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "sign-out": j_sign_out,

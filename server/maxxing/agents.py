@@ -1138,7 +1138,12 @@ def _continue_in_sessions(path: str, sid: str) -> dict:
         shutil.copyfile(store.log_path(sid), store.log_path(meta["id"]))
     root = config.workspace()
     from . import engines
-    if not engines.driver(engines.thread_engine(src)).copy_thread(csid, str(root / path), str(root / topic_of(path))):
+    try:
+        drv = engines.driver(engines.thread_engine(src))
+    except LookupError:                              # an engine that no longer loads: its thread cannot be copied
+        drv = None
+        meta.pop("csid_engine", None)                # the new thread belongs to no engine yet
+    if drv is None or not drv.copy_thread(csid, str(root / path), str(root / topic_of(path))):
         meta["fresh"] = True                         # nothing to resume: the history is shown, Claude starts anew
         meta["csid"] = meta["id"]
     store.create(meta)
