@@ -120,6 +120,7 @@ class AgentIn(BaseModel):
     mail: Optional[list[dict]] = Field(default=None, max_length=10)    # mailboxes of the E-mail page (mail/access.py)
     browser: Optional[dict] = None          # its own browser (maxxing/browser): {enabled, web, sites, profile, ask, wait_min, downloads}
     devices: Optional[list[str]] = Field(default=None, max_length=30)   # the person's devices it may use (maxxing/devices)
+    mcp: Optional[list[str]] = Field(default=None, max_length=20)   # MCP servers loaded in each of its turns (pinned)
 
 
 def _fields(body: AgentIn) -> dict:
@@ -233,6 +234,15 @@ def get_agent(project: str, topic: str, name: str):
     with _errors():
         a = agents.get(agents.agent_path(project, topic, name))
     return {**a, "crons": agents.cron_jobs(a["path"])}
+
+
+@router.get("/{project}/{topic}/{name}/check")
+def check_agent(project: str, topic: str, name: str):
+    """Its readiness (agent_check.py): what would stop its runs, each with how to fix it."""
+    from .. import agent_check
+    path = _existing(project, topic, name)
+    with _errors():
+        return agent_check.check(path)
 
 
 @router.get("/{project}/{topic}/{name}/media-roots")

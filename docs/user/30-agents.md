@@ -203,10 +203,11 @@ it starts folded on screens narrower than 1600 px so the conversation keeps its 
   when it is not your browser's. **Add a trigger** adds a schedule, a webhook, a notification filter, Telegram or a
   mailbox.
 - **Protection and budget**: today's cost against its budget, what it used so far (tokens, turns, cost) with its last 30 days (the same line as Settings -> Usage -> **Agent**), Free or Protected (with its sites; click to change it),
-  and only when they apply: whether it asks you first, the keys it gets.
+  and only when they apply: whether it asks you first, the keys it gets. Last, its **readiness**: *Ready to run
+  alone*, or *N problems*; click it for the list, each problem with its fix (see [Ready to run alone](#ready-to-run-alone)).
 - **What it remembers**: the start of its `memory.md`; **See / edit** opens it.
 - **Settings**, in four sections (the chips on top jump to them): **Essentials** (on, silent, its look, the model, the
-  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the **Model of its sub-agents** (the searches it hands off with the Task tool or a `.claude/agents` file without a `model:` line; a cheaper model such as Sonnet or Haiku costs much less for the same work; empty = the server setting, Settings -> Engine -> Claude Code -> **Sub-agents model**, Sonnet by default), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets);
+  **Model of our conversation** (empty = the same as Model; the agent may set it when you ask), the **Model of its sub-agents** (the searches it hands off with the Task tool or a `.claude/agents` file without a `model:` line; a cheaper model such as Sonnet or Haiku costs much less for the same work; empty = the server setting, Settings -> Engine -> Claude Code -> **Sub-agents model**, Sonnet by default), the daily budget); **Protection** (**Free** or **Protected**, below; **Ask me before risky actions**; the keys it gets; the **MCP servers in every run**);
   **E-mail** (shown once it has a mailbox, or with **Give it a mailbox**); **Advanced**, folded (permission mode,
   outside events, callable from the topic's sessions, allowed and forbidden tools, rules, the other limits, export as
   a Claude Code file, grouped under Permissions, Tools and rules, Limits and export). Delete is at the bottom.
@@ -278,6 +279,36 @@ stop after 3 hops, so two agents can never ping-pong forever.
 Above these, the **daily budget of the server** (Settings -> Usage, none by default) counts every session, job and
 agent together: once it is reached, the triggers of every agent wait for the next day (*the server's daily budget is
 reached* in Activity); your own messages to an agent are still answered.
+
+## Ready to run alone
+
+An agent that runs on a schedule has nobody to tell it a key is missing. Its **readiness** (on its profile, or
+`maxxing agents check [<agent>] [--json]`, all agents without a name) looks before it runs, from files only:
+
+- **Keys**: a key of the vault its role or memory names (`SHOP_TOKEN`, `$SHOP_TOKEN`) that its runs do not get; a key
+  it gets that is not in the vault; a key whose daily check failed (below).
+- **MCP servers**: a server its role uses (`mcp__notion__search`) that is not set up in Claude Code; one that is set
+  up but may be missing in a run (with MCP auto-loading, a run gets only the servers its topic used lately): pin it.
+- **Browser and devices**: its role uses the Harness Browser or a device while they are off for this agent.
+- **Paths**: a file or folder its role cites that does not exist, or that sits in a temporary folder (`/tmp`) that
+  may be cleaned.
+- **Role size**: a role over 12,000 characters tends to contradict itself.
+- **Its last 7 days**: runs ok and failed, those stopped by the time limit, change requests waiting for you, and the
+  share of runs that ended ok.
+
+Each problem comes with its fix (a command or the setting to change). The exit code of `agents check` is 0 when the
+agent is ready, 1 otherwise.
+
+**MCP servers in every run** (Settings -> Protection, or `maxxing agents set <agent> mcp='["notion"]'`): the
+servers of Claude Code loaded in each of its runs and conversations, whatever its topic used lately. A server must be
+set up (Settings -> MCP) to be added. Like keys, it opens the agent: its conversation can only ask you for one (a
+request you allow or deny); you set it directly.
+
+**Key checks**: in Settings -> Keys, a key may get a **check command** run with the key as `$NAME`
+(`maxxing keys check-set GITHUB_TOKEN 'curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user'`).
+The server runs it once a day (30 s at most, exit code 0 = it works); a failure posts one notification naming the
+agents that use the key, and the next success ends it. `maxxing keys check [NAME]` runs them now. Only you set a
+check: an agent's turn cannot.
 
 ## When an agent needs you
 
@@ -503,6 +534,7 @@ maxxing agents webhook writer [--kind stripe]                              # add
 maxxing agents watch writer --source shop --match refund                   # start it on feed events
 maxxing agents after editor writer [--on ok|error|any] [--match draft]      # start editor after each run of writer
 maxxing agents show writer                                                 # settings, triggers, URLs (JSON)
+maxxing agents check writer                                                # readiness: what would stop its runs
 ```
 
 `<agent>` is `project/topic/agent`, or just the agent's name when only one agent has it. `run --data "..."` gives the

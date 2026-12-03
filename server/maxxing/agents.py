@@ -368,6 +368,41 @@ def _clean_tools(v: Any) -> list[str]:
     return _distinct(v, _strip, lambda t: "" if ok(t) else "bad", False, "", 50)
 
 
+MAX_MCP = 20
+
+
+def _clean_mcp(v: Any, strict: bool = False) -> list[str]:
+    """Names of MCP servers of Claude Code loaded in every turn of the agent (pinned: with MCP auto-loading, a run
+    would else get only the servers its topic used lately). Whether they exist is checked when added (_new_mcp)."""
+    ok = lambda t: t and len(t) <= 200 and not any(c in t for c in "\n\r\0") and _utf8(t) == t  # noqa: E731
+    if strict and isinstance(v, list) and len(v) > MAX_MCP:
+        raise AgentError(400, "bad_mcp", f"At most {MAX_MCP} MCP servers")
+    return _distinct(v, _strip, lambda t: "" if ok(t) else f"Not an MCP server name: {t[:60]!r}", strict, "bad_mcp",
+                     MAX_MCP)
+
+
+def _new_mcp(path: str, cur: dict, data: dict) -> None:
+    """The MCP servers added to `data["mcp"]` must be configured in Claude Code (their real name is kept); the ones
+    already there stay even when removed from Claude Code since (a check says so: agent_check.py)."""
+    added = [n for n in data.get("mcp") or [] if n not in (cur.get("mcp") or [])]
+    if not added:
+        return
+    from . import mcp_auto
+    try:
+        known = mcp_auto.known_names(str(folder(path)))
+    except Exception:  # noqa: BLE001 - the MCP store cannot be read
+        known = []
+    out = []
+    for n in data["mcp"]:
+        real = n if n not in added else mcp_auto.resolve(n, known) if known else None
+        if real is None:
+            raise AgentError(400, "bad_mcp", f"No MCP server {n!r} in Claude Code (Settings -> MCP; known: "
+                                             f"{', '.join(known[:20]) or 'none'})")
+        if real not in out:
+            out.append(real)
+    data["mcp"] = out
+
+
 def _domain_problem(d: str) -> str:
     if not DOMAIN_RE.match(d) or len(d) > 253:
         return f"Not a host name: {d!r}"
@@ -581,6 +616,8 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             "subagent_model": _model(d.get("subagent_model"), strict),
             "browser": _clean_browser(d.get("browser"), strict),
             "devices": _clean_devices(d.get("devices"), strict),
+            # mcp: MCP servers loaded in each of its turns (pinned), whatever its topic used lately
+            "mcp": _clean_mcp(d.get("mcp"), strict),
             "limits": limits, "triggers": triggers,
             "created": c if isinstance(c := d.get("created"), (int, float)) and 0 <= c < 32503680000
                        else time.time()}   # a date a hand edit pushed out of any calendar is the current time
@@ -675,7 +712,7 @@ OWNER_NOTE = ("You run as a Harness Maxxing agent. Your memory.md is yours: keep
 # schedules directly (`maxxing agents set|cron|webhook|watch|on|off` on itself); a change of what keeps it safe
 # (SECURITY_FIELDS, SECURITY_LIMITS) waits for the owner's OK (request_change). Its runs keep their own rules.
 SECURITY_FIELDS = ("sandbox", "domains", "keys", "permission_mode", "approvals", "trust_outside", "writable", "rules",
-                   "allowed_tools", "disallowed_tools", "mail", "subagent", "browser", "devices")
+                   "allowed_tools", "disallowed_tools", "mail", "subagent", "browser", "devices", "mcp")
 SECURITY_LIMITS = ("usd_per_day", "runs_per_hour", "timeout_s")
 
 MANAGER_NOTE = ("You run as a Harness Maxxing agent, in a conversation with your owner: you are the manager of this "
@@ -942,7 +979,7 @@ def _safer(cur: dict, target: dict, k: str, path: str = "") -> bool:
         return _mode_rank(n, path) < _mode_rank(c, path)
     if k in ("domains", "writable"):
         return boxing or set(n) <= set(c)
-    if k in ("keys", "allowed_tools", "devices"):        # devices: fewer of the person's devices is safer
+    if k in ("keys", "allowed_tools", "devices", "mcp"):  # devices: fewer of the person's devices is safer
         return set(n) <= set(c)
     if k == "disallowed_tools":
         return set(n) >= set(c)
@@ -977,6 +1014,7 @@ def request_change(path: str, fields: dict, session: str = "") -> dict:
     lim = f.get("limits") if isinstance(f.get("limits"), dict) else {}
     # every value checked now: a bad one is refused here, not once the owner has said yes
     target = clean({**cur, **f, "limits": {**cur["limits"], **lim}}, strict=True, own=path)
+    _new_mcp(path, cur, target)
     direct = {k: v for k, v in f.items() if k not in SECURITY_FIELDS and k != "limits"}
     d_lim = {k: v for k, v in lim.items() if k not in SECURITY_LIMITS}
     if d_lim:
@@ -1163,7 +1201,7 @@ def public(path: str, stats: dict | None = None) -> dict:
             "description": workspace.read_description(folder(path)), **{k: a[k] for k in (
                 "avatar", "enabled", "model", "permission_mode", "allowed_tools", "disallowed_tools", "telegram",
                 "silent", "approvals", "trust_outside", "keys", "sandbox", "domains", "writable", "rules", "subagent",
-                "chat_model", "subagent_model", "mail", "browser", "devices", "limits", "triggers", "created")}, "broken": bool(a.get("broken")),
+                "chat_model", "subagent_model", "mail", "browser", "devices", "mcp", "limits", "triggers", "created")}, "broken": bool(a.get("broken")),
             "session_count": st.get("sessions", 0), "archived_count": st.get("archived", 0),
             "running": st.get("running", 0), "unread": 0 if a["silent"] else st.get("unread", 0)}
 
@@ -1340,6 +1378,7 @@ def update(path: str, fields: dict) -> dict:
                 f["browser"].pop("profile")
         data = clean({**cur, **{k: v for k, v in f.items() if k in known}}, strict=True, own=path)
         _new_chain_sources_exist(cur, data)
+        _new_mcp(path, cur, data)
         boxed = _auto_box(cur, data, f)
         _save(path, data)
     if data["sandbox"] and not cur["sandbox"]:
@@ -2335,6 +2374,20 @@ def _context(path: str, own: bool = False) -> tuple[str, bool]:
             + "\n---\n".join(parts) + f"\n{mark}>>"), any(m.get("outside") for m in res)
 
 
+def _pin_mcp(sid: str, names: list[str]) -> None:
+    """A session of the agent that goes on: its pinned MCP servers join the ones it loads (`mcp_loaded`)."""
+    if not names:
+        return
+    from .sessions import store
+    try:
+        with store.edit(sid) as m:
+            have = [n for n in m.get("mcp_loaded") or [] if isinstance(n, str)]
+            if missing := [n for n in names if n not in have]:
+                m["mcp_loaded"] = (have + missing)[-50:]
+    except Exception:  # noqa: BLE001 - a run never fails on it
+        log.exception("agent session %s: pinned MCP servers", sid)
+
+
 def run_timeout(a: dict, asked: int | None = None) -> int:
     """A run's time limit: the trigger's own (a cron job's timeout) never goes past the agent's (Limits -> timeout),
     which the owner set for its runs. A cron job's default hour used to win over an agent's 30 min: a run that waited
@@ -2445,6 +2498,7 @@ def _fire(path: str, *, trigger: str, text: str, prompt: str, source: str, attac
                  **({"attachments": list(attachments)} if attachments else {}))
 
     if sid:
+        _pin_mcp(sid, a["mcp"])
         r = service.send_message(sid, message, attachments=attachments, source="agent", ref=ref, voice_path=voice,
                                  call=call, sender=sender)
         started(sid, chat and not reply_to, {"reply_to": reply_to} if reply_to else {}, {})
@@ -2467,7 +2521,8 @@ def _fire(path: str, *, trigger: str, text: str, prompt: str, source: str, attac
                                attachments=attachments, source="agent", notify=False, cron=True, env=env,
                                timeout_s=run_timeout(a, timeout_s),
                                permission_mode=a["permission_mode"], ref=ref, voice_path=voice,
-                               effort=(effort if chat else None) or None, call=call, sender=sender)
+                               effort=(effort if chat else None) or None, call=call, sender=sender,
+                               mcp_loaded=a["mcp"])      # its pinned MCP servers, loaded in every turn (mcp_auto)
     started(s["id"], chat, {}, {"chat": "new"} if chat else {})
     return {"started": True, "session": s}
 

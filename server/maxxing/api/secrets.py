@@ -48,3 +48,26 @@ def delete_secret(name: str):
     if not vault.delete(name):
         raise HTTPException(404, detail={"error": "not_found", "message": f"no secret {name}"})
     return {"ok": True}
+
+
+class CheckIn(BaseModel):
+    command: str = ""             # "" removes the check
+
+
+@router.put("/{name}/check")
+def put_check(name: str, body: CheckIn):
+    """A key's health check command (keychecks.py): run with the key as $NAME, once a day by the server."""
+    try:
+        vault.set_check(name, body.command)
+    except vault.VaultError as e:
+        raise HTTPException(404 if e.code == "not_found" else 400, detail={"error": e.code, "message": str(e)}) from None
+    return {"ok": True}
+
+
+@router.post("/{name}/check")
+def run_check(name: str):
+    """Run a key's check now -> {name, ok, out, at}."""
+    from .. import keychecks
+    if name not in vault.checks():
+        raise HTTPException(404, detail={"error": "not_found", "message": f"no check for {name}"})
+    return keychecks.run(name)

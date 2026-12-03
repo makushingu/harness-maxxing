@@ -57,7 +57,7 @@ DISTRO_CHILD = "unpriv_bwrap"                                   # ...and the pro
 # changes the server (a cron or an MCP server would run outside the sandbox).
 CLI_ALLOWED = {                        # show/list/feed list are narrowed further (cmd_agents, cmd_feed)
     "feed": {"post", "list"},
-    "agents": {"send", "show", "list", "templates"},
+    "agents": {"send", "show", "list", "templates", "check"},     # check: its own readiness only (cmd_agents)
     "keys": {"get", "list"},          # filtered by the agent's `keys` (cmd_keys)
     # filtered by the agent's `mail` (cmd_mail.Guard): its mailboxes, rights and senders
     "mail": {"accounts", "folders", "list", "read", "attachment", "write", "move", "mkdir", "refresh", "outbox",
@@ -795,6 +795,8 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                                                  "your answer."),
     "community": (frozenset({"install"}), "a package from outside is installed by the owner, who reads what it does "
                                           "first. Give the `maxxing community check` report in your answer."),
+    "keys": (frozenset({"check-set", "check"}), "a key's check runs a command with the owner's key and rights. Say "
+                                                 "what should be checked in your answer."),
     "webhooks": (WEBHOOKS_OWNER_ONLY, "webhooks and events run commands and calls with the owner's rights, without "
                                       "an agent's budget or guards. Say what should be done in your answer."),
 }

@@ -8,6 +8,9 @@
     maxxing keys get-file NAME [--output PATH] [--force]     its bytes on stdout (text only on a terminal), or in
                                           a new file of mode 600
     maxxing keys delete-file NAME
+    maxxing keys check-set NAME "command" a health check: the command runs with the key as $NAME (exit 0 = it works);
+                                          "" removes it. Owner only, never in an agent turn
+    maxxing keys check [NAME] [--json]    run the checks now (all, or NAME); the server runs them once a day
     maxxing keys encrypt                  seal secrets.json on disk with systemd-creds (secrets.json.cred), as root
     maxxing keys decrypt                  back to a clear secrets.json (mode 600)
 
@@ -76,6 +79,17 @@ def _configure(p) -> None:
     gf.add_argument("--force", action="store_true", help="with --output: overwrite an existing path")
     df = sub.add_parser("delete-file", help="remove a secret file")
     df.add_argument("name")
+    cs = sub.add_parser("check-set", help="give a key a health check command (\"\" removes it)",
+                        description="The command runs with the key in its environment as $NAME, 30 s at most; exit "
+                                    "code 0 = the key works. The server runs it once a day and posts a notification "
+                                    "when it fails (naming the agents that use the key). Example: "
+                                    "maxxing keys check-set GITHUB_TOKEN 'curl -fsS -H \"Authorization: Bearer "
+                                    "$GITHUB_TOKEN\" https://api.github.com/user'")
+    cs.add_argument("name")
+    cs.add_argument("command", help="a shell command, \"\" to remove the check")
+    ck = sub.add_parser("check", help="run the keys' health checks now (all, or NAME)")
+    ck.add_argument("name", nargs="?", default="")
+    ck.add_argument("--json", action="store_true")
     sub.add_parser(
         "encrypt", help="seal the server's secrets on disk (systemd-creds: host key, and the TPM when there is one)",
         description="secrets.json (the Keys vault, the Claude, Telegram and GitHub tokens, the password hash) is "
@@ -211,11 +225,49 @@ def _sealing(a, agent: str) -> int:
     return 0
 
 
+def _ago(at: float | None) -> str:
+    import time
+    if not at:
+        return "never run"
+    s = max(0, time.time() - at)
+    return f"{int(s // 60)} min ago" if s < 3600 else f"{int(s // 3600)} h ago" if s < 172800 else f"{int(s // 86400)} d ago"
+
+
+def _checks(a) -> int:
+    from . import keychecks, vault
+    if a.action == "check-set":
+        try:
+            vault.set_check(a.name, a.command)
+        except vault.VaultError as e:
+            print(f"{a.name}: {e}", file=sys.stderr)
+            return 1 if e.code == "not_found" else 2
+        print(f"{a.name}: check {'set (run it now: maxxing keys check ' + a.name + ')' if a.command.strip() else 'removed'}")
+        return 0
+    have = vault.checks()
+    if a.name and a.name not in have:
+        print(f"{a.name}: no check (maxxing keys check-set {a.name} \"command\")", file=sys.stderr)
+        return 1
+    res = [keychecks.run(n) for n in ([a.name] if a.name else sorted(have))]
+    if a.json:
+        print(json.dumps(res, indent=2))
+    else:
+        for r in res:
+            print(f"{r['name']:<32} {'ok    ' if r['ok'] else 'FAILED'}  {r['out']}")
+        if not res:
+            print("no key has a check (maxxing keys check-set NAME \"command\")")
+    return 0 if all(r["ok"] for r in res) else 1
+
+
 def _handler(a) -> int:
     from . import agent_guard, vault, vault_files
     agent = agent_guard.agent_turn()["path"]        # from the turn's own session, not its (changeable) environment
     if a.action in ("encrypt", "decrypt"):
         return _sealing(a, agent)
+    if a.action in ("check-set", "check"):
+        if agent:                                   # a check runs a command with the owner's key and rights
+            print(f"keys {a.action}: not available to an agent", file=sys.stderr)
+            return 1
+        return _checks(a)
     if agent:
         from . import agents
         mine = set(agents.load(agent)["keys"] if agents.exists(agent) else [])
@@ -227,12 +279,15 @@ def _handler(a) -> int:
                 [{**r, "kind": "file"} for r in vault_files.list_files()]
         rows.sort(key=lambda r: r["name"])
         if a.json:
-            fields = {"text": ("name", "note", "expose", "topics", "updated"),
+            fields = {"text": ("name", "note", "expose", "topics", "updated", *(() if agent else ("check",))),
                       "file": ("name", "note", "expose", "topics", "updated", "filename", "size", "sha256")}
             print(json.dumps([{**{k: r[k] for k in fields[r["kind"]]}, "kind": r["kind"]} for r in rows], indent=2))
         for r in [] if a.json else rows:
+            c = r.get("check") if not agent else None
+            state = "" if not c else f"[check {'never run' if c['ok'] is None else 'ok' if c['ok'] else 'FAILED'}" \
+                + (f", {_ago(c['at'])}]" if c["at"] else "]")
             print(f"{r['name']:<40} {'env' if r['expose'] else '   '} {'file' if r['kind'] == 'file' else '    '}  "
-                  f"{' '.join(x for x in (_scope(r), r['note']) if x)}")
+                  f"{' '.join(x for x in (_scope(r), r['note'], state) if x)}")
         return 0
     if agent:
         # a turn of an agent: only its own keys, read-only; never a file (those never reach an agent). A speed bump against injected orders (the real limit is
@@ -289,4 +344,4 @@ def _handler(a) -> int:
     return 0
 
 
-cli.register("keys", "the Keys vault: list, get, set (value from stdin), delete, put-file, get-file, delete-file, encrypt, decrypt", _configure, _handler)
+cli.register("keys", "the Keys vault: list, get, set (value from stdin), delete, put-file, get-file, delete-file, check-set, check, encrypt, decrypt", _configure, _handler)

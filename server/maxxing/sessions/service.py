@@ -392,8 +392,9 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                    client_id: str | None = None, silent_ok: bool = False, ref: str | None = None,
                    effort: str | None = None, worktree: dict | None = None, call: str | None = None,
                    sender: dict | None = None, shown: str | None = None, push: bool = True,
-                   budget_usd: float | None = None) -> dict:
+                   budget_usd: float | None = None, mcp_loaded: list[str] | None = None) -> dict:
     """Its turns run on the active engine of the moment (Settings -> Engine), like every session's.
+    `mcp_loaded`: MCP servers loaded in every turn of it (an agent's pinned servers, agents.py; `maxxing mcp load`).
     `budget_usd`: a scheduled job's cap per run (runner.py); `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
     `worktree` = {repo, base?, prepare?, copy_env?, pr?}: the session works on a separate copy (worktrees.py),
     made before its first turn.
@@ -420,6 +421,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
         meta["push"] = False
     if budget_usd:
         meta["budget_usd"] = float(budget_usd)
+    if mcp_loaded:
+        meta["mcp_loaded"] = [str(n) for n in mcp_loaded][:50]
     automatic, has_text = auto_title or not given, bool((message or "").strip())
     if effort:
         meta["effort"] = effort

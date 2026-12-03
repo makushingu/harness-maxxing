@@ -6,6 +6,7 @@
                                              sender and depth come from the agent run of the turn)
   maxxing agents on <agent> | off <agent>    switch an agent on or off
   maxxing agents create <p>/<t>/<a> --role … create an agent (what a session runs when the user asks for one)
+  maxxing agents check [<agent>] [--json]    readiness: keys, MCP servers, browser, paths of its role, recent runs
   maxxing agents show <agent>                its agent.json, role, triggers, cron jobs, webhook URLs (JSON)
   maxxing agents set <agent> FIELD=VALUE …   change its settings (in its own conversation, a safety setting waits for
                                              the owner's OK)
@@ -85,6 +86,9 @@ def _configure(p) -> None:
     s.add_argument("--usd-per-day", type=float, help="daily budget in $ (default 2, 0 = none)")
     s.add_argument("--runs-per-hour", type=int, help="default 6, 0 = no limit")
     s.add_argument("--off", action="store_true", help="create it switched off")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("check", help="what would stop an agent's runs (keys, MCP servers, paths...): one or all")
+    s.add_argument("agent", nargs="?", default="")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("show", help="an agent's settings, role, triggers, cron jobs and webhook URLs (JSON)")
     s.add_argument("agent")
@@ -580,9 +584,39 @@ def _cron_job(path: str, a) -> int:
     return 0
 
 
+LEVEL_MARK = {"error": "x", "warning": "!", "info": "-"}
+
+
+def _check(a) -> int:
+    """`agents check [<agent>]` -> 0 ready, 1 problems (errors or warnings), 2 unknown agent."""
+    from . import agent_check, agent_guard, agents
+    own = agent_guard.agent_turn()["path"]
+    try:
+        paths = [resolve(a.agent)] if a.agent else [own] if own and agents.exists(own) else \
+            [x["path"] for x in agents.list_agents(counts=False)]
+    except ValueError as e:
+        return _fail(str(e))
+    if own and any(p != own for p in paths):          # an agent's turn: its own readiness only
+        return _fail("Refused: in an agent turn, `maxxing agents check` checks this agent only "
+                     f"(maxxing agents check {own}).")
+    reports = [agent_check.check(p) for p in paths]
+    if a.json:
+        print(json.dumps(reports[0] if len(paths) == 1 and (a.agent or own) else reports, indent=2, ensure_ascii=False))
+    else:
+        for r in reports:
+            print(f"{r['path']}: " + ("ready" if r["ready"] else f"{r['problems']} problem{'s' * (r['problems'] != 1)}"))
+            for x in r["items"]:
+                print(f"  {LEVEL_MARK[x['level']]} {x['text']}")
+                if x["fix"]:
+                    print(f"      fix: {x['fix']}")
+        if not reports:
+            print("no agent")
+    return 0 if all(r["ready"] for r in reports) else 1
+
+
 def _handler(a) -> int:
     from . import agent_guard, agents
-    whole = {"list": _list, "create": _create, "templates": _templates, "import": _import, "group": _group,
+    whole = {"list": _list, "check": _check, "create": _create, "templates": _templates, "import": _import, "group": _group,
              "sandbox-setup": lambda _: _sandbox_setup()}
     if a.agents_cmd in whole:
         return whole[a.agents_cmd](a)
@@ -629,7 +663,7 @@ def _handler(a) -> int:
             role = ""
         print(json.dumps({**{k: d.get(k) for k in ("path", "display_name", "enabled", "model", "permission_mode",
                                                     "approvals", "trust_outside", "keys", "telegram", "silent", "sandbox", "domains",
-                                                    "writable", "rules", "subagent", "chat_model", "subagent_model", "browser", "devices", "limits",
+                                                    "writable", "rules", "subagent", "chat_model", "subagent_model", "browser", "devices", "mcp", "limits",
                                                     "triggers")},
                           "claude_md": role, "crons": [{k: j.get(k) for k in ("id", "name", "schedule", "prompt", "enabled")}
                                                        for j in agents.cron_jobs(path)],
