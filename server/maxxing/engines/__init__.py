@@ -86,8 +86,8 @@ CAP_ENFORCED = {
 }
 CAP_SHOWN = ("label", "vendor", "auth", "resume", "memory", "skills", "quotas", "thinking", "ask_user")
 
-SHIPPED = ("claude_code", "opencode", "codex", "kimi", "deepseek_harness", "qwen",
-           "copilot", "vibe", "grok", "antigravity", "maxxing_code")      # this package's engine modules, in the order of the UI
+SHIPPED = ("maxxing_code", "claude_code", "opencode", "codex", "kimi", "deepseek_harness", "qwen",
+           "copilot", "vibe", "grok", "antigravity")      # this package's engine modules, in the order of the UI
 PLUGIN_FILE = "engine.py"                             # <workspace>/engines/<id>/engine.py
 
 _REG: dict = {"caps": None, "modules": {}, "problems": {}}
