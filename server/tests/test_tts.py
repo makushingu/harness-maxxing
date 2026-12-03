@@ -183,6 +183,17 @@ def test_chunks_cut_long_answers_at_sentences():
     assert tts.chunks("Un. Deux. Trois.") == (["Un. Deux. Trois."], False)
 
 
+
+def test_a_cut_answer_never_ends_on_half_a_word():
+    """Only the start of a huge answer is read: when its spoken text (code removed) is short, the cut still ended
+    mid-word with a period added ("Le chat dor.")."""
+    md = "```\n" + "x" * 11000 + "\n```\n" + "Le chat dort sur le canapé. " * 200
+    for limit in (tts.LISTEN_CHARS, 5600, 5603, 5607):
+        parts, cut = tts.chunks(md, limit)
+        assert cut and parts
+        assert parts[-1].endswith(("Le chat dort sur le canapé.", "…")), parts[-1][-40:]
+
+
 def test_a_long_answer_with_unclosed_emphasis_is_read_fast():
     """An unclosed _ or * rescanned the whole line for each one (O(n²), the GIL held): 100000 characters froze the
     server for about 36 s. Only the start of the answer is read, and an emphasis is bounded."""
