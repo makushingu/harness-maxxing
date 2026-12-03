@@ -29,6 +29,10 @@ const (
 // acting are the requests that change something on the computer: refused while the server says View only.
 var acting = map[string]bool{"input": true, "open": true, "tap_node": true, "set_text": true}
 
+// screenReq are the requests of the Screen function: refused while the person turned it off on this computer.
+var screenReq = map[string]bool{"shot": true, "input": true, "apps": true, "open": true, "tree": true, "tap_node": true,
+	"set_text": true}
+
 var (
 	pingEvery   = 30 * time.Second
 	pingTimeout = 20 * time.Second
@@ -152,16 +156,25 @@ type agent struct {
 
 	online  bool        // the live log tells only the changes of the connection
 	busyBy  string      // who has the device, from the last "state" frame
-	access  string      // "" (not told yet), "wait", "view" or "control", from the last "access" frame
+	claude  atomic.Bool // busyBy == "claude", read by the worker (screen.go)
+	access  string      // "" (not told yet), "wait", "view", "power" or "control", from the last "access" frame
 	watched bool        // someone watches the live view, from the last "watch" frame
 	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
 
 	connMu    sync.Mutex
 	conn      *websocket.Conn
 	lastHello string
+	lastNote  string // the note last said in the live log
 
 	reqs  chan queued
 	relay *relay
+
+	fn     *functions // what the person allows on this computer (functions.go)
+	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
+	models *localModels
+
+	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
+	offered string             // the version the server offered last ("update" frame)
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -186,6 +199,8 @@ func stale(q queued, cur *websocket.Conn, now time.Time) string {
 func newAgent(cfg *Config, be backend, logf func(string, ...any)) *agent {
 	a := &agent{cfg: cfg, be: be, logf: logf, say: logSay(logf), reqs: make(chan queued, maxQueue)}
 	a.relay = newRelay(a)
+	a.jobs = newJobs()
+	a.models = newLocalModels()
 	return a
 }
 
@@ -205,6 +220,7 @@ func deviceName() string {
 // run keeps the control channel up until the token is revoked, the server unpairs, or ctx ends.
 func (a *agent) run(ctx context.Context) error {
 	go a.worker(ctx)
+	go safely(a.logf, "functions", func() { a.watchFunctions(ctx) })
 	for n := 0; ; {
 		start := time.Now()
 		err := a.session(ctx)
@@ -253,6 +269,12 @@ func (a *agent) hello() map[string]any {
 	if inf.Note != "" {
 		h["note"] = inf.Note
 	}
+	if a.fn != nil {
+		h["allow"] = a.fn.list()
+		if a.fn.allowed("models") {
+			h["models"] = a.models.list()
+		}
+	}
 	return h
 }
 
@@ -266,9 +288,10 @@ func (a *agent) sendHello(conn *websocket.Conn, force bool) error {
 	if same && !force {
 		return nil
 	}
-	if note, _ := h["note"].(string); note != "" {
-		a.say(lWarn, note)
+	if note, _ := h["note"].(string); note != "" && (note != a.lastNote || force) {
+		a.say(lWarn, note) // once per change: a hello sent again for another reason does not repeat it
 	}
+	a.lastNote, _ = h["note"].(string)
 	return a.write(conn, h)
 }
 
@@ -437,8 +460,8 @@ func (a *agent) handle(r request) bool {
 		now := "wait"
 		if r.OK != nil && *r.OK {
 			now = "view"
-			if r.Mode == "control" {
-				now = "control"
+			if r.Mode == "control" || r.Mode == "power" {
+				now = r.Mode
 			}
 		}
 		a.logf("access: %s", now)
@@ -466,17 +489,51 @@ func (a *agent) handle(r request) bool {
 				a.say(lInfo, "Claude is not using this computer right now")
 			}
 			a.busyBy = by
+			a.claude.Store(by == "claude")
 		}
-	case "tcp":
+	case "tcp", "stream":
 		if len(r.ID) == 0 {
 			return false
 		}
-		if a.access != "view" && a.access != "control" { // the boundary holds here: only once accepted
+		if a.access == "" || a.access == "wait" { // the boundary holds here: only once accepted
+			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
+			return false
+		}
+		if r.T == "tcp" {
+			r.Kind = "tcp"
+		}
+		ws := a.current()
+		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
+	case "update":
+		if r.Version != "" && r.Version != version && r.Version != a.offered {
+			a.offered = r.Version
+			a.say(lWarn, "Harness Link "+clean(r.Version)+" is available (this one is "+version+
+				`): type "update" here to install it`)
+		}
+	case "pty_size":
+		a.relay.resize(r.C, r.Cols, r.Rows)
+	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build":
+		if len(r.ID) == 0 {
+			return false
+		}
+		if a.access == "" || a.access == "wait" {
 			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
 			return false
 		}
 		ws := a.current()
-		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
+		if !a.jobs.start() {
+			a.send(errReply(r.ID, &opError{"busy", "too many commands running on this computer"}))
+			return false
+		}
+		go safely(a.logf, r.T, func() {
+			defer a.jobs.done()
+			reply := a.serveWork(r)
+			if ws != nil && ws == a.current() {
+				if err := a.write(ws, reply); err != nil {
+					a.logf("reply to %s lost: %v", r.T, err)
+				}
+			}
+		})
 	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text":
 		if len(r.ID) == 0 {
 			a.logf("%s without id ignored", r.T)
@@ -525,25 +582,21 @@ func (a *agent) worker(ctx context.Context) {
 
 // accessLine is what the live log says when the access of this computer changes.
 func accessLine(before, now string) (lineKind, string) {
-	switch now {
-	case "wait":
+	if now == "wait" {
 		return lWarn, "Waiting for your OK: accept this computer in Harness Maxxing (Settings > Devices)"
-	case "view":
-		if before == "control" {
-			return lInfo, "Now View only: Claude looks at the screen but does not click or type"
-		}
-		if before == "wait" {
-			return lOK, "Accepted (View only): Claude can look at the screen, not click or type"
-		}
-		return lOK, "Ready (View only): Claude can look at the screen, not click or type"
 	}
-	if before == "view" {
-		return lInfo, "Now Control: Claude can click, type and open apps"
+	what := map[string]string{
+		"view":    "View only): Claude can look at the screen, not click or type",
+		"power":   "Power): Claude can look and use this computer's models, renders and connection, not click or type",
+		"control": "Control): Claude can look, click, type, open apps and use the terminal",
+	}[now]
+	switch {
+	case before == "wait":
+		return lOK, "Accepted (" + what
+	case before == "" || before == now:
+		return lOK, "Ready (" + what
 	}
-	if before == "wait" {
-		return lOK, "Accepted (Control): Claude can look, click, type and open apps"
-	}
-	return lOK, "Ready (Control): Claude can look, click, type and open apps"
+	return lInfo, "Now (" + what
 }
 
 // helloAgain sends the hello frame now if it changed (the screen in use changed).

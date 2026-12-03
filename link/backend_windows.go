@@ -31,6 +31,11 @@ var (
 	pGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
 	pEnumDisplayMonitors           = user32.NewProc("EnumDisplayMonitors")
 	pGetMonitorInfoW               = user32.NewProc("GetMonitorInfoW")
+	pGetForegroundWindow           = user32.NewProc("GetForegroundWindow")
+	pGetWindowRect                 = user32.NewProc("GetWindowRect")
+	pGetClassNameW                 = user32.NewProc("GetClassNameW")
+	pIsIconic                      = user32.NewProc("IsIconic")
+	pGetCursorPos                  = user32.NewProc("GetCursorPos")
 	pGetDC                         = user32.NewProc("GetDC")
 	pReleaseDC                     = user32.NewProc("ReleaseDC")
 	pSendInput                     = user32.NewProc("SendInput")
@@ -84,6 +89,32 @@ func newBackend(dir string, logf func(string, ...any)) backend {
 func (b *winBackend) Close() {}
 
 func (b *winBackend) SetDisplay(i int) { b.want.Store(int32(i)) }
+
+// Focus: the monitor holding the middle of the foreground window (not the desktop nor the taskbar), else the cursor.
+func (b *winBackend) Focus() int {
+	l := monitors()
+	if len(l) < 2 {
+		return -1
+	}
+	if h, _, _ := pGetForegroundWindow.Call(); h != 0 {
+		var cls [64]uint16
+		pGetClassNameW.Call(h, uintptr(unsafe.Pointer(&cls[0])), uintptr(len(cls)))
+		shell := map[string]bool{"Progman": true, "WorkerW": true, "Shell_TrayWnd": true, "Shell_SecondaryTrayWnd": true}
+		var r winRect
+		if iconic, _, _ := pIsIconic.Call(h); iconic == 0 && !shell[windows.UTF16ToString(cls[:])] {
+			if ok, _, _ := pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok != 0 && r.Right > r.Left && r.Bottom > r.Top {
+				if i := displayAt(l, int(r.Left+r.Right)/2, int(r.Top+r.Bottom)/2); i >= 0 {
+					return i
+				}
+			}
+		}
+	}
+	var p struct{ X, Y int32 }
+	if ok, _, _ := pGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 {
+		return displayAt(l, int(p.X), int(p.Y))
+	}
+	return -1
+}
 
 type winRect struct{ Left, Top, Right, Bottom int32 }
 

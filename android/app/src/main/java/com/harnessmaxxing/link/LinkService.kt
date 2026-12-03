@@ -117,6 +117,10 @@ class LinkService : Service() {
         if (!config.paired) { shutdown(null); return }
         stopped = false
         when (action) {
+            ACTION_FUNCTIONS -> {                           // a switch of the app changed: the server is told now
+                if (!config.browserOn) relay.closeAll(tell = true)
+                sendHelloIfChanged()
+            }
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_FORGET -> { config.forget(); shutdown(null); return }
@@ -164,13 +168,14 @@ class LinkService : Service() {
                 val f = Protocol.parse(text) ?: return
                 if (f.t == "tcp" && f.id != null) {
                     if (config.paused) webSocket.send(Protocol.err(f.id, Protocol.Err.PAUSED, "The person paused Harness Link on the phone"))
+                    else if (!config.browserOn) webSocket.send(Protocol.err(f.id, Protocol.Err.OFF, "Browser exit is turned off on the phone"))
                     else relay.open(webSocket, f)
                     return
                 }
                 // Frames without a reply are handled here, so a full queue never drops them.
                 when (f.t) {
                     "access" -> {
-                        access = gen to (f.bool("ok") && f.str("mode") != "view")
+                        access = gen to (f.bool("ok") && f.str("mode") == "control")
                         return
                     }
                     "state" -> {
@@ -280,7 +285,7 @@ class LinkService : Service() {
             model = Config.defaultName(),
             sdk = Build.VERSION.SDK_INT, caps = caps,
             screenW = size.w, screenH = size.h, scale = Screen.density(this),
-            note = note, paused = config.paused,
+            note = note, paused = config.paused, allow = config.allow,
         )
     }
 
@@ -316,6 +321,7 @@ class LinkService : Service() {
             return if (f.id != null) Protocol.err(f.id, Protocol.Err.UNSUPPORTED, "Unknown command: ${f.t}") else null
         }
         if (config.paused) throw CmdError(Protocol.Err.PAUSED, "The person paused Harness Link on the phone")
+        if (!config.screenOn) throw CmdError(Protocol.Err.OFF, "The Screen function is turned off on the phone (Harness Link app)")
         // Defence in depth: the server checks the access too. Before any access frame: allowed.
         val a = access
         if (f.t in ACTING && a != null && a.first == gen && !a.second) {
@@ -430,6 +436,7 @@ class LinkService : Service() {
         private const val TAG = "HarnessLink"
         private const val NOTIFICATION_ID = 1
         const val ACTION_PAUSE = "com.harnessmaxxing.link.PAUSE"
+        const val ACTION_FUNCTIONS = "com.harnessmaxxing.link.FUNCTIONS"
         const val ACTION_RESUME = "com.harnessmaxxing.link.RESUME"
         const val ACTION_FORGET = "com.harnessmaxxing.link.FORGET"
         const val ACTION_RECONNECT = "com.harnessmaxxing.link.RECONNECT"

@@ -2,8 +2,8 @@
 
 Harness Link (`harness-link`, `harness-link.exe` on Windows) lets Claude sessions on a Harness
 Maxxing server see and use this computer: screenshots, mouse, keyboard, opening an installed app. It keeps one
-outbound TLS websocket to the server; nothing listens on the network. It never runs a shell command, reads files
-for the server or opens URLs: see the boundary in [PROTOCOL.md](PROTOCOL.md), the wire contract (shared with the
+outbound TLS websocket to the server; nothing listens on the network. It runs commands or reads files only when the
+person turned the Terminal function on here, and never opens URLs: see the boundary in [PROTOCOL.md](PROTOCOL.md), the wire contract (shared with the
 Android app).
 
 The server appends a pairing trailer to the generic binary, so the downloaded copy pairs by itself on first run. It
@@ -16,8 +16,15 @@ removes it. Removing the device in Harness (401/403 or `unpair`) deletes the pai
 ```
 harness-link                 pair (trailer) or run with the saved pairing, in the foreground (Ctrl+C stops)
 harness-link pair SERVER CODE   pair by hand, then run
-harness-link status | uninstall | version
+harness-link status | update | uninstall | version
+harness-link functions          what this computer allows (screen, browser, models, compute, terminal)
+harness-link allow F... / deny F...   turn functions on / off (remembered; also typed in the running window)
 ```
+
+**Functions.** Screen and Browser exit are on by default; Models (the AI model servers of the computer), Compute (video
+renders in a folder of their own) and Terminal (commands, files, an interactive terminal, with the person's rights) are
+off until the person turns them on here. Harness Maxxing has its own switches: a function works when both say yes.
+The live log shows every command, file and render.
 
 ## What works where
 | | screenshots | mouse / keyboard | apps |

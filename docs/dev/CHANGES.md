@@ -32,6 +32,58 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - Windows layout (web only, no API change): `Layout` gains `'windows'` (`stores/ui.ts`, this browser). `features/desktop/`: `Desktop.tsx` (top bar, dock, windows), `store.ts` (localStorage `mx-desktop`), `paths.ts` (`appOf`), `on.ts`. Each window renders `routes.tsx` `pageRoutes` (the AppShell children as plain routes, lazy chunks through `React.lazy`) at its own location, in the same tree. Scoped per window: `PageList.tsx` `ListScope` (second-level bar store), `shortcuts.ts` `HotkeyScope`. `Sidebar.tsx` exports its `*NavExtra` badges. Settings -> Appearance: the layout is the first card (`LayoutPicker`), `settings.layoutDesc` removed. See DESIGN.md "Windows layout".
 - Dashboard layout: `config.json` `dashboard` gains `spans` (`{id: 1|2|3}`, the widths chosen by the user; a widget's `span` in `GET /api/dashboard` is the chosen one, else its own) and `desk` (`[{id, x, y, w, h}]`, the widgets on the desktop of the Windows layout). `PUT /api/dashboard/layout` takes an optional `spans` (absent = kept, so an older client changes nothing); new `GET` / `PUT /api/dashboard/desk`. A hidden widget that is on the desktop keeps its card. The saved layout is written whole (`api/dashboard.py` `_save`): `update_config` deep-merges dicts and would keep a width or a desktop widget that was taken away. Web: `pages/dashboard/WidgetCard.tsx` (the card, now shared with the desktop: `onHeadPointerDown`, `tools`, `fill`), the edit list is gone: the grid is arranged in place (`startMove`, `startResize`: listeners on `window`, a card that moves in the DOM loses a pointer capture), `useSaveLayout` is optimistic, `useDesk` / `useSaveDesk`; texts of the edit mode in the lazy group `dashx`, `dash.layout` removed.
 - Windows layout, project spaces: `features/desktop/focus.ts` (`useFocusProject`, `setFocusProject`, `projectOfAddress`) is the one value the pages read: `pages/sessions/Tree.tsx` (projects and sessions of the list), `features/agents/AgentsList.tsx`, `pages/tasks/index.tsx` (scope when the address names none). The windows are shared by every space: `setSpace` keeps them and rewrites their address for the new space (`paths.ts` `addressIn`: Sessions drops the session it named, Tasks its `?project=`, an agent of another project gives way to the list, Files goes to the project's folder); the sessions store keeps the open sessions per space (`spaces`, `swapSpace`). A page in a window that is not in front does not write its state to the address (`on.ts` `InFront` / `useInFront`, read by the Sessions page). In a space `pages/sessions/openSync.ts` is paused (the open sessions are local until the desktop is back on every project) and `pages/sessions/index.tsx` closes a column of another project. `AppShell` goes back to every project when the desktop is not on screen. `TopBar.tsx` (spaces, meters: `useHealthRows` and `useClaudeRing` are now exported, widgets menu), `Surface.tsx` (folders, desktop widgets). Mock: `desk`, `spans`, task projects linked to their workspace project.
+- Devices, several screens (cap `follow`, Link `screen.go` + `backend.Focus()`): Link picks the screen of the active
+  window (macOS `CGWindowListCopyWindowInfo` frontmost layer-0 window, Windows `GetForegroundWindow`, X11
+  `_NET_ACTIVE_WINDOW`; else the pointer) on each Claude picture; `shot`/`input` take `display`, the shot reply
+  gives it. `tools`: the `screen` tool is gone, `screenshot` takes `screen` (one look; an app without `follow` keeps
+  the old switch via `_switch`), `_screen_of[did]` = screen of Claude's last picture, sent with every input and zoom;
+  the picture caption says `Screen i (name) of n` and when the active window moved. `hub._access` sends no `display`
+  frame to a `follow` app. UI: `ScreenPick` is read-only for `follow` (`followsScreens`), gone from the device row.
+  Stored caps of a pairing: 16 (was 10, `follow` is the 12th).
+- Devices, renders (`devices/render.py`, Link `bundle.go`): new cap `bundles` with `blobs_have` / `bundle_build`
+  (PROTOCOL.md): the server hashes the bundle, sends only the missing files in one `.tar.gz` named by SHA-256, the app
+  checks each hash, keeps them in `<cache>/HarnessLink/store` (1 GB, LRU) and hard-links them into the job folder.
+  Transfers in 1 MB chunks (was 4 MB: the device's pings wait behind a frame), 4 requests in flight
+  (`asyncio.Semaphore`, under Link's `workMax` 8), the video fetched the same way; older apps get the file-by-file
+  path, now parallel too. Link removes job folders older than a day at start. Measured on a computer far from the
+  server: 43 MB bundle, 2 min 24 -> a few seconds; the render itself 3.6 s. Messages no longer point to
+  "Settings -> Devices -> Functions" (gone with the modes). Remotion downloads its Chrome next to the nearest
+  `package.json` above the working folder (`getDownloadsCacheDir`), else `<cwd>/.remotion`: each job folder got its
+  own (450 MB, ~15 s per render, deleted by `job_clean`); Link now writes `jobs/package.json` so it lands once in
+  `jobs/node_modules/.remotion` (kept by the day-old sweep; job ids `node_modules`, `public` refused).
+- Devices, three modes replace the per-function switches (`feat/link-power`): `devices.MODES` = view / power / control,
+  `MODE_FUNCTIONS` (view: screen; power: + browser, models, compute; control: all) = Harness's key; `Device.functions`,
+  `PUT {functions}` and `maxxing devices functions --on/--off` are gone (`functions ID` only shows the state). Clicks
+  and typing need `control` (`tools`: anything but VIEW_TOOLS). `wire_mode`: the `access` frame says `power` only to
+  an app with the cap `update` (else `view`); `hub` re-sends `access` after each hello. Link: every function on by
+  default, `functions.json` keeps only `off` (the `on` map of 0.2 test builds is ignored), `accessLine` knows power.
+  Android: acts only when the mode is `control` (was: not `view`). UI: `Mode` (3 options + one line) and `Missing`
+  (functions of the mode off on the device / too old an app) replace `Functions`.
+
+- Harness Link updates (`feat/link-power`): cap `update` + frame `{"t":"update","version"}` (PROTOCOL.md),
+  `link/update.go` (`fetchUpdate`: `GET /api/devices/update/<os>-<arch>` with the device token, SHA-256 from
+  `X-Link-SHA256`, `replaceExe`; typed `update` -> `relaunchPath` -> `main` relaunches: exec on Unix, child on Windows),
+  `harness-link update`. Server: `dist.update_file`, `hub.offer_update`, `POST /api/devices/{id}/update`,
+  `GET /api/devices/update/{target}`; hello caps kept up to 16 (was 10). A local build (`MAXXING_LINK_BIN_DIR`)
+  may carry a `VERSION` file: `dist.latest_version()` reads it. UI: `Outdated` row (Update -> offer, or Add a
+  device on the device's tab). No signature beyond the checksum served by the paired server (decided for now).
+
+- Devices, functions (`feat/link-power`, protocol v3, Harness Link 0.2): `screen`, `browser`, `models`, `compute`,
+  `terminal`, two keys. Device side: hello `allow` (+ `models`, caps `exec files pty compute local`), desktop
+  `functions.json` + `harness-link functions|allow|deny` (and typed in the running window), Android prefs
+  `fn_screen`/`fn_browser` + switches. Harness side: `Device.functions` (store, `PUT /api/devices/{id} functions`,
+  `maxxing devices functions`), `devices.function_state` / `hub.function` / `hub.need`, `function_states` in the API.
+  An app without `allow` = screen + browser (unchanged behaviour); `functions` absent = ["screen","browser"].
+  New requests (see PROTOCOL.md v3): `exec`, `file_*`, `job`, `job_clean`, `stream` (`local`, `pty`), `pty_size`.
+  `relay.go` streams are typed (tcp, local, pty), Link's `exec.go`, `files.go`, `compute.go`, `models.go`,
+  `pty_unix.go` (creack/pty, new dependency), `pty_windows.go` (ConPTY with x/sys). Server: MCP `run`, `send_file`,
+  `get_file` (`devices_mcp.LONG_TOOLS` wait up to an hour), `WS /api/devices/{id}/terminal` (owner, live token),
+  `devices/models.py` (httpx transport over `local` streams, `local_models.device_servers()` / `client()`, models
+  `upstream` + `device`, gateway rewrites `model`), `devices/render.py` + `POST /api/devices/render` (loopback +
+  `<state>/devices/.local-token`) + `maxxing video render --device auto|NAME|server` (auto falls back to the server).
+  A function turned off ends its streams (`hub._functions_moved`, also from the 3 s tick for CLI changes). Web:
+  `DevicesSettings` Functions field, `DeviceTerminal.tsx` (lazy, xterm). Android code changed but not built here
+  (no SDK on the build machine): build and try it before publishing the APK.
 - Extensions: `extensions._folders` skips a link back to the extensions folder or above it (`extensions/extensions -> ..`): it showed as a broken widget "manifest.json is missing". A link to a real extension folder still loads.
 - Dashboard cards (`feat/widget-style`): new optional fields, old cards unchanged. `stat`: `icon` (a `stats` row with
   an icon is drawn as tiles, `StatTile`; a narrow tile puts the label under the value), `live`, `spark` + `spark_kind`.

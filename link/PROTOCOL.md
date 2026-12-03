@@ -1,15 +1,27 @@
-# Harness Link - protocol (v2)
+# Harness Link - protocol (v3)
 
 Harness Link lets Claude sessions on a Harness Maxxing server see and use a device of the user: a computer
 (Linux, macOS, Windows: this folder) or an Android phone (same protocol). The device opens **one outbound TLS
 websocket** to the server; nothing listens on the network.
 
-**The boundary.** The app only takes screenshots, moves / clicks the pointer, presses keys, types text, lists the
-installed apps and opens one of them, and carries TCP connections of the Harness Browser to addresses of the public
-internet (`tcp`, below). It never runs a shell command, never reads or writes files for the server, never opens a URL,
-never starts a program that is not in its own app list, never connects to a private address (the house's network, the
-device itself) nor to port 25. This holds even against a compromised server: the app checks it itself, and there is
-simply no message for anything else.
+**The boundary: functions.** The app does only what the person turned on **on the device itself**, whatever the
+server says. Five functions (v3):
+
+| function | what the server may ask | default on the device |
+|---|---|---|
+| `screen` | screenshots, pointer, keys, text, the app list, opening a listed app (`shot`, `input`, `apps`, `open`, `tree`, `tap_node`, `set_text`) | on |
+| `browser` | TCP connections of the Harness Browser to addresses of the public internet (`tcp`), never a private address (the house's network, the device itself) nor port 25 | on |
+| `models` | `stream` kind `local`: the model servers of the computer only (127.0.0.1, a port the app found, see `models`) | off |
+| `compute` | renders in a folder of their own (`job`, `job_clean`, `file_*` with a `job`): no shell, arguments that name nothing outside that folder | off |
+| `terminal` | commands (`exec`), an interactive terminal (`stream` kind `pty`), files anywhere the person's account reaches (`file_*`) | off |
+
+Desktop: `harness-link functions | allow F... | deny F...` (any terminal; the running app applies it within 2 s) or
+`allow F` / `deny F` typed in the window of the running app; saved in `functions.json` (0600) for that server (another
+server = the defaults). Android: switches of the app (Screen, Browser exit; the others do not exist on a phone). The
+server has its own switches (Settings -> Devices): a function works when both say yes. A request of a function turned
+off on the device -> `off`. The app never opens a URL, never starts a program that is not in its app list but the
+person's shell (`terminal`), Node.js with a pinned `@remotion/cli` or ffmpeg (`compute`), and never listens on the
+network. This holds even against a compromised server: the app checks it itself.
 
 ## Pairing
 Desktop: the server appends a trailer to the generic binary it serves:
@@ -43,7 +55,13 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
   - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
-    always there, it needs no screen nor permission). Missing = requests of that kind fail.
+    always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
+    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below):
+    what this version of the app can do. Missing = requests of that kind fail.
+  - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
+    older app) = `screen` and `browser`, as before.
+  - `models` (v3, desktop, while `models` is on): the model servers found on 127.0.0.1, looked for every 30 s:
+    `[{"name":"ollama","port":11434}]` (also `lmstudio` 1234, `llamacpp` 8080, `jan` 1337, `vllm` 8000).
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
   - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off
@@ -63,7 +81,12 @@ never run on the next one (the server retries them); one that waited more than 2
   `quality` 20-95 (default 70). `w`,`h` = the JPEG; `sw_screen`,`sh_screen` = the full screen in pixels.
   Zoom: `"crop":{"x","y","w","h"}` with `sw`,`sh` (same space as input coordinates) -> only that part of the
   screen, cut from the full-size capture then reduced to `max_w`; outside the screen -> `bad_request`.
-  Desktop: the screen chosen by `display` (the main one by default).
+  Desktop: the screen chosen by `display` (the main one by default). With the cap `follow` (0.2): the reply has
+  `"display":n` (the screen of the picture) and the app picks the screen itself (`link/screen.go`): `"display":n` in
+  the request = that screen; else a zoom stays on the current screen, a live picture (`live`) while Claude acts
+  (`state` by `claude`) too, and any other picture shows the screen of the active window (else of the pointer;
+  macOS: frontmost layer-0 window, Windows: foreground window, X11: `_NET_ACTIVE_WINDOW`). A change sends the hello
+  again. `input` with `"display":n` acts on screen `n` (the server sends the screen of Claude's last picture).
 - `{"t":"input","id","a":<action>, ...}` -> `{"t":"ok","id"}`. Coordinates `x`,`y` (`x2`,`y2`) are in the
   space of a capture of size `sw` x `sh` (send back the `w`,`h` of the screenshot the coordinates come from);
   the device scales them to the real screen and clamps them. `sw`/`sh` absent = full-size pixels.
@@ -116,16 +139,59 @@ never run on the next one (the server retries them); one that waited more than 2
   connection's bytes only ever go on the websocket it was opened on.
 - `{"t":"state","busy":bool,"by":"claude"|"human"}` (no reply): Android shows it; desktop only logs it.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
-  the app sends its hello again. Sent on connect when a screen was chosen, and when it changes.
+  the app sends its hello again. Sent on connect when a screen was chosen, and when it changes. Not sent to an app with the cap
+  `follow`.
 - `{"t":"watch","on":bool}` (no reply): the live view opened / closed in Harness Maxxing. Its pictures are `shot`
   requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture (`live` is
 honoured on `shot` only: any other request is always shown).
-- `{"t":"access","ok":bool,"mode":"view"|"control"}` (no reply): sent on connect and whenever it changes. `ok:false`:
+- `{"t":"access","ok":bool,"mode":"view"|"power"|"control"}` (no reply): sent on connect and whenever it changes.
+  `power` (only to an app with the cap `update`; an older one hears `view`) refuses clicks and typing like `view`;
+  the server then uses the device's models, renders and connection, never its terminal. `ok:false`:
   waiting for the person's OK in Harness Maxxing; then `ok:true` once accepted, and again when the mode changes.
   The desktop live log says it ("Waiting for your OK", "Accepted (Control)", "Now View only"). Desktop also
   (after 0.1.1) refuses `input`, `open`, `tap_node`, `set_text` with `view_only` after an `access` that is not `ok:true` +
   `control` (the server refuses them first; before any `access` frame, everything is allowed as before).
 - `{"t":"unpair"}` (no reply): delete the config, stop (exit code 0).
+- `{"t":"update","version"}` (no reply; desktop with the cap `update`): a newer app exists. The live log asks the
+  person to type `update`; nothing is downloaded before. `update` (typed, or `harness-link update`) fetches
+  `GET /api/devices/update/<os>-<arch>` with the device token, checks `X-Link-SHA256`, replaces the installed copy
+  (Windows: the old .exe is renamed `.old`), then the running app starts the new one in the same terminal
+  (Unix: exec; Windows: a child it waits for).
+
+**v3, desktop.** These run outside the queue above (a render takes minutes), at most 8 at once (`busy` above), each
+answered on the connection it came on, only once the device is accepted (`refused` before):
+- `{"t":"exec","id","cmd","cwd","timeout"}` (`terminal`) -> `{"t":"ok","id","code","out","err","truncated","ms"}`
+  (+ `"timed_out":true`). The person's login shell (`$SHELL -lc`, PowerShell on Windows), in `cwd` (`~` and relative
+  paths: the home folder), stdin closed, `TERM=dumb`, `HARNESS_LINK=1`; `timeout` seconds (default 120, at most 3600),
+  then the whole process group is killed. Output: the first 64 KB and the last 448 KB of each stream. Turning
+  `terminal` off kills the commands running (`off`).
+- `{"t":"file_info","id","path"}` -> `{exists, path, dir, size, mtime}`; `{"t":"file_read","id","path","offset","len"}`
+  -> `{data (base64, at most 4 MB), size, eof}`; `{"t":"file_write","id","path","offset","data","truncate"}` ->
+  `{size, path}` (folders created). Without `job`: `terminal`, any path (`~`, relative = home). With `"job":"<id>"`
+  (`compute` or `terminal`): a path inside that job's folder only (no `..`, absolute path, link out of it; writing a
+  hidden file, `package.json`, `node_modules` or `remotion.config.*` there -> `bad_request`).
+- `{"t":"job","id","job","kind","args","version","timeout"}` (`compute`) -> `{code, out, err, ms}`. In the job's folder
+  (`<user cache>/HarnessLink/jobs/<job>`). `kind` `remotion`: `node <toolkit>/remotion-cli.js render <args>` with
+  `@remotion/cli@<version>` installed once by `npm install --ignore-scripts` in `<user cache>/HarnessLink/compute/
+  remotion-<version>`; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
+  refused if it holds `/`, `\`, `..`, `~`, a drive, or `ladspa`, `frei0r`, `lv2`, `--config`, `--env-file`,
+  `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. Harness Link writes `jobs/package.json` (job ids
+  `node_modules` and `public` are refused): Remotion keeps its Chrome in `jobs/node_modules/.remotion`, downloaded once
+  for every job, instead of in each job folder. `{"t":"job_clean","id","job"}` removes the folder.
+  Missing Node.js / ffmpeg -> `missing`.
+- `bundles` (0.2+, `compute`): the files of a render are kept by SHA-256 in `<user cache>/HarnessLink/store` (at
+  most 1 GB, least recently used removed first), so a bundle is sent once. `{"t":"blobs_have","id","hashes":[...]}` ->
+  `{missing:[...]}`. `{"t":"bundle_build","id","job","dir","files":{rel: sha256},"path"?}` -> `{files, bytes}`:
+  `path` (optional) is a `.tar.gz` written in the job folder with `file_write`, holding regular files named by their
+  SHA-256 only (each checked; anything else -> `bad_request`); it is unpacked into the store and removed, then
+  `<job>/<dir>/<rel>` are hard links to the store (copies if links fail). `rel` and `dir` follow the rules of
+  `file_write` in a job folder. A file neither in the store nor in the archive -> `missing`. At start, job folders
+  older than a day (a connection lost before `job_clean`) are removed.
+- `{"t":"stream","id","c","kind",...}`: a stream like `tcp` (same binary frames, window and acks). `kind` `tcp` (=
+  the `tcp` request), `local` + `port` (`models`: 127.0.0.1, a port of `models` only, else `refused`), `pty` + `cols`,
+  `rows` (`terminal`: the login shell / PowerShell (ConPTY) in the home folder, `TERM=xterm-256color`; no byte either
+  way for 30 min ends it). `{"t":"pty_size","c","cols","rows"}` (no reply) resizes a `pty`. A function turned off ends
+  its streams (`end` sent).
 - Any other `t` with an `id` -> `unsupported`; without an `id` -> ignored.
 
 ### Error codes
@@ -143,6 +209,9 @@ honoured on `shot` only: any other request is always shown).
 | `busy` | too many requests waiting |
 | `paused` | Android: paused by the user |
 | `refused` | `tcp`: not an address of the public internet, or port 25 |
+| `off` | v3: a function the person turned off on the device (`harness-link allow <function>` turns it on) |
+| `missing` | v3 `job`: Node.js or ffmpeg is not installed on the computer |
+| `timeout` | v3 `job`: the render ran longer than its `timeout` |
 | `failed` | anything else (message says what) |
 
 ## Files (desktop)

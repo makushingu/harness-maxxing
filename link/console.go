@@ -185,7 +185,7 @@ func (c *console) header() {
 		fmt.Fprintln(c.out, "  "+c.paint(cBold, "HARNESS LINK"))
 	}
 	fmt.Fprintln(c.out, "  "+c.paint(cDim, "v"+version+" · Claude can use this computer while this window stays open"))
-	fmt.Fprintln(c.out, "  "+c.paint(cDim, "Ctrl+C stops it"))
+	fmt.Fprintln(c.out, "  "+c.paint(cDim, "Type \"functions\", \"allow terminal\" or \"deny screen\" here to choose what it may do · Ctrl+C stops it"))
 	fmt.Fprintln(c.out)
 }
 

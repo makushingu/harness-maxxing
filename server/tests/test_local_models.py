@@ -43,7 +43,7 @@ class FakeOllama(BaseHTTPRequestHandler):
             caps = {"nomic-embed-text:latest": ["embedding"]}.get(body.get("model"), ["completion", "tools"])
             return self._json({"capabilities": caps})
         SEEN.append({"path": self.path, "body": body, "auth": self.headers.get("Authorization"),
-                     "key": self.headers.get("x-api-key")})
+                     "key": self.headers.get("x-api-key"), "host": self.headers.get("Host")})
         if self.path == "/v1/chat/completions" and body.get("stream"):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")

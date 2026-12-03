@@ -29,6 +29,9 @@ type request struct {
 	On bool `json:"on"`
 	// shot: a picture of the live view (not one of Claude's), not shown in the live log
 	Live bool `json:"live"`
+	// shot / input (cap follow): the screen to use (index of hello.screens, -1 = the main one); absent on a shot =
+	// the screen of the active window; on an input = the screen of Claude's last picture (screen.go)
+	Display *int `json:"display"`
 	// input type / set_text: the text is a secret (optional; the live log only ever shows its length anyway)
 	Secret bool `json:"secret"`
 
@@ -60,6 +63,33 @@ type request struct {
 	C    uint32 `json:"c"`
 	IP   string `json:"ip"`
 	Port int    `json:"port"`
+
+	// stream: kind of a stream (tcp, local, pty); pty / pty_size: its size
+	Kind string `json:"kind"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+
+	// exec: a command of the terminal function (exec.go)
+	Cmd     string `json:"cmd"`
+	Cwd     string `json:"cwd"`
+	Timeout int    `json:"timeout"`
+
+	// file_info / file_read / file_write (files.go); job: inside the folder of that job (compute.go)
+	Path     string `json:"path"`
+	Offset   int64  `json:"offset"`
+	Len      int    `json:"len"`
+	Data     string `json:"data"`
+	Truncate bool   `json:"truncate"`
+	Job      string `json:"job"`
+
+	// blobs_have / bundle_build (bundle.go): files by SHA-256, rel -> SHA-256, the folder of the job to fill
+	Hashes []string          `json:"hashes"`
+	Files  map[string]string `json:"files"`
+	Dir    string            `json:"dir"`
+
+	// job (compute.go): kind is remotion or ffmpeg; Version is also the one an "update" frame offers
+	Args    []string `json:"args"`
+	Version string   `json:"version"`
 
 	// state
 	Busy *bool  `json:"busy"`
@@ -116,15 +146,21 @@ func (a *agent) serve(r request) map[string]any {
 	}
 	var err error
 	switch t := r.T; {
+	case screenReq[t] && !a.fn.allowed("screen"): // turned off on this computer: whatever the server says
+		err = &opError{"off", "the Screen function is turned off on this computer (harness-link allow screen turns it on)"}
 	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
 		err = &opError{"view_only", "this computer is View only (or not accepted yet) in Harness Maxxing: Claude can look, not act"}
 	case t == "shot":
+		a.screenForShot(r)
 		var s *shotResult
 		if s, err = doShot(a.be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
 			return ok("jpeg", base64.StdEncoding.EncodeToString(s.JPEG), "w", s.W, "h", s.H,
-				"sw_screen", s.SW, "sh_screen", s.SH)
+				"sw_screen", s.SW, "sh_screen", s.SH, "display", a.be.Info().Display)
 		}
 	case t == "input":
+		if r.Display != nil {
+			a.useScreen(*r.Display)
+		}
 		if err = doInput(a.be, r); err == nil {
 			return ok()
 		}

@@ -5,7 +5,11 @@ Signed in:
                                            codes waiting, requests (ask_human) waiting, the last actions
   POST   /api/devices/invites              {os?} a one-time code (15 min) -> commands, phone link, QR target
   POST   /api/devices/{id}/confirm         {ok} accept / refuse a device that paired
-  PUT    /api/devices/{id}                 {name?, mode?: view|control, scope?: ["*"] | ["project:<name>", "agent:<path>"], display?: -1..15}
+  PUT    /api/devices/{id}                 {name?, mode?: view|power|control (what Claude may do there), scope?: ["*"] |
+                                            ["project:<name>", "agent:<path>"], display?: -1..15}
+  WS     /api/devices/{id}/terminal?t=<live token>&cols=&rows=   a terminal on the device (Terminal on for both keys):
+                                           output as binary frames; text frames {"i": input} / {"r": [cols, rows]}
+                                           (the protocol of /api/term); closes 4403 refused (reason: why), 4404 offline
   DELETE /api/devices/{id}                 remove it: its token is revoked, its app forgets this server and stops
   GET    /api/devices/session/{sid}        the devices this session's Claude is using now + its requests waiting
   GET    /api/devices/asks?session=        requests waiting       POST /api/devices/asks/{rid}  {action: done|skip, note?}
@@ -14,6 +18,8 @@ Public, gated by the pairing code (rate-limited): GET /api/devices/install/{code
   GET /api/devices/download/{target}?code=, GET /link/{code} (the phone's page), POST /api/devices/pair.
 Public, gated by the device's token: WS /api/devices/ws (Authorization: Bearer).
 Loopback only (+ the turn's token): POST /api/devices/mcp/{sid}.
+Loopback only (+ the local token, devices/render.py): POST /api/devices/render {device, project, comp, out} -> lines of
+  progress (text), the last `done <path>` or `error <why>` (`maxxing video render --device`).
 """
 from __future__ import annotations
 
@@ -96,7 +102,9 @@ async def _code_ok(request: Request, fn, *a):
 
 # ---- signed in ---------------------------------------------------------------------------------------------------------
 def _view(dev: dict) -> dict:
-    return {**store.public(dev), **hub().public(dev["id"])}
+    h = hub()
+    return {**store.public(dev), **h.public(dev["id"]),
+            "function_states": {f: h.function(dev, f) for f in devices.FUNCTIONS}}
 
 
 def _status() -> dict:
@@ -146,7 +154,7 @@ async def confirm(device_id: str, body: ConfirmIn) -> dict:
 
 class DeviceIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
-    mode: Optional[Literal["view", "control"]] = None
+    mode: Optional[Literal["view", "power", "control"]] = None
     scope: Optional[list[str]] = None
     display: Optional[int] = Field(default=None, ge=-1, le=15)
 
@@ -158,7 +166,23 @@ async def put_device(device_id: str, body: DeviceIn) -> dict:
     except devices.DevicesError as e:
         raise _err(e) from None
     await hub().access_changed(device_id)
+    if body.mode is not None:                          # a function the new mode leaves out ends its streams at once
+        await hub().functions_changed(device_id)
     return _view(dev)
+
+
+@router.post(P + "/{device_id}/update", dependencies=AUTH)
+async def offer_update(device_id: str) -> dict:
+    """Offer the latest Harness Link to a connected computer; the person confirms in its window (`update`)."""
+    dev = await asyncio.to_thread(store.get, device_id)
+    if dev is None:
+        raise HTTPException(404, detail={"error": "not_found", "message": "no such device"})
+    if dev.get("kind") == "phone" or (dev.get("os") == "android"):
+        return {"status": "unsupported"}
+    latest = dist.latest_version()
+    if not latest:
+        raise HTTPException(404, detail={"error": "not_available", "message": "no Harness Link to hand out"})
+    return {"status": await hub().offer_update(device_id, latest), "version": latest}
 
 
 @router.delete(P + "/{device_id}", dependencies=AUTH)
@@ -251,6 +275,33 @@ async def download(target: str, request: Request, code: str = ""):
         "Cache-Control": "no-store"})
 
 
+@router.get(P + "/update/{target}")
+async def update_download(target: str, request: Request):
+    """The generic app for a paired computer updating itself (`harness-link update`): its own token, no code, no
+    trailer (it keeps its pairing). Headers: X-Link-Version, X-Link-SHA256 (checked before the app is replaced)."""
+    _gate(request)
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    dev = await asyncio.to_thread(store.device_for_token, token) if token else None
+    if dev is None:
+        _failed(request)
+        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    try:
+        app, version, sha = await asyncio.to_thread(dist.update_file, target)
+    except devices.DevicesError as e:
+        raise _err(e) from None
+    f = await asyncio.to_thread(app.open, "rb")
+    size = os.fstat(f.fileno()).st_size
+
+    def body():
+        with f:
+            while chunk := f.read(1 << 20):
+                yield chunk
+
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        "Content-Length": str(size), "Cache-Control": "no-store", "X-Link-Version": version, "X-Link-SHA256": sha})
+
+
 @router.get("/link/{code}")
 async def link_page(code: str, request: Request):
     if _throttled(request):
@@ -325,7 +376,7 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
             await old.close(code=4000)
     try:
         dev = await asyncio.to_thread(store.get, device_id)
-        mode = "control" if (dev or {}).get("mode") == "control" else "view"
+        mode = devices.wire_mode(dev or {}, None)          # before its hello: "power" is said once it is accepted
         await ws.send_text(json.dumps({"t": "access", "ok": False, "mode": mode}))
         loop = asyncio.get_running_loop()
         due = loop.time()
@@ -363,6 +414,71 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
     finally:
         if _waiting.get(device_id) is ws:
             _waiting.pop(device_id, None)
+
+
+# ---- signed in: a terminal on the device ----------------------------------------------------------------------------------
+@router.websocket(P + "/{device_id}/terminal")
+async def device_terminal(ws: WebSocket, device_id: str):
+    """The owner's terminal on one of their devices: the same frames as /api/term, carried by a `pty` stream of
+    Harness Link. The signed-in cookie, the same origin and a live token (POST /api/devices/live-token)."""
+    from .term import _same_origin
+    await ws.accept()
+    if not _live.take(ws.query_params.get("t", "")) or not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
+        await ws.close(code=4401)
+        return
+
+    def size(k: str, d: int) -> int:
+        try:
+            return max(1, min(1000, int(ws.query_params.get(k) or d)))
+        except ValueError:
+            return d
+    try:
+        s = await hub().open_stream(device_id, "pty", cols=size("cols", 100), rows=size("rows", 30))
+    except Offline:
+        await ws.close(code=4404, reason="offline")
+        return
+    except (DeviceError, asyncio.TimeoutError) as e:
+        msg = e.message if isinstance(e, DeviceError) else "the device did not answer"
+        await ws.close(code=4403, reason=msg[:120])
+        return
+    log.info("device %s: terminal opened", device_id)
+
+    async def down():
+        while True:
+            data = await s.read()
+            if not data:
+                break
+            await ws.send_bytes(data)
+            await s.consumed(len(data))
+        with contextlib.suppress(Exception):
+            await ws.close(code=4000)
+
+    pump = asyncio.create_task(down())
+    guard = hold_socket(ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                m = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(m, dict):
+                continue
+            if isinstance(m.get("i"), str):
+                await s.write(m["i"].encode("utf-8", "replace"))
+            elif isinstance(m.get("r"), list) and len(m["r"]) == 2 and all(isinstance(v, int) for v in m["r"]):
+                c = hub().conn(device_id)
+                if c is not None:
+                    with contextlib.suppress(Exception):
+                        await hub().send(c, {"t": "pty_size", "c": s.c, "cols": max(1, min(1000, m["r"][0])),
+                                             "rows": max(1, min(1000, m["r"][1]))})
+    except (WebSocketDisconnect, RuntimeError, ConnectionError):
+        pass
+    finally:
+        pump.cancel()
+        guard.cancel()
+        await s.close()
+        log.info("device %s: terminal closed", device_id)
 
 
 # ---- signed in: the live view ------------------------------------------------------------------------------------------
@@ -464,6 +580,29 @@ async def live(ws: WebSocket, device_id: str):
                 await tk
         h.unwatch(device_id, vid)
         await h.release(device_id, vid)              # its requests stay pending: the person may come back
+
+
+# ---- loopback: a render on a device (maxxing video render --device) -----------------------------------------------------
+class RenderIn(BaseModel):
+    device: str = Field(default="auto", max_length=200)
+    project: str = Field(max_length=4000)
+    comp: str = Field(default="Intro", max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    out: str = Field(default="out/video.mp4", max_length=1000)
+
+
+@router.post(P + "/render")
+async def render_on_device(body: RenderIn, request: Request):
+    from ..devices import render as dr
+    if not loopback(request) or not dr.token_ok(request.headers.get("x-maxxing-local", "")):
+        return JSONResponse({"error": "forbidden", "message": "Only `maxxing` commands of this server"}, status_code=403)
+    if not devices.feature_on():
+        return PlainTextResponse("error Devices are off (Settings -> Features)\n")
+    from pathlib import Path
+
+    async def lines():
+        async for line in dr.render(body.device, Path(body.project), body.comp, body.out):
+            yield line + "\n"
+    return StreamingResponse(lines(), media_type="text/plain")
 
 
 # ---- loopback: a turn's tools --------------------------------------------------------------------------------------------

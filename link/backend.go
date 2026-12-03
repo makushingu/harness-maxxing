@@ -37,6 +37,16 @@ func pickDisplay(l []display, want int) int {
 	return 0
 }
 
+// displayAt is the index of the screen holding the point (x, y) of the screens' space, -1 if none does.
+func displayAt(l []display, x, y int) int {
+	for i, d := range l {
+		if x >= d.X && x < d.X+d.W && y >= d.Y && y < d.Y+d.H {
+			return i
+		}
+	}
+	return -1
+}
+
 // backendInfo is what the hello frame reports; it is re-read before every request.
 type backendInfo struct {
 	Screen   *screenInfo
@@ -67,7 +77,8 @@ func (i backendInfo) capsList() []string {
 			l = append(l, c)
 		}
 	}
-	return append(l, capRelay) // a browser exit needs no screen nor permission
+	// a browser exit needs no screen nor permission; the functions of protocol v3 neither (functions.go)
+	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow")
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);
@@ -84,6 +95,8 @@ type backend interface {
 	Launch(a app) error
 	// SetDisplay chooses the screen Claude sees and uses (index in Info().Displays; -1 = the main one).
 	SetDisplay(i int)
+	// Focus is the screen of the active window, else of the pointer (index in Info().Displays; -1 = unknown).
+	Focus() int
 	Close()
 }
 

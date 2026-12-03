@@ -3,7 +3,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -66,4 +68,21 @@ func termWidth() int {
 		return w
 	}
 	return 80
+}
+
+// relaunch runs the app at path (after an update) in this console and waits for it: a running .exe cannot replace
+// its own process on Windows.
+func relaunch(path string) int {
+	cmd := exec.Command(path)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = append(os.Environ(), "HARNESS_LINK_NO_LOGO=1")
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode()
+		}
+		os.Stderr.WriteString("Harness Link: cannot start the new version (" + err.Error() + "): type harness-link\r\n")
+		return 1
+	}
+	return 0
 }

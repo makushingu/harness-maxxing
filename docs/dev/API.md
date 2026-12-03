@@ -517,7 +517,7 @@ taken without being chosen).
 
 ## Devices
 `maxxing/devices/` + `api/devices.py`, feature `devices_feature` (Settings -> Features, off by default). The person's
-computers and phones run Harness Link (`link/`, `android/`; contract `link/PROTOCOL.md`, v2) and connect OUT to this
+computers and phones run Harness Link (`link/`, `android/`; contract `link/PROTOCOL.md`, v3) and connect OUT to this
 server; Claude uses them through the per-turn MCP `harness-devices` (`devices_mcp.py`, stdio, given by the runner to a
 turn that sees at least one device).
 ```
@@ -525,7 +525,12 @@ Device = {id:"dev_<8 hex>", name, os:"linux"|"darwin"|"windows"|"android", os_na
   version, created, last_seen, confirmed:bool, mode:"view"|"control", scope:["*"] | ["project:<name>", "agent:<path>"],
   caps:[…], screen:{w,h,scale}|null, note, ip,
   online, paused, human (the person has it), claude (Claude acted in the last 15 s), used_by:{session,owner,at}|null,
-  watched, relay:{open, at}|null (connections of a browser exit now, the last one), hello:{v,os,arch,caps,screen,note}|null}
+  watched, relay:{open, at}|null (connections of a browser exit now, the last one),
+  hello:{v,os,arch,caps,screen,note,screens,display,allow,models}|null,
+  allow:[function]|null (the device's own switches, its last hello; null = an older app: screen + browser),
+  models:[{name, port}] (model servers of the computer, last hello), functions:[function] (Harness's switches, default
+  ["screen","browser"]), function_states:{<function>: "on"|"harness_off"|"device_off"|"unsupported"}}
+function = "screen"|"browser"|"models"|"compute"|"terminal"   (two keys: on in `functions` AND in the hello's `allow`)
 DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), devices:[Device],
   invites:[{os, expires_at}] (codes not used yet), asks:[DeviceAsk], actions:[{at,device,tool,args,ok,ms,session,owner,error?}]}
 DeviceInvite = {code (8 characters, once, 15 min), os, expires_at, expires_in, server, commands:{sh, ps1}, link
@@ -536,8 +541,10 @@ target = linux-amd64|linux-arm64|darwin-amd64|darwin-arm64|windows-amd64|windows
 ```
 Who sees a device: its `scope` (a session of project `acme`: `*` or `project:acme`), and an agent turn only the ids of
 its agent.json `devices` (a free agent also the devices whose scope names it: `agent:<path>`). `mode: view`: Claude
-gets `devices`, `screenshot`, `zoom`, `ui_tree`, `ask_human`, `wait`, `screen` only (`screen {device, screen: n|-1}`
-sets the device's `display` like `PUT`, waits up to 3 s for the app's new hello, answers with a shot). Downloads: `MAXXING_LINK_BIN_DIR` (a local
+gets `devices`, `screenshot`, `zoom`, `ui_tree`, `ask_human`, `wait` only. `screenshot {device, screen?: n|-1}`: a
+Harness Link with the cap `follow` shows the screen of its active window, `screen` = one look at that screen (the
+`display` of the device is not used); an older one: `screen` sets the device's `display` like `PUT`, waits up to 3 s for
+the app's new hello, answers with a shot. Downloads: `MAXXING_LINK_BIN_DIR` (a local
 build), else the release of `maxxing/link.json` (`{version, url, files:{<name>: sha256}}`, cached in
 `<state>/devices/bin/`, checked). A desktop binary is sent with the trailer `<json {server, code}><uint32 BE
 len>HMLINK01`; the APK as it is. The public code routes count wrong codes per client: 20 in 10 min -> `429 throttled`.
@@ -548,17 +555,21 @@ They answer `404 off` while the feature is off.
 | GET | `/api/devices` | – | `DevicesStatus` |
 | POST | `/api/devices/invites` | `{os?}` | `DeviceInvite` · `409 off` (feature off), `429 too_many` (10 codes waiting) |
 | POST | `/api/devices/{id}/confirm` | `{ok}` | `{ok}` - yes: the device may be used; no: it is dropped and its app gets `unpair` · `ok:false` when it does not wait |
-| PUT | `/api/devices/{id}` | `{name?, mode?: view\|control, scope?, display?: -1..15 (screen used, -1 = main)}` | `Device` (+ `screens`: the last `hello.screens`, kept offline) · `400 bad_scope`, `404`, `422` |
+| PUT | `/api/devices/{id}` | `{name?, mode?: view\|power\|control, scope?, display?: -1..15 (screen used, -1 = main)}` | `Device` (+ `screens`: the last `hello.screens`, kept offline); the mode gives the functions Harness uses (`devices.MODE_FUNCTIONS`: view = screen; power = + browser, models, compute; control = all), a function the new mode leaves out ends its streams at once · `400 bad_scope`, `404`, `422` |
+| POST | `/api/devices/{id}/update` | – | `{status: sent\|offline\|unsupported, version?}` - offers the latest Harness Link (`dist.latest_version()`) to a connected computer whose hello has the cap `update`: its window asks the person to type `update`; `unsupported` for a phone or an older app (the UI opens Add a device instead) · `404` |
 | DELETE | `/api/devices/{id}` | – | `{ok}` - its token is revoked at once, its app gets `unpair` (forgets this server, stops), its requests are skipped |
 | GET | `/api/devices/session/{sid}` | – | `{using:[{id,name,os,online,human,at}], asks:[DeviceAsk]}` - the session's line ("Claude is using …") |
 | GET | `/api/devices/asks?session=` | – | `{asks:[DeviceAsk]}` (pending) |
 | POST | `/api/devices/asks/{id}` | `{action: done\|skip, note?}` | `DeviceAsk` (decided; the person's control is released) · `404`, `409 decided` |
 | POST | `/api/devices/live-token` | – | `{token}` (30 s, one use) for `WS /api/devices/{id}/live?t=` |
 | WS | `/api/devices/{id}/live?t=` | the signed-in cookie + a live token | binary JPEG pictures (~3/s, only while someone watches) + `{"t":"state", device: Device, me, asks}`; in: `{"t":"input", a, x, y, x2?, y2?, sw, sh, button?, double?, dx?, dy?, text?, keys?, ms?}` (pixels of the picture shown, `sw`/`sh` its size: the person takes over), `{"t":"take"}`, `{"t":"release", done?: true\|"skip", note?}` (answers the device's pending requests) · close `4403`, `4404` |
+| WS | `/api/devices/{id}/terminal?t=&cols=&rows=` | the signed-in cookie, the same origin + a live token | a terminal on the device (`terminal` on for both keys): a `pty` stream; out: binary frames; in: `{"i": text}`, `{"r": [cols, rows]}` (as `/api/term`) · close `4401` (cookie, token, origin), `4403` + reason (function off, not accepted, paused), `4404` offline, `4000` ended |
+| POST | `/api/devices/render` | `{device: "auto"\|id\|name, project, comp, out}` + header `X-Maxxing-Local` (`<state>/devices/.local-token`) | loopback only (`maxxing video render --device`): text lines of progress, the last `done <path>` or `error <why>`: bundles the Remotion project here, `file_write` it into a job of the device, `job` kind remotion (version of the project's `node_modules/remotion`), `file_read` out.mp4 back, `job_clean` · `403` |
 | GET | `/api/devices/install/<code>.sh\|ps1` | – | install script: stops an older copy and removes its login entry, downloads the app with its trailer, puts it on the PATH, then runs it in the foreground of that terminal (sh: `~/.local/bin/harness-link`, quarantine removed on macOS, `exec … </dev/tty`; ps1: `%LOCALAPPDATA%\HarnessLink\harness-link.exe`, user `Path`) · public, `400 bad_code`, `410 expired`, `429` |
 | GET | `/api/devices/download/{target}?code=` | – | the app (desktop: + pairing trailer; `Content-Length` set; android: the APK) · public, `400`, `404 not_available`, `410`, `429` |
+| GET | `/api/devices/update/{target}` | `Authorization: Bearer <device token>` | the generic app for a paired computer (no trailer), headers `X-Link-Version`, `X-Link-SHA256` · `401 unpaired` (counts against the client), `404` (android, unknown target), `429` |
 | POST | `/api/devices/pair` | `{code, name, os, arch, version, caps}` | `{device_id, token}` - the code is used up, the device waits for `/confirm` · public, `400 bad_code`, `410 expired`, `409 too_many`, `422`, `429` |
-| WS | `/api/devices/ws` | `Authorization: Bearer <device token>` | Harness Link protocol v2 (PROTOCOL.md); a device not accepted yet is held (it gets `{"t":"access","ok":false}`), then `access` `ok:true` once accepted or `unpair` if refused or after 15 min; `access` again when its mode changes; `display` (the screen chosen, `PUT {display}`), `watch` (live view open) · unknown / revoked token: refused before the handshake (HTTP 403) |
+| WS | `/api/devices/ws` | `Authorization: Bearer <device token>` | Harness Link protocol v3 (PROTOCOL.md); a device not accepted yet is held (it gets `{"t":"access","ok":false}`), then `access` `ok:true` once accepted or `unpair` if refused or after 15 min; `access` again when its mode changes; `display` (the screen chosen, `PUT {display}`), `watch` (live view open) · unknown / revoked token: refused before the handshake (HTTP 403) |
 | POST | `/api/devices/mcp/{sid}` | JSON-RPC, `Authorization: Bearer <the turn's token>` | loopback only: `tools/list`, `tools/call` of the turn (`<state>/devices/turns/<sid>.json`) · `403` |
 
 `GET /link/<code>` (public, not under /api): the phone's pairing page - Download the app (APK), Open in Harness Link
@@ -567,7 +578,16 @@ They answer `404 off` while the feature is off.
 Server -> device frames (v2) and what the server adds: `shot {id, max_w, quality}` (+ `crop:{x,y,w,h}`, `sw`, `sh` for
 `zoom`: a region in the space of the last picture; an app that ignores it sends the whole screen), `input {id, a, x, y,
 x2, y2, sw, sh, button, double, dx, dy, text, keys, ms}`, `tree {id, sw, sh}`, `tap_node {id, node}`, `set_text {id,
-node, text}`, `apps {id}`, `open {id, app}`, `state {busy, by: "claude"|"human"|null}`, `unpair`.
+node, text}`, `apps {id}`, `open {id, app}`, `state {busy, by: "claude"|"human"|null}`, `unpair`. v3: `exec {id, cmd,
+cwd, timeout}` (MCP `run`), `file_info|file_read|file_write {id, path, offset, len|data, truncate, job?}` (MCP
+`send_file` / `get_file`, renders), `job {id, job, kind, args, version, timeout}`, `job_clean {id, job}`, `stream {id,
+c, kind: local (+port) | pty (+cols, rows)}` (`hub.open_stream`; `tcp` stays for a browser exit), `pty_size {c, cols,
+rows}`. Claude's terminal tools: `run {device, command, cwd?, timeout? <= 3000}` (exit code + stdout/stderr, last 30,000
+characters each, marked as data), `send_file {device, src (server, inside the workspace; an agent: its folder), dest}`,
+`get_file {device, src, dest}` (4 MB chunks, 4 GB at most). The screen tools need `screen` (both keys), the terminal
+tools `terminal`. Local models: a device's model servers (`models` on) are listed as `<device name>/<model>` (source
+`<device> · Ollama`...), reached by an httpx transport over `local` streams (`devices/models.py`, host
+`device-<id>-<port>.invalid`), the gateway rewrites `model` to the device's own name.
 
 ## Voice (speech-to-text)
 Claude cannot listen: audio is transcribed on the server (web mic button + Telegram voice notes).

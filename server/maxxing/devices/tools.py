@@ -4,15 +4,22 @@ Coordinates are pixels of the latest screenshot Claude got of that device (at mo
 them with that picture's size (`sw`, `sh`) and converts. Every action answers with a new screenshot (SETTLE_S later).
 Refused: a device offline, paused on the device, in "view" mode (only VIEW_TOOLS), outside the turn's access, while
 the person has it (the live view), or a protected / locked screen (the device says so).
+
+Functions (two keys, devices/__init__.py): the screen tools need `screen`; `run`, `send_file` and `get_file` need
+`terminal` (a computer's commands and files, with the person's rights). Files on this server: inside the workspace
+(an agent: inside its own folder).
 """
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import os
 import time
+from pathlib import Path
 from typing import Awaitable, Callable
 
-from . import OS_NAMES, DevicesError, store, visible
+from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
 from .asks import ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
 
@@ -22,7 +29,7 @@ SHOT_MAX_DATA = 4_000_000            # base64 characters of one picture: more is
 SETTLE_S = 0.4
 MAX_TEXT = 4000
 MAX_TREE_NODES = 300
-VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait", "screen"})
+VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait"})
 SWITCH_WAIT_S = 3.0
 LOOKS = frozenset({"screenshot", "zoom", "ui_tree", "apps"})     # tools that only look (the rest act on the device)
 # `look: false`: an action answers without its picture (a click before a `wait`, keys typed in a row). Never blind
@@ -32,6 +39,13 @@ BLIND_TOOLS = frozenset({"click", "long_press", "move", "drag", "scroll", "type"
                          "open_app"})
 KEYBOARD = frozenset({"type", "key", "set_text"})
 MAX_BLIND = 3
+TERMINAL_TOOLS = frozenset({"run", "send_file", "get_file"})
+NO_SCREEN = frozenset({"devices", "wait", "ask_human"}) | TERMINAL_TOOLS   # tools that need no Screen function
+RUN_DEFAULT_S = 120
+RUN_MAX_S = 3000
+RUN_OUT_MAX = 30_000                 # characters of a command's output given to Claude (its end is kept)
+FILE_CHUNK = 4 * 1024 * 1024
+FILE_MAX = 4 * 1024 ** 3
 _blind: dict[str, tuple[int, bool]] = {}          # device id -> (actions since its latest picture, all keyboard)
 
 _D = {"device": {"type": "string", "description": "The device id (or its name) from `devices`."}}
@@ -54,7 +68,10 @@ TOOLS = [
     _spec("devices", "List the person's devices you may use: id, name, system, online, rights (view: look only; "
                      "control: click and type), screen size, notes (what does not work there)."),
     _spec("screenshot", "A picture of the device's screen. Coordinates of the other tools are pixels of the latest "
-                        "screenshot of that device."),
+                        "screenshot of that device. A computer with several screens shows the one of its active window "
+                        "(an app you open there is followed); `screen` looks at another one (numbers in `devices`).",
+          {"screen": {"type": "integer", "description": "Optional, several screens: the screen number from `devices` "
+                                                        "(-1 = the main one). Omit it to follow the active window."}}),
     _spec("zoom", "A closer picture of a part of the screen (to read small text). x, y, w, h in pixels of the latest "
                   "screenshot. Its own pixels are not coordinates for clicks.",
           {**_XY, "w": {"type": "number"}, "h": {"type": "number"}}, ["x", "y", "w", "h"]),
@@ -77,16 +94,25 @@ TOOLS = [
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
     _spec("set_text", "Put text into an editable element of ui_tree (replaces its content).",
           {"element": {"type": "string"}, "text": {"type": "string"}}, ["element", "text"]),
-    _spec("screen", "A computer with several screens: switch to another one (`devices` lists them with their number). "
-                    "You then see and act on that screen only (it is also the one the person's live view shows); "
-                    "answers with a screenshot of it. Use it when what you look for is not on the screen you see.",
-          {"screen": {"type": "integer", "description": "The screen number from `devices`; -1 = the main screen."}},
-          ["screen"]),
     _spec("apps", "The apps that can be opened on the device."),
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
                   "screenshot after it).",
           {"s": {"type": "number", "description": "Seconds, 0.5 to 30."}}, ["s"]),
+    _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
+                 "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
+                 "output. No input can be typed: use non-interactive options. Ask before anything that deletes or "
+                 "changes the person's files, settings or software.",
+          {"command": {"type": "string"},
+           "cwd": {"type": "string", "description": "Folder to run it in (default: the home folder; ~ works)."},
+           "timeout": {"type": "integer", "description": f"Seconds, at most {RUN_MAX_S} (default {RUN_DEFAULT_S})."}},
+          ["command"]),
+    _spec("send_file", "Copy a file from this server (the workspace) to the computer (Terminal function).",
+          {"src": {"type": "string", "description": "Path on this server, inside the workspace."},
+           "dest": {"type": "string", "description": "Path on the computer (~ = its home folder)."}}, ["src", "dest"]),
+    _spec("get_file", "Copy a file from the computer to this server (Terminal function), e.g. a render or a log.",
+          {"src": {"type": "string", "description": "Path on the computer (~ = its home folder)."},
+           "dest": {"type": "string", "description": "Path on this server, inside the workspace."}}, ["src", "dest"]),
     _spec("ask_human", "Ask the person to do a step themselves on the device (type a password or a code received by "
                        "SMS, solve a captcha, confirm a payment, choose) or take over when they want to (\"let me do it\", "
                        "play), then wait until they hand it back (with a word) or skip. Use it instead of guessing a "
@@ -151,7 +177,10 @@ WHY = {"paused": "The person paused Harness Link on {name}: wait, or ask them in
        "unsupported": "{name} cannot do that: {message}",
        "denied": "{name} refused: {message}",
        "view_only": "{name} is View only in Harness Maxxing: you can look, not act (the person changes it in "
-                    "Settings -> Devices)."}
+                    "Settings -> Devices).",
+       "off": "{name}: {message}.",
+       "device_off": "{name}: {message}. Ask the person to turn it on on {name} (or do without).",
+       "not_found": "{name}: {message}"}
 
 
 def _device_error(dev: dict, e: DeviceError) -> str:
@@ -162,7 +191,7 @@ def _describe(dev: dict) -> str:
     h = hub().public(dev["id"])
     scr = (h.get("hello") or {}).get("screen") or dev.get("screen") or {}
     bits = [f"id {dev['id']}", OS_NAMES.get(dev["os"], dev["os"]), "online" if h["online"] else "offline",
-            "view only" if dev.get("mode") == "view" else "control"]
+            MODE_NAMES[mode_of(dev)].lower()]
     if scr.get("w"):
         bits.append(f"screen {scr.get('w')}x{scr.get('h')}")
     screens = (h.get("hello") or {}).get("screens") or []
@@ -171,7 +200,11 @@ def _describe(dev: dict) -> str:
         cur = next((x for x in screens if x.get("i") == shown), None) or next((x for x in screens if x.get("main")), {})
         bits.append(f"{len(screens)} screens (" + "; ".join(
             f"{x['i']} {x['name']} {x['w']}x{x['h']}" + (" main" if x.get("main") else "") for x in screens) +
-            f"), you see {cur.get('i', 0)} {cur.get('name', '')}: switch with the screen tool")
+            f"), you see {cur.get('i', 0)} {cur.get('name', '')}" + (
+                ": screenshots follow the active window, `screen` looks at another" if _follows(dev["id"]) else
+                ": screenshot with `screen` to switch"))
+    fns = [f for f in FUNCTIONS if hub().function(dev, f) == "on"]
+    bits.append("functions: " + (", ".join(fns) if fns else "none"))
     if h["paused"]:
         bits.append("paused by the person")
     if h["human"]:
@@ -187,10 +220,23 @@ async def _req(did: str, msg: dict) -> dict:
     return await hub().request(did, msg, claude=True)
 
 
-async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None) -> tuple[str, int, int]:
+def _follows(did: str) -> bool:
+    """Harness Link picks the screen by itself (cap follow): the screen of the active window, inputs on Claude's."""
+    c = hub().conn(did)
+    return c is not None and "follow" in (c.hello.get("caps") or [])
+
+
+# the screen of Claude's latest picture of each device (cap follow): its inputs go there
+_screen_of: dict[str, int] = {}
+
+
+async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
+                display: int | None = None) -> tuple[str, int, int]:
     msg: dict = {"t": "shot", "max_w": max_w, "quality": SHOT_QUALITY}
     if crop:
         msg.update(crop)
+    if display is not None:
+        msg["display"] = display
     r = await _req(did, msg)
     data = str(r.get("jpeg") or "")
     w, h = r.get("w") or 0, r.get("h") or 0
@@ -204,6 +250,9 @@ async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None) -> 
                                         "(update Harness Link on it)")
     if not crop:
         _screen_seen(did, r.get("sw_screen"), r.get("sh_screen"))
+        d = r.get("display")
+        if isinstance(d, int) and not isinstance(d, bool) and 0 <= d < 64:
+            _screen_of[did] = d
     return data, w, h
 
 
@@ -222,9 +271,10 @@ def _screen_seen(did: str, sw, sh) -> None:
         asyncio.get_running_loop().create_task(hub().store_hello(c))
 
 
-async def _picture(did: str, dev: dict, caption: str) -> list[dict]:
+async def _picture(did: str, dev: dict, caption: str, display: int | None = None) -> list[dict]:
     old = hub().shots.get(did)
-    data, w, h = await _shot(did)
+    was = _screen_of.get(did)
+    data, w, h = await _shot(did, display=display)
     hub().shots[did] = (w, h)
     _blind.pop(did, None)                                 # a new picture: positions are known again
     c = hub().conn(did)
@@ -234,6 +284,16 @@ async def _picture(did: str, dev: dict, caption: str) -> list[dict]:
         scr = c.hello.get("screen") or {}
         note = f" The screen size changed (now {scr.get('w')}x{scr.get('h')})" + (
             f": the earlier {old[0]}x{old[1]} coordinates are void." if old and old != (w, h) else ".")
+    c = hub().conn(did)
+    screens = (c.hello.get("screens") if c else None) or []
+    now = _screen_of.get(did)
+    if len(screens) > 1 and now is not None:
+        sc = next((x for x in screens if x.get("i") == now), None)
+        if sc is not None:
+            moved = was is not None and was != now
+            note += (f" Screen {now} ({sc.get('name')}) of {len(screens)}" +
+                     (": the active window is there now, the earlier coordinates are void." if moved and display is None
+                      else "."))
     return [{"type": "image", "data": data, "mimeType": "image/jpeg"},
             _text(f"{caption}{dev['name']}: {w}x{h} picture (coordinates are pixels of this picture).{note}")]
 
@@ -287,9 +347,28 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     did = dev["id"]
     ok, error = False, ""
     try:
-        if name not in VIEW_TOOLS and dev.get("mode") == "view":
-            raise Refused(f"{dev['name']} is \"view only\": you may look (screenshot, zoom, ui_tree) and guide the "
-                          "person, not click or type. The person can give you control in Settings -> Devices.")
+        if name not in NO_SCREEN:
+            st = hub().function(dev, "screen")
+            if st != "on":
+                raise Refused(f"{dev['name']}: the Screen function is " + (
+                    "not in the mode of this device (the person changes it in Settings -> Devices)" if st == "harness_off" else
+                    "turned off on the device itself (there: harness-link allow screen)") + ".")
+        if name in TERMINAL_TOOLS:
+            if not hub().online(did):
+                raise Refused(f"{dev['name']} is offline.")
+            try:
+                await hub().need(did, "terminal")
+            except DeviceError as e:                     # the server's own check: not text of the device
+                hint = {"device_off": f" Ask the person to turn it on on {dev['name']} (or do without)."}.get(e.code, "")
+                raise Refused(f"{dev['name']}: {e.message}.{hint}") from None
+            await hub().claude_acted(did, sid, owner, acting=False)
+            res = await _terminal(did, dev, name, args, path)
+            ok = not res.get("isError")
+            return res
+        if name not in VIEW_TOOLS and mode_of(dev) != "control":
+            raise Refused(f"{dev['name']} is \"{MODE_NAMES[mode_of(dev)].lower()}\": you may look (screenshot, zoom, "
+                          "ui_tree) and guide the person, not click or type. The person can give you control in "
+                          "Settings -> Devices.")
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
             d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive)
@@ -310,7 +389,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is offline. Ask the person to {how}, then try again.")
         if hub().paused(did):
             raise DeviceError("paused")
-        acts = name not in LOOKS
+        acts = name not in LOOKS or (name == "screenshot" and args.get("screen") is not None)
         if acts and hub().human_has(did):
             raise Refused(f"The person is using {dev['name']} right now: wait (then take a screenshot), or call "
                           "ask_human if you need them to do this step.")
@@ -367,7 +446,18 @@ async def _answer(did: str, dev: dict, d: dict) -> dict:
 async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
     h = hub()
     if name == "screenshot":
-        return {"content": await _picture(did, dev, "")}
+        if args.get("screen") is None:
+            return {"content": await _picture(did, dev, "")}
+        n = int(_num(args, "screen"))
+        if not _follows(did):                           # an older Harness Link: the screen is a setting
+            return await _switch(did, dev, n)
+        screens = (h.conn(did).hello if h.conn(did) else {}).get("screens") or []
+        if len(screens) < 2:
+            raise Refused(f"{dev['name']} has a single screen.")
+        if n != -1 and n not in [x["i"] for x in screens]:
+            raise Refused(f"{dev['name']} has no screen {n}: " + ", ".join(f"{x['i']} {x['name']}" for x in screens)
+                          + ".")
+        return {"content": await _picture(did, dev, "", display=n)}
     sw, sh = _space(did, dev)
     if name == "zoom":
         x, y = _point(args, sw, sh)
@@ -375,8 +465,10 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         if w < 4 or hh < 4:
             raise Refused("w and h: at least 4 pixels")
         w, hh = min(w, sw - x), min(hh, sh - y)
-        data, zw, zh = await _shot(did, SHOT_MAX_W, {"crop": {"x": x, "y": y, "w": round(w), "h": round(hh)},
-                                                      "sw": sw, "sh": sh})
+        crop: dict = {"crop": {"x": x, "y": y, "w": round(w), "h": round(hh)}, "sw": sw, "sh": sh}
+        if _follows(did) and did in _screen_of:
+            crop["display"] = _screen_of[did]           # the screen of the screenshot it zooms into
+        data, zw, zh = await _shot(did, SHOT_MAX_W, crop)
         return {"content": [{"type": "image", "data": data, "mimeType": "image/jpeg"},
                             _text(f"Zoom on ({x}, {y}) {round(w)}x{round(hh)} of {dev['name']}: {zw}x{zh} picture "
                                   "(not coordinates: click with those of the screenshot).")]}
@@ -388,8 +480,6 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         _blind.pop(did, None)                             # fresh element ids
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
-    if name == "screen":
-        return await _switch(did, dev, int(_num(args, "screen")))
     if name == "apps":
         r = await _req(did, {"t": "apps"})
         apps = [a for a in _list(r.get("apps")) if isinstance(a, dict)][:400]
@@ -423,6 +513,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         return await _after(did, dev, "Done. ", name, args)
     # pointer and keyboard
     inp: dict = {"t": "input", "sw": sw, "sh": sh}
+    if _follows(did) and did in _screen_of:
+        inp["display"] = _screen_of[did]               # the screen of Claude's picture, even if the focus moved
     if name == "click":
         x, y = _point(args, sw, sh)
         button = str(args.get("button") or "left")
@@ -456,6 +548,93 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         inp.update(a="key", keys=keys)
     await _req(did, inp)
     return await _after(did, dev, "Done. ", name, args)
+
+
+def server_path(turn_path: str, raw: str) -> Path:
+    """A path on this server a terminal tool may read or write: inside the workspace; an agent's turn: inside its own
+    folder (its sandbox would not let it reach more)."""
+    from .. import agents, config
+    root = config.workspace().resolve()
+    p = Path(str(raw or "").strip()).expanduser()
+    if not str(raw or "").strip():
+        raise Refused("a path on this server is needed")
+    if not p.is_absolute():
+        p = root / (turn_path or "") / p
+    p = Path(os.path.realpath(p))
+    allowed = root
+    if agents.is_agent_path((turn_path or "").strip("/")):
+        allowed = (root / turn_path.strip("/")).resolve()
+    if p != allowed and allowed not in p.parents:
+        raise Refused(f"{raw[:120]!r} is outside " + ("this agent's folder" if allowed != root else "the workspace") + ".")
+    return p
+
+
+def _cut(t: str) -> str:
+    return t if len(t) <= RUN_OUT_MAX else f"[... {len(t) - RUN_OUT_MAX} characters cut ...]\n" + t[-RUN_OUT_MAX:]
+
+
+async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) -> dict:
+    h = hub()
+    if name == "run":
+        cmd = str(args.get("command") or "").strip()
+        if not cmd:
+            raise Refused("command: what to run")
+        secs = int(min(RUN_MAX_S, max(1, _num(args, "timeout", RUN_DEFAULT_S))))
+        r = await h.request(did, {"t": "exec", "cmd": cmd, "cwd": str(args.get("cwd") or ""), "timeout": secs},
+                            timeout=secs + 30)
+        code = r.get("code")
+        lines = [f"Exit code {code}" + (" (stopped: time limit)" if r.get("timed_out") else "")
+                 + f" on {dev['name']} after {int(r.get('ms') or 0) / 1000:g} s."]
+        if r.get("out"):
+            lines.append("stdout:\n" + _said(_cut(str(r["out"]))))
+        if r.get("err"):
+            lines.append("stderr:\n" + _said(_cut(str(r["err"]))))
+        res = {"content": [_text("\n".join(lines))]}
+        if code != 0:
+            res["isError"] = True
+        return res
+    src, dest = str(args.get("src") or ""), str(args.get("dest") or "")
+    if name == "send_file":
+        p = server_path(turn_path, src)
+        if not p.is_file():
+            raise Refused(f"No file {src[:120]!r} on this server.")
+        size = p.stat().st_size
+        if size > FILE_MAX:
+            raise Refused("That file is too large (4 GB at most).")
+        off = 0
+        with p.open("rb") as f:
+            while True:
+                chunk = await asyncio.to_thread(f.read, FILE_CHUNK)
+                r = await h.request(did, {"t": "file_write", "path": dest, "offset": off, "truncate": off == 0,
+                                          "data": base64.b64encode(chunk).decode()})
+                off += len(chunk)
+                if len(chunk) < FILE_CHUNK:
+                    break
+        return {"content": [_text(f"Copied {p.name} ({off} bytes) to {dev['name']}: "
+                                  + _said(store._text(r.get("path") or dest, 300)))]}
+    p = server_path(turn_path, dest)
+    if p.is_dir():
+        raise Refused(f"{dest[:120]!r} is a folder: give the file name too.")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.part")
+    off, size = 0, 0
+    try:
+        with tmp.open("wb") as f:
+            while True:
+                r = await h.request(did, {"t": "file_read", "path": src, "offset": off, "len": FILE_CHUNK})
+                data = base64.b64decode(str(r.get("data") or ""), validate=False)
+                size = int(r.get("size") or 0)
+                if size > FILE_MAX:
+                    raise Refused("That file is too large (4 GB at most).")
+                await asyncio.to_thread(f.write, data)
+                off += len(data)
+                if r.get("eof") or not data:
+                    break
+        os.replace(tmp, p)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            tmp.unlink()
+    return {"content": [_text(f"Copied {off} bytes from {dev['name']} to {p}.")]}
 
 
 async def _switch(did: str, dev: dict, n: int) -> dict:

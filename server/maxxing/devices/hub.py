@@ -1,8 +1,10 @@
 """The devices' websockets (WS /api/devices/ws, out of each Harness Link): many devices at once, requests with ids.
 
-Server -> device: `shot`, `input`, `tree`, `tap_node`, `set_text`, `apps`, `open`, `tcp` (answered `ok` / `err` with
-the same `id`), `state` (no answer: who is using it), `unpair`. Device -> server: `hello`, `paused`, answers. Binary
-frames, both ways: the bytes of the TCP connections of a browser exit (relay.py). Protocol: link/PROTOCOL.md (v2).
+Server -> device: `shot`, `input`, `tree`, `tap_node`, `set_text`, `apps`, `open`, `tcp`, and (v3) `stream`, `exec`,
+`file_info`, `file_read`, `file_write`, `job`, `job_clean` (answered `ok` / `err` with the same `id`), `state` (no
+answer: who is using it), `pty_size`, `unpair`. Device -> server: `hello` (with `allow`: the functions turned on on the
+device), `paused`, answers. Binary frames, both ways: the bytes of the streams (a browser exit's TCP connections, a
+model server of the computer, a terminal: relay.py). Protocol: link/PROTOCOL.md (v3).
 
 Who has the device: Claude (its tools, `busy` while it acts), or the person (the live view: they take over, then hand
 back with a word). While the person has it, Claude's input is refused.
@@ -19,7 +21,7 @@ from typing import Any, Callable
 
 from starlette.websockets import WebSocketDisconnect
 
-from . import store
+from . import MODE_NAMES, store
 
 log = logging.getLogger("maxxing.devices")
 _ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (kept from the garbage collector)
@@ -33,7 +35,11 @@ LIVE_YIELD_S = 1.0                   # a request of Claude this recent (or still
 HELLO_WRITE_S = 1.0                  # a device's hello is written to devices.json at most once a second, when it changed
 MAX_SCREENS = 16                     # screen numbers 0..15 (store.update refuses others)
 NOTE_MAX = 200
-TIMEOUTS = {"tcp": 20.0, "shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0, "apps": 20.0, "open": 20.0}
+TIMEOUTS = {"tcp": 20.0, "stream": 20.0, "shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0,
+            "apps": 20.0, "open": 20.0, "file_info": 30.0, "file_read": 120.0, "file_write": 120.0, "job_clean": 60.0,
+            "blobs_have": 60.0}
+STREAM_FUNCTION = {"tcp": "browser", "local": "models", "pty": "terminal"}
+MAX_MODELS = 10
 
 
 def finite(v) -> bool:
@@ -120,9 +126,57 @@ class Hub:
         claude = time.time() - self.claude_at.get(device_id, 0) < CLAUDE_BUSY_S
         return {"online": c is not None, "paused": bool(c and c.paused), "human": device_id in self.human,
                 "claude": claude, "used_by": u if u and claude else None, "watched": bool(self.viewers.get(device_id)),
-                "relay": {"open": len(c.streams), "at": c.relay_at or None} if c else None,
-                "hello": ({k: c.hello.get(k) for k in ("v", "os", "arch", "caps", "screen", "note", "screens", "display")}
+                "relay": {"open": sum(1 for x in c.streams.values() if x.kind == "tcp"), "at": c.relay_at or None}
+                if c else None,
+                "hello": ({k: c.hello.get(k) for k in ("v", "os", "arch", "caps", "screen", "note", "screens", "display",
+                                                       "allow", "models")}
                           if c else None)}
+
+    # ---- functions (two keys: Harness and the device) ----
+    def function(self, dev: dict, f: str) -> str:
+        """"on", "harness_off", "device_off", "unsupported" (devices.function_state with the live hello)."""
+        from . import function_state
+        c = self.conns.get(dev["id"])
+        return function_state(dev, c.hello if c else None, f)
+
+    async def need(self, device_id: str, f: str) -> dict:
+        """The device's record when function f is on for both keys; else DeviceError `off` (who turned it off)."""
+        from . import function_state
+        dev = await asyncio.to_thread(store.get, device_id)
+        if dev is None:
+            raise DeviceError("not_found", "no such device")
+        c = self.conns.get(device_id)
+        st = function_state(dev, c.hello if c else None, f)
+        if st == "harness_off":
+            from . import mode_of
+            raise DeviceError("off", f"{f} is not allowed in the {MODE_NAMES[mode_of(dev)]} mode of this device (the "
+                                     "person can change its mode in Settings -> Devices)")
+        if st == "device_off":
+            raise DeviceError("device_off", f"the {f} function is turned off on the device itself (there: "
+                                            f"harness-link allow {f})")
+        if st == "unsupported":
+            raise DeviceError("unsupported", f"this Harness Link is too old for the {f} function: update it")
+        return dev
+
+    async def _functions_moved(self, c: Conn) -> None:
+        """A function turned off (on the device or in Harness): its streams here end."""
+        from . import function_state, relay
+        if not c.streams:
+            return
+        dev = await asyncio.to_thread(store.get, c.id)
+        if dev is None:
+            return
+        for cid, s in list(c.streams.items()):
+            f = STREAM_FUNCTION.get(getattr(s, "kind", "tcp"), "browser")
+            if function_state(dev, c.hello, f) != "on":
+                c.streams.pop(cid, None)
+                await s.close()
+
+    async def functions_changed(self, device_id: str) -> None:
+        """The device's functions changed in Harness."""
+        c = self.conns.get(device_id)
+        if c is not None:
+            await self._functions_moved(c)
 
     # ---- the app's connection ----
     async def serve(self, ws: Any, dev: dict, early: list[str] | None = None) -> None:
@@ -172,7 +226,7 @@ class Hub:
             scr = msg.get("screen") if isinstance(msg.get("screen"), dict) else {}
             screen = {k: scr.get(k) for k in ("w", "h", "scale")
                       if finite(scr.get(k))} or None
-            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:10] if isinstance(x, str)]
+            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:16] if isinstance(x, str)]
             screens = []
             for x in (msg.get("screens") or [])[:MAX_SCREENS] if isinstance(msg.get("screens"), list) else []:
                 if isinstance(x, dict) and isinstance(x.get("i"), int) and not isinstance(x.get("i"), bool) \
@@ -180,10 +234,20 @@ class Hub:
                     screens.append({"i": x["i"], "name": store._text(x.get("name"), 64),
                                     "w": x.get("w") if isinstance(x.get("w"), int) else 0,
                                     "h": x.get("h") if isinstance(x.get("h"), int) else 0, "main": bool(x.get("main"))})
+            from . import FUNCTIONS
+            allow = ([x for x in FUNCTIONS if x in msg["allow"]] if isinstance(msg.get("allow"), list) else None)
+            models = []
+            for x in (msg.get("models") or [])[:MAX_MODELS] if isinstance(msg.get("models"), list) else []:
+                port = x.get("port") if isinstance(x, dict) else None
+                if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
+                    models.append({"name": store._text(x.get("name"), 32), "port": port})
             c.hello = {"v": store._text(msg.get("v"), 32), "os": store._text(msg.get("os"), 16),
                        "arch": store._text(msg.get("arch"), 16), "name": store._text(msg.get("name"), 64),
                        "caps": caps, "screen": screen, "note": store._text(msg.get("note"), NOTE_MAX),
-                       "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None}
+                       "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None,
+                       "allow": allow, "models": models}
+            await self._functions_moved(c)
+            await self._access(c, await asyncio.to_thread(store.get, c.id))   # "power" once it says it knows it
             await self.store_hello(c)
         elif t == "paused":
             c.paused = bool(msg.get("on"))
@@ -198,7 +262,7 @@ class Hub:
         (a flood of hellos costs no write; the latest one is written when the delay is over)."""
         h = c.hello
         fields = {"version": h.get("v"), "arch": h.get("arch"), "caps": h.get("caps"), "screen": h.get("screen"),
-                  "note": h.get("note"), "screens": h.get("screens")}
+                  "note": h.get("note"), "screens": h.get("screens"), "allow": h.get("allow"), "models": h.get("models")}
         if fields == c.stored:
             c.unstored = None
             return
@@ -278,6 +342,17 @@ class Hub:
             await self.send(c, {"t": "unpair"})
         await self._close(c, 4001)
 
+    async def offer_update(self, device_id: str, version: str) -> str:
+        """Tell a connected computer that `version` is available: its window asks the person to type `update`.
+        "sent", "offline" or "unsupported" (an app without the `update` capability: it is added again by hand)."""
+        c = self.conns.get(device_id)
+        if c is None:
+            return "offline"
+        if "update" not in (c.hello.get("caps") or []):
+            return "unsupported"
+        await self.send(c, {"t": "update", "version": version})
+        return "sent"
+
     # ---- requests ----
     async def send(self, c: Conn, msg: dict) -> None:
         async with c.lock:
@@ -296,6 +371,7 @@ class Hub:
             raise Offline()
         if "relay" not in (c.hello.get("caps") or []):
             raise DeviceError("unsupported", "this Harness Link is too old to be a browser exit: update it")
+        await self.need(device_id, "browser")
         if not (c.access and c.access[0]):
             raise DeviceError("refused", "this device is not accepted yet")
         if not relay.public_ip(ip) or port in relay.BLOCKED_PORTS:
@@ -326,6 +402,22 @@ class Hub:
 
     async def open_raw(self, c: Conn, ip: str, port: int):
         """open_tcp without the checks of the device's own addresses (relay.learn_egress)."""
+        return await self._open(c, {"t": "tcp", "ip": ip, "port": port}, "tcp")
+
+    async def open_stream(self, device_id: str, kind: str, **fields):
+        """A stream of protocol v3 (`local`: a model server of the computer, `pty`: a terminal), once its function is on
+        for both keys: a relay.Stream. Offline / DeviceError / TimeoutError."""
+        c = self.conns.get(device_id)
+        if c is None:
+            raise Offline()
+        await self.need(device_id, STREAM_FUNCTION[kind])
+        if not (c.access and c.access[0]):
+            raise DeviceError("refused", "this device is not accepted yet")
+        if c.paused:
+            raise DeviceError("paused", "paused on the device")
+        return await self._open(c, {"t": "stream", "kind": kind, **fields}, kind)
+
+    async def _open(self, c: Conn, msg: dict, kind: str):
         from . import relay
         device_id = c.id
         if self.conns.get(device_id) is not c:
@@ -335,9 +427,10 @@ class Hub:
         c._cids = c._cids % 0xFFFFFFFF + 1
         cid = c._cids
         s = relay.Stream(self, c, cid)
+        s.kind = kind
         c.streams[cid] = s                             # before the request: the device may send bytes right after ok
         try:
-            await self.request(device_id, {"t": "tcp", "c": cid, "ip": ip, "port": port}, relay.OPEN_TIMEOUT)
+            await self.request(device_id, {**msg, "c": cid}, relay.OPEN_TIMEOUT)
         except BaseException:
             c.streams.pop(cid, None)
             s.closed = True
@@ -346,10 +439,11 @@ class Hub:
                 _ENDS.add(t)
                 t.add_done_callback(_ENDS.discard)
             raise
-        fresh = time.time() - c.relay_at > 30 or len(c.streams) == 1   # the device line says "browser exit"
-        c.relay_at = time.time()
-        if fresh:
-            _invalidate()
+        if kind == "tcp":
+            fresh = time.time() - c.relay_at > 30 or len(c.streams) == 1   # the device line says "browser exit"
+            c.relay_at = time.time()
+            if fresh:
+                _invalidate()
         return s
 
     async def _end_quietly(self, c: Conn, cid: int) -> None:
@@ -407,11 +501,14 @@ class Hub:
         """Tell the app whether it is accepted and its mode, when that changed (its terminal says it)."""
         if dev is None:
             return
-        want = (bool(dev.get("confirmed")), "control" if dev.get("mode") == "control" else "view")
+        from . import wire_mode
+        want = (bool(dev.get("confirmed")), wire_mode(dev, c.hello))
         if want != c.access:
             c.access = want
             with contextlib.suppress(Exception):
                 await self.send(c, {"t": "access", "ok": want[0], "mode": want[1]})
+        if "follow" in (c.hello.get("caps") or []):       # it picks its screen by itself (link/screen.go)
+            return
         disp = dev.get("display") if isinstance(dev.get("display"), int) else -1
         if disp != (c.display if c.display is not None else -1) or (c.display is None and disp >= 0):
             c.display = disp
@@ -491,6 +588,8 @@ class Hub:
                     await self.unpair(c.id)
                     continue
                 await self._access(c, known[c.id])    # accepted / mode changed from the CLI
+                if c.streams:                         # a function turned off from the CLI: its streams end
+                    await self._functions_moved(c)
                 if c.busy == (True, "claude"):
                     await self._state(c)
                     if not c.busy[0]:

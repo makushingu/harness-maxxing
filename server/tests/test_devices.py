@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -45,6 +46,7 @@ class FakeDevice:
     def __init__(self, ws, os_name="android", caps=None, screen=(1080, 2400), screens=None) -> None:
         self.ws, self.os, self.caps, self.screen = ws, os_name, caps or CAPS_PHONE, screen
         self.screens, self.display = screens or [], 0          # several screens: [(w, h)], the first is the main one
+        self.focus = -1                                        # cap follow: the screen of the active window
         self.got: list[dict] = []
         self.errors: dict[str, tuple[str, str]] = {}
         self.unpaired = False
@@ -85,13 +87,22 @@ class FakeDevice:
                 code, msg = self.errors[t]
                 ws.send_json({"t": "err", "id": rid, "code": code, "message": msg})
                 continue
+            if "follow" in self.caps and self.screens and t in ("shot", "input"):    # as Harness Link 0.2 (screen.go)
+                want = m.get("display")
+                if want is None and t == "shot" and not m.get("crop") and self.focus >= 0:
+                    want = self.focus
+                if isinstance(want, int) and want != self.display:
+                    self.display = want if 0 <= want < len(self.screens) else 0
+                    self.screen = self.screens[self.display]
+                    self.hello()
+                w, h = self.screen
             if t == "shot":
                 sw = min(int(m.get("max_w") or w), w)
                 sh = round(h * sw / w)
                 if m.get("crop"):
                     sw, sh = m["crop"]["w"] * 2, m["crop"]["h"] * 2
                 ws.send_json({"t": "ok", "id": rid, "jpeg": base64.b64encode(b"\xff\xd8JPEG" + bytes([len(self.got) % 250])).decode(),
-                              "w": sw, "h": sh, "sw_screen": w, "sh_screen": h})
+                              "w": sw, "h": sh, "sw_screen": w, "sh_screen": h, "display": self.display})
             elif t == "tree":
                 ws.send_json({"t": "ok", "id": rid, "sw": m.get("sw"), "sh": m.get("sh"), "nodes": [
                     {"id": "n1", "role": "button", "text": "Send", "desc": "", "b": [10, 20, 100, 40], "click": True},
@@ -328,7 +339,7 @@ def test_removed_from_the_cli_the_app_is_told_too(dv):
 
 @pytest.mark.parametrize("name,args", [("zoom", {"x": 10, "y": 10, "w": float("nan"), "h": 50}),
                                        ("zoom", {"x": 10, "y": 10, "w": 50, "h": float("nan")}),
-                                       ("screen", {"screen": float("inf")})])
+                                       ("screenshot", {"screen": float("inf")})])
 def test_a_number_that_is_not_finite_is_refused(dv, name, args):
     p = _pair(dv, "linux", "laptop", CAPS_PC)
     did = p["device_id"]
@@ -356,14 +367,14 @@ def test_claude_switches_the_screen_itself(dv, capsys):
         assert "0 Display 1 1512x982 main" in listed and "1 Display 2 2560x1440" in listed and "you see 0" in listed
         _call(dv, "sess0s", "screenshot", {"device": did}, tok)
         assert "outside" in _text(_call(dv, "sess0s", "click", {"device": did, "x": 1300, "y": 10}, tok))
-        r = _call(dv, "sess0s", "screen", {"device": did, "screen": 1}, tok)
+        r = _call(dv, "sess0s", "screenshot", {"device": did, "screen": 1}, tok)
         assert not r.get("isError"), r
         assert dev.display == 1 and "Now on screen 1 (Display 2)" in _text(r) and "1280x720 picture" in _text(r)
         assert dv.get("/api/devices").json()["devices"][0]["display"] == 1          # the menus follow
         assert not _call(dv, "sess0s", "click", {"device": did, "x": 1270, "y": 10}, tok).get("isError")
-        assert "no screen 5" in _text(_call(dv, "sess0s", "screen", {"device": did, "screen": 5}, tok))
+        assert "no screen 5" in _text(_call(dv, "sess0s", "screenshot", {"device": did, "screen": 5}, tok))
         store.update(did, mode="view")                                              # looking: allowed in view only
-        assert not _call(dv, "sess0s", "screen", {"device": did, "screen": -1}, tok).get("isError")
+        assert not _call(dv, "sess0s", "screenshot", {"device": did, "screen": -1}, tok).get("isError")
         assert dev.display == 0
         capsys.readouterr()
         assert cli.main(["devices", "list"]) == 0
@@ -1081,7 +1092,9 @@ def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
     for _ in range(5):
         assert dist.app_file("linux-amd64") == cache
     assert len(calls) == 1
+    st = cache.stat()
     cache.write_bytes(b"z" * 4096)                 # changed on disk: hashed again, refused, downloaded again
+    os.utime(cache, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # within one clock tick the date would not move
     import httpx
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
                                                                          request=httpx.Request("GET", url)))
@@ -1134,3 +1147,34 @@ def test_a_damaged_actions_log_does_not_stop_the_log(dv):
     p.write_bytes(b'{"at": 1, "tool": "old"}\n\xff\xfe broken\n')
     store.log_action("dev_x", "click", {"x": 1}, True, 3)
     assert json.loads(p.read_text(errors="replace").strip().split("\n")[-1])["tool"] == "click"
+
+
+def test_harness_link_follows_the_active_window(dv, capsys):
+    """Harness Link 0.2 (cap follow): the screen of the active window, nothing to choose; a click goes to the screen of
+    Claude's last picture; screenshot `screen` looks at another one; no display frame, no choice in the menus."""
+    from maxxing import cli
+    caps = CAPS_PC + ["follow"]
+    p = _pair(dv, "darwin", "mac", caps)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "darwin", caps, screens=[(1512, 982), (2560, 1440)]).start()
+        _online(dv, did)
+        tok = turns.write_turn("sessfw", T)
+        listed = _text(_call(dv, "sessfw", "devices", token=tok))
+        assert "screenshots follow the active window" in listed
+        dev.focus = 1                                          # the person works on the second screen
+        r = _call(dv, "sessfw", "screenshot", {"device": did}, tok)
+        assert dev.display == 1 and "Screen 1 (Display 2) of 2" in _text(r) and "void" not in _text(r), _text(r)
+        dev.focus = 0                                          # the focus moves before Claude clicks
+        r = _call(dv, "sessfw", "click", {"device": did, "x": 1270, "y": 10}, tok)
+        assert dev.of("input")[-1]["display"] == 1             # the click stays on the screen of the picture
+        assert dev.display == 0 and "the active window is there now" in _text(r), _text(r)   # its picture follows
+        r = _call(dv, "sessfw", "zoom", {"device": did, "x": 10, "y": 10, "w": 100, "h": 100}, tok)
+        assert dev.of("shot")[-1]["display"] == 0 and not r.get("isError")
+        r = _call(dv, "sessfw", "screenshot", {"device": did, "screen": 1}, tok)
+        assert dev.of("shot")[-1]["display"] == 1 and "Screen 1 (Display 2) of 2." in _text(r)
+        assert "no screen 5" in _text(_call(dv, "sessfw", "screenshot", {"device": did, "screen": 5}, tok))
+        assert not dev.of("display")                           # Harness never sends a screen choice to it
+        assert (store.get(did) or {}).get("display") in (None, -1)
+        capsys.readouterr()
+        assert cli.main(["devices", "screen", did, "1"]) == 0 and "nothing to choose" in capsys.readouterr().out

@@ -161,6 +161,42 @@ func (b *x11Backend) monitors(rw, rh int) []display {
 	return l
 }
 
+// Focus: the monitor holding the middle of the active window (_NET_ACTIVE_WINDOW of the window manager), else the
+// pointer.
+func (b *x11Backend) Focus() int {
+	inf := b.Info()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(inf.Displays) < 2 || b.conn == nil {
+		return -1
+	}
+	if win := b.activeWindow(); win != 0 {
+		if g, err := xproto.GetGeometry(b.conn, xproto.Drawable(win)).Reply(); err == nil && g.Width > 1 && g.Height > 1 {
+			if t, err := xproto.TranslateCoordinates(b.conn, win, b.root, 0, 0).Reply(); err == nil {
+				if i := displayAt(inf.Displays, int(t.DstX)+int(g.Width)/2, int(t.DstY)+int(g.Height)/2); i >= 0 {
+					return i
+				}
+			}
+		}
+	}
+	if p, err := xproto.QueryPointer(b.conn, b.root).Reply(); err == nil {
+		return displayAt(inf.Displays, int(p.RootX), int(p.RootY))
+	}
+	return -1
+}
+
+func (b *x11Backend) activeWindow() xproto.Window {
+	a, err := xproto.InternAtom(b.conn, true, uint16(len("_NET_ACTIVE_WINDOW")), "_NET_ACTIVE_WINDOW").Reply()
+	if err != nil || a.Atom == 0 {
+		return 0
+	}
+	p, err := xproto.GetProperty(b.conn, false, b.root, a.Atom, xproto.AtomWindow, 0, 1).Reply()
+	if err != nil || p.Format != 32 || len(p.Value) < 4 {
+		return 0
+	}
+	return xproto.Window(xgb.Get32(p.Value))
+}
+
 func (b *x11Backend) SetDisplay(i int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

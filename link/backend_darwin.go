@@ -70,6 +70,18 @@ var (
 	ucKeyTranslate                func(layout uintptr, code, action uint16, mods, kbdType, opts uint32, dead *uint32, max uintptr, n *uintptr, out *uint16) int32
 	tisUnicodeLayoutKey           uintptr
 
+	cgWindowListCopyWindowInfo    func(opts uint32, rel uint32) uintptr
+	cgRectMakeWithDictionaryRep   func(dict uintptr, r *cgRect) bool
+	cgEventCreate                 func(src uintptr) uintptr
+	cgEventGetLocation            func(ev uintptr) cgPoint
+	cfArrayGetCount               func(uintptr) int
+	cfArrayGetValueAtIndex        func(uintptr, int) uintptr
+	cfDictionaryGetValue          func(dict, key uintptr) uintptr
+	cfNumberGetValue              func(num uintptr, typ int, out unsafe.Pointer) bool
+	kCGWindowLayer                uintptr
+	kCGWindowBounds               uintptr
+	kCGWindowAlpha                uintptr
+
 	cgLoadErr  error
 	cgLoadOnce sync.Once
 )
@@ -116,6 +128,22 @@ func loadCG() error {
 		optional(cg, &cgPreflightScreenCaptureAcc, "CGPreflightScreenCaptureAccess")
 		optional(cg, &cgRequestScreenCaptureAcc, "CGRequestScreenCaptureAccess")
 		optional(cg, &cgRequestPostEventAccess, "CGRequestPostEventAccess")
+		optional(cg, &cgWindowListCopyWindowInfo, "CGWindowListCopyWindowInfo")
+		optional(cg, &cgRectMakeWithDictionaryRep, "CGRectMakeWithDictionaryRepresentation")
+		optional(cg, &cgEventCreate, "CGEventCreate")
+		optional(cg, &cgEventGetLocation, "CGEventGetLocation")
+		for _, k := range []struct {
+			p    *uintptr
+			name string
+		}{{&kCGWindowLayer, "kCGWindowLayer"}, {&kCGWindowBounds, "kCGWindowBounds"}, {&kCGWindowAlpha, "kCGWindowAlpha"}} {
+			if p, err := purego.Dlsym(cg, k.name); err == nil {
+				*k.p = deref(p)
+			}
+		}
+		optional(cf, &cfArrayGetCount, "CFArrayGetCount")
+		optional(cf, &cfArrayGetValueAtIndex, "CFArrayGetValueAtIndex")
+		optional(cf, &cfDictionaryGetValue, "CFDictionaryGetValue")
+		optional(cf, &cfNumberGetValue, "CFNumberGetValue")
 		purego.RegisterLibFunc(&cfRelease, cf, "CFRelease")
 		purego.RegisterLibFunc(&cfDataGetBytePtr, cf, "CFDataGetBytePtr")
 		if ax, err := purego.Dlopen(axPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
@@ -196,6 +224,70 @@ func (b *macBackend) screens() ([]macScreen, []display, int) {
 }
 
 func (b *macBackend) SetDisplay(i int) { b.want.Store(int32(i)) }
+
+// Focus: the screen holding the middle of the frontmost normal window (the window list is ordered front to back;
+// layer 0 = app windows, not the menu bar nor the Dock), else the pointer. Window bounds need no permission.
+func (b *macBackend) Focus() int {
+	ms, _, _ := b.screens()
+	if len(ms) < 2 {
+		return -1
+	}
+	at := func(x, y float64) int {
+		for i, m := range ms {
+			if x >= m.bounds.X && x < m.bounds.X+m.bounds.W && y >= m.bounds.Y && y < m.bounds.Y+m.bounds.H {
+				return i
+			}
+		}
+		return -1
+	}
+	if r, ok := frontWindow(); ok {
+		if i := at(r.X+r.W/2, r.Y+r.H/2); i >= 0 {
+			return i
+		}
+	}
+	if cgEventCreate != nil && cgEventGetLocation != nil {
+		if ev := cgEventCreate(0); ev != 0 {
+			p := cgEventGetLocation(ev)
+			cfRelease(ev)
+			return at(p.X, p.Y)
+		}
+	}
+	return -1
+}
+
+func frontWindow() (cgRect, bool) {
+	if cgWindowListCopyWindowInfo == nil || cgRectMakeWithDictionaryRep == nil || cfArrayGetCount == nil ||
+		cfArrayGetValueAtIndex == nil || cfDictionaryGetValue == nil || cfNumberGetValue == nil ||
+		kCGWindowLayer == 0 || kCGWindowBounds == 0 {
+		return cgRect{}, false
+	}
+	const onScreenOnly, excludeDesktop = 1 << 0, 1 << 4
+	const sint32, float64Type = 3, 6
+	list := cgWindowListCopyWindowInfo(onScreenOnly|excludeDesktop, 0)
+	if list == 0 {
+		return cgRect{}, false
+	}
+	defer cfRelease(list)
+	for i, n := 0, cfArrayGetCount(list); i < n; i++ {
+		w := cfArrayGetValueAtIndex(list, i)
+		var layer int32
+		if v := cfDictionaryGetValue(w, kCGWindowLayer); v == 0 || !cfNumberGetValue(v, sint32, unsafe.Pointer(&layer)) || layer != 0 {
+			continue
+		}
+		if kCGWindowAlpha != 0 {
+			var alpha float64
+			if v := cfDictionaryGetValue(w, kCGWindowAlpha); v != 0 && cfNumberGetValue(v, float64Type, unsafe.Pointer(&alpha)) && alpha < 0.1 {
+				continue
+			}
+		}
+		var r cgRect
+		if v := cfDictionaryGetValue(w, kCGWindowBounds); v == 0 || !cgRectMakeWithDictionaryRep(v, &r) || r.W < 80 || r.H < 60 {
+			continue
+		}
+		return r, true
+	}
+	return cgRect{}, false
+}
 
 // geometry returns a display in pixels and in points.
 func geometry(id uint32) (pw, ph int, ptw, pth float64) {

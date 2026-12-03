@@ -8,9 +8,10 @@ Claude uses them with the tools of the `harness-devices` MCP server, never with 
     maxxing devices confirm ID [--refuse]       accept (or refuse) a device that paired and waits
     maxxing devices remove ID                   remove it: its app forgets this server and stops
     maxxing devices rename ID NAME
-    maxxing devices mode ID view|control        view: Claude looks and guides; control: it clicks and types
-    maxxing devices screen ID N|main            a computer with several screens: the one Claude sees and uses (and
-                                                the live view shows); `list` shows their numbers
+    maxxing devices mode ID view|power|control  view: Claude looks and guides; power: + the computer's models, renders
+                                                and connection (browser exit); control: + clicks, typing, terminal
+    maxxing devices screen ID N|main            an older Harness Link (before 0.2) with several screens: the one
+                                                Claude sees and uses; Harness Link 0.2 follows the active window
     maxxing devices access ID --all | [--project NAME ...] [--agent PATH ...]
                                                 who may use it: every project and agent, or the ones named (an agent
                                                 also needs it in its agent.json `devices`, unless it is free and named
@@ -42,10 +43,11 @@ def _configure(p) -> None:
     s = sub.add_parser("rename", help="rename a device")
     s.add_argument("id")
     s.add_argument("name")
-    s = sub.add_parser("mode", help="view (Claude looks) or control (Claude acts)")
+    s = sub.add_parser("mode", help="view (Claude looks), power (+ the computer's models, renders and connection) or "
+                                    "control (+ clicks, typing, terminal)")
     s.add_argument("id")
-    s.add_argument("mode", choices=["view", "control"])
-    s = sub.add_parser("screen", help="several screens: the one Claude sees and uses")
+    s.add_argument("mode", choices=["view", "power", "control"])
+    s = sub.add_parser("screen", help="several screens, Harness Link before 0.2: the one Claude sees and uses")
     s.add_argument("id")
     s.add_argument("screen", help="the screen number (maxxing devices list) or main")
     s = sub.add_parser("access", help="which projects and agents may use it")
@@ -53,6 +55,9 @@ def _configure(p) -> None:
     s.add_argument("--all", action="store_true", help="every project and agent")
     s.add_argument("--project", action="append", default=[], help="a project name (repeatable)")
     s.add_argument("--agent", action="append", default=[], help="an agent path, projects/<p>/topics/<t>/agents/<a>")
+    s = sub.add_parser("functions", help="what Claude may use on it now: its mode, and what the device itself turned off "
+                                         "(there: harness-link deny / allow ...)")
+    s.add_argument("id")
     sub.add_parser("enable", help="switch the feature on (Settings -> Features)")
     sub.add_parser("disable", help="switch the feature off")
 
@@ -97,8 +102,14 @@ def _handler(a) -> int:
                 print(f"{d['id']}  {d['name']}  ({devices.OS_NAMES.get(d['os'], d['os'])}"
                       f"{', ' + d['version'] if d.get('version') else ''})  {d['mode']}  "
                       f"access: {', '.join(d.get('scope') or []) or 'nobody'}  {state}")
+                print("    functions: " + ", ".join(
+                    f + ("" if devices.function_state(d, None, f) == "on" else
+                         " (off on the device)" if devices.function_state(d, None, f) == "device_off" else " (off)")
+                    for f in devices.FUNCTIONS if devices.function_state(d, None, f) in ("on", "device_off")))
                 screens = d.get("screens") or []             # as the app last described them
                 if len(screens) > 1:
+                    if "follow" in (d.get("caps") or []):
+                        print("    screens (Harness Link shows the one of the active window):")
                     cur = d.get("display") if isinstance(d.get("display"), int) and d["display"] >= 0 else \
                         next((x["i"] for x in screens if x.get("main")), 0)
                     for x in screens:
@@ -149,7 +160,7 @@ def _handler(a) -> int:
             return 0
         if cmd == "mode":
             store.update(dev["id"], mode=a.mode)
-            print(f"{dev['name']}: {'view only' if a.mode == 'view' else 'control'}")
+            print(f"{dev['name']}: {devices.MODE_NAMES[a.mode]}")
             return 0
         if cmd == "screen":
             want = a.screen.strip().lower()
@@ -157,9 +168,22 @@ def _handler(a) -> int:
                 print("screen: a number (maxxing devices list) or main", file=sys.stderr)
                 return 1
             n = -1 if want == "main" else int(want)
+            if "follow" in (dev.get("caps") or []):
+                print(f"{dev['name']}: Harness Link shows the screen of the active window by itself, nothing to choose "
+                      "(Claude looks at another one with screenshot `screen`)")
+                return 0
             out = store.update(dev["id"], display=n)
             print(f"{dev['name']}: " + ("the main screen" if out.get("display", -1) < 0 else f"screen {out['display']}") +
                   " (Harness Link switches within a few seconds)")
+            return 0
+        if cmd == "functions":
+            print(f"{dev['name']}: {devices.MODE_NAMES[devices.mode_of(dev)]} mode (maxxing devices mode ID view|power|control)")
+            for f in devices.FUNCTIONS:
+                st = devices.function_state(dev, None, f)
+                what = {"on": "on", "harness_off": "not in this mode",
+                        "device_off": f"turned off on the device (there: harness-link allow {f})",
+                        "unsupported": "the device's Harness Link is too old"}[st]
+                print(f"  {f:9} {what}")
             return 0
         if cmd == "access":
             scope = ["*"] if a.all else [f"project:{p}" for p in a.project] + [f"agent:{p.strip('/')}" for p in a.agent]

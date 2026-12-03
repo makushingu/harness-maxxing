@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
-import type { Device, DeviceAsk, DeviceInvite, DevicesStatus, Ok, SessionDevices } from '../types'
+import type { Device, DeviceAsk, DeviceInvite, DeviceMode, DevicesStatus, Ok, SessionDevices } from '../types'
 import { useMut } from './util'
 
 // Devices (api/devices.py): the person's computers and phones running Harness Link. The bus topic `devices` refreshes
@@ -27,9 +27,9 @@ export function useConfirmDevice() {
   })
 }
 
-/** Rename, change its rights or who may use it. */
+/** Rename, change its rights, who may use it or its functions. */
 export function useSaveDevice() {
-  return useMut(({ id, ...v }: { id: string; name?: string; mode?: 'view' | 'control'; scope?: string[]; display?: number }) => api.put<Device>(`/api/devices/${seg(id)}`, v), {
+  return useMut(({ id, ...v }: { id: string; name?: string; mode?: DeviceMode; scope?: string[]; display?: number }) => api.put<Device>(`/api/devices/${seg(id)}`, v), {
     invalidate: [deviceKeys.all, ['agents', 'one']],
     optimistic: ({ id, ...v }) => [{ key: deviceKeys.status, update: (s?: DevicesStatus) => s && { ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, ...v } : d)) } }],
   })
@@ -37,6 +37,12 @@ export function useSaveDevice() {
 
 export function useRemoveDevice() {
   return useMut((id: string) => api.del<Ok>(`/api/devices/${seg(id)}`), { invalidate: [deviceKeys.all, ['agents', 'one']] })
+}
+
+/** Offer the latest Harness Link to a connected computer: its window asks the person to type `update`. "unsupported"
+ *  (a phone, an app too old to update itself) and "offline": the device is added again instead. */
+export function useUpdateDevice() {
+  return useMut((id: string) => api.post<{ status: 'sent' | 'offline' | 'unsupported'; version?: string }>(`/api/devices/${seg(id)}/update`, {}))
 }
 
 /** What a session's line shows: the devices its Claude uses now and its requests waiting. */

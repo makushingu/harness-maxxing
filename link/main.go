@@ -25,12 +25,19 @@ const usage = `Usage: harness-link [command]
                         printing what it does; pairs first with the server written into this download
   pair SERVER CODE      pair with SERVER (https://...) using a one-time CODE from Harness, then run
   status                print the saved pairing (without the token) and what this computer allows
+  functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
+  allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
+  deny FUNCTION...      turn functions off
+  update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove the pairing, the configuration and the installed copy
   version               print the version
 `
 
 func main() {
 	code := runMain(func() int { return realMain(os.Args[1:]) })
+	if p, _ := relaunchPath.Load().(string); p != "" { // updated: the new version takes over this terminal
+		code = relaunch(p)
+	}
 	exitPause()
 	os.Exit(code)
 }
@@ -60,7 +67,7 @@ func realMain(args []string) int {
 			return 2
 		}
 		manual = &Trailer{Server: srv, Code: strings.TrimSpace(args[2])}
-	case "status", "uninstall":
+	case "status", "uninstall", "functions", "allow", "deny", "update":
 	default:
 		cliOutput(usage)
 		return 2
@@ -71,11 +78,19 @@ func realMain(args []string) int {
 		return 1
 	}
 	switch cmd {
+	case "functions", "allow", "deny":
+		if err := ensureDir(dir); err != nil {
+			fatal("Cannot create " + dir + ": " + err.Error())
+			return 1
+		}
+		return cliFunctions(dir, cmd, args[1:])
 	case "status":
 		cliOutput(statusText(dir))
 		return 0
 	case "uninstall":
 		return doUninstall(dir)
+	case "update":
+		return cliUpdate(dir)
 	}
 
 	if err := ensureDir(dir); err != nil {
@@ -110,6 +125,7 @@ func realMain(args []string) int {
 		install: os.Getenv("HARNESS_LINK_NO_INSTALL") != "1"}
 	if stdinIsTerminal() {
 		o.confirm = askYes
+		o.commands = os.Stdin
 	}
 	code := runAgent(ctx, o)
 	if ctx.Err() != nil {
@@ -127,6 +143,8 @@ type runOpts struct {
 	install bool // copy the app to its install path, remove the login entry of older versions (off in tests)
 	// confirm asks the person before replacing a pairing with another server (nil: no terminal, never replace)
 	confirm func(question string) bool
+	// commands is what the person types in the window ("allow terminal"...); nil: no terminal
+	commands io.Reader
 }
 
 // stdinIsTerminal: someone can answer a question typed in this window.
@@ -208,10 +226,26 @@ func runAgent(ctx context.Context, o runOpts) int {
 	}
 
 	logf("live log started")
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	a := newAgent(cfg, o.be, logf)
 	a.say = say
+	a.stop = cancel
+	a.fn = newFunctions(o.dir, cfg.Server)
+	say(lInfo, functionsLine(a.fn.snapshot()))
+	go safely(logf, "sweep", func() {
+		if n := sweepWork(); n > 0 {
+			logf("removed %d render folders older than a day", n)
+		}
+	})
+	if o.commands != nil {
+		go safely(logf, "typed commands", func() { a.typedCommands(ctx, o.commands) })
+	}
 	err = a.run(ctx)
 	switch {
+	case relaunchPath.Load() != nil:
+		logf("updated: restarting")
+		return 0
 	case errors.Is(err, errRevoked), errors.Is(err, errUnpaired):
 		logf("%v: removing the pairing", err)
 		_ = deleteConfig(o.dir)
@@ -264,6 +298,12 @@ func statusText(dir string) string {
 	if inf.Note != "" {
 		fmt.Fprintf(&b, "note: %s\n", inf.Note)
 	}
+	srv := ""
+	if cfg != nil {
+		srv = cfg.Server
+	}
+	on, _ := loadFunctions(dir, srv)
+	b.WriteString("\nfunctions:\n" + functionsText(on))
 	return b.String()
 }
 

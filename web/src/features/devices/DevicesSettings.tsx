@@ -4,10 +4,10 @@
 // of a request's notification); ?add=1 opens "Add a device".
 import * as React from 'react'
 import { useSearchParams } from 'react-router'
-import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, Trash2 } from 'lucide-react'
+import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, SquareTerminal, Trash2 } from 'lucide-react'
 import { useLang, useT, type TFn, type TKey } from '@/i18n'
-import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useWorkspace } from '@/lib/queries'
-import type { Device, DeviceAction, DeviceInvite, DeviceOs, DevicesStatus } from '@/lib/types'
+import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useUpdateDevice, useWorkspace } from '@/lib/queries'
+import type { Device, DeviceAction, DeviceFunction, DeviceInvite, DeviceMode, DeviceOs, DevicesStatus } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge, Button, Checkbox, CopyButton, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Segmented, Select, Skeleton, StatusDot, confirm } from '@/components/ui'
@@ -16,16 +16,19 @@ import { Callout } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { DevicesFeature } from './DevicesFeature'
 import { DeviceWindow } from './DeviceWindow'
-import { ScreenPick } from './DeviceLive'
+import { ScreenPick, followsScreens } from './DeviceLive'
 
 type Tab = 'windows' | 'darwin' | 'linux' | 'android'
+
+const DeviceTerminal = React.lazy(() => import('./DeviceTerminal'))
 
 export function DevicesSettingsSection() {
   const t = useT()
   const [params, setParams] = useSearchParams()
   const { data: s } = useSettings()
   const on = !!s?.devices_feature
-  const [adding, setAdding] = React.useState(params.get('add') === '1')
+  // true, or the system of a device added again to update it (the dialog opens on its tab)
+  const [adding, setAdding] = React.useState<boolean | DeviceOs>(params.get('add') === '1')
   const { data: st } = useDevices(on, adding ? 2000 : false)
   const watch = params.get('watch') || ''
   const watched = st?.devices.find((d) => d.id === watch)
@@ -56,7 +59,7 @@ export function DevicesSettingsSection() {
         {devices.length ? (
           <>
             <div className="divide-y" data-testid="devices-list">
-              {devices.map((d) => <Row key={d.id} d={d} st={st} onWatch={() => setWatch(d.id)} />)}
+              {devices.map((d) => <Row key={d.id} d={d} st={st} onWatch={() => setWatch(d.id)} onAddAgain={() => setAdding(d.os)} />)}
             </div>
             <p className="mt-4 border-t pt-3 text-[12px] text-muted-foreground">{t('devices.access.agentsNote')}</p>
           </>
@@ -65,7 +68,7 @@ export function DevicesSettingsSection() {
         )}
       </SettingsCard>
       <Actions st={st} />
-      <AddDevice open={adding} onOpenChange={setAdding} st={st} />
+      <AddDevice open={!!adding} os={typeof adding === 'string' ? adding : undefined} onOpenChange={setAdding} st={st} />
       {watch && <DeviceWindow id={watch} name={watched?.name} open onOpenChange={(v) => !v && setWatch(null)} />}
     </SectionStack>
   )
@@ -101,15 +104,17 @@ function Waiting({ d }: { d: Device }) {
   )
 }
 
-function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => void }) {
+function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onWatch: () => void; onAddAgain: () => void }) {
   const t = useT()
   const lang = useLang()
   const save = useSaveDevice()
   const remove = useRemoveDevice()
   const [renaming, setRenaming] = React.useState(false)
+  const [terminal, setTerminal] = React.useState(false)
+  const termOn = d.online && d.function_states?.terminal === 'on'
   const note = d.hello?.note || d.note
   const outdated = !!st.latest && !!d.version && cmpVersion(d.version, st.latest) < 0
-  const several = (d.hello?.screens ?? d.screens ?? []).length > 1
+  const several = (d.hello?.screens ?? d.screens ?? []).length > 1 && !followsScreens(d)
   const state = d.paused ? t('devices.paused') : d.human ? t('devices.human') : d.claude ? t('devices.claude') : d.online ? t('devices.online') : t('devices.offline', { ago: fmtRelative(d.last_seen, lang) })
   return (
     <div className="grid gap-3 py-4 first:pt-0 last:pb-0" data-testid="device-row">
@@ -133,6 +138,11 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
             )}
           </span>
         </div>
+        {termOn && (
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTerminal(true)} data-testid="device-terminal-open">
+            <SquareTerminal /> <span className="max-sm:sr-only">{t('devices.terminal')}</span>
+          </Button>
+        )}
         <Button size="sm" variant="outline" className="shrink-0" disabled={!d.online} onClick={onWatch} data-testid="device-watch">
           <Eye /> <span className="max-sm:sr-only">{t('devices.watch')}</span>
         </Button>
@@ -161,17 +171,8 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
       </div>
       {!d.online && <p className="text-[12px] text-muted-foreground sm:pl-12">{t(d.os === 'android' ? 'devices.offlineHelp.android' : 'devices.offlineHelp')}</p>}
       <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:pl-12">
-        <Field label={t('devices.mode.label')} hint={d.mode === 'view' ? t('devices.mode.viewDesc') : undefined}>
-          <Segmented
-            size="sm"
-            value={d.mode}
-            onChange={(mode) => save.mutate({ id: d.id, mode })}
-            aria-label={t('devices.mode.label')}
-            options={[
-              { value: 'view', label: t('devices.mode.view') },
-              { value: 'control', label: t('devices.mode.control') },
-            ]}
-          />
+        <Field label={t('devices.mode.label')}>
+          <Mode d={d} onChange={(mode) => save.mutate({ id: d.id, mode })} />
         </Field>
         {several && (
           <Field label={t('devices.live.screen')} hint={t('devices.live.screenHelp')}>
@@ -183,8 +184,54 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
         </Field>
       </dl>
       {note && <p className="text-[12px] text-warning sm:pl-12">{t('devices.note', { note })}</p>}
-      {outdated && <p className="text-[12px] text-muted-foreground sm:pl-12">{t('devices.outdated', { version: st.latest })}</p>}
+      <Missing d={d} />
+      {outdated && <Outdated d={d} latest={st.latest} onAddAgain={onAddAgain} />}
       <Rename d={d} open={renaming} onOpenChange={setRenaming} />
+      {terminal && (
+        <React.Suspense fallback={null}>
+          <DeviceTerminal d={d} open={terminal} onOpenChange={setTerminal} />
+        </React.Suspense>
+      )}
+    </div>
+  )
+}
+
+const FUNCTIONS: DeviceFunction[] = ['screen', 'browser', 'models', 'compute', 'terminal']
+const MODES: DeviceMode[] = ['view', 'power', 'control']
+
+/** What Claude may do there: three modes, each one a few words; the device can still turn a function off itself. */
+function Mode({ d, onChange }: { d: Device; onChange: (m: DeviceMode) => void }) {
+  const t = useT()
+  const phone = d.os === 'android'
+  return (
+    <div className="grid w-full gap-1.5" data-testid="device-mode" data-tour="device-functions">
+      <Segmented
+        size="sm"
+        value={d.mode}
+        onChange={onChange}
+        aria-label={t('devices.mode.label')}
+        options={MODES.map((m) => ({ value: m, label: t(`devices.mode.${m}` as TKey) }))}
+      />
+      <p className="text-[12px] text-muted-foreground">{t(`devices.mode.${d.mode}Desc${phone && d.mode !== 'view' ? '.phone' : ''}` as TKey)}</p>
+    </div>
+  )
+}
+
+/** The functions of its mode that do not work there now: turned off on the device itself, or an app too old. */
+function Missing({ d }: { d: Device }) {
+  const t = useT()
+  if (!d.online) return null
+  const list: DeviceFunction[] = d.os === 'android' ? ['screen', 'browser'] : FUNCTIONS
+  const off = list.filter((f) => d.function_states?.[f] === 'device_off')
+  const old = list.filter((f) => d.function_states?.[f] === 'unsupported')
+  const names = (l: DeviceFunction[]) => l.map((f) => t(`devices.fn.${f}` as TKey)).join(', ')
+  if (!off.length && !old.length) return null
+  return (
+    <div className="grid gap-0.5 text-[12px] text-warning sm:pl-12" data-testid="device-missing">
+      {off.length > 0 && (
+        <p>{d.os === 'android' ? t('devices.fn.deviceOff.android', { names: names(off) }) : t('devices.fn.deviceOff', { names: names(off), cmd: `harness-link allow ${off.join(' ')}` })}</p>
+      )}
+      {old.length > 0 && <p>{t('devices.fn.unsupported', { names: names(old) })}</p>}
     </div>
   )
 }
@@ -291,7 +338,27 @@ const TARGET_OF: Record<Tab, string[]> = {
 }
 
 /** A one-time code, the command or the QR code of each system, a countdown; the device that pairs shows up here. */
-function AddDevice({ open, onOpenChange, st }: { open: boolean; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
+/** A newer Harness Link: "Update" asks a connected computer that can update itself (the person types `update` in its
+ *  window); a phone, an older app or a device offline is added again, on its own tab. */
+function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddAgain: () => void }) {
+  const t = useT()
+  const update = useUpdateDevice()
+  const [sent, setSent] = React.useState(false)
+  const go = () =>
+    update.mutate(d.id, { onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()) })
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground sm:pl-12" data-testid="device-outdated">
+      <span className="min-w-0">{sent ? t('devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
+      {!sent && (
+        <Button size="sm" variant="outline" loading={update.isPending} onClick={go} data-testid="device-update">
+          <Download className="size-3.5" /> {t('devices.update')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceOs; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
   const t = useT()
   const make = useNewInvite()
   const [inv, setInv] = React.useState<DeviceInvite | null>(null)
@@ -301,6 +368,7 @@ function AddDevice({ open, onOpenChange, st }: { open: boolean; onOpenChange: (v
   const fresh = React.useCallback(() => make.mutate({}, { onSuccess: setInv }), [make])
   React.useEffect(() => {
     if (!open) return setInv(null)
+    if (os && os in TARGET_OF) setTab(os as Tab)
     known.current = new Set(st.devices.map((d) => d.id))
     fresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -448,9 +516,11 @@ function actionText(t: TFn, a: DeviceAction): string {
       return g.name || g.app ? t('devices.act.openNamed', { name: g.name || g.app }) : t('devices.act.open')
     case 'wait':
       return t('devices.act.wait', { s: g.s || '' })
-    case 'screen':
+    case 'screen': // the tool of Harness Link before 0.2; since then a screenshot with `screen`
       return t('devices.act.screen', { n: g.screen === '-1' ? t('devices.live.main') : g.screen })
-    case 'screenshot': case 'zoom': case 'scroll': case 'drag': case 'move': case 'long_press': case 'ui_tree':
+    case 'screenshot':
+      return g.screen ? t('devices.act.screen', { n: g.screen === '-1' ? t('devices.live.main') : g.screen }) : t('devices.act.screenshot')
+    case 'zoom': case 'scroll': case 'drag': case 'move': case 'long_press': case 'ui_tree':
     case 'tap_element': case 'set_text': case 'apps': case 'ask_human': case 'devices':
       return t(`devices.act.${a.tool}` as TKey)
     default:

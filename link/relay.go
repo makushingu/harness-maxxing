@@ -9,11 +9,16 @@ package main
 // The boundary holds here, whatever the server says: only addresses of the public internet (never the house's
 // network, this computer and its on-link networks, a VPN's private range), never port 25 (mail), and only while this
 // computer is accepted. Nothing listens; the app only connects out.
+//
+// The same streams carry two more kinds (protocol v3, {"t":"stream","kind",...}), each only while its function is on
+// on this computer (functions.go): `local` = a model server of this computer (127.0.0.1, only a port found by
+// models.go), `pty` = an interactive terminal (the Terminal function, pty_*.go), resized by {"t":"pty_size"}.
 
 import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
@@ -36,7 +41,17 @@ const (
 	relayDial         = 10 * time.Second // connect timeout (the server waits 12 s)
 	relayIdle         = 10 * time.Minute // no byte either way for this long: closed
 	relayQuietLog     = 5 * time.Minute  // the live log says "Browser exit" again after this long without a connection
+	ptyIdle           = 30 * time.Minute // a terminal with no byte either way for this long: closed
 )
+
+// endpoint is the local side of a stream: a TCP connection or a terminal.
+type endpoint interface {
+	io.ReadWriteCloser
+}
+
+type resizer interface {
+	Resize(cols, rows int) error
+}
 
 // refusedNets are not on the public internet, or reach something private through a translation.
 var refusedNets = func() []netip.Prefix {
@@ -121,8 +136,9 @@ func publicAddr(ip string) (netip.Addr, bool) {
 
 type relayConn struct {
 	c    uint32
+	kind string          // tcp, local or pty
 	ws   *websocket.Conn // the control connection it was opened on: its bytes never go on a newer one
-	tcp  net.Conn
+	tcp  endpoint        // the local side (a TCP connection, a terminal)
 	in   chan []byte // from the server, to the site
 	once sync.Once
 	done chan struct{} // closed by drop
@@ -188,12 +204,12 @@ type relay struct {
 	dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	mu      sync.Mutex
 	conns   map[uint32]*relayConn
-	lastUse time.Time
+	lastUse map[string]time.Time // kind -> its latest stream (the live log says it again after relayQuietLog)
 }
 
 func newRelay(a *agent) *relay {
 	d := &net.Dialer{Timeout: relayDial}
-	return &relay{a: a, dial: d.DialContext, conns: map[uint32]*relayConn{}}
+	return &relay{a: a, dial: d.DialContext, conns: map[uint32]*relayConn{}, lastUse: map[string]time.Time{}}
 }
 
 func relayFrame(op byte, c uint32, data []byte) []byte {
@@ -230,14 +246,64 @@ func (r *relay) open(ws *websocket.Conn, req request) {
 			r.a.write(ws, map[string]any{"t": "ok", "id": req.ID})
 		}
 	}
-	if req.C == 0 || req.Port <= 0 || req.Port > 65535 {
-		reply(badRequest("tcp needs c, ip and port"))
+	if req.Kind == "" && req.T == "tcp" {
+		req.Kind = "tcp"
+	}
+	if req.C == 0 {
+		reply(badRequest("stream needs c"))
 		return
 	}
-	addr, ok := relayCheck(req.IP)
-	if !ok || req.Port == 25 {
-		r.a.logf("relay: refused %s:%d (not a public address)", req.IP, req.Port)
-		reply(&opError{"refused", "not a public internet address"})
+	var connect func() (endpoint, error)
+	var said string
+	switch req.Kind {
+	case "tcp":
+		if err := r.a.need("browser"); err != nil {
+			reply(err)
+			return
+		}
+		if req.Port <= 0 || req.Port > 65535 {
+			reply(badRequest("tcp needs c, ip and port"))
+			return
+		}
+		addr, ok := relayCheck(req.IP)
+		if !ok || req.Port == 25 {
+			r.a.logf("relay: refused %s:%d (not a public address)", req.IP, req.Port)
+			reply(&opError{"refused", "not a public internet address"})
+			return
+		}
+		said = "Browser exit: Harness Browser pages go out through this device's internet connection"
+		connect = func() (endpoint, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), relayDial)
+			defer cancel()
+			return r.dial(ctx, "tcp", net.JoinHostPort(addr.String(), strconv.Itoa(req.Port)))
+		}
+	case "local":
+		if err := r.a.need("models"); err != nil {
+			reply(err)
+			return
+		}
+		srv, ok := r.a.models.allowed(req.Port)
+		if !ok {
+			reply(&opError{"refused", "no model server of this computer on that port"})
+			return
+		}
+		said = "Models: Harness uses " + srv.Name + " on this computer"
+		connect = func() (endpoint, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), relayDial)
+			defer cancel()
+			return r.dial(ctx, "tcp", net.JoinHostPort(r.a.models.host, strconv.Itoa(srv.Port)))
+		}
+	case "pty":
+		if err := r.a.need("terminal"); err != nil {
+			reply(err)
+			return
+		}
+		connect = func() (endpoint, error) {
+			r.a.say(lClaude, "Terminal opened from Harness Maxxing")
+			return startPty(clampSize(req.Cols, 100), clampSize(req.Rows, 30))
+		}
+	default:
+		reply(&opError{"unsupported", "unknown stream kind " + strconv.Quote(req.Kind)})
 		return
 	}
 	r.mu.Lock()
@@ -255,19 +321,17 @@ func (r *relay) open(ws *websocket.Conn, req request) {
 		reply(badRequest("connection %d already open", req.C))
 		return
 	}
-	rc := &relayConn{c: req.C, ws: ws, in: make(chan []byte, relayQueue), done: make(chan struct{}),
+	rc := &relayConn{c: req.C, kind: req.Kind, ws: ws, in: make(chan []byte, relayQueue), done: make(chan struct{}),
 		room: make(chan struct{}, 1), last: time.Now()}
 	r.conns[req.C] = rc // before dialing: an end from the server while connecting is seen
-	first := time.Since(r.lastUse) > relayQuietLog
-	r.lastUse = time.Now()
+	first := time.Since(r.lastUse[req.Kind]) > relayQuietLog
+	r.lastUse[req.Kind] = time.Now()
 	r.mu.Unlock()
-	if first {
-		r.a.say(lClaude, "Browser exit: Harness Browser pages go out through this device's internet connection")
+	if first && said != "" {
+		r.a.say(lClaude, said)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), relayDial)
-	tcp, err := r.dial(ctx, "tcp", net.JoinHostPort(addr.String(), strconv.Itoa(req.Port)))
-	cancel()
+	tcp, err := connect()
 	if err != nil {
 		r.drop(rc, false)
 		reply(&opError{"failed", "cannot connect: " + shortErr(err)})
@@ -287,13 +351,74 @@ func (r *relay) open(ws *websocket.Conn, req request) {
 	reply(nil)
 	go safely(r.a.logf, "relay write", func() { r.toSite(rc) })
 	go safely(r.a.logf, "relay read", func() { r.fromSite(rc) })
+	if _, ok := tcp.(net.Conn); !ok {
+		go safely(r.a.logf, "relay idle", func() { r.idleWatch(rc) })
+	}
+}
+
+// idleWatch closes a stream without deadlines (a terminal) after ptyIdle with no byte either way.
+func (r *relay) idleWatch(rc *relayConn) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-rc.done:
+			return
+		case <-t.C:
+			if rc.idle() >= ptyIdle {
+				r.a.say(lInfo, "Terminal closed (30 min without activity)")
+				r.drop(rc, true)
+				return
+			}
+		}
+	}
+}
+
+// resize changes the size of a terminal stream.
+func (r *relay) resize(c uint32, cols, rows int) {
+	r.mu.Lock()
+	rc := r.conns[c]
+	var end endpoint
+	if rc != nil {
+		end = rc.tcp
+	}
+	r.mu.Unlock()
+	if rz, ok := end.(resizer); ok {
+		_ = rz.Resize(clampSize(cols, 100), clampSize(rows, 30))
+	}
+}
+
+// closeKind ends every stream of a kind (its function was turned off on this computer).
+func (r *relay) closeKind(kind string, tell bool) {
+	r.mu.Lock()
+	var l []*relayConn
+	for _, rc := range r.conns {
+		if rc.kind == kind {
+			l = append(l, rc)
+		}
+	}
+	r.mu.Unlock()
+	for _, rc := range l {
+		r.drop(rc, tell)
+	}
+}
+
+// clampSize keeps a terminal size sane (1..1000), def when unset.
+func clampSize(v, def int) int {
+	if v <= 0 {
+		return def
+	}
+	return min(v, 1000)
 }
 
 // fromSite carries the site's bytes to the server.
 func (r *relay) fromSite(rc *relayConn) {
 	buf := make([]byte, relayChunk)
+	nc, isNet := rc.tcp.(net.Conn)
 	for {
-		rc.tcp.SetReadDeadline(time.Now().Add(relayIdle))
+		if isNet {
+			nc.SetReadDeadline(time.Now().Add(relayIdle))
+		}
 		n, err := rc.tcp.Read(buf)
 		if n > 0 {
 			rc.touch()
@@ -319,8 +444,11 @@ func (r *relay) fromSite(rc *relayConn) {
 
 // toSite writes the server's bytes to the site, in order.
 func (r *relay) toSite(rc *relayConn) {
+	nc, isNet := rc.tcp.(net.Conn)
 	for b := range rc.in {
-		rc.tcp.SetWriteDeadline(time.Now().Add(relayIdle))
+		if isNet {
+			nc.SetWriteDeadline(time.Now().Add(relayIdle))
+		}
 		if _, err := rc.tcp.Write(b); err != nil {
 			r.drop(rc, true)
 			return
@@ -378,6 +506,9 @@ func (r *relay) drop(rc *relayConn, tell bool) {
 		r.mu.Unlock()
 		if tcp != nil {
 			tcp.Close()
+			if rc.kind == "pty" {
+				r.a.say(lInfo, "Terminal closed")
+			}
 		}
 		if tell {
 			_ = r.sendBytes(rc.ws, relayFrame(relayOpEnd, rc.c, nil))

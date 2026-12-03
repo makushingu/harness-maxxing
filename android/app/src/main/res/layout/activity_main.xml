@@ -280,6 +280,30 @@
                         android:maxLines="1" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    style="@style/Link.SectionTitle"
+                    android:layout_marginTop="20dp"
+                    android:text="@string/functions_title" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/fn_screen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/fn_screen" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/fn_browser"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/fn_browser" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/functions_help"
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
+
                 <Button
                     android:id="@+id/pause_button"
                     style="@style/Link.Button"
