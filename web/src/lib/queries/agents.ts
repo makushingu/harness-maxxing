@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type {
-  Agent, AgentCheck, AgentDetail, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
+  Agent, AgentCheck, AgentDetail, AgentReview, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
   AgentWebhookResult, Cron, FeedLevel, Ok, Session,
 } from '../types'
 import { qk } from './keys'
@@ -138,6 +138,22 @@ export function useRunAgent() {
     ({ path, text, reply_to, attachments, model, effort, voice, call }: { path: string; text?: string; reply_to?: string; attachments?: string[]; model?: string; effort?: string; voice?: string; call?: string }) =>
       api.post<AgentRunResult>(agentUrl(path, '/run'), { text: text || undefined, reply_to: reply_to || undefined, attachments: attachments?.length ? attachments : undefined, model: model || undefined, effort: effort || undefined, voice: voice || undefined, call: call || undefined }),
     { invalidate: [agentKeys.all] },
+  )
+}
+/** The agent's review requests (`maxxing agents ask`). */
+export function useAgentReviews(path: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ['agents', 'reviews', path || ''] as const,
+    queryFn: () => api.get<{ reviews: AgentReview[] }>(agentUrl(path!, '/reviews')).then((r) => r.reviews),
+    enabled: !!path && enabled,
+  })
+}
+/** The owner answers a review request: a new run of the agent starts with the option and the comment. */
+export function useAnswerReview() {
+  return useMut(
+    ({ path, id, option, comment }: { path: string; id: string; option: string; comment?: string }) =>
+      api.post<{ review: AgentReview; run: AgentRunResult }>(agentUrl(path, `/reviews/${encodeURIComponent(id)}`), { option, comment: comment || '' }),
+    { invalidate: [agentKeys.all, qk.feed.all] },
   )
 }
 /** `errors`: its errors read too (its page opened, its menu): its last failed run and its open alerts. */

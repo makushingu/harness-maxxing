@@ -316,6 +316,7 @@ What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Tel
 *Agents*), and the agent gets a red badge in the list until you read it:
 
 - it waits for your OK: **Allow** / **Deny** right in the notification (see [Approvals](#approvals));
+- it asks you to review its work (see [Review requests](#review-requests));
 - a run failed (repeats fold into one notification, *×3*; the next good run ends it, and a failure after that is a new notification);
   a run stopped by the usage limit of your Claude plan starts again by itself in the same conversation one minute
   after the limit resets (the thread says when; within the agent's budget; Settings -> Usage -> **Start again after
@@ -341,6 +342,26 @@ with a line in Activity. You can schedule one too from any session; `--list` and
 An agent can also ask for a human itself: in its role, tell it to run
 `maxxing feed post "Need your eyes on order 1042" --source orders --level warning` when something needs you.
 Agents never start on notifications of the source *Agents*.
+
+### Review requests
+
+When an agent made something you may want to see before it goes out (a video, a post, a mail draft, a design), it
+asks you instead of waiting for a "go" in another chat:
+
+```bash
+maxxing agents ask <itself> "Publish this video tomorrow at 9?" --file out/launch.mp4 --file out/post.md
+maxxing agents ask writer "Which title?" --option "Title A" --option "Title B"   # own buttons (up to 4)
+maxxing agents ask writer --list                                               # requests waiting
+maxxing agents ask writer --cancel <id>
+```
+
+You get a card in its thread, in Notifications and on Telegram (in its thread when it has one): the question, the
+files (pictures, video and audio players, the start of a text file), its buttons (*Approve* / *Redo* by default) and a
+comment box (on the page; Telegram has the buttons only). The agent does not wait: it ends its run, and your answer
+starts a new run (trigger *review*, within its budget and limits) with its question, your choice and your comment.
+The files must be inside the agent's topic or your files root. A request waits up to 7 days, then the thread says it
+expired; at most 10 wait per agent; it counts in the agent's *waiting for you* badge. An agent asks for itself only;
+your scripts can ask for any agent.
 
 ### Silent agents
 
@@ -539,6 +560,7 @@ maxxing agents run acme/blog/writer "Spring sale post"
 maxxing agents off writer                            # or: on
 maxxing agents silent writer                         # works without notifying you; loud = back to normal
 maxxing agents send acme/blog/editor "Draft ready: drafts/spring-sale.md"   # from an agent's session
+maxxing agents ask writer "Publish this?" --file out/post.md                # a review request (the answer starts a run)
 maxxing agents create acme/blog/writer --name Writer --role "Writes …"     # --role-file, --permission, --telegram…
 maxxing agents cron writer --schedule "0 8 * * 1" --prompt "Weekly post"   # add a schedule
 maxxing agents webhook writer [--kind stripe]                              # add a webhook, prints its URL

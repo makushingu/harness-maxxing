@@ -4,6 +4,8 @@
   maxxing agents run <agent> [text] [--data] start the agent now (text = its task; --data: the text is outside data)
   maxxing agents send <agent> <text>         from a turn: hand work to another agent (the text is framed as data;
                                              sender and depth come from the agent run of the turn)
+  maxxing agents ask <agent> "question" [--file PATH …] [--option LABEL …]   ask the owner to review a deliverable
+                                             (the agent on itself; the answer starts a new run); --list, --cancel ID
   maxxing agents on <agent> | off <agent>    switch an agent on or off
   maxxing agents create <p>/<t>/<a> --role … create an agent (what a session runs when the user asks for one)
   maxxing agents check [<agent>] [--json]    readiness: keys, MCP servers, browser, paths of its role, recent runs
@@ -50,6 +52,15 @@ def _configure(p) -> None:
     s = sub.add_parser("send", help="hand work to another agent (from inside a turn)")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("ask", help="ask the owner to review a deliverable (the answer starts a new run of the agent)")
+    s.add_argument("agent")
+    s.add_argument("question", nargs="*", help="what the owner should look at and decide")
+    s.add_argument("--file", action="append", default=[], help="a file to show (repeat: up to 10)")
+    s.add_argument("--option", action="append", default=[], help="an answer button (repeat: up to 4; "
+                                                                  "default Approve / Redo)")
+    s.add_argument("--list", action="store_true", help="the requests waiting for the owner")
+    s.add_argument("--cancel", metavar="ID", default="", help="cancel a waiting request")
     s.add_argument("--json", action="store_true")
     for name, hlp in (("on", "switch an agent on"), ("off", "switch an agent off"),
                       ("silent", "the agent works without notifying you (no Telegram, alerts read, nothing unread)"),
@@ -712,6 +723,8 @@ def _handler(a) -> int:
         return _need(path, a, turn)
     if a.agents_cmd == "later":
         return _later(path, a, turn)
+    if a.agents_cmd == "ask":
+        return _ask(path, a, turn)
     if a.agents_cmd in ("on", "off", "silent", "loud"):
         try:
             agents.update(path, {"enabled": a.agents_cmd == "on"} if a.agents_cmd in ("on", "off")
@@ -831,6 +844,39 @@ def _handler(a) -> int:
     if not agents.is_agent_path(sender):
         _jarvis_board(path, r, text, turn["depth"] + 1)
     return _print_fire(path, r, a.json)
+
+
+def _ask(path: str, a, turn: dict) -> int:
+    """`maxxing agents ask`: a review request of the agent (agent_reviews.py). In an agent turn, on itself only."""
+    from . import agent_reviews, agents
+    if turn.get("path") and turn["path"] != path:
+        return _fail("Refused: an agent asks for a review of its own work only (`maxxing agents ask <itself> …`).")
+    try:
+        if a.list:
+            items = agent_reviews.list_reviews(path, pending_only=True)
+            if a.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+            for r in [] if a.json else items:
+                print(f"{r['id']}  {' / '.join(r['options'])}  {' '.join(r['question'].split())[:80]}")
+            if not items and not a.json:
+                print("no review request waiting")
+            return 0
+        if a.cancel:
+            r = agent_reviews.cancel(path, a.cancel.strip())
+            print(json.dumps({"cancelled": r["id"]}) if a.json else f"cancelled {r['id']}")
+            return 0
+        question = " ".join(a.question).strip()
+        if not question:
+            return _fail("Say what the owner should look at: maxxing agents ask <agent> \"question\" [--file PATH]")
+        files = [os.path.abspath(f) for f in a.file]       # relative to where the command runs (the agent folder)
+        r = agent_reviews.ask(path, question, files, a.option, session=str(turn.get("session") or ""))
+    except agents.AgentError as e:
+        return _fail(e.message)
+    if a.json:
+        print(json.dumps({"review": r["id"], "agent": path, "options": r["options"]}))
+    else:
+        print(f"review {r['id']} asked: the owner's answer starts a new run of {path}. End this run now.")
+    return 0
 
 
 def _jarvis_board(path: str, r: dict, text: str, hops: int) -> None:

@@ -57,7 +57,7 @@ DISTRO_CHILD = "unpriv_bwrap"                                   # ...and the pro
 # changes the server (a cron or an MCP server would run outside the sandbox).
 CLI_ALLOWED = {                        # show/list/feed list are narrowed further (cmd_agents, cmd_feed)
     "feed": {"post", "list"},
-    "agents": {"send", "show", "list", "templates", "check", "need", "later"},   # check: its own readiness; need / later: on itself only
+    "agents": {"send", "show", "list", "templates", "check", "need", "later", "ask"},   # check: its own readiness; need / later / ask: on itself only
     "keys": {"get", "list"},          # filtered by the agent's `keys` (cmd_keys)
     # filtered by the agent's `mail` (cmd_mail.Guard): its mailboxes, rights and senders
     "mail": {"accounts", "folders", "list", "read", "attachment", "write", "move", "mkdir", "refresh", "outbox",

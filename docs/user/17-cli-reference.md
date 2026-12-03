@@ -235,6 +235,7 @@ OAuth sign-ins (state "To connect") are done in Settings -> MCP -> **Connect**. 
 | `maxxing agents list [--json]` | every agent: path, name, on/off, triggers, cost of the day |
 | `maxxing agents run AGENT [TASK] [--data] [--json]` | start it now (a new session); `--data`: the text is outside data, not a task; exit 1 when a limit refused it |
 | `maxxing agents send AGENT TEXT [--json]` | from an agent's session: hand work to another agent (the text is given as data; 3 hops at most) |
+| `maxxing agents ask AGENT QUESTION [--file PATH]... [--option LABEL]... [--json]` / `--list` / `--cancel ID` | ask the owner to review a deliverable: a card with the files, buttons and a comment box; the answer starts a new run of the agent (an agent asks for itself only) |
 | `maxxing agents on AGENT` / `off AGENT` | switch it on / off |
 | `maxxing agents silent AGENT` / `loud AGENT` | it works without notifying you (no Telegram, notifications already read, nothing unread) / back to normal |
 | `maxxing agents templates [--lang L] [--json]` | the ready-made agents (id, name, trigger) |

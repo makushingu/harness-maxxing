@@ -3853,7 +3853,7 @@ def _alert_send_sync(ev: dict) -> None:
     tok, chat = token(), tg_config().get("chat_id")
     if not tok or not chat or ev.get("id") is None:
         return
-    asks = str(ev.get("ref") or "").startswith("approval:")
+    asks = str(ev.get("ref") or "").startswith(("approval:", "review:"))
     rule = ev.get("telegram") or "silent"
     if rule == "off" and not asks:
         return

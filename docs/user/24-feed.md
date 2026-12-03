@@ -31,6 +31,7 @@ GitHub run…). Its **…** menu marks it read or deletes it. Repeated routine e
 Some events wait for you and carry buttons:
 
 - an agent waiting for your OK: **Allow** / **Deny** in one click (the same answer as in its thread or its run);
+- an agent asking you to review its work (`maxxing agents ask`): its files, its buttons and a comment box; your answer starts its next run;
   when the notification can only show part of the request (a long command, the content of a file), it has **Open** and
   **Deny** only: open the request to read all of it before you allow it (also on Telegram);
 - a server problem: **Seen** (the same as *Seen* in the server health card);

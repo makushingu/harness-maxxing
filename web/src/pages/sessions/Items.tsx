@@ -483,11 +483,11 @@ function sourceLabel(source: string, t: ReturnType<typeof useT>): string {
   return source
 }
 
-export function AttachmentStrip({ paths }: { paths: string[] }) {
+export function AttachmentStrip({ paths, className }: { paths: string[]; className?: string }) {
   const open = useOpenPreview()
   const masked = usePresentation()
   return (
-    <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+    <div className={cn('flex max-w-full flex-wrap justify-end gap-1.5', className)}>
       {paths.map((p) =>
         isAudio(p) ? (
           <div key={p} data-mx-file={p} className="w-72 max-w-full">
