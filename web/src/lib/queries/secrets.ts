@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, request, seg } from '../api'
-import type { Ok, Secret, SecretFile, SecretFilePutBody, SecretPutBody } from '../types'
+import type { Ok, Secret, SecretCheck, SecretFile, SecretFilePutBody, SecretPutBody } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -18,6 +18,14 @@ export function usePutSecret() {
       value === undefined ? [{ key: qk.secrets, update: (l: Secret[]) => l.map((x) => (x.name === name ? { ...x, ...b } : x)) }] : [],
     invalidate: [qk.secrets],
   })
+}
+/** A key's health check command ("" removes it). */
+export function usePutSecretCheck() {
+  return useMut(({ name, command }: { name: string; command: string }) => api.put<Ok>(`/api/secrets/${seg(name)}/check`, { command }), { invalidate: [qk.secrets] })
+}
+/** Run a key's check now. */
+export function useRunSecretCheck() {
+  return useMut((name: string) => api.post<SecretCheck & { name: string }>(`/api/secrets/${seg(name)}/check`, {}), { invalidate: [qk.secrets] })
 }
 export function useDeleteSecret() {
   return useMut((name: string) => api.del<Ok>(`/api/secrets/${seg(name)}`), { invalidate: [qk.secrets] })

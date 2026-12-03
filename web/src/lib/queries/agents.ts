@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type {
-  Agent, AgentDetail, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
+  Agent, AgentCheck, AgentDetail, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
   AgentWebhookResult, Cron, FeedLevel, Ok, Session,
 } from '../types'
 import { qk } from './keys'
@@ -15,6 +15,7 @@ export const agentKeys = {
   list: ['agents', 'list'] as const,
   one: (path: string) => ['agents', 'one', path] as const,
   thread: (path: string) => ['agents', 'thread', path] as const,
+  check: (path: string) => ['agents', 'check', path] as const,
   templates: (lang: string) => ['agents', 'templates', lang] as const,
   sandbox: ['agents', 'sandbox'] as const,
   layout: ['agents', 'layout'] as const,
@@ -66,6 +67,10 @@ export function useAgentSandbox(enabled = true) {
 }
 export function useAgent(path: string | null) {
   return useQuery({ queryKey: agentKeys.one(path || ''), queryFn: () => api.get<AgentDetail>(agentUrl(path!)), enabled: !!path })
+}
+/** Its readiness: what would stop its runs (keys, MCP servers, paths of its role...), each with its fix. */
+export function useAgentCheck(path: string | null) {
+  return useQuery({ queryKey: agentKeys.check(path || ''), queryFn: () => api.get<AgentCheck>(agentUrl(path!, '/check')), enabled: !!path, staleTime: 30_000 })
 }
 /** Thread messages older than `before` (the flow loads them when scrolled to its top), oldest first. */
 export function fetchAgentThreadBefore(path: string, before: number, limit = 100) {

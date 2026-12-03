@@ -173,6 +173,8 @@ export type Agent = {
   browser?: BrowserSwitch
   /** The person's devices it may use (ids; none unless turned on). */
   devices?: string[]
+  /** MCP servers of Claude Code loaded in each of its turns (pinned). */
+  mcp?: string[]
   created: number
   session_count: number
   archived_count: number
@@ -340,6 +342,18 @@ export type AgentInput = {
   mail?: MailGrantInput[]
   browser?: BrowserSwitch
   devices?: string[]
+  mcp?: string[]
+}
+/** GET /api/agents/<p>/<t>/<a>/check: what would stop its runs (agent_check.py). The last item (info) sums up its runs. */
+export type AgentCheckItem = { level: 'error' | 'warning' | 'info'; code: string; text: string; fix: string }
+export type AgentCheck = {
+  path: string
+  display_name: string
+  ready: boolean
+  problems: number
+  errors: number
+  items: AgentCheckItem[]
+  runs: { runs: number; ok: number; failed: number; timed_out: number; pending_changes: number; autonomy: number | null; text: string }
 }
 export type AgentRunResult = { started: boolean; /** the new session (its id in older answers) */ session?: Session | string; reason?: string; /** a reply: the session of that message went on */ continued?: boolean }
 export type AgentWebhookKind = 'generic' | 'stripe' | 'shopify' | 'github'
@@ -1056,7 +1070,9 @@ export type TokenStats = {
 }
 export type ChangelogEntry = { version: string; label: string; current: boolean; body: string }
 export type Changelog = { version: string; entries: ChangelogEntry[] }
-export type Secret = { name: string; note: string; expose: boolean; /** projects / topics the key is given to; [] = every topic */ topics?: string[]; updated: number; preview: string }
+/** A key's health check (keychecks.py): a command run with the key as $NAME, once a day by the server. */
+export type SecretCheck = { command: string; at: number | null; ok: boolean | null; out: string }
+export type Secret = { name: string; note: string; expose: boolean; /** projects / topics the key is given to; [] = every topic */ topics?: string[]; updated: number; preview: string; check?: SecretCheck | null }
 /** A file of the Keys vault: only its description, the content never reaches the browser. */
 export type SecretFile = { name: string; filename: string; size: number; sha256: string; note: string; expose: boolean; topics?: string[]; updated: number }
 export type SecretFilePutBody = { file?: File; note?: string; expose?: boolean; topics?: string[]; create?: boolean }

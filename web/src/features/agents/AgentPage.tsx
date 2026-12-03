@@ -39,6 +39,7 @@ import { AgentMenuButton } from './AgentMenu'
 import { AgentAvatarIcon } from './Avatar'
 import { AgentTriggers } from './AgentTriggers'
 import { AgentSettings, readsOutside, type SectionId } from './AgentSettings'
+import { ReadinessLine } from './AgentReadiness'
 import { ProfileHead } from './Appearance'
 import { AgentsOff, ContinueButton, costLine, reasonText, useAgentsOn } from './parts'
 import { CutNote, WaitingNote } from './CutNote'
@@ -1230,6 +1231,7 @@ function Profile({ agent: a }: { agent: AgentDetail }) {
               <span className="truncate">{t('agents.panel.keys', { keys: a.keys.join(', ') })}</span>
             </span>
           )}
+          <ReadinessLine path={a.path} />
         </div>
       </PanelSection>
 

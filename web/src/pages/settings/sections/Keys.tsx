@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
-import { revealSecret, useDeleteSecret, usePutSecret, useSaveSettings, useSecrets, useSettings } from '@/lib/queries'
+import { Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { revealSecret, useDeleteSecret, usePutSecret, usePutSecretCheck, useRunSecretCheck, useSaveSettings, useSecrets, useSettings } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { copyText } from '@/lib/utils'
@@ -33,6 +33,7 @@ import {
   useContextMenu,
 } from '@/components/ui'
 import { Callout } from '@/features/common'
+import { cn } from '@/lib/utils'
 import { SettingsCard, SectionStack } from './ui'
 import { KeyFilesCard } from './KeyFiles'
 import { KeyScopeLabel, KeyTopics } from './KeyTopics'
@@ -42,6 +43,8 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenChange: (o: boolean) => void; editing: Secret | null }) {
   const t = useT()
   const put = usePutSecret()
+  const putCheck = usePutSecretCheck()
+  const [check, setCheck] = React.useState('')
   const { data: existing } = useSecrets()
   const [name, setName] = React.useState('')
   const [value, setValue] = React.useState('')
@@ -56,6 +59,7 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
     setNote(editing?.note || '')
     setExpose(editing?.expose || false)
     setTopics(editing?.topics || [])
+    setCheck(editing?.check?.command || '')
     setErrors({})
   }, [open, editing])
   const submit = (e: React.FormEvent) => {
@@ -73,6 +77,8 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
       {
         onSuccess: () => {
           toast.success(editing ? t('keys.updated') : t('keys.added'))
+          // its health check (a command run with the key as $NAME), saved apart: never with the value
+          if (check.trim() !== (editing?.check?.command || '')) putCheck.mutate({ name: n, command: check.trim() })
           onOpenChange(false)
         },
         onError: (err) => {
@@ -110,6 +116,9 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
             <Switch checked={expose} onCheckedChange={setExpose} />
           </Label>
           {expose && <KeyTopics value={topics} onChange={setTopics} />}
+          <FormField label={t('keys.check')} hint={t('keys.checkHint')}>
+            <Input value={check} onChange={(e) => setCheck(e.target.value)} className="font-mono text-[13px]" placeholder={`curl -fsS -H "Authorization: Bearer $${name.trim() || 'NAME'}" https://api.example.com/me`} autoComplete="off" spellCheck={false} maxLength={1000} data-testid="key-check-command" />
+          </FormField>
           {errors.form && <Callout tone="error">{errors.form}</Callout>}
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -125,11 +134,27 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
   )
 }
 
+/** A key's health check: a dot (ok, failed, not run yet) and when it ran; its output on hover. */
+function CheckState({ check }: { check: NonNullable<Secret['check']> }) {
+  const t = useT()
+  const lang = useLang()
+  const text = check.at === null || check.ok === null ? t('keys.checkNever') : t(check.ok ? 'keys.checkOk' : 'keys.checkFailed', { when: fmtRelative(check.at, lang) })
+  return (
+    <Tooltip content={check.out || check.command}>
+      <span className={cn('flex w-fit items-center gap-1.5 text-xs', check.ok === false ? 'text-destructive' : 'text-muted-foreground')} data-testid="key-check-state">
+        <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', check.ok === null ? 'bg-muted-foreground' : check.ok ? 'bg-success' : 'bg-destructive')} />
+        {text}
+      </span>
+    </Tooltip>
+  )
+}
+
 function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
   const t = useT()
   const lang = useLang()
   const put = usePutSecret()
   const del = useDeleteSecret()
+  const runCheck = useRunSecretCheck()
   const [revealed, setRevealed] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(false)
   // A revealed value is hidden again after 30 s and never kept in a cache.
@@ -163,6 +188,15 @@ function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
       <DropdownMenuItem onSelect={onEdit}>
         <Pencil /> {t('common.edit')}
       </DropdownMenuItem>
+      {s.check && (
+        <DropdownMenuItem
+          onSelect={() =>
+            runCheck.mutate(s.name, { onSuccess: (r) => (r.ok ? toast.success(t('keys.checkWorked')) : toast.error(t('keys.checkFailedNow', { out: r.out }))) })
+          }
+        >
+          <ShieldCheck /> {t('keys.checkNow')}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem className="md:hidden" onSelect={() => put.mutate({ name: s.name, expose: !s.expose })}>
         <KeyRound /> {s.expose ? t('keys.unexpose') : t('keys.exposeShort')}
       </DropdownMenuItem>
@@ -186,6 +220,7 @@ function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
           <span className="shrink-0 whitespace-pre"> · {fmtRelative(s.updated, lang)}</span>
           {s.expose && <KeyScopeLabel topics={s.topics} />}
         </span>
+        {s.check && <CheckState check={s.check} />}
       </div>
       <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-1 md:col-span-1 md:row-start-auto">
         <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
