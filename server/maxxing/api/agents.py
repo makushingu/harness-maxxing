@@ -340,6 +340,15 @@ def add_webhook(project: str, topic: str, name: str, body: WebhookIn):
                                   body.match or "", unsigned=body.unsigned)
 
 
+@router.delete("/{project}/{topic}/{name}/later/{lid}")
+def cancel_later(project: str, topic: str, name: str, lid: str):
+    """Cancel one of the agent's pending follow-ups (`maxxing agents later`)."""
+    with _errors():
+        if not agents.later_cancel(agents.agent_path(project, topic, name), lid):
+            raise agents.AgentError(404, "not_found", "No such follow-up (already started or cancelled)")
+    return {"ok": True}
+
+
 @router.post("/{project}/{topic}/{name}/crons")
 def add_cron(project: str, topic: str, name: str, body: CronIn):
     """A cron trigger = a Claude cron job in the agent folder (shown on the Crons page too)."""
@@ -370,6 +379,7 @@ async def _loop() -> None:
                 await asyncio.to_thread(agents.scan_feed)
                 await asyncio.to_thread(agents.flush_waiting)
                 await asyncio.to_thread(agents.retry_limits)
+                await asyncio.to_thread(agents.fire_later)
             if agents.debouncer.pending:
                 await asyncio.to_thread(agents.flush_due)
         except asyncio.CancelledError:

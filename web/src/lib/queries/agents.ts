@@ -158,6 +158,10 @@ export function useTestAgentTrigger() {
   const go = ({ path, tid }: { path: string; tid: string }) => api.post<{ event: unknown }>(agentUrl(path, `/triggers/${tid}/test`), {})
   return useMut(go, { invalidate: [agentKeys.all, qk.feed.all] })
 }
+export function useCancelAgentLater() {
+  const go = ({ path, id }: { path: string; id: string }) => api.del<Ok>(agentUrl(path, `/later/${seg(id)}`))
+  return useMut(go, { invalidate: [agentKeys.all] })
+}
 export function useAddAgentWebhook() {
   return useMut(
     ({ path, ...b }: { path: string; kind: AgentWebhookKind; prompt?: string; levels?: FeedLevel[]; match?: string; unsigned?: boolean }) =>

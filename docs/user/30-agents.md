@@ -327,6 +327,17 @@ What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Tel
 - its `agent.json` cannot be read (a typo in a hand edit): it is switched off and sandboxed, and its page refuses to
   save over the file, until you fix the JSON.
 
+A run never stops at a missing access. When it lacks a key, a site, the browser, a device or a writable folder, it
+asks for it once (`maxxing agents need writer keys=SHOP_TOKEN --why "read the orders"`): you get an **Allow** /
+**Deny** card with its reason, nothing changes until you allow, and the run goes on with the rest of its work. Its
+next run is told your answer. The same request is not asked twice, and at most 5 wait at once.
+
+An agent can come back later by itself: `maxxing agents later writer 20m "check the render"` schedules one run of it
+in 5 minutes to 7 days with that instruction (a video still rendering, an ad still under review). It shows under
+*When it works* on its profile, where you can cancel it; at most 10 wait at once. The run starts like any trigger
+(its budget, runs per hour and approvals apply); one that cannot start is tried again for 24 hours, then dropped
+with a line in Activity. You can schedule one too from any session; `--list` and `--cancel ID` show and remove them.
+
 An agent can also ask for a human itself: in its role, tell it to run
 `maxxing feed post "Need your eyes on order 1042" --source orders --level warning` when something needs you.
 Agents never start on notifications of the source *Agents*.
@@ -535,6 +546,8 @@ maxxing agents watch writer --source shop --match refund                   # sta
 maxxing agents after editor writer [--on ok|error|any] [--match draft]      # start editor after each run of writer
 maxxing agents show writer                                                 # settings, triggers, URLs (JSON)
 maxxing agents check writer                                                # readiness: what would stop its runs
+maxxing agents later writer 2h "check the ad"                              # one run later (--list, --cancel ID)
+maxxing agents need writer keys=SHOP_TOKEN --why "read the orders"         # from the agent: asks you (a card)
 ```
 
 `<agent>` is `project/topic/agent`, or just the agent's name when only one agent has it. `run --data "..."` gives the

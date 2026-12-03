@@ -70,6 +70,8 @@ maxxing agents cron    game-dev --schedule "0 8 * * 1" --prompt "Weekly digest o
 maxxing agents webhook game-dev [--kind generic|stripe|shopify|github] [--prompt …]   # prints its URL
 maxxing agents watch   game-dev --source shop --levels warning,error --match refund     # existing feed events
 maxxing agents after   game-dev researcher [--on ok|error|any] [--match …]             # after each run of another agent
+maxxing agents later   game-dev 2h "check the render"                             # one run later (--list, --cancel ID)
+maxxing agents need    game-dev keys=STEAM_KEY --why "publish builds"            # from the agent: a card for the owner
 maxxing agents show    game-dev                                                         # check it
 ```
 Once created, give the user the link to talk to it: `[Talk to <name>](/agents/<project>/<topic>/<agent>)` (its

@@ -226,7 +226,14 @@ export type AgentTemplate = {
   mail?: Omit<MailGrantInput, 'account'>
 }
 type AgentHook = { id: string; name: string; kind: AgentWebhookKind; url: string; has_secret: boolean }
-export type AgentDetail = Agent & { crons: Cron[]; webhooks?: AgentHook[]; trigger_stats?: Record<string, { events: number; last_event_at: number | null }> }
+/** One pending run of the agent later (`maxxing agents later`): `by` "agent" (its run or conversation) or "owner". */
+export type AgentFollowup = { id: string; at: number; prompt: string; by: 'agent' | 'owner'; made: number }
+export type AgentDetail = Agent & {
+  crons: Cron[]
+  webhooks?: AgentHook[]
+  trigger_stats?: Record<string, { events: number; last_event_at: number | null }>
+  followups?: AgentFollowup[]
+}
 export type AgentsPayload = { agents: Agent[]; avatar: AgentAvatarOptions }
 /** A member of an agent group (an agent of the group's project). `handle` = its @name in the group: its folder name,
  *  or made from its display name when two members share a folder name (`slug` = the same, older name). */
