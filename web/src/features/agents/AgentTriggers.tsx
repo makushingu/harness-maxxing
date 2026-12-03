@@ -1,12 +1,12 @@
 // What starts an agent ("When it works" in its profile panel): its schedules (normal Claude cron jobs in its folder,
 // also on the Crons page), its feed triggers (a webhook made for it is a feed source + a trigger on it: its address,
 // what came in, a test), its new-mail triggers (read-only here: set in its settings, E-mail section) and its Telegram
-// thread.
+// thread, then its pending follow-ups (one run later, `maxxing agents later`), each with a cancel button.
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Bot, ChevronRight, Clock, Mail, MoreHorizontal, Pencil, Play, Plus, Rss, Send, Trash2, Webhook } from 'lucide-react'
+import { AlarmClock, Bot, ChevronRight, Clock, Mail, X, MoreHorizontal, Pencil, Play, Plus, Rss, Send, Trash2, Webhook } from 'lucide-react'
 import { useLang, useT } from '@/i18n'
-import { agentKeys, useAgents, useMailAccounts, useSettings, useAddAgentCron, useAddAgentWebhook, useDeleteCron, usePatchAgent, usePatchCron, useRunCron, useTestAgentTrigger } from '@/lib/queries'
+import { agentKeys, useAgents, useMailAccounts, useSettings, useAddAgentCron, useCancelAgentLater, useAddAgentWebhook, useDeleteCron, usePatchAgent, usePatchCron, useRunCron, useTestAgentTrigger } from '@/lib/queries'
 import type { AgentChainOn, AgentDetail, AgentTrigger, AgentTriggerInput, AgentWebhookKind, AgentWebhookResult, Cron } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -31,6 +31,7 @@ export function AgentTriggers({ agent: a, onMailSettings }: { agent: AgentDetail
   const lang = useLang()
   const patch = usePatchAgent()
   const test = useTestAgentTrigger()
+  const cancelLater = useCancelAgentLater()
   const [cronSeed, setCronSeed] = React.useState<EditorSeed | null>(null)
   const [addCron, setAddCron] = React.useState(false)
   const [feedEdit, setFeedEdit] = React.useState<AgentTriggerInput | null>(null)
@@ -182,6 +183,31 @@ export function AgentTriggers({ agent: a, onMailSettings }: { agent: AgentDetail
         </div>
       )}
       {a.telegram && <p className="px-1 text-xs text-muted-foreground">{t('agents.trigger.telegramNote')}</p>}
+      {(a.followups || []).map((f) => (
+        <div key={f.id} className="flex items-start gap-2 rounded-xl border bg-card px-3 py-2.5" data-testid="agent-followup">
+          <AlarmClock className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="text-sm">
+              {t('agents.later.row', { when: fmtRelative(f.at, lang) })}
+              {f.by === 'owner' ? <span className="text-muted-foreground"> · {t('agents.later.byOwner')}</span> : null}
+            </span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">
+              <Sensitive length={12}>{f.prompt}</Sensitive>
+            </span>
+          </span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('agents.later.cancel')}
+            title={t('agents.later.cancel')}
+            loading={cancelLater.isPending && cancelLater.variables?.id === f.id}
+            onClick={() => cancelLater.mutate({ path: a.path, id: f.id }, { onSuccess: () => toast.success(t('agents.later.cancelled')) })}
+            data-testid="agent-followup-cancel"
+          >
+            <X />
+          </Button>
+        </div>
+      ))}
       {/* one row adds any trigger: a schedule, a webhook, a notification, Telegram */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

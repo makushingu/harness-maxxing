@@ -14,6 +14,8 @@
   maxxing agents webhook <agent> [--kind …]  add a webhook (a feed hook + a feed trigger on it); prints its URL
   maxxing agents watch <agent> --source …    add a feed trigger on existing events (a source, levels, words)
   maxxing agents after <agent> <other>       start <agent> on the result of each automatic run of <other>
+  maxxing agents need <agent> FIELD=VALUE … --why "…"   ask the owner for an access (a card; never applied here)
+  maxxing agents later <agent> 20m "check X" one run later with that instruction; --list, --cancel ID
   maxxing agents export <agent> [-o FILE]    the agent as a Claude Code agent file (.claude/agents/<name>.md)
   maxxing agents import FILE --topic <p>/<t> create an agent from a Claude Code agent file
   maxxing agents sandbox-setup               install what the sandbox needs (root): bubblewrap, socat, AppArmor
@@ -133,6 +135,19 @@ def _configure(p) -> None:
     s.add_argument("values", nargs="*", help='FIELD=VALUE (JSON values: approvals=true, domains=\'["example.com"]\', '
                                             'limits.usd_per_day=3, model=sonnet)')
     s.add_argument("--json", dest="fields", default="", help="the fields as one JSON object")
+    s = sub.add_parser("need", help="ask the owner for an access the agent misses (a key, a site, the browser...): "
+                                    "an Allow / Deny card, never applied by itself")
+    s.add_argument("agent")
+    s.add_argument("values", nargs="*", help="FIELD=VALUE: keys=NAME, domains=example.com, browser.enabled=true, "
+                                            "devices=dev_..., writable=/path, limits.usd_per_day=5 (lists: added)")
+    s.add_argument("--json", dest="fields", default="", help="the fields as one JSON object")
+    s.add_argument("--why", default="", help="what it is for (shown to the owner)")
+    s = sub.add_parser("later", help="one run of the agent later with an instruction (a follow-up); --list, --cancel")
+    s.add_argument("agent")
+    s.add_argument("words", nargs="*", help='DELAY "instruction": 15m, 2h, 1d (5 minutes to 7 days)')
+    s.add_argument("--list", action="store_true", help="its pending follow-ups")
+    s.add_argument("--cancel", default="", metavar="ID", help="cancel one")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("cron", help="add a schedule to an agent, or change / remove one of its schedules (--job)")
     s.add_argument("agent")
     s.add_argument("--schedule", default="", help='5-field cron in the time zone of Settings -> General, e.g. "0 8 * * 1"')
@@ -538,6 +553,70 @@ def _set(path: str, a) -> int:
     return 0 if r["applied"] or r["asked"] else 2
 
 
+def _outside_turn() -> bool:
+    """This agent turn was started by outside text (a webhook, the feed, another agent...)."""
+    from . import agent_guard
+    meta = agent_guard.turn_meta()
+    env = os.environ if meta is None else (meta.get("env") or {})
+    return env.get("MAXXING_AGENT_OUTSIDE") == "1"
+
+
+def _need(path: str, a, turn: dict) -> int:
+    from . import agents
+    if not turn["path"]:
+        return _fail("`need` is the agent's request to its owner: the owner sets it directly with "
+                     "`maxxing agents set`.")
+    try:
+        fields = _values(a)
+    except ValueError as e:
+        return _fail(str(e))
+    why = a.why + (" (asked by a run started by outside text)" if _outside_turn() else "")
+    try:
+        r = agents.request_need(path, fields, why if a.why.strip() else "", session=turn["session"])
+    except agents.AgentError as e:
+        return _fail(e.message)
+    if r.get("error"):
+        return _fail(r["error"], 1)
+    if not r["asked"]:
+        print("Nothing to ask: you have this already (or it would only restrict you).")
+        return 0
+    if r.get("duplicate"):
+        print(f"Already asked, still waiting for the owner ({', '.join(r['asked'])}): not asked again. Go on with "
+              "the rest of your work.")
+    else:
+        print(f"Asked the owner ({', '.join(r['asked'])}); you will hear the answer at your next turn. Go on with "
+              "the rest of your work.")
+    return 0
+
+
+def _later(path: str, a, turn: dict) -> int:
+    from . import agents
+    try:
+        if a.list:
+            items = agents.later_list(path)
+            if a.json:
+                print(json.dumps({"followups": items}, ensure_ascii=False))
+            for x in [] if a.json else items:
+                print(f"{x['id']}  {agents._local(float(x['at']))}  {x['prompt'][:120]}")
+            if not items and not a.json:
+                print("No follow-up.")
+            return 0
+        if a.cancel:
+            if not agents.later_cancel(path, a.cancel.strip()):
+                return _fail(f"{a.cancel}: no such follow-up (`--list`)")
+            print(f"follow-up cancelled: {a.cancel}")
+            return 0
+        if len(a.words) < 2:
+            return _fail('maxxing agents later <agent> DELAY "instruction" (DELAY: 15m, 2h, 1d), or --list / --cancel ID')
+        x = agents.later_add(path, a.words[0], " ".join(a.words[1:]), by="agent" if turn["path"] else "owner",
+                             outside=bool(turn["path"]) and _outside_turn(), depth=turn["depth"] if turn["path"] else 0)
+    except agents.AgentError as e:
+        return _fail(e.message)
+    print(json.dumps(x, ensure_ascii=False) if a.json
+          else f"follow-up {x['id']}: a run at {agents._local(float(x['at']))} ({_zone()})")
+    return 0
+
+
 def _taken(before: dict, after: dict, key: str, value) -> bool:
     """Did `set` really apply this field? Changed by the update, or already at the value asked."""
     if key == "description":                           # kept in CLAUDE.md, not in agent.json
@@ -593,6 +672,12 @@ def _handler(a) -> int:
     turn = _turn()
     if turn.get("manager") and turn["path"] and turn["path"] != path and a.agents_cmd in agent_guard.AGENT_OWNER_ONLY:
         return _fail("Refused: the conversation with an agent changes that agent only.")
+    if a.agents_cmd in agent_guard.AGENT_SELF and turn["path"] and turn["path"] != path:
+        return _fail(f"Refused: `maxxing agents {a.agents_cmd}` in an agent turn works on that agent only.")
+    if a.agents_cmd == "need":
+        return _need(path, a, turn)
+    if a.agents_cmd == "later":
+        return _later(path, a, turn)
     if a.agents_cmd in ("on", "off", "silent", "loud"):
         try:
             agents.update(path, {"enabled": a.agents_cmd == "on"} if a.agents_cmd in ("on", "off")
