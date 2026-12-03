@@ -92,3 +92,29 @@ def test_editing_a_generic_hook_keeps_its_secret_state(mx):
     h = webhooks.create({"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
     u = webhooks.update(h["id"], {"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
     assert "new_secret" not in u and u["has_secret"]
+
+
+def test_cli_edit_to_generic_prints_the_secret(mx, capsys):
+    from maxxing import cli
+    h = webhooks.create({"name": "e2", "trigger": {"kind": "event", "on": "feed"}, "action": {"kind": "store"}})
+    capsys.readouterr()
+    assert cli.main(["webhooks", "edit", h["id"], "--spec", json.dumps({"trigger": {"kind": "in"}})]) == 0
+    out = capsys.readouterr().out
+    assert webhooks.public(webhooks.get(h["id"]))["has_secret"]
+    sec = webhooks._store()[h["id"]]["secret"]
+    assert f"Signing secret (shown once): {sec}" in out
+    # an edit that makes no secret prints none
+    assert cli.main(["webhooks", "edit", h["id"], "--spec", json.dumps({"name": "e3"})]) == 0
+    assert "secret" not in capsys.readouterr().out.lower()
+
+
+def test_generic_unsigned_to_signed_gets_a_secret(mx):
+    h = webhooks.create({"name": "u", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    assert h["open"] and "new_secret" not in h
+    u = webhooks.update(h["id"], {"trigger": {"kind": "in"}})
+    assert "unsigned" not in u["trigger"]
+    assert u["new_secret"] and u["has_secret"] and not u["open"]
+    assert webhooks.receive(_tok(u["url"]), "POST", {}, {}, b"{}")["status"] == 401
+    # editing it again keeps that secret, no new one
+    again = webhooks.update(h["id"], {"name": "u2"})
+    assert "new_secret" not in again and not again["open"]

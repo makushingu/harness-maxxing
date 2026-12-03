@@ -91,6 +91,14 @@ def _line(h: dict) -> str:
     return f"{h['id']}  {state}  {page:<7}  {h['name']}  - {webhooks.describe(h)}  - {last_txt}{extra}"
 
 
+def _print_secret(h: dict) -> None:
+    if h.get("new_secret"):
+        print(f"Signing secret (shown once): {h['new_secret']}\nThe caller signs each call with X-Signature: "
+              "sha256=<HMAC-SHA256 of the body>; a caller that cannot sign: trigger.unsigned true.")
+    if h.get("needs_secret"):
+        print(f"Calls are refused until its signing secret is set: maxxing webhooks secret {h['id']} (value on stdin)")
+
+
 def _handler(a) -> int:
     from . import webhooks
     W = webhooks.WebhookError
@@ -119,15 +127,12 @@ def _handler(a) -> int:
             print(f"created {h['id']}: {webhooks.describe(h)}")
             if h["url"]:
                 print(f"URL: {h['url']}")
-            if h.get("new_secret"):
-                print(f"Signing secret (shown once): {h['new_secret']}\nThe caller signs each call with X-Signature: "
-                      "sha256=<HMAC-SHA256 of the body>; a caller that cannot sign: trigger.unsigned true.")
-            if h.get("needs_secret"):
-                print(f"Calls are refused until its signing secret is set: maxxing webhooks secret {h['id']} (value on stdin)")
+            _print_secret(h)
             return 0
         if c == "edit":
             h = webhooks.update(a.id, _spec(a))
             print(f"updated {h['id']}: {webhooks.describe(h)}")
+            _print_secret(h)               # an edit that makes it generic creates a secret, given back only here
             return 0
         if c == "describe":
             webhooks.set_description(a.id, a.sentence)
