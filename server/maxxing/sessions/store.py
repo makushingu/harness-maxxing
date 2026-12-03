@@ -281,11 +281,7 @@ def context_window_of(result: dict, real_model: str | None = None) -> int | None
     """Context window (tokens) of the main model of a turn's `result` event (its `windows` {model: tokens}, else its
     `context_window`)."""
     wins = result.get("windows") if isinstance(result.get("windows"), dict) else {}
-    try:
-        cw = int(wins.get(real_model or "") or result.get("context_window") or 0)
-    except (TypeError, ValueError):
-        return None
-    return cw if cw > 0 else None
+    return _window(wins.get(real_model or "")) or _window(result.get("context_window"))   # infinity, a bool: none
 
 
 def windows_path() -> Path:

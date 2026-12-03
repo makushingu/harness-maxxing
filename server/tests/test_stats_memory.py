@@ -133,6 +133,20 @@ def test_context_window_backfilled_from_log(client, mx):
     assert store.context_window_of({}) is None
 
 
+def test_damaged_context_window_in_log_keeps_session_list(client, mx):
+    m = store.new_meta("", "Damaged")
+    m["turns"] = 1
+    store.create(m)
+    with open(store.log_path(m["id"]), "a") as f:
+        f.write('{"type": "result", "usage": {}, "context_window": 1e999}\n')
+    r = client.get("/api/sessions")
+    assert r.status_code == 200
+    assert store.context_window_of({"context_window": float("inf")}) is None
+    assert store.context_window_of({"windows": {"m": float("inf")}}, "m") is None
+    assert store.context_window_of({"context_window": True}) is None
+    assert store.context_window_of({"context_window": 10**12}) is None
+    assert store.context_window_of({"windows": {"m": float("nan")}, "context_window": 200000}, "m") == 200000
+
 def test_known_windows_per_model(client, mx):
     from maxxing.sessions import service
     store.record_windows({"claude-a": 1000000, "claude-b": 200000, "x": "bad"})
