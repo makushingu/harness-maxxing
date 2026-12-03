@@ -189,6 +189,27 @@ def test_codex_plan_windows_on_the_server_card(client, org, fakes, monkeypatch):
     assert codex.limits() is None
 
 
+def test_codex_limits_damaged_file_keeps_the_server_card(client, org, fakes, monkeypatch):
+    """A damaged limits.json (plan not a text, minutes not a number) neither breaks the card nor hides CPU/disk."""
+    import json
+    from maxxing import providers
+    from maxxing.engines import codex
+    monkeypatch.setattr(health, "engine_usage", lambda: {"id": "codex", "label": "Codex", "model": "gpt-5",
+                                                         "provider": "chatgpt", "provider_label": "ChatGPT", "quota": None})
+    monkeypatch.setattr(providers, "get", lambda pid: {"id": pid, "quota": "chatgpt"})
+    f = codex.limits_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": 1, "windows": [{"pct": 50, "minutes": "abc"}, {"pct": 10, "minutes": True}],
+                             "plan": 5}))
+    lim = codex.limits()
+    assert lim["plan"] == "" and [w["minutes"] for w in lim["windows"]] == [None, None]
+    ring = widgets.server()["blocks"][0]
+    assert ring["title"] == "Codex" and [r["value"] for r in ring["items"]] == [50.0, 10.0]
+    monkeypatch.setattr(widgets, "_usage_blocks", lambda force: 1 / 0)          # any other failure: the server alone
+    card = widgets.server()
+    assert card["title"] == "Server" and [b["label"] for b in card["blocks"][:3]] == ["CPU", "Memory", "Disk"]
+
+
 def test_layout_and_extensions(client, org, fakes):
     d = org.ws / "extensions" / "counter"
     d.mkdir(parents=True)

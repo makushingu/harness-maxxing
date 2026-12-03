@@ -744,7 +744,10 @@ def server(force: bool = False) -> dict:
     used = mem["total"] - mem["avail"]
     up_d = h["uptime_s"] / 86400
     levels = {i["level"] for i in h["issues"]}
-    usage = _usage_blocks(force)
+    try:
+        usage = _usage_blocks(force)
+    except Exception:  # noqa: BLE001 - an unreadable usage must not take CPU, memory and disk down with it
+        usage = []
     worst = max((r["value"] / r["max"] * 100 for b in usage if b["type"] == "rings" for r in b["items"] if r["max"]),
                 default=0)
     status = "error" if "error" in levels or worst >= 95 else "warn" if levels or worst >= 80 else "ok"

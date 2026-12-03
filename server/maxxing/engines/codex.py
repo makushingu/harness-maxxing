@@ -121,9 +121,12 @@ def limits(now: float | None = None) -> dict | None:
             continue
         reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) else None
         gone = reset is not None and reset <= now
-        out.append({"minutes": w.get("minutes"), "pct": 0.0 if gone else min(max(round(float(w["pct"]), 1), 0.0), 100.0),
+        mins = w.get("minutes")
+        mins = mins if isinstance(mins, int) and not isinstance(mins, bool) and mins > 0 else None   # a damaged file
+        out.append({"minutes": mins, "pct": 0.0 if gone else min(max(round(float(w["pct"]), 1), 0.0), 100.0),
                     "resets_at": None if gone else reset})
-    return {"windows": out, "plan": d.get("plan") or "", "seen_at": d.get("at")} if out else None
+    plan = d.get("plan") if isinstance(d.get("plan"), str) else ""
+    return {"windows": out, "plan": plan, "seen_at": d.get("at")} if out else None
 
 
 RUST = {("linux", "x64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
