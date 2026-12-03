@@ -189,8 +189,14 @@ def signins_path():
 
 def _num(d, key: str) -> float:
     v = d.get(key) if isinstance(d, dict) else None
-    # a damaged or hand-edited file may hold Infinity / NaN: int() of it would raise
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0.0
+    # a damaged or hand-edited file may hold Infinity / NaN or a 400-digit integer: int() / float() of it would raise
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return 0.0
+    try:
+        f = float(v)
+    except OverflowError:
+        return 0.0
+    return f if math.isfinite(f) else 0.0
 
 
 def _signins_valid(data: object) -> bool:
