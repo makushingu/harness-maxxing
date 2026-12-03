@@ -322,18 +322,25 @@ def find(ref: str, open_only: bool = True) -> dict | None:
     return _row(r) if r else None
 
 
+# requests waiting for a decision (Allow, Send, Accept...): opening the agent's page does not read them away. A
+# memory event is one only while it is a proposal (Accept / Refuse); once written it is a notice (Undo, Seen)
+REQUEST_REFS = ("approval:", "mailsend:", "human:", "devask:", "browsersite:", "browserexit:")
+_NOT_A_REQUEST = ("(ref IS NULL OR NOT (" + " OR ".join(f"ref LIKE '{p}%'" for p in REQUEST_REFS)
+                  + """ OR (ref LIKE 'memory:%' AND COALESCE(actions, '') LIKE '%"id": "accept"%')))""")
+
+
 def agent_alerts(path: str) -> int:
     """Open, unread alerts about this agent other than its requests (those are its `waiting` count)."""
     with _conn() as c:
-        return c.execute("SELECT COUNT(*) FROM events WHERE agent=? AND resolved IS NULL AND read=0 "
-                         "AND (ref IS NULL OR ref NOT LIKE 'approval:%')", (path,)).fetchone()[0]
+        return c.execute("SELECT COUNT(*) FROM events WHERE agent=? AND resolved IS NULL AND read=0 AND "
+                         + _NOT_A_REQUEST, (path,)).fetchone()[0]
 
 
 def read_agent_alerts(path: str) -> int:
     """The agent's open alerts (not its requests) read: its page was opened or marked as read -> how many."""
     with _conn() as c:
-        ids = [r[0] for r in c.execute("SELECT id FROM events WHERE agent=? AND resolved IS NULL AND read=0 "
-                                       "AND (ref IS NULL OR ref NOT LIKE 'approval:%')", (path,))]
+        ids = [r[0] for r in c.execute("SELECT id FROM events WHERE agent=? AND resolved IS NULL AND read=0 AND "
+                                       + _NOT_A_REQUEST, (path,))]
     if ids:
         mark_read(ids)
     return len(ids)
