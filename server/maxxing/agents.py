@@ -668,7 +668,9 @@ RUN_NOTE = ("Each run is one pass: do the work that can be done now, then end th
 OWNER_NOTE = ("You run as a Harness Maxxing agent. Your memory.md is yours: keep there what will matter next time. "
               "Your role (CLAUDE.md), your settings and triggers (agent.json) and the `maxxing agents` commands that "
               "change agents belong to the owner: never change them. When they should change, say so in your answer "
-              "(what and why); the owner applies it. " + RUN_NOTE)
+              "(what and why); the owner applies it. " + RUN_NOTE +
+              " To have the owner look at a deliverable before it goes on, run `maxxing agents ask <yourself> "
+              "\"question\" --file PATH`, then end the run: the owner's answer starts your next run.")
 
 
 # The owner's conversation is the agent's manager: it changes its own role, memory, triggers and
@@ -1375,7 +1377,7 @@ def delete(path: str) -> None:
     except workspace.WorkspaceError as e:
         raise AgentError(e.status, e.code, e.message) from None
     _drop_triggers([path])
-    for ext in ("json", "jsonl"):
+    for ext in ("json", "jsonl", "reviews"):
         _state_file(path, ext).unlink(missing_ok=True)
     _invalidate()
 
@@ -1467,7 +1469,7 @@ def to_trash(paths: list[str], item: Path) -> None:
     try:
         box.mkdir(exist_ok=True)
         for path in paths:
-            for ext in ("json", "jsonl"):
+            for ext in ("json", "jsonl", "reviews"):
                 f = _state_file(path, ext)
                 if f.exists():
                     f.rename(box / f.name)
@@ -1956,6 +1958,8 @@ def status(path: str, metas: list[dict] | None = None) -> dict:
         waiting = sum(approvals.waiting(m["id"]) + browser_asks.waiting(m["id"]) + device_asks.waiting(m["id"])
                       for m in running if m.get("id"))
     waiting += pending_changes(path)                # the manager's settings changes outlive its turn
+    from . import agent_reviews
+    waiting += agent_reviews.pending_count(path)    # and its review requests (`maxxing agents ask`)
     return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path, msgs),
             "last_run": last, "failed_seen": failed_seen, "running_now": len(running),
             "running_sessions": [{"id": m.get("id"), "title": m.get("title") or "",
@@ -2394,7 +2398,8 @@ def _fire(path: str, *, trigger: str, text: str, prompt: str, source: str, attac
                 return r
     if reason == "busy" and wait:
         return {"started": False, "reason": reason}
-    if reason == "busy" and not owner and not waited and (trigger in CONVERSATIONAL or trigger.startswith("agent:")):
+    if reason == "busy" and not owner and not waited and (trigger in CONVERSATIONAL or trigger.startswith("agent:")
+                                                          or trigger == "review"):   # the owner's review answer
         r = _owner_wait(path, trigger=trigger, prompt=prompt, source=source, attachments=attachments,
                         reply_to=reply_to, model=model, text=text, depth=depth)
         if r:

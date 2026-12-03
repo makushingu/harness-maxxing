@@ -4,7 +4,8 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowUpRight, Bell, Check, CheckCheck, CheckCircle2, CircleAlert, Eye, Info, MoreHorizontal, Settings2, Trash2, TriangleAlert, X } from 'lucide-react'
-import { feedReadUpto, useDeleteFeedEvent, useFeed, useFeedAct, useMarkFeedRead } from '@/lib/queries'
+import { feedReadUpto, useAgentReviews, useDeleteFeedEvent, useFeed, useFeedAct, useMarkFeedRead } from '@/lib/queries'
+import { ReviewCard } from '@/features/agents/review'
 import type { FeedAction, FeedEvent, FeedLevel } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -77,6 +78,16 @@ function FeedActions({ ev, onOpen }: { ev: FeedEvent; onOpen: () => void }) {
   )
 }
 
+/** An agent's review request (`review:<id>`): its files and a comment box with its answer buttons; Telegram and
+ *  older pages use the event's own buttons (no comment). */
+function FeedReview({ ev, onOpen, compact }: { ev: FeedEvent; onOpen: () => void; compact?: boolean }) {
+  const id = (ev.ref || '').slice('review:'.length)
+  const { data } = useAgentReviews(ev.agent || null, !ev.resolved)
+  const r = data?.find((x) => x.id === id)
+  if (ev.resolved || !ev.agent || !r || r.status !== 'pending') return <FeedActions ev={ev} onOpen={onOpen} />
+  return <ReviewCard path={ev.agent} r={r} compact={compact} showQuestion={false} />
+}
+
 /** `compact`: the dashboard panel; `roomy`: a row of the Notifications page (in a day's card), its text folded to three
  *  lines with Show more when longer. */
 export function FeedItem({ ev, compact, roomy }: { ev: FeedEvent; compact?: boolean; roomy?: boolean }) {
@@ -146,7 +157,7 @@ export function FeedItem({ ev, compact, roomy }: { ev: FeedEvent; compact?: bool
             {more ? t('feed.showLess') : t('feed.showMore')}
           </button>
         )}
-        <FeedActions ev={ev} onOpen={open} />
+        {ev.ref?.startsWith('review:') ? <FeedReview ev={ev} onOpen={open} compact={compact} /> : <FeedActions ev={ev} onOpen={open} />}
       </div>
       {!ev.read && <span aria-label={t('feed.unread')} className="absolute top-3 right-2 size-1.5 rounded-full bg-primary group-hover/ev:hidden" />}
       <DropdownMenu>

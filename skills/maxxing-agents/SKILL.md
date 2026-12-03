@@ -111,7 +111,7 @@ field), or add a trigger with the commands above.
   inside its turns `maxxing keys get` only answers for these.
 - `allowed_tools` / `disallowed_tools`: Claude Code tool rules (`Read`, `Bash(git:*)`...).
 - `sandbox` (Claude Code's sandbox, off for new agents unless they read outside text; never bypass; in its runs `maxxing` only accepts `feed post|list`,
-  `agents send|show|list|templates`, `keys get|list`, `status`), `domains` (hosts its commands may reach), `writable` (topic folders it may write in, `.` = the topic's existing files and folders except `agents/`, CLAUDE.md, memory.md, .claude), `rules`
+  `agents send|show|list|templates|ask`, `keys get|list`, `status`), `domains` (hosts its commands may reach), `writable` (topic folders it may write in, `.` = the topic's existing files and folders except `agents/`, CLAUDE.md, memory.md, .claude), `rules`
   (`[{"tool": "Bash", "match": "sendmail", "reason": "write a draft instead"}]`: refused before running, reason shown
   to Claude), `subagent` (callable as a Claude Code subagent from the topic's sessions). A run that fails with
   "sandbox cannot run on this server" -> `maxxing agents sandbox-setup` as root (or `maxxing doctor`).
@@ -212,6 +212,13 @@ maxxing agents send acme/blog/editor "Draft ready: projects/acme/topics/blog/dra
 The sender and the hop count come from `MAXXING_AGENT` and `MAXXING_AGENT_DEPTH` (set in every agent turn);
 after 3 hops the start is refused. An agent cannot send to itself. Send a pointer (a file path, an id) rather
 than a long text.
+
+## The owner's review before it goes out
+When the owner wants to see a deliverable first (a video, a post, a mail draft), write it in the role: the agent runs
+`maxxing agents ask <itself> "Publish this?" --file out/video.mp4 [--option "Publish" --option "Redo"]` and ends its
+run. The owner answers on the card (thread, Notifications, Telegram) with a choice and a comment; the answer starts a
+new run (trigger `review`) with the question, the choice and the comment. 10 waiting at most, 7 days each;
+`--list`, `--cancel ID`. An agent asks for itself only.
 
 ## Groups (several agents in one conversation)
 When the user wants several agents to work together and talk to them at once ("a writer, a reviewer and a

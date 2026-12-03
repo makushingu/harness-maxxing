@@ -301,6 +301,28 @@ def run_agent(project: str, topic: str, name: str, body: RunIn):
                             detail={"error": getattr(e, "code", "run_failed"), "message": str(e)}) from None
 
 
+@router.get("/{project}/{topic}/{name}/reviews")
+def agent_reviews(project: str, topic: str, name: str):
+    """The agent's review requests (`maxxing agents ask`): waiting ones and those answered, cancelled or expired."""
+    from .. import agent_reviews as reviews
+    with _errors():
+        return {"reviews": reviews.list_reviews(_existing(project, topic, name))}
+
+
+class ReviewAnswerIn(BaseModel):
+    option: str = Field(..., max_length=100)
+    comment: str = Field("", max_length=8000)
+
+
+@router.post("/{project}/{topic}/{name}/reviews/{rid}")
+def answer_review(project: str, topic: str, name: str, rid: str, body: ReviewAnswerIn):
+    """The owner answers a review request: an option + a comment; a new run of the agent starts with them."""
+    from .. import agent_reviews as reviews
+    path = _existing(project, topic, name)
+    with _errors():
+        return reviews.answer(path, rid, body.option, body.comment, by="web")
+
+
 @router.post("/{project}/{topic}/{name}/chat/new")
 def agent_new_chat(project: str, topic: str, name: str):
     """The next message of the owner starts a new conversation."""

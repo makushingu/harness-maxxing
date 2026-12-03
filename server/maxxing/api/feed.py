@@ -158,6 +158,11 @@ def _alerts_pass() -> None:
             agents.check_alerts()
         except Exception:  # noqa: BLE001
             log.exception("feed: agents pass failed")
+        try:
+            from .. import agent_reviews
+            agent_reviews.sweep()                   # review requests not answered in time expire
+        except Exception:  # noqa: BLE001
+            log.exception("feed: agent reviews pass failed")
 
 
 async def _watch() -> None:

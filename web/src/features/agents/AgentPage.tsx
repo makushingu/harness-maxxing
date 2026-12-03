@@ -56,6 +56,7 @@ import { ChipText } from '@/pages/sessions/mentions'
 import { ChipBackdrop, findCommand } from '@/features/chips/Chip'
 import type { SlashCommand } from '@/pages/sessions/SlashMenu'
 import { AnswerContext, AnswerText, Markdown } from './answer'
+import { ReviewCard } from './review'
 import { FoldedAnswer, PageFallback, RunLink, SideSheet, When, useBack, useBoxInput, useFold, useLatest, useMarkSeen } from './chat'
 import { useSessionLog } from '@/pages/sessions/log'
 
@@ -244,6 +245,7 @@ function useDockedProfile(): [boolean | null, (v: boolean) => void] {
 function triggerLabel(t: TFn, m: Pick<AgentMessage, 'trigger' | 'source'>, crons: Cron[] = []): string {
   const tr = m.trigger || ''
   if (tr === 'limit-retry') return t('agents.from.limitRetry')
+  if (tr === 'review') return t('agents.from.review')
   if (tr === 'manual' && m.source === 'command line') return t('agents.from.command')
   if (tr === 'manual' && m.source === 'conversation') return t('agents.from.conversation')
   if (tr === 'manual' || m.source === 'manual') return t('agents.from.manual')
@@ -446,6 +448,22 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
       node = <OwnerMessage m={m} agentPath={a.path} answers={m.reply_to ? byId.get(m.reply_to) : undefined} />
       talked = true
     } else if (m.kind === 'run') node = <TriggerCard m={m} crons={jobs} />
+    else if (m.kind === 'review' && m.review)
+      node = (
+        <AgentBubble
+          agent={a}
+          className={cn((m.status || 'pending') === 'pending' && 'border-warning/40 bg-warning/5')}
+          testid="agent-review-card"
+          head={
+            <>
+              <Badge variant="secondary">{t('agents.review.asked')}</Badge>
+              <When at={m.at} />
+            </>
+          }
+        >
+          <ReviewCard path={a.path} r={{ ...m, id: m.review, question: m.text }} />
+        </AgentBubble>
+      )
     else if (m.kind === 'result')
       node = <AgentTurn m={m} agent={a} chat={!!m.session && own.has(m.session)} onReply={onReply} />
     else

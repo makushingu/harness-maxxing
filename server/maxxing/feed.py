@@ -54,7 +54,8 @@ _ALERT_COLS = (("actions", "TEXT"), ("ref", "TEXT"), ("agent", "TEXT"), ("resolv
                ("hops", "INTEGER"))     # hops: posted from an agent run (its depth + 1), carried to the runs it starts
 HANDLERS = {"approval": "approvals", "health": "health", "mailsend": "mail.outbox", "human": "browser.asks",
             "browserexit": "browser.exits", "browsersite": "browser.domains", "devask": "devices.asks",
-            "memory": "memory_review"}   # ref kind -> module with feed_action(value, action, by)
+            "memory": "memory_review", "review": "agent_reviews"}   # ref kind -> module with feed_action(value, action, by)
+ASKS = ("approval:", "review:")     # an agent waits for the owner's answer: loud, still open once read
 ACTION_STYLES = ("primary", "danger", "default", "link")
 _lock = threading.Lock()
 _aside_lock = config.ProcessLock("feed-aside")   # setting an unreadable feed.db aside
@@ -324,7 +325,7 @@ def find(ref: str, open_only: bool = True) -> dict | None:
 
 # requests waiting for a decision (Allow, Send, Accept...): opening the agent's page does not read them away. A
 # memory event is one only while it is a proposal (Accept / Refuse); once written it is a notice (Undo, Seen)
-REQUEST_REFS = ("approval:", "mailsend:", "human:", "devask:", "browsersite:", "browserexit:")
+REQUEST_REFS = ("approval:", "review:", "mailsend:", "human:", "devask:", "browsersite:", "browserexit:")
 _NOT_A_REQUEST = ("(ref IS NULL OR NOT (" + " OR ".join(f"ref LIKE '{p}%'" for p in REQUEST_REFS)
                   + """ OR (ref LIKE 'memory:%' AND COALESCE(actions, '') LIKE '%"id": "accept"%')))""")
 
@@ -355,7 +356,7 @@ def open_events(source: str) -> list[dict]:
 
 
 # waiting for a click: a request until it is decided, any other alert until it is read (Seen, Open)
-_PENDING = "actions IS NOT NULL AND resolved IS NULL AND (read=0 OR ref LIKE 'approval:%')"
+_PENDING = "actions IS NOT NULL AND resolved IS NULL AND (read=0 OR ref LIKE 'approval:%' OR ref LIKE 'review:%')"
 _UNSET: Any = object()
 
 
@@ -465,7 +466,7 @@ def _alert_out(ev: dict, new: bool) -> bool:
 
 def _alert_rule(ev: dict) -> str:
     """How Telegram should post an alert: an agent waiting for an answer is always loud, the rest follows the rules."""
-    if (ev.get("ref") or "").startswith("approval:"):
+    if (ev.get("ref") or "").startswith(ASKS):
         return "loud"
     s = settings()
     return rule_for(ev["source"], ev["level"], s) if s["telegram"] else "off"
@@ -748,7 +749,7 @@ def rings_phone(ev: dict, s: dict | None = None) -> bool:
     one waiting for an answer, and with "all" a warning or an error; never one already dealt with. A request of an
     agent (approval:) read on a computer is still open: the agent waits for its answer, the phone still rings."""
     mode = (s or settings())["push"]
-    pending = str(ev.get("ref") or "").startswith("approval:")
+    pending = str(ev.get("ref") or "").startswith(ASKS)
     if mode == "off" or (ev.get("read") and not pending) or ev.get("resolved"):
         return False
     return bool(ev.get("actions")) or (mode == "all" and ev.get("level") in ("warning", "error"))
