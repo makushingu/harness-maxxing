@@ -272,7 +272,8 @@ function Group({ project, label, color, unread, narrowing, index, layout, among,
   const t = useT()
   const dnd = useReorder({ kind: 'project', id: project, project, index }, (p) => layout.moveProject(p, project))
   // a filter or a search shows every match unfolded
-  const open = narrowing || !useAgentsFold((s) => !!s.folded[project])
+  const folded = useAgentsFold((s) => !!s.folded[project])   // always called: a hook behind `narrowing ||` crashed the page (React #311) when a filter chip changed it
+  const open = narrowing || !folded
   const toggle = useAgentsFold((s) => s.toggle)
   const [shown, foldRef] = useFold(open)
   const pc = pcGroup(color)
