@@ -993,6 +993,27 @@ def test_doctor_update_signature(env, repos, monkeypatch):
     assert cmd_core.check_update_signature()["level"] == cmd_core.OK
 
 
+def test_doctor_says_when_this_server_cannot_check_signatures(env, repos, monkeypatch):
+    monkeypatch.setattr(config, "CODE", repos["clone"])
+    config.update_config(update_verify_signature=True)
+    real = cmd_core.run
+    monkeypatch.setattr(cmd_core, "run", lambda cmd, **kw: (1, "no signature") if "verify-commit" in cmd else real(cmd, **kw))
+    monkeypatch.setattr(cmd_core, "SIGNERS", repos["clone"] / "missing-release-signers")
+    c = cmd_core.check_update_signature()
+    assert c["level"] == cmd_core.WARN and "cannot be checked" in c["title"]
+    assert "nothing to do on your side" not in c["fix"] and "release-signers" in c["detail"] + c["fix"]
+
+
+def test_update_on_a_server_that_cannot_check_says_what_to_do(env, repos, monkeypatch, capsys):
+    config.update_config(update_verify_signature=True)
+    _signed_update_env(env, repos, monkeypatch, verify_commit=1)
+    monkeypatch.setattr(cmd_core, "signature_unavailable", lambda: "ssh-keygen is not installed (package openssh-client)")
+    assert run_cli("update") == 1
+    out = capsys.readouterr().out
+    assert "cannot be checked on this server" in out and "openssh-client" in out
+    assert "nothing to do on your side" not in out
+
+
 def test_light_commands_do_not_load_the_web_stack(tmp_path):
     """`maxxing`, `--help`, `cron list`, `status`... start fast: no FastAPI import, and only the command
     being run builds its options."""

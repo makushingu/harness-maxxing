@@ -80,7 +80,7 @@ version already installed (`server/maxxing/release-signers`), checked before any
 stops (exit code `1`, a warning in the notifications feed and on Telegram) and the current version keeps running.
 `true` asks for a signature on every branch (also `beta` and `main`, whose commits are not signed: add your own
 keys with `gpg --import` or `gpg.ssh.allowedSignersFile`). In the mode `"stable"`, a server without `ssh-keygen` or
-with a git older than 2.34 cannot check: it says so and updates. `false` turns the check off;
+with a git older than 2.34 cannot check: it says so and updates. With `true`, such a server stops and `maxxing update` and `maxxing doctor` say what to install (or to turn the check off). `false` turns the check off;
 `maxxing doctor` and Settings -> Security tell whether the check is on.
 
 ## maxxing license

@@ -1693,6 +1693,9 @@ def check_update_signature(always: bool = False) -> Check | None:
     ok, detail = verify_target(target) if target else (False, "no commit")
     if ok:
         return _c("update_signature", OK, f"update signatures checked ({detail})")
+    if cannot:                                       # it may well be signed: this server cannot tell
+        return _c("update_signature", WARN, f"maxxing update is stopped: the signature of {ref} cannot be checked "
+                  "on this server", f"{cannot} | {detail}", _CANNOT_FIX)
     return _c("update_signature", WARN, f"{ref} is not signed by a trusted key",
               detail, f"maxxing update waits until the publishers sign it: nothing to do on your side, your version "
                       f"keeps running. Trusted keys: the SSH keys of {SIGNERS} (to add one of your own: git config "
@@ -2206,13 +2209,19 @@ def _update_code(a) -> int:
         return 1
     target = _rev(f"origin/{branch}")              # checked before any checkout: nothing unsigned on disk
     mode = signature_mode(branch)
-    cannot = signature_unavailable() if mode == "auto" else ""
-    if cannot and target and target != old:        # the default never blocks a server that has no way to check
+    cannot = signature_unavailable() if mode != "off" else ""
+    if cannot and mode == "auto" and target and target != old:   # the default never blocks a server that cannot check
         line(WARN, f"the signature of {target[:8]} was not checked: {cannot}")
     elif mode != "off" and target and target != old:
         _git("fetch", "-q", "origin", "--", "+refs/tags/v*:refs/tags/v*", timeout=120,
              token=config.get_secret(UPDATE_TOKEN) or None)        # the signature of a version is on its tag
         ok, detail = verify_target(target)
+        if not ok and cannot:                      # nothing the publishers can do: the fix is on this server
+            line(FAIL, f"update stopped: the signature of {target[:8]} cannot be checked on this server"
+                 f" - nothing changed, {__version__} keeps running", f"{cannot} | {detail} | {_CANNOT_FIX}")
+            _notify(f"Harness Maxxing update stopped: this server cannot check the signature of {target[:8]} "
+                    f"({cannot}). Nothing changed.")
+            return 1
         if not ok:
             line(FAIL, f"update stopped: {target[:8]} has no valid signature (update_verify_signature)"
                  f" - nothing changed, {__version__} keeps running",
@@ -2369,6 +2378,10 @@ def signature_mode(branch: str) -> str:
     if v is True:
         return "on"
     return "auto" if v == "stable" and branch == "stable" else "off"
+
+
+_CANNOT_FIX = ("install openssh-client and git 2.34 or later, reinstall Harness Maxxing if release-signers is "
+               "missing, or set update_verify_signature to false in config.json")
 
 
 def signature_unavailable() -> str:
