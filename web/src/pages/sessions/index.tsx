@@ -565,6 +565,23 @@ function Workspace() {
     lastRects.current = now
   }, [tabs, cols.map((c) => c.key + (c.below ? 'v' : '') + (c.wide ? 'w' : '') + (c.half ? 'h' : '') + (widths[c.key] ?? '')).join(' ')]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A layout that moved a session (its grip's picker, a drop on the layouts bar) brings it into view: the strip
+  // scrolls smoothly, just enough to show it whole. (offsetLeft: where it ends up, not where its slide starts.)
+  const reveal = useSessionsUI((s) => s.reveal)
+  React.useLayoutEffect(() => {
+    if (!reveal) return
+    useSessionsUI.setState({ reveal: null })
+    const st = strip.current
+    const el = colEl(reveal)
+    if (tabs || mobile || !st || !el || el.offsetParent !== st) return
+    const from = st.scrollLeft
+    const to = from + st.clientWidth
+    const l = el.offsetLeft
+    const r = l + el.offsetWidth
+    const left = l < from ? l : r > to ? Math.min(l, r - st.clientWidth) : from
+    if (Math.abs(left - from) >= 1) st.scrollTo({ left, behavior: reducedMotion() ? 'auto' : 'smooth' })
+  }, [reveal]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Resizing: the column handle (width of a grid column) and the row handle (height split of stacked sessions) set
   // the grid template live, then save it.
   const strip_ = React.useMemo(

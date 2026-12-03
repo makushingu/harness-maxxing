@@ -125,6 +125,8 @@ type State = {
   /** Column being dragged by its grip (the layouts bar shows at the top); not persisted. */
   dragging: string | null
   setDragging: (key: string | null) => void
+  /** Session a layout just moved: the strip scrolls smoothly to show it, once; not persisted. */
+  reveal: string | null
   /** Drop beside a strip column: the line shows along every session of it (top key and side); not persisted. */
   dropBeside: { top: string; side: 'left' | 'right' } | null
   setDropBeside: (v: { top: string; side: 'left' | 'right' } | null) => void
@@ -348,7 +350,7 @@ export const useSessionsUI = create<State>()(
       toGrid: () => set((s) => ({ cols: normalizeCols(s.cols.map((c, i) => (i % 2 ? { ...c, below: true } : (({ below: _b, ...r }) => r as Col)(c)))) })),
       toColumns: () => set((s) => ({ cols: s.cols.map((c) => (({ below: _b, ...r }) => r as Col)(c)) })),
       applyLayout: (slots, move) =>
-        set((s) => ({ cols: arrange(s.cols, slots, move), widths: {}, focused: move?.key ?? s.focused })),
+        set((s) => ({ cols: arrange(s.cols, slots, move), widths: {}, focused: move?.key ?? s.focused, reveal: move?.key ?? null })),
       solo: (id) => {
         const { cols, focused } = get()
         // the column on screen is reused (same key: its place stays, only the session in it changes); else the
@@ -395,6 +397,7 @@ export const useSessionsUI = create<State>()(
       layoutPicker: null,
       setLayoutPicker: (layoutPicker) => set({ layoutPicker }),
       dragging: null,
+      reveal: null,
       setDragging: (dragging) => set(dragging ? { dragging } : { dragging, dropBeside: null, dropStack: null }),
       dropBeside: null,
       setDropBeside: (dropBeside) => {
