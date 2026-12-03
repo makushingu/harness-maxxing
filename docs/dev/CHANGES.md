@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Harness Link 0.2.0 (`link.json`, release `link-v0.2.0`): desktop apps with the functions, modes, update, bundles
+  and follow above; Android app 0.2.0 (versionCode 4, same signing key) with the Screen / Browser exit switches.
 - Turn-end watcher: `wake._Hub` collects the ids whose `<id>.json` changed and `wake.take_changed()` hands them over
   (None when unknown: no inotify, or the first take after a (re)start of the watch). `_scan(primed, only)` then stats and
   reads only `only` + the running + the held sessions, without `store.list_ids()` (each atomic meta write changes the
