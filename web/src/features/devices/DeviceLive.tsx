@@ -154,7 +154,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   else if (d?.paused) status = t('devices.live.paused')
   else if (me) status = t('devices.live.youHave')
   else if (d?.claude) status = t('devices.live.claudeHas')
-  else if (d?.mode === 'view') status = t('devices.live.viewOnly')
+  else if (d && d.mode !== 'control') status = t('devices.live.viewOnly')
   else if (d) status = d.os_name + (d.version ? ` · Harness Link ${d.version}` : '')
 
   return (

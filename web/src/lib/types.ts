@@ -817,6 +817,8 @@ type TelegramThread = { path: string; thread_id: number; name: string; session_i
 /** simple = one chat (alerts + sessions as replies); threads = one thread per open session; mirror = threads + web turns copied. */
 export type TelegramMode = 'simple' | 'threads' | 'mirror'
 export type TelegramSettings = { mode: TelegramMode; notify_crons: boolean; notify_system: boolean; login_alerts: boolean; two_factor?: boolean; reply_mode: 'final' | 'progress'; thread_days: number; mirror_web: boolean }
+/** what Claude may do there: look; + the computer's models, renders, connection; + clicks, typing, terminal */
+export type DeviceMode = 'view' | 'power' | 'control'
 export type DeviceOs = 'linux' | 'darwin' | 'windows' | 'android'
 /** A device running Harness Link (api/devices.py): its record + what its connection says now. */
 export type Device = {
@@ -832,7 +834,7 @@ export type Device = {
   /** false: it paired with a code and waits for the user's Accept / Refuse */
   confirmed: boolean
   /** view: Claude looks and guides; control: it clicks and types */
-  mode: 'view' | 'control'
+  mode: DeviceMode
   /** ["*"] every project and agent, else "project:<name>" / "agent:<path>" */
   scope: string[]
   caps: string[]
@@ -850,8 +852,6 @@ export type Device = {
   /** connections of the Harness Browser going out through it now, and the last one (a browser exit) */
   relay?: { open: number; at: number | null } | null
   hello: { v: string; os: string; arch: string; caps: string[]; screen: { w: number; h: number; scale?: number } | null; note: string; screens?: DeviceScreen[]; display?: number | null; allow?: DeviceFunction[] | null; models?: { name: string; port: number }[] } | null
-  /** the functions Harness allows on it (its own switches) */
-  functions: DeviceFunction[]
   /** each function with both keys: on, off in Harness, off on the device, or too old an app */
   function_states?: Record<DeviceFunction, DeviceFunctionState>
   /** the screen chosen (index in hello.screens), -1 / absent = the main one */

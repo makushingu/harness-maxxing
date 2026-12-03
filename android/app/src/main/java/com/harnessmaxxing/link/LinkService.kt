@@ -175,7 +175,7 @@ class LinkService : Service() {
                 // Frames without a reply are handled here, so a full queue never drops them.
                 when (f.t) {
                     "access" -> {
-                        access = gen to (f.bool("ok") && f.str("mode") != "view")
+                        access = gen to (f.bool("ok") && f.str("mode") == "control")
                         return
                     }
                     "state" -> {

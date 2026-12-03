@@ -8,7 +8,8 @@ Claude uses them with the tools of the `harness-devices` MCP server, never with 
     maxxing devices confirm ID [--refuse]       accept (or refuse) a device that paired and waits
     maxxing devices remove ID                   remove it: its app forgets this server and stops
     maxxing devices rename ID NAME
-    maxxing devices mode ID view|control        view: Claude looks and guides; control: it clicks and types
+    maxxing devices mode ID view|power|control  view: Claude looks and guides; power: + the computer's models, renders
+                                                and connection (browser exit); control: + clicks, typing, terminal
     maxxing devices screen ID N|main            a computer with several screens: the one Claude sees and uses (and
                                                 the live view shows); `list` shows their numbers
     maxxing devices access ID --all | [--project NAME ...] [--agent PATH ...]
@@ -42,9 +43,10 @@ def _configure(p) -> None:
     s = sub.add_parser("rename", help="rename a device")
     s.add_argument("id")
     s.add_argument("name")
-    s = sub.add_parser("mode", help="view (Claude looks) or control (Claude acts)")
+    s = sub.add_parser("mode", help="view (Claude looks), power (+ the computer's models, renders and connection) or "
+                                    "control (+ clicks, typing, terminal)")
     s.add_argument("id")
-    s.add_argument("mode", choices=["view", "control"])
+    s.add_argument("mode", choices=["view", "power", "control"])
     s = sub.add_parser("screen", help="several screens: the one Claude sees and uses")
     s.add_argument("id")
     s.add_argument("screen", help="the screen number (maxxing devices list) or main")
@@ -53,16 +55,11 @@ def _configure(p) -> None:
     s.add_argument("--all", action="store_true", help="every project and agent")
     s.add_argument("--project", action="append", default=[], help="a project name (repeatable)")
     s.add_argument("--agent", action="append", default=[], help="an agent path, projects/<p>/topics/<t>/agents/<a>")
-    s = sub.add_parser("functions", help="what Harness allows on it: screen, browser, models, compute, terminal "
-                                         "(the device has its own switch: harness-link allow ...)")
+    s = sub.add_parser("functions", help="what Claude may use on it now: its mode, and what the device itself turned off "
+                                         "(there: harness-link deny / allow ...)")
     s.add_argument("id")
-    s.add_argument("--on", action="append", default=[], choices=list(FUNCTIONS_CLI), help="turn one on (repeatable)")
-    s.add_argument("--off", action="append", default=[], choices=list(FUNCTIONS_CLI), help="turn one off")
     sub.add_parser("enable", help="switch the feature on (Settings -> Features)")
     sub.add_parser("disable", help="switch the feature off")
-
-
-FUNCTIONS_CLI = ("screen", "browser", "models", "compute", "terminal")
 
 
 def _ago(t: float | None) -> str:
@@ -161,7 +158,7 @@ def _handler(a) -> int:
             return 0
         if cmd == "mode":
             store.update(dev["id"], mode=a.mode)
-            print(f"{dev['name']}: {'view only' if a.mode == 'view' else 'control'}")
+            print(f"{dev['name']}: {devices.MODE_NAMES[a.mode]}")
             return 0
         if cmd == "screen":
             want = a.screen.strip().lower()
@@ -174,15 +171,12 @@ def _handler(a) -> int:
                   " (Harness Link switches within a few seconds)")
             return 0
         if cmd == "functions":
-            now = devices.harness_functions(dev)
-            if a.on or a.off:
-                now = [f for f in devices.FUNCTIONS if (f in now or f in a.on) and f not in a.off]
-                dev = store.update(dev["id"], functions=now)
+            print(f"{dev['name']}: {devices.MODE_NAMES[devices.mode_of(dev)]} mode (maxxing devices mode ID view|power|control)")
             for f in devices.FUNCTIONS:
                 st = devices.function_state(dev, None, f)
-                what = {"on": "on", "harness_off": "off in Harness",
-                        "device_off": f"on in Harness, off on the device (there: harness-link allow {f})",
-                        "unsupported": "on in Harness, the device's Harness Link is too old"}[st]
+                what = {"on": "on", "harness_off": "not in this mode",
+                        "device_off": f"turned off on the device (there: harness-link allow {f})",
+                        "unsupported": "the device's Harness Link is too old"}[st]
                 print(f"  {f:9} {what}")
             return 0
         if cmd == "access":

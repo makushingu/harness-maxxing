@@ -89,9 +89,11 @@ until you press **Accept**. If you do not recognise it, press
 
 Each device has two settings:
 
-- **What Claude may do**:
+- **What Claude may do** (the device's **mode**):
   - **View only**: Claude looks at the screen and tells you what to do. It never clicks or types.
-  - **Control**: Claude clicks, types, scrolls, opens apps and presses keys.
+  - **Power**: Claude looks, and Harness uses what the computer lends: its AI models, its video renders and its
+    internet connection (browser exit). No clicks, no typing, no terminal.
+  - **Control**: everything. Claude also clicks, types, scrolls, opens apps, presses keys and uses the terminal.
 - **Who may use it**:
   - **All projects and agents**;
   - **Chosen projects** (tick them);
@@ -115,8 +117,8 @@ again, and never allows more than three actions in a row without a picture.
 
 **Browser exit.** A device can also carry the pages of the Harness Browser, so that sites see your home connection (or
 the phone's 4G) instead of the server's address: Settings -> Browser -> **+ Add a connection** -> **One of my devices**
-([Harness Browser](33-browser.md)). That uses no screen, mouse or keyboard: it runs in the background, works in View
-only, and Harness Link refuses your home network (your router, the device itself, the other machines of the house)
+([Harness Browser](33-browser.md)). That uses no screen, mouse or keyboard: it runs in the background, works in Power
+and Control, and Harness Link refuses your home network (your router, the device itself, the other machines of the house)
 and any private address by itself. **Pause** on a phone stops it at once, as does taking the device's access back.
 The live log of a computer says *Browser exit* when it starts.
 
@@ -125,28 +127,28 @@ phone. Removing a device (**Remove**) disconnects it, and Harness Link there for
 
 ## Functions: what a device may do
 
-A device does more than show its screen. Each device has five **functions**, in Settings -> Devices -> **Functions**:
+A device does more than show its screen. It has five **functions**; its mode says which ones Claude and Harness use:
 
-| Function | What it does | On by default |
+| Function | What it does | Mode |
 |---|---|---|
-| **Screen** | Claude sees the screen, and clicks and types in Control | yes |
-| **Browser exit** | Harness Browser pages can go out through its internet connection ([Harness Browser](33-browser.md)) | yes |
-| **Models** | The AI models served on the computer (Ollama, LM Studio, llama.cpp, Jan, vLLM) show in [Local models](52-local-models.md), named `<device>/<model>`, and answer through its graphics card | no |
-| **Compute** | Video renders run on the computer instead of the server: `maxxing video render` uses it when it is online | no |
-| **Terminal** | Claude runs commands on the computer, copies files both ways, and you open a terminal on it from Harness | no |
+| **Screen** | Claude sees the screen (and clicks and types in Control) | all |
+| **Browser exit** | Harness Browser pages can go out through its internet connection ([Harness Browser](33-browser.md)) | Power, Control |
+| **Models** | The AI models served on the computer (Ollama, LM Studio, llama.cpp, Jan, vLLM) show in [Local models](52-local-models.md), named `<device>/<model>`, and answer through its graphics card | Power, Control |
+| **Compute** | Video renders run on the computer instead of the server: `maxxing video render` uses it when it is online | Power, Control |
+| **Terminal** | Claude runs commands on the computer, copies files both ways, and you open a terminal on it from Harness | Control |
 
-**Two keys.** A function works only when it is ticked in Harness **and** turned on on the device itself: the server
-can never turn one on by itself. On a computer, in any terminal:
+**On the device.** While Harness Link runs, every function is on: you only choose the mode in Harness. You can still
+turn one off on the device itself, and the server can never turn it back on. On a computer, in any terminal:
 
 ```
 harness-link functions            # what is on
-harness-link allow terminal       # turn one on (remembered)
-harness-link deny screen          # turn one off
+harness-link deny terminal        # turn one off (remembered)
+harness-link allow terminal       # turn it back on
 ```
 
-or type `allow terminal` (or `deny terminal`) in the Harness Link window while it runs: it applies at once, and the
-window says so. On a phone, the switches are in the Harness Link app (Screen, Browser exit). When a function is ticked
-in Harness but off on the device, Settings -> Devices says what to type there.
+or type `deny terminal` (or `allow terminal`) in the Harness Link window while it runs: it applies at once, and the
+window says so. On a phone, the switches are in the Harness Link app (Screen, Browser exit). When the mode uses a
+function that is off on the device, Settings -> Devices says what to type there.
 
 - **Terminal**: commands run in your shell (bash or zsh on Linux and macOS, PowerShell on Windows) with **your** rights,
   never as administrator. Claude has three tools for it: `run` (a command, its output and exit code), `send_file` and
@@ -183,7 +185,7 @@ Devices. The text Claude typed is not stored there, only its length.
 ## From the terminal
 
 `maxxing devices list | add [--os windows|darwin|linux|android] | confirm ID [--refuse] | remove ID | rename ID NAME |
-mode ID view|control | screen ID N|main | access ID --all|--project NAME|--agent PATH | functions ID [--on F] [--off F] |
+mode ID view|power|control | screen ID N|main | access ID --all|--project NAME|--agent PATH | functions ID |
 enable | disable`. See the
 [CLI reference](cli-reference).
 

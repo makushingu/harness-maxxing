@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 
 from conftest import wait_for
 from maxxing import config, security
-from maxxing.devices import function_state, store, turns
+from maxxing.devices import function_state, store, turns, wire_mode
 from test_devices import CAPS_PC, T, _call, _online, _pair, _text, _ws, dv  # noqa: F401 - the fixture
 from test_local_models import SEEN, FakeOllama
 
@@ -135,36 +135,43 @@ def _dev(c, did) -> dict:
     return next(d for d in c.get("/api/devices").json()["devices"] if d["id"] == did)
 
 
-def test_two_keys_and_older_apps():
+def test_modes_and_older_apps():
     old = {"caps": CAPS_PC}                                       # an app of protocol v2: no allow
-    dev = {"id": "dev_00000001"}
+    dev = {"id": "dev_00000001"}                                  # no mode: control
     assert function_state(dev, old, "screen") == "on" and function_state(dev, old, "browser") == "on"
-    assert function_state(dev, old, "terminal") == "harness_off"
-    dev["functions"] = ["screen", "terminal"]
     assert function_state(dev, old, "terminal") == "unsupported"
-    assert function_state(dev, old, "browser") == "harness_off"
+    dev["mode"] = "view"
+    assert function_state(dev, old, "browser") == "harness_off" and function_state(dev, old, "screen") == "on"
+    dev["mode"] = "power"
+    assert function_state(dev, old, "browser") == "on" and function_state(dev, old, "terminal") == "harness_off"
     v3 = {"caps": CAPS_V3, "allow": ["screen"]}
+    assert function_state(dev, v3, "compute") == "device_off"
+    v3["allow"].append("compute")
+    assert function_state(dev, v3, "compute") == "on"
+    dev["mode"] = "control"
     assert function_state(dev, v3, "terminal") == "device_off"
-    v3["allow"].append("terminal")
-    assert function_state(dev, v3, "terminal") == "on"
+    # "power" is said only to an app that knows it; an older one hears "view" (no clicks, no typing either)
+    dev["mode"] = "power"
+    assert wire_mode(dev, {"caps": CAPS_V3 + ["update"]}) == "power" and wire_mode(dev, v3) == "view"
+    assert wire_mode({"mode": "control"}, None) == "control"
 
 
-def test_functions_in_settings(dv):
+def test_modes_in_settings(dv):
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
-    assert _dev(dv, did)["functions"] == ["screen", "browser"]
-    r = dv.put(f"/api/devices/{did}", json={"functions": ["terminal", "nope"]})
-    assert r.status_code == 422
-    r = dv.put(f"/api/devices/{did}", json={"functions": ["terminal", "screen"]})
-    assert r.status_code == 200 and r.json()["functions"] == ["screen", "terminal"]
+    assert _dev(dv, did)["mode"] == "control"
+    assert dv.put(f"/api/devices/{did}", json={"mode": "nope"}).status_code == 422
+    r = dv.put(f"/api/devices/{did}", json={"mode": "power"})
+    assert r.status_code == 200 and r.json()["mode"] == "power"
     with _ws(dv, p["token"]) as ws:
-        V3Device(ws, allow=["screen", "models"])
+        d = V3Device(ws, allow=["screen", "models"], caps=CAPS_V3 + ["update"])
         _online(dv, did)
-        wait_for(lambda: _dev(dv, did)["function_states"]["terminal"] == "device_off", 5)
+        wait_for(lambda: _dev(dv, did)["function_states"]["models"] == "on", 5)
         st = _dev(dv, did)["function_states"]
-        assert st == {"screen": "on", "browser": "harness_off", "models": "harness_off", "compute": "harness_off",
-                      "terminal": "device_off"}
+        assert st == {"screen": "on", "browser": "device_off", "models": "on", "compute": "device_off",
+                      "terminal": "harness_off"}
         assert _dev(dv, did)["hello"]["models"] == [{"name": "ollama", "port": 11434}]
+        wait_for(lambda: any(a.get("mode") == "power" for a in d.of("access")), 5)
 
 
 def test_claude_runs_commands_and_copies_files(dv):
@@ -174,9 +181,10 @@ def test_claude_runs_commands_and_copies_files(dv):
         d = V3Device(ws, allow=["screen", "terminal"])
         _online(dv, did)
         tok = turns.write_turn("sess01", T)
+        assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
         r = _call(dv, "sess01", "run", {"device": "laptop", "command": "echo ok"}, tok)
-        assert r.get("isError") and "Settings -> Devices" in _text(r), r            # off in Harness
-        assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "terminal"]}).status_code == 200
+        assert r.get("isError") and "Settings -> Devices" in _text(r), r            # not in this mode
+        assert dv.put(f"/api/devices/{did}", json={"mode": "control"}).status_code == 200
         assert "functions: screen, terminal" in _text(_call(dv, "sess01", "devices", token=tok))
         r = _call(dv, "sess01", "run", {"device": "laptop", "command": "echo ok", "cwd": "~/x", "timeout": 5000}, tok)
         assert not r.get("isError") and "Exit code 0" in _text(r) and "out of echo ok" in _text(r), r
@@ -213,7 +221,6 @@ def test_claude_runs_commands_and_copies_files(dv):
 def test_the_owner_opens_a_terminal_on_the_device(dv):
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
-    assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "terminal"]}).status_code == 200
     with _ws(dv, p["token"]) as ws:
         d = V3Device(ws, allow=["screen"])
         _online(dv, did)
@@ -240,8 +247,8 @@ def test_the_owner_opens_a_terminal_on_the_device(dv):
             t.send_text(json.dumps({"r": [120, 40]}))
             wait_for(lambda: d.of("pty_size"), 5)
             assert d.of("pty_size")[-1] == {"t": "pty_size", "c": opened["c"], "cols": 120, "rows": 40}
-            # turned off in Harness: the terminal ends on the device and here
-            assert dv.put(f"/api/devices/{did}", json={"functions": ["screen"]}).status_code == 200
+            # a mode without the terminal: it ends on the device and here
+            assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
             wait_for(lambda: opened["c"] in d.ends, 5)
             m = t.receive()
             assert m["type"] == "websocket.close"
@@ -261,6 +268,7 @@ def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
     dv.put("/api/settings", json={"local_models_feature": True, "public_url": "https://ui.example.com"})
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
+    assert dv.put(f"/api/devices/{did}", json={"mode": "view"}).status_code == 200
     try:
         with _ws(dv, p["token"]) as ws:
             d = V3Device(ws, allow=["screen", "models"])
@@ -268,7 +276,7 @@ def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
             _online(dv, did)
             lm.forget()
             assert not [m for m in dv.get("/api/local-models").json()["models"] if m["id"].startswith("laptop/")]
-            assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "models"]}).status_code == 200
+            assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
             lm.forget()
             models = dv.get("/api/local-models").json()["models"]
             mine = {m["id"]: m for m in models if m["id"].startswith("laptop/")}
@@ -315,7 +323,7 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
     assert go()[-1].startswith("error no online device")
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
-    assert dv.put(f"/api/devices/{did}", json={"functions": ["screen", "compute"]}).status_code == 200
+    assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
     with _ws(dv, p["token"]) as ws:
         d = V3Device(ws, allow=["screen", "compute"])
         _online(dv, did)

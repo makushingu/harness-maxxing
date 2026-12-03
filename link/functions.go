@@ -1,10 +1,11 @@
 package main
 
-// Functions: what the person allows on this computer, whatever the server says. Harness Maxxing has its own switches
-// (which projects may use what); a function works only when both say yes. The server can never turn one on here:
-// only the person, with `harness-link allow terminal` (any terminal) or by typing `allow terminal` in the window of
-// the running app. The choice is saved in functions.json (0600) next to the pairing, and goes back to the defaults
-// when the computer is paired with another server.
+// Functions: what the person allows on this computer, whatever the server says. Everything is on while Harness Link
+// runs; Harness Maxxing chooses what Claude uses through the device's mode (View only, Power, Control). The person
+// may still turn one off here, and the server can never turn it back on: `harness-link deny terminal` (any terminal)
+// or `deny terminal` typed in the window of the running app; `allow` undoes it. Only what is turned off is saved, in
+// functions.json (0600) next to the pairing, and it goes back to the defaults when the computer is paired with
+// another server.
 
 import (
 	"encoding/json"
@@ -23,11 +24,11 @@ const functionsName = "functions.json"
 // function ids of the protocol (hello "allow"), in the order they are shown.
 var functionIDs = []string{"screen", "browser", "models", "compute", "terminal"}
 
-// defaultOn are on until the person says otherwise: what Harness Link always did (screen, browser exit).
-var defaultOn = map[string]bool{"screen": true, "browser": true}
+// defaultOn are on until the person says otherwise: all of them (Harness's mode limits what is used).
+var defaultOn = map[string]bool{"screen": true, "browser": true, "models": true, "compute": true, "terminal": true}
 
 var functionText = map[string]string{
-	"screen":   "Screen: Claude sees the screen, and clicks and types when Harness says Control",
+	"screen":   "Screen: Claude sees the screen, and clicks and types in the Control mode",
 	"browser":  "Browser exit: Harness Browser pages go out through this computer's internet connection",
 	"models":   "Models: Harness uses the AI models served on this computer (Ollama, LM Studio, llama.cpp)",
 	"compute":  "Compute: video renders (Remotion, ffmpeg) in a folder of their own",
@@ -59,8 +60,8 @@ func functionID(s string) (string, bool) {
 }
 
 type functionsFile struct {
-	Server string          `json:"server"` // the server they were chosen for: another one = the defaults
-	On     map[string]bool `json:"on"`
+	Server string   `json:"server"` // the server they were chosen for: another one = the defaults
+	Off    []string `json:"off"`    // what the person turned off (the file of 0.2 test builds had "on": ignored)
 }
 
 // functions is the live state, shared by the agent (hello, checks) and the console.
@@ -102,9 +103,9 @@ func loadFunctions(dir, server string) (map[string]bool, time.Time) {
 		return defaults(), st.ModTime()
 	}
 	m := defaults()
-	for k, v := range ff.On {
+	for _, k := range ff.Off {
 		if id, ok := functionID(k); ok {
-			m[id] = v
+			m[id] = false
 		}
 	}
 	return m, st.ModTime()
@@ -114,7 +115,13 @@ func saveFunctions(dir, server string, on map[string]bool) error {
 	if err := ensureDir(dir); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(functionsFile{Server: server, On: on}, "", "  ")
+	off := []string{}
+	for _, id := range functionIDs {
+		if !on[id] {
+			off = append(off, id)
+		}
+	}
+	b, _ := json.MarshalIndent(functionsFile{Server: server, Off: off}, "", "  ")
 	tmp := filepath.Join(dir, functionsName+".tmp")
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
@@ -253,9 +260,11 @@ func functionsText(on map[string]bool) string {
 		}
 		fmt.Fprintf(&b, "  %s  %-9s %s\n", mark, id, strings.SplitN(functionText[id], ": ", 2)[1])
 	}
-	b.WriteString("\n  harness-link allow <function>   turn one on (also: type \"allow terminal\" in the running window)\n")
-	b.WriteString("  harness-link deny <function>    turn one off\n")
-	b.WriteString("  Harness Maxxing has its own switches too (Settings > Devices): a function works when both say yes.\n")
+	b.WriteString("\n  harness-link deny <function>    turn one off here, whatever Harness says (also: type \"deny terminal\"\n")
+	b.WriteString("                                  in the running window)\n")
+	b.WriteString("  harness-link allow <function>   turn it back on\n")
+	b.WriteString("  Harness Maxxing chooses what Claude uses with the device's mode (Settings > Devices): View only,\n")
+	b.WriteString("  Power (+ models, compute, browser exit) or Control (+ clicks, typing, terminal).\n")
 	return b.String()
 }
 

@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router'
 import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, SquareTerminal, Trash2 } from 'lucide-react'
 import { useLang, useT, type TFn, type TKey } from '@/i18n'
 import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useUpdateDevice, useWorkspace } from '@/lib/queries'
-import type { Device, DeviceAction, DeviceFunction, DeviceFunctionState, DeviceInvite, DeviceOs, DevicesStatus } from '@/lib/types'
+import type { Device, DeviceAction, DeviceFunction, DeviceInvite, DeviceMode, DeviceOs, DevicesStatus } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge, Button, Checkbox, CopyButton, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Segmented, Select, Skeleton, StatusDot, confirm } from '@/components/ui'
@@ -171,17 +171,8 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
       </div>
       {!d.online && <p className="text-[12px] text-muted-foreground sm:pl-12">{t(d.os === 'android' ? 'devices.offlineHelp.android' : 'devices.offlineHelp')}</p>}
       <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:pl-12">
-        <Field label={t('devices.mode.label')} hint={d.mode === 'view' ? t('devices.mode.viewDesc') : undefined}>
-          <Segmented
-            size="sm"
-            value={d.mode}
-            onChange={(mode) => save.mutate({ id: d.id, mode })}
-            aria-label={t('devices.mode.label')}
-            options={[
-              { value: 'view', label: t('devices.mode.view') },
-              { value: 'control', label: t('devices.mode.control') },
-            ]}
-          />
+        <Field label={t('devices.mode.label')}>
+          <Mode d={d} onChange={(mode) => save.mutate({ id: d.id, mode })} />
         </Field>
         {several && (
           <Field label={t('devices.live.screen')} hint={t('devices.live.screenHelp')}>
@@ -191,11 +182,9 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
         <Field label={t('devices.access.label')}>
           <Access d={d} />
         </Field>
-        <Field label={t('devices.fn.label')} hint={t('devices.fn.help')}>
-          <Functions d={d} />
-        </Field>
       </dl>
       {note && <p className="text-[12px] text-warning sm:pl-12">{t('devices.note', { note })}</p>}
+      <Missing d={d} />
       {outdated && <Outdated d={d} latest={st.latest} onAddAgain={onAddAgain} />}
       <Rename d={d} open={renaming} onOpenChange={setRenaming} />
       {terminal && (
@@ -208,37 +197,40 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
 }
 
 const FUNCTIONS: DeviceFunction[] = ['screen', 'browser', 'models', 'compute', 'terminal']
-const PHONE_FUNCTIONS: DeviceFunction[] = ['screen', 'browser']
+const MODES: DeviceMode[] = ['view', 'power', 'control']
 
-/** What the device may do for Harness: this side's switch (Harness's key) and what the device itself says (its key). */
-function Functions({ d }: { d: Device }) {
+/** What Claude may do there: three modes, each one a few words; the device can still turn a function off itself. */
+function Mode({ d, onChange }: { d: Device; onChange: (m: DeviceMode) => void }) {
   const t = useT()
-  const save = useSaveDevice()
-  const list = d.os === 'android' ? PHONE_FUNCTIONS : FUNCTIONS
-  const mine = d.functions ?? ['screen', 'browser']
-  const toggle = (f: DeviceFunction, on: boolean) =>
-    save.mutate({ id: d.id, functions: FUNCTIONS.filter((x) => (x === f ? on : mine.includes(x))) })
+  const phone = d.os === 'android'
   return (
-    <div className="grid w-full gap-2" data-testid="device-functions" data-tour="device-functions">
-      {list.map((f) => {
-        const on = mine.includes(f)
-        const st: DeviceFunctionState = d.function_states?.[f] ?? (on ? 'on' : 'harness_off')
-        return (
-          <label key={f} className="flex min-w-0 items-start gap-2.5" data-testid={`device-fn-${f}`} data-state={st}>
-            <Checkbox className="mt-0.5" checked={on} onCheckedChange={(v) => toggle(f, v === true)} />
-            <span className="grid min-w-0 gap-0.5">
-              <span className="text-sm">{t(`devices.fn.${f}` as TKey)}</span>
-              <span className="text-[12px] text-muted-foreground">{t(`devices.fn.${f}.desc` as TKey)}</span>
-              {on && st === 'device_off' && (
-                <span className="text-[12px] text-warning">
-                  {d.os === 'android' ? t('devices.fn.deviceOff.android') : t('devices.fn.deviceOff', { cmd: `harness-link allow ${f}` })}
-                </span>
-              )}
-              {on && st === 'unsupported' && <span className="text-[12px] text-warning">{t('devices.fn.unsupported')}</span>}
-            </span>
-          </label>
-        )
-      })}
+    <div className="grid w-full gap-1.5" data-testid="device-mode" data-tour="device-functions">
+      <Segmented
+        size="sm"
+        value={d.mode}
+        onChange={onChange}
+        aria-label={t('devices.mode.label')}
+        options={MODES.map((m) => ({ value: m, label: t(`devices.mode.${m}` as TKey) }))}
+      />
+      <p className="text-[12px] text-muted-foreground">{t(`devices.mode.${d.mode}Desc${phone && d.mode !== 'view' ? '.phone' : ''}` as TKey)}</p>
+    </div>
+  )
+}
+
+/** The functions of its mode that do not work there now: turned off on the device itself, or an app too old. */
+function Missing({ d }: { d: Device }) {
+  const t = useT()
+  if (!d.online) return null
+  const off = FUNCTIONS.filter((f) => d.function_states?.[f] === 'device_off')
+  const old = FUNCTIONS.filter((f) => d.function_states?.[f] === 'unsupported')
+  const names = (l: DeviceFunction[]) => l.map((f) => t(`devices.fn.${f}` as TKey)).join(', ')
+  if (!off.length && !old.length) return null
+  return (
+    <div className="grid gap-0.5 text-[12px] text-warning sm:pl-12" data-testid="device-missing">
+      {off.length > 0 && (
+        <p>{d.os === 'android' ? t('devices.fn.deviceOff.android', { names: names(off) }) : t('devices.fn.deviceOff', { names: names(off), cmd: `harness-link allow ${off.join(' ')}` })}</p>
+      )}
+      {old.length > 0 && <p>{t('devices.fn.unsupported', { names: names(old) })}</p>}
     </div>
   )
 }

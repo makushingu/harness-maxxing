@@ -202,6 +202,11 @@ func testLog(f string, a ...any) {
 }
 
 func startAgent(t *testing.T, dir string, tr *Trailer, be backend) chan int {
+	if !strings.Contains(t.Name(), "Functions") { // models are on by default: never find the test machine's own
+		oldKnown := knownModelServers
+		knownModelServers = nil
+		t.Cleanup(func() { knownModelServers = oldKnown })
+	}
 	old := backoffBase
 	backoffBase = 50 * time.Millisecond
 	t.Cleanup(func() { backoffBase = old })
@@ -231,7 +236,7 @@ func TestProtocol(t *testing.T) {
 
 	c := fs.next(t)
 	hello := c.recv(t)
-	if hello["t"] != "hello" || hello["v"] != version || hello["kind"] != "desktop" || fmt.Sprint(hello["allow"]) != "[screen browser]" ||
+	if hello["t"] != "hello" || hello["v"] != version || hello["kind"] != "desktop" || fmt.Sprint(hello["allow"]) != "[screen browser models compute terminal]" ||
 		fmt.Sprint(hello["caps"]) != "[screen input apps relay exec files pty compute local update]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
 		t.Fatalf("hello %v", hello)
 	}

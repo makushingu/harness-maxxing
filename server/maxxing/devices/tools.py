@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from . import FUNCTIONS, OS_NAMES, DevicesError, store, visible
+from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
 from .asks import ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
 
@@ -193,7 +193,7 @@ def _describe(dev: dict) -> str:
     h = hub().public(dev["id"])
     scr = (h.get("hello") or {}).get("screen") or dev.get("screen") or {}
     bits = [f"id {dev['id']}", OS_NAMES.get(dev["os"], dev["os"]), "online" if h["online"] else "offline",
-            "view only" if dev.get("mode") == "view" else "control"]
+            MODE_NAMES[mode_of(dev)].lower()]
     if scr.get("w"):
         bits.append(f"screen {scr.get('w')}x{scr.get('h')}")
     screens = (h.get("hello") or {}).get("screens") or []
@@ -339,9 +339,10 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             res = await _terminal(did, dev, name, args, path)
             ok = not res.get("isError")
             return res
-        if name not in VIEW_TOOLS and dev.get("mode") == "view":
-            raise Refused(f"{dev['name']} is \"view only\": you may look (screenshot, zoom, ui_tree) and guide the "
-                          "person, not click or type. The person can give you control in Settings -> Devices.")
+        if name not in VIEW_TOOLS and mode_of(dev) != "control":
+            raise Refused(f"{dev['name']} is \"{MODE_NAMES[mode_of(dev)].lower()}\": you may look (screenshot, zoom, "
+                          "ui_tree) and guide the person, not click or type. The person can give you control in "
+                          "Settings -> Devices.")
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
             d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive)

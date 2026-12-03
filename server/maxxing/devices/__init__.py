@@ -13,8 +13,9 @@ install scripts), hub (the devices' websockets: requests with ids, state, the li
 asks (`ask_human`: the person takes over), turns (a turn's token file and MCP config).
 
 Who sees a device: its `scope` (["*"] = every project and agent; "project:<name>", "agent:<path>"), and for an agent
-turn its agent.json `devices` (ids the owner turned on; a sandboxed agent: only those). Its `mode`: "view" (Claude
-looks and guides) or "control" (Claude clicks and types).
+turn its agent.json `devices` (ids the owner turned on; a sandboxed agent: only those). Its `mode` says what Claude may
+do there (MODE_FUNCTIONS): "view" (look and guide), "power" (look, and use what the computer lends: its models, its
+renders, its connection as a browser exit) or "control" (all that, plus clicks, typing and the terminal).
 
 Functions (protocol v3): what a device may do for Harness - `screen` (look, and act in Control), `browser` (a browser
 exit), `models` (the AI model servers of the computer), `compute` (video renders), `terminal` (commands, files, an
@@ -34,9 +35,11 @@ PROTOCOL = 3
 ID_RE = re.compile(r"^dev_[0-9a-f]{8}\Z")
 OSES = ("linux", "darwin", "windows", "android")
 OS_NAMES = {"linux": "Linux", "darwin": "macOS", "windows": "Windows", "android": "Android"}
-MODES = ("view", "control")
+MODES = ("view", "power", "control")
 FUNCTIONS = ("screen", "browser", "models", "compute", "terminal")
-DEFAULT_FUNCTIONS = ("screen", "browser")      # what a device always did: on in Harness until the person changes it
+DEFAULT_FUNCTIONS = ("screen", "browser")      # what an app older than protocol v3 does (its hello has no `allow`)
+MODE_NAMES = {"view": "View only", "power": "Power", "control": "Control"}
+MODE_FUNCTIONS = {"view": ("screen",), "power": ("screen", "browser", "models", "compute"), "control": FUNCTIONS}
 FUNCTION_CAPS = {"models": "local", "compute": "compute", "terminal": "exec"}   # the app version knows it
 PROJECT_SCOPE_RE = re.compile(r"^project:[^/\s:]{1,80}\Z")
 AGENT_SCOPE_RE = re.compile(r"^agent:projects/[^/\s]{1,80}/topics/[^/\s]{1,80}/agents/[^/\s]{1,80}\Z")
@@ -116,12 +119,23 @@ def agent_allows(dev: dict, path: str) -> bool:
     return not a.get("sandbox") and f"agent:{p}" in (dev.get("scope") or [])
 
 
+def mode_of(dev: dict) -> str:
+    m = dev.get("mode")
+    return m if m in MODES else "control"
+
+
 def harness_functions(dev: dict) -> list[str]:
-    """The functions Harness allows on this device (its own switches, Settings -> Devices)."""
-    f = dev.get("functions")
-    if not isinstance(f, list):
-        return list(DEFAULT_FUNCTIONS)
-    return [x for x in FUNCTIONS if x in f]
+    """The functions Harness allows on this device: those of its mode (Settings -> Devices)."""
+    return list(MODE_FUNCTIONS[mode_of(dev)])
+
+
+def wire_mode(dev: dict, hello: dict | None) -> str:
+    """The mode told to the app (`access` frame): "power" only to an app that knows it (Harness Link 0.2: cap
+    `update`); an older one hears "view", which refuses clicks and typing as power does."""
+    m = mode_of(dev)
+    if m == "power" and "update" not in ((hello or {}).get("caps") or []):
+        return "view"
+    return m
 
 
 def device_functions(hello: dict | None) -> list[str]:

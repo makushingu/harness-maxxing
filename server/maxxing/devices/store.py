@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import FUNCTIONS, ID_RE, MODES, OS_NAMES, OSES, DevicesError, clean_scope, harness_functions, home, kind_of
+from . import ID_RE, MODES, OS_NAMES, OSES, DevicesError, clean_scope, harness_functions, home, kind_of
 
 log = logging.getLogger("maxxing.devices")
 
@@ -258,9 +258,9 @@ def remove(device_id: str) -> bool:
 
 
 def update(device_id: str, name: str | None = None, mode: str | None = None, scope: list | None = None,
-           display: int | None = None, functions: list | None = None) -> dict:
-    """Rename it, change its rights (view / control), who may use it, the screen used (index in the app's
-    `screens`, -1 = its main screen), or the functions Harness allows on it."""
+           display: int | None = None) -> dict:
+    """Rename it, change its mode (view / power / control: what Claude may do there), who may use it, or the screen
+    used (index in the app's `screens`, -1 = its main screen)."""
     with _lock:
         d = load()
         dev = next((x for x in d["devices"] if x["id"] == device_id), None)
@@ -275,7 +275,7 @@ def update(device_id: str, name: str | None = None, mode: str | None = None, sco
             dev["name"] = n
         if mode is not None:
             if mode not in MODES:
-                raise DevicesError(422, "invalid", "mode: view or control")
+                raise DevicesError(422, "invalid", "mode: view, power or control")
             dev["mode"] = mode
         if scope is not None:
             dev["scope"] = clean_scope(scope, strict=True)
@@ -283,10 +283,6 @@ def update(device_id: str, name: str | None = None, mode: str | None = None, sco
             if not -1 <= int(display) < 16:
                 raise DevicesError(422, "invalid", "display: -1 (the main screen) or a screen number")
             dev["display"] = int(display)
-        if functions is not None:
-            if not isinstance(functions, list) or any(f not in FUNCTIONS for f in functions):
-                raise DevicesError(422, "invalid", "functions: " + ", ".join(FUNCTIONS))
-            dev["functions"] = [f for f in FUNCTIONS if f in functions]
         save(d)
     from .. import bus
     bus.invalidate("devices")

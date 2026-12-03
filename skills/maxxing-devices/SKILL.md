@@ -31,9 +31,11 @@ The tools are `mcp__harness-devices__*`; a turn gets them only when a device is 
 
 **Functions** (`devices` lists the ones on for each device): `screen` (the screen tools), `browser` (a Harness Browser
 exit), `models` (its AI models in Local models, `<device>/<model>`), `compute` (`maxxing video render` renders there),
-`terminal` (`run`, `send_file`, `get_file`). Each has two keys: ticked in Settings -> Devices **and** turned on on the
-device (`harness-link allow terminal` on a computer, the switches of the phone app). Off on the device: tell the user
-the command to type there; never ask them for a password, and never turn one on for yourself.
+`terminal` (`run`, `send_file`, `get_file`). The device's **mode** (Settings -> Devices) says which ones Harness uses:
+**view only** = screen (look); **power** = + browser, models, compute (no clicks, no typing, no terminal); **control** =
+all. On the device everything is on while Harness Link runs, unless the user turned one off there (`harness-link deny
+terminal`; the phone app's switches): then tell them the command to type there (`harness-link allow terminal`); never
+ask them for a password, and never turn one on for yourself.
 
 How to work:
 - Start with `devices`, then `screenshot`. One tool at a time, never in parallel: each action answers with the new
@@ -63,7 +65,8 @@ How to work:
 Refusals and what to do:
 - **offline**: computer = ask the user to open a terminal and type `harness-link` (it runs only while that window is
   open; Ctrl+C stops it); phone = open the Harness Link app.
-- **view only**: look and guide; the user gives Control in Settings -> Devices (or `maxxing devices mode ID control`).
+- **view only** / **power**: look and guide (power also lends models, renders and the connection); the user gives
+  Control in Settings -> Devices (or `maxxing devices mode ID control`).
 - **the person is using it** (they took over in Watch): wait, then screenshot, or `ask_human`.
 - **paused** on the device, **locked**, **protected screen**: say so, or `ask_human`.
 - Mac, black pictures or clicks ignored: the terminal app (Terminal, iTerm, Warp) needs **Screen Recording** and
@@ -80,7 +83,7 @@ maxxing devices list [--json]          devices, rights, access, screens (* = the
 maxxing devices add [--os linux|darwin|windows|android]
                                        a one-time code (15 min): the command to paste, or the link for a phone
 maxxing devices confirm ID [--refuse]  accept the device that just paired (nothing works before)
-maxxing devices mode ID view|control
+maxxing devices mode ID view|power|control
 maxxing devices screen ID N|main       several screens: the one Claude sees and uses
 maxxing devices access ID --all | --project NAME ... | --agent PATH ...
 maxxing devices functions ID [--on F] [--off F]   F: screen, browser, models, compute, terminal (Harness's key)

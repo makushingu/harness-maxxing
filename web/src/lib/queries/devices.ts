@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
-import type { Device, DeviceAsk, DeviceFunction, DeviceInvite, DevicesStatus, Ok, SessionDevices } from '../types'
+import type { Device, DeviceAsk, DeviceInvite, DeviceMode, DevicesStatus, Ok, SessionDevices } from '../types'
 import { useMut } from './util'
 
 // Devices (api/devices.py): the person's computers and phones running Harness Link. The bus topic `devices` refreshes
@@ -29,7 +29,7 @@ export function useConfirmDevice() {
 
 /** Rename, change its rights, who may use it or its functions. */
 export function useSaveDevice() {
-  return useMut(({ id, ...v }: { id: string; name?: string; mode?: 'view' | 'control'; scope?: string[]; display?: number; functions?: DeviceFunction[] }) => api.put<Device>(`/api/devices/${seg(id)}`, v), {
+  return useMut(({ id, ...v }: { id: string; name?: string; mode?: DeviceMode; scope?: string[]; display?: number }) => api.put<Device>(`/api/devices/${seg(id)}`, v), {
     invalidate: [deviceKeys.all, ['agents', 'one']],
     optimistic: ({ id, ...v }) => [{ key: deviceKeys.status, update: (s?: DevicesStatus) => s && { ...s, devices: s.devices.map((d) => (d.id === id ? { ...d, ...v } : d)) } }],
   })

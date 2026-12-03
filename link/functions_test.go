@@ -21,10 +21,10 @@ import (
 func TestFunctionsAreRememberedPerServer(t *testing.T) {
 	dir := t.TempDir()
 	f := newFunctions(dir, "https://a.example.com")
-	if fmt.Sprint(f.list()) != "[screen browser]" {
+	if fmt.Sprint(f.list()) != "[screen browser models compute terminal]" {
 		t.Fatalf("defaults %v", f.list())
 	}
-	if ch, err := f.set([]string{"terminal", "compute"}, true); err != nil || fmt.Sprint(ch) != "[terminal compute]" {
+	if ch, err := f.set([]string{"models"}, false); err != nil || fmt.Sprint(ch) != "[models]" {
 		t.Fatalf("set %v %v", ch, err)
 	}
 	if st, _ := os.Stat(filepath.Join(dir, functionsName)); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
@@ -34,7 +34,7 @@ func TestFunctionsAreRememberedPerServer(t *testing.T) {
 	if fmt.Sprint(g.list()) != "[screen browser compute terminal]" {
 		t.Fatalf("remembered %v", g.list())
 	}
-	if h := newFunctions(dir, "https://b.example.com"); fmt.Sprint(h.list()) != "[screen browser]" {
+	if h := newFunctions(dir, "https://b.example.com"); fmt.Sprint(h.list()) != "[screen browser models compute terminal]" {
 		t.Fatalf("another server keeps the defaults: %v", h.list())
 	}
 	// another `harness-link deny` is seen by reload
@@ -138,6 +138,9 @@ func TestFunctionsOverTheProtocol(t *testing.T) {
 
 	fs := newFakeServer(t)
 	dir := filepath.Join(t.TempDir(), "cfg")
+	if err := saveFunctions(dir, fs.URL, map[string]bool{"screen": true, "browser": true}); err != nil {
+		t.Fatal(err) // turned off on the device first: the person turns them on one by one below
+	}
 	startAgent(t, dir, &Trailer{Server: fs.URL, Code: "GOOD"}, newFakeBackend())
 	s := fs.next(t)
 	if h := s.recv(t); fmt.Sprint(h["allow"]) != "[screen browser]" {
@@ -272,6 +275,7 @@ func TestTypedCommands(t *testing.T) {
 	a := newAgent(&Config{Server: "https://a.example.com"}, newFakeBackend(), testLog)
 	a.say = func(_ lineKind, m string) { said = append(said, m) }
 	a.fn = newFunctions(dir, "https://a.example.com")
+	a.fn.set([]string{"models", "compute", "terminal"}, false)
 	a.typedCommands(context.Background(), strings.NewReader("allow terminal\nfoo\n\ndeny screen,browser\nfunctions\nallow nope\n"))
 	if !a.fn.allowed("terminal") || a.fn.allowed("screen") || a.fn.allowed("browser") {
 		t.Fatalf("functions %v", a.fn.list())

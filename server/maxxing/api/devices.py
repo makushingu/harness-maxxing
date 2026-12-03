@@ -5,8 +5,8 @@ Signed in:
                                            codes waiting, requests (ask_human) waiting, the last actions
   POST   /api/devices/invites              {os?} a one-time code (15 min) -> commands, phone link, QR target
   POST   /api/devices/{id}/confirm         {ok} accept / refuse a device that paired
-  PUT    /api/devices/{id}                 {name?, mode?: view|control, scope?: ["*"] | ["project:<name>", "agent:<path>"], display?: -1..15,
-                                            functions?: [screen, browser, models, compute, terminal] (Harness's key)}
+  PUT    /api/devices/{id}                 {name?, mode?: view|power|control (what Claude may do there), scope?: ["*"] |
+                                            ["project:<name>", "agent:<path>"], display?: -1..15}
   WS     /api/devices/{id}/terminal?t=<live token>&cols=&rows=   a terminal on the device (Terminal on for both keys):
                                            output as binary frames; text frames {"i": input} / {"r": [cols, rows]}
                                            (the protocol of /api/term); closes 4403 refused (reason: why), 4404 offline
@@ -154,21 +154,19 @@ async def confirm(device_id: str, body: ConfirmIn) -> dict:
 
 class DeviceIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
-    mode: Optional[Literal["view", "control"]] = None
+    mode: Optional[Literal["view", "power", "control"]] = None
     scope: Optional[list[str]] = None
     display: Optional[int] = Field(default=None, ge=-1, le=15)
-    functions: Optional[list[Literal["screen", "browser", "models", "compute", "terminal"]]] = None
 
 
 @router.put(P + "/{device_id}", dependencies=AUTH)
 async def put_device(device_id: str, body: DeviceIn) -> dict:
     try:
-        dev = await asyncio.to_thread(store.update, device_id, body.name, body.mode, body.scope, body.display,
-                                      body.functions)
+        dev = await asyncio.to_thread(store.update, device_id, body.name, body.mode, body.scope, body.display)
     except devices.DevicesError as e:
         raise _err(e) from None
     await hub().access_changed(device_id)
-    if body.functions is not None:
+    if body.mode is not None:                          # a function the new mode leaves out ends its streams at once
         await hub().functions_changed(device_id)
     return _view(dev)
 
@@ -378,7 +376,7 @@ async def _wait_confirmation(ws: WebSocket, device_id: str, early: list[tuple[st
             await old.close(code=4000)
     try:
         dev = await asyncio.to_thread(store.get, device_id)
-        mode = "control" if (dev or {}).get("mode") == "control" else "view"
+        mode = devices.wire_mode(dev or {}, None)          # before its hello: "power" is said once it is accepted
         await ws.send_text(json.dumps({"t": "access", "ok": False, "mode": mode}))
         loop = asyncio.get_running_loop()
         due = loop.time()

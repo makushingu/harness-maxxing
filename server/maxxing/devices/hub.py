@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from starlette.websockets import WebSocketDisconnect
 
-from . import store
+from . import MODE_NAMES, store
 
 log = logging.getLogger("maxxing.devices")
 _ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (kept from the garbage collector)
@@ -147,7 +147,9 @@ class Hub:
         c = self.conns.get(device_id)
         st = function_state(dev, c.hello if c else None, f)
         if st == "harness_off":
-            raise DeviceError("off", f"the {f} function of this device is off in Harness (Settings -> Devices)")
+            from . import mode_of
+            raise DeviceError("off", f"{f} is not allowed in the {MODE_NAMES[mode_of(dev)]} mode of this device (the "
+                                     "person can change its mode in Settings -> Devices)")
         if st == "device_off":
             raise DeviceError("device_off", f"the {f} function is turned off on the device itself (there: "
                                             f"harness-link allow {f})")
@@ -244,6 +246,7 @@ class Hub:
                        "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None,
                        "allow": allow, "models": models}
             await self._functions_moved(c)
+            await self._access(c, await asyncio.to_thread(store.get, c.id))   # "power" once it says it knows it
             await self.store_hello(c)
         elif t == "paused":
             c.paused = bool(msg.get("on"))
@@ -497,7 +500,8 @@ class Hub:
         """Tell the app whether it is accepted and its mode, when that changed (its terminal says it)."""
         if dev is None:
             return
-        want = (bool(dev.get("confirmed")), "control" if dev.get("mode") == "control" else "view")
+        from . import wire_mode
+        want = (bool(dev.get("confirmed")), wire_mode(dev, c.hello))
         if want != c.access:
             c.access = want
             with contextlib.suppress(Exception):

@@ -545,7 +545,7 @@ They answer `404 off` while the feature is off.
 | GET | `/api/devices` | – | `DevicesStatus` |
 | POST | `/api/devices/invites` | `{os?}` | `DeviceInvite` · `409 off` (feature off), `429 too_many` (10 codes waiting) |
 | POST | `/api/devices/{id}/confirm` | `{ok}` | `{ok}` - yes: the device may be used; no: it is dropped and its app gets `unpair` · `ok:false` when it does not wait |
-| PUT | `/api/devices/{id}` | `{name?, mode?: view\|control, scope?, display?: -1..15 (screen used, -1 = main), functions?: [function]}` | `Device` (+ `screens`: the last `hello.screens`, kept offline); a function turned off ends its streams at once · `400 bad_scope`, `404`, `422` |
+| PUT | `/api/devices/{id}` | `{name?, mode?: view\|power\|control, scope?, display?: -1..15 (screen used, -1 = main)}` | `Device` (+ `screens`: the last `hello.screens`, kept offline); the mode gives the functions Harness uses (`devices.MODE_FUNCTIONS`: view = screen; power = + browser, models, compute; control = all), a function the new mode leaves out ends its streams at once · `400 bad_scope`, `404`, `422` |
 | POST | `/api/devices/{id}/update` | – | `{status: sent\|offline\|unsupported, version?}` - offers the latest Harness Link (`dist.latest_version()`) to a connected computer whose hello has the cap `update`: its window asks the person to type `update`; `unsupported` for a phone or an older app (the UI opens Add a device instead) · `404` |
 | DELETE | `/api/devices/{id}` | – | `{ok}` - its token is revoked at once, its app gets `unpair` (forgets this server, stops), its requests are skipped |
 | GET | `/api/devices/session/{sid}` | – | `{using:[{id,name,os,online,human,at}], asks:[DeviceAsk]}` - the session's line ("Claude is using …") |

@@ -55,8 +55,9 @@ func TestAccessLine(t *testing.T) {
 		{"", "wait", "Waiting for your OK"},
 		{"wait", "control", "Accepted (Control)"},
 		{"", "view", "Ready (View only)"},
-		{"view", "control", "Now Control"},
-		{"control", "view", "Now View only"},
+		{"view", "control", "Now (Control)"},
+		{"control", "power", "Now (Power)"},
+		{"control", "view", "Now (View only)"},
 	}
 	for _, c := range cases {
 		if _, got := accessLine(c.before, c.now); !strings.HasPrefix(got, c.want) {

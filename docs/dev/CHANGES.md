@@ -7,6 +7,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Devices, three modes replace the per-function switches (`feat/link-power`): `devices.MODES` = view / power / control,
+  `MODE_FUNCTIONS` (view: screen; power: + browser, models, compute; control: all) = Harness's key; `Device.functions`,
+  `PUT {functions}` and `maxxing devices functions --on/--off` are gone (`functions ID` only shows the state). Clicks
+  and typing need `control` (`tools`: anything but VIEW_TOOLS). `wire_mode`: the `access` frame says `power` only to
+  an app with the cap `update` (else `view`); `hub` re-sends `access` after each hello. Link: every function on by
+  default, `functions.json` keeps only `off` (the `on` map of 0.2 test builds is ignored), `accessLine` knows power.
+  Android: acts only when the mode is `control` (was: not `view`). UI: `Mode` (3 options + one line) and `Missing`
+  (functions of the mode off on the device / too old an app) replace `Functions`.
+
 - Harness Link updates (`feat/link-power`): cap `update` + frame `{"t":"update","version"}` (PROTOCOL.md),
   `link/update.go` (`fetchUpdate`: `GET /api/devices/update/<os>-<arch>` with the device token, SHA-256 from
   `X-Link-SHA256`, `replaceExe`; typed `update` -> `relaunchPath` -> `main` relaunches: exec on Unix, child on Windows),

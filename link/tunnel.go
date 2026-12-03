@@ -156,7 +156,7 @@ type agent struct {
 
 	online  bool        // the live log tells only the changes of the connection
 	busyBy  string      // who has the device, from the last "state" frame
-	access  string      // "" (not told yet), "wait", "view" or "control", from the last "access" frame
+	access  string      // "" (not told yet), "wait", "view", "power" or "control", from the last "access" frame
 	watched bool        // someone watches the live view, from the last "watch" frame
 	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
 
@@ -459,8 +459,8 @@ func (a *agent) handle(r request) bool {
 		now := "wait"
 		if r.OK != nil && *r.OK {
 			now = "view"
-			if r.Mode == "control" {
-				now = "control"
+			if r.Mode == "control" || r.Mode == "power" {
+				now = r.Mode
 			}
 		}
 		a.logf("access: %s", now)
@@ -493,7 +493,7 @@ func (a *agent) handle(r request) bool {
 		if len(r.ID) == 0 {
 			return false
 		}
-		if a.access != "view" && a.access != "control" { // the boundary holds here: only once accepted
+		if a.access == "" || a.access == "wait" { // the boundary holds here: only once accepted
 			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
 			return false
 		}
@@ -514,7 +514,7 @@ func (a *agent) handle(r request) bool {
 		if len(r.ID) == 0 {
 			return false
 		}
-		if a.access != "view" && a.access != "control" {
+		if a.access == "" || a.access == "wait" {
 			a.send(errReply(r.ID, &opError{"refused", "this computer is not accepted yet"}))
 			return false
 		}
@@ -580,25 +580,21 @@ func (a *agent) worker(ctx context.Context) {
 
 // accessLine is what the live log says when the access of this computer changes.
 func accessLine(before, now string) (lineKind, string) {
-	switch now {
-	case "wait":
+	if now == "wait" {
 		return lWarn, "Waiting for your OK: accept this computer in Harness Maxxing (Settings > Devices)"
-	case "view":
-		if before == "control" {
-			return lInfo, "Now View only: Claude looks at the screen but does not click or type"
-		}
-		if before == "wait" {
-			return lOK, "Accepted (View only): Claude can look at the screen, not click or type"
-		}
-		return lOK, "Ready (View only): Claude can look at the screen, not click or type"
 	}
-	if before == "view" {
-		return lInfo, "Now Control: Claude can click, type and open apps"
+	what := map[string]string{
+		"view":    "View only): Claude can look at the screen, not click or type",
+		"power":   "Power): Claude can look and use this computer's models, renders and connection, not click or type",
+		"control": "Control): Claude can look, click, type, open apps and use the terminal",
+	}[now]
+	switch {
+	case before == "wait":
+		return lOK, "Accepted (" + what
+	case before == "" || before == now:
+		return lOK, "Ready (" + what
 	}
-	if before == "wait" {
-		return lOK, "Accepted (Control): Claude can look, click, type and open apps"
-	}
-	return lOK, "Ready (Control): Claude can look, click, type and open apps"
+	return lInfo, "Now (" + what
 }
 
 // helloAgain sends the hello frame now if it changed (the screen in use changed).
