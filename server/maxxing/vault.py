@@ -125,7 +125,8 @@ def check_of(entry: dict) -> dict | None:
 
 def list_secrets() -> list[dict]:
     return [{"name": k, "note": e.get("note", ""), "expose": bool(e.get("expose")), "topics": topics_of(e) or [],
-             "updated": e.get("updated"), "preview": preview(e["value"]), "check": check_of(e)}
+             "updated": e.get("updated"), "preview": preview(e["value"]),
+             **({"check": c} if (c := check_of(e)) else {})}
             for k, e in sorted(_vault().items())]
 
 

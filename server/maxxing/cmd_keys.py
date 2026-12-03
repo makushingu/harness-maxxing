@@ -281,7 +281,7 @@ def _handler(a) -> int:
         if a.json:
             fields = {"text": ("name", "note", "expose", "topics", "updated", *(() if agent else ("check",))),
                       "file": ("name", "note", "expose", "topics", "updated", "filename", "size", "sha256")}
-            print(json.dumps([{**{k: r[k] for k in fields[r["kind"]]}, "kind": r["kind"]} for r in rows], indent=2))
+            print(json.dumps([{**{k: r[k] for k in fields[r["kind"]] if k in r}, "kind": r["kind"]} for r in rows], indent=2))
         for r in [] if a.json else rows:
             c = r.get("check") if not agent else None
             state = "" if not c else f"[check {'never run' if c['ok'] is None else 'ok' if c['ok'] else 'FAILED'}" \

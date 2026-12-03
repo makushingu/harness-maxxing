@@ -23,7 +23,7 @@ TEXT_MAX = 200_000                      # characters of role + memory searched
 
 DOLLAR_RE = re.compile(r"\$\{?([A-Z][A-Z0-9_]{1,63})\b")
 WORD_RE = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Z0-9]{2,})(?![A-Za-z0-9_])")
-MCP_RE = re.compile(r"mcp__([A-Za-z0-9_-]+?)__")
+TOOL_RE = re.compile(r"[A-Za-z0-9_-]+")       # words that may be an MCP tool name (the MCP store tells which)
 PATH_RE = re.compile(r"(?<![\w.~$/:@-])(/(?:[\w.@+-]+/)*[\w.@+-]+/?)(?![\w<{*$/])")
 # shell and Harness variables a role may name that are not keys of the vault
 NOT_KEYS = {"HOME", "PATH", "USER", "PWD", "SHELL", "TMPDIR", "LANG", "TERM", "TZ", "HOSTNAME", "OLDPWD", "RANDOM",
@@ -88,16 +88,16 @@ def _keys(path: str, a: dict, text: str) -> list[dict]:
 
 def _mcp(path: str, a: dict, text: str) -> list[dict]:
     from . import config, mcp_auto
-    found = {s.lower() for s in MCP_RE.findall(text)}
+    found = {srv for w in set(TOOL_RE.findall(text)) if (srv := mcp_auto.tool_server(w))}
     out: list[dict] = []
     ref = _ref(path)
     browser_on = bool((a.get("browser") or {}).get("enabled"))
     if mcp_auto.norm(BROWSER_SERVER) in found and not browser_on:
-        out.append(_item("warning", "browser_off", "Its role uses the Harness Browser (mcp__maxxing-browser), which "
+        out.append(_item("warning", "browser_off", "Its role uses the Harness Browser, which "
                                                    "is off for this agent: its runs do not get those tools.",
                          f"maxxing agents set {ref} browser.enabled=true  (or Browser on its settings)"))
     if mcp_auto.norm(DEVICES_SERVER) in found and not a.get("devices"):
-        out.append(_item("warning", "devices_off", "Its role uses the devices (mcp__harness-devices), but no device "
+        out.append(_item("warning", "devices_off", "Its role uses the devices, but no device "
                                                    "is turned on for this agent.",
                          f"maxxing agents set {ref} devices='[\"<device id>\"]'  (or Devices on its settings)"))
     found -= {mcp_auto.norm(n) for n in mcp_auto.TURN_NAMES}
@@ -128,7 +128,7 @@ def _mcp(path: str, a: dict, text: str) -> list[dict]:
                              f"mcp='{json.dumps([x for x in pinned if x != n])}'"))
     for s in sorted(found):
         if s not in by_norm:
-            out.append(_item("error", "mcp_missing", f"Its role uses the MCP server {s} (mcp__{s}__...), which is not "
+            out.append(_item("error", "mcp_missing", f"Its role uses the MCP server {s}, which is not "
                                                      "set up in Claude Code.",
                              "Add it in Settings -> MCP (or: maxxing mcp add ...)"))
         elif auto and s not in pinned_norm and s not in used and by_norm[s] not in everywhere:
