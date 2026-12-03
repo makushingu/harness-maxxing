@@ -39,6 +39,7 @@ the turn as before.
 """
 from __future__ import annotations
 
+import collections
 import json
 import math
 import os
@@ -1804,26 +1805,42 @@ def history_text(sid: str, start: int, end: int, limit: int = CATCH_UP_MAX) -> s
     from maxxing.sessions import normalize
     if end <= start:
         return ""
+    head, need = limit // 4, -(-limit * 3 // 4)        # the same cut as text[-limit * 3 // 4:]
+    parts: collections.deque[str] = collections.deque()
+    size = -2                                          # length of "\n\n".join(parts)
+    cut = None                                         # past the limit: the beginning kept, `parts` holds the end
     try:
-        with open(store.log_path(sid), "rb") as f:
+        with open(store.log_path(sid), "rb") as f:     # line by line: a long missed slice is never all in memory
             f.seek(max(0, start))
-            raw = f.read(max(0, end - start))
+            left = max(0, end - start)
+            while left > 0:
+                raw = f.readline(left)
+                if not raw:
+                    break
+                left -= len(raw)
+                for ev in normalize.normalize_lines([raw.decode("utf-8", "replace")]):
+                    t, txt = ev.get("type"), ev.get("text")
+                    if t == "user" and ev.get("source") == "system":
+                        continue                       # Harness's own prompts (compaction summaries...)
+                    if t in ("user", "assistant", "voice_text") and isinstance(txt, str) and txt.strip():
+                        part = ("[ASSISTANT] " if t == "assistant" else "[USER] ") + txt.strip()[:8000]
+                    elif t == "tool_use":
+                        part = "[DID] " + " ".join(str(ev.get("summary") or ev.get("name") or "").split())[:240]
+                    elif t == "tool_result" and ev.get("is_error"):
+                        part = "[FAILED] " + " ".join(str(txt or "").split())[:300]
+                    else:
+                        continue
+                    parts.append(part)
+                    size += len(part) + 2
+                    if cut is None and size > limit:
+                        cut = "\n\n".join(parts)[:head]
+                    while cut is not None and len(parts) > 1 and size - len(parts[0]) - 2 >= need:
+                        size -= len(parts.popleft()) + 2
     except OSError:
         return ""
-    parts: list[str] = []
-    for ev in normalize.normalize_lines(raw.decode("utf-8", "replace").split("\n")):
-        t, txt = ev.get("type"), ev.get("text")
-        if t == "user" and ev.get("source") == "system":
-            continue                                   # Harness's own prompts (compaction summaries...)
-        if t in ("user", "assistant", "voice_text") and isinstance(txt, str) and txt.strip():
-            parts.append(("[ASSISTANT] " if t == "assistant" else "[USER] ") + txt.strip()[:8000])
-        elif t == "tool_use":
-            parts.append("[DID] " + " ".join(str(ev.get("summary") or ev.get("name") or "").split())[:240])
-        elif t == "tool_result" and ev.get("is_error"):
-            parts.append("[FAILED] " + " ".join(str(txt or "").split())[:300])
     text = "\n\n".join(parts)
-    if len(text) > limit:
-        text = text[:limit // 4] + "\n\n[... part of the history left out ...]\n\n" + text[-limit * 3 // 4:]
+    if cut is not None:
+        text = cut + "\n\n[... part of the history left out ...]\n\n" + text[-need:]
     return text
 
 
