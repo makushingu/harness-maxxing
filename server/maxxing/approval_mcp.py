@@ -108,7 +108,7 @@ def expire(folder: Path, session: str | None = None, ids: set[str] | None = None
         d = read(f)
         if not d or d.get("status") != "pending":
             continue
-        if session is not None and ids is None and d.get("kind") == "agent_change":
+        if session is not None and ids is None and d.get("kind") in ("agent_change", "agent_role"):
             continue                    # a settings change waits for the owner after the turn (agents.request_change)
         if (ids is not None and d.get("id") not in ids) or (session is not None and d.get("session") != session):
             continue

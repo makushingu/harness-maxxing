@@ -32,6 +32,9 @@ MESSAGE_MAX = 1000
 KEEP_S = 86400.0                  # decided requests stay this long
 ORPHAN_GRACE_S = 15.0             # a pending request of a session that is not running is expired after this
 SHORT_MAX = 160
+# requests of an agent to its owner that outlive the turn that made them (until CHANGE_TTL_S): a settings change
+# (agents.request_change), a new role (agent_role.propose)
+AGENT_KINDS = ("agent_change", "agent_role")
 
 
 class ApprovalError(Exception):
@@ -187,7 +190,13 @@ def public(d: dict) -> dict:
             "tool": d.get("tool") or "", "input": _redact(d.get("input") if isinstance(d.get("input"), dict) else {}),
             "summary": short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), "at": d.get("at"),
             "tool_kind": tool_kind(d), "expires": d.get("expires"), "status": d.get("status"), "message": d.get("message") or "",
-            "decided_at": d.get("decided_at"), "clipped": bool(d.get("clipped")), "kind": d.get("kind") or ""}
+            "decided_at": d.get("decided_at"), "clipped": bool(d.get("clipped")), "kind": d.get("kind") or "",
+            **({"role": _role_card(d)} if d.get("kind") == "agent_role" else {})}
+
+
+def _role_card(d: dict) -> dict:
+    from . import agent_role
+    return agent_role.card(d)
 
 
 _parsed: dict[str, tuple[tuple[int, int, int], dict | None]] = {}   # path -> ((inode, mtime_ns, size), content)
@@ -302,6 +311,9 @@ def decide(rid: str, decision: str, message: str = "", by: str = "web", always: 
         if d.get("kind") == "agent_change" and d.get("status") == "pending":
             from . import agents
             problem = agents.change_problem(d)
+        elif d.get("kind") == "agent_role" and d.get("status") == "pending":
+            from . import agent_role
+            problem = agent_role.problem(d)
     with _lock:                                 # web, Telegram and the feed at once: one answer, the others get 409
         d = get(rid)
         if d.get("status") != "pending":
@@ -334,6 +346,9 @@ def decide(rid: str, decision: str, message: str = "", by: str = "web", always: 
     if d.get("kind") == "agent_change":
         from . import agents
         agents.change_decided(d)
+    elif d.get("kind") == "agent_role":                 # a role proposal: written when applied (agent_role.py)
+        from . import agent_role
+        agent_role.decided(d)
     _note(d)
     _invalidate()
     if problem:
@@ -407,6 +422,7 @@ def _agent_name(path: str) -> str:
         return path.rsplit("/", 1)[-1] or "An agent"
 
 
+ROLE_FEED_DIFF = 1500           # characters of a role proposal's diff in its notification
 CUT_NOTE = "Only part of the request is shown: open it to see all of it before allowing."
 # the request is too long to be kept whole (approval_mcp.clip): Allow would run what nobody can see
 CLIPPED_NOTE = "This request is too long to be shown whole: it can only be denied. Ask the agent for smaller steps."
@@ -421,13 +437,19 @@ def _feed_new(d: dict) -> bool | None:
         path = d.get("agent_path") or ""
         text, whole = summary(str(d.get("tool") or ""), d.get("input"), tool_kind(d))
         whole = whole and not d.get("clipped")
-        acts = ([{"id": "allow", "label": "Allow", "style": "primary"}] if whole else
+        role = d.get("kind") == "agent_role"            # a new role: its diff, applied in one tap only when all shown
+        if role:
+            c = _role_card(d)
+            text = f"New role proposed: {c['why']} (+{c['plus']} / -{c['minus']} lines)\n{c['diff'][:ROLE_FEED_DIFF]}"
+            whole = not c["cut"] and len(c["diff"]) <= ROLE_FEED_DIFF
+        yes, no = ("Apply", "Refuse") if role else ("Allow", "Deny")
+        acts = ([{"id": "allow", "label": yes, "style": "primary"}] if whole else
                 [{"id": "open", "label": "Open", "style": "link"}])
         note = CLIPPED_NOTE if d.get("clipped") else CUT_NOTE
         name, url = requester(d)
         return feed.post(f"{name} is waiting for your OK", text if whole else f"{text}\n{note}",
                   "warning", "agents" if path else "sessions", url, dedupe=f"approval:{d['id']}", ref=f"approval:{d['id']}",
-                  agent=path or None, actions=acts + [{"id": "deny", "label": "Deny", "style": "danger"}]) is not None
+                  agent=path or None, actions=acts + [{"id": "deny", "label": no, "style": "danger"}]) is not None
     except Exception:  # noqa: BLE001 - the feed is a nicety here
         log.exception("feed event for an approval failed")
         return None
@@ -505,7 +527,7 @@ def scan(force: bool = False) -> bool:
     final: list[dict] = []
     for d in items:
         rid, st = d["id"], d.get("status")
-        change = d.get("kind") == "agent_change"         # outlives its turn, until it expires (agents.request_change)
+        change = d.get("kind") in AGENT_KINDS            # outlives its turn, until it expires (agents.request_change)
         if st == "pending" and (now > _change_expires(d) if change else
                                 now - float(d.get("at") or now) > ORPHAN_GRACE_S and not _running(d.get("session") or "")):
             with _lock:                         # its turn is gone: nobody waits for it (unless answered meanwhile)
@@ -546,7 +568,7 @@ def prime() -> None:
     for d in items:
         if d.get("status") != "pending":
             _feed_done(d)                       # answered or expired while the server was down: its event says so
-        elif (_running(d.get("session") or "") or d.get("kind") == "agent_change") and _feed_new(d) is not False:
+        elif (_running(d.get("session") or "") or d.get("kind") in AGENT_KINDS) and _feed_new(d) is not False:
             _post(d, "approval", short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), status="pending")
             _telegram("notify_approval", d)
         if d.get("status") != "pending" and now - _decided(d) > KEEP_S:

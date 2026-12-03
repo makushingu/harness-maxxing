@@ -90,8 +90,10 @@ After creating, always:
    or feed trigger (it starts within ~10 s + `debounce_s`), `maxxing agents run <agent> "<task>"` otherwise;
    then read its answer in `{{STATE_DIR}}/agents/<p>__<t>__<a>.jsonl` (last `result` line) and tell the user.
 
-To change an agent later: `maxxing agents show`, then edit its `CLAUDE.md` (role) or `agent.json` (keep every
-field), or add a trigger with the commands above.
+To change an agent later: `maxxing agents show`, then edit `agent.json` (keep every field) or add a trigger with the
+commands above. A lasting rule of the owner for its role: `maxxing agents teach <agent> "rule" [--section NAME]`
+(dated, versioned: `role-history` / `role-restore`), not a hand edit of its `CLAUDE.md`; a rewrite of the role:
+`maxxing agents propose-role <agent> FILE --why "reason"` (the owner applies it from a card).
 
 ## agent.json
 ```json
@@ -157,7 +159,7 @@ source (exit 2).
   (`POST /api/agents/<p>/<t>/<a>/chat/new`, Telegram `/new` in its thread). The owner's messages never count in
   `runs_per_hour`.
 - **That conversation is the agent's manager** (its session has `MAXXING_AGENT_CHAT=1`, set by the server): it may
-  edit its own `CLAUDE.md` and memory, and run on **itself only** `maxxing agents show|set|cron|webhook|watch|on|off`
+  edit its own `CLAUDE.md` and memory, and run on **itself only** `maxxing agents show|set|cron|webhook|watch|on|off|teach`
   (`set <agent> FIELD=VALUE …` or `--json '{…}'`, dotted `limits.chat_idle_h=2`; `cron <agent> --job <id>
   [--schedule …] [--prompt …] [--on|--off] [--remove]`). Safety fields (`sandbox domains keys permission_mode approvals
   trust_outside writable rules allowed_tools disallowed_tools mail subagent`, `limits.usd_per_day runs_per_hour

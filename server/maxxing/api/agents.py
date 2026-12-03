@@ -265,6 +265,26 @@ def export_agent(project: str, topic: str, name: str):
                              headers={"Content-Disposition": f'attachment; filename="{name}.md"'})
 
 
+@router.get("/{project}/{topic}/{name}/role/history")
+def role_history(project: str, topic: str, name: str):
+    """The kept versions of its role (agent_role.py), newest first."""
+    from .. import agent_role
+    return {"versions": agent_role.history(_existing(project, topic, name))}
+
+
+class RoleRestoreIn(BaseModel):
+    version: int = Field(ge=1)
+
+
+@router.post("/{project}/{topic}/{name}/role/restore")
+def role_restore(project: str, topic: str, name: str, body: RoleRestoreIn):
+    from .. import agent_role
+    try:
+        return agent_role.restore(_existing(project, topic, name), body.version, by="owner")
+    except agent_role.RoleError as e:
+        raise HTTPException(e.status, detail={"error": e.code, "message": e.message}) from None
+
+
 @router.post("/{project}/{topic}/{name}/runs/{sid}/continue")
 def continue_run(project: str, topic: str, name: str, sid: str):
     """Continue in Sessions: a copy of this run as a normal session of the topic (same history and Claude thread)."""

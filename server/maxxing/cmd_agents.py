@@ -16,6 +16,12 @@
   maxxing agents after <agent> <other>       start <agent> on the result of each automatic run of <other>
   maxxing agents export <agent> [-o FILE]    the agent as a Claude Code agent file (.claude/agents/<name>.md)
   maxxing agents import FILE --topic <p>/<t> create an agent from a Claude Code agent file
+  maxxing agents teach <agent> "rule"        add a dated rule of the owner to its role (## Owner's rules or --section);
+                                             any session, or its own conversation; refused in its runs
+  maxxing agents propose-role <agent> FILE --why "reason"
+                                             a whole new role for the owner to apply or refuse (its runs: itself only)
+  maxxing agents role-history <agent>        the kept versions of its role
+  maxxing agents role-restore <agent> N      put version N back (owner only)
   maxxing agents sandbox-setup               install what the sandbox needs (root): bubblewrap, socat, AppArmor
   maxxing agents group list|show|create|update|say  agent groups (agent_rooms.py): a conversation of the owner with
                                              2-6 agents of one project (owner only: refused in agent turns)
@@ -168,6 +174,23 @@ def _configure(p) -> None:
     s.add_argument("--match", default="", help="only results containing these words")
     s.add_argument("--prompt", default="", help="what to do with the result (default: per the role)")
     s.add_argument("--json", action="store_true")
+
+
+    s = sub.add_parser("teach", help="add a lasting rule or decision of the owner to an agent's role (dated, versioned)")
+    s.add_argument("agent")
+    s.add_argument("text", nargs="+", help="the rule or decision")
+    s.add_argument("--section", default="", help="the role's section (default: Owner's rules, created if missing)")
+    s = sub.add_parser("propose-role", help="propose a whole new role (CLAUDE.md) for the owner to apply or refuse")
+    s.add_argument("agent")
+    s.add_argument("file", help="the new CLAUDE.md, written in full")
+    s.add_argument("--why", required=True, help="why the role should change")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("role-history", help="the kept versions of an agent's role")
+    s.add_argument("agent")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("role-restore", help="put an older version of an agent's role back (owner only)")
+    s.add_argument("agent")
+    s.add_argument("version", type=int)
 
 
 def _fail(msg: str, code: int = 2) -> int:
@@ -593,6 +616,8 @@ def _handler(a) -> int:
     turn = _turn()
     if turn.get("manager") and turn["path"] and turn["path"] != path and a.agents_cmd in agent_guard.AGENT_OWNER_ONLY:
         return _fail("Refused: the conversation with an agent changes that agent only.")
+    if a.agents_cmd in ROLE_CMDS:
+        return _role(path, a, turn)
     if a.agents_cmd in ("on", "off", "silent", "loud"):
         try:
             agents.update(path, {"enabled": a.agents_cmd == "on"} if a.agents_cmd in ("on", "off")
@@ -712,6 +737,82 @@ def _handler(a) -> int:
     if not agents.is_agent_path(sender):
         _jarvis_board(path, r, text, turn["depth"] + 1)
     return _print_fire(path, r, a.json)
+
+
+ROLE_CMDS = ("teach", "propose-role", "role-history", "role-restore")
+
+
+def _proposal_text(file: str, path: str, turn: dict) -> str:
+    """The proposed role. In an agent turn, only a file of its folder or of the temp folder (this command runs with
+    the owner's rights)."""
+    import tempfile
+    from pathlib import Path
+    from . import agent_role, agents
+    f = Path(file).expanduser()
+    if turn["path"]:
+        real = Path(os.path.realpath(f))
+        roots = [Path(os.path.realpath(agents.folder(path))), Path(os.path.realpath(tempfile.gettempdir()))]
+        if not any(real == r or r in real.parents for r in roots):
+            raise ValueError(f"Refused: write the new role in your folder ({agents.folder(path)}) and give that file.")
+    try:
+        with open(f, "rb") as fh:
+            raw = fh.read(agent_role.PROPOSAL_MAX + 1)
+    except OSError as e:
+        raise ValueError(f"Cannot read {file}: {e.strerror or e}") from None
+    if len(raw) > agent_role.PROPOSAL_MAX:
+        raise ValueError(f"A role is at most {agent_role.PROPOSAL_MAX // 1024} KB: make it shorter.")
+    return raw.decode("utf-8", errors="replace")
+
+
+def _role(path: str, a, turn: dict) -> int:
+    """teach / propose-role / role-history / role-restore (agent_role.py). Its runs only propose, on itself; its
+    conversation teaches itself (agent_guard.AGENT_MANAGER); restoring is the owner's."""
+    from . import agent_role
+    me = turn["path"]
+    try:
+        if a.agents_cmd == "teach":
+            if me and not (turn.get("manager") and me == path):
+                return _fail("Refused: `maxxing agents teach` is the owner's (a session, or the agent's conversation "
+                             "on itself). To change your role, use `maxxing agents propose-role`.")
+            r = agent_role.teach(path, " ".join(a.text), a.section or None,
+                                 by="conversation" if me else "owner")
+            print(f"taught ({r['section']}): {r['rule']}" + (f" - previous role kept as version {r['version']}"
+                                                             if r["version"] else ""))
+            return 0
+        if a.agents_cmd == "propose-role":
+            if me and me != path:
+                return _fail("Refused: an agent proposes a role for itself only.")
+            try:
+                text = _proposal_text(a.file, path, turn)
+            except ValueError as e:
+                return _fail(str(e))
+            r = agent_role.propose(path, text, a.why, session=turn.get("session") or "",
+                                   by="run" if me and not turn.get("manager") else "conversation" if me else "owner")
+            if a.json:
+                print(json.dumps(r))
+            else:
+                print(f"role proposed (+{r['plus']} / -{r['minus']} lines): it waits for the owner's Apply or Refuse"
+                      + (" (it replaces the proposal that was waiting)" if r["replaced"] else ""))
+            return 0
+        if a.agents_cmd == "role-history":
+            h = agent_role.history(path)
+            if a.json:
+                print(json.dumps(h))
+            elif not h:
+                print("no earlier version of this role")
+            else:
+                import time as _t
+                for x in h:
+                    print(f"{x['version']:>4}  {_t.strftime('%Y-%m-%d %H:%M', _t.localtime(x.get('at') or 0))}  "
+                          f"{x['chars']:>6} chars  {x.get('by') or ''}: {x.get('why') or ''}"[:200])
+            return 0
+        if me:                                          # role-restore
+            return _fail("Refused: restoring a role is the owner's (the agent page, or a session).")
+        r = agent_role.restore(path, a.version)
+        print(f"version {a.version} restored (the role it replaced is version {r['version']})")
+        return 0
+    except agent_role.RoleError as e:
+        return _fail(e.message)
 
 
 def _jarvis_board(path: str, r: dict, text: str, hops: int) -> None:

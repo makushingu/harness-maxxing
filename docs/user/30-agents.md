@@ -197,7 +197,7 @@ On the right (**Profile** on a phone; on a computer **Profile** folds and unfold
 it starts folded on screens narrower than 1600 px so the conversation keeps its room):
 
 - **Its character and name** at the top: click them to change its **name and look** (a pencil shows on hover).
-- **Its role**: click it to edit (its `CLAUDE.md`).
+- **Its role**: click it to edit (its `CLAUDE.md`). **History** lists its earlier versions, each with **Restore**.
 - **When it works**: its triggers as sentences. A webhook shows its address (copy it), what came in ("3 received · the
   last 10 min ago") and **Send a test**, which posts a test event so you see it start. A schedule shows its time zone
   when it is not your browser's. **Add a trigger** adds a schedule, a webhook, a notification filter, Telegram or a
@@ -407,7 +407,10 @@ You, and the agent when **you** ask it in its conversation.
 
 - **Its runs** (schedules, webhooks, e-mails, notifications, other agents, a Telegram forward) never change it: they
   are told that its role, settings and triggers are yours, and `maxxing agents create|cron|webhook|watch|on|off|set|import`
-  is refused; when something should change, the run says so in its answer. Without the sandbox nothing can stop a run
+  is refused; when something should change, the run says so in its answer, and a better role is **proposed**
+  (`maxxing agents propose-role <itself> FILE --why "reason"`): a card shows you the reason and the lines added and
+  removed, with **Apply** and **Refuse** (in the conversation, the Notifications and on Telegram). Nothing is written
+  until you apply it; one proposal waits at a time, and the agent hears your answer at its next run. Without the sandbox nothing can stop a run
   from editing its files, so at the end of a run that changed its `agent.json`, the file is **put back as it was**
   (a run never gives itself a budget, a key or a right; an `agent.json` over 100 KB gets at least its safety settings
   put back) and the conversation says so; a change of its `CLAUDE.md`,
@@ -418,7 +421,12 @@ You, and the agent when **you** ask it in its conversation.
   and its memory, add, change or remove its schedules (`maxxing agents cron <agent> --job <id> --schedule … | --off |
   --remove`), add webhooks and feed triggers, switch itself off and change its other settings (`maxxing agents set
   <agent> FIELD=VALUE`: name, model, Telegram, limits such as **New conversation after**). Only on itself: never
-  another agent, never a new one.
+  another agent, never a new one. A lasting rule you give it goes in its role with `maxxing agents teach`.
+- **A rule for good, from anywhere.** `maxxing agents teach <agent> "Never post on Sundays"` adds a dated line under
+  **Owner's rules** in its role (`--section NAME` for another section), from any session or from its conversation,
+  never from its runs. Each change of the role (a rule taught, a proposal applied, a restore) keeps the role it
+  replaced: the last 20 versions, under **History** next to **Its role** on its Profile, or `maxxing agents
+  role-history <agent>` and `role-restore <agent> N`. It shows in green in its conversation: **Changed its role**.
 - **A safety setting waits for your OK** when it opens the agent: leaving its sandbox, more domains, keys, a freer
   permission mode, approvals off, trusting outside events, more writable folders, fewer rules, tool lists, mailboxes,
   being a subagent, a higher budget, runs per hour or timeout. The agent's request shows up as a card in the
@@ -503,6 +511,9 @@ maxxing agents webhook writer [--kind stripe]                              # add
 maxxing agents watch writer --source shop --match refund                   # start it on feed events
 maxxing agents after editor writer [--on ok|error|any] [--match draft]      # start editor after each run of writer
 maxxing agents show writer                                                 # settings, triggers, URLs (JSON)
+maxxing agents teach writer "Never post on Sundays" [--section Style]     # a dated rule in its role
+maxxing agents propose-role writer new-role.md --why "two posts a week"   # a new role, applied by the owner
+maxxing agents role-history writer                                         # then: role-restore writer 3
 ```
 
 `<agent>` is `project/topic/agent`, or just the agent's name when only one agent has it. `run --data "..."` gives the
