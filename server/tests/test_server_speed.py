@@ -321,7 +321,7 @@ def test_idle_watcher_with_inotify_does_not_rescan_every_second(mx, monkeypatch)
     store.create(meta)
     passes: list[float] = []
     real = service._scan
-    monkeypatch.setattr(service, "_scan", lambda primed: (passes.append(time.monotonic()), real(primed))[1])
+    monkeypatch.setattr(service, "_scan", lambda primed, only=None: (passes.append(time.monotonic()), real(primed, only))[1])
 
     async def run():
         service.start_watcher(interval=0.05)

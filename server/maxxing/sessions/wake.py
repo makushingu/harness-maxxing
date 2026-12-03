@@ -1,7 +1,8 @@
 """Wake-ups on session file changes (inotify through `watchfiles`), instead of polling the folder.
 
 One thread watches the sessions folder (not recursive) and, on the event loop, wakes whoever waits on a session id
-(its log or meta changed: the SSE streams) and, for a meta change, the turn-end watcher (key ANY). A waiter takes
+(its log or meta changed: the SSE streams) and, for a meta change, the turn-end watcher (key ANY), which then reads
+only the sessions whose meta changed (`take_changed`) instead of every meta file. A waiter takes
 its event with `mark(key)` BEFORE it looks at the files, then awaits it with `wait(ev, timeout)`: a change made in
 between has already set it, so nothing is missed. When the watch cannot run (no inotify, too many watches, another
 event loop) `mark` returns None and the callers keep their short polling intervals. A sessions folder moved,
@@ -33,6 +34,8 @@ class _Hub:
         self.stop = threading.Event()
         self.ok = False
         self.events: dict[str, asyncio.Event] = {}
+        self.changed: set[str] = set()              # sessions whose meta changed since the last take_changed
+        self.fresh = True                           # nothing taken since the watch started: changes may be missing
         self.thread = threading.Thread(target=self._run, name="session-wake", daemon=True)
 
     def _run(self) -> None:
@@ -43,16 +46,17 @@ class _Hub:
                 while not self.stop.is_set():
                     r = w.watch(DEBOUNCE_MS, STEP_MS, 1000, self.stop)
                     if isinstance(r, set) and r:
-                        keys = set()
+                        keys, metas = set(), set()
                         for _, p in r:
                             name = os.path.basename(p)
                             if store.is_valid_id(name[:36]):
                                 keys.add(name[:36])
                                 if name[36:41] == ".json":
                                     keys.add(ANY)
+                                    metas.add(name[:36])
                         if keys:
                             try:
-                                self.loop.call_soon_threadsafe(self._fire, keys)
+                                self.loop.call_soon_threadsafe(self._fire, keys, metas)
                             except RuntimeError:          # the loop is closed
                                 return
         except Exception as e:  # noqa: BLE001 - no inotify: the callers poll
@@ -60,7 +64,8 @@ class _Hub:
         finally:
             self.ok = False
 
-    def _fire(self, keys: set[str]) -> None:
+    def _fire(self, keys: set[str], metas: set[str]) -> None:
+        self.changed |= metas
         for k in keys:
             ev = self.events.pop(k, None)
             if ev is not None:
@@ -129,6 +134,20 @@ def mark(key: str) -> asyncio.Event | None:
     if ev is None:
         ev = h.events[key] = asyncio.Event()
     return ev
+
+
+def take_changed() -> set[str] | None:
+    """The sessions whose meta changed since the last call (on the event loop), or None when that is not known: no
+    watch, or the first call since the watch started (changes made before it are not in the set) - read them all."""
+    if not active():
+        return None
+    h = _hub
+    assert h is not None
+    out, h.changed = h.changed, set()
+    if h.fresh:
+        h.fresh = False
+        return None
+    return out
 
 
 def _rewatch() -> None:
