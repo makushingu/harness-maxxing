@@ -6,7 +6,7 @@ import * as React from 'react'
 import { useSearchParams } from 'react-router'
 import { Download, EllipsisVertical, Eye, Laptop, MonitorSmartphone, Pencil, Plus, Smartphone, SquareTerminal, Trash2 } from 'lucide-react'
 import { useLang, useT, type TFn, type TKey } from '@/i18n'
-import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useWorkspace } from '@/lib/queries'
+import { useConfirmDevice, useDevices, useNewInvite, useRemoveDevice, useSaveDevice, useSettings, useUpdateDevice, useWorkspace } from '@/lib/queries'
 import type { Device, DeviceAction, DeviceFunction, DeviceFunctionState, DeviceInvite, DeviceOs, DevicesStatus } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -27,7 +27,8 @@ export function DevicesSettingsSection() {
   const [params, setParams] = useSearchParams()
   const { data: s } = useSettings()
   const on = !!s?.devices_feature
-  const [adding, setAdding] = React.useState(params.get('add') === '1')
+  // true, or the system of a device added again to update it (the dialog opens on its tab)
+  const [adding, setAdding] = React.useState<boolean | DeviceOs>(params.get('add') === '1')
   const { data: st } = useDevices(on, adding ? 2000 : false)
   const watch = params.get('watch') || ''
   const watched = st?.devices.find((d) => d.id === watch)
@@ -58,7 +59,7 @@ export function DevicesSettingsSection() {
         {devices.length ? (
           <>
             <div className="divide-y" data-testid="devices-list">
-              {devices.map((d) => <Row key={d.id} d={d} st={st} onWatch={() => setWatch(d.id)} />)}
+              {devices.map((d) => <Row key={d.id} d={d} st={st} onWatch={() => setWatch(d.id)} onAddAgain={() => setAdding(d.os)} />)}
             </div>
             <p className="mt-4 border-t pt-3 text-[12px] text-muted-foreground">{t('devices.access.agentsNote')}</p>
           </>
@@ -67,7 +68,7 @@ export function DevicesSettingsSection() {
         )}
       </SettingsCard>
       <Actions st={st} />
-      <AddDevice open={adding} onOpenChange={setAdding} st={st} />
+      <AddDevice open={!!adding} os={typeof adding === 'string' ? adding : undefined} onOpenChange={setAdding} st={st} />
       {watch && <DeviceWindow id={watch} name={watched?.name} open onOpenChange={(v) => !v && setWatch(null)} />}
     </SectionStack>
   )
@@ -103,7 +104,7 @@ function Waiting({ d }: { d: Device }) {
   )
 }
 
-function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => void }) {
+function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onWatch: () => void; onAddAgain: () => void }) {
   const t = useT()
   const lang = useLang()
   const save = useSaveDevice()
@@ -195,7 +196,7 @@ function Row({ d, st, onWatch }: { d: Device; st: DevicesStatus; onWatch: () => 
         </Field>
       </dl>
       {note && <p className="text-[12px] text-warning sm:pl-12">{t('devices.note', { note })}</p>}
-      {outdated && <p className="text-[12px] text-muted-foreground sm:pl-12">{t('devices.outdated', { version: st.latest })}</p>}
+      {outdated && <Outdated d={d} latest={st.latest} onAddAgain={onAddAgain} />}
       <Rename d={d} open={renaming} onOpenChange={setRenaming} />
       {terminal && (
         <React.Suspense fallback={null}>
@@ -344,7 +345,27 @@ const TARGET_OF: Record<Tab, string[]> = {
 }
 
 /** A one-time code, the command or the QR code of each system, a countdown; the device that pairs shows up here. */
-function AddDevice({ open, onOpenChange, st }: { open: boolean; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
+/** A newer Harness Link: "Update" asks a connected computer that can update itself (the person types `update` in its
+ *  window); a phone, an older app or a device offline is added again, on its own tab. */
+function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddAgain: () => void }) {
+  const t = useT()
+  const update = useUpdateDevice()
+  const [sent, setSent] = React.useState(false)
+  const go = () =>
+    update.mutate(d.id, { onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()) })
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground sm:pl-12" data-testid="device-outdated">
+      <span className="min-w-0">{sent ? t('devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
+      {!sent && (
+        <Button size="sm" variant="outline" loading={update.isPending} onClick={go} data-testid="device-update">
+          <Download className="size-3.5" /> {t('devices.update')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceOs; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
   const t = useT()
   const make = useNewInvite()
   const [inv, setInv] = React.useState<DeviceInvite | null>(null)
@@ -354,6 +375,7 @@ function AddDevice({ open, onOpenChange, st }: { open: boolean; onOpenChange: (v
   const fresh = React.useCallback(() => make.mutate({}, { onSuccess: setInv }), [make])
   React.useEffect(() => {
     if (!open) return setInv(null)
+    if (os && os in TARGET_OF) setTab(os as Tab)
     known.current = new Set(st.devices.map((d) => d.id))
     fresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps

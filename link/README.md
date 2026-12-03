@@ -16,7 +16,7 @@ removes it. Removing the device in Harness (401/403 or `unpair`) deletes the pai
 ```
 harness-link                 pair (trailer) or run with the saved pairing, in the foreground (Ctrl+C stops)
 harness-link pair SERVER CODE   pair by hand, then run
-harness-link status | uninstall | version
+harness-link status | update | uninstall | version
 harness-link functions          what this computer allows (screen, browser, models, compute, terminal)
 harness-link allow F... / deny F...   turn functions on / off (remembered; also typed in the running window)
 ```

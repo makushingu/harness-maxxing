@@ -173,6 +173,20 @@ async def put_device(device_id: str, body: DeviceIn) -> dict:
     return _view(dev)
 
 
+@router.post(P + "/{device_id}/update", dependencies=AUTH)
+async def offer_update(device_id: str) -> dict:
+    """Offer the latest Harness Link to a connected computer; the person confirms in its window (`update`)."""
+    dev = await asyncio.to_thread(store.get, device_id)
+    if dev is None:
+        raise HTTPException(404, detail={"error": "not_found", "message": "no such device"})
+    if dev.get("kind") == "phone" or (dev.get("os") == "android"):
+        return {"status": "unsupported"}
+    latest = dist.latest_version()
+    if not latest:
+        raise HTTPException(404, detail={"error": "not_available", "message": "no Harness Link to hand out"})
+    return {"status": await hub().offer_update(device_id, latest), "version": latest}
+
+
 @router.delete(P + "/{device_id}", dependencies=AUTH)
 async def remove(device_id: str) -> dict:
     ok = await asyncio.to_thread(store.remove, device_id)
@@ -261,6 +275,33 @@ async def download(target: str, request: Request, code: str = ""):
     return StreamingResponse(body(), media_type=media, headers={
         "Content-Disposition": downloads.content_disposition(name), "Content-Length": str(size + len(trailer)),
         "Cache-Control": "no-store"})
+
+
+@router.get(P + "/update/{target}")
+async def update_download(target: str, request: Request):
+    """The generic app for a paired computer updating itself (`harness-link update`): its own token, no code, no
+    trailer (it keeps its pairing). Headers: X-Link-Version, X-Link-SHA256 (checked before the app is replaced)."""
+    _gate(request)
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    dev = await asyncio.to_thread(store.device_for_token, token) if token else None
+    if dev is None:
+        _failed(request)
+        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    try:
+        app, version, sha = await asyncio.to_thread(dist.update_file, target)
+    except devices.DevicesError as e:
+        raise _err(e) from None
+    f = await asyncio.to_thread(app.open, "rb")
+    size = os.fstat(f.fileno()).st_size
+
+    def body():
+        with f:
+            while chunk := f.read(1 << 20):
+                yield chunk
+
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        "Content-Length": str(size), "Cache-Control": "no-store", "X-Link-Version": version, "X-Link-SHA256": sha})
 
 
 @router.get("/link/{code}")

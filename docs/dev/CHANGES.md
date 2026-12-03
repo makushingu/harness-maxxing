@@ -7,6 +7,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Harness Link updates (`feat/link-power`): cap `update` + frame `{"t":"update","version"}` (PROTOCOL.md),
+  `link/update.go` (`fetchUpdate`: `GET /api/devices/update/<os>-<arch>` with the device token, SHA-256 from
+  `X-Link-SHA256`, `replaceExe`; typed `update` -> `relaunchPath` -> `main` relaunches: exec on Unix, child on Windows),
+  `harness-link update`. Server: `dist.update_file`, `hub.offer_update`, `POST /api/devices/{id}/update`,
+  `GET /api/devices/update/{target}`; hello caps kept up to 16 (was 10). A local build (`MAXXING_LINK_BIN_DIR`)
+  may carry a `VERSION` file: `dist.latest_version()` reads it. UI: `Outdated` row (Update -> offer, or Add a
+  device on the device's tab). No signature beyond the checksum served by the paired server (decided for now).
+
 - Devices, functions (`feat/link-power`, protocol v3, Harness Link 0.2): `screen`, `browser`, `models`, `compute`,
   `terminal`, two keys. Device side: hello `allow` (+ `models`, caps `exec files pty compute local`), desktop
   `functions.json` + `harness-link functions|allow|deny` (and typed in the running window), Android prefs

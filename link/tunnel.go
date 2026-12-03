@@ -171,6 +171,9 @@ type agent struct {
 	fn     *functions // what the person allows on this computer (functions.go)
 	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
 	models *localModels
+
+	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
+	offered string             // the version the server offered last ("update" frame)
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -499,6 +502,12 @@ func (a *agent) handle(r request) bool {
 		}
 		ws := a.current()
 		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
+	case "update":
+		if r.Version != "" && r.Version != version && r.Version != a.offered {
+			a.offered = r.Version
+			a.say(lWarn, "Harness Link "+clean(r.Version)+" is available (this one is "+version+
+				`): type "update" here to install it`)
+		}
 	case "pty_size":
 		a.relay.resize(r.C, r.Cols, r.Rows)
 	case "exec", "file_info", "file_read", "file_write", "job", "job_clean":

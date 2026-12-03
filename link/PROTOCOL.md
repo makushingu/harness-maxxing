@@ -143,6 +143,11 @@ honoured on `shot` only: any other request is always shown).
   (after 0.1.1) refuses `input`, `open`, `tap_node`, `set_text` with `view_only` after an `access` that is not `ok:true` +
   `control` (the server refuses them first; before any `access` frame, everything is allowed as before).
 - `{"t":"unpair"}` (no reply): delete the config, stop (exit code 0).
+- `{"t":"update","version"}` (no reply; desktop with the cap `update`): a newer app exists. The live log asks the
+  person to type `update`; nothing is downloaded before. `update` (typed, or `harness-link update`) fetches
+  `GET /api/devices/update/<os>-<arch>` with the device token, checks `X-Link-SHA256`, replaces the installed copy
+  (Windows: the old .exe is renamed `.old`), then the running app starts the new one in the same terminal
+  (Unix: exec; Windows: a child it waits for).
 
 **v3, desktop.** These run outside the queue above (a render takes minutes), at most 8 at once (`busy` above), each
 answered on the connection it came on, only once the device is accepted (`refused` before):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -1074,7 +1075,9 @@ def test_a_cached_app_is_hashed_once_until_it_changes(mx, monkeypatch):
     for _ in range(5):
         assert dist.app_file("linux-amd64") == cache
     assert len(calls) == 1
+    st = cache.stat()
     cache.write_bytes(b"z" * 4096)                 # changed on disk: hashed again, refused, downloaded again
+    os.utime(cache, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # within one clock tick the date would not move
     import httpx
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
                                                                          request=httpx.Request("GET", url)))

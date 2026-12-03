@@ -103,8 +103,10 @@ func (a *agent) typedCommands(ctx context.Context, in io.Reader) {
 					a.say(lInfo, strings.TrimSpace(line))
 				}
 			}
+		case "update":
+			a.selfUpdate(ctx)
 		default:
-			a.say(lInfo, `Type "allow <function>", "deny <function>" or "functions" (`+strings.Join(functionIDs, ", ")+`). Ctrl+C stops Harness Link.`)
+			a.say(lInfo, `Type "allow <function>", "deny <function>", "functions" or "update" (`+strings.Join(functionIDs, ", ")+`). Ctrl+C stops Harness Link.`)
 		}
 	}
 }

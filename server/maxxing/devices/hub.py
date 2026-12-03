@@ -223,7 +223,7 @@ class Hub:
             scr = msg.get("screen") if isinstance(msg.get("screen"), dict) else {}
             screen = {k: scr.get(k) for k in ("w", "h", "scale")
                       if finite(scr.get(k))} or None
-            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:10] if isinstance(x, str)]
+            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:16] if isinstance(x, str)]
             screens = []
             for x in (msg.get("screens") or [])[:MAX_SCREENS] if isinstance(msg.get("screens"), list) else []:
                 if isinstance(x, dict) and isinstance(x.get("i"), int) and not isinstance(x.get("i"), bool) \
@@ -337,6 +337,17 @@ class Hub:
         with contextlib.suppress(Exception):
             await self.send(c, {"t": "unpair"})
         await self._close(c, 4001)
+
+    async def offer_update(self, device_id: str, version: str) -> str:
+        """Tell a connected computer that `version` is available: its window asks the person to type `update`.
+        "sent", "offline" or "unsupported" (an app without the `update` capability: it is added again by hand)."""
+        c = self.conns.get(device_id)
+        if c is None:
+            return "offline"
+        if "update" not in (c.hello.get("caps") or []):
+            return "unsupported"
+        await self.send(c, {"t": "update", "version": version})
+        return "sent"
 
     # ---- requests ----
     async def send(self, c: Conn, msg: dict) -> None:

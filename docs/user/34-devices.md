@@ -64,6 +64,17 @@ what happens, line by line:
   remove it. (After the first install, open a new terminal window for the command to be found.)
 - `harness-link status` shows the pairing and what this computer allows; `harness-link uninstall` removes it all.
 
+### Updating Harness Link
+
+When a newer Harness Link exists, the device's row in Settings -> Devices says so with an **Update** button.
+
+- **A computer that is on** (Harness Link 0.2 or later): Update shows a line in its Harness Link window. Type
+  `update` there: it downloads the new version from your Harness Maxxing, checks it, installs it and restarts in the
+  same window. Nothing changes on the computer until you type it. Without the button, `update` typed in the window, or
+  `harness-link update` in another terminal, does the same.
+- **A phone, an older Harness Link or a device that is off**: Update opens **Add a device** on its system: run the
+  command (or scan the code) again. It comes back as a new device: remove the old row once the new one works.
+
 The phone app works the same way with its notification: **Pause** there stops Claude until you resume.
 
 The command and the QR code contain a **code** that works once, for 15 minutes. Do not share it. A new code is one

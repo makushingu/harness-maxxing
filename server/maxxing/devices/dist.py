@@ -67,6 +67,16 @@ def manifest() -> dict:
 
 
 def latest_version() -> str:
+    """The version this server hands out: the `VERSION` file of a local build (`MAXXING_LINK_BIN_DIR`), else the
+    manifest's."""
+    local = os.environ.get("MAXXING_LINK_BIN_DIR")
+    if local:
+        try:
+            v = (Path(local) / "VERSION").read_text().strip()
+            if v:
+                return v[:32]
+        except OSError:
+            pass
     return str(manifest().get("version") or "")
 
 
@@ -122,6 +132,31 @@ def app_file(target: str) -> Path:
         cache.parent.mkdir(parents=True, exist_ok=True)
         _replace_bytes(cache, r.content)
         return cache
+
+
+_hashed: dict[str, tuple] = {}                     # a local build already hashed, while it stays the same file
+
+
+def _sha256(f: Path) -> str:
+    st = f.stat()
+    key = (st.st_size, st.st_mtime_ns, st.st_ino)
+    got = _hashed.get(str(f))
+    if got and got[0] == key:
+        return got[1]
+    with f.open("rb") as fh:
+        h = hashlib.file_digest(fh, "sha256").hexdigest()
+    _hashed[str(f)] = (key, h)
+    return h
+
+
+def update_file(target: str) -> tuple[Path, str, str]:
+    """(the generic app, its version, its SHA-256) for a paired computer updating itself (blocking: may download
+    it). Desktop only: a phone installs the APK through Android's installer."""
+    if target == "android" or target not in TARGETS:
+        raise DevicesError(404, "not_found", "no update for this system")
+    f = app_file(target)
+    want = "" if os.environ.get("MAXXING_LINK_BIN_DIR") else (manifest().get("files") or {}).get(TARGETS[target], "")
+    return f, latest_version(), want or _sha256(f)
 
 
 def trailer(server_url: str, code: str) -> bytes:

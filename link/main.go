@@ -28,12 +28,16 @@ const usage = `Usage: harness-link [command]
   functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
   allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
   deny FUNCTION...      turn functions off
+  update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove the pairing, the configuration and the installed copy
   version               print the version
 `
 
 func main() {
 	code := runMain(func() int { return realMain(os.Args[1:]) })
+	if p, _ := relaunchPath.Load().(string); p != "" { // updated: the new version takes over this terminal
+		code = relaunch(p)
+	}
 	exitPause()
 	os.Exit(code)
 }
@@ -63,7 +67,7 @@ func realMain(args []string) int {
 			return 2
 		}
 		manual = &Trailer{Server: srv, Code: strings.TrimSpace(args[2])}
-	case "status", "uninstall", "functions", "allow", "deny":
+	case "status", "uninstall", "functions", "allow", "deny", "update":
 	default:
 		cliOutput(usage)
 		return 2
@@ -85,6 +89,8 @@ func realMain(args []string) int {
 		return 0
 	case "uninstall":
 		return doUninstall(dir)
+	case "update":
+		return cliUpdate(dir)
 	}
 
 	if err := ensureDir(dir); err != nil {
@@ -220,8 +226,11 @@ func runAgent(ctx context.Context, o runOpts) int {
 	}
 
 	logf("live log started")
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	a := newAgent(cfg, o.be, logf)
 	a.say = say
+	a.stop = cancel
 	a.fn = newFunctions(o.dir, cfg.Server)
 	say(lInfo, functionsLine(a.fn.snapshot()))
 	if o.commands != nil {
@@ -229,6 +238,9 @@ func runAgent(ctx context.Context, o runOpts) int {
 	}
 	err = a.run(ctx)
 	switch {
+	case relaunchPath.Load() != nil:
+		logf("updated: restarting")
+		return 0
 	case errors.Is(err, errRevoked), errors.Is(err, errUnpaired):
 		logf("%v: removing the pairing", err)
 		_ = deleteConfig(o.dir)

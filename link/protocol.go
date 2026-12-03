@@ -79,7 +79,7 @@ type request struct {
 	Truncate bool   `json:"truncate"`
 	Job      string `json:"job"`
 
-	// job (compute.go): kind is remotion or ffmpeg
+	// job (compute.go): kind is remotion or ffmpeg; Version is also the one an "update" frame offers
 	Args    []string `json:"args"`
 	Version string   `json:"version"`
 

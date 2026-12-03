@@ -41,3 +41,11 @@ func termWidth() int {
 	}
 	return int(ws.Col)
 }
+
+// relaunch replaces this process with the app at path (after an update), in the same terminal; it returns only
+// when that fails.
+func relaunch(path string) int {
+	err := syscall.Exec(path, []string{path}, append(os.Environ(), "HARNESS_LINK_NO_LOGO=1"))
+	os.Stderr.WriteString("Harness Link: cannot start the new version (" + err.Error() + "): type harness-link\n")
+	return 1
+}
