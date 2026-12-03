@@ -379,6 +379,13 @@ From scripts and sessions: `maxxing keys list|get|set|delete` (the value of `set
 a script that renews a token writes the new value back this way. Scripts read keys from the
 environment (`os.environ["NAME"]`), never from a file of their own.
 
+**Check a key.** A key may get a **check command** (Edit -> *Check command*, or
+`maxxing keys check-set NAME "command"`; `""` removes it): a shell command run with the key as `$NAME`, 30 s at most,
+exit code 0 = the key still works (a token not revoked, a sign-in cookie not expired). The server runs it once a day;
+the list shows a dot and when it ran. A failure posts one notification (source *keys*) naming the agents that use the
+key; the next success ends it. `maxxing keys check [NAME]` (or *Check now* in the key's menu) runs it at once. Its
+output is kept to 300 characters, the value hidden. An agent's turn can neither set nor run a check.
+
 Write only the key *name* in memory files ("Shop API: key `SHOP_TOKEN`"). Extensions read keys with
 `ctx["secret"]("NAME")`.
 

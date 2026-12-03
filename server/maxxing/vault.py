@@ -113,10 +113,65 @@ def in_scope(entry: dict, path: str | None) -> bool:
     return any(p == s or p.startswith(s + "/") for s in scope)
 
 
+def check_of(entry: dict) -> dict | None:
+    """The health check of a stored entry ({command, at?, ok?, out?}, maxxing/keychecks.py), None when it has none."""
+    c = entry.get("check")
+    if not isinstance(c, dict) or not isinstance(c.get("command"), str) or not c["command"].strip():
+        return None
+    return {"command": c["command"], "at": c.get("at") if isinstance(c.get("at"), (int, float)) else None,
+            "ok": c.get("ok") if isinstance(c.get("ok"), bool) else None,
+            "out": c.get("out") if isinstance(c.get("out"), str) else ""}
+
+
 def list_secrets() -> list[dict]:
     return [{"name": k, "note": e.get("note", ""), "expose": bool(e.get("expose")), "topics": topics_of(e) or [],
-             "updated": e.get("updated"), "preview": preview(e["value"])}
+             "updated": e.get("updated"), "preview": preview(e["value"]), "check": check_of(e)}
             for k, e in sorted(_vault().items())]
+
+
+def checks() -> dict[str, dict]:
+    """{name: its check} of the keys that have one (never the values)."""
+    return {k: c for k, e in _vault().items() if (c := check_of(e))}
+
+
+CHECK_MAX = 1000                                     # characters of a check command
+
+
+def set_check(name: str, command: str) -> None:
+    """Give a key a health check command (run with the key as $NAME, keychecks.py), "" to remove it. Its last result
+    is forgotten when the command changes."""
+    command = (command or "").strip()
+    if len(command) > CHECK_MAX or "\0" in command or not _is_text(command):
+        raise VaultError(f"a check command is 1 to {CHECK_MAX} characters of text", "invalid_check")
+    with config._lock:
+        s = config.load_secrets()
+        vault = s.get("vault") if isinstance(s.get("vault"), dict) else {}
+        cur = vault.get(name)
+        if not isinstance(cur, dict) or not isinstance(cur.get("value"), str):
+            raise VaultError(f"no key named {name}", "not_found")
+        old = cur.get("check") if isinstance(cur.get("check"), dict) else {}
+        if not command:
+            cur.pop("check", None)
+        elif old.get("command") != command:
+            cur["check"] = {"command": command}
+        else:
+            return
+        vault[name] = cur
+        config.set_secret("vault", vault)
+
+
+def record_check(name: str, command: str, ok: bool, out: str, at: float) -> bool:
+    """Store the result of a check (only if the key still has that command) -> stored."""
+    with config._lock:
+        s = config.load_secrets()
+        vault = s.get("vault") if isinstance(s.get("vault"), dict) else {}
+        cur = vault.get(name)
+        c = cur.get("check") if isinstance(cur, dict) else None
+        if not isinstance(c, dict) or c.get("command") != command:
+            return False
+        cur["check"] = {"command": command, "at": at, "ok": bool(ok), "out": out}
+        config.set_secret("vault", vault)
+    return True
 
 
 def get(name: str) -> str | None:

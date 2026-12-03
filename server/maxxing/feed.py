@@ -43,7 +43,7 @@ BUILTIN = {"crons": "Cron jobs", "system": "Harness Maxxing", "security": "Sign-
 # sources the product posts to by itself besides BUILTIN: mail (mail/outbox.py, the e-mails waiting for the owner's
 # OK), infra (sites down, certificates) and webhooks (a failed automation, webhooks.py): a webhook or an agent
 # posting there could pass for them
-PRODUCT_SOURCES = {"mail", "infra", "webhooks"}
+PRODUCT_SOURCES = {"mail", "infra", "webhooks", "keys"}     # keys: a key's daily check failed (keychecks.py)
 OWN_THREAD = {"crons", "system", "security"}
 MAX_RULES = 200  # per-source Telegram rules kept in config.json (read everywhere)
 

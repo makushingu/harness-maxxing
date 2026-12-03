@@ -147,12 +147,16 @@ async def test_hook(hid: str):
 
 
 def _alerts_pass() -> None:
-    """Alerts that come from a state, not an event: server health, agents' broken triggers."""
-    from .. import agents, config, health
+    """Alerts that come from a state, not an event: server health, agents' broken triggers, the keys' daily checks."""
+    from .. import agents, config, health, keychecks
     try:
         health.sync_feed()
     except Exception:  # noqa: BLE001
         log.exception("feed: health pass failed")
+    try:
+        keychecks.run_due_background()          # once a day per key, in a thread of its own (30 s per check at most)
+    except Exception:  # noqa: BLE001
+        log.exception("feed: keys checks failed")
     if config.load_config().get("agents_page"):
         try:
             agents.check_alerts()

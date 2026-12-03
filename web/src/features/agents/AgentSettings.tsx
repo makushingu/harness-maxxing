@@ -21,6 +21,7 @@ import { SettingsCard } from '@/pages/settings/sections/ui'
 import { AgentMail } from './AgentMail'
 import { BrowserPanel } from '@/features/browser/BrowserPanel'
 import { AppearanceDialog } from './Appearance'
+import { McpPins } from './AgentReadiness'
 import { KeyChecks, LimitsFields, ModelSelect, PermissionSelect, useDeleteAgentAsk } from './parts'
 
 const toolsText = (l: string[]) => l.join('\n')
@@ -236,6 +237,11 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             <div className="grid gap-2 py-3" data-testid="agent-keys">
               <Label title={t('agents.settings.keys')} desc={t('agents.settings.keysDesc')} />
               <KeyChecks value={a.keys} onChange={(keys) => patch.mutate({ path: a.path, keys })} />
+            </div>
+            {/* MCP servers loaded in each of its turns, whatever its topic used lately */}
+            <div className="grid gap-2 py-3" data-testid="agent-mcp">
+              <Label title={t('agents.settings.mcp')} desc={t('agents.settings.mcpDesc')} />
+              <McpPins value={a.mcp || []} onChange={(mcp) => patch.mutate({ path: a.path, mcp })} />
             </div>
           </div>
         </Section>
