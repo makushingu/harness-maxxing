@@ -208,7 +208,7 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
           setAtts((a) => a.map((x) => (x.lid === lid ? { ...x, path: e.path, name: e.name, progress: 1 } : x)))
         } else {
           setAtts((a) => a.map((x) => (x.lid === lid ? { ...x, error: errorMessage(e.error) } : x)))
-          toast.error(t('sessions.uploadFailed', { name: e.up.name }))
+          toast.error(t('sessions.uploadFailed', { name: e.up.name }), errorMessage(e.error))
         }
         if (e.kind !== 'progress') mine.current.delete(lid)
         return true

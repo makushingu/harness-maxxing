@@ -224,7 +224,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         else if (e.kind === 'done') setAtts((a) => a.map((x) => (x.lid === lid ? { ...x, path: e.path, name: e.name, progress: 1, preview: x.preview ?? (isImage(e.path) ? thumbUrl(e.path, 160, 160) : null) } : x)))
         else {
           setAtts((a) => a.map((x) => (x.lid === lid ? { ...x, error: errorMessage(e.error) } : x)))
-          toast.error(t('sessions.uploadFailed', { name: e.up.name }))
+          toast.error(t('sessions.uploadFailed', { name: e.up.name }), errorMessage(e.error))
         }
         return true
       }),
