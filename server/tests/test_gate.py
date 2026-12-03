@@ -348,3 +348,24 @@ def test_verify_says_a_folder_on_the_commit_is_not_clean(client, code):
     (folder / ".pytest_cache" / "v").write_text("{}")
     assert verify.clean(folder)
     assert client.post("/api/code/gate/verify", json={"session": s["id"]}).status_code == 200
+
+
+def test_merge_by_itself_is_an_option_and_merges_a_verified_reviewed_copy_once(client, code, monkeypatch):
+    s, folder, clone = _copy(client, code)
+    r = client.put("/api/code/verify", json={"repo": str(folder), "command": "test -f x.txt", "gate": True}).json()
+    assert r["automerge"] is False                                       # off by default
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: APPROVE)
+    rid = client.post("/api/code/gate/review", json={"session": s["id"]}).json()["started"]
+    wait_idle(client, rid)
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    wait_for(lambda: _status(client, s["id"])["verify"]["state"] != "running", 20)
+    if _status(client, s["id"])["verify"]["state"] != "passed":
+        _verified(client, folder)
+    gate.scan()
+    assert not (clone / "x.txt").exists()                                # option off: nothing merged
+    assert client.put("/api/code/verify", json={"repo": str(folder), "automerge": True}).json()["automerge"]
+    gate.scan()
+    assert (clone / "x.txt").exists()
+    data = gate._load(clone)
+    assert [r.get("merge") for r in data["reviews"].values()] == ["merged"]
+    assert gate.auto_merge(clone) == []                                  # once per commit

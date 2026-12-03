@@ -90,6 +90,20 @@ From there the task follows its session by itself:
 GitHub is read every 3 minutes, and at once when Harness opens or merges the pull request. A task whose
 topic has no repository is still linked to its session (**Open its session**), without the rest.
 
+## Tasks that wait for others
+
+**Waits for** in a task's sheet lists the tasks it must wait for (no loops: a task cannot wait for one that waits
+for it). Starting the session of a task also starts its chain: every task that waits for it, directly or not, and
+has no session yet starts its own session by itself once all the tasks it waits for are **Done** - in its topic,
+on a separate copy of the same repository, whose base then holds what was merged. One click for the whole chain.
+A task that has been waiting for more than 24 hours says so once in the notifications: nothing waits forever
+without you knowing.
+
+**Split into smaller tasks** (a task with a topic and no session yet) asks Claude, in a session in plan mode that
+changes no file, to read the code and propose 2 to 8 smaller tasks, each able to wait for the ones before it. The
+proposal shows in the sheet: **Add them to the board** creates them (same topic, project and labels, with their
+waits), **Discard** drops it. Nothing is created before you accept.
+
 ## File format
 
 ```json

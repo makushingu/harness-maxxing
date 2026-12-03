@@ -107,6 +107,11 @@ Until the three are green the button reads **Merge anyway**: it asks for a confi
 gate holds the merges done from Harness; a merge done on GitHub itself is ruled by the repository's settings there.
 A review is a turn of Claude like any other and counts in your usage. The models are both Claude models for now.
 
+**Then merge by itself** (under the hold option, off by default) lets Harness merge as your click would once the
+three are green on the last commit: a pull request on GitHub (squash), a copy here. It is tried once per commit; a
+refusal (a conflict, GitHub) goes to the notifications. With chained tasks, this is what lets a chain run from the
+first click to the last merge.
+
 ## Pull requests in Harness
 
 With a GitHub token (**Settings → Keys**), a pull request opens **in Harness**, in the same panel as the changes:

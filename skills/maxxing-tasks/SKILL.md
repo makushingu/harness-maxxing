@@ -33,6 +33,7 @@ in the UI within seconds.
 - `order`: float, sort order inside a column (to insert between two tasks use the mean of their orders).
 - Timestamps are Unix seconds (float). Set `done_at` when moving to `done`, null otherwise.
 - `session` and `work` (a task started from the Tasks page: its session, branch, pull request, checks) are written by Harness: keep them as they are, never write them yourself.
+- `after`: ids of the tasks it waits for (max 20, never a loop). When the owner starts the session of a task, the tasks waiting for it get `chain: true` and start their session by themselves once what they wait for is done. You may set `after` when the owner describes an order ("do X, then Y"); never set `chain`, `split` or `parent` yourself.
 - Ids: `t_` + 6 hex chars for tasks, `p_` + 4 hex for projects; must be unique.
 
 ## Safe editing (always)

@@ -87,14 +87,15 @@ def prefs(repo: Path | str) -> dict:
     prefix = str(p.get("prefix") if p.get("prefix") is not None else DEFAULT_PREFIX).strip().strip("/")
     return {"prefix": prefix, "prepare": str(p.get("prepare") or ""), "copy_env": bool(p.get("copy_env")),
             # edited by hand: "gate": "false" never holds the merges, a non-text "verify" is never run as a command
-            "verify": p["verify"] if isinstance(p.get("verify"), str) else "", "gate": p.get("gate") is True}
+            "verify": p["verify"] if isinstance(p.get("verify"), str) else "", "gate": p.get("gate") is True,
+            "automerge": p.get("automerge") is True}
 
 
 def set_prefs(repo: Path | str, **kw) -> dict:
     with _lock:
         d = _all_prefs()
         cur = _entry(d, repo)
-        for k in ("prefix", "prepare", "copy_env", "verify", "gate"):
+        for k in ("prefix", "prepare", "copy_env", "verify", "gate", "automerge"):
             if kw.get(k) is not None:
                 cur[k] = kw[k]
         d[str(repo)] = cur

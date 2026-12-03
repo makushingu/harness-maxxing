@@ -165,6 +165,11 @@ def _norm_task(t: dict) -> dict:
     # the session that does the task and where its code is (taskflow.py); a hand-written value of another shape is dropped
     out["session"] = out.get("session") if isinstance(out.get("session"), str) and out["session"] else None
     out["work"] = out.get("work") if isinstance(out.get("work"), dict) and out["session"] else None
+    # the tasks it waits for (taskflow.advance): ids, never itself; `chain`: started by itself once they are done
+    after = out.get("after")
+    out["after"] = list(dict.fromkeys(x for x in after if isinstance(x, str) and x and x != out["id"]))[:AFTER_MAX] \
+        if isinstance(after, list) else []
+    out["chain"] = bool(out.get("chain")) and not out["session"]
     try:
         out["order"] = float(out.get("order") or 0)
         if not math.isfinite(out["order"]):
@@ -496,6 +501,7 @@ class TaskIn(_Text):
     project_id: Optional[str] = None
     topic_path: Optional[str] = None
     labels: Optional[list[str]] = None
+    after: Optional[list[str]] = None      # the tasks this one waits for
     order: Optional[float] = Field(None, allow_inf_nan=False)   # inf/NaN broke every later listing
     # PATCH only: the cards it was dropped between (Board). The server places it there, renumbering the column when
     # their orders are equal or too close to split (hand-written tasks all at 0, or many drops at the same place).
@@ -510,6 +516,7 @@ class ProjectIn(_Text):
 
 
 LABELS_MAX = 50
+AFTER_MAX = 20
 
 
 def _err(status: int, code: str, msg: str) -> HTTPException:
@@ -552,6 +559,14 @@ def _apply(task: dict, body: TaskIn, data: dict, fields: set[str]) -> None:
         if len(labels) > LABELS_MAX:
             raise _err(400, "invalid_labels", f"at most {LABELS_MAX} labels per task")
         task["labels"] = labels
+    if "after" in fields:
+        ids = {t["id"] for t in data["tasks"]}
+        after = list(dict.fromkeys(x for x in body.after or [] if x != task["id"]))
+        if len(after) > AFTER_MAX or any(x not in ids for x in after):
+            raise _err(400, "invalid_after", f"after: at most {AFTER_MAX} tasks of this board")
+        if _cycle(task["id"], after, data["tasks"]):
+            raise _err(400, "invalid_after", "after: these tasks already wait for this one")
+        task["after"] = after
     if "status" in fields and body.status:
         if body.status == "done" and task.get("status") != "done":
             task["done_at"] = time.time()
@@ -560,6 +575,21 @@ def _apply(task: dict, body: TaskIn, data: dict, fields: set[str]) -> None:
         task["status"] = body.status
     if "order" in fields and body.order is not None:
         task["order"] = float(body.order)
+
+
+def _cycle(tid: str, after: list[str], tasks: list[dict]) -> bool:
+    """`tid` waiting for `after` would close a loop: one of them already waits for `tid`, directly or not."""
+    by = {t["id"]: t for t in tasks}
+    todo, seen = list(after), set()
+    while todo:
+        x = todo.pop()
+        if x == tid:
+            return True
+        if x in seen or x not in by:
+            continue
+        seen.add(x)
+        todo.extend(by[x].get("after") or [])
+    return False
 
 
 def _retry_on_change(fn):
@@ -810,6 +840,35 @@ def task_session(tid: str, body: SessionIn):
         return taskflow.link(tid, body.session)
     except GitError as e:
         raise _err(e.status, e.code, e.message) from None
+
+
+@router.post("/{tid}/split")
+def task_split(tid: str):
+    """Split: a session in plan mode proposes smaller tasks (taskflow.split_start); nothing is created yet."""
+    from .. import taskflow
+    from ..codediff import GitError
+    try:
+        s = taskflow.split_start(tid)
+    except GitError as e:
+        raise _err(e.status, e.code, e.message) from None
+    return {"session": s["id"], "path": s.get("path")}
+
+
+@router.post("/{tid}/split/accept")
+def task_split_accept(tid: str):
+    from .. import taskflow
+    from ..codediff import GitError
+    try:
+        return {"tasks": taskflow.split_accept(tid)}
+    except GitError as e:
+        raise _err(e.status, e.code, e.message) from None
+
+
+@router.delete("/{tid}/split")
+def task_split_drop(tid: str):
+    from .. import taskflow
+    taskflow.split_drop(tid)
+    return {"ok": True}
 
 
 @router.delete("/{tid}")

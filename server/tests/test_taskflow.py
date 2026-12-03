@@ -281,3 +281,84 @@ def test_tasks_sharing_a_session_read_it_once_per_round(client, code, monkeypatc
     assert calls["read"] <= 2 and calls["live"] <= 2, calls
     works = {json.dumps(t.get("work"), sort_keys=True) for t in board.load(copy_=False)["tasks"] if t["session"] == s["id"]}
     assert len(works) == 1
+
+
+def test_a_chain_starts_each_task_once_the_ones_it_waits_for_are_done(client, code, monkeypatch):
+    topic, clone = code
+    tid, s, _ = _started(client, code)
+    b = client.post("/api/tasks", json={"title": "Then the signup page", "topic_path": topic, "after": [tid]}).json()
+    c = client.post("/api/tasks", json={"title": "Then the docs", "topic_path": topic}).json()
+    assert client.patch(f"/api/tasks/{c['id']}", json={"after": [b["id"]]}).json()["after"] == [b["id"]]
+    r = client.patch(f"/api/tasks/{tid}", json={"after": [c["id"]]})            # a loop is refused
+    assert r.status_code == 400 and r.json()["error"] == "invalid_after"
+    assert client.patch(f"/api/tasks/{b['id']}", json={"after": ["t_nope"]}).status_code == 400
+    assert not _task(client, b["id"])["chain"]                       # created after the click: not in the chain yet
+    client.post(f"/api/tasks/{tid}/session", json={"session": s["id"]})   # the click again: the chain starts
+    assert _task(client, b["id"])["chain"] and _task(client, c["id"])["chain"]
+
+    taskflow.scan()
+    assert _task(client, b["id"])["session"] is None                 # the first task is not done yet
+    r = client.post(f"/api/sessions/{s['id']}/copy/merge", json={"message": "login fixed"})   # delivered here
+    assert r.status_code == 200, r.text
+    assert _task(client, tid)["status"] == "done"
+    assert taskflow.advance() == [b["id"]]
+    tb = _task(client, b["id"])
+    assert tb["status"] == "doing" and tb["session"] and not tb["chain"]
+    assert store.read(tb["session"])["worktree"]["repo"] == str(clone)   # a copy of the same repository
+    assert _task(client, c["id"])["session"] is None and taskflow.advance() == []
+    wait_idle(client, tb["session"])
+
+
+def test_a_chained_task_waiting_too_long_is_said_once(client, code, monkeypatch):
+    from maxxing import feed
+    topic, _ = code
+    tid, s, _ = _started(client, code)
+    b = client.post("/api/tasks", json={"title": "Next", "topic_path": topic, "after": [tid]}).json()
+    client.post(f"/api/tasks/{tid}/session", json={"session": s["id"]})
+    said = []
+    monkeypatch.setattr(feed, "system", lambda title, body="", *a, **k: said.append(title))
+    import time
+    later = time.time() + taskflow.STALL_S + 60
+    assert taskflow.advance(later) == [] and said == ["Task still waiting: Next"]
+    taskflow.advance(later)
+    assert said == ["Task still waiting: Next"] and _task(client, b["id"])["stall_noted"]
+
+
+def test_a_split_is_proposed_then_put_on_the_board_only_once_accepted(client, code, monkeypatch):
+    from maxxing import gate
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Rewrite the auth", "topic_path": topic, "labels": ["auth"]}).json()
+    answer = ('Plan.\n```tasks\n{"tasks": [{"title": "Add the token store", "notes": "in auth/"}, '
+              '{"title": "Use it in login", "after": [0, 5, -1, true]}, {"title": "Docs", "after": [1]}]}\n```')
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: answer)
+    r = client.post(f"/api/tasks/{t['id']}/split").json()
+    meta = store.read(r["session"])
+    assert meta["plan_mode"] and "Rewrite the auth" in meta.get("title", "")
+    assert client.post(f"/api/tasks/{t['id']}/split").status_code == 409
+    wait_idle(client, r["session"])
+    taskflow.split_settle()
+    sp = _task(client, t["id"])["split"]
+    assert sp["state"] == "ready" and [i["after"] for i in sp["items"]] == [[], [0], [1]]
+    n = len(client.get("/api/tasks").json()["tasks"])
+    made = client.post(f"/api/tasks/{t['id']}/split/accept").json()["tasks"]
+    tasks = client.get("/api/tasks").json()["tasks"]
+    assert len(tasks) == n + 3 and [m["title"] for m in made] == ["Add the token store", "Use it in login", "Docs"]
+    assert made[1]["after"] == [made[0]["id"]] and made[2]["after"] == [made[1]["id"]]
+    assert all(m["topic_path"] == topic and m["labels"] == ["auth"] and m["parent"] == t["id"] for m in made)
+    assert _task(client, t["id"])["split"]["state"] == "accepted"
+    assert client.post(f"/api/tasks/{t['id']}/split/accept").status_code == 409   # never twice
+
+
+def test_a_split_without_a_usable_block_fails_and_can_be_dropped(client, code, monkeypatch):
+    from maxxing import gate
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Something", "topic_path": topic}).json()
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: "I would rather not.")
+    r = client.post(f"/api/tasks/{t['id']}/split").json()
+    wait_idle(client, r["session"])
+    taskflow.split_settle()
+    assert _task(client, t["id"])["split"]["state"] == "failed"
+    assert client.delete(f"/api/tasks/{t['id']}/split").status_code == 200
+    assert "split" not in _task(client, t["id"]) or not _task(client, t["id"])["split"]
+    assert taskflow.split_items('```tasks\n{"tasks": [{"title": ""}]}\n```') is None
+    assert client.post("/api/tasks", json={"title": "No topic"}).json()["id"]

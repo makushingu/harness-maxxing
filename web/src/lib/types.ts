@@ -715,6 +715,14 @@ export type Task = {
   /** The session started for the task, and where its code is (branch, pull request, checks): followed by the server. */
   session?: string | null
   work?: TaskWork | null
+  /** The tasks it waits for (ids of the board). */
+  after?: string[]
+  /** Its chain was started: its session starts by itself once every task it waits for is done. */
+  chain?: boolean
+  /** Split: the smaller tasks a session proposed (nothing created before Accept). */
+  split?: { session: string; state: 'running' | 'ready' | 'failed' | 'accepted'; items?: { title: string; notes: string; after: number[] }[]; why?: string; tasks?: string[] } | null
+  /** Made by the split of this task. */
+  parent?: string
 }
 export type TaskWork = {
   branch: string | null

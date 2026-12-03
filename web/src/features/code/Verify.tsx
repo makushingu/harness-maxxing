@@ -100,6 +100,15 @@ export function VerifyRow({ root, sid, flow, locked }: { root: string; sid: stri
       </label>
     </Tooltip>
   )
+  // the merger: only with the gate on, off by default
+  const auto = v.gate && (
+    <Tooltip content={t('code.gate.autoTip')}>
+      <label className="flex w-fit cursor-pointer items-center gap-2 pl-5 text-[11px] text-muted-foreground">
+        <Checkbox checked={!!v.automerge} disabled={busy} onCheckedChange={(on) => void act(() => codeApi.verifySet(root, { automerge: on === true }))} data-testid="gate-auto" />
+        {t('code.gate.auto')}
+      </label>
+    </Tooltip>
+  )
   if (!v.command) {
     return (
       <div className="space-y-1.5">
@@ -107,6 +116,7 @@ export function VerifyRow({ root, sid, flow, locked }: { root: string; sid: stri
           {t('code.verify.set')}
         </button>
         {gate}
+        {auto}
       </div>
     )
   }
@@ -165,6 +175,7 @@ export function VerifyRow({ root, sid, flow, locked }: { root: string; sid: stri
         </pre>
       )}
       {gate}
+      {auto}
     </div>
   )
 }

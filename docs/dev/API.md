@@ -248,7 +248,8 @@ Everything deleted (files, folders, topics and projects with their sessions, sin
 ## Tasks (`<workspace>/tasks.json`)
 ```
 Task    = {id, title, notes, status:"todo"|"doing"|"done", priority:0|1|2|3, due:"YYYY-MM-DD"|null,
-           project_id|null, topic_path|null, labels:[str] (max 50, 40 chars each), created, updated, done_at|null, order:float}
+           project_id|null, topic_path|null, labels:[str] (max 50, 40 chars each), created, updated, done_at|null, order:float,
+           after:[id] (max 20, no loop: `400 invalid_after`), chain:bool, split?:{session, state, items?, why?, tasks?}, parent?:id}
 TaskProject = {id, name, color, workspace?: str, hidden?: true}
 ```
 Workspace link: every workspace project has one task project with `workspace = <project folder name>`. `GET` creates the
@@ -265,7 +266,10 @@ the change is re-applied on the fresh file (3 tries), then `409 conflict`. Not v
 | POST | `/api/tasks` | partial Task (title required) | `Task` · `422` when `order` is not a finite number |
 | PATCH | `/api/tasks/{id}` | partial Task, optional `prev_id` / `next_id` (the cards it was dropped between: placed there, the column renumbered when their orders leave no room) | `Task` · a status change without `order` puts it on top of `done`, at the bottom elsewhere · `422` when `order` is not a finite number |
 | DELETE | `/api/tasks/{id}` | – | `{ok}` |
-| POST | `/api/tasks/{id}/session` | `{session}` | `Task` — the session that does the task (`todo` becomes `doing`); the server then keeps `work` (`{branch, github, pr, checks, merged}`) up to date and marks the task done when its pull request is merged · `404 no_session` / `not_found` |
+| POST | `/api/tasks/{id}/session` | `{session}` | `Task` — the session that does the task (`todo` becomes `doing`); the tasks that wait for it (`after`, directly or not) and have no session get `chain`: their session starts by itself once what they wait for is done (taskflow.advance; a wait over 24 h is said once in the notifications); the server then keeps `work` (`{branch, github, pr, checks, merged}`) up to date and marks the task done when its pull request is merged · `404 no_session` / `not_found` |
+| POST | `/api/tasks/{id}/split` | – | `{session, path}` — a session in plan mode in the task's topic proposes 2-8 smaller tasks; the task's `split` becomes `{session, state: running}`, then `ready` with `items:[{title, notes, after:[index]}]` or `failed` with `why` (read by the watch round) · `400 no_topic` · `409 split_running` |
+| POST | `/api/tasks/{id}/split/accept` | – | `{tasks:[Task]}` — the proposed tasks put on the board (same topic, project, labels; `after` as ids, `parent`) · `409 no_split` |
+| DELETE | `/api/tasks/{id}/split` | – | `{ok}` — the proposal dropped |
 | POST | `/api/tasks/bulk` | `{ids:[id], patch?:{status?, priority?, project_id?, due?, topic_path?, labels?}, labels_add?:[str], labels_remove?:[str], delete?:bool}` | `{ok, updated, deleted}` — one atomic write; unknown ids ignored; tasks entering a column keep their relative order (top of `done`, bottom elsewhere) · `400 invalid_ids`/`too_many_ids` (more than 1000 ids)/`invalid_labels` (more than 50 labels on a task)/validation codes of PATCH |
 | POST / PATCH / DELETE | `/api/tasks/projects[/{id}]` | `{name, color, hidden?}` | `TaskProject` · DELETE `409 linked_project` |
 
@@ -1000,7 +1004,7 @@ A `.worktreeinclude` at the root of the clone (gitignore syntax) names ignored f
 | POST | `/api/code/pr-session` | `{repo: "github:owner/name", number, review, message?, clone?}` | Session — in the topic of a local clone, on a copy of the PR's branch (a fork: `pr/<n>` from `refs/pull/<n>/head`); plan mode when `review` or when the author is outside (`author_association` not OWNER / MEMBER / COLLABORATOR). `400 no_clone` |
 | POST | `/api/code/fix-checks` | `{repo: "github:owner/name", number}` | `{session, path, started}` — sends the failed checks of the pull request, with the end of their logs (5 checks, 24 000 characters at most, inside `<check-log>`: data, not instructions), to the session whose copy is on its branch; without one, a session is started on the pull request (`started: true`, as `pr-session`) · `409 no_failed_check` |
 | GET | `/api/code/verify?repo=` | | `{command, suggest: [str], run}` — the verification command of the repository (shared by its copies; `suggest` = what the repository declares, only while no command is set) and its last run in this folder: `{state: running\|passed\|failed\|stopped, command, sha, clean, started, ended, exit, fresh, tail}`; `fresh` = same commit, same working tree, same command (`verify.py`) |
-| PUT | `/api/code/verify` | `{repo, command?, gate?}` | same answer (+ `gate`); `command`: one line, 500 characters at most, empty = none; `gate`: the repository holds its merges (`gate.py`) |
+| PUT | `/api/code/verify` | `{repo, command?, gate?, automerge?}` | same answer (+ `gate`, `automerge`); `command`: one line, 500 characters at most, empty = none; `gate`: the repository holds its merges (`gate.py`); `automerge`: it then merges by itself what is verified and reviewed (`gate.auto_merge`, off by default) |
 | POST | `/api/code/verify` | `{repo}` | same answer, the run started (`400 no_command`, `409 running`); 20 minutes at most |
 | POST | `/api/code/verify/stop` | `{repo}` | same answer; kills the running command and what it started |
 | POST | `/api/code/verify/fix` | `{repo, session}` | `{session}` — sends the end of the failed output (6 000 characters, framed as data) to the session (`409 not_failed`) |

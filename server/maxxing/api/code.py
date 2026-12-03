@@ -625,6 +625,7 @@ class VerifyIn(BaseModel):
     repo: str
     command: Optional[str] = None
     gate: Optional[bool] = None            # hold the merges of this repository (gate.py)
+    automerge: Optional[bool] = None       # ...and merge by itself once verified and reviewed (gate.auto_merge)
 
 
 class VerifyFixIn(BaseModel):
@@ -641,7 +642,7 @@ async def verify_status(repo: str):
 
 @router.put("/api/code/verify")
 async def verify_set(body: VerifyIn):
-    from .. import gate, verify
+    from .. import gate, verify, worktrees
 
     def run():
         r = codediff.checked_repo(body.repo)
@@ -649,6 +650,8 @@ async def verify_set(body: VerifyIn):
             verify.set_command(r, body.command)
         if body.gate is not None:
             gate.set_active(r, body.gate)
+        if body.automerge is not None:
+            worktrees.set_prefs(worktrees.main_clone(r), automerge=bool(body.automerge))
         return verify.status(r)
     return await _call(run)
 

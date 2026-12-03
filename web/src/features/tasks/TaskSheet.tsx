@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Check, FileQuestion, Play, Settings2, Trash2, Wrench, X } from 'lucide-react'
+import { ArrowUpRight, Check, FileQuestion, Play, Scissors, Settings2, Trash2, Wrench, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { api, errorMessage, seg } from '@/lib/api'
@@ -374,9 +374,47 @@ function TaskEditor({
               <dt className="text-muted-foreground sm:self-start sm:pt-1">{t('tasks.field.work')}</dt>
               <dd className="grid min-w-0 gap-1.5">
                 <TaskWorkLine task={task} />
+                {!task.session && <TaskSplit task={task} />}
               </dd>
             </>
           )}
+
+          <dt className="text-muted-foreground sm:self-start sm:pt-1">{t('tasks.field.after')}</dt>
+          <dd className="grid min-w-0 gap-1.5" data-testid="task-after">
+            {(task.after || []).length > 0 && (
+              <ul className="flex flex-wrap gap-1.5">
+                {(task.after || []).map((id) => {
+                  const dep = tasks.find((x) => x.id === id)
+                  if (!dep) return null
+                  return (
+                    <li key={id}>
+                      <LabelChip label={mask(dep.title, 8)} className={cn('h-6 pr-0.5 text-xs', dep.status === 'done' && 'line-through opacity-70')}>
+                        <button
+                          type="button"
+                          onClick={() => void save({ after: (task.after || []).filter((x) => x !== id && tasks.some((y) => y.id === x)) })}
+                          aria-label={`${t('common.remove')} ${mask(dep.title, 8)}`}
+                          className="relative flex size-4 items-center justify-center rounded-full before:absolute before:-inset-2.5 before:content-[''] pointer-coarse:before:-inset-3.5 hover:bg-accent hover:text-foreground"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </LabelChip>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            <Combobox
+              value=""
+              onChange={(v) => v && void save({ after: [...(task.after || []).filter((x) => tasks.some((y) => y.id === x)), v] })}
+              options={tasks.filter((x) => x.id !== task.id && !(task.after || []).includes(x.id)).map((x) => ({ value: x.id, label: mask(x.title, 8) }))}
+              placeholder={t('tasks.addAfter')}
+              searchPlaceholder={t('tasks.searchTask')}
+              aria-label={t('tasks.field.after')}
+              className="max-w-80"
+            />
+            {task.chain && <p className="text-xs text-muted-foreground">{t('tasks.chainWaiting')}</p>}
+            {!task.chain && !task.session && (task.after || []).length === 0 && <p className="text-xs text-muted-foreground">{t('tasks.afterHint')}</p>}
+          </dd>
 
           <dt className="text-muted-foreground sm:self-start sm:pt-1">
             <label htmlFor="task-label">{t('tasks.field.labels')}</label>
@@ -582,5 +620,84 @@ function TaskWorkLine({ task }: { task: Task }) {
         {t('tasks.startAgain')}
       </button>
     </>
+  )
+}
+
+/** Split: a session in plan mode proposes smaller tasks (server: taskflow.split_*); nothing is created before Accept. */
+function TaskSplit({ task }: { task: Task }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const mask = useMask()
+  const [busy, setBusy] = React.useState(false)
+  const sp = task.split
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    try {
+      await fn()
+      await qc.invalidateQueries({ queryKey: qk.tasks })
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const open = () => sp?.session && navigate(`/sessions?path=${encodeURIComponent(task.topic_path || '')}&session=${encodeURIComponent(sp.session)}`)
+  if (!sp || sp.state === 'accepted')
+    return (
+      <div className="grid gap-1">
+        <Button variant="ghost" size="sm" className="w-fit" disabled={busy} onClick={() => void run(() => api.post(`/api/tasks/${seg(task.id)}/split`))} data-testid="task-split">
+          <Scissors /> {t('tasks.split')}
+        </Button>
+        <p className="text-xs text-muted-foreground">{t('tasks.splitHint')}</p>
+      </div>
+    )
+  if (sp.state === 'running')
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="task-split-running">
+        {t('tasks.splitRunning')}{' '}
+        <button type="button" className="font-medium text-primary hover:underline" onClick={open}>
+          {t('tasks.splitOpen')}
+        </button>
+      </p>
+    )
+  if (sp.state === 'failed')
+    return (
+      <div className="grid gap-1 text-xs text-muted-foreground" data-testid="task-split-failed">
+        <span>{t('tasks.splitFailed')}</span>
+        <span className="flex gap-2">
+          <Button variant="outline" size="sm" className="h-7" disabled={busy} onClick={() => void run(() => api.post(`/api/tasks/${seg(task.id)}/split`))}>
+            {t('tasks.splitAgain')}
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7" disabled={busy} onClick={() => void run(() => api.del(`/api/tasks/${seg(task.id)}/split`))}>
+            {t('tasks.splitDrop')}
+          </Button>
+        </span>
+      </div>
+    )
+  return (
+    <div className="grid gap-2 rounded-md border px-3 py-2" data-testid="task-split-ready">
+      <p className="text-xs font-medium">{t('tasks.splitReady', { count: sp.items?.length || 0 })}</p>
+      <ol className="grid list-decimal gap-1 pl-5 text-[13px]">
+        {(sp.items || []).map((it, i) => (
+          <li key={i}>
+            <span className="font-medium">{mask(it.title, 8)}</span>
+            {it.after.length > 0 && <span className="text-muted-foreground"> · {t('tasks.splitAfter', { list: it.after.map((a) => a + 1).join(', ') })}</span>}
+            {it.notes && <p className="line-clamp-3 text-xs whitespace-pre-wrap text-muted-foreground">{mask(it.notes, 20)}</p>}
+          </li>
+        ))}
+      </ol>
+      <span className="flex gap-2">
+        <Button size="sm" className="h-7" disabled={busy} onClick={() => void run(() => api.post(`/api/tasks/${seg(task.id)}/split/accept`))} data-testid="task-split-accept">
+          <Check /> {t('tasks.splitAccept')}
+        </Button>
+        <Button variant="ghost" size="sm" className="h-7" disabled={busy} onClick={() => void run(() => api.del(`/api/tasks/${seg(task.id)}/split`))}>
+          {t('tasks.splitDrop')}
+        </Button>
+        <Button variant="ghost" size="sm" className="h-7" onClick={open}>
+          {t('tasks.splitOpen')}
+        </Button>
+      </span>
+    </div>
   )
 }

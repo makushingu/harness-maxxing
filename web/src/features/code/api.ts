@@ -48,7 +48,7 @@ type RepoStatus = {
 export type Undo = { root: string; undo: string }
 /** A run of the repository's verification command (server: maxxing/verify.py). `fresh`: nothing moved since. */
 export type VerifyRun = { state: 'running' | 'passed' | 'failed' | 'stopped'; command: string; sha: string | null; clean: boolean; started: number; ended?: number; exit?: number | null; fresh: boolean; tail?: string }
-export type Verify = { command: string; suggest: string[]; run: VerifyRun | null; /** The repository holds its merges (gate.py). */ gate: boolean }
+export type Verify = { command: string; suggest: string[]; run: VerifyRun | null; /** The repository holds its merges (gate.py). */ gate: boolean; /** ...and merges by itself once verified and reviewed. */ automerge?: boolean }
 /** What a merge waits for when its repository holds its merges (server: maxxing/gate.py). */
 export type Gate =
   | { active: false }
@@ -121,7 +121,7 @@ export const codeApi = {
   gateReview: (target: GateTarget) => api.post<Gate>('/api/code/gate/review', target),
   gateVerify: (target: GateTarget) => api.post<Gate>('/api/code/gate/verify', target),
   verify: (repo: string) => api.get<Verify>('/api/code/verify', { repo }),
-  verifySet: (repo: string, set: { command?: string; gate?: boolean }) => api.put<Verify>('/api/code/verify', { repo, ...set }),
+  verifySet: (repo: string, set: { command?: string; gate?: boolean; automerge?: boolean }) => api.put<Verify>('/api/code/verify', { repo, ...set }),
   verifyRun: (repo: string) => api.post<Verify>('/api/code/verify', { repo }),
   verifyStop: (repo: string) => api.post<Verify>('/api/code/verify/stop', { repo }),
   verifyFix: (repo: string, session: string) => api.post<{ session: string }>('/api/code/verify/fix', { repo, session }),

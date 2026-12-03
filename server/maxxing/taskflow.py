@@ -7,10 +7,24 @@ merges the copy. Once the pull request is merged (or the copy merged here), the 
 removed - only when worktrees.remove loses nothing, else it stays for the user.
 
 tasks.json is written only when something changed; a task whose session was deleted keeps what it had.
+
+Chains: a task may wait for others (`after`, ids of the board). Starting a session for a task (the owner's click)
+starts its chain: every task that waits for it, directly or not, and has no session yet gets `chain` - the owner's
+one click for the whole chain. `advance` (each round) starts the session of a chained task once every task it waits
+for is done, in the task's topic, on a separate copy of the repository its first done task worked in (its base then
+holds what was merged). A task that waits more than STALL_S says so once in the notifications: never a silent
+wait without end. A task waited for that was deleted no longer holds anything.
+
+Split: "Split" asks a session in plan mode, in the task's topic, for 2 to SPLIT_MAX smaller tasks, each able to wait
+for the ones before it; its answer ends with a ```tasks block. `split_settle` (each round) reads it into the task's
+`split` {session, state: running | ready | failed, items, why}; nothing is created before the owner accepts
+(`split_accept`): the new tasks then sit on the board, in the same topic and project, with their `after`.
 """
 from __future__ import annotations
 
+import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -19,6 +33,10 @@ from . import codediff, gitview, worktrees
 from .codediff import GitError
 
 log = logging.getLogger("maxxing.taskflow")
+
+STALL_S = 24 * 3600         # a chained task waiting this long is said once in the notifications
+SPLIT_MAX = 8
+_SPLIT_BLOCK = re.compile(r"```tasks\s*\n(.*?)\n```", re.S)
 
 
 def _edit(change, strict: bool = False) -> bool:
@@ -54,10 +72,13 @@ def link(tid: str, sid: str) -> dict:
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
             return False
-        t.update(session=sid, work=None, updated=time.time())
+        t.update(session=sid, work=None, updated=time.time(), chain=False)
+        t.pop("waiting_since", None)
+        t.pop("stall_noted", None)
         if t["status"] in ("todo", "done"):           # "Start again" on a done task: it is worked on again
             t["status"] = "doing"
             t["done_at"] = None
+        _chain_from(tid, tasks)
         found.update(t)
         return True
     from .api import tasks as board
@@ -68,6 +89,111 @@ def link(tid: str, sid: str) -> dict:
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     return found
+
+
+def _dependents(tid: str, tasks: list[dict]) -> list[dict]:
+    """The tasks that wait for `tid`, directly or not."""
+    out, todo, seen = [], [tid], {tid}
+    while todo:
+        x = todo.pop()
+        for t in tasks:
+            if x in (t.get("after") or []) and t["id"] not in seen:
+                seen.add(t["id"])
+                out.append(t)
+                todo.append(t["id"])
+    return out
+
+
+def _chain_from(tid: str, tasks: list[dict]) -> None:
+    now = time.time()
+    for t in _dependents(tid, tasks):
+        if not t.get("session") and t.get("status") == "todo" and not t.get("chain"):
+            t.update(chain=True, waiting_since=now, updated=now)
+            t.pop("stall_noted", None)
+
+
+def _start(task: dict, by: dict[str, dict]) -> str:
+    """The session of a chained task whose wait is over -> its id."""
+    from .sessions import service, store
+    repo = None
+    for d in task.get("after") or []:
+        dep = by.get(d)
+        meta = store.read(dep["session"]) if dep and dep.get("session") else None
+        wt = (meta or {}).get("worktree")
+        if isinstance(wt, dict) and wt.get("repo") and Path(wt["repo"]).is_dir():
+            repo = wt["repo"]
+            break
+    text = task["title"] + (f"\n\n{task['notes']}" if task.get("notes") else "")
+    s = service.create_session(task["topic_path"], message=text, title=task["title"][:120], source="web",
+                               **({"worktree": {"repo": repo}} if repo else {}))
+    return s["id"]
+
+
+_advancing = threading.Lock()
+
+
+def advance(now: float | None = None) -> list[str]:
+    """Start the chained tasks whose wait is over; say once a wait longer than STALL_S. -> the tasks started.
+    One round at a time (the watch loop and `soon` both scan): a task never gets two sessions."""
+    if not _advancing.acquire(blocking=False):
+        return []
+    try:
+        return _advance(now)
+    finally:
+        _advancing.release()
+
+
+def _advance(now: float | None) -> list[str]:
+    from . import feed
+    from .api import tasks as board
+    now = time.time() if now is None else now
+    try:
+        tasks = board.load(copy_=False)["tasks"]
+    except board.CorruptFile:
+        return []
+    by = {t["id"]: t for t in tasks}
+    ready, stalled = [], []
+    for t in tasks:
+        if not t.get("chain") or t.get("session") or t.get("status") != "todo":
+            continue
+        waits = [by[d] for d in t.get("after") or [] if d in by and by[d].get("status") != "done"]
+        if not waits and t.get("topic_path"):
+            ready.append(t)
+            continue
+        since = max([float(t.get("waiting_since") or now)] +
+                    [float(by[d].get("done_at") or 0) for d in t.get("after") or [] if d in by])
+        if now - since > STALL_S and not t.get("stall_noted"):
+            stalled.append((t, waits))
+    started = []
+    for t in ready:
+        try:
+            sid = _start(t, by)
+        except Exception as e:                       # noqa: BLE001 - said, never retried in a loop
+            log.info("chained task %s not started: %s", t["id"], e)
+            _mark(t["id"], chain=False)
+            feed.system(f"Task not started: {t['title'][:80]}", f"Its chain could not start its session: {e}",
+                        "error", "tasks", f"/tasks?task={t['id']}")
+            continue
+        link(t["id"], sid)
+        started.append(t["id"])
+        feed.system(f"Task started: {t['title'][:80]}", "The tasks it waited for are done: its session started.",
+                    "info", "tasks", f"/sessions?session={sid}")
+    for t, waits in stalled:
+        what = ", ".join(w["title"][:60] for w in waits) or "a topic (the task has none)"
+        _mark(t["id"], stall_noted=True)
+        feed.system(f"Task still waiting: {t['title'][:80]}", f"It waits for {what} for more than "
+                    f"{STALL_S // 3600} h.", "warning", "tasks", f"/tasks?task={t['id']}")
+    return started
+
+
+def _mark(tid: str, **fields) -> None:
+    def change(tasks: list[dict]) -> bool:
+        t = next((x for x in tasks if x["id"] == tid), None)
+        if t is None:
+            return False
+        t.update(fields)
+        return True
+    _edit(change)
 
 
 def _mine(head: str | None, merged_sha: str, folder: Path) -> bool:
@@ -179,6 +305,15 @@ def scan(only: str | None = None) -> None:
     if found:
         _write(found)
         _tidy_delivered(found)
+    if only is None:
+        try:
+            split_settle()
+        except Exception:
+            log.exception("task splits not read")
+        try:
+            advance()
+        except Exception:
+            log.exception("task chains not advanced")
 
 
 def _tidy_delivered(found: dict[str, tuple[dict, bool, str]]) -> None:
@@ -245,3 +380,126 @@ def soon(sid: str | None = None) -> None:
                 if not _asked:
                     return
     threading.Thread(target=run, daemon=True, name="taskflow").start()
+
+
+# ---- split a task into smaller ones -----------------------------------------------------------------------------
+
+def _split_prompt(task: dict) -> str:
+    return ("Split this task into 2 to " + str(SPLIT_MAX) + " smaller tasks that can each be done, reviewed and "
+            "merged on their own, in order. Read the code of this topic first; change no file. A task may wait for "
+            "tasks before it in the list (`after`: their positions, from 0). Do not split what is small enough to "
+            "do in one go: then answer with a single task. End your answer with a ```tasks block holding JSON: "
+            '{"tasks": [{"title": "…", "notes": "what to do, where, how to check it", "after": [0]}]}. '
+            f"Write the titles and notes in the language of code `{_lang()}`.\n\n<task>\n{task['title']}\n\n"
+            f"{task.get('notes') or ''}\n</task>")
+
+
+def _lang() -> str:
+    from . import config
+    return config.language()
+
+
+def split_items(text: str) -> list[dict] | None:
+    """The tasks of the last ```tasks block of an answer, checked: titles, notes, `after` pointing backwards only."""
+    for raw in reversed(_SPLIT_BLOCK.findall(text or "")):
+        try:
+            j = json.loads(raw)
+        except ValueError:
+            continue
+        items = j.get("tasks") if isinstance(j, dict) else None
+        if not isinstance(items, list) or not 1 <= len(items) <= SPLIT_MAX:
+            continue
+        out = []
+        for i, it in enumerate(items):
+            title = str((it or {}).get("title") or "").strip()[:200] if isinstance(it, dict) else ""
+            if not title:
+                break
+            after = it.get("after") if isinstance(it.get("after"), list) else []
+            out.append({"title": title, "notes": str(it.get("notes") or "").strip()[:4000],
+                        "after": sorted({a for a in after if isinstance(a, int) and not isinstance(a, bool)
+                                         and 0 <= a < i})})
+        else:
+            return out
+    return None
+
+
+def split_start(tid: str) -> dict:
+    from .api import tasks as board
+    from .sessions import service
+    task = next((t for t in board.load(copy_=False)["tasks"] if t["id"] == tid), None)
+    if task is None:
+        raise GitError(404, "not_found", f"no task {tid}")
+    if not task.get("topic_path"):
+        raise GitError(400, "no_topic", "the task needs a topic: the split reads its code")
+    if (task.get("split") or {}).get("state") == "running":
+        raise GitError(409, "split_running", "the split of this task is already running")
+    s = service.create_session(task["topic_path"], message=_split_prompt(task), title=f"Split: {task['title']}"[:120],
+                               source="web", plan_mode=True)
+    _mark(tid, split={"session": s["id"], "state": "running", "at": time.time()})
+    return s
+
+
+def split_settle() -> None:
+    from .api import tasks as board
+    from .sessions import store
+    try:
+        tasks = board.load(copy_=False)["tasks"]
+    except board.CorruptFile:
+        return
+    for t in tasks:
+        sp = t.get("split")
+        if not isinstance(sp, dict) or sp.get("state") != "running":
+            continue
+        meta = store.read(str(sp.get("session") or ""))
+        if meta and store.runner_alive(meta["id"], meta) and meta.get("state") == "running":
+            continue
+        if meta and not meta.get("turns") and not meta.get("error") and time.time() - float(sp.get("at") or 0) < 180:
+            continue                                 # its first turn has not started yet
+        from .gate import _last_answer
+        items = split_items(_last_answer(meta["id"]) or "") if meta else None
+        _mark(t["id"], split={**sp, "state": "ready", "items": items} if items else
+              {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
+               else "the session was deleted"})
+
+
+def split_accept(tid: str) -> list[dict]:
+    """The proposed tasks put on the board -> them."""
+    from .api import tasks as board
+    made: list[dict] = []
+
+    def change(tasks: list[dict]) -> bool:
+        made.clear()
+        t = next((x for x in tasks if x["id"] == tid), None)
+        sp = (t or {}).get("split") or {}
+        if t is None or sp.get("state") != "ready" or not sp.get("items"):
+            return False
+        now, ids = time.time(), []
+        for it in sp["items"]:
+            nid = board._new_id("t_", 6, [*tasks, *made])
+            ids.append(nid)
+            made.append({"id": nid, "title": it["title"], "notes": it["notes"], "status": "todo", "priority":
+                         t.get("priority") or 0, "due": None, "project_id": t.get("project_id"), "topic_path":
+                         t.get("topic_path"), "labels": list(t.get("labels") or []), "created": now, "updated": now,
+                         "done_at": None, "session": None, "work": None, "order": float(t.get("order") or 0),
+                         "after": [ids[a] for a in it["after"]], "chain": False, "parent": tid})
+        tasks.extend(made)
+        t["split"] = {**sp, "state": "accepted", "tasks": ids}
+        t["updated"] = now
+        return True
+    try:
+        _edit(change, strict=True)
+    except board.CorruptFile as e:
+        raise GitError(409, "corrupt_file", str(e)) from None
+    if not made:
+        raise GitError(409, "no_split", "no proposed split to accept on this task")
+    return made
+
+
+def split_drop(tid: str) -> None:
+    def change(tasks: list[dict]) -> bool:
+        t = next((x for x in tasks if x["id"] == tid), None)
+        if t is None or not t.get("split"):
+            return False
+        t.pop("split")
+        return True
+    _edit(change)

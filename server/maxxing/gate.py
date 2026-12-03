@@ -10,7 +10,9 @@ its base (here) is refused until, on the commit to merge:
 The review is a session in plan mode on its own copy, at the commit to merge, with a model of another family; it
 ends with a ```pr-review block (the card of "Ask Claude to review": the owner may also publish it on GitHub). "Changes requested" goes back to the session that wrote the
 code, at most MAX_ROUNDS times per branch; a new commit there is reviewed again by the round of the pull request
-watch (api/code.py). "Merge anyway" (`anyway`) stays the owner's call, asked with a confirmation in the UI.
+watch (api/code.py). "Merge anyway" (`anyway`) stays the owner's call, asked with a confirmation in the UI. With the option "merge by
+itself" (prefs `automerge`, off by default, only with the gate on), the round merges a branch whose last commit is
+verified and reviewed - the pull request on GitHub (squash), a copy here - once, as the owner's click would.
 
 State: one file per clone under state/gate/: {reviews: {sha: {...}}, rounds: {branch: n}}.
 """
@@ -471,10 +473,56 @@ def scan() -> None:
                 t = pr_target(r["full"], r["number"]) if r.get("full") else copy_target(author)
                 if t and t.sha == head:              # a pull request: the new commit is pushed
                     start_review(t, again=True)
+            if worktrees.prefs(clone).get("automerge"):
+                auto_merge(clone)
         except GitError as e:
             log.info("gate of %s: %s", f.name, e.message)
         except Exception:
             log.exception("gate of %s", f.name)
+
+
+def auto_merge(clone: Path) -> list[str]:
+    """Merge the branches whose last reviewed commit is accepted and whose gate is open -> the branches merged. Tried
+    once per commit: a refusal (GitHub, a conflict) is kept on the review and said in the notifications."""
+    from . import feed, taskflow
+    from .sessions import store
+    data, done = _load(clone), []
+    for branch in {r.get("branch") for r in data["reviews"].values() if r.get("branch")}:
+        sha, r = max(((s, x) for s, x in data["reviews"].items() if x.get("branch") == branch),
+                     key=lambda kv: _at(kv[1]))
+        if r.get("state") != "accepted" or r.get("merge"):
+            continue
+        author = store.read(r["author"]) if r.get("author") else None
+        if r.get("full"):
+            t = pr_target(r["full"], r["number"], fresh=True)
+        else:
+            if not author or not worktrees.live(author) or \
+                    (store.runner_alive(author["id"], author) and author.get("state") == "running"):
+                continue
+            t = copy_target(author)
+        if not t or t.sha != sha or not status(t, fresh=True)["open"]:
+            continue
+        try:
+            check(t)
+            if t.full:
+                gitview.pull_merge(t.full, t.number, "squash", t.sha)
+            else:
+                worktrees.merge(author)
+                taskflow.merged_here(author["id"], branch)
+            outcome, done = "merged", [*done, branch]
+            feed.system(f"Merged by itself: {branch}", f"Verified and reviewed ({r.get('model')}): merged into "
+                        f"{t.base or 'its base'}.", "success", "code", "")
+        except GitError as e:
+            outcome = "refused"
+            feed.system(f"Not merged: {branch}", f"The merge by itself was refused: {e.message}", "warning", "code", "")
+        with _lock:
+            fresh = _load(clone)
+            if sha in fresh["reviews"]:
+                fresh["reviews"][sha]["merge"] = outcome
+                _save(clone, fresh)
+    if done:
+        taskflow.soon()
+    return done
 
 
 def opened(full: str, number: int) -> None:
