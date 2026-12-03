@@ -601,8 +601,16 @@ def enforces_has_the_same_keys_and_only_allowed_values(eng):
         assert "Sandbox" in engines.unsupported(eng["id"], agent=True, guard=True)
         assert engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)"])) == ""   # a plain session runs
     else:
-        assert got["deny"] == "native" and eng["driver"].enforces(walled=False) == got
-        assert engines.unsupported(eng["id"], agent=True, guard=True) == ""
+        # its own rules hold in every mode; outside Sandbox mode there are no walls (Claude Code: its own sandbox),
+        # and an agent's own rules are accepted only when the engine checks them itself
+        outside = eng["driver"].enforces(walled=False)
+        assert got["deny"] == "native" and outside["deny"] == "native"
+        assert all(outside[k] in ("native", "none") for k in ("walled", "hidden", "read_only", "network"))
+        assert engines.unsupported(eng["id"], tools=([], ["read(/srv/secret/**)"])) == ""
+        if got["guard"] != "none":
+            assert engines.unsupported(eng["id"], agent=True, guard=True) == ""
+        else:
+            assert "own rules" in engines.unsupported(eng["id"], agent=True, guard=True)
     if got["budget"] == "helper":
         from maxxing.engines import helper
         assert isinstance(eng["driver"], helper.HelperEngine)   # the helper stops the turn past its budget

@@ -400,8 +400,8 @@ See [Local models](52-local-models.md).
 | `maxxing engines accounts [ENGINE] [--json]` / `accounts use ENGINE ID` | the subscription accounts of an engine (never a credential) / make one the active account |
 | `maxxing engines test ENGINE [--only WORD] [--json]` | run the conformance scenarios against an engine of your own (its folder, or its id in `<workspace>/engines`) |
 
-`ENGINE` = `claude-code`, `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok` or
-`antigravity`. See [Engines](40-engines.md) and [Several accounts per engine](44-engine-accounts.md).
+`ENGINE` = `claude-code`, `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok`,
+`antigravity` or `maxxing-code`. See [Engines](40-engines.md) and [Several accounts per engine](44-engine-accounts.md).
 
 ## Memory and sessions
 

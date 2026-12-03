@@ -73,7 +73,7 @@ tool names or its prices.** Claude Code is a driver like the others, and no engi
 helper engines and their driver base `HelperEngine`), `__main__.py` (`python -m maxxing.engines <id>`, the helper of
 any engine), `claude_code.py` (Claude Code's driver; with `claude_costfix.py`, `claude_tokenreport.py`,
 `claude_doctor.py`, `claude_mcp.py`, `claude_mcp_auto.py`), `opencode.py`, `codex.py`, `kimi.py`,
-`deepseek_harness.py`, `qwen.py`, `copilot.py`, `vibe.py`, `grok.py` and `antigravity.py`, `acp.py` (the shared half of an engine whose CLI is an Agent Client Protocol agent, 5.2),
+`deepseek_harness.py`, `qwen.py`, `copilot.py`, `vibe.py`, `grok.py`, `antigravity.py` and `maxxing_code.py`, `acp.py` (the shared half of an engine whose CLI is an Agent Client Protocol agent, 5.2),
 `pricelist.py` (list prices for an engine that says tokens, 7.4), `sandbox.py` (the walls, appendix A),
 `mcp_bridge.py` and `skills.py` (what a helper engine is given, section 7).
 
@@ -380,6 +380,15 @@ them:
 | An agent's own rules (`guard`) | a hook, every mode | **refused** in every mode (`enforces()["guard"]` is `none`) |
 | Permission modes | all of `modes` | `bypass` and `sandbox` only |
 | Without bubblewrap and socat | Sandbox mode fails the same way (Claude Code's sandbox uses them too) | Sandbox mode is refused with the way to fix it (`maxxing agents sandbox-setup`); outside Sandbox mode nothing is needed |
+
+**A third shape: Maxxing Code** (`rules: native`, `sandbox: harness`). Its own permission rules use the same syntax
+as Claude Code's and hold in every mode, bypass included, so Harness writes the turn's deny rules (the Policy's and an
+agent's forbidden tools, `maxxing_code.native_rules`) into the `settings.json` of the thread's home: `deny` is
+`native` in and out of Sandbox mode. It has no sandbox of its own Harness can feed and no hook, so in Sandbox mode
+Harness's walls enclose it (`walled`, `hidden`, `read_only`, `network`: `walls`), and an agent's own rules are refused
+(`guard: none`). A rule it has no name for (`search` on its own) is refused up front (`unenforceable`). As with
+Claude Code without its sandbox, its shell is not checked against `read(path)` / `edit(path)` rules, and a command
+prefix rule (`shell(rm:*)`) does not stop another command doing the same thing.
 
 So on a `sandbox` engine the Sandbox is not a hardening option but **the** way to get any rule: a user who wants
 rules there turns the Sandbox on for the topic or the agent. Harness does not hide the difference: `rules` is a row of
@@ -846,6 +855,21 @@ not offered (`auth: ["api_key"]`).
 | `vibe` Mistral Vibe | `mistral-vibe` (PyPI, Python 3.12+, a venv of its own by `uv` or the system Python, 450 MB), `vibe-acp` | OpenRouter (`VIBE_PROVIDERS` / `VIBE_MODELS` as JSON) | mode `auto-approve` | per turn (prompt reply) | MCP tools behind its own search (`search_tool_functions`, kind `other`); relative file paths made absolute; a provider that never answers is waited for 12 minutes (its timeout) |
 | `grok` Grok Build | `@xai-official/grok` (npm; `install()` decompresses the program once, 200 MB, shared), `grok agent stdio` | OpenRouter (`XAI_API_KEY` + `GROK_*_BASE_URL`) | flag `--always-approve` | per turn (prompt reply `_meta.usage`), no context size | an unknown model is answered by another one: refused after `session/new` (`currentModelId`); MCP tools through `use_tool` (translated to `mcp__<server>__<tool>`); an unknown session is "Path not found." with `data.code`; its log keeps the key's last characters: removed after each run |
 | `antigravity` Antigravity | Google's release file (a static program, sha512 pinned per platform, 271 MB), `agy acp` | a Gemini API key (provider `gemini`, `GEMINI_API_KEY`); Gemini models only | flag `--dangerously-skip-permissions` | per turn (prompt reply) | `AUTH = "gemini-api-key"`; data moved by `--gemini-dir` (HOME untouched); `session/set_model` after every new or loaded session; a model call that failed is an answer starting with its warning sign; priced as `google/<model>` without the thinking level |
+
+**Maxxing Code** (`maxxing_code.py`, `maxxing-code acp`) is built on `acp.py` too, with differences worth knowing: it is a
+single binary installed by its own script into `~/.local/bin` (`install()` runs `https://maxxing-code.com/install`)
+and updated by `maxxing-code update`, so `info()` reports as `pinned` the tested version only until a newer one is
+installed; it accepts every key provider of `providers.KEY_PROVIDERS` (Harness's `gemini` is its `google`:
+`cli_model`); the model and the permission mode go in `_meta["maxxing-code"]` of `session/new` / `session/load`
+(`bypass` for a real turn, `default` for a short internal call, which opens in an empty folder); each `usage_update`
+carries the tokens and dollars of one model call in `_meta["maxxing-code"]` and the prompt's reply the turn's total
+(`cost: "reported"`); `rules: "native"` and `memory: "native"` (it reads CLAUDE.md, imports, every level above and
+`.claude/skills` itself; Harness's skills folder is linked into its home when it is not `~/.claude`; `MAXXING.md` of
+the home holds only the turn's own instructions). Its home per thread (`MAXXING_CODE_HOME`) gets a `settings.json`
+before each message: the deny rules, and the session's folder in `trustedFolders` (its `.maxxing/tools/` custom
+tools load only in a trusted folder) unless a rule names the shell (a custom tool runs a command no shell rule sees).
+A question to the user (a permission request whose options are `answer-<n>`) is answered "cancelled"; an unknown
+session is `No session <id>`.
 
 Google's terms for Antigravity (read on 1 December 2026) allow a client to drive the unmodified CLI over ACP and
 forbid extracting its sign-in tokens, proxying its models and pooling accounts: to read again before a Google account

@@ -32,10 +32,10 @@ def test_each_vendor_engine_accepts_its_own_api_and_opencode_accepts_them_all(fr
         assert ids == ["openrouter", pid] + ([PLANS[engine]] if engine in PLANS else []), (engine, ids)
         p = providers.get(pid)
         assert p["kind"] == "key" and p["openai"].startswith("https://") and p["env"] in providers.credentials()
-        assert set(p["engines"]) == {engine, "opencode"}
+        assert set(p["engines"]) == {engine, "opencode", "maxxing-code"}      # (Maxxing Code: every key provider)
         from maxxing import engines
         host = p["openai"].split("/")[2]
-        assert host in engines.module(engine).API_DOMAINS and host in engines.module("opencode").API_DOMAINS
+        assert all(host in engines.module(e).API_DOMAINS for e in (engine, "opencode", "maxxing-code"))
 
 
 def test_models_and_prices_of_an_own_api_come_from_the_public_catalogue(fresh):
@@ -50,7 +50,8 @@ def test_models_and_prices_of_an_own_api_come_from_the_public_catalogue(fresh):
     assert pricelist.cost_of("mistral/unknown", usage) == 0.0
     # kept for a day: the second call reads the file
     kept = json.loads((fresh["state"] / "engines" / "direct.json").read_text())
-    assert set(kept["providers"]) == set(OWN.values()) | set(PLANS.values())
+    assert set(kept["providers"]) == {p["id"] for p in providers.KEY_PROVIDERS if p.get("catalog") == "models.dev"}
+    assert set(OWN.values()) | set(PLANS.values()) <= set(kept["providers"])
 
 
 def test_the_chat_list_of_a_vendor_engine_adds_its_own_api(fresh, monkeypatch):

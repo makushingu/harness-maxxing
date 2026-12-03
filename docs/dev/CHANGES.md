@@ -9,6 +9,19 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Harness Link 0.2.0 (`link.json`, release `link-v0.2.0`): desktop apps with the functions, modes, update, bundles
   and follow above; Android app 0.2.0 (versionCode 4, same signing key) with the Screen / Browser exit switches.
+- Engine `maxxing-code` (`engines/maxxing_code.py`, on `acp.py`, beta): `maxxing-code acp`; model and mode in
+  `_meta["maxxing-code"]` of `session/new` / `session/load`; tokens and dollars per model call from the `_meta` of
+  `usage_update`, the turn's total from the prompt's reply (`COST_KIND = "reported"`); `rules: native` (deny rules
+  written to `settings.json` of the thread's home `MAXXING_CODE_HOME`, Harness's walls in Sandbox mode, `guard` refused),
+  `memory: native`; the session's folder in `trustedFolders` unless a rule names the shell; installed by its own script
+  into `~/.local/bin` (`info()` reports the tested version as `pinned` only until a newer one is installed). Doc:
+  ENGINES.md 4 and 6.7, user page 53. Key providers added to `providers.KEY_PROVIDERS` (models.dev catalogue):
+  `groq`, `cerebras`, `togetherai`, `fireworks-ai`, `deepinfra`, `nvidia`, `zai`, `zai-coding-plan`, `minimax`,
+  `minimax-coding-plan` (their variables added to `VENDOR_KEYS`). `tests/engine_scenarios.py`: an engine with
+  `rules: native` may refuse an agent's own rules (`guard: none`) and use walls in Sandbox mode only. `fake_acp.py`
+  records the `_meta` of session/new or load.
+  Upgrade note (for `docs/upgrade/<v>.md`): the `system/help` topic template lists the new page 53
+  (`templates/workspace/projects/system/topics/help/CLAUDE.md`): add it to an existing workspace's copy.
 - Turn-end watcher: `wake._Hub` collects the ids whose `<id>.json` changed and `wake.take_changed()` hands them over
   (None when unknown: no inotify, or the first take after a (re)start of the watch). `_scan(primed, only)` then stats and
   reads only `only` + the running + the held sessions, without `store.list_ids()` (each atomic meta write changes the

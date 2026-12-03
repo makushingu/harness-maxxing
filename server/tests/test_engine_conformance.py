@@ -101,6 +101,15 @@ def _setup_acp(name: str, model: str):
     return setup
 
 
+def _setup_maxxing_code(mx, mp) -> None:
+    (TESTS / "fake_maxxing_code.py").chmod(0o755)
+    mp.setenv("MAXXING_CODE_BIN", str(TESTS / "fake_maxxing_code.py"))
+    store = mx["tmp"] / "fake-mxcode"
+    mp.setenv("FAKE_MXCODE_DIR", str(store))
+    store.mkdir(exist_ok=True)
+    mp.setenv("MAXXING_SANDBOX_WRITABLE", str(store))
+
+
 def _acp(eid: str, model: str, cost_kind: str, write: str, **more) -> dict:
     name = eid.replace("-", "_")
     return {"id": eid, "setup": _setup_acp(name, model), "activate": _activate_openrouter(eid), "plain": "hello",
@@ -161,6 +170,11 @@ ENGINES = [
     _acp("vibe", "mistralai/devstral-2512", "estimated", "write_file"),
     _acp("grok", "x-ai/grok-4.3", "estimated", "write"),
     _acp("antigravity", "google/gemini-3.8-flash", "estimated", "write_file", activate=_activate_gemini),
+    {"id": "maxxing-code", "setup": _setup_maxxing_code, "activate": _activate_openrouter("maxxing-code"),
+     "plain": "hello", "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"}, "tool_names": {"write"},
+     "cost_kind": "reported", "interrupted": ("interrupted",), "shell": "SHELL: {cmd}",
+     "calls": _calls_of("fake-mxcode"), "resumed": lambda c: c["loaded"], "per_message": True,
+     "forget": forget_by_marker("fake-mxcode")},
     # not shipped engines: the templates of docs/dev, found in the workspace's `engines/` folder
     S.load(DOCS / "engine-template"),
     S.load(DOCS / "engine-template-api"),

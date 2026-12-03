@@ -26,7 +26,8 @@ Prompt words: TOOL (writes fake.txt with its write tool), SHELL: <command> (runs
 the answer), SLOW (works until cancelled), FAIL (the prompt fails: a provider error), NOEND (exits without replying),
 ASK (it asks the user a question, when the flavor has `ask`). A file `forget` in $FAKE_<NAME>_DIR makes it forget
 every session. Every prompt is appended to $FAKE_<NAME>_DIR/calls.jsonl ({argv, prompt, cwd, loaded, mode, config,
-home, env, instructions, servers, asked, allowed, auth}).
+home, env, instructions, servers, meta (the `_meta` of session/new or load), asked, allowed,
+auth}).
 """
 from __future__ import annotations
 
@@ -148,7 +149,8 @@ def main(fl: dict) -> int:
             call = {"argv": a, "prompt": prompt, "cwd": os.getcwd(), "loaded": loaded, "mode": st["mode"],
                     "config": st["config"], "yolo": yolo, "home": str(home), "instructions": instructions,
                     "env": {k: v for k, v in os.environ.items() if k.startswith(tuple(fl.get("env") or ("\0",)))},
-                    "servers": st["new"].get("mcpServers") or [], "asked": False, "allowed": None, "auth": authed,
+                    "servers": st["new"].get("mcpServers") or [], "meta": st["new"].get("_meta"), "asked": False,
+                    "allowed": None, "auth": authed,
                     "files": {n: (home / n).read_text() for n in fl.get("files", ()) if (home / n).is_file()}}
 
             def record() -> None:

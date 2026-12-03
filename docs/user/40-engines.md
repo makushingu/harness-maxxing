@@ -16,8 +16,8 @@ keeps its own features and settings (Codex keeps its memory, OpenCode its schedu
 
 - **Claude Code** is the reference and the default (status **Ready**): everything Harness offers works with it.
 - **Codex** (OpenAI), **OpenCode** (open source), **Kimi Code** (Moonshot AI), **DeepSeek Harness** (DeepSeek),
-  **Qwen Code** (Alibaba), **GitHub Copilot CLI**, **Mistral Vibe**, **Grok Build** (xAI) and **Antigravity** (Google)
-  are **Beta**: they work, but some things differ, and Settings -> Engine says which ones in a box, **What changes
+  **Qwen Code** (Alibaba), **GitHub Copilot CLI**, **Mistral Vibe**, **Grok Build** (xAI), **Antigravity** (Google)
+  and **Maxxing Code** (open source, by Harness's maintainers) are **Beta**: they work, but some things differ, and Settings -> Engine says which ones in a box, **What changes
   with Codex** (or another engine), generated from the table of capabilities below, so it cannot drift from what
   Harness really does.
 - What an engine cannot do is greyed with the reason, or refused with the reason, never run on another engine behind
@@ -41,6 +41,8 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   token is chosen the same way (Kimi Code plan, Alibaba Coding Plan, GitHub Copilot plan); the plans that need a
   sign-in in a browser (SuperGrok, Google AI) are not supported yet; the table below does not list them, **Compare** in Settings -> Engine does,
   and each has its page.
+- **Maxxing Code**: you want an open source agent that reads Harness's folders as they are and applies your deny
+  rules itself, with any API key (OpenRouter's free models included, and many more providers). Beta.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
@@ -109,7 +111,7 @@ When an engine cannot do something Harness asks for, it says so: the action is g
 for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
 turn still runs without them.
 
-Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot), [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity). Several subscription accounts of one engine: [Accounts](engine-accounts).
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot), [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity), [Maxxing Code](engine-maxxing-code). Several subscription accounts of one engine: [Accounts](engine-accounts).
 
 ## Rules and the Sandbox
 

@@ -254,7 +254,8 @@ def test_engines_api_and_cli(client, oc, capsys):
     r = client.get("/api/engines").json()
     assert r["active"] == "claude-code"
     assert [e["id"] for e in r["engines"]] == [
-        "claude-code", "opencode", "codex", "kimi", "deepseek-harness", "qwen", "copilot", "vibe", "grok", "antigravity"]
+        "claude-code", "opencode", "codex", "kimi", "deepseek-harness", "qwen", "copilot", "vibe", "grok", "antigravity",
+        "maxxing-code"]
     o = next(e for e in r["engines"] if e["id"] == "opencode")
     assert o["installed"] == "2.4.2" and o["needs"] == ["key"] and not o["ready"]
     assert {p["id"] for p in o["providers"]} == {"openrouter", "anthropic", "openai", "mistral", "xai", "alibaba",
