@@ -221,8 +221,9 @@ function Mode({ d, onChange }: { d: Device; onChange: (m: DeviceMode) => void })
 function Missing({ d }: { d: Device }) {
   const t = useT()
   if (!d.online) return null
-  const off = FUNCTIONS.filter((f) => d.function_states?.[f] === 'device_off')
-  const old = FUNCTIONS.filter((f) => d.function_states?.[f] === 'unsupported')
+  const list: DeviceFunction[] = d.os === 'android' ? ['screen', 'browser'] : FUNCTIONS
+  const off = list.filter((f) => d.function_states?.[f] === 'device_off')
+  const old = list.filter((f) => d.function_states?.[f] === 'unsupported')
   const names = (l: DeviceFunction[]) => l.map((f) => t(`devices.fn.${f}` as TKey)).join(', ')
   if (!off.length && !old.length) return null
   return (

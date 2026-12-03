@@ -105,7 +105,7 @@ def _handler(a) -> int:
                 print("    functions: " + ", ".join(
                     f + ("" if devices.function_state(d, None, f) == "on" else
                          " (off on the device)" if devices.function_state(d, None, f) == "device_off" else " (off)")
-                    for f in devices.FUNCTIONS if f in devices.harness_functions(d) or f in (d.get("allow") or [])))
+                    for f in devices.FUNCTIONS if devices.function_state(d, None, f) in ("on", "device_off")))
                 screens = d.get("screens") or []             # as the app last described them
                 if len(screens) > 1:
                     cur = d.get("display") if isinstance(d.get("display"), int) and d["display"] >= 0 else \

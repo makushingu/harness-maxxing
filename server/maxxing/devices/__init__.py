@@ -119,6 +119,14 @@ def agent_allows(dev: dict, path: str) -> bool:
     return not a.get("sandbox") and f"agent:{p}" in (dev.get("scope") or [])
 
 
+PHONE_FUNCTIONS = ("screen", "browser")
+
+
+def functions_of(dev: dict) -> tuple[str, ...]:
+    """The functions a device of this kind can have at all (a phone: screen and browser exit)."""
+    return PHONE_FUNCTIONS if dev.get("os") == "android" else FUNCTIONS
+
+
 def mode_of(dev: dict) -> str:
     m = dev.get("mode")
     return m if m in MODES else "control"
@@ -152,7 +160,10 @@ def function_state(dev: dict, hello: dict | None, f: str) -> str:
     app to do it)."""
     if f not in harness_functions(dev):
         return "harness_off"
-    if hello is not None and f in FUNCTION_CAPS and FUNCTION_CAPS[f] not in (hello.get("caps") or []):
+    if f not in functions_of(dev):
+        return "unsupported"
+    caps = (hello if hello is not None else dev).get("caps")
+    if f in FUNCTION_CAPS and isinstance(caps, list) and FUNCTION_CAPS[f] not in caps:
         return "unsupported"
     if f not in device_functions(hello if hello is not None else dev):
         return "device_off"
