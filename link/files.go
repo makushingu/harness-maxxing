@@ -37,7 +37,7 @@ func workDir() string {
 }
 
 func jobDir(job string) (string, error) {
-	if !jobIDRe.MatchString(job) {
+	if !jobIDRe.MatchString(job) || job == "node_modules" || job == "public" { // jobs/ is the root of Remotion (compute.go)
 		return "", badRequest("job: letters, digits, - and _ only (at most 64)")
 	}
 	return filepath.Join(workDir(), "jobs", job), nil

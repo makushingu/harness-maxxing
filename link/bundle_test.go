@@ -135,6 +135,11 @@ func TestPruneAndSweep(t *testing.T) {
 	if _, err := os.Stat(blobPath(shaOf([]byte("cccc")))); err != nil {
 		t.Error("the newest file went")
 	}
+	if err := sharedBrowserHome(); err != nil {
+		t.Fatal(err)
+	}
+	chrome := filepath.Join(workDir(), "jobs", "node_modules", ".remotion")
+	os.MkdirAll(chrome, 0o755)
 	stale, fresh := filepath.Join(workDir(), "jobs", "rold"), filepath.Join(workDir(), "jobs", "rnew")
 	os.MkdirAll(filepath.Join(stale, "bundle"), 0o755)
 	os.MkdirAll(fresh, 0o755)
@@ -146,5 +151,20 @@ func TestPruneAndSweep(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Error("a recent job went")
+	}
+	day = time.Now().Add(-48 * time.Hour)
+	os.Chtimes(chrome, day, day)
+	os.Chtimes(filepath.Dir(chrome), day, day)
+	sweepWork()
+	if _, err := os.Stat(chrome); err != nil {
+		t.Error("the shared Chrome of Remotion went")
+	}
+	if _, err := os.Stat(filepath.Join(workDir(), "jobs", "package.json")); err != nil {
+		t.Error("package.json went")
+	}
+	for _, j := range []string{"node_modules", "public"} {
+		if _, err := jobDir(j); err == nil {
+			t.Errorf("job %s accepted", j)
+		}
 	}
 }

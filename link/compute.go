@@ -65,6 +65,23 @@ func jobFileRefused(rel string) bool {
 	return false
 }
 
+// sharedBrowserHome writes workDir()/jobs/package.json (never in a job folder: only Harness Link writes there).
+// Remotion downloads its Chrome next to the nearest package.json above the working folder, in node_modules/.remotion:
+// without it, each job folder got its own copy (about 100 MB downloaded, 450 MB on disk) on every render.
+func sharedBrowserHome() error {
+	p := filepath.Join(workDir(), "jobs", "package.json")
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return fileErr(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"name":"harness-link-jobs","private":true}`+"\n"), 0o644); err != nil {
+		return fileErr(err)
+	}
+	return nil
+}
+
 func cleanJob(job string) error {
 	dir, err := jobDir(job)
 	if err != nil {
@@ -171,6 +188,11 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	run := filepath.Join(dir, runFolder)
 	if err := os.MkdirAll(run, 0o755); err != nil {
 		return nil, fileErr(err)
+	}
+	if r.Kind == "remotion" {
+		if err := sharedBrowserHome(); err != nil {
+			return nil, err
+		}
 	}
 	for _, x := range []string{"remotion.config.ts", "remotion.config.js", "remotion.config.mjs", "package.json"} {
 		if _, err := os.Stat(filepath.Join(dir, x)); err == nil {

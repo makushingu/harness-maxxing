@@ -211,7 +211,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
             yield f"sending the bundle to {dev['name']} ({len(files)} files, {total / 1e6:.1f} MB)"
             await asyncio.gather(*(_send(h, did, job, "bundle/" + p.relative_to(tmp / "bundle").as_posix(), p, sem)
                                    for p in files))
-        yield f"rendering {comp} on {dev['name']} (the first time it installs Remotion {version} there)"
+        yield f"rendering {comp} on {dev['name']} (the first time it downloads Remotion {version} and its browser there)"
         r = await h.request(did, {"t": "job", "job": job, "kind": "remotion", "version": version,
                                   "args": ["bundle", comp, "out.mp4"], "timeout": RENDER_TIMEOUT_S},
                             timeout=RENDER_TIMEOUT_S + 60)

@@ -169,7 +169,9 @@ answered on the connection it came on, only once the device is accepted (`refuse
   `@remotion/cli@<version>` installed once by `npm install --ignore-scripts` in `<user cache>/HarnessLink/compute/
   remotion-<version>`; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
   refused if it holds `/`, `\`, `..`, `~`, a drive, or `ladspa`, `frei0r`, `lv2`, `--config`, `--env-file`,
-  `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. `{"t":"job_clean","id","job"}` removes the folder.
+  `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. Harness Link writes `jobs/package.json` (job ids
+  `node_modules` and `public` are refused): Remotion keeps its Chrome in `jobs/node_modules/.remotion`, downloaded once
+  for every job, instead of in each job folder. `{"t":"job_clean","id","job"}` removes the folder.
   Missing Node.js / ffmpeg -> `missing`.
 - `bundles` (0.2.1+, `compute`): the files of a render are kept by SHA-256 in `<user cache>/HarnessLink/store` (at
   most 1 GB, least recently used removed first), so a bundle is sent once. `{"t":"blobs_have","id","hashes":[...]}` ->

@@ -14,7 +14,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   (`asyncio.Semaphore`, under Link's `workMax` 8), the video fetched the same way; older apps get the file-by-file
   path, now parallel too. Link removes job folders older than a day at start. Measured on a computer far from the
   server: 43 MB bundle, 2 min 24 -> a few seconds; the render itself 3.6 s. Messages no longer point to
-  "Settings -> Devices -> Functions" (gone with the modes).
+  "Settings -> Devices -> Functions" (gone with the modes). Remotion downloads its Chrome next to the nearest
+  `package.json` above the working folder (`getDownloadsCacheDir`), else `<cwd>/.remotion`: each job folder got its
+  own (450 MB, ~15 s per render, deleted by `job_clean`); Link now writes `jobs/package.json` so it lands once in
+  `jobs/node_modules/.remotion` (kept by the day-old sweep; job ids `node_modules`, `public` refused).
 - Devices, three modes replace the per-function switches (`feat/link-power`): `devices.MODES` = view / power / control,
   `MODE_FUNCTIONS` (view: screen; power: + browser, models, compute; control: all) = Harness's key; `Device.functions`,
   `PUT {functions}` and `maxxing devices functions --on/--off` are gone (`functions ID` only shows the state). Clicks

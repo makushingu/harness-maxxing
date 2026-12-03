@@ -253,6 +253,9 @@ func sweepWork() int {
 	n := 0
 	cut := time.Now().Add(-staleJobAge)
 	for _, e := range ents {
+		if !e.IsDir() || e.Name() == "node_modules" { // package.json and the shared Chrome of Remotion stay
+			continue
+		}
 		p := filepath.Join(jobs, e.Name())
 		if newest(p).Before(cut) && os.RemoveAll(p) == nil {
 			n++
