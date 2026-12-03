@@ -1,0 +1,128 @@
+"""Engine fallback (fallback.py): an unattended turn stopped by its engine's usage limit carries on with the next
+engine of its chain - off by default, never for the owner's own conversations."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from maxxing import agents, config, crons, fallback, vault
+from test_engines import _calls, cx  # noqa: F401  (fixture: the fake Codex CLI)
+from conftest import all_events, wait_for, wait_idle
+
+
+def _openai() -> None:
+    vault.put("MY_OPENAI", "sk-openai-test")
+    config.update_config(providers={"openai": {"key": "MY_OPENAI"}})
+
+
+def test_chains_are_cleaned_and_unknown_engines_refused():
+    assert fallback.clean(None) == [] and fallback.clean("") == []
+    assert fallback.clean("codex, opencode:local/qwen3:8b,codex") == ["codex", "opencode:local/qwen3:8b"]
+    assert fallback.parse("opencode:local/qwen3:8b") == ("opencode", "local/qwen3:8b")
+    assert fallback.clean(["bad engine!", "codex"]) == ["codex"]
+    with pytest.raises(fallback.FallbackError):
+        fallback.clean(["bad engine!"], strict=True)
+    with pytest.raises(fallback.FallbackError):
+        fallback.clean(["a", "b", "c", "d", "e"], strict=True)
+    with pytest.raises(fallback.FallbackError):
+        fallback.check_known(["nosuchengine"])
+    fallback.check_known(["codex"])
+
+
+def test_off_by_default_everywhere(client, topic):
+    assert config.load_config().get("engine_fallback") == []
+    assert client.get("/api/engines").json()["fallback"] == []
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "x"})
+    assert j["fallback"] == []
+    assert agents.clean({})["fallback"] == []
+
+
+def test_the_chain_is_set_in_settings_and_checked(client):
+    r = client.put("/api/engines", json={"fallback": ["codex", "opencode:openai/gpt-6-luna"]})
+    assert r.status_code == 200 and r.json()["fallback"] == ["codex", "opencode:openai/gpt-6-luna"]
+    assert config.load_config()["engine_fallback"] == ["codex", "opencode:openai/gpt-6-luna"]
+    r = client.put("/api/engines", json={"fallback": ["nosuchengine"]})
+    assert r.status_code == 400 and "bad_fallback" in r.text
+    assert client.put("/api/engines", json={"fallback": []}).json()["fallback"] == []
+
+
+def test_a_cron_stopped_by_the_limit_carries_on_with_codex(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
+    _openai()
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise HITLIMIT",
+                          "fallback": ["codex"]})
+    assert j["fallback"] == ["codex"]
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert r["ok"], r
+    assert crons._read_retries() == {}                      # nothing waits for the reset: Codex finished the job
+    sid = r["session_id"]
+    ev = all_events(client, sid)
+    notes = [e["text"] for e in ev if e["type"] == "note"]
+    assert any("Claude Code stopped (its usage limit was reached): Codex carries on" in n for n in notes), notes
+    calls = _calls(cx)
+    assert len(calls) == 1 and "Summarise HITLIMIT" in calls[0]["prompt"]   # given what was said before
+    assert "carry on with the task above" in calls[0]["prompt"]
+    s = client.get(f"/api/sessions/{sid}").json()
+    assert s.get("error") in (None, "")
+    assert config.load_config().get("engine", "claude-code") == "claude-code"     # Harness itself never switched
+
+
+def test_no_chain_is_todays_behaviour(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
+    _openai()
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise HITLIMIT"})
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert not r["ok"] and crons._read_retries().get(j["id"], {}).get("reason") == "limit"
+    assert _calls(cx) == []
+
+
+def test_the_servers_chain_applies_to_crons_but_never_to_the_owners_sessions(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
+    _openai()
+    config.update_config(engine_fallback=["codex"])
+    sid = client.post("/api/sessions", json={"path": topic, "message": "Hello HITLIMIT"}).json()["id"]
+    wait_idle(client, sid)
+    assert _calls(cx) == []                                  # the owner's conversation: no other engine behind them
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise HITLIMIT"})
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert r["ok"] and len(_calls(cx)) == 1
+
+
+def test_a_spent_chain_ends_as_a_failure_with_the_usual_retry(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
+    _openai()
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise HITLIMIT GIVEUP",
+                          "fallback": ["codex"]})
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert not r["ok"]
+    assert len(_calls(cx)) == 1                               # Codex tried once, never Claude again in a loop
+    assert len(_calls(mx["fake_dir"])) == 1                   # and Claude once: the chain is spent, no loop
+    s = client.get(f"/api/sessions/{r['session_id']}").json()
+    assert s.get("error")                                     # the failure stays a failure
+
+
+def test_an_agent_run_carries_on_and_posts_one_result(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    _openai()
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    r = client.post("/api/agents", json={"topic_path": topic, "name": "watcher", "fallback": ["codex"]})
+    assert r.status_code == 200, r.text
+    path = f"{topic}/agents/watcher"
+    assert agents.load(path)["fallback"] == ["codex"]
+    assert client.patch("/api/agents/acme/blog/watcher", json={"fallback": ["nosuchengine"]}).status_code == 400
+    agents.fire(path, trigger="manual", prompt="Check HITLIMIT", source="command line")
+    wait_for(lambda: [m for m in agents.thread(path) if m["kind"] == "result"], timeout=20)
+    results = [m for m in agents.thread(path) if m["kind"] == "result"]
+    sid = results[0].get("session")
+    said = [e.get("text") or "" for e in all_events(client, sid) if e["type"] == "assistant"]
+    assert len(results) == 1 and results[0]["ok"], results   # one result: Codex's, the stopped turn is not one
+    assert said[-1].startswith("Fake Codex answer") and "Fake Codex" in json.dumps(results[0]), results
+    assert "limit_retry" not in agents._read_state(path)
+    assert agents.get(path)["fallback"] == ["codex"]
+
+
+def test_an_engine_not_set_up_is_skipped(mx):
+    """Codex not installed here (no fake CLI): never handed a run it would refuse; a ready engine after it is taken."""
+    assert fallback.ready("codex") is False
+    assert fallback.next_entry(["codex"], [], "claude-code", "") is None
+    assert fallback.next_entry(["codex", "claude-code:sonnet"], [], "claude-code", "") == ("claude-code", "sonnet")

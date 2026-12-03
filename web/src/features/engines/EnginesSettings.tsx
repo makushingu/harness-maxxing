@@ -16,6 +16,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
 import { ENGINE_UI } from '@/engines'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
+import { FallbackCard } from './FallbackCard'
 import { ProvidersSettingsSection } from './ProvidersSettings'
 import { isBeta, WhatChanges } from './WhatChanges'
 
@@ -75,6 +76,7 @@ export function EngineSettingsSection() {
         </div>
       </SettingsCard>
       {compare ? <Matrix /> : <Panel key={shown.id} e={shown} active={active} />}
+      <FallbackCard />
     </SectionStack>
   )
 }

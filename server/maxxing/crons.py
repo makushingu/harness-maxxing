@@ -528,6 +528,7 @@ DEFAULTS: dict[str, Any] = {
     "once_at": "", "delete_after": False,     # one-time job: its date (then `schedule` is ""), removed once it ran
     "catch_up": True, "retries": 0,           # make up for a missed run; automatic retries of a shell job
     "check": "",                              # Claude job: a command run first (_check); exit 1 = nothing to do
+    "fallback": [],                           # Claude job: engines that carry on when its engine stops (fallback.py)
 }
 CHECK_TIMEOUT = 60          # seconds a check may take
 CHECK_MAX = 2000            # characters of the check command
@@ -584,10 +585,17 @@ def _clean(job: dict) -> dict:
             raise CronError(f"{s} is not valid text", f"invalid_{s.split('_')[0]}") from None
     if j["permission_mode"] not in PERMISSION_MODES:
         raise CronError("permission_mode must be bypass, sandbox, acceptEdits, default, ask or empty", "invalid_permission_mode")
+    from . import fallback
+    try:
+        j["fallback"] = fallback.clean(j["fallback"], strict=True)
+        fallback.check_known(j["fallback"])
+    except fallback.FallbackError as e:
+        raise CronError(str(e), "invalid_fallback") from None
     if j["kind"] == "shell":
         if not j["command"].strip():           # multi-line scripts are fine: run via bash -lc
             raise CronError("a shell job needs a command", "invalid_command")
-        j["check"] = ""                        # a shell job decides by itself whether there is something to do
+        j["check"] = ""
+        j["fallback"] = []                        # a shell job decides by itself whether there is something to do
     else:
         if not j["prompt"].strip():
             raise CronError("a Claude job needs a prompt", "invalid_prompt")
@@ -1387,6 +1395,10 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
                 m = config.read_json(smap_path, {}) or {}
                 m[job["id"]] = sid
                 config.write_json(smap_path, m)
+    if job.get("fallback") and not agents.is_agent_path(job["topic_path"]):   # (an agent's runs: the agent's chain)
+        # its own engine fallback chain (fallback.py), read at the end of each turn
+        with contextlib.suppress(Exception):
+            store.update(sid, fallback=list(job["fallback"]))
     res = service.wait_turn(sid, timeout + 60)                    # the Session
     ok = res.get("state") == "idle" and not res.get("error")
     if ok:
@@ -1401,7 +1413,12 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
     timed_out = res.get("state") == "running" or "Turn stopped (timeout)" in error
     if not ok and not text:
         text = error or "the Harness turn failed or timed out"
-    return {"ok": ok, "text": text, "session_id": sid, "error": error, "timed_out": timed_out}
+    engine = ""
+    with contextlib.suppress(Exception):                         # the engine of its last turn (a fallback's)
+        from . import engines
+        engine = engines.thread_engine(store.read(sid) or {})
+        engine = "" if engine == engines.active(config.load_config()) else engine
+    return {"ok": ok, "text": text, "session_id": sid, "error": error, "timed_out": timed_out, "engine": engine}
 
 
 _live_locks: dict[str, tuple] = {}                   # cron id -> (open lock file, start) while it runs here
@@ -1474,10 +1491,14 @@ def _driver():
     return engines.driver(engines.active(config.load_config()))
 
 
-def classify_failure(text: str, error: str = "") -> str | None:
+def classify_failure(text: str, error: str = "", engine: str = "") -> str | None:
     """Why a turn failed, when it is worth trying again: "limit" (the plan's usage limit) or "transient" (an API
     error: overloaded, 5xx, 429, network) or None - as the active engine's driver reads its own messages
-    (`Engine.failure_kind`; every engine at least tells network trouble in the turn's own error)."""
+    (`Engine.failure_kind`; every engine at least tells network trouble in the turn's own error). `engine`: the one
+    that ran the turn when it was not the active one (an engine fallback, fallback.py)."""
+    if engine:
+        from . import fallback
+        return fallback.failure_kind(engine, text, error)
     return _driver().failure_kind(text or "", error or "")
 
 
@@ -1518,13 +1539,13 @@ def limit_retry_at(text: str, now: float) -> float | None:
 
 
 def retry_plan(job: dict, *, ok: bool, attempt: int, timed_out: bool, text: str, error: str = "",
-               now: float | None = None) -> dict | None:
+               now: float | None = None, engine: str = "") -> dict | None:
     """The retry to schedule after a run -> {at, attempt (of the retry), reason} or None (final outcome)."""
     if ok or timed_out or not job.get("enabled", True) or budget_stopped(error):
         return None                                    # a job switched off (Run now on it) is never retried later
     now = time.time() if now is None else now
     if job.get("kind") == "claude":
-        reason = classify_failure(text, error)
+        reason = classify_failure(text, error, engine)
         allowed = MAX_RETRIES if reason else 0
     else:
         reason = "failed"
@@ -1858,11 +1879,12 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
         session_id = None
         answer = None
         nothing = False
-        error, timed_out = "", False
+        error, timed_out, engine = "", False, ""
         try:
             if job["kind"] == "claude":
                 turn = _claude_turn(job, auto=trigger != "manual")
                 ok, answer, session_id = turn["ok"], turn["text"], turn["session_id"]
+                engine = turn.get("engine") or ""
                 nothing = turn.get("check") == "skip"
                 code, error, timed_out = 0 if ok else 1, turn["error"], turn["timed_out"]
                 tail = _clip_head(answer, OUTPUT_TAIL)  # an answer starts with its title and summary
@@ -1889,7 +1911,7 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
             if error not in (answer or ""):
                 run["output_tail"] = _clip_head(f"{error}\n\n{answer or ''}".strip(), OUTPUT_TAIL)
         retry = retry_plan(job, ok=ok, attempt=attempt, timed_out=timed_out, text=answer or tail, error=error,
-                           now=now) if tick_alive(now) else None
+                           now=now, engine=engine) if tick_alive(now) else None
         if retry:
             run["retry_at"] = retry["at"]
             try:

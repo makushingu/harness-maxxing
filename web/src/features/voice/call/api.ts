@@ -19,6 +19,9 @@ export type CallSettings = {
   local_voice: string
   local_speed: number
   silence_ms: number
+  /** Wake word (server wake.py): the page listens for `wake_phrase` and starts the voice mode. Off by default. */
+  wake: boolean
+  wake_phrase: string
 }
 export type CallStatus = {
   settings: CallSettings
@@ -30,6 +33,8 @@ export type CallStatus = {
   ready: boolean
   voices: { openai: string[]; gemini: string[]; local: string[] }
   silence_range: [number, number]
+  /** The wake word hears with the local Whisper only: ready once it is installed. */
+  wake?: { ready: boolean; reason: string | null; max_seconds: number }
 }
 export type CallStart =
   | { mode: 'local'; call: string; language: string; silence_ms: number }

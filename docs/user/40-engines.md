@@ -165,6 +165,19 @@ Shared by every engine:
 - On a Beta engine's tab, the box **What changes with ...** comes first. The last tab, **Compare**, holds the table above:
   what each engine does with Harness today.
 
+### If the engine stops
+
+The card **If the engine stops** (off by default: empty list) lists other engines, in order, that carry on a **scheduled
+job** or an **agent run** when its engine stops on its usage limit or an API error (overloaded, unreachable). Add an
+engine (and a model if you want one, such as Claude Code on Sonnet, or OpenCode with a local model), reorder, remove.
+The engine that takes over gets what was said so far and finishes the task, in the same session; a note says which
+engine took over and why, and the notifications feed records it. At most 4 engines; an engine already tried is never
+tried twice in the same run. When every engine stopped, the job's usual retries apply.
+
+Your own conversations never move to another engine by themselves (the message stays where you sent it). A job can
+have its own list (*If the engine stops, carry on with* in its editor) and an agent too (`fallback` in its
+`agent.json`, e.g. `["codex", "opencode:ollama/qwen3"]`); they replace this one.
+
 Settings -> Engine is in the **AI & tools** group of Settings, with Providers, Memory, Skills, MCP, Keys, Browser,
 Devices and Usage. The settings that are the same for every engine live there too: the permission mode and the
 protected secrets in **Settings -> Security**, the context of conversations (compaction) in **Settings -> Memory**.

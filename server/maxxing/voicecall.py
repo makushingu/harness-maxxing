@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from . import config, tts, voice
+from . import config, tts, voice, wake
 from . import engines
 from .engines.contract import ConversationError
 from .voice import VoiceError
@@ -48,7 +48,9 @@ DEFAULTS = {"mode": "local", "provider": None, "openai_key": None, "gemini_key":
             "openai_model": "gpt-realtime-2.1", "openai_voice": "cedar",
             "gemini_model": "gemini-3.8-live", "gemini_voice": "Charon",
             "talker_model": "sonnet", "local_voice": "auto", "local_speed": 1.15,
-            "silence_ms": 1800}
+            "silence_ms": 1800,
+            # wake word (wake.py): the page listens for this phrase and starts the voice mode; off by default
+            "wake": False, "wake_phrase": ""}
 SILENCE_RANGE = (800, 5000)      # silence that ends a sentence (ms)
 SPEED_RANGE = (0.8, 1.5)
 OPENAI_API = "https://api.openai.com/v1"
@@ -170,6 +172,13 @@ def settings() -> dict:
         out["silence_ms"] = int(min(SILENCE_RANGE[1], max(SILENCE_RANGE[0], int(out["silence_ms"]))))
     except (TypeError, ValueError, OverflowError):        # OverflowError: an infinite number (1e400)
         out["silence_ms"] = DEFAULTS["silence_ms"]
+    out["wake"] = out["wake"] is True
+    try:
+        out["wake_phrase"] = wake.check_phrase(out["wake_phrase"]) if isinstance(out["wake_phrase"], str) else ""
+    except wake.WakeError:
+        out["wake_phrase"] = ""
+    if not out["wake_phrase"]:
+        out["wake"] = False                               # nothing to listen for
     out["local_voice"] = tts.ALIASES.get(out["local_voice"], out["local_voice"])
     if out["local_voice"] not in ("auto", *tts.VOICES):
         out["local_voice"] = "auto"
@@ -204,6 +213,16 @@ def update_settings(**kw: Any) -> dict:
         if not SILENCE_RANGE[0] <= ms <= SILENCE_RANGE[1]:
             raise VoiceError(400, "invalid_silence", f"silence_ms must be between {SILENCE_RANGE[0]} and {SILENCE_RANGE[1]}")
         changes["silence_ms"] = ms
+    if "wake" in changes and not isinstance(changes["wake"], bool):
+        raise VoiceError(400, "invalid_wake", "wake is true or false")
+    if "wake_phrase" in changes:
+        try:
+            changes["wake_phrase"] = wake.check_phrase(changes["wake_phrase"] or "")
+        except wake.WakeError as e:
+            raise VoiceError(400, "invalid_wake_phrase", str(e)) from None
+    if changes.get("wake") is True and not (changes["wake_phrase"] if "wake_phrase" in changes
+                                            else settings()["wake_phrase"]):
+        raise VoiceError(400, "invalid_wake_phrase", "choose the wake phrase first")
     if "local_speed" in changes:
         try:
             sp = float(changes["local_speed"])
@@ -274,7 +293,14 @@ def status() -> dict:
             "cloud": {"ready": cloud_reason is None, "reason": cloud_reason},
             "ready": (local_reason if s["mode"] == "local" else cloud_reason) is None,
             "voices": {"openai": list(OPENAI_VOICES), "gemini": list(GEMINI_VOICES), "local": list(tts.VOICES)},
-            "speed_range": list(SPEED_RANGE), "silence_range": list(SILENCE_RANGE)}
+            "speed_range": list(SPEED_RANGE), "silence_range": list(SILENCE_RANGE),
+            "wake": _wake_status()}
+
+
+def _wake_status() -> dict:
+    """The wake word hears with the local Whisper only: ready when it is installed (its reason otherwise)."""
+    ok, why = wake.ready()
+    return {"ready": ok, "reason": why, "max_seconds": wake.MAX_SECONDS}
 
 
 # ---- cloud: short-lived tokens ----------------------------------------------------------------------------------

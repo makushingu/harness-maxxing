@@ -223,3 +223,55 @@ async def remove_domain(body: DomainIn):
         raise HTTPException(404, detail={"error": "not_found", "message": f"{body.name} was not added by hand"})
     _after_server_change()
     return {"removed": body.name}
+
+
+# ---- a topic that runs on another server (maxxing/remote_run.py) ---------------------------------------------------
+class RemoteIn(BaseModel):
+    path: str
+    server: str = ""                     # "" = the topic runs here again
+    dir: str = ""
+    credentials: bool = False            # send this server's Claude sign-in (off: the server's own `claude` sign-in)
+
+
+def _remote_err(e: Exception) -> HTTPException:
+    code = getattr(e, "code", "invalid_remote")
+    return HTTPException(404 if code == "not_found" else 400, detail={"error": code, "message": str(e)})
+
+
+@router.get("/remote")
+async def get_remote(path: str):
+    from .. import remote_run
+    servers = [{"name": s["name"], "label": s.get("label") or s["name"], "host": s["host"]}
+               for s in await asyncio.to_thread(registry.servers)]
+    return {"remote": await asyncio.to_thread(remote_run.setting, path.strip("/")), "servers": servers}
+
+
+@router.put("/remote")
+async def put_remote(body: RemoteIn):
+    from .. import remote_run, workspace
+    try:
+        block = await asyncio.to_thread(remote_run.save, body.path.strip("/"), body.server.strip(), body.dir,
+                                        body.credentials)
+    except (remote_run.RemoteError, ValueError, workspace.WorkspaceError) as e:
+        raise _remote_err(e) from None
+    return {"remote": block}
+
+
+@router.post("/remote/check")
+async def check_remote(body: RemoteIn):
+    """Can the topic's turns run on that server? (ssh, the folder, `claude`, its sign-in) - the saved setting, or the
+    one given (server + dir) before it is saved."""
+    from .. import remote_run
+    try:
+        if body.server:
+            srv = await asyncio.to_thread(registry.get_server, body.server.strip())
+            if srv is None or not remote_run.DIR_RE.match(body.dir.strip()):
+                raise remote_run.RemoteError("a server of Infra and an absolute folder", "invalid_remote")
+            tgt = {"server": srv, "dir": body.dir.strip().rstrip("/") or "/", "credentials": body.credentials}
+        else:
+            tgt = await asyncio.to_thread(remote_run.target, body.path.strip("/"))
+            if tgt is None:
+                raise remote_run.RemoteError("this topic runs on the Harness server", "not_remote")
+    except remote_run.RemoteError as e:
+        raise _remote_err(e) from None
+    return await asyncio.to_thread(remote_run.check, tgt)

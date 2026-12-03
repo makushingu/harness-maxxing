@@ -97,6 +97,21 @@ FALLBACK_MODELS = (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonne
 REVIEW_MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}   # memory review: an alias -> a pinned id
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
 CREDENTIAL_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")   # its sign-in: no other engine gets it
+# A topic run on another server over SSH (maxxing/remote_run.py): the program to start there, the environment of the
+# turn it may get (credentials only when the owner sends them), where it is installed besides PATH, and a shell test
+# that prints `yes` when it is signed in there (`claude auth status` exits 1 when signed out: its JSON decides; an
+# older CLI without it: a credentials file or a token in the environment).
+REMOTE = {
+    "program": "claude",
+    "env_prefixes": ("CLAUDE_CODE_", "ANTHROPIC_"),
+    "env_names": ("IS_SANDBOX", "BASH_MAX_OUTPUT_LENGTH", "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY"),
+    "credentials": CREDENTIAL_ENV,
+    "path": "$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:/usr/local/bin",
+    "signed_in": ("a=$(claude auth status 2>/dev/null); "
+                  "case \"$a\" in *'\"loggedIn\": true'*|*'\"loggedIn\":true'*) echo yes;; *'\"loggedIn\"'*) echo no;; "
+                  "*) if [ -s \"$HOME/.claude/.credentials.json\" ] || "
+                  "[ -n \"$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY\" ]; then echo yes; else echo no; fi;; esac"),
+}
 
 
 def secret_paths(home: Path) -> list[Path]:

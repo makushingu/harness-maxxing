@@ -15,6 +15,8 @@ export const GROUPS = {
   // the home page's edit mode (pages/dashboard): loaded when it is asked
   dashx: ['dashx'],
   infra: ['infra'],
+  // a topic run on another server (the topic menu of Sessions -> Run on a server): on its first text asked
+  remote: ['remote'],
   git: ['git'],
   team: ['team'],
   agents: ['agents', 'groups'],

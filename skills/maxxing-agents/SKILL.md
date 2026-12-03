@@ -113,6 +113,8 @@ commands above. A lasting rule of the owner for its role: `maxxing agents teach 
   actions (Allow / Deny in the UI and on Telegram) unless `trust_outside: true`; `approvals: true` makes every
   run ask. `keys`: the only Keys vault entries its turns get as `$NAME` (none by default, even exposed ones);
   inside its turns `maxxing keys get` only answers for these.
+- `fallback` (none by default): engines that carry a run on when it stops on its engine's usage limit or an API
+  error, in order, `["codex", "claude-code:sonnet", "opencode:ollama/qwen3"]` (≤ 4); empty = Settings -> Engine's list.
 - `allowed_tools` / `disallowed_tools`: Claude Code tool rules (`Read`, `Bash(git:*)`...).
 - `sandbox` (Claude Code's sandbox, off for new agents unless they read outside text; never bypass; in its runs `maxxing` only accepts `feed post|list`,
   `agents send|show|list|templates|ask`, `keys get|list`, `status`), `domains` (hosts its commands may reach), `writable` (topic folders it may write in, `.` = the topic's existing files and folders except `agents/`, CLAUDE.md, memory.md, .claude), `rules`

@@ -114,6 +114,22 @@ seen on a real account: if a line shows an error, ask Claude from that line (it 
 Harness only reads the other servers (sites, ports and services, Docker, databases, buckets, disk, memory). The
 server needs `python3` (every usual Linux has it).
 
+### Run a topic on another server
+
+A topic can run its sessions on one of these servers (off by default): a GPU machine, a client's server, wherever the
+files are. In Sessions, the topic's **⋯** menu -> **Run on a server** (Infra page on): choose the server and the
+folder there, **Test**, **Save**. Its sessions and scheduled jobs then run Claude Code on that server, in that folder,
+over SSH; you follow and steer them here as usual (answers, tools, stop, steer). The topic's memory stays here and
+goes with each turn.
+
+- The server needs **Claude Code** (`claude`) and `python3`. It uses its own Claude sign-in; tick **Send my Claude
+  sign-in** to use this server's instead (sent for the turn only, never written there). No other key of the vault is
+  ever sent.
+- Only Claude Code, in **Full access** or **Accept edits**: the sandbox, asking before actions, the browser and the
+  devices live on this server, so a topic set to them is refused with the reason (never run with less protection).
+  Agents always run on this server.
+- From the terminal: `maxxing infra remote TOPIC SERVER FOLDER [--credentials]`, `--check`, `--off`.
+
 ## Statuses
 
 - **OK** (green), **To check** (orange): a page answering 404, a certificate or a domain expiring soon, a DNS record

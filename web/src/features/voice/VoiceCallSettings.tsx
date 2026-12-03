@@ -7,6 +7,7 @@ import { useLang, useT } from '@/i18n'
 import { Badge, Button, Input, SecretInput, Segmented, Select, Spinner, toast } from '@/components/ui'
 import { Callout, OptionCard, SettingRow } from '@/features/common'
 import { useCallSettings, useCallStatus, useInstallLocalVoice, useSaveCallKey, type CallProvider, type CallStatus } from './call/api'
+import { WakeSettings } from './WakeSettings'
 
 const PROVIDER_NAME: Record<CallProvider, string> = { openai: 'OpenAI Realtime', gemini: 'Gemini Live' }
 const STD_KEY: Record<CallProvider, string> = { openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY' }
@@ -44,6 +45,7 @@ export function VoiceCallSettings() {
         />
       </div>
       {s.mode === 'local' ? <LocalSettings st={st} /> : <CloudSettings st={st} />}
+      <WakeSettings st={st} />
     </div>
   )
 }

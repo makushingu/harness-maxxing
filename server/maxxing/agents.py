@@ -614,6 +614,8 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             # `model:` line); "" = the server's setting (runner.subagent_model). A cheaper one cuts most of the cost of
             # agents that delegate their searches.
             "subagent_model": _model(d.get("subagent_model"), strict),
+            # fallback: the engines its runs carry on with when theirs stops (fallback.py); [] = the server's chain
+            "fallback": _clean_fallback(d.get("fallback"), strict),
             "browser": _clean_browser(d.get("browser"), strict),
             "devices": _clean_devices(d.get("devices"), strict),
             # mcp: MCP servers loaded in each of its turns (pinned), whatever its topic used lately
@@ -621,6 +623,17 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             "limits": limits, "triggers": triggers,
             "created": c if isinstance(c := d.get("created"), (int, float)) and 0 <= c < 32503680000
                        else time.time()}   # a date a hand edit pushed out of any calendar is the current time
+
+
+def _clean_fallback(v: Any, strict: bool) -> list[str]:
+    from . import fallback
+    try:
+        out = fallback.clean(v, strict)
+        if strict:
+            fallback.check_known(out)
+        return out
+    except fallback.FallbackError as e:
+        raise AgentError(400, "bad_fallback", str(e)) from None
 
 
 def _model(v: Any, strict: bool) -> str:
@@ -838,7 +851,7 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
             "sandbox": a["sandbox"], "policy": agent_guard.policy(path, a, approvals=a["approvals"] or forced),
             "approvals": a["approvals"] or forced, "approvals_forced": forced and not a["approvals"],
             "outside_forced": forced,               # started by outside text: no tool is pre-allowed (browser, devices)
-            "subagent_model": a["subagent_model"],
+            "subagent_model": a["subagent_model"], "fallback": a["fallback"],
             "approval_timeout_s": a["limits"]["approval_timeout_s"], "keys": a["keys"],
             # its `need` requests answered since its last run (said once, to the run that starts now)
             "system_note": "\n\n".join(x for x in (f"{OWNER_NOTE} (<you> = {path})",
@@ -1412,7 +1425,8 @@ def public(path: str, stats: dict | None = None) -> dict:
             "description": workspace.read_description(folder(path)), **{k: a[k] for k in (
                 "avatar", "enabled", "model", "permission_mode", "allowed_tools", "disallowed_tools", "telegram",
                 "silent", "approvals", "trust_outside", "keys", "sandbox", "domains", "writable", "rules", "subagent",
-                "chat_model", "subagent_model", "mail", "browser", "devices", "mcp", "limits", "triggers", "created")}, "broken": bool(a.get("broken")),
+                "chat_model", "subagent_model", "fallback", "mail", "browser", "devices", "mcp", "limits", "triggers",
+                "created")}, "broken": bool(a.get("broken")),
             "session_count": st.get("sessions", 0), "archived_count": st.get("archived", 0),
             "running": st.get("running", 0), "unread": 0 if a["silent"] else st.get("unread", 0)}
 
@@ -3060,6 +3074,10 @@ def on_turn_end(session: dict, result: dict | None) -> None:
     if not isinstance(ended, (int, float)):
         ended = 0.0 if meta.get("state") == "running" or meta.get("queue") else time.time()
     _release(path, session["id"], float(ended))
+    from . import fallback
+    if fallback.handed(meta, at):
+        # its engine stopped and the next engine of its chain carries on (fallback.py): that turn's end is the result
+        return
     if (session.get("last_turn") or {}).get("kind") in HARNESS_TURNS:
         # a summary turn of a long conversation (or the fresh thread reading it): costed above, never an answer
         _drain_safe(path)

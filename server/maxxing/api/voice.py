@@ -96,16 +96,17 @@ def _ext(up: UploadFile) -> str:
     return _EXT.get(ct, ".bin")
 
 
-def _save(up: UploadFile, dest: Path) -> int:
-    size = 0
+def _save(up: UploadFile, dest: Path, limit: int = 0) -> int:
+    size, limit = 0, limit or voice.MAX_UPLOAD_BYTES
     with open(dest, "wb") as out:
         while True:
             chunk = up.file.read(1024 * 1024)
             if not chunk:
                 break
             size += len(chunk)
-            if size > voice.MAX_UPLOAD_BYTES:
-                raise VoiceError(413, "too_large", f"audio larger than {voice.MAX_UPLOAD_BYTES // 1024 // 1024} MB")
+            if size > limit:
+                raise VoiceError(413, "too_large", "audio larger than " + (
+                    f"{limit // 1024 // 1024} MB" if limit >= 1 << 20 else f"{limit // 1024} KB"))
             out.write(chunk)
     if size == 0:
         raise VoiceError(422, "empty_audio", "the recording is empty")
@@ -160,6 +161,24 @@ async def transcribe(audio: UploadFile = File(...), path: Optional[str] = Form(N
         tmp.unlink(missing_ok=True)
 
 
+@router.post("/wake")
+async def wake_heard(audio: UploadFile = File(...), language: Optional[str] = Form(None)):
+    """Wake word (maxxing/wake.py): did this short burst of speech start with the phrase? Heard by the local Whisper
+    only, deleted at once, never logged. Refused while the wake word is off."""
+    from .. import voicecall, wake
+    s = await asyncio.to_thread(voicecall.settings)
+    if not s["wake"]:
+        raise HTTPException(409, detail={"error": "wake_off", "message": "the wake word is off (Settings -> Voice)"})
+    tmp = config.state_dir("voice", "tmp") / f"wake-{time.time_ns()}{_ext(audio)}"
+    try:
+        await asyncio.to_thread(_save, audio, tmp, wake.MAX_BYTES)
+        return await asyncio.to_thread(wake.hear, tmp, s["wake_phrase"], language or None)
+    except VoiceError as e:
+        raise _http(e) from None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 # ---- voice mode (a voice talks, the session works; see maxxing/voicecall.py) -------------------------------------
 class TTSInstallIn(BaseModel):
     voices: Optional[list[str]] = None
@@ -178,6 +197,8 @@ class CallSettingsIn(BaseModel):
     local_voice: Optional[str] = None
     local_speed: Optional[float] = None
     silence_ms: Optional[int] = None
+    wake: Optional[bool] = None
+    wake_phrase: Optional[str] = Field(default=None, max_length=80)
 
 
 class CallStartIn(BaseModel):

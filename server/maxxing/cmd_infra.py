@@ -98,6 +98,13 @@ def _configure(p) -> None:
     r.add_argument("name")
     sv.add_parser("list")
 
+    rm_ = sub.add_parser("remote", help="run a topic's sessions on a server of Infra, over SSH (off by default)")
+    rm_.add_argument("topic", help="projects/<p>/topics/<t>")
+    rm_.add_argument("server", nargs="?", default=None, help="a server of `maxxing infra server list`")
+    rm_.add_argument("dir", nargs="?", default="", help="its absolute folder on that server")
+    rm_.add_argument("--credentials", action="store_true", help="send this server's Claude sign-in with each turn")
+    rm_.add_argument("--off", action="store_true", help="the topic runs here again")
+    rm_.add_argument("--check", action="store_true", help="test ssh, the folder and `claude` there")
     an = sub.add_parser("annotate", help="project, note or hide a resource")
     an.add_argument("id")
     an.add_argument("--project")
@@ -166,6 +173,28 @@ def _handler(a) -> int:
                 print(f"{r['status']:<7} {r['kind']:<9} {r['name'][:50]:<50} {r['location']:<12} {url}")
             if not snap:
                 print("No snapshot yet: `maxxing infra refresh`.")
+            return 0
+        if a.action == "remote":
+            from . import remote_run
+            topic = a.topic.strip("/")
+            if a.off:
+                remote_run.save(topic, "")
+                print(f"{topic} runs on this server again")
+                return 0
+            if a.server:
+                b = remote_run.save(topic, a.server, a.dir, a.credentials)
+                print(f"{topic} runs on {b['server']} in {b['dir']}"
+                      + (" (this server's Claude sign-in sent)" if b["credentials"] else " (its own Claude sign-in)"))
+            cur = remote_run.setting(topic)
+            if not cur:
+                print(f"{topic} runs on this server")
+                return 0
+            if not a.server:
+                print(json.dumps(cur))
+            if a.check or a.server:
+                r = remote_run.check(remote_run.target(topic))
+                print(("ok: Claude Code " + r.get("version", "")) if r["ok"] else f"not ready: {r['error']}")
+                return 0 if r["ok"] else 1
             return 0
         if a.action == "reserved":
             print(" ".join(caddy.reserved()))
@@ -273,8 +302,8 @@ def _handler(a) -> int:
             _print(registry.annotate(a.id, a.project, a.note, hidden))
             infra.mark_stale()
             return 0
-    except (caddy.CaddyError, actions.ActionError, registry.RegistryError) as e:
-        print(f"error: {e}", file=sys.stderr)
+    except (caddy.CaddyError, actions.ActionError, registry.RegistryError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)       # (ValueError: remote_run.RemoteError, a bad topic path)
         return 2
     return 2
 

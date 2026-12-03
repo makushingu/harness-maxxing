@@ -19,6 +19,8 @@ import { chimeOff, chimeOn, unlockChime } from './call/chime'
 import type { Brain, CallPhase, Outcome, Voice } from './call/types'
 import { LevelMeter } from './VoiceButton'
 import { useVoice } from './api'
+import { useWakeWord } from './useWake'
+import type { WakeHit } from './call/wake'
 
 type Props = {
   /** The session the call talks to ('' while there is none yet: an agent's first message creates it). */
@@ -137,6 +139,16 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
 
   React.useEffect(() => hangUp, [hangUp, key])
 
+  // The wake word (Settings -> Voice -> Voice mode, off by default): saying the phrase starts this call, and the
+  // words said after it go to the session
+  const wakeRef = React.useRef<(hit: WakeHit) => void>(() => {})
+  useWakeWord(
+    phase === 'off' && !!st?.ready && !!st?.settings.wake && !!st?.wake?.ready && vs?.settings.call !== false,
+    undefined,
+    (hit) => wakeRef.current(hit),
+    (m) => toast.error(t('vmode.wakeFailed'), m),
+  )
+
   // While the session works and the call is quiet, the voice says now and then what it does.
   React.useEffect(() => {
     if (phase === 'off') return
@@ -253,6 +265,12 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
       hangUp()
       toast.error(t('vmode.failed'), errorMessage(e))
     }
+  }
+
+  wakeRef.current = (hit) => {
+    void start().then(() => {
+      if (hit.rest && voice.current) void brain.ask(hit.rest)
+    })
   }
 
   if (phase === 'off')

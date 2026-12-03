@@ -36,6 +36,7 @@ timeout. "Run now" and history are there too.
 | `once_at` | one-time job instead of `schedule`: `"YYYY-MM-DDTHH:MM"`, wall time in the configured zone; runs once, then `enabled: false` + `done_at` |
 | `delete_after` | one-time job: removed once it ran (archived, `maxxing cron deleted`) instead of disabled |
 | `catch_up` | default `true`: a run missed while the server was down (last 24 h, jobs at most hourly) runs once when it is back (not if the next run is close) |
+| `fallback` | claude only: engines that carry the run on when it stops on its engine's usage limit or an API error, in order (`["codex", "claude-code:sonnet"]`, ≤ 4); `[]` = Settings -> Engine's list (empty by default) |
 | `retries` | shell only, 0-5 (default 0): retry a failed command after 5, 15, 30 min. Claude jobs retry by themselves after a usage limit or an API/network error (3 max); a timeout is never retried |
 
 Schedule examples: `0 7 * * *` every day 07:00 · `*/15 * * * *` every 15 min · `30 8 * * 1-5`

@@ -272,6 +272,7 @@ hop: longer loops (A starts B which starts A) stop after 3 hops, like `maxxing a
 | **New conversation after** | 6 h | after this long without a message, your next one starts a new conversation (0 = never, 720 at most) |
 | **Time limit** | 30 min | a run is stopped after this; shortly before (15 % of the limit, at least 1 min) it is told to save its work and answer, so a long run ends with something instead of being cut and paid for nothing |
 | **Grouping delay** | 60 s | events closer than this go into one run |
+| **If the engine stops** | none | `fallback` in `agent.json` (or the API): engines tried in order when a run stops on its engine's usage limit or an API error, e.g. `["codex", "claude-code:sonnet"]`; the run carries on there with what was said (see [Engines](engines)). Empty: the list of Settings -> Engine |
 
 A run that was refused is never retried: it is written in Activity with its reason. Agents handing work to each other
 stop after 3 hops, so two agents can never ping-pong forever.

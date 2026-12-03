@@ -92,6 +92,11 @@ The server must accept SSH from this one without a password (key) and have `pyth
 (Caddy/nginx sites, ports and services, Docker, PostgreSQL/MySQL including in containers, SQLite, Garage). To act
 on that server, use `ssh` yourself - the Infra page never changes anything remotely.
 
+A topic can **run its sessions on one of these servers** (off by default, only when the user asks):
+`maxxing infra remote p/t SERVER /abs/folder [--credentials] [--check]` (`--off` = back here). Claude Code must be
+installed there (`claude`, signed in, or `--credentials` sends this server's sign-in for each turn); Full access or
+Accept edits only (no sandbox / approvals / browser there); agents stay here.
+
 ## Domains from any registrar
 `maxxing infra domain add example.com` (or Domains -> Add a domain): no key needed, its registrar, expiry, DNS
 provider and host come from RDAP and the public DNS. Use it for every domain the providers below do not list.

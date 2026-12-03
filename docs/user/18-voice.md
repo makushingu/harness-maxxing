@@ -122,6 +122,17 @@ Everything handed over appears in the session as your messages, so nothing happe
     A long call goes on by itself when the provider renews its connection (Gemini every 10 minutes or so), and
     tapping the call cuts the voice for good.
 
+### Wake word
+
+**Settings -> Voice -> Voice mode -> Wake word** (off by default): choose a phrase (1 to 5 words, in any language),
+turn it on, and saying it starts the voice mode of the session open in front of you, hands free. What you say right
+after the phrase ("Hey Harness, what is on my list today?") is your first message of the call.
+
+- It listens only while a Harness tab is **visible** and the microphone was allowed (turning it on asks once).
+- It needs the **local dictation** (Whisper on this server, Settings -> Voice): each burst of speech goes to your
+  server only, is heard there and deleted at once. Nothing goes to an outside service, nothing is kept or logged.
+- A noisy room may start it now and then: choose a phrase of 2 or 3 words that you do not say otherwise.
+
 ## From the terminal
 ```
 maxxing voice status                 # engine, model, readiness

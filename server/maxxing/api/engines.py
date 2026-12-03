@@ -31,7 +31,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import bus, config, engines, providers
+from .. import bus, config, engines, fallback, providers
 from ..engines import accounts
 from ..security import require_auth
 
@@ -86,7 +86,8 @@ def _state() -> dict:
     keys = _keys()
     return {"active": engines.active(cfg), "default": engines.DEFAULT,
             "engines": [_engine(e, cfg, keys) for e in engines.ORDER],
-            "problems": engines.problems()}                # engine modules that could not be loaded, with the reason
+            "problems": engines.problems(),                # engine modules that could not be loaded, with the reason
+            "fallback": fallback.clean(cfg.get("engine_fallback"))}   # unattended turns carry on there (fallback.py)
 
 
 NEEDS = {"planned": "not available yet in this version", "install": "not installed",
@@ -127,6 +128,7 @@ class EngineSettingsIn(BaseModel):
 class EnginesIn(BaseModel):
     engine: Optional[str] = Field(None, max_length=40)
     settings: Optional[dict[str, EngineSettingsIn]] = None
+    fallback: Optional[list[str]] = Field(None, max_length=fallback.MAX_CHAIN)   # [] = no fallback (the default)
 
 
 @router.put("")
@@ -139,6 +141,12 @@ async def put_engines(body: EnginesIn):
                                                         patch.model_dump(exclude_none=True)))
             except ValueError as e:
                 raise HTTPException(400, detail={"error": "bad_model", "message": str(e)}) from None
+        if body.fallback is not None:
+            try:
+                changes["engine_fallback"] = fallback.clean(body.fallback, strict=True)
+                fallback.check_known(changes["engine_fallback"])
+            except fallback.FallbackError as e:
+                raise HTTPException(400, detail={"error": "bad_fallback", "message": str(e)}) from None
         to = body.engine if body.engine is not None and body.engine != engines.active(config.load_config()) else None
         if to is not None:                             # checked with the new settings, before any of them is written
             try:

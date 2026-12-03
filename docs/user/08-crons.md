@@ -28,6 +28,7 @@ Click **New job** and fill in:
 | Report | Telegram report: never, on failure (default), always |
 | Budget per run | Claude: the most this job may spend in one run, in dollars. Empty = no cap (the default). Claude stops the run once it has spent that much; the history, the notifications and the Telegram report then say *stopped (budget per run reached)* and the run is not started again. Not for an [agent](agents)'s schedule: its own daily budget decides |
 | Run only if… | Claude: an optional shell command run first, in the topic folder, without Claude (60 seconds at most). When it ends with code 0 the prompt runs, with what the command printed added to it; with code 1 the run is skipped - no session, no cost, no notification, *Skipped · Nothing to do* in the history; any other code is a failure. Example: `test -n "$(ls inbox/)"` runs the job only when the inbox folder has something |
+| If the engine stops, carry on with | Claude: engines tried in order when the job stops on its engine's usage limit or an API error, e.g. `codex, claude-code:sonnet` (empty = the list of [Settings -> Engine](engines), itself empty by default) |
 | Timeout | maximum duration (default 1 hour) |
 | Retries after a failure | shell: try a failed command again, up to 5 times (none by default) |
 

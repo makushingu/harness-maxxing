@@ -48,6 +48,7 @@ import {
   CheckCheck,
   Box,
   Check,
+  Server,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLongPress } from '@/lib/long-press'
@@ -123,6 +124,7 @@ import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, wit
 
 // the browser settings of a project or a topic (Settings -> Features -> browser on): loaded when its dialog opens
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
+const RemotePanel = React.lazy(() => import('@/features/infra/RemotePanel').then((m) => ({ default: m.RemotePanel })))
 import { FLAT_SORTS, RECENT_COUNTS, saveDraft, saveQuotes, TREE_MODES, useSessionsUI, type FlatSort, type ListBy, type TreeMode } from './store'
 import { absTopicDir, modelLabel, topicLabel } from './util'
 
@@ -1681,6 +1683,11 @@ function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { 
           <Globe /> {t('browser.menu')}
         </DropdownMenuItem>
       )}
+      {!!settings?.infra_page && (
+        <DropdownMenuItem onSelect={() => onDialog({ kind: 'remote-topic', topic })} data-testid="topic-remote-item">
+          <Server /> {t('remote.menu')}
+        </DropdownMenuItem>
+      )}
       {agents > 0 && (
         <DropdownMenuItem onSelect={() => navigate(`/agents?topic=${encodeURIComponent(`${topic.project}/${topic.name}`)}`)} data-testid="topic-agents">
           <Bot /> {t('sessions.topicAgents', { count: agents })}
@@ -2122,6 +2129,7 @@ type DialogState =
   | { kind: 'rename-topic'; topic: Topic }
   | { kind: 'permission-topic'; topic: Topic }
   | { kind: 'browser-topic'; topic: Topic }
+  | { kind: 'remote-topic'; topic: Topic }
   | { kind: 'browser-project'; project: Project }
   | { kind: 'delete-project'; project: Project }
   | { kind: 'delete-topic'; topic: Topic }
@@ -2179,6 +2187,20 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
           </DialogHeader>
           <React.Suspense fallback={<Skeleton className="h-24" />}>
             <BrowserPanel path={`projects/${state.project.name}`} live={false} />
+          </React.Suspense>
+        </DialogContent>
+      </Dialog>
+    )
+  if (state.kind === 'remote-topic')
+    return (
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="md:max-w-xl" data-testid="topic-remote-dialog">
+          <DialogHeader>
+            <DialogTitle>{t('remote.title', { name: state.topic.name })}</DialogTitle>
+            <DialogDescription>{t('remote.desc')}</DialogDescription>
+          </DialogHeader>
+          <React.Suspense fallback={<Skeleton className="h-24" />}>
+            <RemotePanel path={`projects/${state.topic.project}/topics/${state.topic.name}`} onDone={onClose} />
           </React.Suspense>
         </DialogContent>
       </Dialog>

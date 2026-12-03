@@ -29,7 +29,7 @@ export type EngineSettingsPatch = { model?: string; small_model?: string; favori
 
 /** `engine`: switch the whole of Harness (409 not_ready); `settings`: an engine's models and favourites. */
 export function useSaveEngines() {
-  return useMut((b: { engine?: string; settings?: Record<string, EngineSettingsPatch> }) => api.put<EnginesState>('/api/engines', b), { invalidate: [engineKeys.all] })
+  return useMut((b: { engine?: string; settings?: Record<string, EngineSettingsPatch>; fallback?: string[] }) => api.put<EnginesState>('/api/engines', b), { invalidate: [engineKeys.all] })
 }
 
 /** Install (or move to) the pinned version: a download of a few minutes. */
