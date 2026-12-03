@@ -233,3 +233,12 @@ def test_two_listens_at_once_share_the_cache_without_error(tmp_path, monkeypatch
     finally:
         sys.setswitchinterval(old)
     assert not errors
+
+
+def test_the_table_pattern_is_linear_on_empty_lines():
+    """\\s* in the table pattern crossed line breaks: every start of line rescanned all the empty lines after it."""
+    import time
+    t0 = time.monotonic()
+    assert tts._TABLE.sub("", "\n" * 12000) == "\n" * 12000
+    assert time.monotonic() - t0 < 0.05
+    assert tts.spoken_text("Before.\n  | a | b |  \n|---|---|\nAfter.") == "Before. After."

@@ -244,7 +244,7 @@ def start_install(voices: list[str] | None = None) -> dict:
 
 # ---- what is said --------------------------------------------------------------------------------------------
 _FENCE = re.compile(r"```.*?(?:```|$)", re.S)
-_TABLE = re.compile(r"(?m)^\s*\|.*\|\s*$\n?")
+_TABLE = re.compile(r"(?m)^[ \t]*\|.*\|[ \t]*$\n?")         # [ \t], not \s: \s crossed empty lines (O(n²))
 _IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _URL = re.compile(r"https?://\S+")
