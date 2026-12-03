@@ -112,7 +112,7 @@ export type AgentTrigger = { id: string; kind: 'feed' | 'agent'; enabled: boolea
 export type AgentChainOn = 'ok' | 'error' | 'any'
 export type AgentTriggerInput = Partial<AgentTrigger>
 type AgentThreadKind = 'note' | 'run' | 'result' | 'skip' | 'approval'
-export type AgentMessage = { id: string; at: number; kind: AgentThreadKind; text: string; trigger?: string; source?: string; session?: string; ok?: boolean; cost?: number; reason?: string; /** run: the thread message it answers (its session went on) */ reply_to?: string; /** approval / its note: the request id */ approval?: string; /** note of an approval: allow, deny, timeout, expired */ status?: string; /** run: the files sent with it (absolute paths) */ attachments?: string[]; /** run: typed by the owner (page, Telegram) */ owner?: boolean; /** run: it started a new conversation */ chat?: 'new'; /** result: the tools its turn used (the last 40), how many in all, its model and duration */ tools?: AgentStep[]; tools_total?: number; model?: string; duration_ms?: number; /** note of a change: the files changed */ files?: string[]; /** its text was cut: its whole length */ cut?: number; /** run of the owner: waits for the run that holds the budget */ waiting?: boolean; /** run of the owner: a voice message sent directly (its recording; `text` = its transcript once heard) */ voice?: string[]; /** its voice message could not be transcribed */ voice_error?: string }
+export type AgentMessage = { id: string; at: number; kind: AgentThreadKind; text: string; trigger?: string; source?: string; session?: string; ok?: boolean; cost?: number; reason?: string; /** run: the thread message it answers (its session went on) */ reply_to?: string; /** approval / its note: the request id */ approval?: string; /** note of an approval: allow, deny, timeout, expired */ status?: string; /** run: the files sent with it (absolute paths) */ attachments?: string[]; /** run: typed by the owner (page, Telegram) */ owner?: boolean; /** run: it started a new conversation */ chat?: 'new'; /** result: the tools its turn used (the last 40), how many in all, its model and duration */ tools?: AgentStep[]; tools_total?: number; model?: string; duration_ms?: number; /** note of a change: the files changed */ files?: string[]; /** note of a role change: what changed (the rule taught...) */ detail?: string; /** its text was cut: its whole length */ cut?: number; /** run of the owner: waits for the run that holds the budget */ waiting?: boolean; /** run of the owner: a voice message sent directly (its recording; `text` = its transcript once heard) */ voice?: string[]; /** its voice message could not be transcribed */ voice_error?: string }
 /** A tool a turn of an agent used, as kept in its thread. */
 type AgentStep = { name: string; summary: string; error?: boolean; /** What the tool does (ToolKind), and its MCP server: absent on runs stored before engines. */ kind?: ToolKind; server?: string }
 export type AgentRuleTool = 'shell' | 'write' | 'edit' | 'fetch' | '*' | 'Bash' | 'Write' | 'Edit' | 'WebFetch' // the old names are still read (and saved as the kind)
@@ -416,6 +416,8 @@ type SessionCopy = {
   removed: boolean
   preparing: boolean
 }
+/** A kept version of an agent's role (GET /api/agents/{p}/{t}/{a}/role/history): `why` = the change that replaced it. */
+export type AgentRoleVersion = { version: number; at: number; by: string; why: string; chars: number }
 /** A tool call an agent waits on (agents with `approvals`): Allow / Deny in the session. */
 export type Approval = {
   id: string
@@ -424,6 +426,8 @@ export type Approval = {
   tool: string
   /** agent_change: an agent's conversation asks to change its safety settings (input.description = the change) */
   kind?: string
+  /** agent_role: a new role proposed by the agent (or the compaction job): why, the line diff, lines added / removed */
+  role?: { why: string; diff: string; plus: number; minus: number; cut: boolean }
   /** What kind of tool it is (shell, edit, fetch, mcp...), whatever the engine calls it. Missing in old servers: the name tells. */
   tool_kind?: ToolKind
   /** The tool's input, long strings clipped, secrets redacted. */
