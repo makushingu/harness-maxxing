@@ -7,6 +7,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Turn-end watcher: `wake._Hub` collects the ids whose `<id>.json` changed and `wake.take_changed()` hands them over
+  (None when unknown: no inotify, or the first take after a (re)start of the watch). `_scan(primed, only)` then stats and
+  reads only `only` + the running + the held sessions, without `store.list_ids()` (each atomic meta write changes the
+  folder's mtime, so the listing cache never held between passes); a deleted meta file is in `only` too
+  (FileNotFoundError -> gone). A full pass still runs every `FULL_SCAN_S` (30 s) and after a failed pass. Pass with
+  8,000 metas: 88 -> 1.5 ms. Tests: `test_session_watch_changed.py`; the `_scan` stub of
+  `test_idle_watcher_with_inotify_does_not_rescan_every_second` takes `only`.
+  `test_the_conversation_is_the_manager_and_the_runs_keep_their_rules` waits for the watcher to report the telegram
+  run's end before changing the role (it could land after and post `changed` instead of `changed_chat`: 1/30 on beta).
 - Tasks: `after` (ids, ≤ `AFTER_MAX`, `_cycle` refused `invalid_after`), `chain` (set on the dependents by `taskflow.link`: the owner's click; cleared once a session is linked), `waiting_since` / `stall_noted`; `taskflow.advance` (each watch round, `_advancing` lock) starts the ready ones (`_start`: the task's topic, a copy of the first done dependency's repository) and says a wait over `STALL_S` once. Split: `POST/DELETE /api/tasks/{id}/split`, `/split/accept`; `split_settle` reads the last ```tasks block (`split_items`: 1-`SPLIT_MAX`, `after` only backwards). Gate: prefs `automerge` (PUT /api/code/verify), `gate.auto_merge` in `scan`: once per reviewed commit (`merge`: merged | refused).
 - Crons: `check` field (claude jobs; emptied on shell jobs; ≤ `CHECK_MAX`, `invalid_check`): `_check` runs it with `_run_shell(cwd=topic, keep=CHECK_OUTPUT)` and `CHECK_TIMEOUT` before any session; exit 1 -> `_skipped` with `check: "skip"`, recorded as `ok`, `silent`, `nothing` (no Telegram, last_run.nothing); exit 0 -> prompt + `<check-output>` (`_with_check`, the block cannot be closed from inside); other -> failed run. Not settable by `maxxing agents cron` (an agent never writes a command that runs outside its sandbox): owner only, Crons page / agent triggers editor / API.
 - Gate: `scan` reviews again any new clean commit of the author's copy on a reviewed branch (accepted, failed, or changes sent back; a `changes` not sent = rounds spent = last review), reads the folder before asking GitHub; `Target.conflict` (`mergeable` false; None = unknown, not held) closes the gate, `status` returns `conflict`; `run_verify` raises `not_clean` when a folder is on the commit with changes; `settle` removes the review copy with `force` and archives the review session. `verify.CACHES` / `verify.clean`: untracked caches are left out of `tree_print` and `_changed_print`.

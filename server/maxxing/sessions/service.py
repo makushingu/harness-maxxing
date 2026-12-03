@@ -1646,6 +1646,7 @@ WATCH_RUNNING_S = 0.25
 WATCH_WAKE_RUNNING_S = 2.0
 WATCH_IDLE_WAKE_S = 30.0
 RUNNING_RECHECK_S = 1.0
+FULL_SCAN_S = 30.0          # with inotify a pass reads only the changed and running sessions, and all of them this often
 _checked: dict[str, float] = {}
 
 
@@ -1683,18 +1684,28 @@ def _ident(p: Path) -> tuple[int, int, int]:
     return st.st_ino, st.st_mtime_ns, st.st_size
 
 
-def _scan(primed: bool) -> tuple[list[tuple[dict, dict | None]], bool, bool]:
-    """One pass over the meta files -> (turn ends, sessions changed, workspace changed)."""
+def _scan(primed: bool, only: set[str] | None = None) -> tuple[list[tuple[dict, dict | None]], bool, bool]:
+    """One pass over the meta files -> (turn ends, sessions changed, workspace changed). `only`: the sessions whose meta
+    changed (wake.take_changed) - the pass reads those and the running or held ones instead of every meta file."""
     ends: list[tuple[dict, dict | None]] = []
     since = 0.0 if primed else _last_pass()
     now = time.monotonic()
     changed = ws_changed = False
     d = store.sessions_dir()
-    alive = set()
-    for sid in store.list_ids():
-        alive.add(sid)
+    partial = only is not None and primed
+    if partial:                               # a deleted meta file is in `only` too (inotify): no folder listing
+        ids = list(only | _held.keys() | {k for k, v in _known.items() if v[2] == "running"})
+        alive = set(_known) | set(_held) | set(ids)
+    else:
+        ids = store.list_ids()
+        alive = set(ids)
+    for sid in ids:
         try:
             mt = _ident(d / f"{sid}.json")
+        except FileNotFoundError:
+            if partial:
+                alive.discard(sid)
+            continue
         except OSError:
             continue
         prev = _known.get(sid)
@@ -1801,12 +1812,17 @@ def _stamp(at: float) -> None:
 
 
 async def _watch(interval: float) -> None:
-    primed, stamped, dirty = False, 0.0, True
+    primed, stamped, dirty, full_at = False, 0.0, True, 0.0
     while True:
         ev = wake.mark(wake.ANY)                         # before the pass: a change made during it wakes the next one
+        only = wake.take_changed()                       # after mark: a change made during the pass is in the next set
         try:
             t0 = time.time()
-            ends, changed, ws = await asyncio.to_thread(_scan, primed)
+            if t0 - full_at >= FULL_SCAN_S:               # a missed inotify event is caught up within FULL_SCAN_S
+                only = None
+            ends, changed, ws = await asyncio.to_thread(_scan, primed, only)
+            if only is None:
+                full_at = t0
             primed = True
             dirty = dirty or changed
             if ends or dirty and t0 - stamped >= PASS_STAMP_S:
@@ -1824,6 +1840,7 @@ async def _watch(interval: float) -> None:
             raise
         except Exception:
             log.exception("session watcher pass failed")
+            full_at = 0.0                              # the changes it took are read again by a full pass
         running = any(v[2] == "running" for v in _known.values())
         if ev is not None:
             if running:

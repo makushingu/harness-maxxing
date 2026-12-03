@@ -59,6 +59,10 @@ def test_the_conversation_is_the_manager_and_the_runs_keep_their_rules(client, t
     assert x["started"] and not x.get("continued") and x["session"]["id"] != sid
     wait_idle(client, x["session"]["id"])
     assert not agents.manager_turn(store.read(x["session"]["id"]))
+    # the watcher reports that run's end on its own: let it finish, else it may see the role changed below
+    from maxxing.sessions import service
+    wait_for(lambda: [m for m in _results(client) if m["session"] == x["session"]["id"]])
+    wait_for(lambda: not service._firing)
     # the conversation changes its role: said in the thread, not a warning
     agents._snapshot(A, sid)
     (agents.folder(A) / "CLAUDE.md").write_text("# Agent Writer\n\nShorter posts.\n")
