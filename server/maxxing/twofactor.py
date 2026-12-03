@@ -429,10 +429,7 @@ def start(purpose: str, ip: str, ua: str) -> Challenge:
 
 
 def _not_before() -> float:
-    try:
-        return float(config.get_secret("challenges_not_before") or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return security.cutoff(config.get_secret("challenges_not_before"))
 
 
 def purpose(cid: str) -> str | None:

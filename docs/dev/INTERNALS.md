@@ -454,7 +454,8 @@ Agent groups: the owner talks to 2-6 agents of one project in one conversation (
   `<issued_at>.<hmac>` from <= 2.0.0a31 still accepted), lifetime `COOKIE_MAX_AGE` = 30 days.
 - `revoke_cookie(value)` (sign-out) stores `sha256(value)[:32] -> issued_at + COOKIE_MAX_AGE` in secrets.json
   `revoked_sessions`; expired ids are pruned on each sign-out. Past `REVOKED_MAX` (500) ids the list is dropped
-  and `sessions_not_before = now + 1` is set instead (cookies issued earlier are refused). `set_password` rotates
+  and `sessions_not_before = now + 1` is set instead (cookies issued earlier are refused; a damaged value - NaN,
+  Infinity, a giant integer, text - is read as now by `security.cutoff`, so it refuses rather than revives). `set_password` rotates
   `cookie_key` and clears `revoked_sessions` and `device_key` (two-step sign-in: every browser asks again).
 - Preview tokens (`api/filesite.py`) are signed with `cookie_key` and carry `i` (issue time) and `s` (session id):
   `read_token` refuses them when `s` is revoked or `i < sessions_not_before` (a token without `i` is refused).
