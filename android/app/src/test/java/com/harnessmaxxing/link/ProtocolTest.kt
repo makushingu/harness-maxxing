@@ -67,7 +67,7 @@ class ProtocolTest {
     }
 
     @Test fun helloMatchesTheContract() {
-        val h = JSONObject(Protocol.hello("Pixel 7", "arm64-v8a", "1.0.0", "Google Pixel 7", 35, Protocol.CAPS, 1080, 2400, 2.625, "", false))
+        val h = JSONObject(Protocol.hello("Pixel 7", "arm64-v8a", "1.0.0", "Google Pixel 7", 35, Protocol.CAPS, 1080, 2400, 2.625, "", false, listOf("screen", "browser")))
         assertEquals("hello", h.getString("t"))
         assertEquals("1.0.0", h.getString("v"))
         assertEquals("android", h.getString("os"))
@@ -78,10 +78,11 @@ class ProtocolTest {
         val s = h.getJSONObject("screen")
         assertEquals(1080, s.getInt("w")); assertEquals(2400, s.getInt("h")); assertEquals(2.625, s.getDouble("scale"), 0.0)
         assertFalse(h.has("note"))
+        assertEquals(listOf("screen", "browser"), h.getJSONArray("allow").let { a -> (0 until a.length()).map { a.getString(it) } })
     }
 
     @Test fun helloWithoutAccessibilityHasNoScreen() {
-        val h = JSONObject(Protocol.hello("P", "x86_64", "1.0.0", "M", 35, listOf("apps"), 1080, 2400, 2.0, "Accessibility is off", false))
+        val h = JSONObject(Protocol.hello("P", "x86_64", "1.0.0", "M", 35, listOf("apps"), 1080, 2400, 2.0, "Accessibility is off", false, listOf("screen")))
         assertFalse(h.has("screen"))
         assertEquals(1, h.getJSONArray("caps").length())
         assertEquals("Accessibility is off", h.getString("note"))

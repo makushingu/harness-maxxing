@@ -56,7 +56,7 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     `"display":0` (the one `screen` describes and requests use).
   - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
     always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
-    (0.2.1+) `update`, `bundles`, `follow` (picks its screen itself, below):
+    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below):
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.
@@ -179,7 +179,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
   `node_modules` and `public` are refused): Remotion keeps its Chrome in `jobs/node_modules/.remotion`, downloaded once
   for every job, instead of in each job folder. `{"t":"job_clean","id","job"}` removes the folder.
   Missing Node.js / ffmpeg -> `missing`.
-- `bundles` (0.2.1+, `compute`): the files of a render are kept by SHA-256 in `<user cache>/HarnessLink/store` (at
+- `bundles` (0.2+, `compute`): the files of a render are kept by SHA-256 in `<user cache>/HarnessLink/store` (at
   most 1 GB, least recently used removed first), so a bundle is sent once. `{"t":"blobs_have","id","hashes":[...]}` ->
   `{missing:[...]}`. `{"t":"bundle_build","id","job","dir","files":{rel: sha256},"path"?}` -> `{files, bytes}`:
   `path` (optional) is a `.tar.gz` written in the job folder with `file_write`, holding regular files named by their
