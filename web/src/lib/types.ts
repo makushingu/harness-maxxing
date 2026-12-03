@@ -744,7 +744,7 @@ export type CronKind = 'shell' | 'claude'
 export type CronNotify = 'never' | 'failure' | 'always'
 /** Who started a run: by hand, the schedule, a catch-up of a missed run, an automatic retry. */
 type CronTrigger = 'manual' | 'schedule' | 'catch-up' | 'retry'
-export type CronLastRun = { at: number; ok: boolean; code: number; duration_s: number; trigger?: CronTrigger | ''; attempt?: number; silent?: boolean }
+export type CronLastRun = { at: number; ok: boolean; code: number; duration_s: number; trigger?: CronTrigger | ''; attempt?: number; silent?: boolean; nothing?: boolean }
 export type CronPermissionMode = '' | PermissionMode
 export type Cron = {
   id: string
@@ -760,6 +760,8 @@ export type Cron = {
   permission_mode?: CronPermissionMode
   /** Claude job: most it may spend per run in dollars (0 = no cap). */
   budget_usd?: number
+  /** Claude job: shell command run first (exit 1 = skipped, nothing to do). */
+  check?: string
   enabled: boolean
   notify: CronNotify
   timeout_s: number
@@ -802,6 +804,8 @@ export type CronRun = {
   slot?: number
   /** The answer was [SILENT]: nothing reported. */
   silent?: boolean
+  /** Skipped by the job's check: nothing to do, no session. */
+  nothing?: boolean
   /** It failed and will be tried again then. */
   retry_at?: number
 }

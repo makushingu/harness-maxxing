@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Crons: `check` field (claude jobs; emptied on shell jobs; ≤ `CHECK_MAX`, `invalid_check`): `_check` runs it with `_run_shell(cwd=topic, keep=CHECK_OUTPUT)` and `CHECK_TIMEOUT` before any session; exit 1 -> `_skipped` with `check: "skip"`, recorded as `ok`, `silent`, `nothing` (no Telegram, last_run.nothing); exit 0 -> prompt + `<check-output>` (`_with_check`, the block cannot be closed from inside); other -> failed run. Not settable by `maxxing agents cron` (an agent never writes a command that runs outside its sandbox): owner only, Crons page / agent triggers editor / API.
 - Gate: `scan` reviews again any new clean commit of the author's copy on a reviewed branch (accepted, failed, or changes sent back; a `changes` not sent = rounds spent = last review), reads the folder before asking GitHub; `Target.conflict` (`mergeable` false; None = unknown, not held) closes the gate, `status` returns `conflict`; `run_verify` raises `not_clean` when a folder is on the commit with changes; `settle` removes the review copy with `force` and archives the review session. `verify.CACHES` / `verify.clean`: untracked caches are left out of `tree_print` and `_changed_print`.
 - Devices: `dist._cached_ok` keeps a cached Harness Link app as "already hashed" only once the file is older than
   `FRESH_NS` (2 s), and its key includes the inode change time: a rewrite in place of the same size within the precision

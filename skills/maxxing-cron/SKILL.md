@@ -32,6 +32,7 @@ timeout. "Run now" and history are there too.
 | `notify` | `never` \| `failure` (default) \| `always` - Telegram report in the "Crons" thread |
 | `timeout_s` | max duration, 10 s to 7 days (default 3600) |
 | `budget_usd` | claude only: most it may spend per run in dollars (`--max-budget-usd`), `0` = no cap (default); a run cut by it is reported as stopped by its budget and not retried |
+| `check` | claude only, optional: a shell command run first in the topic folder, without Claude (60 s max). Exit 0 = the prompt runs, with what it printed added in a `<check-output>` block; exit 1 = run skipped ("nothing to do": no session, no cost, no report); any other exit = failure. Propose one whenever a scheduled prompt only has work when something new exists (new mail or files, a page that changed, new commits): `test -n "$(ls inbox/)"`, `curl -s URL \| jq -e '.items\|length>0'`, `git fetch -q && git log HEAD..@{u} --oneline \| grep .` |
 | `once_at` | one-time job instead of `schedule`: `"YYYY-MM-DDTHH:MM"`, wall time in the configured zone; runs once, then `enabled: false` + `done_at` |
 | `delete_after` | one-time job: removed once it ran (archived, `maxxing cron deleted`) instead of disabled |
 | `catch_up` | default `true`: a run missed while the server was down (last 24 h, jobs at most hourly) runs once when it is back (not if the next run is close) |

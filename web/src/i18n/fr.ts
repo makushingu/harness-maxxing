@@ -2450,6 +2450,8 @@ export const fr: Record<keyof typeof en, string> = {
   'crons.field.kind': 'Type',
   'crons.field.command': 'Commande shell',
   'crons.field.topic': 'Topic',
+  'crons.field.check': "Lancer seulement si…",
+  'crons.checkHint': "Facultatif. Une commande shell lancée d'abord dans le dossier du sujet, sans Claude (60 s au plus) : le code 0 lance le prompt avec ce qu'elle a affiché en plus, le code 1 saute l'exécution (rien à faire, aucun coût), tout autre code est un échec.",
   'crons.field.prompt': 'Prompt',
   'crons.field.model': 'Modèle',
   'sessions.switchModel.title': 'Changer le modèle de cette session ?',
@@ -2584,6 +2586,8 @@ export const fr: Record<keyof typeof en, string> = {
   'crons.retryAt': 'Nouvelle tentative {when}',
   'crons.trigger.catchUp': 'Rattrapage',
   'crons.trigger.retry': 'Tentative {n}',
+  'crons.nothing': "Rien à faire",
+  'crons.skipped': "Sautée",
   'crons.silent': 'Rien à signaler',
   // ---- voice messages ----
   'settings.voice': 'Voix',

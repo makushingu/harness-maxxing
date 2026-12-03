@@ -2468,6 +2468,8 @@ export const en = {
   'crons.field.kind': 'Type',
   'crons.field.command': 'Shell command',
   'crons.field.topic': 'Topic',
+  'crons.field.check': "Run only if…",
+  'crons.checkHint': "Optional. A shell command run first in the topic folder, without Claude (60 s at most): exit 0 runs the prompt with what it printed added, exit 1 skips the run (nothing to do, no cost), any other exit is a failure.",
   'crons.field.prompt': 'Prompt',
   'crons.field.model': 'Model',
   'sessions.switchModel.title': 'Switch the model of this session?',
@@ -2602,6 +2604,8 @@ export const en = {
   'crons.retryAt': 'Retry {when}',
   'crons.trigger.catchUp': 'Catch-up',
   'crons.trigger.retry': 'Attempt {n}',
+  'crons.nothing': "Nothing to do",
+  'crons.skipped': "Skipped",
   'crons.silent': 'Nothing to report',
   // ---- voice messages ----
   'settings.voice': 'Voice',

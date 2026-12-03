@@ -39,12 +39,12 @@ export function StateBadge({ job }: { job: Cron }) {
 }
 
 /** How a run was started, when it is worth saying: a catch-up, a retry, an answer with nothing to report. */
-function RunNotes({ run, className }: { run: Pick<CronRun, 'trigger' | 'attempt' | 'silent'>; className?: string }) {
+function RunNotes({ run, className }: { run: Pick<CronRun, 'trigger' | 'attempt' | 'silent' | 'nothing'>; className?: string }) {
   const t = useT()
   const notes = [
     run.trigger === 'catch-up' && t('crons.trigger.catchUp'),
     (run.attempt || 1) > 1 && t('crons.trigger.retry', { n: run.attempt || 1 }),
-    run.silent && t('crons.silent'),
+    run.nothing ? t('crons.nothing') : run.silent && t('crons.silent'),
   ].filter(Boolean) as string[]
   if (!notes.length) return null
   return (
@@ -74,12 +74,12 @@ export function LastRun({ run, tz, now }: { run: CronLastRun | null; tz?: string
   if (!run) return <span className="text-[13px] text-muted-foreground">{t('crons.neverRun')}</span>
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] max-md:flex-wrap" title={fmtDate(run.at, lang, tz)}>
-      <StatusDot tone={run.ok ? 'ok' : 'error'} label={run.ok ? t('crons.ok') : t('crons.failed')} />
-      <span className={cn('font-medium', run.ok ? 'text-foreground' : 'text-destructive')}>{run.ok ? t('crons.ok') : t('crons.failedCode', { code: run.code ?? '?' })}</span>
+      <StatusDot tone={run.nothing ? 'idle' : run.ok ? 'ok' : 'error'} label={run.ok ? t('crons.ok') : t('crons.failed')} />
+      <span className={cn('font-medium', run.nothing ? 'text-muted-foreground' : run.ok ? 'text-foreground' : 'text-destructive')}>{run.nothing ? t('crons.skipped') : run.ok ? t('crons.ok') : t('crons.failedCode', { code: run.code ?? '?' })}</span>
       <span className="truncate text-muted-foreground max-md:whitespace-normal max-md:break-words">
         {fmtRelative(run.at, lang, now)} · {fmtDuration(run.duration_s)}
       </span>
-      <RunNotes run={{ trigger: run.trigger || undefined, attempt: run.attempt, silent: run.silent }} />
+      <RunNotes run={{ trigger: run.trigger || undefined, attempt: run.attempt, silent: run.silent, nothing: run.nothing }} />
     </span>
   )
 }
@@ -142,10 +142,10 @@ function RunRow({ run, tz, showName, defaultOpen }: { run: CronRun; tz?: string;
         aria-expanded={hasOut ? open : undefined}
         className={cn('flex min-h-11 items-center gap-2.5 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset', hasOut && 'hover:bg-muted')}
       >
-        <StatusDot tone={run.ok ? 'ok' : 'error'} label={run.ok ? t('crons.ok') : t('crons.failed')} />
+        <StatusDot tone={run.nothing ? 'idle' : run.ok ? 'ok' : 'error'} label={run.ok ? t('crons.ok') : t('crons.failed')} />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
-            <span className={cn('font-medium', !run.ok && 'text-destructive')}>{run.ok ? t('crons.ok') : t('crons.failedCode', { code: run.code })}</span>
+            <span className={cn('font-medium', run.nothing && 'text-muted-foreground', !run.ok && 'text-destructive')}>{run.nothing ? t('crons.skipped') : run.ok ? t('crons.ok') : t('crons.failedCode', { code: run.code })}</span>
             {showName && (
               <span className="truncate">
                 <Sensitive length={6}>{run.name}</Sensitive>

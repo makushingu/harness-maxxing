@@ -41,6 +41,7 @@ class CronIn(BaseModel):
     delete_after: Optional[bool] = None
     catch_up: Optional[bool] = None
     retries: Optional[int] = None
+    check: Optional[str] = None
 
 
 def _bad(e: crons.CronError) -> HTTPException:

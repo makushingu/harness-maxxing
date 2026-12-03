@@ -277,9 +277,10 @@ Cron = {id, name, schedule,            // 5-field cron expression ("" for a one-
         catch_up:bool(true), retries:int(0-5, shell only), retry_at:float|null,  // a retry waits until then
         kind:"shell"|"claude", command, // shell
         topic_path, prompt, model, reuse_session:bool,  // claude
+        check:string,                  // claude: shell command run first (60 s); exit 1 = run skipped (run.nothing), else != 0 = failed
         permission_mode:""|"bypass"|"acceptEdits"|"default",  // claude; "" = the topic's, else the global mode
         enabled, notify:"never"|"failure"|"always", timeout_s,
-        last_run:{at, ok, code, duration_s, trigger, attempt, silent}|null, next_run:float|null, human:string,
+        last_run:{at, ok, code, duration_s, trigger, attempt, silent, nothing}|null, next_run:float|null, human:string,
         running:bool}                  // a run is in progress (flock held); overlapping runs are skipped
 Run  = {id, cron_id, name, at, ok, code, duration_s, output_tail, session_id|null,
         trigger:"manual"|"schedule"|"catch-up"|"retry", attempt?:int (absent = 1), slot?:float (catch-up: the missed time),

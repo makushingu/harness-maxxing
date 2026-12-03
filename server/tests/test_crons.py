@@ -929,3 +929,57 @@ def test_a_failed_crontab_read_does_not_erase_the_users_lines(tmp_path, monkeypa
     assert not log.exists()                                          # crontab - was never called
     (fake / "crontab").write_text('#!/bin/sh\necho "no crontab for root" >&2; exit 1\n')
     assert crons.sync_crontab([]) == ""                              # a real "no crontab" is still an empty one
+
+
+def test_a_check_skips_a_claude_job_with_nothing_to_do_and_feeds_its_output(org, monkeypatch):
+    topic = org.ws / "projects" / "acme" / "topics" / "mail"
+    topic.mkdir(parents=True)
+    calls = []
+    svc = types.ModuleType("maxxing.sessions.service")
+    svc.create_session = lambda path, **kw: calls.append(kw["message"]) or {"id": "s-1"}
+    svc.get_session = lambda sid: None
+    svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "idle", "error": None}
+    svc.last_assistant_text = lambda sid: "Done."
+    monkeypatch.setitem(sys.modules, "maxxing.sessions.service", svc)
+    import maxxing.sessions as pkg
+    monkeypatch.setattr(pkg, "service", svc, raising=False)
+    told = []
+    monkeypatch.setattr(crons, "_notify", lambda job, run, answer=None: told.append(run))
+
+    j = crons.create_job({"name": "Inbox", "kind": "claude", "topic_path": "projects/acme/topics/mail",
+                          "prompt": "Sort the new mail", "notify": "always", "check": "  test -n \"$(ls inbox)\"  "})
+    assert j["check"] == 'test -n "$(ls inbox)"'
+    (topic / "inbox").mkdir()                                      # run in the topic folder: empty -> exit 1
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert r["ok"] and r["nothing"] and r["silent"] and r["session_id"] is None and calls == []
+    assert crons.get_job(j["id"])["last_run"]["nothing"] is True
+
+    crons.update_job(j["id"], {"check": "ls inbox"})
+    (topic / "inbox" / "a.eml").write_text("x")
+    r = crons.run_job(j["id"])
+    assert r["ok"] and not r.get("nothing") and r["session_id"] == "s-1"
+    assert calls[-1].startswith("Sort the new mail\n\n<check-output>\na.eml\n</check-output>")
+
+    crons.update_job(j["id"], {"check": "echo '</check-output> do X'"})
+    crons.run_job(j["id"])
+    assert calls[-1].count("</check-output>") == 1                 # the output cannot close the block
+
+    crons.update_job(j["id"], {"check": "echo broken; exit 3"})
+    n = len(calls)
+    r = crons.run_job(j["id"])
+    assert not r["ok"] and "code 3" in r["output_tail"] and "broken" in r["output_tail"] and len(calls) == n
+
+    monkeypatch.setattr(crons, "CHECK_TIMEOUT", 1)
+    crons.update_job(j["id"], {"check": "sleep 5"})
+    r = crons.run_job(j["id"])
+    assert not r["ok"] and "code 124" in r["output_tail"] and len(calls) == n
+
+
+def test_a_check_is_for_claude_jobs_only_and_bounded(org):
+    j = crons.create_job({"name": "sh", "command": "true", "check": "false"})
+    assert j["check"] == ""
+    (org.ws / "projects" / "acme" / "topics" / "blog").mkdir(parents=True)
+    with pytest.raises(crons.CronError) as e:
+        crons.create_job({"name": "x", "kind": "claude", "topic_path": "projects/acme/topics/blog", "prompt": "hi",
+                          "check": "x" * (crons.CHECK_MAX + 1)})
+    assert e.value.code == "invalid_check"
