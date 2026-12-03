@@ -1,12 +1,14 @@
 // The parts of "Listen" (listen.tsx) that need no React, kept apart so that they can be tested on their own.
 
 /** Japanese text has no voice (Piper's only one forbids commercial use): said before asking the server. A few
- *  kana in another language ("ramen (ラーメン)") do not make it Japanese: they must be a fair share of its letters. */
+ *  kana in another language ("ramen (ラーメン)", "I like すし") do not make it Japanese: Japanese (kana and kanji)
+ *  must be the main script, more than half of its letters, with at least one kana (kanji alone is Chinese). */
 export function isJapanese(text: string): boolean {
   const kana = text.match(/[぀-ヿ]/g)?.length ?? 0
   if (!kana) return false
+  const han = text.match(/[㐀-鿿]/g)?.length ?? 0
   const letters = text.match(/\p{L}/gu)?.length ?? kana
-  return kana / letters > 0.2
+  return (kana + han) / letters > 0.5
 }
 
 const SILENCE = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA=='

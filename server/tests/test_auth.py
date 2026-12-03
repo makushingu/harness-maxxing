@@ -115,6 +115,21 @@ def test_revocation_list_is_bounded(mx, monkeypatch):
     assert config.get_secret("sessions_not_before")
 
 
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), int("1" + "0" * 400), "garbage"])
+def test_a_damaged_sign_out_time_refuses_cookies_instead_of_reviving_them(mx, bad):
+    """A damaged or hand-edited sessions_not_before (NaN made every comparison false: revoked cookies were valid
+    again; a 400-digit integer raised a 500): read as now, so every cookie issued until now is refused."""
+    from maxxing import config
+    from maxxing import twofactor
+    security.set_password("rightpassword")
+    old = security.make_cookie()
+    assert security.cookie_valid(old)
+    config.set_secrets({"sessions_not_before": bad, "challenges_not_before": bad})
+    assert not security.cookie_valid(old)
+    assert twofactor._not_before() >= int(old.split(".")[0])
+
+
 def test_expired_revocations_pruned_and_password_change_clears(mx, monkeypatch):
     import time
     from maxxing import config

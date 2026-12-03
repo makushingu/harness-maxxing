@@ -295,7 +295,7 @@ def totp_confirm(code: str, now: float | None = None) -> list[str] | None:
         pending = st.get("pending")
         try:
             fresh = 0 <= now - float(st.get("pending_at") or 0) < TOTP_PENDING_S
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):              # OverflowError: a 400-digit integer
             fresh = False
         step = _match_step(str(pending), _clean(code), now) if pending and fresh else None
         if step is None:
@@ -429,10 +429,7 @@ def start(purpose: str, ip: str, ua: str) -> Challenge:
 
 
 def _not_before() -> float:
-    try:
-        return float(config.get_secret("challenges_not_before") or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return security.cutoff(config.get_secret("challenges_not_before"))
 
 
 def purpose(cid: str) -> str | None:

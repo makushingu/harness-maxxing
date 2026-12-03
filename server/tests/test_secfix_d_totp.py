@@ -260,3 +260,10 @@ def test_an_infinite_last_step_does_not_raise(mx):
     config.set_secret("totp", {"secret": RFC_SECRET, "last": float("inf")})
     now = 1_700_000_015.0
     assert twofactor.totp_verify(twofactor.totp_at(RFC_SECRET, int(now // 30)), now)
+
+
+def test_a_giant_pending_time_does_not_raise(mx):
+    """A damaged vault holding a 400-digit integer as the enrolment time: nothing to confirm, nothing raises."""
+    config.set_secret("totp", {"pending": RFC_SECRET, "pending_at": int("1" + "0" * 400)})
+    now = 1_700_000_015.0
+    assert twofactor.totp_confirm(twofactor.totp_at(RFC_SECRET, int(now // 30)), now) is None

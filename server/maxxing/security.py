@@ -189,8 +189,14 @@ def signins_path():
 
 def _num(d, key: str) -> float:
     v = d.get(key) if isinstance(d, dict) else None
-    # a damaged or hand-edited file may hold Infinity / NaN: int() of it would raise
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0.0
+    # a damaged or hand-edited file may hold Infinity / NaN or a 400-digit integer: int() / float() of it would raise
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return 0.0
+    try:
+        f = float(v)
+    except OverflowError:
+        return 0.0
+    return f if math.isfinite(f) else 0.0
 
 
 def _signins_valid(data: object) -> bool:
@@ -331,6 +337,19 @@ def session_revoked(sid: str) -> bool:
     return isinstance(revoked, dict) and sid in revoked
 
 
+def cutoff(v: object) -> float:
+    """A "nothing issued before this time is valid" value read from secrets.json (`sessions_not_before`,
+    `challenges_not_before`). Missing -> 0. Damaged (NaN, Infinity, a 400-digit integer, text): now, so everything
+    issued until now is refused; a NaN would otherwise make every comparison false and revive revoked cookies."""
+    if not v:
+        return 0.0
+    try:
+        f = float(v)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return time.time()
+    return f if math.isfinite(f) else time.time()
+
+
 def cookie_valid(value: str | None) -> bool:
     if not value:
         return False
@@ -340,11 +359,8 @@ def cookie_valid(value: str | None) -> bool:
     ts = _issued_at(value, str(s["cookie_key"]).encode() if s.get("cookie_key") else None)
     if ts is None or time.time() - ts >= COOKIE_MAX_AGE:
         return False
-    try:
-        if ts < float(s.get("sessions_not_before") or 0):
-            return False
-    except (TypeError, ValueError):
-        pass
+    if ts < cutoff(s.get("sessions_not_before")):
+        return False
     revoked = s.get("revoked_sessions")
     if isinstance(revoked, dict) and session_id(value) in revoked:
         return False

@@ -1326,8 +1326,11 @@ def test_one_kana_in_an_answer_does_not_disable_listen(tmp_path):
         m.isJapanese('Here is the recipe for ramen (ラーメン): boil water, add the noodles and wait four minutes.'),
         m.isJapanese('ラーメンの作り方を説明します。お湯を沸かしてください。'),
         m.isJapanese('拉面的做法很简单。'),
-        m.isJapanese('No Japanese at all.')]""")
-    assert out == [False, True, False, False]
+        m.isJapanese('No Japanese at all.'),
+        m.isJapanese('ramen (ラーメン)'),
+        m.isJapanese('I like すし'),
+        m.isJapanese('日本語を話します。')]""")
+    assert out == [False, True, False, False, False, False, True]   # a short answer quoting a word stays readable
 
 
 def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):

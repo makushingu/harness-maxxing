@@ -192,3 +192,19 @@ def test_infinite_times_in_the_list_are_read_as_zero(client):
     r = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies).get("/api/auth/devices")
     assert r.status_code == 200
     assert all(x["seen"] == 0 for x in r.json()["devices"])
+
+
+def test_a_giant_integer_in_the_list_does_not_break_sign_in(client):
+    """A damaged or hand-edited signins.json holding a 400-digit integer (json reads it as an int): the list and
+    the sign-in still answer instead of a 500."""
+    import json
+    p = security.signins_path()
+    d = json.loads(p.read_text())
+    for v in d["devices"].values():
+        v["created"] = int("1" + "0" * 400)
+    p.write_text(json.dumps(d))
+    security.signins(None)
+    raw = TestClient(client.app, raise_server_exceptions=False)
+    raw.headers.update({"X-Maxxing": "1"})
+    assert raw.post("/api/auth/login", json={"password": PW}).status_code == 200
+    assert raw.get("/api/auth/devices").status_code == 200
