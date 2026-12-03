@@ -16,6 +16,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
 import { ENGINE_UI } from '@/engines'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
+import { EngineLogo } from '@/engines/EngineLogo'
 import { FallbackCard } from './FallbackCard'
 import { ProvidersSettingsSection } from './ProvidersSettings'
 import { isBeta, WhatChanges } from './WhatChanges'
@@ -35,6 +36,7 @@ export function EngineSettingsSection() {
     <SectionStack>
       <SettingsCard title={t('engines.active.title')} description={t('engines.active.desc')}>
         <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="engines-active">
+          <EngineLogo id={active.id} label={active.label} />
           <span className="text-base font-semibold">{active.label}</span>
           <StatusBadge e={active} />
           {active.settings.model && <span className="truncate font-mono text-xs text-muted-foreground">{active.settings.model}</span>}
@@ -64,8 +66,13 @@ export function EngineSettingsSection() {
                   e.status === 'planned' && 'opacity-60',
                 )}
               >
-                <span className="truncate text-sm font-medium">{e.label}</span>
-                <span className="truncate text-xs text-muted-foreground">{e.vendor}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <EngineLogo id={e.id} label={e.label} className="size-6" />
+                  <span className="grid min-w-0">
+                    <span className="truncate text-sm font-medium">{e.label}</span>
+                    <span className="truncate text-xs text-muted-foreground">{e.vendor}</span>
+                  </span>
+                </span>
                 <span className="flex min-w-0 items-center justify-between gap-1.5">
                   <TileState e={e} active={e.id === st.active} />
                   {isBeta(e) && <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] font-medium uppercase text-warning">{t('engines.status.beta')}</span>}
@@ -183,7 +190,7 @@ function Panel({ e, active }: { e: Engine; active: Engine }) {
     <div className="grid gap-6" data-testid={`engine-panel-${e.id}`}>
       <WhatChanges e={e} />
       <SettingsCard
-        title={<span className="flex flex-wrap items-center gap-2">{e.label} <StatusBadge e={e} /></span>}
+        title={<span className="flex flex-wrap items-center gap-2"><EngineLogo id={e.id} label={e.label} />{e.label} <StatusBadge e={e} /></span>}
         description={t(`engines.about.${e.id}` as TKey)}
       >
         <div className="divide-y">
@@ -389,7 +396,7 @@ function Matrix() {
               <th className="sticky left-0 z-10 bg-card px-1 py-2 font-medium text-muted-foreground" />
               {st.engines.map((e) => (
                 <th key={e.id} className="px-2 py-2 font-medium">
-                  <span className="flex flex-wrap items-center gap-1.5">{e.label} <StatusBadge e={e} /></span>
+                  <span className="flex flex-wrap items-center gap-1.5"><EngineLogo id={e.id} label={e.label} className="size-4" />{e.label} <StatusBadge e={e} /></span>
                 </th>
               ))}
             </tr>
