@@ -233,6 +233,11 @@ func runAgent(ctx context.Context, o runOpts) int {
 	a.stop = cancel
 	a.fn = newFunctions(o.dir, cfg.Server)
 	say(lInfo, functionsLine(a.fn.snapshot()))
+	go safely(logf, "sweep", func() {
+		if n := sweepWork(); n > 0 {
+			logf("removed %d render folders older than a day", n)
+		}
+	})
 	if o.commands != nil {
 		go safely(logf, "typed commands", func() { a.typedCommands(ctx, o.commands) })
 	}

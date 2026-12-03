@@ -28,6 +28,7 @@ class V3Device:
         self.files: dict[str, bytes] = {"~/report.txt": b"hello from the laptop"}
         self.ends: list[int] = []
         self.ptys: set[int] = set()
+        self.store: dict[str, bytes] = {}                          # bundles: files kept by SHA-256
         self.socks: dict[int, socket.socket] = {}
         self.local_port = 0                                        # a model server "of the computer"
         self.lock = threading.Lock()
@@ -87,6 +88,19 @@ class V3Device:
             elif t == "job":
                 self.files[f"job:{msg['job']}/out.mp4"] = b"MP4" * 4
                 self.send({"t": "ok", "id": rid, "code": 0, "out": "", "err": "", "ms": 5})
+            elif t == "blobs_have":
+                self.send({"t": "ok", "id": rid, "missing": [x for x in msg["hashes"] if x not in self.store]})
+            elif t == "bundle_build":
+                if msg.get("path"):
+                    import io
+                    import tarfile
+                    with tarfile.open(fileobj=io.BytesIO(self.files.pop(f"job:{msg['job']}/{msg['path']}")),
+                                      mode="r:gz") as tf:
+                        for m in tf.getmembers():
+                            self.store[m.name] = tf.extractfile(m).read()
+                for rel, sha in msg["files"].items():
+                    self.files[f"job:{msg['job']}/{msg['dir']}/{rel}"] = self.store[sha]
+                self.send({"t": "ok", "id": rid, "files": len(msg["files"])})
             elif t == "job_clean":
                 for k in [k for k in self.files if k.startswith(f"job:{msg['job']}/")]:
                     del self.files[k]
@@ -320,7 +334,7 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
     anon = TestClient(dv.app)                                   # no cookie: the route checks its own token
     r = anon.post("/api/devices/render", json={"project": str(proj)}, headers={"x-maxxing-local": "nope"})
     assert r.status_code == 403 and r.json()["error"] == "forbidden"
-    assert go()[-1].startswith("error no online device")
+    assert go()[-1].startswith("error no online computer whose mode allows renders")
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]
     assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
@@ -335,4 +349,21 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
         sent = {m["path"] for m in d.of("file_write")}
         assert sent == {"bundle/index.html", "bundle/assets/a.js", "bundle/bundle.js.map"}
         assert not [k for k in d.files if k.startswith("job:")]      # job folder emptied
+    with _ws(dv, p["token"]) as ws:                             # Harness Link 0.2.1: the files go once, packed
+        d = V3Device(ws, allow=["screen", "compute"], caps=CAPS_V3 + ["bundles"])
+        _online(dv, did)
+
+        lines = go()
+        assert lines[-1].startswith("done "), lines
+        assert any(x.startswith("sending 3 of 3 files") for x in lines), lines
+        assert {m["path"] for m in d.of("file_write")} == {"blobs.tar.gz"}
+        build = d.of("bundle_build")[-1]
+        assert set(build["files"]) == {"index.html", "assets/a.js", "bundle.js.map"} and build["dir"] == "bundle"
+        assert len(d.store) == 3
+        n = len(d.of("file_write"))
+        lines = go()                                            # same project again: nothing to send
+        assert lines[-1].startswith("done ") and any("already has every file" in x for x in lines), lines
+        assert len(d.of("file_write")) == n and "path" not in d.of("bundle_build")[-1]
+        assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" * 4
+        assert not [k for k in d.files if k.startswith("job:")]
         assert go(token="nope") == ['{"error":"forbidden","message":"Only `maxxing` commands of this server"}']

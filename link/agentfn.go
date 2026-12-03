@@ -123,6 +123,14 @@ func (a *agent) serveWork(r request) map[string]any {
 		}
 	case "file_info", "file_read", "file_write":
 		res, err = a.serveFile(r)
+	case "blobs_have", "bundle_build":
+		if err = a.need("compute"); err == nil {
+			if r.T == "blobs_have" {
+				res, err = a.blobsHave(r)
+			} else if _, err = jobDir(r.Job); err == nil {
+				res, err = a.bundleBuild(r)
+			}
+		}
 	case "job", "job_clean":
 		if err = a.need("compute"); err == nil {
 			if r.T == "job" {

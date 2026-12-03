@@ -237,10 +237,10 @@ func TestProtocol(t *testing.T) {
 	c := fs.next(t)
 	hello := c.recv(t)
 	if hello["t"] != "hello" || hello["v"] != version || hello["kind"] != "desktop" || fmt.Sprint(hello["allow"]) != "[screen browser models compute terminal]" ||
-		fmt.Sprint(hello["caps"]) != "[screen input apps relay exec files pty compute local update]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
+		fmt.Sprint(hello["caps"]) != "[screen input apps relay exec files pty compute bundles local update]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
 		t.Fatalf("hello %v", hello)
 	}
-	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != "[screen input apps relay exec files pty compute local update]" || pb["os"] == "" {
+	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != "[screen input apps relay exec files pty compute bundles local update]" || pb["os"] == "" {
 		t.Fatalf("pair body %v", pb)
 	}
 	cfg, err := loadConfig(dir)
@@ -367,7 +367,7 @@ func TestProtocol(t *testing.T) {
 	closeOnce(c.done)
 	c = fs.next(t)
 	h2 := c.recv(t)
-	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute local update]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
+	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute bundles local update]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
 		t.Fatalf("hello after reconnect %v", h2)
 	}
 

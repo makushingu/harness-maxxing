@@ -36,7 +36,8 @@ HELLO_WRITE_S = 1.0                  # a device's hello is written to devices.js
 MAX_SCREENS = 16                     # screen numbers 0..15 (store.update refuses others)
 NOTE_MAX = 200
 TIMEOUTS = {"tcp": 20.0, "stream": 20.0, "shot": 20.0, "input": 15.0, "tree": 20.0, "tap_node": 15.0, "set_text": 15.0,
-            "apps": 20.0, "open": 20.0, "file_info": 30.0, "file_read": 120.0, "file_write": 120.0, "job_clean": 60.0}
+            "apps": 20.0, "open": 20.0, "file_info": 30.0, "file_read": 120.0, "file_write": 120.0, "job_clean": 60.0,
+            "blobs_have": 60.0}
 STREAM_FUNCTION = {"tcp": "browser", "local": "models", "pty": "terminal"}
 MAX_MODELS = 10
 

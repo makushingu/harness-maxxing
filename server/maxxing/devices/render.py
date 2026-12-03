@@ -2,7 +2,10 @@
 
     `maxxing video render DIR --device auto|NAME` --loopback HTTP + the local token--> POST /api/devices/render
       1. bundle the project here (`remotion bundle`: seconds; the web files only, no Node code goes to the device)
-      2. copy the bundle into a job folder of the device (file_write with `job`)
+      2. copy the bundle into a job folder of the device: with the `bundles` capability, only the files it does not
+         keep yet (blobs_have), in one .tar.gz named by SHA-256, then bundle_build fills the job folder; else file by
+         file (file_write with `job`). Chunks go several at a time (WINDOW): the distance to the device costs a round
+         trip per request
       3. `job` kind remotion: Harness Link renders it with a pinned @remotion/cli of the project's version
       4. copy out.mp4 back (file_read with `job`), then empty the job folder (job_clean)
 
@@ -14,11 +17,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import hmac
 import json
 import os
 import secrets
 import shutil
+import tarfile
 import tempfile
 from pathlib import Path
 from typing import AsyncIterator
@@ -26,7 +31,8 @@ from typing import AsyncIterator
 from . import home, store
 from .hub import DeviceError, Offline, hub
 
-CHUNK = 4 * 1024 * 1024
+CHUNK = 1024 * 1024     # small frames: the device's pings get through between them
+WINDOW = 4              # chunks in flight
 BUNDLE_MAX = 2 * 1024 ** 3
 RENDER_TIMEOUT_S = 4 * 3600
 ENTRIES = ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js")
@@ -86,13 +92,69 @@ async def _bundle(project: Path, entry: str, out: Path) -> None:
         raise RuntimeError("bundling failed: " + data.decode(errors="replace").strip()[-600:])
 
 
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _pack(blobs: dict[str, Path], arc: Path) -> None:
+    """A .tar.gz of the files the device lacks, named by their SHA-256."""
+    with tarfile.open(arc, "w:gz", compresslevel=6) as t:
+        for sha, p in blobs.items():
+            info = tarfile.TarInfo(sha)
+            info.size, info.mode = p.stat().st_size, 0o644
+            with p.open("rb") as f:
+                t.addfile(info, f)
+
+
+async def _send(h, did: str, job: str, rel: str, path: Path, sem: asyncio.Semaphore) -> None:
+    """Copy a file into the job folder of the device, chunks in parallel within sem (truncated by the first one)."""
+    size = path.stat().st_size
+
+    async def put(off: int) -> None:
+        def read() -> bytes:
+            with path.open("rb") as f:
+                f.seek(off)
+                return f.read(CHUNK)
+        async with sem:                         # the device runs at most 8 requests at once
+            chunk = await asyncio.to_thread(read)
+            await h.request(did, {"t": "file_write", "job": job, "path": rel, "offset": off, "truncate": off == 0,
+                                  "data": base64.b64encode(chunk).decode()})
+    await put(0)
+    await asyncio.gather(*(put(o) for o in range(CHUNK, size, CHUNK)))
+
+
+async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
+    """Copy a file of the job folder back, WINDOW chunks at a time."""
+    async def get(off: int) -> dict:
+        return await h.request(did, {"t": "file_read", "job": job, "path": rel, "offset": off, "len": CHUNK})
+    first = await get(0)
+    size = int(first.get("size") or 0)
+    with dest.open("wb") as f:
+        data = base64.b64decode(str(first.get("data") or ""))
+        await asyncio.to_thread(f.write, data)
+        off = len(data)
+        while off < size and data:
+            offs = list(range(off, size, len(data)))[:WINDOW]
+            parts = await asyncio.gather(*(get(o) for o in offs))
+            for p in parts:
+                data = base64.b64decode(str(p.get("data") or ""))
+                await asyncio.to_thread(f.write, data)
+                off += len(data)
+                if not data:
+                    break
+
+
 async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncIterator[str]:
     """Render on a device, as lines of progress; the last one starts with `done ` (the output path) or `error `."""
     h = hub()
     dev = await asyncio.to_thread(pick, ref)
     if dev is None:
-        yield "error no online device with the Compute function on (Settings -> Devices -> Functions, and on the " \
-              "computer: harness-link allow compute)" if ref in ("", "auto") else f"error no device {ref!r}"
+        yield ("error no online computer whose mode allows renders (Power or Control in Settings -> Devices)"
+               if ref in ("", "auto") else f"error no device {ref!r}")
         return
     did = dev["id"]
     try:
@@ -117,6 +179,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         return
     job = "r" + secrets.token_hex(6)
     tmp = Path(tempfile.mkdtemp(prefix="maxxing-render-"))
+    part = out.with_name(f".{out.name}.part")
     try:
         yield f"bundling {project.name} (Remotion {version})"
         await _bundle(project, entry, tmp / "bundle")
@@ -125,18 +188,29 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         if total > BUNDLE_MAX:
             yield "error the bundle is larger than 2 GB"
             return
-        yield f"sending the bundle to {dev['name']} ({len(files)} files, {total / 1e6:.1f} MB)"
-        for p in files:
-            rel = "bundle/" + p.relative_to(tmp / "bundle").as_posix()
-            off = 0
-            with p.open("rb") as f:
-                while True:
-                    chunk = await asyncio.to_thread(f.read, CHUNK)
-                    await h.request(did, {"t": "file_write", "job": job, "path": rel, "offset": off,
-                                          "truncate": off == 0, "data": base64.b64encode(chunk).decode()})
-                    off += len(chunk)
-                    if len(chunk) < CHUNK:
-                        break
+        sem = asyncio.Semaphore(WINDOW)
+        c = h.conn(did)
+        if "bundles" in ((c.hello.get("caps") if c else None) or []):
+            names = {p.relative_to(tmp / "bundle").as_posix(): p for p in files}
+            shas = {rel: await asyncio.to_thread(_sha256, p) for rel, p in names.items()}
+            r = await h.request(did, {"t": "blobs_have", "hashes": sorted(set(shas.values()))})
+            missing = set(r.get("missing") or [])
+            msg = {"t": "bundle_build", "job": job, "dir": "bundle", "files": shas}
+            if missing:
+                blobs = {sha: names[rel] for rel, sha in shas.items() if sha in missing}
+                arc = tmp / "blobs.tar.gz"
+                await asyncio.to_thread(_pack, blobs, arc)
+                yield f"sending {len(blobs)} of {len(files)} files to {dev['name']} " \
+                      f"({arc.stat().st_size / 1e6:.1f} MB compressed, the others are already there)"
+                await _send(h, did, job, "blobs.tar.gz", arc, sem)
+                msg["path"] = "blobs.tar.gz"
+            else:
+                yield f"{dev['name']} already has every file of the bundle ({len(files)} files)"
+            await h.request(did, msg, timeout=600)
+        else:
+            yield f"sending the bundle to {dev['name']} ({len(files)} files, {total / 1e6:.1f} MB)"
+            await asyncio.gather(*(_send(h, did, job, "bundle/" + p.relative_to(tmp / "bundle").as_posix(), p, sem)
+                                   for p in files))
         yield f"rendering {comp} on {dev['name']} (the first time it installs Remotion {version} there)"
         r = await h.request(did, {"t": "job", "job": job, "kind": "remotion", "version": version,
                                   "args": ["bundle", comp, "out.mp4"], "timeout": RENDER_TIMEOUT_S},
@@ -146,16 +220,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
             return
         yield f"copying the video back from {dev['name']}"
         out.parent.mkdir(parents=True, exist_ok=True)
-        part = out.with_name(f".{out.name}.part")
-        off = 0
-        with part.open("wb") as f:
-            while True:
-                rr = await h.request(did, {"t": "file_read", "job": job, "path": "out.mp4", "offset": off, "len": CHUNK})
-                data = base64.b64decode(str(rr.get("data") or ""))
-                await asyncio.to_thread(f.write, data)
-                off += len(data)
-                if rr.get("eof") or not data:
-                    break
+        await _fetch(h, did, job, "out.mp4", part)
         os.replace(part, out)
         yield f"done {out}"
     except (Offline, asyncio.TimeoutError):
@@ -166,6 +231,8 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         yield f"error {e}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
         with contextlib.suppress(Exception):
             if h.online(did):
                 await h.request(did, {"t": "job_clean", "job": job})

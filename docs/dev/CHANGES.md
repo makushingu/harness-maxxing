@@ -7,6 +7,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Devices, renders (`devices/render.py`, Link `bundle.go`): new cap `bundles` with `blobs_have` / `bundle_build`
+  (PROTOCOL.md): the server hashes the bundle, sends only the missing files in one `.tar.gz` named by SHA-256, the app
+  checks each hash, keeps them in `<cache>/HarnessLink/store` (1 GB, LRU) and hard-links them into the job folder.
+  Transfers in 1 MB chunks (was 4 MB: the device's pings wait behind a frame), 4 requests in flight
+  (`asyncio.Semaphore`, under Link's `workMax` 8), the video fetched the same way; older apps get the file-by-file
+  path, now parallel too. Link removes job folders older than a day at start. Measured on a computer far from the
+  server: 43 MB bundle, 2 min 24 -> a few seconds; the render itself 3.6 s. Messages no longer point to
+  "Settings -> Devices -> Functions" (gone with the modes).
 - Devices, three modes replace the per-function switches (`feat/link-power`): `devices.MODES` = view / power / control,
   `MODE_FUNCTIONS` (view: screen; power: + browser, models, compute; control: all) = Harness's key; `Device.functions`,
   `PUT {functions}` and `maxxing devices functions --on/--off` are gone (`functions ID` only shows the state). Clicks

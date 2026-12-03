@@ -79,6 +79,11 @@ type request struct {
 	Truncate bool   `json:"truncate"`
 	Job      string `json:"job"`
 
+	// blobs_have / bundle_build (bundle.go): files by SHA-256, rel -> SHA-256, the folder of the job to fill
+	Hashes []string          `json:"hashes"`
+	Files  map[string]string `json:"files"`
+	Dir    string            `json:"dir"`
+
 	// job (compute.go): kind is remotion or ffmpeg; Version is also the one an "update" frame offers
 	Args    []string `json:"args"`
 	Version string   `json:"version"`

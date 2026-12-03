@@ -510,7 +510,7 @@ func (a *agent) handle(r request) bool {
 		}
 	case "pty_size":
 		a.relay.resize(r.C, r.Cols, r.Rows)
-	case "exec", "file_info", "file_read", "file_write", "job", "job_clean":
+	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build":
 		if len(r.ID) == 0 {
 			return false
 		}

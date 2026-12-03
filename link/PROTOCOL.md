@@ -55,7 +55,8 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
   - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
-    always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`:
+    always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
+    (0.2.1+) `update`, `bundles`:
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.
@@ -170,6 +171,14 @@ answered on the connection it came on, only once the device is accepted (`refuse
   refused if it holds `/`, `\`, `..`, `~`, a drive, or `ladspa`, `frei0r`, `lv2`, `--config`, `--env-file`,
   `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. `{"t":"job_clean","id","job"}` removes the folder.
   Missing Node.js / ffmpeg -> `missing`.
+- `bundles` (0.2.1+, `compute`): the files of a render are kept by SHA-256 in `<user cache>/HarnessLink/store` (at
+  most 1 GB, least recently used removed first), so a bundle is sent once. `{"t":"blobs_have","id","hashes":[...]}` ->
+  `{missing:[...]}`. `{"t":"bundle_build","id","job","dir","files":{rel: sha256},"path"?}` -> `{files, bytes}`:
+  `path` (optional) is a `.tar.gz` written in the job folder with `file_write`, holding regular files named by their
+  SHA-256 only (each checked; anything else -> `bad_request`); it is unpacked into the store and removed, then
+  `<job>/<dir>/<rel>` are hard links to the store (copies if links fail). `rel` and `dir` follow the rules of
+  `file_write` in a job folder. A file neither in the store nor in the archive -> `missing`. At start, job folders
+  older than a day (a connection lost before `job_clean`) are removed.
 - `{"t":"stream","id","c","kind",...}`: a stream like `tcp` (same binary frames, window and acks). `kind` `tcp` (=
   the `tcp` request), `local` + `port` (`models`: 127.0.0.1, a port of `models` only, else `refused`), `pty` + `cols`,
   `rows` (`terminal`: the login shell / PowerShell (ConPTY) in the home folder, `TERM=xterm-256color`; no byte either

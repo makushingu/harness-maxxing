@@ -134,7 +134,7 @@ A device does more than show its screen. It has five **functions**; its mode say
 | **Screen** | Claude sees the screen (and clicks and types in Control) | all |
 | **Browser exit** | Harness Browser pages can go out through its internet connection ([Harness Browser](33-browser.md)) | Power, Control |
 | **Models** | The AI models served on the computer (Ollama, LM Studio, llama.cpp, Jan, vLLM) show in [Local models](52-local-models.md), named `<device>/<model>`, and answer through its graphics card | Power, Control |
-| **Compute** | Video renders run on the computer instead of the server: `maxxing video render` uses it when it is online | Power, Control |
+| **Compute** | Video renders run on the computer instead of the server: `maxxing video render` uses it when it is online. Harness Link keeps the files of your renders (at most 1 GB), so rendering the same project again only sends what changed | Power, Control |
 | **Terminal** | Claude runs commands on the computer, copies files both ways, and you open a terminal on it from Harness | Control |
 
 **On the device.** While Harness Link runs, every function is on: you only choose the mode in Harness. You can still

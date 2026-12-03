@@ -180,7 +180,7 @@ WHY = {"paused": "The person paused Harness Link on {name}: wait, or ask them in
        "denied": "{name} refused: {message}",
        "view_only": "{name} is View only in Harness Maxxing: you can look, not act (the person changes it in "
                     "Settings -> Devices).",
-       "off": "{name}: {message}. The person turns it on in Settings -> Devices -> Functions.",
+       "off": "{name}: {message}.",
        "device_off": "{name}: {message}. Ask the person to turn it on on {name} (or do without).",
        "not_found": "{name}: {message}"}
 
@@ -324,7 +324,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             st = hub().function(dev, "screen")
             if st != "on":
                 raise Refused(f"{dev['name']}: the Screen function is " + (
-                    "off in Harness (Settings -> Devices -> Functions)" if st == "harness_off" else
+                    "not in the mode of this device (the person changes it in Settings -> Devices)" if st == "harness_off" else
                     "turned off on the device itself (there: harness-link allow screen)") + ".")
         if name in TERMINAL_TOOLS:
             if not hub().online(did):
@@ -332,8 +332,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             try:
                 await hub().need(did, "terminal")
             except DeviceError as e:                     # the server's own check: not text of the device
-                hint = {"off": " The person turns it on in Settings -> Devices -> Functions.",
-                        "device_off": f" Ask the person to turn it on on {dev['name']} (or do without)."}.get(e.code, "")
+                hint = {"device_off": f" Ask the person to turn it on on {dev['name']} (or do without)."}.get(e.code, "")
                 raise Refused(f"{dev['name']}: {e.message}.{hint}") from None
             await hub().claude_acted(did, sid, owner, acting=False)
             res = await _terminal(did, dev, name, args, path)
