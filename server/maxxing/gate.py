@@ -450,10 +450,13 @@ def scan() -> None:
     asked by the review, and after any other push (a conflict resolved, a check fixed). A review whose changes could
     not be sent back (MAX_ROUNDS reached) is the last one: the owner decides."""
     from .sessions import store
-    for f in config.state_dir("gate").glob("*.json"):
+    clones = [Path(str(config.read_json(f, {}).get("clone") or "")) for f in config.state_dir("gate").glob("*.json")]
+    # a repository that merges by itself and has no review yet: its first task copy is reviewed by this round
+    clones += [Path(r) for r, p in worktrees._all_prefs().items() if isinstance(p, dict) and p.get("automerge") is True]
+    for clone in dict.fromkeys(clones):
+        f = _file(clone)
         try:
-            clone = Path(str(config.read_json(f, {}).get("clone") or ""))
-            if not clone.is_dir() or not active(clone):
+            if not str(clone) or not clone.is_dir() or not active(clone):
                 continue
             settle(clone)
             data = _load(clone)
@@ -474,11 +477,39 @@ def scan() -> None:
                 if t and t.sha == head:              # a pull request: the new commit is pushed
                     start_review(t, again=True)
             if worktrees.prefs(clone).get("automerge"):
+                _review_task_copies(clone, data)
                 auto_merge(clone)
         except GitError as e:
             log.info("gate of %s: %s", f.name, e.message)
         except Exception:
             log.exception("gate of %s", f.name)
+
+
+def _review_task_copies(clone: Path, data: dict) -> None:
+    """With "merge by itself": the copy of a task's session whose last commit is new, committed and idle is reviewed
+    without a click (a pull request is reviewed when Harness opens it) - what lets a chain of tasks run alone."""
+    from .api import tasks as board
+    from .sessions import store
+    try:
+        linked = {t.get("session") for t in board.load(copy_=False)["tasks"] if t.get("session")}
+    except board.CorruptFile:
+        return
+    skip = _reviewers(clone)
+    for m in _copies(clone):
+        if m["id"] in skip or m["id"] not in linked or m["worktree"].get("pr"):
+            continue
+        meta = store.read(m["id"])
+        if not meta or (store.runner_alive(meta["id"], meta) and meta.get("state") == "running"):
+            continue
+        t = copy_target(meta)
+        folder = Path(meta["worktree"]["path"])
+        if not t or not t.sha or t.sha in data["reviews"] or not verify.clean(folder) or not t.base or \
+                codediff._run(folder, "merge-base", "--is-ancestor", t.sha, t.base, check=False).returncode == 0:
+            continue                                 # nothing committed of its own yet
+        try:
+            start_review(t)
+        except GitError as e:
+            log.info("review of the copy of %s not started: %s", meta["id"], e.message)
 
 
 def auto_merge(clone: Path) -> list[str]:

@@ -123,7 +123,9 @@ def _start(task: dict, by: dict[str, dict]) -> str:
         if isinstance(wt, dict) and wt.get("repo") and Path(wt["repo"]).is_dir():
             repo = wt["repo"]
             break
-    text = task["title"] + (f"\n\n{task['notes']}" if task.get("notes") else "")
+    text = task["title"] + (f"\n\n{task['notes']}" if task.get("notes") else "") + \
+        ("\n\n(A task of a chain the owner started: the tasks it waited for are merged. When the work is done and "
+         "checked, commit it on this branch: it is then verified, reviewed and merged.)" if repo else "")
     s = service.create_session(task["topic_path"], message=text, title=task["title"][:120], source="web",
                                **({"worktree": {"repo": repo}} if repo else {}))
     return s["id"]

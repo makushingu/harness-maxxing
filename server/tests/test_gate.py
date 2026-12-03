@@ -369,3 +369,26 @@ def test_merge_by_itself_is_an_option_and_merges_a_verified_reviewed_copy_once(c
     data = gate._load(clone)
     assert [r.get("merge") for r in data["reviews"].values()] == ["merged"]
     assert gate.auto_merge(clone) == []                                  # once per commit
+
+
+def test_with_merge_by_itself_the_copy_of_a_task_is_reviewed_and_merged_without_a_click(client, code, monkeypatch):
+    s, folder, clone = _copy(client, code)
+    client.put("/api/code/verify", json={"repo": str(folder), "command": "test -f x.txt", "gate": True,
+                                         "automerge": True})
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: APPROVE)
+    gate.scan()
+    assert not gate._load(clone)["reviews"]                             # a copy of no task: nothing started
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Login", "topic_path": topic}).json()
+    client.post(f"/api/tasks/{t['id']}/session", json={"session": s["id"]})
+    gate.scan()
+    rid = _status(client, s["id"])["review"]["session"]
+    assert rid
+    wait_idle(client, rid)
+    wait_for(lambda: _status(client, s["id"])["review"]["state"] == "accepted", 20)
+    wait_for(lambda: _status(client, s["id"])["verify"]["state"] != "running", 20)
+    if _status(client, s["id"])["verify"]["state"] != "passed":
+        _verified(client, folder)
+    gate.scan()
+    assert (clone / "x.txt").exists()
+    assert next(x for x in client.get("/api/tasks").json()["tasks"] if x["id"] == t["id"])["status"] == "done"

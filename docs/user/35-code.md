@@ -110,7 +110,8 @@ A review is a turn of Claude like any other and counts in your usage. The models
 **Then merge by itself** (under the hold option, off by default) lets Harness merge as your click would once the
 three are green on the last commit: a pull request on GitHub (squash), a copy here. It is tried once per commit; a
 refusal (a conflict, GitHub) goes to the notifications. With chained tasks, this is what lets a chain run from the
-first click to the last merge.
+first click to the last merge: with it, the copy of a task's session is also reviewed without a click once its
+session committed its work (a pull request is reviewed when Harness opens it).
 
 ## Pull requests in Harness
 
