@@ -145,8 +145,8 @@ export default function AgentPage({ at }: { at?: { project: string; topic: strin
                 />
               </span>
             </Tooltip>
-            <Button variant={wide ? 'secondary' : 'outline'} size="sm" onClick={openProfile} aria-pressed={dockable ? wide : undefined} data-testid="agent-profile-open">
-              <Info /> <span className="max-sm:sr-only">{t('agents.panel.open')}</span>
+            <Button variant={wide ? 'secondary' : 'outline'} size="sm" onClick={openProfile} aria-pressed={dockable ? wide : undefined} className="max-sm:hidden" data-testid="agent-profile-open">
+              <Info /> {t('agents.panel.open')}
             </Button>
             <AgentMenuButton agent={a} />
           </>
