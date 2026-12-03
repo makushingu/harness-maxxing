@@ -15,6 +15,7 @@ New:
 - **You see when Harness compacts its context.** When the context filled up in the middle of a long task, Claude Code summarized it for up to a minute with nothing on screen but *Working…*. The thread now says *Compacting the context…* until it is done (and says so if the compaction fails); Harness's own summary between two messages shows the same line.
 
 Fixed:
+- **Video tools: two known vulnerabilities closed.** The Remotion install now uses `ws` 8.23.1 (was 8.21.0, memory exhaustion through pong replies, GHSA-37g9-w4hg-h9qr) and `cross-spawn` 7.1.2 (was 7.0.6, command injection on Windows, GHSA-ghv9-86vm-4v8m). Remotion pins `ws` exactly, so the template overrides it until Remotion moves. Neither was reachable from outside on a Harness server; your server moves to the new versions by itself after the update.
 - **Opening an agent reads its errors.** The red badge of an agent in the list (its alerts: a failed run, a memory change to check) stayed after you opened it, and even *Mark as read* left some of them. Opening the agent or one of its runs, its menu's *Mark as read* and *Mark all as read* now clear it; its requests still wait for your answer.
 
 ## 2.0.0 - 2026-12-02
