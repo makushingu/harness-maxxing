@@ -340,7 +340,7 @@ function HookRow({ hook, kind, now, https, open, onOpen, onEdit }: { hook: Webho
                 </Badge>
               )}
             </span>
-            <span className="text-[13px] break-words text-muted-foreground">
+            <span className="text-[13px] [overflow-wrap:anywhere] text-muted-foreground">
               <Sensitive length={14}>{sentence(hook)}</Sensitive>
             </span>
             {/* phones: the state under the sentence */}
@@ -856,7 +856,7 @@ function FeedHookRow({ hook, https, open, onOpen }: { hook: FeedHookRef; https: 
               </Badge>
               {agentBadge}
             </span>
-            <span className="text-[13px] break-words text-muted-foreground">
+            <span className="text-[13px] [overflow-wrap:anywhere] text-muted-foreground">
               {hook.agent ? t('webhooks.feedSentenceAgent', { name: mask(agentName(hook.agent), 6) }) : t('webhooks.feedSentence')}
             </span>
             {needsSecret && <span className="text-xs text-warning">{t('webhooks.needsSecret')}</span>}
