@@ -1134,6 +1134,30 @@ def test_continue_in_sessions_keeps_the_pending_compaction_summary(client, topic
     assert store.read(copy["id"])["seed"] == "SUMMARY OF THE EARLIER TURNS"
 
 
+def test_continue_in_sessions_of_a_run_whose_engine_no_longer_loads(client, topic, monkeypatch):
+    """The run was made on an engine whose module no longer loads: a fresh thread, not a 500 and an orphan log."""
+    from maxxing import engines
+    from maxxing.sessions import store
+    _on(client)
+    _create(client)
+    run = client.post("/api/agents/acme/blog/writer/run", json={"text": "NOTOOL hi"}).json()
+    sid = run["session"]["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as e:
+        e["csid_engine"] = "codex@gpt-5"
+    engines.registry()
+    monkeypatch.setitem(engines._REG, "modules", {k: v for k, v in engines._REG["modules"].items() if k != "codex"})
+    monkeypatch.delitem(engines._DRIVERS, "codex", raising=False)
+    before = set(store.list_ids())
+    r = client.post(f"/api/agents/acme/blog/writer/runs/{sid}/continue")
+    assert r.status_code == 200
+    new = r.json()["session"]["id"]
+    assert set(store.list_ids()) - before == {new}
+    meta = store.read(new)
+    assert meta["fresh"] is True and meta["csid"] == new and "csid_engine" not in meta
+    assert store.log_path(new).exists()
+
+
 def test_continue_in_sessions_keeps_the_run_muted_on_the_phones_and_favorite(client, topic):
     from maxxing.sessions import store
     _on(client)
