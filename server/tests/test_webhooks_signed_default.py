@@ -106,3 +106,15 @@ def test_cli_edit_to_generic_prints_the_secret(mx, capsys):
     # an edit that makes no secret prints none
     assert cli.main(["webhooks", "edit", h["id"], "--spec", json.dumps({"name": "e3"})]) == 0
     assert "secret" not in capsys.readouterr().out.lower()
+
+
+def test_generic_unsigned_to_signed_gets_a_secret(mx):
+    h = webhooks.create({"name": "u", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    assert h["open"] and "new_secret" not in h
+    u = webhooks.update(h["id"], {"trigger": {"kind": "in"}})
+    assert "unsigned" not in u["trigger"]
+    assert u["new_secret"] and u["has_secret"] and not u["open"]
+    assert webhooks.receive(_tok(u["url"]), "POST", {}, {}, b"{}")["status"] == 401
+    # editing it again keeps that secret, no new one
+    again = webhooks.update(h["id"], {"name": "u2"})
+    assert "new_secret" not in again and not again["open"]
