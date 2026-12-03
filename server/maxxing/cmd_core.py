@@ -1694,9 +1694,9 @@ def check_update_signature(always: bool = False) -> Check | None:
     if ok:
         return _c("update_signature", OK, f"update signatures checked ({detail})")
     return _c("update_signature", WARN, f"{ref} is not signed by a trusted key",
-              detail, f"maxxing update will stop until it is: the keys trusted are in {SIGNERS} (plus the ones git "
-                      "knows: gpg --import, gpg.ssh.allowedSignersFile); or set update_verify_signature to false "
-                      "in config.json")
+              detail, f"maxxing update waits until the publishers sign it: nothing to do on your side, your version "
+                      f"keeps running. Trusted keys: the SSH keys of {SIGNERS} (to add one of your own: git config "
+                      "gpg.ssh.allowedSignersFile). To turn the check off: update_verify_signature false in config.json")
 
 
 def check_license() -> Check:
@@ -2217,8 +2217,9 @@ def _update_code(a) -> int:
             line(FAIL, f"update stopped: {target[:8]} has no valid signature (update_verify_signature)"
                  f" - nothing changed, {__version__} keeps running",
                  f"{detail} | check: git -C {config.CODE} tag --points-at {target[:8]} ; the keys trusted are in "
-                 f"{SIGNERS} (plus the ones git knows: gpg --import, gpg.ssh.allowedSignersFile) ; to turn the "
-                 "check off: update_verify_signature false in config.json")
+                 f"{SIGNERS} (SSH keys; one of your own: git config gpg.ssh.allowedSignersFile) ; nothing to do on your "
+                 "side, the update goes through once the publishers sign it ; to turn the check off: "
+                 "update_verify_signature false in config.json")
             _notify(f"Harness Maxxing update stopped: the new version {target[:8]} is not signed by a trusted "
                     "key (update_verify_signature). Nothing changed.")
             return 1
