@@ -10,8 +10,8 @@ Claude uses them with the tools of the `harness-devices` MCP server, never with 
     maxxing devices rename ID NAME
     maxxing devices mode ID view|power|control  view: Claude looks and guides; power: + the computer's models, renders
                                                 and connection (browser exit); control: + clicks, typing, terminal
-    maxxing devices screen ID N|main            a computer with several screens: the one Claude sees and uses (and
-                                                the live view shows); `list` shows their numbers
+    maxxing devices screen ID N|main            an older Harness Link (before 0.2) with several screens: the one
+                                                Claude sees and uses; Harness Link 0.2 follows the active window
     maxxing devices access ID --all | [--project NAME ...] [--agent PATH ...]
                                                 who may use it: every project and agent, or the ones named (an agent
                                                 also needs it in its agent.json `devices`, unless it is free and named
@@ -47,7 +47,7 @@ def _configure(p) -> None:
                                     "control (+ clicks, typing, terminal)")
     s.add_argument("id")
     s.add_argument("mode", choices=["view", "power", "control"])
-    s = sub.add_parser("screen", help="several screens: the one Claude sees and uses")
+    s = sub.add_parser("screen", help="several screens, Harness Link before 0.2: the one Claude sees and uses")
     s.add_argument("id")
     s.add_argument("screen", help="the screen number (maxxing devices list) or main")
     s = sub.add_parser("access", help="which projects and agents may use it")
@@ -108,6 +108,8 @@ def _handler(a) -> int:
                     for f in devices.FUNCTIONS if devices.function_state(d, None, f) in ("on", "device_off")))
                 screens = d.get("screens") or []             # as the app last described them
                 if len(screens) > 1:
+                    if "follow" in (d.get("caps") or []):
+                        print("    screens (Harness Link shows the one of the active window):")
                     cur = d.get("display") if isinstance(d.get("display"), int) and d["display"] >= 0 else \
                         next((x["i"] for x in screens if x.get("main")), 0)
                     for x in screens:
@@ -166,6 +168,10 @@ def _handler(a) -> int:
                 print("screen: a number (maxxing devices list) or main", file=sys.stderr)
                 return 1
             n = -1 if want == "main" else int(want)
+            if "follow" in (dev.get("caps") or []):
+                print(f"{dev['name']}: Harness Link shows the screen of the active window by itself, nothing to choose "
+                      "(Claude looks at another one with screenshot `screen`)")
+                return 0
             out = store.update(dev["id"], display=n)
             print(f"{dev['name']}: " + ("the main screen" if out.get("display", -1) < 0 else f"screen {out['display']}") +
                   " (Harness Link switches within a few seconds)")

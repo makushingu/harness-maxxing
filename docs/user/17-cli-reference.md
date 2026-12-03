@@ -358,7 +358,7 @@ See [Harness Browser](33-browser.md).
 | `maxxing devices functions ID` | what Claude may use on the device now: its mode (`maxxing devices mode ID view\|power\|control`) and what the device itself turned off (there: `harness-link allow F`) |
 | `maxxing devices rename ID NAME` | rename a device |
 | `maxxing devices mode ID view\|power\|control` | View only (Claude looks), Power (+ the computer's models, renders and connection) or Control (+ clicks, typing, terminal) |
-| `maxxing devices screen ID N\|main` | a computer with several screens: the one Claude sees and uses (and Watch shows); `list` shows their numbers, `*` = the one used |
+| `maxxing devices screen ID N\|main` | Harness Link before 0.2 with several screens: the one Claude sees and uses (and Watch shows); `list` shows their numbers, `*` = the one used. Harness Link 0.2 shows the screen of the active window by itself |
 | `maxxing devices access ID [--all] [--project NAME]... [--agent PATH]...` | who may use it: every project and agent, some projects, some agents (`projects/<p>/topics/<t>/agents/<a>`); none of them = nobody |
 
 `ID` = the device's id (`dev_…`) or its name. An agent also needs the device in its own settings. See [Devices](34-devices.md).

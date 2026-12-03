@@ -507,6 +507,8 @@ class Hub:
             c.access = want
             with contextlib.suppress(Exception):
                 await self.send(c, {"t": "access", "ok": want[0], "mode": want[1]})
+        if "follow" in (c.hello.get("caps") or []):       # it picks its screen by itself (link/screen.go)
+            return
         disp = dev.get("display") if isinstance(dev.get("display"), int) else -1
         if disp != (c.display if c.display is not None else -1) or (c.display is None and disp >= 0):
             c.display = disp

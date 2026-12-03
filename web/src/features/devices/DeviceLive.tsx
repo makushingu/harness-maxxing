@@ -251,7 +251,11 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   )
 }
 
-/** Several screens: which one Claude sees and uses (and the live view shows); Claude may switch it too. */
+/** Harness Link picks the screen itself (cap follow): the one of the active window, nothing to choose. */
+export const followsScreens = (d: Device) => (d.hello?.caps ?? d.caps ?? []).includes('follow')
+
+/** Several screens: which one Claude sees and uses (and the live view shows). A Harness Link that follows the active
+ *  window only says which one it is; an older one keeps the choice. */
 export function ScreenPick({ d }: { d: Device }) {
   const t = useT()
   const save = useSaveDevice()
@@ -259,6 +263,14 @@ export function ScreenPick({ d }: { d: Device }) {
   if (screens.length < 2) return null
   const chosen = d.display != null && d.display >= 0 ? d.display : undefined
   const cur = String(d.hello?.display ?? chosen ?? screens.find((x) => x.main)?.i ?? 0)
+  if (followsScreens(d)) {
+    const x = screens.find((s) => String(s.i) === cur) ?? screens[0]
+    return (
+      <span className="text-[12px] text-muted-foreground" title={t('devices.live.followsHelp')} data-testid="device-screen">
+        {t('devices.live.follows', { name: `${x.name} · ${x.w}×${x.h}`, n: screens.length })}
+      </span>
+    )
+  }
   return (
     <span title={t('devices.live.screenHelp')} data-testid="device-screen">
       <Select

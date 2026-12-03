@@ -7,6 +7,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Devices, several screens (cap `follow`, Link `screen.go` + `backend.Focus()`): Link picks the screen of the active
+  window (macOS `CGWindowListCopyWindowInfo` frontmost layer-0 window, Windows `GetForegroundWindow`, X11
+  `_NET_ACTIVE_WINDOW`; else the pointer) on each Claude picture; `shot`/`input` take `display`, the shot reply
+  gives it. `tools`: the `screen` tool is gone, `screenshot` takes `screen` (one look; an app without `follow` keeps
+  the old switch via `_switch`), `_screen_of[did]` = screen of Claude's last picture, sent with every input and zoom;
+  the picture caption says `Screen i (name) of n` and when the active window moved. `hub._access` sends no `display`
+  frame to a `follow` app. UI: `ScreenPick` is read-only for `follow` (`followsScreens`), gone from the device row.
+  Stored caps of a pairing: 16 (was 10, `follow` is the 12th).
 - Devices, renders (`devices/render.py`, Link `bundle.go`): new cap `bundles` with `blobs_have` / `bundle_build`
   (PROTOCOL.md): the server hashes the bundle, sends only the missing files in one `.tar.gz` named by SHA-256, the app
   checks each hash, keeps them in `<cache>/HarnessLink/store` (1 GB, LRU) and hard-links them into the job folder.

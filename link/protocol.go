@@ -29,6 +29,9 @@ type request struct {
 	On bool `json:"on"`
 	// shot: a picture of the live view (not one of Claude's), not shown in the live log
 	Live bool `json:"live"`
+	// shot / input (cap follow): the screen to use (index of hello.screens, -1 = the main one); absent on a shot =
+	// the screen of the active window; on an input = the screen of Claude's last picture (screen.go)
+	Display *int `json:"display"`
 	// input type / set_text: the text is a secret (optional; the live log only ever shows its length anyway)
 	Secret bool `json:"secret"`
 
@@ -148,12 +151,16 @@ func (a *agent) serve(r request) map[string]any {
 	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
 		err = &opError{"view_only", "this computer is View only (or not accepted yet) in Harness Maxxing: Claude can look, not act"}
 	case t == "shot":
+		a.screenForShot(r)
 		var s *shotResult
 		if s, err = doShot(a.be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
 			return ok("jpeg", base64.StdEncoding.EncodeToString(s.JPEG), "w", s.W, "h", s.H,
-				"sw_screen", s.SW, "sh_screen", s.SH)
+				"sw_screen", s.SW, "sh_screen", s.SH, "display", a.be.Info().Display)
 		}
 	case t == "input":
+		if r.Display != nil {
+			a.useScreen(*r.Display)
+		}
 		if err = doInput(a.be, r); err == nil {
 			return ok()
 		}

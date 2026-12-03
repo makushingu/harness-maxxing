@@ -157,7 +157,7 @@ def test_a_second_session_may_look_but_not_act_while_another_acts(dv):
         r = _call(dv, "sessb1", "click", {"device": did, "x": 10, "y": 10}, b)
         assert r["isError"] and "in use by another session" in _text(r) and len(dev.of("input")) == n
         assert _call(dv, "sessb1", "key", {"device": did, "keys": "enter"}, b)["isError"]
-        assert _call(dv, "sessb1", "screen", {"device": did, "screen": 1}, b)["isError"]
+        assert _call(dv, "sessb1", "screenshot", {"device": did, "screen": 1}, b)["isError"]
         assert not _call(dv, "sessb1", "screenshot", {"device": did}, b).get("isError")    # looking is fine
         assert not _call(dv, "sessa1", "type", {"device": did, "text": "x"}, a).get("isError")   # a keeps it
         hub_mod.hub().used_by[did]["at"] -= hub_mod.CLAUDE_BUSY_S + 1                           # a idle long enough
@@ -197,12 +197,12 @@ def test_screens_out_of_range_are_dropped_and_store_errors_are_tool_errors(dv, m
         wait_for(lambda: (hub_mod.hub().conn(did) or hub_mod.Conn(None, "")).hello.get("screens"), 5)
         assert [x["i"] for x in hub_mod.hub().conn(did).hello["screens"]] == [0, 3]
         tok = turns.write_turn("sessn1", "projects/acme/topics/blog")
-        assert "no screen 16" in _text(_call(dv, "sessn1", "screen", {"device": did, "screen": 16}, tok))
+        assert "no screen 16" in _text(_call(dv, "sessn1", "screenshot", {"device": did, "screen": 16}, tok))
 
         def boom(*a, **k):
             raise tools.DevicesError(422, "invalid", "display: -1 (the main screen) or a screen number")
         monkeypatch.setattr(store, "update", boom)
-        r = _call(dv, "sessn1", "screen", {"device": did, "screen": 3}, tok)      # a 200 with a tool error
+        r = _call(dv, "sessn1", "screenshot", {"device": did, "screen": 3}, tok)      # a 200 with a tool error
         assert r["isError"] and "display: -1" in _text(r)
 
 

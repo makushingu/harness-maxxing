@@ -56,7 +56,7 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     `"display":0` (the one `screen` describes and requests use).
   - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
     always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
-    (0.2.1+) `update`, `bundles`:
+    (0.2.1+) `update`, `bundles`, `follow` (picks its screen itself, below):
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.
@@ -81,7 +81,12 @@ never run on the next one (the server retries them); one that waited more than 2
   `quality` 20-95 (default 70). `w`,`h` = the JPEG; `sw_screen`,`sh_screen` = the full screen in pixels.
   Zoom: `"crop":{"x","y","w","h"}` with `sw`,`sh` (same space as input coordinates) -> only that part of the
   screen, cut from the full-size capture then reduced to `max_w`; outside the screen -> `bad_request`.
-  Desktop: the screen chosen by `display` (the main one by default).
+  Desktop: the screen chosen by `display` (the main one by default). With the cap `follow` (0.2): the reply has
+  `"display":n` (the screen of the picture) and the app picks the screen itself (`link/screen.go`): `"display":n` in
+  the request = that screen; else a zoom stays on the current screen, a live picture (`live`) while Claude acts
+  (`state` by `claude`) too, and any other picture shows the screen of the active window (else of the pointer;
+  macOS: frontmost layer-0 window, Windows: foreground window, X11: `_NET_ACTIVE_WINDOW`). A change sends the hello
+  again. `input` with `"display":n` acts on screen `n` (the server sends the screen of Claude's last picture).
 - `{"t":"input","id","a":<action>, ...}` -> `{"t":"ok","id"}`. Coordinates `x`,`y` (`x2`,`y2`) are in the
   space of a capture of size `sw` x `sh` (send back the `w`,`h` of the screenshot the coordinates come from);
   the device scales them to the real screen and clamps them. `sw`/`sh` absent = full-size pixels.
@@ -134,7 +139,8 @@ never run on the next one (the server retries them); one that waited more than 2
   connection's bytes only ever go on the websocket it was opened on.
 - `{"t":"state","busy":bool,"by":"claude"|"human"}` (no reply): Android shows it; desktop only logs it.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
-  the app sends its hello again. Sent on connect when a screen was chosen, and when it changes.
+  the app sends its hello again. Sent on connect when a screen was chosen, and when it changes. Not sent to an app with the cap
+  `follow`.
 - `{"t":"watch","on":bool}` (no reply): the live view opened / closed in Harness Maxxing. Its pictures are `shot`
   requests with `"live":true`: the desktop live log shows "Live view" once instead of one line per picture (`live` is
 honoured on `shot` only: any other request is always shown).

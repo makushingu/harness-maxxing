@@ -29,7 +29,7 @@ SHOT_MAX_DATA = 4_000_000            # base64 characters of one picture: more is
 SETTLE_S = 0.4
 MAX_TEXT = 4000
 MAX_TREE_NODES = 300
-VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait", "screen"})
+VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait"})
 SWITCH_WAIT_S = 3.0
 LOOKS = frozenset({"screenshot", "zoom", "ui_tree", "apps"})     # tools that only look (the rest act on the device)
 # `look: false`: an action answers without its picture (a click before a `wait`, keys typed in a row). Never blind
@@ -68,7 +68,10 @@ TOOLS = [
     _spec("devices", "List the person's devices you may use: id, name, system, online, rights (view: look only; "
                      "control: click and type), screen size, notes (what does not work there)."),
     _spec("screenshot", "A picture of the device's screen. Coordinates of the other tools are pixels of the latest "
-                        "screenshot of that device."),
+                        "screenshot of that device. A computer with several screens shows the one of its active window "
+                        "(an app you open there is followed); `screen` looks at another one (numbers in `devices`).",
+          {"screen": {"type": "integer", "description": "Optional, several screens: the screen number from `devices` "
+                                                        "(-1 = the main one). Omit it to follow the active window."}}),
     _spec("zoom", "A closer picture of a part of the screen (to read small text). x, y, w, h in pixels of the latest "
                   "screenshot. Its own pixels are not coordinates for clicks.",
           {**_XY, "w": {"type": "number"}, "h": {"type": "number"}}, ["x", "y", "w", "h"]),
@@ -91,11 +94,6 @@ TOOLS = [
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
     _spec("set_text", "Put text into an editable element of ui_tree (replaces its content).",
           {"element": {"type": "string"}, "text": {"type": "string"}}, ["element", "text"]),
-    _spec("screen", "A computer with several screens: switch to another one (`devices` lists them with their number). "
-                    "You then see and act on that screen only (it is also the one the person's live view shows); "
-                    "answers with a screenshot of it. Use it when what you look for is not on the screen you see.",
-          {"screen": {"type": "integer", "description": "The screen number from `devices`; -1 = the main screen."}},
-          ["screen"]),
     _spec("apps", "The apps that can be opened on the device."),
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
@@ -202,7 +200,9 @@ def _describe(dev: dict) -> str:
         cur = next((x for x in screens if x.get("i") == shown), None) or next((x for x in screens if x.get("main")), {})
         bits.append(f"{len(screens)} screens (" + "; ".join(
             f"{x['i']} {x['name']} {x['w']}x{x['h']}" + (" main" if x.get("main") else "") for x in screens) +
-            f"), you see {cur.get('i', 0)} {cur.get('name', '')}: switch with the screen tool")
+            f"), you see {cur.get('i', 0)} {cur.get('name', '')}" + (
+                ": screenshots follow the active window, `screen` looks at another" if _follows(dev["id"]) else
+                ": screenshot with `screen` to switch"))
     fns = [f for f in FUNCTIONS if hub().function(dev, f) == "on"]
     bits.append("functions: " + (", ".join(fns) if fns else "none"))
     if h["paused"]:
@@ -220,10 +220,23 @@ async def _req(did: str, msg: dict) -> dict:
     return await hub().request(did, msg, claude=True)
 
 
-async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None) -> tuple[str, int, int]:
+def _follows(did: str) -> bool:
+    """Harness Link picks the screen by itself (cap follow): the screen of the active window, inputs on Claude's."""
+    c = hub().conn(did)
+    return c is not None and "follow" in (c.hello.get("caps") or [])
+
+
+# the screen of Claude's latest picture of each device (cap follow): its inputs go there
+_screen_of: dict[str, int] = {}
+
+
+async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
+                display: int | None = None) -> tuple[str, int, int]:
     msg: dict = {"t": "shot", "max_w": max_w, "quality": SHOT_QUALITY}
     if crop:
         msg.update(crop)
+    if display is not None:
+        msg["display"] = display
     r = await _req(did, msg)
     data = str(r.get("jpeg") or "")
     w, h = r.get("w") or 0, r.get("h") or 0
@@ -237,6 +250,9 @@ async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None) -> 
                                         "(update Harness Link on it)")
     if not crop:
         _screen_seen(did, r.get("sw_screen"), r.get("sh_screen"))
+        d = r.get("display")
+        if isinstance(d, int) and not isinstance(d, bool) and 0 <= d < 64:
+            _screen_of[did] = d
     return data, w, h
 
 
@@ -255,9 +271,10 @@ def _screen_seen(did: str, sw, sh) -> None:
         asyncio.get_running_loop().create_task(hub().store_hello(c))
 
 
-async def _picture(did: str, dev: dict, caption: str) -> list[dict]:
+async def _picture(did: str, dev: dict, caption: str, display: int | None = None) -> list[dict]:
     old = hub().shots.get(did)
-    data, w, h = await _shot(did)
+    was = _screen_of.get(did)
+    data, w, h = await _shot(did, display=display)
     hub().shots[did] = (w, h)
     _blind.pop(did, None)                                 # a new picture: positions are known again
     c = hub().conn(did)
@@ -267,6 +284,16 @@ async def _picture(did: str, dev: dict, caption: str) -> list[dict]:
         scr = c.hello.get("screen") or {}
         note = f" The screen size changed (now {scr.get('w')}x{scr.get('h')})" + (
             f": the earlier {old[0]}x{old[1]} coordinates are void." if old and old != (w, h) else ".")
+    c = hub().conn(did)
+    screens = (c.hello.get("screens") if c else None) or []
+    now = _screen_of.get(did)
+    if len(screens) > 1 and now is not None:
+        sc = next((x for x in screens if x.get("i") == now), None)
+        if sc is not None:
+            moved = was is not None and was != now
+            note += (f" Screen {now} ({sc.get('name')}) of {len(screens)}" +
+                     (": the active window is there now, the earlier coordinates are void." if moved and display is None
+                      else "."))
     return [{"type": "image", "data": data, "mimeType": "image/jpeg"},
             _text(f"{caption}{dev['name']}: {w}x{h} picture (coordinates are pixels of this picture).{note}")]
 
@@ -362,7 +389,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is offline. Ask the person to {how}, then try again.")
         if hub().paused(did):
             raise DeviceError("paused")
-        acts = name not in LOOKS
+        acts = name not in LOOKS or (name == "screenshot" and args.get("screen") is not None)
         if acts and hub().human_has(did):
             raise Refused(f"The person is using {dev['name']} right now: wait (then take a screenshot), or call "
                           "ask_human if you need them to do this step.")
@@ -419,7 +446,18 @@ async def _answer(did: str, dev: dict, d: dict) -> dict:
 async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
     h = hub()
     if name == "screenshot":
-        return {"content": await _picture(did, dev, "")}
+        if args.get("screen") is None:
+            return {"content": await _picture(did, dev, "")}
+        n = int(_num(args, "screen"))
+        if not _follows(did):                           # an older Harness Link: the screen is a setting
+            return await _switch(did, dev, n)
+        screens = (h.conn(did).hello if h.conn(did) else {}).get("screens") or []
+        if len(screens) < 2:
+            raise Refused(f"{dev['name']} has a single screen.")
+        if n != -1 and n not in [x["i"] for x in screens]:
+            raise Refused(f"{dev['name']} has no screen {n}: " + ", ".join(f"{x['i']} {x['name']}" for x in screens)
+                          + ".")
+        return {"content": await _picture(did, dev, "", display=n)}
     sw, sh = _space(did, dev)
     if name == "zoom":
         x, y = _point(args, sw, sh)
@@ -427,8 +465,10 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         if w < 4 or hh < 4:
             raise Refused("w and h: at least 4 pixels")
         w, hh = min(w, sw - x), min(hh, sh - y)
-        data, zw, zh = await _shot(did, SHOT_MAX_W, {"crop": {"x": x, "y": y, "w": round(w), "h": round(hh)},
-                                                      "sw": sw, "sh": sh})
+        crop: dict = {"crop": {"x": x, "y": y, "w": round(w), "h": round(hh)}, "sw": sw, "sh": sh}
+        if _follows(did) and did in _screen_of:
+            crop["display"] = _screen_of[did]           # the screen of the screenshot it zooms into
+        data, zw, zh = await _shot(did, SHOT_MAX_W, crop)
         return {"content": [{"type": "image", "data": data, "mimeType": "image/jpeg"},
                             _text(f"Zoom on ({x}, {y}) {round(w)}x{round(hh)} of {dev['name']}: {zw}x{zh} picture "
                                   "(not coordinates: click with those of the screenshot).")]}
@@ -440,8 +480,6 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         _blind.pop(did, None)                             # fresh element ids
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
-    if name == "screen":
-        return await _switch(did, dev, int(_num(args, "screen")))
     if name == "apps":
         r = await _req(did, {"t": "apps"})
         apps = [a for a in _list(r.get("apps")) if isinstance(a, dict)][:400]
@@ -475,6 +513,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         return await _after(did, dev, "Done. ", name, args)
     # pointer and keyboard
     inp: dict = {"t": "input", "sw": sw, "sh": sh}
+    if _follows(did) and did in _screen_of:
+        inp["display"] = _screen_of[did]               # the screen of Claude's picture, even if the focus moved
     if name == "click":
         x, y = _point(args, sw, sh)
         button = str(args.get("button") or "left")

@@ -156,6 +156,7 @@ type agent struct {
 
 	online  bool        // the live log tells only the changes of the connection
 	busyBy  string      // who has the device, from the last "state" frame
+	claude  atomic.Bool // busyBy == "claude", read by the worker (screen.go)
 	access  string      // "" (not told yet), "wait", "view", "power" or "control", from the last "access" frame
 	watched bool        // someone watches the live view, from the last "watch" frame
 	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
@@ -488,6 +489,7 @@ func (a *agent) handle(r request) bool {
 				a.say(lInfo, "Claude is not using this computer right now")
 			}
 			a.busyBy = by
+			a.claude.Store(by == "claude")
 		}
 	case "tcp", "stream":
 		if len(r.ID) == 0 {

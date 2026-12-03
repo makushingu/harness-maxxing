@@ -16,7 +16,7 @@ import { Callout } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { DevicesFeature } from './DevicesFeature'
 import { DeviceWindow } from './DeviceWindow'
-import { ScreenPick } from './DeviceLive'
+import { ScreenPick, followsScreens } from './DeviceLive'
 
 type Tab = 'windows' | 'darwin' | 'linux' | 'android'
 
@@ -114,7 +114,7 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
   const termOn = d.online && d.function_states?.terminal === 'on'
   const note = d.hello?.note || d.note
   const outdated = !!st.latest && !!d.version && cmpVersion(d.version, st.latest) < 0
-  const several = (d.hello?.screens ?? d.screens ?? []).length > 1
+  const several = (d.hello?.screens ?? d.screens ?? []).length > 1 && !followsScreens(d)
   const state = d.paused ? t('devices.paused') : d.human ? t('devices.human') : d.claude ? t('devices.claude') : d.online ? t('devices.online') : t('devices.offline', { ago: fmtRelative(d.last_seen, lang) })
   return (
     <div className="grid gap-3 py-4 first:pt-0 last:pb-0" data-testid="device-row">
@@ -516,9 +516,11 @@ function actionText(t: TFn, a: DeviceAction): string {
       return g.name || g.app ? t('devices.act.openNamed', { name: g.name || g.app }) : t('devices.act.open')
     case 'wait':
       return t('devices.act.wait', { s: g.s || '' })
-    case 'screen':
+    case 'screen': // the tool of Harness Link before 0.2; since then a screenshot with `screen`
       return t('devices.act.screen', { n: g.screen === '-1' ? t('devices.live.main') : g.screen })
-    case 'screenshot': case 'zoom': case 'scroll': case 'drag': case 'move': case 'long_press': case 'ui_tree':
+    case 'screenshot':
+      return g.screen ? t('devices.act.screen', { n: g.screen === '-1' ? t('devices.live.main') : g.screen }) : t('devices.act.screenshot')
+    case 'zoom': case 'scroll': case 'drag': case 'move': case 'long_press': case 'ui_tree':
     case 'tap_element': case 'set_text': case 'apps': case 'ask_human': case 'devices':
       return t(`devices.act.${a.tool}` as TKey)
     default:

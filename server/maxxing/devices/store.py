@@ -206,7 +206,7 @@ def pair(code: str, info: dict, ip: str = "") -> dict:
             name = f"{base[:NAME_MAX - len(str(n)) - 1]} {n}"
         dev = {"id": did, "name": name, "os": os_name,
                "kind": kind_of(os_name), "arch": _text(info.get("arch"), 16), "version": _text(info.get("version"), 32),
-               "caps": [_text(c, 16) for c in (info.get("caps") or [])[:10] if isinstance(c, str)],
+               "caps": [_text(c, 16) for c in (info.get("caps") or [])[:16] if isinstance(c, str)],
                "token_hash": _hash(token), "created": now, "last_seen": now, "confirmed": False,
                "mode": "control", "scope": ["*"], "screen": None, "note": "", "ip": _text(ip, 64)}
         d["devices"].append(dev)

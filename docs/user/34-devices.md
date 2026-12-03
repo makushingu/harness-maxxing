@@ -50,10 +50,13 @@ what happens, line by line:
 
 - The live view (Watch, in Settings -> Devices) does not fill the window: it shows one line when it opens and one
   when it closes. Its pictures are not saved anywhere.
-- **Several screens**: Claude sees one screen at a time. Pick it in the device's row in Settings -> Devices (**Screen**,
-  shown when the computer has more than one), in Watch, or with `maxxing devices screen ID N`: it is the one Claude
-  sees and uses, and the one Watch shows. Claude can also switch screens by itself when what it looks for is on
-  another one; the menu then follows.
+- **Several screens**: nothing to set. Harness Link shows the screen of the **active window** (else the one under the
+  pointer): when Claude opens an app or you move a window to another screen, Claude's next picture shows that screen,
+  and the live log says *Screen: <name>*. Claude knows every screen and can look at another one when what it looks
+  for is not there. Its clicks always go to the screen of its last picture, even if the active window moved meanwhile.
+  Watch shows the same screen as Claude while it works, and follows your active window when it does not. Linux: with
+  X11; on Wayland Harness Link cannot see the active window. Harness Link before 0.2 keeps a **Screen** menu in the
+  device's row (and `maxxing devices screen ID N`).
 - In a terminal the log is in colour: green when connected, yellow when something is missing (a permission, the
   connection), red when an action is refused or Harness Link stops. The same action repeated is folded into one line
   with a counter. Set `NO_COLOR=1` for plain text.
