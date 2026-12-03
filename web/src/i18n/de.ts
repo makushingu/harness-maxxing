@@ -4967,6 +4967,7 @@ export const de: Record<keyof typeof en, string> = {
   "browser.behaviour": "So funktioniert's",
   "browser.bar.tabs": "{count} Tabs dieser Sitzung geöffnet",
   "browser.bar.tabs#one": "1 Tab dieser Sitzung geöffnet",
+  "browser.bar.closeTabs": "Tabs dieser Sitzung schließen",
   "browser.bar.hide": "Ausblenden",
   "browser.profiles": "Profile",
   "browser.domain.out": "{host} gehört nicht zu den Domains von {name}: Seine Durchläufe leeren diesen Tab (nicht deine Unterhaltung mit ihm).",

@@ -4967,6 +4967,7 @@ export const zh: Record<keyof typeof en, string> = {
   "browser.behaviour": "工作方式",
   "browser.bar.tabs": "此会话已打开 {count} 个标签页",
   "browser.bar.tabs#one": "此会话已打开 1 个标签页",
+  "browser.bar.closeTabs": "关闭此会话的标签页",
   "browser.bar.hide": "隐藏",
   "browser.profiles": "配置文件",
   "browser.domain.out": "{host} 不在 {name} 的域名范围内：其运行会清空此标签页（不会影响你与它的对话）。",

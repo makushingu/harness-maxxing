@@ -5021,6 +5021,7 @@ export const en = {
   'browser.behaviour': 'How it works',
   'browser.bar.tabs': '{count} tabs of this session open',
   'browser.bar.tabs#one': '1 tab of this session open',
+  'browser.bar.closeTabs': 'Close the tabs of this session',
   'browser.bar.hide': 'Hide',
   'browser.profiles': 'Profiles',
   'browser.domain.out': '{host} is not one of the domains of {name}: its runs will empty this tab (not your conversation with it).',

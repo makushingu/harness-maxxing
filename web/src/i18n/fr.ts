@@ -5003,6 +5003,7 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.behaviour': 'Fonctionnement',
   'browser.bar.tabs': '{count} onglets de cette session ouverts',
   'browser.bar.tabs#one': '1 onglet de cette session ouvert',
+  'browser.bar.closeTabs': 'Fermer les onglets de cette session',
   'browser.bar.hide': 'Masquer',
   'browser.profiles': 'Profils',
   'browser.domain.out': "{host} n'est pas dans les domaines de {name} : ses exécutions automatiques videront cet onglet (pas votre conversation avec lui).",

@@ -192,7 +192,7 @@ far or slow connection, **Sharp**), **Forget sign-ins**, and **Profiles and conn
 
 In a session, a line above the message box says when Claude is using the browser, or how many tabs of this session
 are open. **Watch** opens the browser window of that session (of the agent, in an agent's conversation); the **x**
-only hides the line.
+closes the tabs of that session (your sign-ins stay), or only hides the line while Claude is using them.
 
 Each tab says who opened it (you, a session, the agent `writer`). When Claude is acting on the tab you are looking at, **click the page to take
 over**. While you have the tab, Claude's actions on it wait (at most a minute and a half, then it is told the tab is

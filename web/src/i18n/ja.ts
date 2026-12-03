@@ -4967,6 +4967,7 @@ export const ja: Record<keyof typeof en, string> = {
   "browser.behaviour": "仕組み",
   "browser.bar.tabs": "このセッションのタブが{count}個開いています",
   "browser.bar.tabs#one": "このセッションのタブが1個開いています",
+  "browser.bar.closeTabs": "このセッションのタブを閉じる",
   "browser.bar.hide": "非表示",
   "browser.profiles": "プロファイル",
   "browser.domain.out": "{host} は {name} のドメインに含まれていません。自動実行によってこのタブが空になります（Claude とのやり取りは消えません）。",

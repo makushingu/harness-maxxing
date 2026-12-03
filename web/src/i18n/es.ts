@@ -4967,6 +4967,7 @@ export const es: Record<keyof typeof en, string> = {
   "browser.behaviour": "Cómo funciona",
   "browser.bar.tabs": "{count} pestañas de esta sesión abiertas",
   "browser.bar.tabs#one": "1 pestaña de esta sesión abierta",
+  "browser.bar.closeTabs": "Cerrar las pestañas de esta sesión",
   "browser.bar.hide": "Ocultar",
   "browser.profiles": "Perfiles",
   "browser.domain.out": "{host} no es uno de los dominios de {name}: sus ejecuciones vaciarán esta pestaña (no tu conversación con él).",

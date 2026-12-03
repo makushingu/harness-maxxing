@@ -1,5 +1,6 @@
 // The Harness Browser in a session: a line above the composer while this session uses it ("Claude is using the
-// browser") or while it has tabs open in its profile (Watch, x to hide the line); while Claude waits for the user in it
+// browser") or while it has tabs open in its profile (Watch; x closes those tabs - sign-ins stay - or, while Claude
+// is using them, hides the line); while Claude waits for the user in it
 // (its request, Open, Skip); and while its turn stopped because the profile's exit is down (Go on when it is back,
 // Retry now, Open the exit). Watch opens the browser window (BrowserWindow) on this session's navigator (the agent's in
 // an agent folder), as does a new request or ?browser=1 (the notification's link).
@@ -7,7 +8,7 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import { CloudOff, Globe, Hand, SkipForward, X } from 'lucide-react'
 import { useT } from '@/i18n'
-import { useAnswerAsk, useBrowserOwner, useBrowserProfile, useBrowserStatus, useExitWait, useSessionBrowserAsks, useSettings } from '@/lib/queries'
+import { useAnswerAsk, useBrowserOwner, useBrowserProfile, useBrowserTab, useBrowserStatus, useExitWait, useSessionBrowserAsks, useSettings } from '@/lib/queries'
 import type { Session } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui'
@@ -35,6 +36,7 @@ function Bar({ session }: { session: Session }) {
   const { data: st } = useBrowserStatus()
   const { data: asks } = useSessionBrowserAsks(session.id, !!session.browser_asks)
   const answer = useAnswerAsk()
+  const closeTab = useBrowserTab()
   const open = useBrowserWanted(session.id)
   const [, redraw] = React.useReducer((n: number) => n + 1, 0)
   const { data: o } = useBrowserOwner(session.path || '')
@@ -51,7 +53,17 @@ function Bar({ session }: { session: Session }) {
   const tabs = running ? (b?.tabs || []).filter((x) => !x.asleep && x.nav === nav) : []
   const tab = [...tabs].sort((x, y) => y.used - x.used)[0]
   const down = session.browser_exit
-  if (using) hidden.delete(session.id)
+  // hidden until Claude starts using the browser again (not while it still is: the x did nothing then)
+  const wasUsing = React.useRef(using)
+  if (using && !wasUsing.current) hidden.delete(session.id)
+  wasUsing.current = using
+  // x: the session's tabs close (hiding the line alone lasted until a reload or another device, as long as the tab
+  // stayed open); while Claude is using them it only hides the line
+  const close = () => {
+    if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
+    hidden.add(session.id)
+    redraw()
+  }
 
   // A new request opens the window (once: closing it is respected).
   const fresh = waiting.find((a) => !opened.has(a.id))
@@ -90,7 +102,7 @@ function Bar({ session }: { session: Session }) {
           <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => openBrowserOf(session.id)} data-testid="session-browser-watch">
             {t('browser.bar.watch')}
           </Button>
-          <Button size="icon-sm" variant="ghost" className="size-6" onClick={() => (hidden.add(session.id), redraw())} title={t('browser.bar.hide')} aria-label={t('browser.bar.hide')} data-testid="session-browser-close">
+          <Button size="icon-sm" variant="ghost" className="size-6" onClick={close} title={t(using ? 'browser.bar.hide' : 'browser.bar.closeTabs')} aria-label={t(using ? 'browser.bar.hide' : 'browser.bar.closeTabs')} data-testid="session-browser-close">
             <X className="size-3.5" />
           </Button>
         </div>
