@@ -70,8 +70,8 @@ def chrome() -> str | None:
         return os.environ["MAXXING_E2E_CHROME"]
     state = Path(os.environ.get("MAXXING_STATE") or "/var/lib/claude-maxxing")
     cache = Path.home() / ".cache/ms-playwright"
-    for pat in (state.glob("tools/browsers/chromium-*/chrome-linux64/chrome"),
-                cache.glob("chromium-*/chrome-linux64/chrome"),
+    for pat in (state.glob("tools/browsers/chromium-*/chrome-linux*/chrome"),
+                cache.glob("chromium-*/chrome-linux*/chrome"),
                 cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell")):
         found = sorted(pat)
         if found:

@@ -392,7 +392,7 @@ def chromium_bin(rev: str | None = None) -> Path | None:
     if not revs and base.is_dir():
         revs = sorted((d.name.split("-", 1)[1] for d in base.glob("chromium-*")), reverse=True)
     for r in revs:
-        for p in (base / f"chromium-{r}" / "chrome-linux64" / "chrome", base / f"chromium-{r}" / "chrome-linux" / "chrome"):
+        for p in sorted((base / f"chromium-{r}").glob("chrome-linux*/chrome")):   # chrome-linux64, chrome-linux-arm64...
             if p.is_file():
                 return p
         for p in sorted((base / f"chromium-{r}").glob("chrome-mac*/*.app/Contents/MacOS/*")):   # macOS: an application
@@ -945,6 +945,12 @@ def missing_libs(binary: Path) -> list[str]:
     return sorted({ln.split()[0] for ln in out.splitlines() if "not found" in ln})
 
 
+def _clip(out: str, n: int = 300) -> str:
+    """The start of an output (the cause) and its end (a progress bar often fills the end alone)."""
+    out = out.strip()
+    return out if len(out) <= 2 * n else f"{out[:n]} … {out[-n:]}"
+
+
 def _up_chromium(c: dict, explicit: bool = False) -> tuple[str, str]:
     py = scrapling_python()
     if not py:
@@ -960,7 +966,7 @@ def _up_chromium(c: dict, explicit: bool = False) -> tuple[str, str]:
             continue
         code, out = _run([str(py), "-m", mod, "install", "--no-shell", "chromium"], timeout=1800, env=env)
         if code != 0 or not chromium_bin(rev):
-            raise DepError(f"{mod} could not download Chromium {rev}: {out.strip()[-300:]}")
+            raise DepError(f"{mod} could not download Chromium {rev}: {_clip(out)}")
         done.append(rev)
     # `playwright install` deletes the revisions no Playwright install links to (Patchright's among them)
     lost = sorted(r for r in set(revs.values()) if not chromium_bin(r))

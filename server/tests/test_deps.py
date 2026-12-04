@@ -354,6 +354,24 @@ def test_one_chromium_for_pdfs_and_remotion(st, monkeypatch):
     assert "setBrowserExecutable" in cfg and "chrome-for-testing" in cfg
 
 
+def test_chromium_on_arm64_is_found_and_counted_installed(st, monkeypatch):
+    # patchright puts the arm64 build in chrome-linux-arm64/
+    exe = st / "tools/browsers/chromium-1248/chrome-linux-arm64/chrome"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    (exe.parent.parent / "INSTALLATION_COMPLETE").write_text("")
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {"patchright": "1248"})
+    assert deps.chromium_bin() == exe and deps.chromium_bin("1248") == exe
+    from maxxing.browser import unit
+    assert "chromium-*/chrome-linux*}/chrome" in unit.apparmor_profile(exe)
+
+
+def test_chromium_download_error_keeps_the_start_of_the_output():
+    out = "ERROR: the real cause\n" + "|" * 2000 + " 100%"
+    msg = deps._clip(out)
+    assert msg.startswith("ERROR: the real cause") and msg.endswith("100%") and len(msg) < 700
+
+
 def test_chromium_update_fails_when_one_install_removed_the_other(st, monkeypatch, tmp_path):
     # playwright's install garbage-collects the revision patchright needs when they differ
     base = st / "tools/browsers"

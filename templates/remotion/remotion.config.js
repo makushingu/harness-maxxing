@@ -10,7 +10,8 @@ const findChromium = () => {
     for (const base of [join(tools, 'browsers'), '/var/lib/claude-maxxing/tools/browsers']) {
       if (!existsSync(base)) continue
       for (const d of readdirSync(base).filter((n) => n.startsWith('chromium-')).sort().reverse()) {
-        for (const sub of ['chrome-linux64', 'chrome-linux']) {
+        // chrome-linux64, chrome-linux-arm64...
+        for (const sub of readdirSync(join(base, d)).filter((n) => n.startsWith('chrome-linux')).sort()) {
           const exe = join(base, d, sub, 'chrome')
           if (existsSync(exe)) return exe
         }

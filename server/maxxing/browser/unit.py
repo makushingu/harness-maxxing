@@ -45,7 +45,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 def apparmor_profile(chrome: Path | None) -> str:
     """The profile: the unit's mount point and the real path of every Chromium revision in the same folder."""
     base = str(chrome.parent.parent.parent).lstrip("/") if chrome else "var/lib/claude-maxxing/tools/browsers"
-    where = "/{opt/mxchrome,%s/chromium-*/chrome-linux64,%s/chromium-*/chrome-linux}/chrome" % (base, base)
+    where = "/{opt/mxchrome,%s/chromium-*/chrome-linux*}/chrome" % base   # chrome-linux64, chrome-linux-arm64...
     return f"""# Harness Maxxing: lets the Chromium of the Harness Browser create user namespaces (its sandbox) on Ubuntu 24.04+
 abi <abi/4.0>,
 include <tunables/global>
