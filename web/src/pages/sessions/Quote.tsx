@@ -2,9 +2,11 @@
 // pill above the selection (below it on touch, clear of the native menu); clicking it puts the text in the
 // composer's quotes card (with the quoted message element). Hidden on Escape, scroll, a click elsewhere or an empty
 // selection. `selector` names the messages that can be quoted (agents and groups: their messages, `[data-quote]`).
+// With `onSend` / `onNew`, two smaller actions sit under it: the quote goes to the composer of another session (picked
+// in a dialog), or of a new session of the same topic.
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { Quote } from 'lucide-react'
+import { MessageSquarePlus, Quote, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
@@ -24,7 +26,17 @@ function selectedReply(scope: HTMLElement | null, selector: string): { text: str
   return { from: reply, text, rect: rects.length ? range.getBoundingClientRect() : (reply as HTMLElement).getBoundingClientRect() }
 }
 
-export function QuotePill({ scope, onQuote, selector = '.mx-assistant' }: { scope: React.RefObject<HTMLElement | null>; onQuote: (text: string, from: Element) => void; selector?: string }) {
+type QuotePillProps = {
+  scope: React.RefObject<HTMLElement | null>
+  onQuote: (text: string, from: Element) => void
+  selector?: string
+  /** The quote goes to another session (the caller asks which). */
+  onSend?: (text: string) => void
+  /** The quote starts a new session. */
+  onNew?: (text: string) => void
+}
+
+export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, onNew }: QuotePillProps) {
   const t = useT()
   const [pill, setPill] = React.useState<Pill | null>(null)
 
@@ -95,27 +107,54 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant' }: { scop
   }, [scope, selector])
 
   if (!pill) return null
+  const more = [
+    onSend && { key: 'send', icon: Send, label: t('sessions.quote.send'), tip: t('sessions.quote.sendTip'), run: onSend },
+    onNew && { key: 'new', icon: MessageSquarePlus, label: t('sessions.quote.new'), tip: t('sessions.quote.newTip'), run: onNew },
+  ].filter(Boolean) as { key: string; icon: typeof Quote; label: string; tip: string; run: (text: string) => void }[]
+  const keep = (e: React.SyntheticEvent) => e.preventDefault() // keeps the selection (and the focus) where it is
+  const item = 'pointer-events-auto flex items-center whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
   return createPortal(
     <div className="pointer-events-none fixed z-50" style={{ left: pill.x, top: pill.y }}>
-      <button
-        type="button"
+      <div
         data-mx-quote-pill
-        aria-label={t('sessions.quote.tip')}
-        title={t('sessions.quote.tip')}
-        // Keeps the selection (and the focus) where it is.
-        onPointerDown={(e) => e.preventDefault()}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          onQuote(pill.text, pill.from)
-          setPill(null)
-        }}
-        className={cn(
-          'mx-queue-in pointer-events-auto flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-lg border bg-card px-2.5 pointer-coarse:h-10 pointer-coarse:px-3 text-[13px] font-medium whitespace-nowrap shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          !pill.below && '-translate-y-full',
-        )}
+        className={cn('mx-queue-in flex -translate-x-1/2 flex-col items-stretch gap-0.5', !pill.below && '-translate-y-full', more.length > 0 && 'pointer-events-auto rounded-lg border bg-card p-0.5 shadow-xs')}
       >
-        <Quote className="size-3.5 text-primary" /> {t('sessions.quote.action')}
-      </button>
+        <button
+          type="button"
+          aria-label={t('sessions.quote.tip')}
+          title={t('sessions.quote.tip')}
+          onPointerDown={keep}
+          onMouseDown={keep}
+          onClick={() => {
+            onQuote(pill.text, pill.from)
+            setPill(null)
+          }}
+          className={cn(
+            item,
+            'h-8 gap-1.5 rounded-lg px-2.5 text-[13px] font-medium hover:bg-accent pointer-coarse:h-10 pointer-coarse:px-3',
+            more.length ? 'rounded-md' : 'border bg-card shadow-xs',
+          )}
+        >
+          <Quote className="size-3.5 text-primary" /> {t('sessions.quote.action')}
+        </button>
+        {more.map((m) => (
+          <button
+            key={m.key}
+            type="button"
+            data-mx-quote-more={m.key}
+            title={m.tip}
+            onPointerDown={keep}
+            onMouseDown={keep}
+            onClick={() => {
+              m.run(pill.text)
+              setPill(null)
+            }}
+            className={cn(item, 'h-7 gap-1.5 rounded-md px-2.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:h-9')}
+          >
+            <m.icon className="size-3.5" /> {m.label}
+          </button>
+        ))}
+      </div>
     </div>,
     document.body,
   )

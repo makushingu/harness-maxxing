@@ -91,6 +91,7 @@ import { CopyBar, CopyMark } from '@/features/code/CopyBar'
 import { NewCopy, useNewCopy } from '@/features/code/NewCopy'
 import { hasTask, takeTask } from '@/lib/taskStart'
 import { QuotePill } from './Quote'
+import { QuoteSendDialog } from './QuoteSend'
 import { FileMenu } from './FileMenu'
 import { ItemContext } from './Items'
 import { CutContext, type CutActions } from './Cut'
@@ -510,6 +511,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   // Message actions of the thread: Edit (a stopped message back into this composer), New session from a message
   // (a new session of the same topic, its composer filled; the URL opens it, on a phone too).
   const onEdit = React.useCallback((seed: Seed) => composer.current?.bringBack(seed), [])
+  const [sendQuote, setSendQuote] = React.useState<string | null>(null)   // Quote pill -> Send to a session
   const onFork = React.useCallback(
     (seed: Seed) => {
       seedComposer(`new:${path}`, seed)
@@ -851,8 +853,21 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               window.getSelection()?.removeAllRanges()
               composer.current?.focus()
             }}
+            onSend={(text) => {
+              window.getSelection()?.removeAllRanges()
+              setSendQuote(text)
+            }}
+            onNew={
+              path
+                ? (text) => {
+                    window.getSelection()?.removeAllRanges()
+                    onFork({ text: '', quotes: [text], attachments: [] })
+                  }
+                : undefined
+            }
           />
         )}
+        <QuoteSendDialog text={sendQuote} from={sid} onClose={() => setSendQuote(null)} />
         {!notFound && (
           <FileMenu
             scope={body}
