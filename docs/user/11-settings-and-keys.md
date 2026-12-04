@@ -33,7 +33,7 @@ blocks):
 | | **Feed** | the [notifications feed](feed): its Telegram thread, **Server problems in the notifications**, the sources and what each one does in Telegram |
 | | **Telegram** | bot wizard, linking, mode (simple chat, threads, web mirror), notification options, two-step sign-in (also in Security) – see [Telegram](telegram) |
 | **Extensions** | **Widgets** | the widget extensions of `<workspace>/extensions`: switch on/off, **Rescan**, **Customize the dashboard** (opens the dashboard in edit mode) – see [Dashboard widgets](dashboard-widgets) |
-| | **Pages** | the page extensions: every page pinned or not, switch on/off, **Open page**, **In the sidebar** (pin: the sidebar's Extensions section), **Rescan** – see [Page extensions](page-extensions) |
+| | **Pages** | the page extensions: every page, switch on/off (off: it shows nowhere, the Apps panel included), **Open page**, **Rescan** (in the sidebar or not: the [Apps panel](#apps-panel)) – see [Page extensions](page-extensions) |
 | | **Agents views** | the extensions that bring a view of the Overview of the Agents page (a page or a widget that also brings one shows in both), switch on/off, **New view**, **Rescan** – see [Overview views](page-extensions#overview-views-of-the-agents-page) |
 | | **Themes** | the themes installed in `<workspace>/themes`: their state (in use, advanced CSS on or off, values ignored), folders that are not usable, **New theme** (asks Harness), **Choose in Appearance** – see [Themes](themes) |
 | | **Community** | the catalogue of the website in three tabs (Extensions, Themes, Skills): **Check and install** shows what a listing would do on this server, then installs it once you confirm – see [Community extensions](page-extensions#5-community-extensions) |

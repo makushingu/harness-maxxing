@@ -8,7 +8,7 @@ import { AlertTriangle, Blocks, ExternalLink, Pencil, Plus, RefreshCw, Users } f
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import type { Extension } from '@/lib/types'
 import { COMMUNITY_URL } from './About'
-import { useExtensions, usePinExtension, useReloadExtensions, useToggleExtension } from '@/lib/queries'
+import { useExtensions, useReloadExtensions, useToggleExtension } from '@/lib/queries'
 import { useT } from '@/i18n'
 import { Badge, Button, EmptyState, NamedIcon, Skeleton, Switch, toast } from '@/components/ui'
 import { SettingsCard, SectionStack } from './ui'
@@ -76,7 +76,6 @@ function ExtensionList({ kind, extra }: { kind: Kind; extra?: React.ReactNode })
   const { data: all, isLoading } = useExtensions()
   const data = all?.filter((x) => inKind(x, kind))
   const toggle = useToggleExtension()
-  const pin = usePinExtension()
   const reload = useReloadExtensions()
   const topic = useHarnessTopic()
   const tx = TEXT[kind]
@@ -130,15 +129,10 @@ function ExtensionList({ kind, extra }: { kind: Kind; extra?: React.ReactNode })
                   )}
                   <InstalledFrom kind="extension" id={x.id} />
                   {kind === 'pages' && x.enabled && !x.error && (
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                      <Link to={`/x/${x.id}`} className="inline-flex w-fit items-center gap-1 pointer-coarse:min-h-10 text-[13px] font-medium text-primary hover:underline">
-                        {t('ext.open')} <ExternalLink className="size-3" />
-                      </Link>
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
-                        <Switch checked={!!x.pinned} onCheckedChange={(v) => pin.mutate({ id: x.id, pinned: v })} />
-                        {t('ext.sidebar')}
-                      </label>
-                    </div>
+                    // in the sidebar or not: the Apps panel (right click on the app)
+                    <Link to={`/x/${x.id}`} className="inline-flex w-fit items-center gap-1 pointer-coarse:min-h-10 text-[13px] font-medium text-primary hover:underline">
+                      {t('ext.open')} <ExternalLink className="size-3" />
+                    </Link>
                   )}
                 </div>
                 <Switch checked={x.enabled} onCheckedChange={(v) => toggle.mutate({ id: x.id, enabled: v })} aria-label={`${t('ext.enable')} ${x.name}`} className="mt-1" />

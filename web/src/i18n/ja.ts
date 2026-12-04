@@ -1427,7 +1427,6 @@ export const ja: Record<keyof typeof en, string> = {
   "ext.reloaded": "拡張機能を再スキャンしました",
   "ext.view": "エージェントのビューも追加",
   "ext.open": "ページを開く",
-  "ext.sidebar": "サイドバーに表示",
   "ext.hubTitle": "拡張機能",
   "apps.title": "アプリ",
   "apps.description": "すべてのページと拡張機能：開くか、サイドバーにピン留めできます。",

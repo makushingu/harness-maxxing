@@ -1427,7 +1427,6 @@ export const zh: Record<keyof typeof en, string> = {
   "ext.reloaded": "扩展已重新扫描",
   "ext.view": "同时提供智能体视图",
   "ext.open": "打开页面",
-  "ext.sidebar": "在侧边栏中",
   "ext.hubTitle": "扩展",
   "apps.title": "应用",
   "apps.description": "所有页面和扩展：打开其中一个，或将其固定到侧边栏。",

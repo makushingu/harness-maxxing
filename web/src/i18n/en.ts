@@ -1462,7 +1462,6 @@ export const en = {
   'ext.reloaded': 'Extensions rescanned',
   'ext.view': 'Also an Agents view',
   'ext.open': 'Open page',
-  'ext.sidebar': 'In the sidebar',
   'ext.hubTitle': 'Extensions',
   'apps.title': 'Apps',
   'apps.description': 'Every page and extension: open one, or pin it to the sidebar.',

@@ -1427,7 +1427,6 @@ export const de: Record<keyof typeof en, string> = {
   "ext.reloaded": "Erweiterungen neu gescannt",
   "ext.view": "Auch eine Agent-Ansicht",
   "ext.open": "Seite öffnen",
-  "ext.sidebar": "In der Seitenleiste",
   "ext.hubTitle": "Erweiterungen",
   "apps.title": "Apps",
   "apps.description": "Jede Seite und Erweiterung: Öffne eine oder pinne sie an die Seitenleiste.",

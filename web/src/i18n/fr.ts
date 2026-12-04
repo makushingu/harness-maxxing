@@ -1447,7 +1447,6 @@ export const fr: Record<keyof typeof en, string> = {
   'ext.reloaded': 'Extensions rescannées',
   'ext.view': 'Aussi une vue des agents',
   'ext.open': 'Ouvrir la page',
-  'ext.sidebar': 'Dans la barre latérale',
   'ext.hubTitle': 'Extensions',
   'apps.title': 'Apps',
   'apps.description': 'Toutes les pages et extensions : ouvrez-en une, ou épinglez-la dans la barre latérale.',
