@@ -52,7 +52,18 @@ exact date and time you set. A past `once_at` is refused.
 A Claude job may answer exactly `[SILENT]`: no Telegram report (with `notify: "always"` its turn is told so).
 For watch jobs, say it in the prompt too: "if nothing changed since the last run, answer [SILENT]".
 
-## Without the UI (CLI + file)
+## Without the UI (CLI)
+Change an existing job with the CLI, never by writing jobs.json yourself: two sessions rewriting the file at once
+lose one of the changes without an error.
+- `maxxing cron show <id>` - the job as JSON (with its `updated` stamp).
+- `maxxing cron edit <id> --prompt "..." | --prompt-file F | --schedule "30 20 * * *" | --name ... | --on | --off ...`
+  changes only the fields given, under the server's lock. `--if-updated <stamp from show>` refuses (exit 3) when
+  someone changed the job since you read it.
+- `maxxing cron delete <id> [<id>...]` - remove jobs (kept: `cron deleted`, `cron restore`).
+- A job of an agent changed or removed from another session (or by hand) is reported on the feed with an Undo
+  button.
+
+Creating a job without the UI (no `cron create` yet):
 1. Read `{{STATE_DIR}}/crons/jobs.json` (`{"version": 1, "jobs": [...]}`).
 2. Add or edit a job object with the fields above plus a unique `id` (`c_` + 6 hex chars, e.g.
    `c_3fa91c`), `created`/`updated` (Unix seconds). Keep unknown fields and every other job. Read and write in

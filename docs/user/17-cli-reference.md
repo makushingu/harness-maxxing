@@ -169,6 +169,9 @@ Remotion, the Whisper models, Garage). As root.
 | `maxxing cron tick` | start the missed runs and the retries that are due (what the server does every 5 minutes) |
 | `maxxing cron deleted` | the removed jobs that are kept |
 | `maxxing cron restore <id>` | put a removed job back |
+| `maxxing cron show <id>` | one job as JSON |
+| `maxxing cron edit <id> [--prompt\|--schedule\|--name\|--on\|--off ...] [--if-updated STAMP]` | change only the fields given |
+| `maxxing cron delete <id> [<id>...]` | remove jobs (kept, back with `cron restore`) |
 
 ## Notifications feed
 

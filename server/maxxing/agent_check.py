@@ -4,7 +4,11 @@ config, its thread): no network call, never a secret's value.
 
 Each item: {level: "error"|"warning"|"info", code, text, fix}. Codes: key_not_given, key_missing, key_check_failed,
 key_unknown, mcp_missing, mcp_pinned_missing, mcp_not_pinned, browser_off, devices_off, path_missing, path_temporary,
-role_long, broken, runs.
+role_long, memory_long, schedule_rules, schedule_mismatch, broken, runs.
+
+An item the owner knows about can be ignored (`maxxing agents check <agent> --ignore CODE[:SUBJECT]`): kept in the
+agent's state, shown as one info line. `subject` is the path of path_* items, the job id of schedule_rules, the time
+(or "hourly") of schedule_mismatch.
 """
 from __future__ import annotations
 
@@ -34,8 +38,33 @@ NOT_KEY_PREFIXES = ("MAXXING_", "CLAUDE_", "ANTHROPIC_", "XDG_", "LC_", "BASH_",
 BROWSER_SERVER, DEVICES_SERVER = "maxxing-browser", "harness-devices"
 
 
-def _item(level: str, code: str, text: str, fix: str = "") -> dict:
-    return {"level": level, "code": code, "text": text, "fix": fix}
+def _item(level: str, code: str, text: str, fix: str = "", subject: str = "") -> dict:
+    return {"level": level, "code": code, "text": text, "fix": fix, "subject": subject}
+
+
+# ---- ignored items -----------------------------------------------------------------------------
+def ignored(path: str) -> list[str]:
+    v = agents._read_state(path).get("check_ignore")       # noqa: SLF001
+    return [str(x) for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def set_ignored(path: str, add: list[str] = (), remove: list[str] = ()) -> list[str]:
+    """Add / remove entries "code" or "code:subject" -> the list now."""
+    agents._must_exist(path)       # noqa: SLF001
+    with agents._lock:              # noqa: SLF001
+        st = agents._read_state(path)       # noqa: SLF001
+        cur = [x for x in ignored(path) if x not in set(remove)]
+        for x in add:
+            x = str(x).strip()[:300]
+            if x and x not in cur:
+                cur.append(x)
+        st["check_ignore"] = cur[:100]
+        agents._write_state(path, st)       # noqa: SLF001
+    return cur
+
+
+def _is_ignored(item: dict, ign: list[str]) -> bool:
+    return item["code"] in ign or (bool(item.get("subject")) and f"{item['code']}:{item['subject']}" in ign)
 
 
 def _read(f: Path) -> str:
@@ -161,11 +190,11 @@ def _paths(role: str) -> list[dict]:
         if not os.path.exists(p):
             out.append(_item("error", "path_missing", f"Its role cites {p}, which does not exist"
                                                       + (" (a temporary folder, cleaned since?)." if temp else "."),
-                             "Put the file in the agent's folder (or the topic) and change the role to cite it there."))
+                             "Put the file in the agent's folder (or the topic) and change the role to cite it there.", p))
         elif temp:
             out.append(_item("warning", "path_temporary", f"Its role cites {p}, in a temporary folder that may be "
                                                           "cleaned.",
-                             "Move it into the agent's folder (or the topic) and change the role to cite it there."))
+                             "Move it into the agent's folder (or the topic) and change the role to cite it there.", p))
     return out
 
 
@@ -201,7 +230,73 @@ def _schedules(path: str) -> list[dict]:
                              f"The message of its schedule {j.get('id') or '?'} ({j.get('schedule') or '?'}) is "
                              f"{len(prompt):,} characters long: rules written there are not updated with its role.",
                              "Keep the schedule's message to what this run is (\"hourly check: section 3 of your "
-                             "role\") and put the rules in its role (CLAUDE.md)."))
+                             "role\") and put the rules in its role (CLAUDE.md).", str(j.get("id") or "")))
+    return out
+
+
+# ---- a role that says other times than its schedules ----------------------------------------------
+HOURLY_RE = re.compile(r"(?i)(?<!\w)(?:toutes les heures|chaque heure|passage horaire|every hour|each hour|hourly|"
+                       r"st\u00fcndlich|cada hora|ogni ora)(?!\w)")
+RUN_RE = re.compile(r"(?i)(?<!\w)(?:passages?|runs?|lancements?|crons?|schedules?|routines?|scheduled|planifi\w*|"
+                    r"daily|quotidien\w*|tours?)(?!\w)")
+TIME_RE = re.compile(r"(?<![\d:.,/])([01]?\d|2[0-3])\s?(?:h|:)\s?([0-5]\d)(?![\d:])")
+BEFORE_TIME_RE = re.compile(r"(?i)(?:(?<!\w)(?:\u00e0|a|at|vers|d\u00e8s|from|um|las|alle)|[(,\-\u2013])\s*$")
+DATE_RE = re.compile(r"\d{1,2}[/.-]\d{1,2}|\d{4}-\d{2}-\d{2}")    # "le 03/12 à 15 h 30": a moment, not a run time
+HOURLY_MIN = 12             # fires a day from which a schedule is "hourly"
+
+
+def _fires(jobs: list[dict]) -> tuple[set[tuple[int, int]], int]:
+    """(hour, minute) of the enabled recurring jobs, and the most fires a day of one of them."""
+    from . import crons
+    times: set[tuple[int, int]] = set()
+    most = 0
+    for j in jobs:
+        if not j.get("enabled", True) or not j.get("schedule"):
+            continue
+        try:
+            e = crons.parse(str(j["schedule"]))
+        except Exception:  # noqa: BLE001 - an invalid schedule is the scheduler's to report
+            continue
+        if e.reboot:
+            continue
+        times |= {(h, m) for h in e.hours for m in e.minutes}
+        most = max(most, len(e.hours) * len(e.minutes))
+    return times, most
+
+
+def _mismatch(role: str, jobs: list[dict]) -> list[dict]:
+    """The role says the agent runs hourly, or at a time, that none of its schedules has: one of them is stale (a
+    schedule changed from a session, a role not updated), and the runs follow rules written for other times."""
+    if not any(j.get("schedule") for j in jobs):
+        return []                                          # started otherwise (feed, webhooks, Telegram, by hand)
+    times, most = _fires(jobs)
+    out: list[dict] = []
+    say = ", ".join(f"{j.get('id')} {j.get('schedule')}{'' if j.get('enabled', True) else ' (off)'}" for j in jobs
+                    if j.get("schedule"))
+    fix = ("Change the role (CLAUDE.md) or the schedule (maxxing agents cron <agent> --job ID --schedule ...) so they "
+           "say the same; ignore it if the role is right (maxxing agents check <agent> --ignore schedule_mismatch:"
+           "SUBJECT).")
+    if HOURLY_RE.search(role) and most < HOURLY_MIN:
+        out.append(_item("warning", "schedule_mismatch", f"Its role says it runs every hour, but no schedule of it "
+                                                         f"does ({say}).", fix.replace("SUBJECT", "hourly"), "hourly"))
+    seen: set[str] = set()
+    for line in role.splitlines():
+        if not RUN_RE.search(line):
+            continue
+        for m in TIME_RE.finditer(line):
+            if not BEFORE_TIME_RE.search(line[max(0, m.start() - 12):m.start()]):
+                continue                                   # "1 h 30 after": a length of time, not a time
+            if DATE_RE.search(line[max(0, m.start() - 20):m.start()]):
+                continue
+            h, mi = int(m.group(1)), int(m.group(2))
+            key = f"{h:02d}:{mi:02d}"
+            if (h, mi) in times or key in seen:
+                continue
+            seen.add(key)
+            out.append(_item("warning", "schedule_mismatch", f"Its role names a run at {key}, but no schedule of it "
+                                                             f"runs then ({say}).", fix.replace("SUBJECT", key), key))
+            if len(seen) >= 3:
+                return out
     return out
 
 
@@ -230,6 +325,15 @@ def check(path: str) -> dict:
                            "Keep dated facts in memory.md and move the rules to its role (CLAUDE.md); old facts go "
                            "to memory-archive.md (skill memory-compaction)."))
     items += _schedules(path)
+    items += _mismatch(role[:TEXT_MAX], agents.cron_jobs(path))
+    ign = ignored(path)
+    skipped = [x for x in items if x["level"] != "info" and _is_ignored(x, ign)]
+    items = [x for x in items if x not in skipped]
+    if skipped:
+        items.append(_item("info", "ignored", f"{len(skipped)} item{'s' * (len(skipped) != 1)} ignored on purpose: "
+                                              + ", ".join(sorted({x['code'] + (':' + x['subject'] if x['subject'] else '')
+                                                                  for x in skipped})) + ".",
+                           "maxxing agents check <agent> --unignore CODE[:SUBJECT] shows it again."))
     runs = _runs(path)
     order = {"error": 0, "warning": 1, "info": 2}
     items.sort(key=lambda x: order[x["level"]])

@@ -474,8 +474,143 @@ def _remember(jobs: list[dict], reason: str) -> None:
             os.replace(tmp, p)
         if gone or seen != jobs:
             config.write_json(seen_p, jobs)
+            if isinstance(seen, list):
+                _note_changes(seen, jobs, hand=reason.startswith("vanished"))
     except Exception as e:  # noqa: BLE001 - the trace must never break a save
         log.warning("could not keep the trace of removed cron jobs: %s", e)
+
+
+# ---- an agent's schedules changed by someone else --------------------------------------------
+# A session (or a hand edit of jobs.json) that changes or removes the schedules of an agent is told on the feed, with
+# what changed and an Undo button: two sessions rewriting the same jobs at once lost a change without anyone knowing.
+# The owner's own edits (web UI, the server) and the agent's own runs are not reported.
+WATCHED = ("name", "schedule", "once_at", "enabled", "prompt", "command", "topic_path", "model", "check")
+CHANGES_MAX = 50
+SESSION_ENV = "MAXXING_SESSION"         # set in every Claude turn (runner): who ran the `maxxing` command
+
+
+def changes_path() -> Path:
+    return _dir() / "changes.json"
+
+
+def _same(a: dict | None, b: dict | None) -> bool:
+    if a is None or b is None:
+        return a is b
+    return all(a.get(k, DEFAULTS.get(k)) == b.get(k, DEFAULTS.get(k)) for k in WATCHED)
+
+
+def _session_of(sid: str) -> dict:
+    if not sid or not SAFE_ID.fullmatch(sid):
+        return {}
+    d = config.read_json(config.state_dir("sessions") / f"{sid}.json", {})
+    return d if isinstance(d, dict) else {}
+
+
+def _describe(before: dict | None, after: dict | None) -> str:
+    if after is None:
+        return f"{before.get('id')} ({before.get('name') or '?'}): removed"
+    parts = []
+    for k in WATCHED:
+        o, n = before.get(k, DEFAULTS.get(k)), after.get(k, DEFAULTS.get(k))
+        if o == n:
+            continue
+        if k in ("prompt", "command", "check"):
+            parts.append(f"{k} rewritten ({len(str(o))} -> {len(str(n))} characters)")
+        elif k == "enabled":
+            parts.append("switched " + ("on" if n else "off"))
+        else:
+            parts.append(f"{k} {o or '-'} -> {n or '-'}")
+    return f"{after.get('id')} ({after.get('name') or '?'}): " + "; ".join(parts)
+
+
+def _note_changes(seen: list[dict], jobs: list[dict], hand: bool) -> None:
+    """Report on the feed the schedules of an agent that were changed or removed by another session or by hand."""
+    sid = os.environ.get(SESSION_ENV, "")
+    if not hand and not sid:
+        return                                         # the server: the owner's own edit
+    from . import agents
+    now = {j.get("id"): j for j in jobs}
+    by_agent: dict[str, dict[str, tuple]] = {}
+    for old in seen:
+        if not isinstance(old, dict):
+            continue
+        new = now.get(old.get("id"))
+        if _same(old, new):
+            continue
+        path = str(old.get("topic_path") or "")
+        if not agents.exists(path):
+            continue
+        by_agent.setdefault(path, {})[old["id"]] = (old, new)
+    if not by_agent:
+        return
+    who = _session_of(sid)
+    for path, changed in by_agent.items():
+        if not hand and who.get("path") == path:
+            continue                                   # the agent's own run (or its conversation) changed them
+        _report(path, changed, who, sid, hand)
+
+
+def _report(path: str, changed: dict[str, tuple], who: dict, sid: str, hand: bool) -> None:
+    from . import agents, feed
+    cid = new_id()
+    rec = {"id": cid, "at": time.time(), "agent": path, "session": sid,
+           "before": {k: v[0] for k, v in changed.items()}, "after": {k: v[1] for k, v in changed.items()}}
+    with _lock:
+        recs = config.read_json(changes_path(), [])
+        recs = (recs if isinstance(recs, list) else [])[-(CHANGES_MAX - 1):] + [rec]
+        config.write_json(changes_path(), recs)
+    name = agents.parse(path)[2]
+    by = (f"the session \"{who.get('title') or sid[:8]}\" ({who.get('path') or '?'})" if sid
+          else "someone")
+    how = ("by a hand edit of jobs.json" + (f", noticed in {by}" if sid else "")) if hand else f"by {by}"
+    body = "\n".join("- " + _describe(o, n) for o, n in changed.values()) + \
+        f"\n\nChanged {how}. Undo puts them back as they were, unless they changed again since."
+    try:
+        feed.post(f"Schedules of the agent {name} changed", body, "info", "agents", agents._page(path),
+                  ref=f"cronchange:{cid}", agent=path, actions=[{"id": "undo", "label": "Undo"}])
+    except Exception:  # noqa: BLE001 - the change is kept all the same
+        log.exception("notification of changed schedules failed")
+
+
+def undo_change(cid: str) -> str:
+    """Put the jobs of a reported change back as they were -> what was done (a job changed again since is left)."""
+    with _lock:
+        recs = config.read_json(changes_path(), [])
+        rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == cid), None) if isinstance(recs, list) else None
+        if rec is None:
+            return "nothing to undo (too old)"
+        jobs = _load_for_write()
+        new, done, left = list(jobs), [], []
+        for jid, before in (rec.get("before") or {}).items():
+            after = (rec.get("after") or {}).get(jid)
+            i = next((n for n, j in enumerate(new) if j.get("id") == jid), None)
+            cur = new[i] if i is not None else None
+            if not _same(cur, after):
+                left.append(jid)
+                continue
+            back = {**before, "updated": time.time()}
+            if i is None:
+                new.append(back)
+            else:
+                new[i] = back
+            done.append(jid)
+        if done:
+            _commit(jobs, new)
+    said = (f"undone: {', '.join(done)}" if done else "nothing undone") + \
+        (f"; changed again since, left as they are: {', '.join(left)}" if left else "")
+    return said
+
+
+def feed_action(value: str, action: str, by: str, ev: dict) -> None:
+    """**Undo** of a "schedules changed" notification."""
+    if action != "undo":
+        return
+    from . import feed
+    try:
+        said = undo_change(value)
+    except Exception as e:  # noqa: BLE001 - jobs.json unreadable...: said on the event
+        said = f"not undone: {e}"
+    feed.update(ev["id"], resolution=said[:1].upper() + said[1:], resolve=True, read=True, notify=False)
 
 
 def deleted_jobs() -> list[dict]:
@@ -703,11 +838,15 @@ def on_workspace_change(change: dict) -> None:
             _save_raw(jobs)                    # the crontab lines do not change (they name the job id)
 
 
-def update_job(cid: str, fields: dict) -> dict | None:
+def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict | None:
+    """Change the given fields of a job. if_updated: refused (CronError `changed`) when the job was saved since."""
     with _lock:
         jobs = _load_for_write()
         for i, cur in enumerate(jobs):
             if cur["id"] == cid:
+                if if_updated is not None and abs(float(cur.get("updated") or 0) - if_updated) > 1e-3:
+                    raise CronError(f"changed since {if_updated} (now {cur.get('updated')}): read it again "
+                                    "(maxxing cron show)", "changed")
                 merged = {**DEFAULTS, **cur, **{k: v for k, v in fields.items() if k in DEFAULTS}}
                 j = _clean(merged)
                 j.update(id=cid, created=cur.get("created", time.time()), updated=time.time())
@@ -1719,6 +1858,9 @@ def tick(now: float | None = None) -> list[tuple[str, str]]:
     except OSError:
         pass
     jobs = _read_raw()
+    if jobs is not None:
+        with _lock:                                    # a hand edit of jobs.json: archived and reported now
+            _remember(jobs, "vanished (jobs.json edited outside Harness Maxxing)")
     if not jobs:
         return []
     zone, started = fire_zone(), []

@@ -54,7 +54,7 @@ _ALERT_COLS = (("actions", "TEXT"), ("ref", "TEXT"), ("agent", "TEXT"), ("resolv
                ("hops", "INTEGER"))     # hops: posted from an agent run (its depth + 1), carried to the runs it starts
 HANDLERS = {"approval": "approvals", "health": "health", "mailsend": "mail.outbox", "human": "browser.asks",
             "browserexit": "browser.exits", "browsersite": "browser.domains", "devask": "devices.asks",
-            "memory": "memory_review", "review": "agent_reviews"}   # ref kind -> module with feed_action(value, action, by)
+            "memory": "memory_review", "review": "agent_reviews", "cronchange": "crons"}   # ref kind -> module with feed_action(value, action, by)
 ASKS = ("approval:", "review:")     # an agent waits for the owner's answer: loud, still open once read
 ACTION_STYLES = ("primary", "danger", "default", "link")
 _lock = threading.Lock()

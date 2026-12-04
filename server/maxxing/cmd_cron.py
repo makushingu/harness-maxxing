@@ -8,6 +8,11 @@
   maxxing cron list       print the jobs, their schedule and last result
   maxxing cron deleted    the removed jobs kept (deleted, or gone from jobs.json after a hand edit)
   maxxing cron restore <id>   put a removed job back, with its id
+  maxxing cron show <id>  one job as JSON (its `updated` stamp for edit --if-updated)
+  maxxing cron edit <id> [--name|--schedule|--prompt|--command|--on|--off|...]   change only the fields given
+  maxxing cron delete <id> [<id>...]   remove jobs (kept in `cron deleted`, back with `cron restore`)
+Never write jobs.json by hand: two sessions doing it at once lose one of the changes. `edit` changes only the fields
+given, under the lock shared with the server, so two edits of different fields both stay.
 """
 from __future__ import annotations
 
@@ -36,6 +41,22 @@ def _configure(p) -> None:
     sub.add_parser("deleted", help="list the removed jobs that can be restored")
     r = sub.add_parser("restore", help="put a removed job back, with its id")
     r.add_argument("id")
+    r = sub.add_parser("show", help="one job as JSON")
+    r.add_argument("id")
+    r = sub.add_parser("edit", help="change only the given fields of a job (never edit jobs.json by hand)")
+    r.add_argument("id")
+    for f in ("name", "schedule", "prompt", "command", "model", "topic", "notify", "check", "once_at"):
+        r.add_argument("--" + f.replace("_", "-"), dest=f, default=None)
+    r.add_argument("--prompt-file", default=None, help="read the prompt from this file ('-' = stdin)")
+    r.add_argument("--timeout", type=int, default=None, help="seconds")
+    r.add_argument("--budget", type=float, default=None, help="max $ per run, 0 = none")
+    g = r.add_mutually_exclusive_group()
+    g.add_argument("--on", dest="enabled", action="store_true", default=None)
+    g.add_argument("--off", dest="enabled", action="store_false")
+    r.add_argument("--if-updated", type=float, default=None,
+                   help="refuse when the job changed since this `updated` stamp (from `cron show`)")
+    r = sub.add_parser("delete", help="remove jobs (kept in `cron deleted`, back with `cron restore`)")
+    r.add_argument("ids", nargs="+")
 
 
 def _stamp(ts, zone) -> str:
@@ -101,6 +122,8 @@ def _handler(a) -> int:
         print(f"crontab synced ({len(crons.managed_lines(crons._load_raw()))} managed lines, "
               f"{len(text.splitlines())} lines total)")
         return 0
+    if a.cron_cmd in ("show", "edit", "delete"):
+        return _manage(a, crons)
     zone = crons.tz()
     if a.cron_cmd == "deleted":
         rows = crons.deleted_jobs()
@@ -144,4 +167,51 @@ def _handler(a) -> int:
     return 0
 
 
-cli.register("cron", "scheduled jobs (run, sync, list, tick, deleted, restore)", _configure, _handler)
+def _manage(a, crons) -> int:
+    import json
+    if a.cron_cmd == "delete":
+        bad = 0
+        for cid in a.ids:
+            try:
+                ok = crons.delete_job(cid)
+            except crons.CronError as e:
+                print(f"job {cid}: {e}", file=sys.stderr)
+                return 2
+            print(f"deleted {cid}" if ok else f"unknown job {cid}", file=sys.stdout if ok else sys.stderr)
+            bad += not ok
+        return 2 if bad else 0
+    job = crons._raw_job(a.id)
+    if job is None:
+        print(f"unknown job {a.id}", file=sys.stderr)
+        return 2
+    if a.cron_cmd == "show":
+        print(json.dumps(job, indent=2, ensure_ascii=False))
+        return 0
+    fields = {k: getattr(a, k) for k in ("name", "schedule", "prompt", "command", "model", "notify", "check",
+                                         "once_at", "enabled") if getattr(a, k) is not None}
+    if a.topic is not None:
+        fields["topic_path"] = a.topic
+    if a.prompt_file is not None:
+        fields["prompt"] = sys.stdin.read() if a.prompt_file == "-" else open(a.prompt_file, encoding="utf-8").read()
+    if a.timeout is not None:
+        fields["timeout_s"] = a.timeout
+    if a.budget is not None:
+        fields["budget_usd"] = a.budget
+    if not fields:
+        print("nothing to change (see maxxing cron edit --help)", file=sys.stderr)
+        return 2
+    try:
+        j = crons.update_job(a.id, fields, if_updated=a.if_updated)
+    except crons.CronError as e:
+        print(f"job {a.id}: {e}", file=sys.stderr)
+        return 3 if e.code == "changed" else 2
+    if j is None:
+        print(f"unknown job {a.id}", file=sys.stderr)
+        return 2
+    print(f"{j['id']}  {'on' if j['enabled'] else 'off'}  {j['schedule'] or 'once'}  {j['name']}  "
+          f"(changed: {', '.join(sorted(fields))}; updated {j.get('updated')})")
+    return 0
+
+
+cli.register("cron", "scheduled jobs (run, sync, list, tick, deleted, restore, show, edit, delete)", _configure,
+             _handler)

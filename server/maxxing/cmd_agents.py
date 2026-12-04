@@ -109,6 +109,10 @@ def _configure(p) -> None:
     s = sub.add_parser("check", help="what would stop an agent's runs (keys, MCP servers, paths...): one or all")
     s.add_argument("agent", nargs="?", default="")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--ignore", action="append", default=[], metavar="CODE[:SUBJECT]",
+                   help="stop reporting an item you know about (e.g. path_missing:/srv/x, role_long)")
+    s.add_argument("--unignore", action="append", default=[], metavar="CODE[:SUBJECT]",
+                   help="report it again")
     s = sub.add_parser("show", help="an agent's settings, role, triggers, cron jobs and webhook URLs (JSON)")
     s.add_argument("agent")
     s = sub.add_parser("export", help="the agent as a Claude Code agent file (.claude/agents/<name>.md)")
@@ -712,6 +716,13 @@ def _check(a) -> int:
     if own and any(p != own for p in paths):          # an agent's turn: its own readiness only
         return _fail("Refused: in an agent turn, `maxxing agents check` checks this agent only "
                      f"(maxxing agents check {own}).")
+    if a.ignore or a.unignore:
+        if not a.agent:
+            return _fail("Name the agent: maxxing agents check <agent> --ignore CODE[:SUBJECT]")
+        if own:
+            return _fail("Refused: an agent does not silence its own checks. Say what should be ignored in your answer.")
+        now = agent_check.set_ignored(paths[0], a.ignore, a.unignore)
+        print("ignored: " + (", ".join(now) if now else "nothing"))
     reports = [agent_check.check(p) for p in paths]
     if a.json:
         print(json.dumps(reports[0] if len(paths) == 1 and (a.agent or own) else reports, indent=2, ensure_ascii=False))

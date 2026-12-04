@@ -294,6 +294,13 @@ An agent that runs on a schedule has nobody to tell it a key is missing. Its **r
 - **Paths**: a file or folder its role cites that does not exist, or that sits in a temporary folder (`/tmp`) that
   may be cleaned.
 - **Role size**: a role over 12,000 characters tends to contradict itself.
+- **Role and schedules that disagree**: its role says it runs every hour, or names a run time (« passage du soir à
+  20 h 30 »), that none of its schedules has. One of them is stale.
+- **Known items**: `maxxing agents check <agent> --ignore path_missing:/srv/old` (or a whole kind: `--ignore
+  role_long`) stops reporting something you know about; `--unignore` shows it again.
+
+When a session other than the agent's own (or a hand edit of jobs.json) changes or removes one of its schedules, the
+feed says what changed and by whom, with an **Undo** button.
 - **Its last 7 days**: runs ok and failed, those stopped by the time limit, change requests waiting for you, and the
   share of runs that ended ok.
 

@@ -750,7 +750,7 @@ AGENT_SELF = {"need", "later"}
 
 # ...and so is what starts something with the owner's rights outside the agent's guards (a session of any topic,
 # a scheduled job now): an agent hands work to another agent (`maxxing agents send`), which keeps its own
-OWNER_ONLY = {"sessions": {"new", "send"}, "cron": {"run", "restore"},
+OWNER_ONLY = {"sessions": {"new", "send"}, "cron": {"run", "restore", "edit", "delete"},
               "jarvis": {"say", "new", "set", "brief", "dream"}}      # + `jarvis work close` (check_cli)
 # ...and, outside the owner's conversation with the agent: what shows the address that starts a webhook (its URL
 # is its key) or what it received; marking the owner's notifications as read
