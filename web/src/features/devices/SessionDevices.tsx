@@ -2,14 +2,47 @@
 // Pixel 7" + Watch), and a card per request of Claude on a device (ask_human: Open, Skip). A new request opens the
 // device's window by itself (once: closing it is respected).
 import * as React from 'react'
-import { Hand, MonitorSmartphone, SkipForward } from 'lucide-react'
+import { Hand, KeyRound, MonitorSmartphone, SkipForward } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useAnswerDeviceAsk, useSessionDevices, useSettings } from '@/lib/queries'
-import type { Session } from '@/lib/types'
-import { Button } from '@/components/ui'
+import type { DeviceAsk, Session } from '@/lib/types'
+import { errorMessage } from '@/lib/api'
+import { Button, Input, toast } from '@/components/ui'
 import { DeviceWindow } from './DeviceWindow'
 
 const opened = new Set<string>()
+
+/** A secret request (ask_human with a key): the value goes straight to the Keys vault, Claude only learns it was saved. */
+function SecretField({ ask, onSave }: { ask: DeviceAsk; onSave: (value: string) => Promise<unknown> }) {
+  const t = useT()
+  const [value, setValue] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!value || busy) return
+    setBusy(true)
+    onSave(value)
+      .then(() => setValue(''))
+      .catch((err) => toast.error(t('devices.ask.secretFailed'), errorMessage(err)))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <form onSubmit={save} className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto" data-testid="session-device-secret">
+      <Input
+        type="password"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder={t(ask.key_exists ? 'devices.ask.secretReplace' : 'devices.ask.secretNew', { key: ask.key || '' })}
+        className="h-6 min-w-0 flex-1 text-xs sm:w-56"
+        aria-label={t('devices.ask.secretNew', { key: ask.key || '' })}
+      />
+      <Button type="submit" size="sm" className="h-6 px-2.5 text-xs" disabled={!value || busy}>
+        <KeyRound className="size-3.5" /> {t('devices.ask.secretSave')}
+      </Button>
+    </form>
+  )
+}
 
 /** Nothing unless Devices is on. */
 export function SessionDevicesBar({ session }: { session: Session | undefined }) {
@@ -26,7 +59,8 @@ function Bar({ session }: { session: Session }) {
   const [win, setWin] = React.useState<{ id: string; name: string } | null>(null)
   const asks = live ? data?.asks || [] : []          // a stopped query keeps its last answer: a request already handed back
   const using = session.state === 'running' ? data?.using || [] : []
-  const fresh = asks.find((a) => !opened.has(a.id))
+  // a secret request is answered in its card: no device window over it
+  const fresh = asks.find((a) => !opened.has(a.id) && !a.key)
   React.useEffect(() => {
     if (!fresh) return
     opened.add(fresh.id)
@@ -41,9 +75,13 @@ function Bar({ session }: { session: Session }) {
           <span className="min-w-0 flex-1">
             <span className="font-medium">{t('devices.ask.title', { name: a.device_name })}</span> {a.message}
           </span>
-          <Button size="sm" className="h-6 px-2.5 text-xs" onClick={() => setWin({ id: a.device, name: a.device_name })}>
-            {t('devices.ask.open')}
-          </Button>
+          {a.key ? (
+            <SecretField ask={a} onSave={(value) => answer.mutateAsync({ id: a.id, action: 'done', value })} />
+          ) : (
+            <Button size="sm" className="h-6 px-2.5 text-xs" onClick={() => setWin({ id: a.device, name: a.device_name })}>
+              {t('devices.ask.open')}
+            </Button>
+          )}
           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => answer.mutate({ id: a.id, action: 'skip' })}>
             <SkipForward className="size-3.5" /> {t('devices.ask.skip')}
           </Button>

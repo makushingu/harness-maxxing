@@ -60,6 +60,17 @@ def test_check_reports_keys_paths_role_size_and_runs(client, topic, mx, tmp_path
     assert "shpat_secret_value_1" not in json.dumps(r)                     # never a value
     _role("x" * (agent_check.ROLE_MAX + 1))
     assert "role_long" in _codes(agent_check.check(A))
+    # a long memory, a schedule that carries its own rules
+    from maxxing import agents
+    (agents.folder(A) / "memory.md").write_text("m" * (agent_check.MEMORY_MAX + 1))
+    monkey = [{"id": "c_1", "schedule": "5 * * * *", "prompt": "rule " * 200}, {"id": "c_2", "prompt": "Hourly run."}]
+    orig = agents.cron_jobs
+    agents.cron_jobs = lambda path=None: monkey
+    try:
+        c = _codes(agent_check.check(A))
+    finally:
+        agents.cron_jobs = orig
+    assert "memory_long" in c and [x["text"].split(" (")[0] for x in c["schedule_rules"]] == ["The message of its schedule c_1"]
     # the API and the CLI give the same report
     j = client.get("/api/agents/acme/blog/writer/check").json()
     assert j["path"] == A and _codes(j).keys() == _codes(agent_check.check(A)).keys()

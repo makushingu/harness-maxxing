@@ -690,7 +690,7 @@ class Runner:
             """The turn as the engine's driver gets it (engines/contract.py)."""
             hint = "\n\n".join(x for x in (mcp.hint, spawn.CRON_SILENT if item.get("silent_ok") else "", copy,
                                            memory) if x)
-            system = "\n\n".join(x for x in (spawn.RECALL, agent.get("system_note"), hint,
+            system = "\n\n".join(x for x in (spawn.RECALL, spawn.LANGUAGE, agent.get("system_note"), hint,
                                              BROWSER_NOTE.format(tools=self.driver.mcp_tools(BROWSER_MCP)) if web
                                              else "", DEVICES_NOTE.format(tools=self.driver.mcp_tools(DEVICES_MCP))
                                              if dev else "") if x)

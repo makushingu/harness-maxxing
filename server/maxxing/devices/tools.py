@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
-from .asks import ask as ask_person
+from .asks import AskError, ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
 
 SHOT_MAX_W = 1280
@@ -118,7 +118,12 @@ TOOLS = [
                        "play), then wait until they hand it back (with a word) or skip. Use it instead of guessing a "
                        "password or a code, and instead of pointing them to Watch.",
           {"message": {"type": "string", "description": "What they must do, one short sentence in their language "
-                                                        "(shown in their notification)."}}, ["message"]),
+                                                        "(shown in their notification)."},
+           "key": {"type": "string", "description": "To get a secret (a password, a token, a cookie value, an API key) "
+                   "without seeing it: a Keys vault name (A-Z, 0-9, _). The person types the value in the request card "
+                   "and it is saved in the vault under that name; you are only told it was saved. Use it in commands "
+                   "as $NAME (new sessions) or $(maxxing keys get NAME) inside a command, never printed. Never read "
+                   "a secret off the screen and type it into a command yourself."}}, ["message"]),
 ]
 NAMES = {t["name"] for t in TOOLS}
 
@@ -371,7 +376,11 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                           "Settings -> Devices.")
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
-            d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive)
+            try:
+                d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive,
+                                     key=str(args.get("key") or ""))
+            except AskError as e:
+                return _err(e.message)
             ok = True
             return await _answer(did, dev, d)
         if name == "wait":
@@ -429,6 +438,12 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
 async def _answer(did: str, dev: dict, d: dict) -> dict:
     st = d.get("status")
     note = f" They said: {d['note']}" if d.get("note") else ""
+    if st == "done" and d.get("saved"):
+        return {"content": [_text(f"The person saved the value in the Keys vault as {d['key']} (you never see it): "
+                                  f"use $(maxxing keys get {d['key']}) inside a command, without printing it.{note}")]}
+    if st == "done" and d.get("key"):
+        return {"content": [_text(f"The person handed {dev['name']} back without typing the value: {d['key']} was not "
+                                  f"saved.{note}")]}
     if st == "done":
         out = [_text(f"The person did it and handed {dev['name']} back.{note} Look at the screen again before acting.")]
         if hub().online(did) and not hub().paused(did):

@@ -745,7 +745,7 @@ function startTurn(s, text, attachments = [], cid = '') {
       { type: 'result', ok: true, cost_usd: cost, duration_ms: 3400, model, usage: { input: 820, output: 164, cache_read: 19870, cache_write: 512 }, at: now() })
     bus('sessions', 'workspace')
     const q = S.queues[s.id] || []
-    if (q.length) { const nxt = q.shift(); s.queue = q.length; startTurn(s, nxt.text, nxt.attachments) }
+    if (q.length) { const nxt = q.shift(); s.queue = q.length; s.queue_items = (s.queue_items || []).slice(1); startTurn(s, nxt.text, nxt.attachments) }
   })
 }
 
@@ -1418,7 +1418,7 @@ R('DELETE', '/api/workspace/projects/:project/topics/:topic', ({ params }) => {
 /* ---- sessions */
 R('POST', '/api/sessions/:id/queue/take', ({ params }) => {
   const s = S.sessions.find((x) => x.id === params.id) || fail(404, 'not_found', 'Session not found')
-  const n = s.queue; s.queue = 0; bus('sessions')
+  const n = s.queue; s.queue = 0; s.queue_items = []; bus('sessions')
   return { messages: Array.from({ length: n }, (_, i) => ({ text: `Queued message ${i + 1}`, attachments: [] })), session: s }
 })
 R('POST', '/api/sessions/:id/steer', ({ params }) => {
@@ -1515,6 +1515,7 @@ R('POST', '/api/sessions/:id/messages', ({ params, body }) => {
   if (s.state === 'running') {
     (S.queues[s.id] ||= []).push({ text, attachments: body.attachments || [] })
     s.queue = S.queues[s.id].length
+    s.queue_items = S.queues[s.id].map((q) => ({ text: q.text, attachments: q.attachments.length, ...(q.attachments.length ? { files: q.attachments } : {}), source: 'web', kind: 'user' }))
     bus('sessions')
     pushEvents(s.id, [])
     return { queued: true, session: s }
@@ -1541,7 +1542,7 @@ R('POST', '/api/sessions/:id/plan/approve', ({ params, body }) => {
 })
 R('DELETE', '/api/sessions/:id/queue', ({ params }) => {
   const s = findSession(params.id)
-  S.queues[s.id] = []; s.queue = 0
+  S.queues[s.id] = []; s.queue = 0; s.queue_items = []
   bus('sessions'); pushEvents(s.id, [])
   return { ok: true }
 })

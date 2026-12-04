@@ -1178,3 +1178,40 @@ def test_harness_link_follows_the_active_window(dv, capsys):
         assert (store.get(did) or {}).get("display") in (None, -1)
         capsys.readouterr()
         assert cli.main(["devices", "screen", did, "1"]) == 0 and "nothing to choose" in capsys.readouterr().out
+
+
+def test_a_secret_ask_saves_the_value_in_the_vault_and_never_tells_it(monkeypatch):
+    import asyncio
+    from maxxing import vault
+    from maxxing.devices import asks, tools
+    monkeypatch.setattr(asks, "_announce", lambda d: None)
+    dev = {"id": "dev1", "name": "PC"}
+    vault.delete("SITE_COOKIE")
+
+    async def go():
+        with pytest.raises(asks.AskError):
+            await asks.ask("sess09", "web", dev, "go", key="bad name")
+        t = asyncio.create_task(asks.ask("sess09", "web", dev, "Paste the session cookie", key="SITE_COOKIE"))
+        await asyncio.sleep(0.05)
+        a = asks.pending(session="sess09")[0]
+        assert a["key"] == "SITE_COOKIE" and a["key_exists"] is False
+        with pytest.raises(asks.AskError) as e:
+            asks.decide(a["id"], "done")
+        assert e.value.code == "value_required"
+        done = asks.decide(a["id"], "done", "", "s3cr3t-cookie-value")
+        assert done["saved"] is True and "s3cr3t" not in json.dumps(done)
+        assert vault.get("SITE_COOKIE") == "s3cr3t-cookie-value"
+        d = await t
+        said = json.dumps(await tools._answer("dev1", dev, d))
+        assert "SITE_COOKIE" in said and "s3cr3t" not in said
+        # handed back without a value (live view): Claude is told nothing was saved
+        t = asyncio.create_task(asks.ask("sess09", "web", dev, "again", key="SITE_COOKIE"))
+        await asyncio.sleep(0.05)
+        assert asks.pending(session="sess09")[0]["key_exists"] is True
+        asks.decide_device("dev1", "done")
+        said = json.dumps(await tools._answer("dev1", dev, await t))
+        assert "was not saved" in said and vault.get("SITE_COOKIE") == "s3cr3t-cookie-value"
+    try:
+        asyncio.run(go())
+    finally:
+        vault.delete("SITE_COOKIE")

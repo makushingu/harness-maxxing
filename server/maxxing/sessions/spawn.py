@@ -207,6 +207,12 @@ RECALL = ('When you need a fact that is not in your context (a past decision, a 
           'did), run `maxxing search "two or three words"` before reading session logs or saying you do not know '
           "(`--in projects/<p>/topics/<t>` narrows, `--session <id>` shows more of one session). It also finds the "
           "`memory-archive.md` files: what memory compaction took out of a memory.md.")
+# Every text the user sees is written in their language, the short notes between two tool calls too (they showed
+# in English in a French conversation). A secret is never typed into a command: it would stay in the session's log.
+LANGUAGE = ("Write every text the user sees in the language of their latest message, including the short notes "
+            "between two tool calls. Never write the value of a secret (a password, a token, a cookie) into a "
+            "command, a file or a message: it goes to the Keys vault without passing through you (ask_human with "
+            "`key` on a device; otherwise ask the user to add it in Settings -> Keys).")
 
 
 # ---- runner start --------------------------------------------------------------------------

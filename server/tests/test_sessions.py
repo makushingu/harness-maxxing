@@ -917,6 +917,7 @@ def test_queue_preview_skips_the_message_being_sent_and_cuts_long_texts():
     p = service._queue_preview(m)
     assert [q["text"][:7] for q in p] == ["x" * 7, "summary"] and len(p[0]["text"]) == service.QUEUE_PREVIEW_CHARS
     assert p[0]["attachments"] == 2 and p[0]["source"] == "telegram" and p[1]["kind"] == "compact"
+    assert p[0]["files"] == ["/a", "/b"] and "files" not in p[1]          # opened in the viewer from the queue card
     assert service._waiting(m) == 3 and service._queue_preview({"queue": "bad"}) == []
 
 

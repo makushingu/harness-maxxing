@@ -33,8 +33,10 @@ def _clean(text: str) -> str:
 
 
 def public(d: dict) -> dict:
+    """`key`: a secret request - what the person types goes to the Keys vault under that name, never to Claude;
+    `key_exists`: that name already holds a value (the card says it replaces it)."""
     return {k: d.get(k) for k in ("id", "session", "owner", "device", "device_name", "message", "at", "expires",
-                                  "status", "note", "decided_at")}
+                                  "status", "note", "decided_at", "key", "key_exists", "saved")}
 
 
 def pending(session: str | None = None, device: str | None = None) -> list[dict]:
@@ -51,14 +53,33 @@ def get(rid: str) -> dict | None:
     return public(d) if d else None
 
 
-async def ask(session: str, owner: str, dev: dict, message: str, alive=None) -> dict:
+def check_key(key: str) -> str:
+    """The vault name a secret request saves to ("" = an ordinary request); AskError when it is not a usable name."""
+    key = str(key or "").strip()
+    if not key:
+        return ""
+    from .. import vault
+    try:
+        vault.check_name(key)
+    except vault.VaultError as e:
+        raise AskError(400, "bad_key", f"key {key!r}: {e}") from None
+    if vault.internal(key):
+        raise AskError(400, "bad_key", f"{key} is kept by Harness for itself")
+    return key
+
+
+async def ask(session: str, owner: str, dev: dict, message: str, alive=None, key: str = "") -> dict:
     """Announce the request and wait for its answer -> the request as decided. `alive()`: is the turn still there
-    (checked every 2 s; gone -> "expired")."""
+    (checked every 2 s; gone -> "expired"). `key`: a secret request (see public)."""
+    key = check_key(key)
     rid = secrets.token_hex(8)
     now = time.time()
     d = {"id": rid, "session": session, "owner": owner, "device": dev["id"], "device_name": dev.get("name") or "",
          "message": _clean(message or "Take over the device")[:300], "at": now, "expires": now + ASK_WAIT_S,
-         "status": "pending", "note": ""}
+         "status": "pending", "note": "", "key": key, "key_exists": False}
+    if key:
+        from .. import vault
+        d["key_exists"] = vault.get(key) is not None
     fut = asyncio.get_running_loop().create_future()
     _asks[rid], _futs[rid] = d, fut
     _prune()
@@ -97,7 +118,8 @@ def _finish(d: dict, status: str, note: str = "") -> None:
     bus.invalidate("devices", "sessions", "agents")
 
 
-def decide(rid: str, action: str, note: str = "") -> dict:
+def decide(rid: str, action: str, note: str = "", value: str = "") -> dict:
+    """`value`: the secret of a secret request (done), saved in the Keys vault; never kept here nor told to Claude."""
     d = _asks.get(rid or "")
     if d is None:
         raise AskError(404, "not_found", "No such request")
@@ -105,6 +127,16 @@ def decide(rid: str, action: str, note: str = "") -> dict:
         raise AskError(400, "bad_action", "done or skip")
     if d["status"] != "pending":
         raise AskError(409, "decided", "This request is already answered")
+    if d.get("key") and action == "done":
+        if not value:
+            raise AskError(400, "value_required", "Type the value to save")
+        from .. import vault
+        try:
+            vault.put(d["key"], value, expose=None if vault.get(d["key"]) is not None else True,
+                      note=None if d.get("key_exists") else _clean(f"Typed on request of {_name(d)}")[:200])
+        except vault.VaultError as e:
+            raise AskError(400, e.code, str(e)) from None
+        d["saved"] = True
     _finish(d, action, note)
     return public(d)
 

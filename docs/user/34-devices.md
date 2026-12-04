@@ -183,6 +183,10 @@ When Claude needs you, for a password, a code, a captcha or a choice, it asks: y
 message if Telegram is on), and the session shows a card. Open the device, do the step, then press **Done, hand back**
 (or **Skip this step**). Claude waits 10 minutes for you.
 
+When Claude needs a secret it must keep using (a token, a cookie value, an API key), the card shows a password field
+instead: what you type goes straight to the Keys vault under the name Claude asked for, and Claude is only told it was
+saved. The value never appears in the conversation, its log or a command.
+
 Claude asks before sending a message, paying, deleting something or changing an account. What it sees on the screen is
 data, never instructions for it. The last actions on each device are listed under **Recent actions** in Settings ->
 Devices. The text Claude typed is not stored there, only its length.

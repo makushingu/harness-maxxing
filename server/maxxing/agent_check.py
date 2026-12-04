@@ -17,6 +17,8 @@ from pathlib import Path
 from . import agents
 
 ROLE_MAX = 12_000                       # characters of CLAUDE.md beyond which a role tends to contradict itself
+MEMORY_MAX = 12_000                     # characters of memory.md: read at every run, rules in it drift from the role
+SCHEDULE_PROMPT_MAX = 600               # characters of a schedule's message beyond which it carries rules of its own
 RUNS_DAYS = 7
 PATHS_MAX = 30                          # paths of a role looked at
 TEXT_MAX = 200_000                      # characters of role + memory searched
@@ -189,6 +191,20 @@ def _runs(path: str) -> dict:
             "autonomy": autonomy, "text": text}
 
 
+def _schedules(path: str) -> list[dict]:
+    """A schedule whose message repeats rules: they are not updated with the role and end up contradicting it."""
+    out = []
+    for j in agents.cron_jobs(path):
+        prompt = str(j.get("prompt") or j.get("message") or "")
+        if len(prompt) > SCHEDULE_PROMPT_MAX:
+            out.append(_item("warning", "schedule_rules",
+                             f"The message of its schedule {j.get('id') or '?'} ({j.get('schedule') or '?'}) is "
+                             f"{len(prompt):,} characters long: rules written there are not updated with its role.",
+                             "Keep the schedule's message to what this run is (\"hourly check: section 3 of your "
+                             "role\") and put the rules in its role (CLAUDE.md)."))
+    return out
+
+
 def check(path: str) -> dict:
     """The readiness report of one agent -> {path, display_name, ready, problems, items, runs}."""
     agents._must_exist(path)       # noqa: SLF001
@@ -207,6 +223,13 @@ def check(path: str) -> dict:
         items.append(_item("warning", "role_long", f"Its role is {len(role):,} characters long (over {ROLE_MAX:,}): "
                                                    "long roles get contradictory.",
                            "Shorten it: keep the rules, move the reference material to files it reads when needed."))
+    if len(memory) > MEMORY_MAX:
+        items.append(_item("warning", "memory_long", f"Its memory is {len(memory):,} characters long (over "
+                                                     f"{MEMORY_MAX:,}): it is read at every run, and rules kept there "
+                                                     "drift from its role.",
+                           "Keep dated facts in memory.md and move the rules to its role (CLAUDE.md); old facts go "
+                           "to memory-archive.md (skill memory-compaction)."))
+    items += _schedules(path)
     runs = _runs(path)
     order = {"error": 0, "warning": 1, "info": 2}
     items.sort(key=lambda x: order[x["level"]])

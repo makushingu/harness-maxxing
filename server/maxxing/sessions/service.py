@@ -124,9 +124,13 @@ QUEUE_PREVIEW_CHARS = 280
 QUEUE_PREVIEW_ITEMS = 20       # sent with every session of the list and every live update: the stack shows the last
 
 
+QUEUE_PREVIEW_FILES = 10
+
+
 def _queue_preview(m: dict) -> list[dict]:
     """What the queue stack shows for each waiting message, whoever queued it (another tab or device, Telegram,
-    a cron, the server itself): the start of the text, how many files, where it comes from."""
+    a cron, the server itself): the start of the text, how many files and the first ones (opened in the viewer),
+    where it comes from."""
     out = []
     for q in _waiting_items(m)[-QUEUE_PREVIEW_ITEMS:]:
         if not isinstance(q, dict):
@@ -134,6 +138,7 @@ def _queue_preview(m: dict) -> list[dict]:
         att = q.get("attachments")
         out.append({"text": str(q.get("text") or "")[:QUEUE_PREVIEW_CHARS],
                     "attachments": len(att) if isinstance(att, list) else 0,
+                    **({"files": [str(a) for a in att[:QUEUE_PREVIEW_FILES]]} if isinstance(att, list) and att else {}),
                     "source": str(q.get("source") or "web"), "kind": str(q.get("kind") or "user"),
                     **({"voice": True} if q.get("voice") else {}),
                     **({"client_ids": [str(c) for c in q["client_ids"]]} if isinstance(q.get("client_ids"), list) else {})})

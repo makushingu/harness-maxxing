@@ -206,7 +206,7 @@ export function scopeOf(p: string, roots: readonly string[]): string | null {
 }
 
 /** Absolute paths inside `root` (or one folder of a scope) found in plain text → [start, end, path]. */
-function findPaths(text: string, root: PathRoots): [number, number, string][] {
+export function findPaths(text: string, root: PathRoots): [number, number, string][] {
   if (!root || (typeof root !== 'string' && !root.length)) return []
   const scope = typeof root === 'string' ? null : root
   const r = typeof root === 'string' ? root.replace(/\/+$/, '') || '/' : ''

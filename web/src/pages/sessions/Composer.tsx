@@ -12,8 +12,10 @@ import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, isImage, noteOf, ownText, quotedFile, quotesMarkdown, thumbUrl } from './util'
+import { baseName, findPaths, isImage, noteOf, ownText, quotedFile, quotesMarkdown, thumbUrl } from './util'
 import { QuotedFile } from './QuotedFile'
+import { useOpenPreview } from './FilePreview'
+import { useSettings } from '@/lib/queries'
 import { pastedFile, pastedName } from './pasteAsFile'
 import { VoiceButton } from '@/features/voice/VoiceButton'
 import { SlashMenu, slashAction, slashItems, type MenuRow, type SlashCommand } from './SlashMenu'
@@ -688,15 +690,16 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // then "+ n". (the server sends the last 20 at most: the older ones are the "+ n")
   const stackCount = taken ? 0 : queueCount
   const fromServer = stackCount > 0 && queueItems.length >= Math.min(stackCount, 20)
-  const queuedShown: { key: string; text: string; from?: string }[] = fromServer
+  const queuedShown: { key: string; text: string; from?: string; files?: string[] }[] = fromServer
     ? queueItems.slice(-stackCount).map((q, i) => ({
         key: `s${i}`,
-        text: q.voice ? `🎤 ${[t('voice.message'), q.text].filter(Boolean).join(' · ')}` : q.text || t('sessions.queue.files', { count: q.attachments }),
+        text: q.voice ? `🎤 ${[t('voice.message'), q.text].filter(Boolean).join(' · ')}` : q.text || (q.files?.length ? '' : t('sessions.queue.files', { count: q.attachments })),
+        files: q.files,
         from: q.source === 'telegram' || q.source === 'cron' || q.source === 'system' ? t(`sessions.queue.from.${q.source}`) : undefined,
         // the server's own messages (summary before a compaction, handoff) are long internal prompts: their name only
         ...(q.source === 'system' && (q.kind === 'compact' || q.kind === 'handoff') ? { text: t(`sessions.queue.kind.${q.kind}`) } : {}),
       }))
-    : queued.slice(-stackCount).map((p) => ({ key: p.lid, text: p.voice ? `🎤 ${t('voice.message')}` : p.text || p.attachments.map(baseName).join(', ') }))
+    : queued.slice(-stackCount).map((p) => ({ key: p.lid, text: p.voice ? `🎤 ${t('voice.message')}` : p.text, files: p.attachments }))
   const extraQueued = Math.max(0, stackCount - queuedShown.length)
   // The notice (e.g. "plan ready") waits while the queue is shown; the quotes card sits right on top of the box.
   const hasNotice = !!notice && stackCount === 0
@@ -742,7 +745,9 @@ export const Composer = React.forwardRef<ComposerHandle, {
             {queuedShown.map((p) => (
               <li key={p.key} className="line-clamp-2 break-words">
                 {p.from && <span className="mr-1.5 text-xs font-normal text-muted-foreground">{p.from} ·</span>}
-                <Sensitive length={12}>{p.text}</Sensitive>
+                <Sensitive length={12}>
+                  <QueueText text={p.text} files={p.files} />
+                </Sensitive>
               </li>
             ))}
             {extraQueued > 0 && <li className="text-xs font-normal text-muted-foreground">{t('sessions.queue.other', { count: extraQueued })}</li>}
@@ -936,4 +941,51 @@ function focusAtEnd(el: HTMLTextAreaElement | null) {
   if (!el) return
   el.focus({ preventScroll: true })
   el.setSelectionRange(el.value.length, el.value.length)
+}
+
+/** A waiting message of the queue card: the paths of the files root in its text and its attached files open the
+ *  viewer (a picture, a video, a document sent with it), like in the thread. */
+function QueueText({ text, files }: { text: string; files?: string[] }) {
+  const { data: settings } = useSettings()
+  const open = useOpenPreview()
+  const root = settings?.files_root || null
+  const spans = React.useMemo(() => findPaths(text, root), [text, root])
+  const link = (p: string, label: string, key: string | number) => (
+    <button
+      key={key}
+      type="button"
+      data-mx-file={p}
+      title={p}
+      onClick={() => open(p)}
+      className="cursor-pointer text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+    >
+      {label}
+    </button>
+  )
+  const parts: React.ReactNode[] = []
+  let at = 0
+  spans.forEach(([s, e, p], i) => {
+    if (s > at) parts.push(text.slice(at, s))
+    parts.push(link(p, baseName(p), `p${i}`))
+    at = e
+  })
+  if (at < text.length) parts.push(text.slice(at))
+  const shown = new Set(spans.map(([, , p]) => p))
+  const extra = (files || []).filter((f) => !shown.has(f))
+  return (
+    <>
+      {parts}
+      {extra.length > 0 && (
+        <span className="text-muted-foreground">
+          {parts.length > 0 && ' · '}
+          {extra.map((f, i) => (
+            <React.Fragment key={f}>
+              {i > 0 && ', '}
+              {link(f, baseName(f), `f${i}`)}
+            </React.Fragment>
+          ))}
+        </span>
+      )}
+    </>
+  )
 }

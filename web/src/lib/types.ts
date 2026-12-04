@@ -373,7 +373,7 @@ export type PatchNameBody = { name?: string; description?: string; /** Projects 
 /* ---------------------------------------------------------------- Sessions */
 type SessionState = 'idle' | 'running' | 'error'
 type SessionSource = 'web' | 'telegram' | 'cron' | 'agent' | 'session' | 'cli' | 'github' | 'system' | 'browser'
-export type QueueItem = { text: string; attachments: number; source: 'web' | 'telegram' | 'cron' | 'system' | string; kind: string; /** A voice message sent directly (transcribed before its turn). */ voice?: boolean; client_ids?: string[] }
+export type QueueItem = { text: string; attachments: number; /** its first files (paths), opened in the viewer */ files?: string[]; source: 'web' | 'telegram' | 'cron' | 'system' | string; kind: string; /** A voice message sent directly (transcribed before its turn). */ voice?: boolean; client_ids?: string[] }
 /** A message sent but not in the log yet (held at the head while a summary runs first, or its turn starting). */
 export type SentItem = { text: string; attachments: string[]; source: string; voice?: string[]; client_ids?: string[] }
 export type Session = {
@@ -903,7 +903,7 @@ export type Device = {
 export type DeviceFunction = 'screen' | 'browser' | 'models' | 'compute' | 'terminal'
 export type DeviceFunctionState = 'on' | 'harness_off' | 'device_off' | 'unsupported'
 type DeviceScreen = { i: number; name: string; w: number; h: number; main: boolean }
-export type DeviceAsk = { id: string; session: string; owner: string; device: string; device_name: string; message: string; at: number; expires: number; status: string; note?: string }
+export type DeviceAsk = { id: string; session: string; owner: string; device: string; device_name: string; message: string; at: number; expires: number; status: string; note?: string; /** a secret request: the value typed goes to the Keys vault under this name */ key?: string; key_exists?: boolean; saved?: boolean }
 export type DeviceAction = { at: number; device: string; tool: string; args: Record<string, string>; ok: boolean; ms: number; session: string; owner: string; error?: string }
 export type DevicesStatus = {
   feature: boolean

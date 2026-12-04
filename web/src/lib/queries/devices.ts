@@ -58,8 +58,8 @@ export function useSessionDevices(sid: string, enabled = true) {
 
 export function useAnswerDeviceAsk() {
   return useMut(
-    ({ id, action, note }: { id: string; action: 'done' | 'skip'; note?: string }) =>
-      api.post<DeviceAsk>(`/api/devices/asks/${seg(id)}`, { action, ...(note ? { note } : {}) }),
+    ({ id, action, note, value }: { id: string; action: 'done' | 'skip'; note?: string; value?: string }) =>
+      api.post<DeviceAsk>(`/api/devices/asks/${seg(id)}`, { action, ...(note ? { note } : {}), ...(value ? { value } : {}) }),
     { invalidate: [deviceKeys.all, ['sessions'], ['agents', 'thread']] },
   )
 }

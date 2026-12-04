@@ -12,7 +12,7 @@ Signed in:
                                            (the protocol of /api/term); closes 4403 refused (reason: why), 4404 offline
   DELETE /api/devices/{id}                 remove it: its token is revoked, its app forgets this server and stops
   GET    /api/devices/session/{sid}        the devices this session's Claude is using now + its requests waiting
-  GET    /api/devices/asks?session=        requests waiting       POST /api/devices/asks/{rid}  {action: done|skip, note?}
+  GET    /api/devices/asks?session=        requests waiting       POST /api/devices/asks/{rid}  {action: done|skip, note?, value?}
   POST   /api/devices/live-token           {token} (30 s, one use) for WS /api/devices/{id}/live?t=
 Public, gated by the pairing code (rate-limited): GET /api/devices/install/{code}.sh|.ps1,
   GET /api/devices/download/{target}?code=, GET /link/{code} (the phone's page), POST /api/devices/pair.
@@ -215,12 +215,13 @@ async def list_asks(session: Optional[str] = None) -> dict:
 class AnswerIn(BaseModel):
     action: Literal["done", "skip"]
     note: Optional[str] = Field(default=None, max_length=500)
+    value: Optional[str] = Field(default=None, max_length=16384)     # a secret request: saved in the Keys vault
 
 
 @router.post(P + "/asks/{rid}", dependencies=AUTH)
 async def answer(rid: str, body: AnswerIn) -> dict:
     try:
-        d = asks.decide(rid, body.action, body.note or "")
+        d = asks.decide(rid, body.action, body.note or "", body.value or "")
     except asks.AskError as e:
         raise _err(e) from None
     await hub().release(d["device"])                 # whoever had taken over hands back with the answer
