@@ -998,6 +998,27 @@ def test_a_failed_download_of_harness_link_is_a_devices_error(mx, monkeypatch, f
     assert (e.value.status, e.value.code) == (502, "download")
 
 
+def test_disk_full_while_caching_harness_link_is_said(mx, monkeypatch):
+    import errno
+    import hashlib
+
+    import httpx
+    from maxxing.devices import DevicesError, dist
+    data = b"apk bytes"
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR", raising=False)
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "9.9.9", "url": "http://x.invalid/{name}",
+                                                   "files": {"harness-link.apk": hashlib.sha256(data).hexdigest()}})
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=data,
+                                                                         request=httpx.Request("GET", url)))
+
+    def full(path, payload):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(dist, "_replace_bytes", full)
+    with pytest.raises(DevicesError) as e:
+        dist.app_file("android")
+    assert (e.value.status, e.value.code) == (507, "disk") and "No space left" in e.value.message
+
+
 def test_a_slow_download_does_not_hold_up_another_app_already_cached(mx, monkeypatch):
     import hashlib
     import threading
