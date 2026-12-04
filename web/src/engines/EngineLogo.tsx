@@ -1,11 +1,9 @@
-import { LogoMark } from '@/components/shell/Logo'
 import { cn } from '@/lib/utils'
 import { ENGINE_LOGOS } from './logoMarks'
 
-/** The logo of the company behind an engine (Anthropic for Claude Code, OpenAI for Codex...); Maxxing Code is ours,
- *  so it wears the Harness logo. An engine without a known mark gets the initial of its name. */
+/** The logo of the company behind an engine (Anthropic for Claude Code, OpenAI for Codex...), Maxxing Code's own mark
+ *  for Maxxing Code. An engine without a known mark gets the initial of its name. */
 export function EngineLogo({ id, label, className }: { id: string; label?: string; className?: string }) {
-  if (id === 'maxxing-code') return <LogoMark className={cn('size-5', className)} />
   const mark = ENGINE_LOGOS[id]
   if (!mark) {
     return (
