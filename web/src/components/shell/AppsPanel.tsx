@@ -3,8 +3,8 @@
 // search filter, like an app drawer. No edit mode: a click opens the app, a drag moves it (a finger: press, then
 // move), a right click (a finger: press and release) opens its menu (open, in the sidebar or not - `sidebar_hidden`
 // for the pages, `sidebar_added` for Settings, `pinned` for the extensions -, customize). A dot marks what is in the
-// sidebar. The sidebar follows the panel's order. A page switched off in Settings -> Features shows dimmed: opening or pinning it
-// switches it on.
+// sidebar. The sidebar follows the panel's order. Pages switched off in Settings -> Features are
+// not shown.
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
@@ -94,7 +94,6 @@ export function AppsPanel() {
     const optIn = n.group !== 'main'
     const on = !n.setting || (s ? !!s[n.setting] : !!n.defaultOn)
     const Icon = n.icon
-    const turnOn = () => ({ ...(n.setting ? { [n.setting]: true } : {}), sidebar_hidden: hidden.filter((r) => r !== n.to) })
     tiles.set(n.to, {
       key: n.to,
       name: t(n.label),
@@ -103,18 +102,13 @@ export function AppsPanel() {
       picked: icons[n.to],
       setIcon: setIcon(n.to),
       on,
-      pinned: optIn ? added.includes(n.to) : on && !hidden.includes(n.to),
-      open: () => {
-        if (!on) save.mutate(turnOn())
-        go(n.to)
-      },
+      pinned: optIn ? added.includes(n.to) : !hidden.includes(n.to),
+      open: () => go(n.to),
       pin: () =>
         save.mutate(
           optIn
             ? { sidebar_added: added.includes(n.to) ? added.filter((r) => r !== n.to) : [...added, n.to] }
-            : !on
-              ? turnOn()
-              : { sidebar_hidden: hidden.includes(n.to) ? hidden.filter((r) => r !== n.to) : [...hidden, n.to] },
+            : { sidebar_hidden: hidden.includes(n.to) ? hidden.filter((r) => r !== n.to) : [...hidden, n.to] },
         ),
     })
   }
@@ -309,9 +303,10 @@ export function AppsPanel() {
     saveLayout(layout.filter((x) => x.id !== id).map((x) => (x.id === BASE[g.kind] ? { ...x, items: [...x.items, ...g.items] } : x)))
   }
 
-  const match = (x: Tile) => !searching || fold(x.name).includes(fold(q.trim()))
+  // a page switched off in Settings -> Features is not shown (it keeps its place in the layout for when it comes back)
+  const match = (x: Tile) => x.on && (!searching || fold(x.name).includes(fold(q.trim())))
   const groups = shown.map((g) => ({ g, items: g.items.map((r) => tiles.get(r)!).filter((x) => x && match(x)) }))
-  const first = groups.flatMap((x) => x.items).find((x) => x.on)
+  const first = groups.flatMap((x) => x.items).at(0)
   const extensionCount = routes.filter((r) => kindOf(r) === 'extensions').length
   const draggingGroup = live && dragged.current?.kind === 'group' ? dragged.current.id : null
 
@@ -484,7 +479,7 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
         <ArrowUpRight /> {t('apps.open')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={tile.pin}>
-        {tile.pinned ? <PinOff /> : <Pin />} {!tile.on ? t('apps.turnOn') : tile.pinned ? t('apps.unpin') : t('apps.pin')}
+        {tile.pinned ? <PinOff /> : <Pin />} {tile.pinned ? t('apps.unpin') : t('apps.pin')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={onCustomize}>
         <Palette /> {t('apps.customize')}
@@ -508,14 +503,12 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
             if (menu) menu()
             else if (!swallow.current) tile.open()
           }}
-          title={tile.on ? undefined : t('apps.offHint')}
           className="group/tile flex w-full flex-col items-center gap-2.5 rounded-2xl px-2 pt-4 pb-3 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="relative">
             <span
               className={cn(
                 'flex size-16 items-center justify-center overflow-hidden rounded-[22px] border bg-fill-1 text-foreground shadow-xs transition [&>svg]:size-7 [&>img]:size-full [&>img]:rounded-none group-hover/tile:scale-105',
-                !tile.on && 'opacity-35 grayscale',
               )}
             >
               {tile.icon}
@@ -523,8 +516,7 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
             {/* in the sidebar */}
             {tile.pinned && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-primary" title={t('apps.inSidebar')} data-testid="apps-pinned-dot" />}
           </span>
-          <span className={cn('w-full truncate text-center text-sm font-medium text-foreground', !tile.on && 'text-muted-foreground')}>{tile.name}</span>
-          {!tile.on && <span className="-mt-1.5 text-xs text-muted-foreground">{t('apps.off')}</span>}
+          <span className="w-full truncate text-center text-sm font-medium text-foreground">{tile.name}</span>
         </button>
       </div>
       {ctx.menu(items, { className: 'w-60' })}
@@ -604,7 +596,6 @@ function AppInspector({ tile, onClose }: { tile: Tile; onClose: () => void }) {
         <label className="flex cursor-pointer items-center gap-3 px-4 py-4">
           <span className="flex-1">
             <span className="block text-sm font-medium">{t('apps.inSidebar')}</span>
-            {!tile.on && <span className="block text-xs text-muted-foreground">{t('apps.offHint')}</span>}
           </span>
           <Switch checked={tile.pinned} onCheckedChange={() => tile.pin()} data-testid="apps-pin" />
         </label>

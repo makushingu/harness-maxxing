@@ -204,7 +204,7 @@ the app drawer of a phone, in two sections: **Features** and **Extensions**. Typ
 In the Windows layout it takes the whole screen over the desktop (blurred with the Glass material); a click on an empty spot closes it.
 
 Everything works straight away, there is no edit mode:
-- **click** an app to open it; a page that is switched off shows **Off** and opening it switches it on;
+- **click** an app to open it; a page switched off in **Settings -> Features** does not show here (switch it on there and it comes back at its place);
 - **drag** an app to move it, with the mouse or, on a touch screen, press a moment then move (a quick swipe still
   scrolls); Escape cancels a drag. Apps never move between Features and Extensions;
 - **right click** an app (on a touch screen: press a moment and lift without moving) for **Open**, **Add to the
