@@ -339,9 +339,10 @@ _cache: dict[str, Any] = {"at": 0.0, "data": None}
 async def _get(client: httpx.AsyncClient, url: str) -> Any:
     try:
         r = await client.get(url)
-        return r.json() if r.status_code == 200 else None
+        data = r.json() if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError):
         return None
+    return data if isinstance(data, dict) else None    # every answer read here is an object: [1] or "x" is none
 
 
 async def _caps(client: httpx.AsyncClient, base: str, name: str) -> list[str]:
@@ -378,13 +379,14 @@ async def _ollama(client: httpx.AsyncClient, base: str | None = None, source: st
     installed = bool(ver) or (not prefix and bool(shutil.which("ollama")))
     info = {"installed": installed, "running": bool(ver), "version": (ver or {}).get("version", ""),
             "url": base}
-    loaded = {m.get("name") for m in (ps or {}).get("models", []) if isinstance(m, dict)}
+    running = (ps or {}).get("models")
+    loaded = {m.get("name") for m in (running if isinstance(running, list) else []) if isinstance(m, dict)}
     found = [m for m in ((tags or {}).get("models", []) if isinstance(tags, dict) else [])
              if isinstance(m, dict) and isinstance(m.get("name"), str) and m["name"]]
     caps = await asyncio.gather(*[_caps(client, base, m["name"]) for m in found])
     models = []
     for m, c in zip(found, caps):
-        d = m.get("details") or {}
+        d = m.get("details") if isinstance(m.get("details"), dict) else {}
         models.append(_model(prefix + m["name"], source, base, "ollama", kind_of(m["name"], c), size=m.get("size") or 0,
                              family=d.get("family", ""), params=d.get("parameter_size", ""),
                              quant=d.get("quantization_level", ""), loaded=m["name"] in loaded,
@@ -426,7 +428,11 @@ async def discover(fresh: bool = False) -> dict:
     devs = await device_servers()
     async with client(httpx.Timeout(4.0, connect=0.8), devs) as cl:
         results = await asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added])
-        on_devices = await asyncio.gather(*[_device(cl, d) for d in devs])
+        on_devices = await asyncio.gather(*[_device(cl, d) for d in devs], return_exceptions=True)
+    for i, (srv, found) in enumerate(zip(devs, on_devices)):    # one odd device never hides every other model
+        if isinstance(found, BaseException):
+            log.warning("local models: device %s: %r", srv.get("device"), found)
+            on_devices[i] = None
     own_voice = await asyncio.to_thread(harness_models)
     info, models = results[0]
     seen = {m["id"] for m in models}
