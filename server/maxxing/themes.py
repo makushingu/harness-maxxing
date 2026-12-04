@@ -508,6 +508,14 @@ def _image(d: Path, name: Any, what: str, warn: list[str], cap: int = MAX_IMAGE)
     return name
 
 
+def _avif_brands(data: bytes) -> set[bytes]:
+    """The major and compatible brands of an AVIF's leading 'ftyp' box (an encoder may put 'mif1' first)."""
+    if data[4:8] != b"ftyp":
+        return set()
+    end = min(int.from_bytes(data[0:4], "big"), len(data))
+    return {data[8:12]} | {data[i:i + 4] for i in range(16, end - 3, 4)}
+
+
 def _avif_dimensions(data: bytes) -> tuple[int, int] | None:
     """The largest (width, height) of the 'ispe' boxes of an AVIF (one per image item: grid tiles, thumbnails)."""
     sizes, i = [], data.find(b"ispe")
@@ -526,7 +534,7 @@ def _image_problem(f: Path, px: int) -> str | None:
         return "cannot be read"
     want = IMAGE_TYPES[f.suffix.lower()]
     if want == "image/avif":
-        kind = "image/avif" if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis") else None
+        kind = "image/avif" if _avif_brands(data) & {b"avif", b"avis"} else None
         dims = _avif_dimensions(data) if kind else None
     else:
         kind, dims = profile_photo.sniff(data), profile_photo.dimensions(data)

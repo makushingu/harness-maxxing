@@ -209,6 +209,15 @@ def _avif(w: int, h: int) -> bytes:
             + w.to_bytes(4, "big") + h.to_bytes(4, "big"))
 
 
+def test_an_avif_whose_major_brand_is_mif1_is_accepted(tmp_path):
+    f = tmp_path / "p.avif"                       # libavif and others write 'mif1' first, 'avif' among the compatible
+    f.write_bytes(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00avifmif1" + b"\x00\x00\x00\x14ispe\x00\x00\x00\x00"
+                  + (64).to_bytes(4, "big") + (64).to_bytes(4, "big"))
+    assert themes._image_problem(f, themes.MAX_LOGO_PX) is None
+    f.write_bytes(b"\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00heic")
+    assert themes._image_problem(f, themes.MAX_LOGO_PX) == "is not a avif image"
+
+
 def test_theme_images_too_large_in_pixels_or_of_another_type_are_refused(mx, client, tmp_path):
     bomb = _png(20000, 20000)                     # a few bytes that every tab would decode into 1.6 GB
     src = _theme(tmp_path / "src", "bomb", {"name": "Bomb", "base": "glass", "logo": "logo.png", "wallpaper": "w.png",
