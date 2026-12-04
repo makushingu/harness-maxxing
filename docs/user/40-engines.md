@@ -30,8 +30,8 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
 
 ## Which engine should I choose?
 
-- **Claude Code**: the default, and the only one with every feature and every protection (plan mode, the Ask me mode,
-  approvals, side questions, your rules in every mode). Pick it unless you have a reason not to.
+- **Claude Code**: the default, and the only one with every feature and every protection (its own sandbox, an agent's
+  own rules, your rules in every mode). Pick it unless you have a reason not to.
 - **Codex**: you already pay for ChatGPT, or want OpenAI models. Beta.
 - **OpenCode**: you want any model of any provider (free OpenRouter models included) with an API key. Beta.
 - **Kimi Code**, **DeepSeek Harness**, **Qwen Code**, **Mistral Vibe**, **Grok Build** or **Antigravity**: you want
@@ -42,7 +42,8 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   sign-in in a browser (SuperGrok, Google AI) are not supported yet; the table below does not list them, **Compare** in Settings -> Engine does,
   and each has its page.
 - **Maxxing Code**: you want an open source agent that reads Harness's folders as they are and applies your deny
-  rules itself, with any API key (OpenRouter's free models included, and many more providers). Beta.
+  rules itself, with any API key (OpenRouter's free models included, and many more providers). The closest to Claude
+  Code: plan mode, the Ask me mode, approvals, questions, side questions, Add to task, pictures and sub-agents. Beta.
 - Want rules (forbidden files, an agent's forbidden tools) on Codex or OpenCode? Use the **Sandbox** mode (see Rules
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
