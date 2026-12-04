@@ -41,3 +41,27 @@ def test_the_offer_reaches_an_app_that_can_update_only(dv, tmp_path):
     phone = _pair(dv, name="Pixel")
     assert dv.post(f"/api/devices/{phone['device_id']}/update").json()["status"] == "unsupported"
     assert dv.post("/api/devices/dev_nope/update").status_code == 404
+
+
+def test_local_sha_stale_after_inplace_copy_preserving_mtime(tmp_path, monkeypatch):
+    """A new local build of the same size copied over the old one with its date kept (`cp -p`): new hash."""
+    import os
+    import time
+
+    from maxxing.devices import dist
+    bins = tmp_path / "local-bins"
+    bins.mkdir()
+    monkeypatch.setenv("MAXXING_LINK_BIN_DIR", str(bins))
+    monkeypatch.setattr(dist, "FRESH_NS", 0)
+    app = bins / dist.TARGETS["linux-amd64"]
+    app.write_bytes(b"A" * 64)
+    st = app.stat()
+    _, _, first = dist.update_file("linux-amd64")
+    assert first == hashlib.sha256(b"A" * 64).hexdigest()
+    time.sleep(0.01)
+    with app.open("r+b") as w:                                  # same inode, same size
+        w.write(b"B" * 64)
+    os.utime(app, ns=(st.st_atime_ns, st.st_mtime_ns))         # the date kept, as `cp -p` does
+    _, _, again = dist.update_file("linux-amd64")
+    assert again == hashlib.sha256(b"B" * 64).hexdigest()
+

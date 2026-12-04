@@ -44,6 +44,16 @@ _verified: dict[str, tuple] = {}                    # a cached file already hash
 FRESH_NS = 2_000_000_000
 
 
+def _file_key(st: os.stat_result) -> tuple:
+    """What tells a file already hashed: its size, both dates (`cp -p` keeps the date, not the change time), its inode."""
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+
+
+def _settled(st: os.stat_result) -> bool:
+    """Written long enough ago for its hash to be remembered (see FRESH_NS)."""
+    return time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) >= FRESH_NS
+
+
 def _cached_ok(cache: Path, want: str) -> bool:
     """The cached app matches its checksum: hashed once (tens of MB), then known by its size, dates and inode."""
     try:
@@ -52,12 +62,12 @@ def _cached_ok(cache: Path, want: str) -> bool:
         return False
     if not cache.is_file():
         return False
-    key = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, want)
+    key = (*_file_key(st), want)
     if _verified.get(str(cache)) == key:
         return True
     with cache.open("rb") as f:
         ok = hashlib.file_digest(f, "sha256").hexdigest() == want
-    if ok and time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) >= FRESH_NS:
+    if ok and _settled(st):
         _verified[str(cache)] = key
     elif not ok:
         _verified.pop(str(cache), None)
@@ -144,14 +154,18 @@ _hashed: dict[str, tuple] = {}                     # a local build already hashe
 
 
 def _sha256(f: Path) -> str:
+    """The SHA-256 of a local build, remembered while it stays the same file (the rule of `_cached_ok`)."""
     st = f.stat()
-    key = (st.st_size, st.st_mtime_ns, st.st_ino)
+    key = _file_key(st)
     got = _hashed.get(str(f))
     if got and got[0] == key:
         return got[1]
     with f.open("rb") as fh:
         h = hashlib.file_digest(fh, "sha256").hexdigest()
-    _hashed[str(f)] = (key, h)
+    if _settled(st):
+        _hashed[str(f)] = (key, h)
+    else:
+        _hashed.pop(str(f), None)
     return h
 
 
