@@ -133,10 +133,16 @@ def decide(rid: str, action: str, note: str = "", value: str = "") -> dict:
     if d.get("key") and action == "done":
         if not value:
             raise AskError(400, "value_required", "Type the value to save")
-        from .. import vault
+        from .. import bus, vault
+        exists = vault.get(d["key"]) is not None
+        if exists != bool(d.get("key_exists")):          # created or deleted while the card waited: never replace
+            d["key_exists"] = exists                      # a key the card did not announce (its value and note)
+            bus.invalidate("devices", "sessions", "agents")
+            raise AskError(409, "key_changed", f"The key {d['key']} was {'created' if exists else 'deleted'} "
+                           "meanwhile: check the card again")
         try:
-            vault.put(d["key"], value, expose=None if vault.get(d["key"]) is not None else True,
-                      note=None if d.get("key_exists") else _clean(f"Typed on request of {_name(d)}")[:200])
+            vault.put(d["key"], value, expose=None if exists else True,
+                      note=None if exists else _clean(f"Typed on request of {_name(d)}")[:200], create=not exists)
         except vault.VaultError as e:
             raise AskError(400, e.code, str(e)) from None
         d["saved"] = True

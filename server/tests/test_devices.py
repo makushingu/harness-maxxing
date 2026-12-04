@@ -1230,3 +1230,32 @@ def test_a_secret_ask_refuses_the_name_of_a_secret_file(monkeypatch):
         assert e.value.code == "bad_key" and asks.pending(session="sess10") == []
     finally:
         vault_files.delete("SITE_FILE")
+
+
+def test_a_secret_ask_never_replaces_a_key_created_while_it_waited(monkeypatch):
+    """The card said "new key" (key_exists read at the request): a key of that name created meanwhile lost its value
+    and its note. The answer is refused, the card now says the key exists; answered again, the note is kept."""
+    import asyncio
+    from maxxing import vault
+    from maxxing.devices import asks
+    monkeypatch.setattr(asks, "_announce", lambda d: None)
+    vault.delete("API_TOKEN")
+
+    async def go():
+        t = asyncio.create_task(asks.ask("sess11", "web", {"id": "dev1", "name": "PC"}, "token", key="API_TOKEN"))
+        await asyncio.sleep(0.05)
+        a = asks.pending(session="sess11")[0]
+        assert a["key_exists"] is False
+        vault.put("API_TOKEN", "prod-value", note="prod token")
+        with pytest.raises(asks.AskError) as e:
+            asks.decide(a["id"], "done", "", "typed-value")
+        assert e.value.code == "key_changed" and vault.get("API_TOKEN") == "prod-value"
+        assert asks.pending(session="sess11")[0]["key_exists"] is True
+        asks.decide(a["id"], "done", "", "typed-value")
+        await t
+        assert vault.get("API_TOKEN") == "typed-value"
+        assert vault._vault()["API_TOKEN"]["note"] == "prod token"
+    try:
+        asyncio.run(go())
+    finally:
+        vault.delete("API_TOKEN")
