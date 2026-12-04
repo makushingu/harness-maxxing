@@ -105,11 +105,15 @@ def failure_kind(engine: str, text: str, error: str) -> str | None:
 
 def next_entry(chain: list[str], tried: list[str], engine: str, model: str) -> tuple[str, str] | None:
     """The first entry of the chain not tried yet for this message (nor the one that just failed), whose engine can
-    run here (installed, ready or beta)."""
+    run here (installed, ready or beta). An entry without a model is the engine whatever its model: it is used once
+    that engine ran (`tried` holds `engine:model`), so a chain never loops between engines."""
     used = set(tried) | {engine, f"{engine}:{model}" if model else engine}
+    used_engines = {t.split(":", 1)[0] for t in used}
     for e in chain:
         p = parse(e)
-        if p is not None and e not in used and ready(p[0]):
+        if p is None or e in used or (not p[1] and p[0] in used_engines):
+            continue
+        if ready(p[0]):
             return p
     return None
 
@@ -143,6 +147,8 @@ def plan(meta: dict, cfg: dict, agent: dict | None, item: dict, engine: str, mod
         return None
     tried = list((item.get("fallback") or {}).get("tried") or [])
     tried.append(f"{engine}:{model}" if model else engine)
+    if len(tried) > MAX_CHAIN:      # the first engine and every entry of the longest chain: spent
+        return None
     nxt = next_entry(chain, tried, engine, model)
     if nxt is None:
         return None

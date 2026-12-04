@@ -126,3 +126,26 @@ def test_an_engine_not_set_up_is_skipped(mx):
     assert fallback.ready("codex") is False
     assert fallback.next_entry(["codex"], [], "claude-code", "") is None
     assert fallback.next_entry(["codex", "claude-code:sonnet"], [], "claude-code", "") == ("claude-code", "sonnet")
+
+
+def test_a_chain_never_loops_between_engines(monkeypatch):
+    """Every engine at its limit: each entry is tried once, then the chain is spent (it used to go codex, opencode,
+    codex, opencode... for ever, the tried list holding `engine:model` and the entry only `engine`)."""
+    from maxxing.sessions import store
+    monkeypatch.setattr(fallback, "ready", lambda eid: True)
+    monkeypatch.setattr(fallback, "failure_kind", lambda *a: "limit")
+    monkeypatch.setattr(store, "unattended", lambda meta: True)
+    models = {"claude-code": "opus", "codex": "gpt-5", "opencode": "local/qwen3:8b"}
+    for chain, first, want in ((["codex", "opencode"], "claude-code", ["codex", "opencode"]),
+                               (["codex", "claude-code"], "claude-code", ["codex"])):
+        item: dict = {"kind": "user"}
+        engine, seen = first, []
+        for _ in range(10):
+            nxt = fallback.plan({"fallback": chain}, {}, None, item, engine, models[engine], "", "")
+            if nxt is None:
+                break
+            item, engine = nxt, nxt["fallback"]["engine"]
+            seen.append(engine)
+        assert seen == want, chain
+    # an entry with its own model is still another choice for an engine that ran with a different one
+    assert fallback.next_entry(["claude-code:sonnet"], ["claude-code:opus"], "codex", "gpt-5") == ("claude-code", "sonnet")
