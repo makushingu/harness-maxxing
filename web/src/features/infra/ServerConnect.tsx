@@ -45,7 +45,7 @@ export function ConnectVps({ r, compact }: { r: InfraResource; compact?: boolean
       </div>
     )
   return (
-    <div className="grid gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3" data-testid="infra-connect-vps">
+    <div className="grid gap-2" data-testid="infra-connect-vps">
       <p className="flex items-center gap-2 text-sm font-medium">
         <Plug className="size-4 text-primary" /> {t('infra.srv.connectTitle')}
       </p>
@@ -78,7 +78,7 @@ export function ServerSettings({ r }: { r: InfraResource }) {
       remove.mutate({ name })
   }
   return (
-    <div className="grid gap-2 rounded-xl border p-3" data-testid="infra-server-settings">
+    <div className="grid gap-2" data-testid="infra-server-settings">
       <FormField label={t('infra.srv.label')} hint={t('infra.srv.labelHint', { name: mask(name) })}>
         <Input value={hide ? mask(label) : label} readOnly={hide} onChange={(e) => setLabel(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} className="h-8 text-xs" />
       </FormField>
@@ -196,7 +196,7 @@ export function RemoveDomain({ name }: { name: string }) {
   const t = useT()
   const remove = useInfraDomainRemove()
   return (
-    <div className="grid gap-1.5 rounded-xl border p-3">
+    <div className="grid gap-1.5">
       <p className="text-[13px] text-muted-foreground">{t('infra.dom.addedHint')}</p>
       <Button variant="ghost" size="sm" className="justify-self-start text-destructive" loading={remove.isPending} onClick={() => remove.mutate({ name })}>
         <Unplug /> {t('infra.dom.remove')}

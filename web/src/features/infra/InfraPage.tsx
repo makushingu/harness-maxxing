@@ -3,27 +3,24 @@
 // Read-only, except connecting / renaming the other servers (ServerConnect); other changes go through the chat ("Ask Claude"). The tab and the open resource are in the URL
 // (?tab=sites&id=<resource id>), so a notification or a chat block can point to one.
 import * as React from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import { AlertTriangle, ArrowUpRight, Cloud, Eye, EyeOff, FolderGit2, HelpCircle, LayoutGrid, Mail, MessageSquarePlus, Network, RefreshCw, Server, ServerCog, Settings2 } from 'lucide-react'
-import { useCreateSession, useInfra, useInfraAnnotate, useInfraRefresh, useSettings, useWorkspace } from '@/lib/queries'
+import { Link, useSearchParams } from 'react-router'
+import { AlertTriangle, Cloud, Eye, EyeOff, HelpCircle, LayoutGrid, Mail, Network, RefreshCw, Server, ServerCog, Settings2 } from 'lucide-react'
+import { useInfra, useInfraRefresh, useSettings, useWorkspace } from '@/lib/queries'
 import type { InfraKind, InfraResource, InfraView } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
-import { fmtBytes, fmtRelative } from '@/lib/format'
+import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { tDyn, useLang, useT, type TFn } from '@/i18n'
-import {
-  Badge, Button, Dialog, DialogContent, DialogTitle, EmptyState, Input, Select, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle,
-  Sensitive, Skeleton, StatusDot, Switch, Textarea, useMask, usePresentation,
-} from '@/components/ui'
+import { tDyn, useLang, useT } from '@/i18n'
+import { Button, Dialog, DialogContent, DialogTitle, EmptyState, Select, Sensitive, Skeleton, useMask } from '@/components/ui'
 import { Page } from '@/components/shell/Page'
 import { PageList, type ListSearch } from '@/components/shell/PageList'
-import { KIND_ICON, STATUS_TONE, locationLabel, providerName, rememberServers, statusText, subtitle } from './shared'
+import { KIND_ICON, rememberServers, subtitle } from './shared'
 import { PlaceIcon, PlaceName, PlaceTag, ResourceRow, TypeView, placeCounts } from './TypeView'
 import { placeInfo, placeOf } from './places'
-import { AddDomain, AddServer, ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
+import { AddDomain, AddServer, ConnectVps } from './ServerConnect'
 import { HowItWorks, ServerCard, SourcesPanel } from './Overview'
 import { MailInfra } from './MailInfra'
-import { AppPanel } from './AppPanel'
+import { ResourceDetail, useDetailHead } from './ResourceDetail'
 
 type Tab = 'overview' | 'problems' | 'sites' | 'databases' | 'buckets' | 'docker' | 'domains' | 'servers' | 'mail'
 type KindTab = Exclude<Tab, 'overview' | 'problems' | 'mail'>
@@ -234,277 +231,6 @@ function Overview({ v, items, all, byId, onOpen, onPlace, onTab }: { v: InfraVie
   )
 }
 
-function KV({ k, children }: { k: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{k}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </>
-  )
-}
-
-function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
-  const d = r.details
-  const rows: [React.ReactNode, React.ReactNode][] = []
-  const add = (k: React.ReactNode, v: React.ReactNode) => v !== undefined && v !== null && v !== '' && rows.push([k, v])
-  if (r.kind === 'site') {
-    add(t('infra.d.type'), tDyn(t, `infra.siteKind.${d.kind}`, d.kind))
-    add(t('infra.d.target'), (d.upstreams || []).join(', ') || d.root || d.redirect)
-    for (const s of d.services || [])
-      add(
-        t('infra.d.service'),
-        <span className="font-mono text-xs">
-          :{s.port} {s.unit || (s.container ? `docker ${s.container}` : s.process)}
-          {s.cwd && <span className="block text-muted-foreground">{s.cwd}</span>}
-        </span>,
-      )
-    if (d.cert?.expires) add(t('infra.d.cert'), t('infra.certLeft', { count: d.cert.days_left, issuer: d.cert.issuer || '' }))
-    if (d.dns?.length) add('DNS', d.dns.map((x: { type: string; content: string }) => `${x.type} ${x.content}`).join(', '))
-  }
-  if (r.kind === 'database' || r.kind === 'bucket') {
-    add(t('infra.d.engine'), d.engine)
-    add(t('infra.d.size'), d.size != null ? fmtBytes(d.size) : d.bytes != null ? fmtBytes(d.bytes) : null)
-    add(t('infra.d.owner'), d.owner)
-    add(t('infra.d.container'), d.container)
-    add(t('infra.d.port'), d.port)
-    add(t('infra.d.path'), d.path && <span className="font-mono text-xs">{d.path}</span>)
-    add(t('infra.d.endpoint'), d.s3_endpoint)
-    if (d.backup) add(t('infra.d.backup'), d.backup.ok ? fmtRelative(d.backup.at, lang) : <span className="text-destructive">{d.backup.error}</span>)
-  }
-  if (r.kind === 'domain') {
-    add(t('infra.d.registrar'), providerName(d.registrar, t))
-    add(t('infra.d.expires'), d.expires ? `${new Date(d.expires * 1000).toLocaleDateString(lang)}${d.auto_renew ? ` · ${t('infra.autoRenew')}` : ''}` : null)
-    add('DNS', providerName(d.dns, t))
-    add(t('infra.d.ns'), (d.name_servers || []).join(', '))
-    add(t('infra.d.hostedBy'), providerName(d.hosted_by, t))
-    if (d.unused_zone) add(t('infra.d.unusedZone'), <span className="text-muted-foreground">{t('infra.unusedZone', { name: providerName(d.unused_zone, t) })}</span>)
-    if (d.www_hosted_by && d.www_hosted_by !== d.hosted_by) add(<>www.<Sensitive>{r.name}</Sensitive></>, providerName(d.www_hosted_by, t))
-    if (d.dns_error) add('DNS', <span className="text-warning">{tDyn(t, `infra.why.${d.dns_error}`, d.dns_error)}</span>)
-    if (d.records?.length)
-      add(
-        t('infra.d.records'),
-        <span className="grid gap-0.5 font-mono text-[11px]">
-          {d.records.slice(0, 40).map((x: { type: string; name: string; content: string }, i: number) => (
-            <span key={i}>
-              {x.type} {x.name} → {x.content}
-            </span>
-          ))}
-        </span>,
-      )
-  }
-  if (r.kind === 'server') {
-    add(t('infra.d.host'), d.host || d.hostname)
-    add('IP', (d.ips || []).join(', '))
-    add(t('infra.d.os'), d.os)
-    add('CPU', d.cpus)
-    add(t('infra.d.memory'), d.mem_total ? `${fmtBytes(d.mem_available)} / ${fmtBytes(d.mem_total)}` : null)
-    add(t('infra.d.disk'), d.disk_total ? `${fmtBytes(d.disk_free)} / ${fmtBytes(d.disk_total)}` : null)
-    add(t('infra.d.load'), d.load?.join(' '))
-    add(t('infra.d.web'), (d.web_servers || []).join(', '))
-    if (d.hostinger) add('Hostinger', `${d.hostinger.plan || ''} · ${d.hostinger.state || ''}`)
-    if (d.not_connected) add('SSH', <span className="text-warning">{t('infra.notConnected')}</span>)
-  }
-  if (r.kind === 'app') {
-    add(t('infra.d.folder'), d.compose_dir && <span className="font-mono text-xs">{d.compose_dir}</span>)
-    for (const c of d.containers || [])
-      add(
-        c.service || t('infra.d.container'),
-        <span className="grid text-xs">
-          <span className="font-mono">{c.image}</span>
-          <span className="text-muted-foreground">
-            {[c.status, c.mem && `RAM ${c.mem}`, c.cpu_pct && `CPU ${c.cpu_pct}`].filter(Boolean).join(' · ')}
-          </span>
-        </span>,
-      )
-  }
-  if (r.kind === 'worker') add(t('infra.d.routes'), (d.routes || []).join(', '))
-  if (r.kind === 'pages') {
-    add(t('infra.d.deployed'), d.deployed ? fmtRelative(d.deployed, lang) : null)
-    add(t('infra.d.framework'), d.framework)
-    add(t('infra.d.team'), d.team)
-  }
-  if (d.platform && r.kind === 'database') add(t('infra.d.region'), d.region)
-  if (!rows.length) return null
-  return (
-    <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-      {rows.map(([k, v], i) => (
-        <KV key={i} k={k}>
-          <Sensitive length={12}>{v}</Sensitive>
-        </KV>
-      ))}
-    </dl>
-  )
-}
-
-function AskClaude({ r }: { r: InfraResource }) {
-  const mask = useMask()
-  const t = useT()
-  const navigate = useNavigate()
-  const { data: ws } = useWorkspace()
-  const create = useCreateSession()
-  const [q, setQ] = React.useState('')
-  const topics = (ws?.projects || []).flatMap((p) => p.topics.map((tp) => ({ project: p.name, path: tp.path, label: `${p.name}/${tp.name}` })))
-  const fallback = topics.find((tp) => tp.path.endsWith('/topics/inbox'))?.path || topics[0]?.path || ''
-  const [topic, setTopic] = React.useState(() => topics.find((tp) => tp.project === r.project)?.path || fallback)
-  React.useEffect(() => {
-    if (!topic && fallback) setTopic(topics.find((tp) => tp.project === r.project)?.path || fallback)
-  }, [topic, fallback, topics, r.project])
-  const send = () => {
-    const ctx = [
-      `Infra resource \`${r.id}\` (${r.kind} "${r.name}", ${locationLabel(r.location, t)}${r.urls[0] ? `, ${r.urls[0]}` : ''}).`,
-      `Status: ${r.status}${r.status_detail ? ` (${r.status_detail})` : ''}. Details: \`maxxing infra list --json\` (skill maxxing-infra).`,
-      '',
-      q.trim(),
-    ].join('\n')
-    create.mutate({ path: topic, title: `${r.name}`.slice(0, 60), message: ctx }, { onSuccess: (s) => navigate(`/sessions/${s.id}`) })
-  }
-  return (
-    <div className="grid gap-2 rounded-xl border bg-card p-3">
-      <p className="flex items-center gap-2 text-sm font-medium">
-        <MessageSquarePlus className="size-4" /> {t('infra.ask')}
-      </p>
-      <Textarea value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('infra.askPlaceholder')} rows={3} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={topic || undefined} onValueChange={setTopic} options={topics.map((tp) => ({ value: tp.path, label: mask(tp.label) }))} className="h-8 w-auto max-w-56 text-xs" aria-label={t('infra.askTopic')} />
-        <Button size="sm" className="ml-auto" disabled={!q.trim() || !topic} loading={create.isPending} onClick={send}>
-          {t('infra.askSend')}
-        </Button>
-      </div>
-      {create.error && <p className="text-xs text-destructive">{errorMessage(create.error)}</p>}
-    </div>
-  )
-}
-
-function Detail({ r, v, byId, onOpen, projects }: { r: InfraResource; v: InfraView; byId: Map<string, InfraResource>; onOpen: (id: string) => void; projects: string[] }) {
-  const t = useT()
-  const hide = usePresentation()
-  const mask = useMask()
-  const lang = useLang()
-  const annotate = useInfraAnnotate()
-  const [note, setNote] = React.useState(r.note)
-  React.useEffect(() => setNote(r.note), [r.id, r.note])
-  const d = r.details
-  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter(Boolean) as { git: string | null; github: string | null; path?: string }[]
-  const dashboard = d.dashboard || d.hostinger_dashboard
-  const links = r.links.map((id) => byId.get(id)).filter(Boolean) as InfraResource[]
-  const Icon = KIND_ICON[r.kind]
-  return (
-    <>
-      <SheetHeader>
-        <SheetTitle className="flex items-center gap-2 pr-8">
-          <Icon className="size-4 shrink-0 text-primary" />
-          <span className="truncate">
-            <Sensitive length={14}>{r.name}</Sensitive>
-          </span>
-        </SheetTitle>
-        <SheetDescription className="flex flex-wrap items-center gap-2">
-          <StatusDot tone={STATUS_TONE[r.status]} />
-          <span>{statusText(r, t)}</span>
-          <span>·</span>
-          <span>
-            <PlaceName p={placeInfo(r.location, v, t)} />
-          </span>
-          <span>·</span>
-          <span>{tDyn(t, `infra.kind.${r.kind}`, r.kind)}</span>
-          {r.declared && <Badge variant="muted">{t('infra.declared')}</Badge>}
-        </SheetDescription>
-      </SheetHeader>
-      <SheetBody className="grid content-start gap-4">
-        {r.missing && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[13px]">{t('infra.missingHint')}</p>}
-        {r.urls.length > 0 && !hide && (
-          <div className="grid gap-1">
-            {r.urls.map((u) => {
-              const c = (d.checks || []).find((x: { url: string }) => x.url === u)
-              return (
-                <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline pointer-coarse:min-h-10">
-                  {c && <StatusDot tone={STATUS_TONE[c.status as 'ok']} />}
-                  {u} <ArrowUpRight className="size-3.5" />
-                  {c?.code && <span className="text-xs text-muted-foreground">{c.code} · {c.ms} ms</span>}
-                </a>
-              )
-            })}
-          </div>
-        )}
-        <Details r={r} t={t} lang={lang} />
-        {r.kind === 'app' && <AppPanel r={r} />}
-        {r.kind === 'server' && d.not_connected && <ConnectVps r={r} />}
-        {r.kind === 'domain' && d.added && <RemoveDomain name={r.name} />}
-        {r.kind === 'server' && d.server && r.location !== 'local' && <ServerSettings r={r} />}
-        <div className="flex flex-wrap gap-2">
-          {repos.map((rp, i) =>
-            rp.git ? (
-              <Button key={i} variant="outline" size="sm" asChild>
-                <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
-                  <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
-                </Link>
-              </Button>
-            ) : null,
-          )}
-          {dashboard && (
-            <Button variant="outline" size="sm" asChild>
-              <a href={dashboard} target="_blank" rel="noopener noreferrer">
-                {d.platform ? providerName(d.platform, t) : d.hostinger_dashboard && !d.dashboard ? 'Hostinger' : 'Cloudflare'} <ArrowUpRight />
-              </a>
-            </Button>
-          )}
-        </div>
-        {links.length > 0 && (
-          <div className="grid gap-1.5">
-            <p className="text-xs font-medium text-muted-foreground">{t('infra.linked')}</p>
-            <ul className="grid gap-1">
-              {links.map((l) => {
-                const LIcon = KIND_ICON[l.kind]
-                return (
-                  <li key={l.id}>
-                    <button type="button" onClick={() => onOpen(l.id)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] hover:bg-muted pointer-coarse:min-h-10">
-                      <StatusDot tone={STATUS_TONE[l.status]} />
-                      <LIcon className="size-3.5 text-muted-foreground" />
-                      <span className="truncate">
-                        <Sensitive length={12}>{l.name}</Sensitive>
-                      </span>
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                        <PlaceName p={placeInfo(l.location, v, t)} />
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        )}
-        <div className="grid gap-2 rounded-xl border p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t('infra.project')}</span>
-            <Select
-              value={r.project || '_none'}
-              onValueChange={(v) => annotate.mutate({ id: r.id, project: v === '_none' ? '' : v })}
-              options={[{ value: '_none', label: t('infra.noProject') }, ...projects.map((p) => ({ value: p, label: mask(p) }))]}
-              className="h-8 w-auto min-w-36 text-xs pointer-coarse:h-10"
-              aria-label={t('infra.project')}
-            />
-            <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-              {t('infra.hide')}
-              <Switch checked={r.hidden} onCheckedChange={(v) => annotate.mutate({ id: r.id, hidden: v })} />
-            </label>
-          </div>
-          <Input
-            value={hide ? mask(note) : note}
-            readOnly={hide}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => note !== r.note && annotate.mutate({ id: r.id, note })}
-            placeholder={t('infra.notePlaceholder')}
-            className="h-8 text-xs"
-          />
-        </div>
-        <AskClaude key={r.id} r={r} />
-        <p className="font-mono text-[11px] break-all text-muted-foreground">
-          <Sensitive length={20}>{r.id}</Sensitive>
-        </p>
-      </SheetBody>
-    </>
-  )
-}
-
 export default function InfraPage() {
   const t = useT()
   const lang = useLang()
@@ -554,6 +280,10 @@ export default function InfraPage() {
   const kindTab = (TABS as string[]).includes(tab) ? (tab as KindTab) : null
   const tabItems = kindTab ? visible.filter((r) => TAB_KINDS[kindTab].includes(r.kind)) : []
 
+  // the page's title is the entry picked in the list (its name is in the list's head), like every page with a list
+  const heading = tab === 'servers' ? t('infra.nav.places') : tab === 'problems' ? t('infra.problems') : tab === 'mail' ? t('infra.mail.tab') : t(`infra.tab.${tab}`)
+  const detail = useDetailHead(open, v, () => set({ id: null }), t('infra.backTo', { name: heading }))
+
   if (settings && !on)
     return (
       <Page title={t('infra.title')} description={t('infra.desc')}>
@@ -572,14 +302,17 @@ export default function InfraPage() {
       </Page>
     )
 
-  // the page's title is the entry picked in the list (its name is in the list's head), like every page with a list
-  const heading = tab === 'servers' ? t('infra.nav.places') : tab === 'problems' ? t('infra.problems') : tab === 'mail' ? t('infra.mail.tab') : t(`infra.tab.${tab}`)
   return (
     <Page
-      title={kindTab && v ? `${heading} · ${tabItems.length}` : heading}
-      description={v?.generated_at ? <span title={v.took_ms ? `${(v.took_ms / 1000).toFixed(1)} s` : ''}>{t('infra.updated', { when: fmtRelative(v.generated_at, lang) })} · {t('infra.every', { count: v.refresh_min || 15 })}</span> : t('infra.desc')}
+      title={detail ? detail.title : kindTab && v ? `${heading} · ${tabItems.length}` : heading}
+      sensitiveTitle={detail?.sensitiveTitle}
+      leading={detail?.leading}
+      description={detail ? detail.description : v?.generated_at ? <span title={v.took_ms ? `${(v.took_ms / 1000).toFixed(1)} s` : ''}>{t('infra.updated', { when: fmtRelative(v.generated_at, lang) })} · {t('infra.every', { count: v.refresh_min || 15 })}</span> : t('infra.desc')}
       width="wide"
       actions={
+        detail ? (
+          detail.actions
+        ) : (
         <>
           {tab !== 'mail' && (
             <>
@@ -603,6 +336,7 @@ export default function InfraPage() {
           </Button>
           {tab === 'domains' ? <AddDomain /> : <AddServer />}
         </>
+        )
       }
     >
       {isLoading ? (
@@ -624,7 +358,9 @@ export default function InfraPage() {
                 <AlertTriangle className="size-4" /> <Sensitive length={20}>{v.error}</Sensitive>
               </p>
             )}
-            {tab === 'overview' ? (
+            {open ? (
+              <ResourceDetail key={open.id} r={open} v={v} byId={byId} onOpen={(id) => set({ id, tab: tabOf(byId.get(id)!.kind) })} projects={projects} />
+            ) : tab === 'overview' ? (
               <Overview v={v} items={visible} all={all} byId={byId} onOpen={(id) => set({ id })} onPlace={(x, at) => set({ tab: x, at })} onTab={(x) => set({ tab: x, at: null })} />
             ) : tab === 'mail' ? (
               <MailInfra />
@@ -670,9 +406,6 @@ export default function InfraPage() {
           <HowItWorks extra={tab === 'servers' ? t('infra.srv.tabHint') : tab === 'domains' ? t('infra.dom.tabHint') : tab === 'overview' ? t('infra.place.matrixHint') : undefined} />
         </DialogContent>
       </Dialog>
-      <Sheet open={!!open} onOpenChange={(o) => !o && set({ id: null })}>
-        <SheetContent className="w-full sm:max-w-lg">{open && <Detail r={open} v={v!} byId={byId} onOpen={(id) => set({ id, tab: tabOf(byId.get(id)!.kind) })} projects={projects} />}</SheetContent>
-      </Sheet>
     </Page>
   )
 }

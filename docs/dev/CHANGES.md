@@ -27,6 +27,12 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   only with `--restart`. API: `GET /api/infra/apps/{name}`, `/logs`, `POST /api/infra/apps/{name}/{start|stop|restart|page|unpage}`.
 - Tests: `tests/test_infra_docker.py` (fake docker binary); conftest points `MAXXING_APPS_DIR`, `MAXXING_DOCKER_BIN`
   and `MAXXING_DOCKER_DAEMON_JSON` into tmp for every test.
+- Infra web: the resource detail is no longer a `Sheet`. `features/infra/ResourceDetail.tsx` renders it in the page body
+  in place of the tab content when `?id=` is set (`useDetailHead` gives the page header: back button, name, status line,
+  Open / repository / dashboard). Same blocks for every kind (`Block`: Details, Manage, Linked to, Organize, Ask Claude),
+  two columns from `lg`. `AppPanel`, `ConnectVps`, `ServerSettings`, `RemoveDomain` lost their own frame (the block
+  draws it); the Docker logs dialog became an inline toggle. i18n: `infra.sec.*`, `infra.backTo`, `infra.openSite`,
+  `infra.app.hideLogs`; `infra.app.logsTitle` removed.
 
 ## 2.0.1 - 2026-12-04
 

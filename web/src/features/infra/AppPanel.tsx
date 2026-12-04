@@ -1,4 +1,4 @@
-// Detail panel of a Docker app (Infra -> Docker): the buttons of an app installed by `maxxing infra app add`
+// "Manage" block of a Docker app on its Infra page (Infra -> Docker): the buttons of an app installed by `maxxing infra app add`
 // (start / stop / restart, logs, a page of Harness that shows it). Other containers are read-only.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
@@ -7,28 +7,22 @@ import { useInfraApp, useInfraAppAction, useInfraAppLogs } from '@/lib/queries'
 import type { InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { useT } from '@/i18n'
-import { Badge, Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 
-function Logs({ name, open, onOpenChange }: { name: string; open: boolean; onOpenChange: (v: boolean) => void }) {
+/** The last lines of the app's logs, in the page (refreshed while shown). */
+function Logs({ name }: { name: string }) {
   const t = useT()
-  const { data, error, isLoading } = useInfraAppLogs(name, open)
+  const { data, error, isLoading } = useInfraAppLogs(name, true)
   const pre = React.useRef<HTMLPreElement>(null)
   React.useEffect(() => {
     if (pre.current) pre.current.scrollTop = pre.current.scrollHeight
   }, [data?.logs])
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
-        <DialogTitle>{t('infra.app.logsTitle', { name })}</DialogTitle>
-        {error ? (
-          <p className="text-sm text-destructive">{errorMessage(error)}</p>
-        ) : (
-          <pre ref={pre} className="max-h-[65vh] overflow-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all" data-testid="infra-app-logs">
-            {isLoading ? '…' : data?.logs || t('infra.app.noLogs')}
-          </pre>
-        )}
-      </DialogContent>
-    </Dialog>
+  return error ? (
+    <p className="text-sm text-destructive">{errorMessage(error)}</p>
+  ) : (
+    <pre ref={pre} className="max-h-[60vh] min-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all" data-testid="infra-app-logs">
+      {isLoading ? '…' : data?.logs || t('infra.app.noLogs')}
+    </pre>
   )
 }
 
@@ -59,7 +53,7 @@ export function AppPanel({ r }: { r: InfraResource }) {
     )
   const busy = (verb: string) => act.isPending && act.variables?.verb === verb
   return (
-    <div className="grid gap-2.5 rounded-xl border bg-card p-3" data-testid="infra-app-panel">
+    <div className="grid gap-3" data-testid="infra-app-panel">
       <div className="flex items-center gap-2">
         <Badge variant="muted">{t('infra.app.managed')}</Badge>
         {app && (
@@ -83,11 +77,12 @@ export function AppPanel({ r }: { r: InfraResource }) {
             <Play /> {t('infra.app.start')}
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => setLogs(true)}>
-          <FileText /> {t('infra.app.logs')}
+        <Button size="sm" variant={logs ? 'secondary' : 'outline'} aria-pressed={logs} onClick={() => setLogs((x) => !x)} data-testid="infra-app-logs-toggle">
+          <FileText /> {logs ? t('infra.app.hideLogs') : t('infra.app.logs')}
         </Button>
       </div>
-      <div className="grid gap-1.5 border-t pt-2.5">
+      {logs && <Logs name={name} />}
+      <div className="grid gap-1.5 border-t pt-3">
         <div className="flex flex-wrap gap-2">
           {page ? (
             <>
@@ -112,7 +107,6 @@ export function AppPanel({ r }: { r: InfraResource }) {
         </p>
       ))}
       {(act.error || error) && <p className="text-xs text-destructive">{errorMessage(act.error || error)}</p>}
-      <Logs name={name} open={logs} onOpenChange={setLogs} />
     </div>
   )
 }
