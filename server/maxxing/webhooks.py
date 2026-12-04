@@ -452,6 +452,9 @@ def update(hid: str, spec: dict) -> dict:
             s.pop("secret", None)
         elif _is_phone(old) and not _is_phone(h):
             s.pop("secret", None)                 # only its hash is kept: never usable as an HMAC key, set a new one
+        elif (old["trigger"]["kind"] == "in" and not _is_phone(h)
+              and old["trigger"].get("source", "generic") != h["trigger"]["source"]):
+            s.pop("secret", None)                 # another service signs with its own secret: the old one is not it
         made = ""
         was_generic_in = old["trigger"]["kind"] == "in" and old["trigger"].get("source") == "generic"
         was_signed = was_generic_in and not old["trigger"].get("unsigned")   # unsigned unticked: now wants a secret
