@@ -58,13 +58,16 @@ def check_key(key: str) -> str:
     key = str(key or "").strip()
     if not key:
         return ""
-    from .. import vault
+    from .. import config, vault
     try:
         vault.check_name(key)
     except vault.VaultError as e:
         raise AskError(400, "bad_key", f"key {key!r}: {e}") from None
     if vault.internal(key):
         raise AskError(400, "bad_key", f"{key} is kept by Harness for itself")
+    files = config.load_secrets().get("vault_files")
+    if isinstance(files, dict) and key in files:      # vault.put would refuse the answer (name_taken)
+        raise AskError(400, "bad_key", f"{key} is a secret file, not a key")
     return key
 
 

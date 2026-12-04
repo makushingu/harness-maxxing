@@ -1215,3 +1215,18 @@ def test_a_secret_ask_saves_the_value_in_the_vault_and_never_tells_it(monkeypatc
         asyncio.run(go())
     finally:
         vault.delete("SITE_COOKIE")
+
+
+def test_a_secret_ask_refuses_the_name_of_a_secret_file(monkeypatch):
+    """A secret file's name was accepted, then the answer failed with name_taken and the card could only be skipped."""
+    import asyncio
+    from maxxing import vault_files
+    from maxxing.devices import asks
+    monkeypatch.setattr(asks, "_announce", lambda d: None)
+    vault_files.put("SITE_FILE", b"blob", filename="site.pem")
+    try:
+        with pytest.raises(asks.AskError) as e:
+            asyncio.run(asks.ask("sess10", "web", {"id": "dev1", "name": "PC"}, "go", key="SITE_FILE"))
+        assert e.value.code == "bad_key" and asks.pending(session="sess10") == []
+    finally:
+        vault_files.delete("SITE_FILE")
