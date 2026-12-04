@@ -415,7 +415,13 @@ class Hub:
             raise DeviceError("refused", "this device is not accepted yet")
         if c.paused:
             raise DeviceError("paused", "paused on the device")
-        return await self._open(c, {"t": "stream", "kind": kind, **fields}, kind)
+        s = await self._open(c, {"t": "stream", "kind": kind, **fields}, kind)
+        try:                                           # a mode changed while it opened found no stream to close
+            await self.need(device_id, STREAM_FUNCTION[kind])
+        except BaseException:
+            await s.close()
+            raise
+        return s
 
     async def _open(self, c: Conn, msg: dict, kind: str):
         from . import relay

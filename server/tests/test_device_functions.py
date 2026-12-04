@@ -290,6 +290,39 @@ def test_the_owner_opens_a_terminal_on_the_device(dv):
             assert t.receive()["code"] == 4401                     # another origin
 
 
+def test_a_mode_changed_while_a_terminal_opens_closes_it(dv, monkeypatch):
+    """View only set between the check of the terminal and the opening of its stream (functions_changed found no stream
+    to close then): the new stream is closed, on the device too, and the terminal refused."""
+    from maxxing.devices import hub as hubmod
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    h = hubmod.hub()
+    real, calls = h.need, []
+
+    async def need(device_id, f):
+        dev = await real(device_id, f)
+        if f == "terminal" and not calls:
+            calls.append(1)
+            store.update(device_id, mode="view")                 # the owner's PUT lands right here
+            await h.functions_changed(device_id)
+        return dev
+
+    monkeypatch.setattr(h, "need", need)
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "terminal"])
+        _online(dv, did)
+        cookie = security.make_cookie()
+        dv.cookies.set(security.COOKIE, cookie)
+        tok = dv.post("/api/devices/live-token").json()["token"]
+        with dv.websocket_connect(f"/api/devices/{did}/terminal?t={tok}", headers={"origin": "http://testserver"}) as t:
+            m = t.receive()
+            assert m["type"] == "websocket.close" and m["code"] == 4403, m
+        wait_for(lambda: d.of("stream"), 5)
+        opened = d.of("stream")[-1]
+        wait_for(lambda: opened["c"] in d.ends, 5)
+        assert not hubmod.hub().conns[did].streams
+
+
 def test_the_models_of_a_computer_reach_local_models(dv, monkeypatch):
     from maxxing import local_models as lm
     srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeOllama)         # Ollama "on the laptop"
