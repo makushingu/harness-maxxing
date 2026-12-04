@@ -16,6 +16,7 @@ import tempfile
 import time
 import threading
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import quote
 
 from . import DevicesError, home, store
@@ -153,30 +154,37 @@ def app_file(target: str) -> Path:
 _hashed: dict[str, tuple] = {}                     # a local build already hashed, while it stays the same file
 
 
-def _sha256(f: Path) -> str:
-    """The SHA-256 of a local build, remembered while it stays the same file (the rule of `_cached_ok`)."""
-    st = f.stat()
+def _sha256(fh: BinaryIO, path: Path) -> str:
+    """The SHA-256 of an open local build, remembered while it stays the same file (the rule of `_cached_ok`)."""
+    st = os.fstat(fh.fileno())
     key = _file_key(st)
-    got = _hashed.get(str(f))
+    got = _hashed.get(str(path))
     if got and got[0] == key:
         return got[1]
-    with f.open("rb") as fh:
-        h = hashlib.file_digest(fh, "sha256").hexdigest()
+    fh.seek(0)
+    h = hashlib.file_digest(fh, "sha256").hexdigest()
+    fh.seek(0)
     if _settled(st):
-        _hashed[str(f)] = (key, h)
+        _hashed[str(path)] = (key, h)
     else:
-        _hashed.pop(str(f), None)
+        _hashed.pop(str(path), None)
     return h
 
 
-def update_file(target: str) -> tuple[Path, str, str]:
-    """(the generic app, its version, its SHA-256) for a paired computer updating itself (blocking: may download
-    it). Desktop only: a phone installs the APK through Android's installer."""
+def update_file(target: str) -> tuple[BinaryIO, str, str]:
+    """(the generic app opened, its version, its SHA-256) for a paired computer updating itself (blocking: may download
+    it). The hash is of the very file handed back: a build replaced meanwhile cannot send other bytes. The caller
+    closes it. Desktop only: a phone installs the APK through Android's installer."""
     if target == "android" or target not in TARGETS:
         raise DevicesError(404, "not_found", "no update for this system")
     f = app_file(target)
     want = "" if os.environ.get("MAXXING_LINK_BIN_DIR") else (manifest().get("files") or {}).get(TARGETS[target], "")
-    return f, latest_version(), want or _sha256(f)
+    fh = f.open("rb")
+    try:
+        return fh, latest_version(), want or _sha256(fh, f)
+    except BaseException:
+        fh.close()
+        raise
 
 
 def trailer(server_url: str, code: str) -> bytes:

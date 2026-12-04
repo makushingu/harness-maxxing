@@ -288,10 +288,9 @@ async def update_download(target: str, request: Request):
         _failed(request)
         raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
     try:
-        app, version, sha = await asyncio.to_thread(dist.update_file, target)
+        f, version, sha = await asyncio.to_thread(dist.update_file, target)    # hashed and sent: the same open file
     except devices.DevicesError as e:
         raise _err(e) from None
-    f = await asyncio.to_thread(app.open, "rb")
     size = os.fstat(f.fileno()).st_size
 
     def body():

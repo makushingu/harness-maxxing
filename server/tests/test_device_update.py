@@ -56,12 +56,34 @@ def test_local_sha_stale_after_inplace_copy_preserving_mtime(tmp_path, monkeypat
     app = bins / dist.TARGETS["linux-amd64"]
     app.write_bytes(b"A" * 64)
     st = app.stat()
-    _, _, first = dist.update_file("linux-amd64")
+    f, _, first = dist.update_file("linux-amd64")
+    f.close()
     assert first == hashlib.sha256(b"A" * 64).hexdigest()
     time.sleep(0.01)
     with app.open("r+b") as w:                                  # same inode, same size
         w.write(b"B" * 64)
     os.utime(app, ns=(st.st_atime_ns, st.st_mtime_ns))         # the date kept, as `cp -p` does
-    _, _, again = dist.update_file("linux-amd64")
+    f, _, again = dist.update_file("linux-amd64")
+    f.close()
     assert again == hashlib.sha256(b"B" * 64).hexdigest()
 
+
+def test_local_toctou_sha_vs_sent_file(dv, tmp_path, monkeypatch):
+    """A build replacing the file between the hash and the send: the bytes sent are the ones hashed."""
+    import os
+
+    from maxxing.devices import dist
+    p = _pair(dv, os_name="darwin", name="mac", caps=CAPS_PC)
+    real = dist.update_file
+
+    def then_rebuilt(target):                                   # a build lands right after the hash is taken
+        got = real(target)
+        app = tmp_path / "bins" / dist.TARGETS[target]
+        new = app.with_name(app.name + ".new")
+        new.write_bytes(b"a newer build")
+        os.replace(new, app)
+        return got
+    monkeypatch.setattr(dist, "update_file", then_rebuilt)
+    r = dv.get("/api/devices/update/darwin-arm64", headers={"Authorization": f"Bearer {p['token']}"})
+    assert r.status_code == 200
+    assert r.headers["x-link-sha256"] == hashlib.sha256(r.content).hexdigest()
