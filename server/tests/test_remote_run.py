@@ -152,3 +152,10 @@ def test_check_and_the_cli(client, topic, mx, far, capsys):
     assert cli.main(["infra", "remote", topic, "--off"]) == 0
     assert remote_run.setting(topic) == {}
     assert cli.main(["infra", "remote", topic, "nope", "/w"]) == 2
+
+
+def test_the_workspace_root_cannot_run_elsewhere(client, far):
+    for path in ("/", ""):
+        r = client.put("/api/infra/remote", json={"path": path, "server": "gpu", "dir": str(far["dir"])})
+        assert r.status_code == 400 and r.json().get("code", "invalid_remote") == "invalid_remote", r.text
+    assert remote_run.setting("") == {}

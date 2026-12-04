@@ -77,6 +77,8 @@ def save(path: str, server: str, folder: str = "", credentials: bool = False) ->
     from .infra import registry
     if agents.is_agent_path(path):
         raise RemoteError("An agent runs on this server; its topic's sessions can run elsewhere.")
+    if not str(path or "").strip("/"):
+        raise RemoteError("Choose a topic: only a topic's sessions can run on another server.")   # setting() reads none there
     d = workspace.topic_dir(path)
     if not d.is_dir():
         raise RemoteError(f"Topic {path} not found", "not_found")
