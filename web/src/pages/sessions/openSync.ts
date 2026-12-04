@@ -14,17 +14,18 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { api } from '@/lib/api'
 import { qk } from '@/lib/queries/keys'
 import { normalizeCols, useSessionsUI, type Col } from './store'
-import { useDesktop } from '@/features/desktop/store'
-
-/** In a project space of the Windows layout (features/desktop/focus.ts) the open sessions are that space's, of this
- *  browser only: nothing is sent nor taken until the desktop is back on every project (then a pull catches up). */
-const paused = () => useDesktop.getState().space !== ''
 
 type Shared = { ids: string[] | null; rev: number; tabs?: boolean; front?: string }
 const BASE_KEY = 'mx-open-sync'
 
 const isSession = (c: Col): c is Extract<Col, { kind: 'session' }> => c.kind === 'session'
-const localIds = () => useSessionsUI.getState().cols.filter(isSession).map((c) => c.id)
+/** Every session open here, the ones the project filter keeps off the screen too (store `hidden`): still open. */
+const localIds = () => {
+  const st = useSessionsUI.getState()
+  return [...st.cols, ...st.hidden].filter(isSession).map((c) => c.id)
+}
+/** A project filter is on: the order on screen is not the order of the list, it is neither sent nor taken. */
+const filtered = () => useSessionsUI.getState().hidden.length > 0
 /** The session in front here (null: none, or a new session not sent yet). */
 function frontId(): string | null {
   const st = useSessionsUI.getState()
@@ -91,7 +92,6 @@ function sent(s: Shared) {
 
 /** Browser -> server: what was opened, closed or (a computer) moved here since `base`. */
 function flush() {
-  if (paused()) return
   const body: { open?: string[]; close?: string[]; order?: string[]; tabs?: boolean; front?: string } = {}
   const b = sync.base
   if (b !== null) {
@@ -99,8 +99,8 @@ function flush() {
     const open = local.filter((x) => !b.includes(x))
     const close = b.filter((x) => !local.includes(x))
     const mine = local.join(' ')
-    const moved = !sync.mobile && sync.order !== mine && [...local].sort().join(' ') === sync.order.split(' ').sort().join(' ')
-    sync.order = mine
+    const moved = !sync.mobile && !filtered() && sync.order !== mine && [...local].sort().join(' ') === sync.order.split(' ').sort().join(' ')
+    if (!filtered()) sync.order = mine
     if (open.length) body.open = open
     if (close.length) body.close = close
     if (moved) body.order = local
@@ -118,7 +118,6 @@ function flush() {
 
 /** Server -> browser: what the other devices opened and closed since `base`. */
 function pull(s: Shared) {
-  if (paused()) return
   const st = useSessionsUI.getState()
   const local = localIds()
   if (s.ids === null) {
@@ -198,8 +197,7 @@ export function useOpenSync(mobile: boolean) {
     sync.mine = undefined
     sync.start = frontId()
   }, [mobile])
-  const space = useDesktop((s) => s.space)
   React.useEffect(() => {
     if (data) pull(data)
-  }, [mobile, data, space])
+  }, [mobile, data])
 }

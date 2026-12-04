@@ -93,19 +93,21 @@ function Workspace() {
   const focusedId = focusedCol?.kind === 'session' ? focusedCol.id : null
   const { data: focusedSession } = useSessionSeeded(focusedId)
   const paramPath = params.get('path')
-  // A project space of the Windows layout holds its project's sessions only: one of another project that got
-  // here (opened from the palette, a mention) leaves, and its address takes the desktop to its own space.
+  // The project filter of the Windows layout: the open sessions of other projects are kept off the screen, still
+  // open (store `showOnly`); they come back with every project. One whose project is not known yet stays.
   const focusProject = useFocusProject()
   const inFront = useInFront()
+  const hiddenCols = useSessionsUI((s) => s.hidden)
   React.useEffect(() => {
-    if (!focusProject || !sessions) return
-    const inside = (p: string) => p.startsWith(`projects/${focusProject}/`)
     const st = useSessionsUI.getState()
-    for (const c of st.cols) {
-      const p = c.kind === 'new' ? c.path : sessions.find((x) => x.id === c.id)?.path
-      if (p !== undefined && !inside(p)) st.close(c.key)
-    }
-  }, [focusProject, sessions, cols])
+    if (!focusProject) return st.showOnly(null)
+    if (!sessions) return
+    const byId = new Map(sessions.map((x) => [x.id, x.path]))
+    st.showOnly((c) => {
+      const p = c.kind === 'new' ? c.path : byId.get(c.id)
+      return p === undefined || p.startsWith(`projects/${focusProject}/`)
+    })
+  }, [focusProject, sessions, cols, hiddenCols])
   const currentTopic = focusedCol?.kind === 'new' ? focusedCol.path : (focusedSession?.path ?? paramPath)
 
   // new=1&prompt=<text>: put the text in the new column's draft before the composer mounts (read at its first render).

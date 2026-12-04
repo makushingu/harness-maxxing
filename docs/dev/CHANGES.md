@@ -7,6 +7,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Windows layout, project spaces are a filter (web only): the per-space sets of open sessions are gone
+  (`pages/sessions/store.ts` `spaces` / `swapSpace` removed, dropped from localStorage `mx-sessions` on load). One list:
+  `showOnly(inside | null)` moves the columns of other projects to `hidden` (persisted, with `hiddenOrder`: they come
+  back at their place), applied by `pages/sessions/index.tsx` (it knows each session's project) and undone at once by
+  `focus.ts` `setFocusProject(null)`; `openSession` / `closeSession` reach `hidden` too. `openSync.ts` is never paused:
+  the shared list is `cols` + `hidden`; the order is neither sent nor compared while some are hidden. The Sessions
+  window no longer reopens the session of its stored address: `features/desktop/store.ts` `rest()` (called by
+  `AppShell` when the desktop is not on screen) and the `merge` of `mx-desktop` reset it to `/sessions`; the address
+  of the browser still opens its session.
 - Engines: Maxxing Code at the level of Claude Code in `CAPS` (`inject`, `plan_mode`, `approvals`, `images`,
   `subagents`, `ask_user`, `effort: [low, medium, high, max]`, `modes` = Claude Code's; `aside` still false, waits for
   `session/fork`), `enforces()["allow"]` = `native`. Shared `engines/acp.py` (every ACP engine; the others keep their

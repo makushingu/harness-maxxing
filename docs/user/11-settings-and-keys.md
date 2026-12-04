@@ -254,11 +254,12 @@ agents, Files beside Tasks.
 - **Top bar**: the project spaces, the search and the commands (Ctrl K, from any window), the update button, the
   server at a glance (processor, memory, disk and your Claude usage, always on screen; a click opens the full status:
   health, light / dark, presentation mode, Help) and the widgets of the desktop.
-- **Project spaces**: *All*, then one button per project. Your windows stay where they are when you change
-  space: what they show follows the project (the sessions list and the sessions you had open in that project, the
-  agents, the tasks; Files goes to its folder). A dot on a project means one of its sessions is unread or running. Opening a session of
-  another project (a notification, a search result) takes you to that project's space. In a project's space the
-  open sessions are not shared with your other devices; they are again in *All*.
+- **Project spaces**: *All*, then one button per project: a filter. Your windows stay where they are when you
+  change space: what they show follows the project (the sessions list, the agents, the tasks; Files goes to its
+  folder). The sessions you have open are the same in every layout and on every device: in a project's space the
+  ones of other projects are only kept off the screen, and come back where they were in *All*. A dot on a project
+  means one of its sessions is unread or running. Opening a session of another project (a notification, a search
+  result) takes you to that project's space.
 - **Folders**: the desktop shows your projects as folders, and in a project's space its topics. A double-click opens
   the folder in Files; a right click offers the project's space, the topic's sessions or a new session in it.
 - **Widgets**: the squares button of the top bar puts any widget of the dashboard on the desktop. Move one by its

@@ -31,6 +31,9 @@ type State = {
   /** show another space (focus.ts `setFocusProject`): the windows stay where they are, what they show follows
    *  (paths.ts `addressIn`; `folder` = the project's folder, for Files) */
   setSpace: (space: string, folder?: string | null) => void
+  /** The Sessions window forgets the session its address named: the layout was left (or the app loaded), and the
+   *  open sessions are the shared list, not what this window showed last time. */
+  rest: () => void
   open: (path: string, area?: { w: number; h: number }) => void
   close: (id: string) => void
   focus: (id: string) => void
@@ -71,6 +74,7 @@ export const useDesktop = create<State>()(
           if (space === s.space) return s
           return { space, wins: s.wins.map((w) => { const path = addressIn(w.path, space, folder); return path === w.path ? w : { ...w, path } }) }
         }),
+      rest: () => set((s) => (s.wins.some((w) => w.id === '/sessions' && w.path !== '/sessions') ? { wins: s.wins.map((w) => (w.id === '/sessions' ? { ...w, path: '/sessions' } : w)) } : s)),
       open: (path, area = { w: window.innerWidth, h: window.innerHeight - 40 }) => {
         if (!safePath(path)) return
         const id = appOf(path)
@@ -118,7 +122,10 @@ export const useDesktop = create<State>()(
           for (const id of ids) if (!order.includes(id)) order.push(id)
           return { wins, order }
         }
-        return { ...current, ...read(p), space: typeof p.space === 'string' ? p.space : '' }
+        // a Sessions window starts without the session it named when the app was left (`rest`); the address of
+        // the browser, when it names one, comes right after (Desktop.tsx)
+        const { wins, order } = read(p)
+        return { ...current, wins: wins.map((w) => (w.id === '/sessions' ? { ...w, path: '/sessions' } : w)), order, space: typeof p.space === 'string' ? p.space : '' }
       },
     },
   ),

@@ -1,8 +1,9 @@
-// The project in focus: the project space of the Windows layout (the top bar of features/desktop). In a space, the
-// pages show that project only (the sessions list, the agents, the tasks, the files start in its folder), the
-// desktop shows its topics as folders, and the space has its own open sessions. The windows are the same in every
-// space: they stay where they are and show the project (paths.ts `addressIn`). '' / null =
-// every project. It is one shared value read by the pages (`useFocusProject`), so another layout can offer the same
+// The project in focus: the project filter of the Windows layout (the top bar of features/desktop). With a project
+// chosen, the pages show that project only (the sessions list, the agents, the tasks, the files start in its
+// folder) and the desktop shows its topics as folders. It is a filter, never another setup: the open sessions are
+// the one list of every layout and device, the ones of other projects are only kept off the screen
+// (pages/sessions/store.ts `showOnly`) and come back with « All ». The windows stay where they are and show the
+// project (paths.ts `addressIn`). '' / null = every project. It is one shared value read by the pages (`useFocusProject`), so another layout can offer the same
 // focus later with a button of its own; today only the desktop sets it, and it is off outside the Windows layout.
 import { useQuery } from '@tanstack/react-query'
 import { workspaceQuery } from '@/lib/queries/workspace'
@@ -20,13 +21,15 @@ export function useFocusProject(): string | null {
   return on && space && !gone ? space : null
 }
 
-/** Show the space of a project (null / '' = every project): its open sessions come back, the windows stay and show
- *  it (`ws`, the workspace when the caller has it: Files then goes to the project's folder). */
+/** Filter on a project (null / '' = every project): the windows stay and show it (`ws`, the workspace when the
+ *  caller has it: Files then goes to the project's folder). Back to every project, the open sessions the filter
+ *  kept off the screen are back at once, on any page; a project's are sorted by the Sessions page (it knows
+ *  which project each session is in). */
 export function setFocusProject(project: string | null, ws?: WorkspaceTree | null) {
   const to = project || ''
   const from = useDesktop.getState().space
+  if (!to) useSessionsUI.getState().showOnly(null)
   if (from === to) return
-  useSessionsUI.getState().swapSpace(from, to)
   const p = to ? ws?.projects.find((x) => x.name === to) : null
   useDesktop.getState().setSpace(to, p && ws?.root ? `${ws.root.replace(/\/$/, '')}/${p.path}` : null)
 }

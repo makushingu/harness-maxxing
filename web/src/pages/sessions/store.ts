@@ -172,11 +172,14 @@ type State = {
   /** Tabs view: one session on screen, the open ones as chips above it (the columns stay as they are). */
   tabs: boolean
   setTabs: (v: boolean) => void
-  /** The open sessions of the other project spaces of the Windows layout (features/desktop/focus.ts), by space
-   *  ('' = every project): each space has its own. */
-  spaces: Record<string, Pick<State, 'cols' | 'focused' | 'widths'>>
-  /** Leave space `from` (its open sessions are put away) for space `to` (its own come back). */
-  swapSpace: (from: string, to: string) => void
+  /** Open sessions the project filter keeps off the screen (the Windows layout, features/desktop/focus.ts). They
+   *  are still open: the same one list as `cols`, shared with the other devices; no filter, they are all in `cols`. */
+  hidden: Col[]
+  /** The order of every open session when the filter first hid some: they come back where they were. */
+  hiddenOrder: string[]
+  /** The project filter: only the sessions `inside` says yes to stay on screen, the others wait in `hidden`
+   *  (null: no filter, everything is back). Nothing is opened nor closed. */
+  showOnly: (inside: ((c: Col) => boolean) | null) => void
 }
 
 export type SessionShow = 'running' | 'unread'
@@ -213,13 +216,15 @@ export const useSessionsUI = create<State>()(
           if (focus) set({ focused: existing.key })
           return existing.key
         }
-        const col: Col = { key: uid(), kind: 'session', id }
+        // one the project filter kept off the screen: asked for, it comes back (its own column)
+        const waiting = get().hidden.find((c) => c.kind === 'session' && c.id === id)
+        const col: Col = waiting ? { key: waiting.key, kind: 'session', id } : { key: uid(), kind: 'session', id }
         set((s) => {
           const cols = [...s.cols]
           const at = opts.after ? cols.findIndex((c) => c.key === opts.after) : -1
           if (at >= 0) cols.splice(at + 1, 0, col)
           else cols.push(col)
-          return { cols, focused: focus ? col.key : s.focused }
+          return { cols, focused: focus ? col.key : s.focused, ...(waiting && { hidden: s.hidden.filter((c) => c !== waiting) }) }
         })
         return col.key
       },
@@ -247,6 +252,7 @@ export const useSessionsUI = create<State>()(
       closeSession: (id) => {
         const c = get().cols.find((x) => x.kind === 'session' && x.id === id)
         if (c) get().close(c.key)
+        else if (get().hidden.some((x) => x.kind === 'session' && x.id === id)) set((s) => ({ hidden: s.hidden.filter((x) => !(x.kind === 'session' && x.id === id)) }))
       },
       becomeSession: (key, id) =>
         set((s) => {
@@ -404,15 +410,24 @@ export const useSessionsUI = create<State>()(
         const cur = get().dropBeside
         if (cur?.top !== dropBeside?.top || cur?.side !== dropBeside?.side) set({ dropBeside })
       },
-      spaces: {},
-      swapSpace: (from, to) => {
-        if (from === to) return
-        const s = get()
-        const next = s.spaces[to]
-        const spaces = { ...s.spaces, [from]: { cols: s.cols, focused: s.focused, widths: s.widths } }
-        delete spaces[to]
-        set({ spaces, cols: normalizeCols(next?.cols || []), focused: next?.focused ?? null, widths: next?.widths || {} })
-      },
+      hidden: [],
+      hiddenOrder: [],
+      showOnly: (inside) =>
+        set((s) => {
+          const out = inside ? s.cols.filter((c) => !inside(c)) : []
+          const back = inside ? s.hidden.filter(inside) : s.hidden
+          if (!out.length && !back.length) return s
+          const hiddenOrder = s.hidden.length ? s.hiddenOrder : s.cols.map((c) => c.key)
+          const rank = new Map(hiddenOrder.map((k, i) => [k, i]))
+          let cols = s.cols
+          for (const c of out) cols = detach(cols, c.key)
+          // back where they were: among the sessions that were open then; the ones opened since stay after them
+          const at = (c: Col) => rank.get(c.key) ?? hiddenOrder.length
+          cols = normalizeCols([...cols, ...back].map((c, i) => ({ c, i })).sort((a, b) => at(a.c) - at(b.c) || a.i - b.i).map((x) => x.c))
+          const hidden = [...s.hidden.filter((c) => !back.includes(c)), ...out]
+          const focused = cols.some((c) => c.key === s.focused) ? s.focused : (cols[0]?.key ?? null)
+          return { cols, hidden, hiddenOrder: hidden.length ? hiddenOrder : [], focused }
+        }),
       dropStack: null,
       setDropStack: (dropStack) => {
         const cur = get().dropStack
@@ -447,7 +462,8 @@ export const useSessionsUI = create<State>()(
         showFavorites: s.showFavorites,
         showRecent: s.showRecent,
         recentCount: s.recentCount,
-        spaces: s.spaces,
+        hidden: s.hidden,
+        hiddenOrder: s.hiddenOrder,
       }),
       // Unknown values (older or edited storage) fall back to the defaults.
       merge: (persisted, current) => {
@@ -463,10 +479,11 @@ export const useSessionsUI = create<State>()(
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
         if (!RECENT_COUNTS.includes(p.recentCount)) p.recentCount = 5
         if (!p.drill || typeof p.drill !== 'object') p.drill = { project: null, topic: null }
-        const spaces: State['spaces'] = {}
-        for (const [k, v] of Object.entries(p.spaces && typeof p.spaces === 'object' ? p.spaces : {}))
-          if (v && typeof v === 'object') spaces[k] = { cols: normalizeCols(Array.isArray(v.cols) ? v.cols : []), focused: typeof v.focused === 'string' ? v.focused : null, widths: v.widths && typeof v.widths === 'object' ? v.widths : {} }
-        p.spaces = spaces
+        // (the open sessions each project space once kept for itself, `spaces`, are dropped: one list, filtered)
+        delete (p as { spaces?: unknown }).spaces
+        const open = new Set(p.cols.map((c) => c.key))
+        p.hidden = (Array.isArray(p.hidden) ? p.hidden : []).filter((c) => c && typeof c.key === 'string' && !open.has(c.key))
+        p.hiddenOrder = Array.isArray(p.hiddenOrder) ? p.hiddenOrder.filter((k) => typeof k === 'string') : []
         return p
       },
     },

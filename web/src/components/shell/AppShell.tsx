@@ -29,6 +29,7 @@ import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
 import { useDesktopOn } from '@/features/desktop/on'
 import { setFocusProject } from '@/features/desktop/focus'
+import { useDesktop } from '@/features/desktop/store'
 
 // Rarely-used overlays are separate chunks: they are fetched when the browser is idle (or at first use),
 // not before the first paint.
@@ -285,10 +286,13 @@ export function AppShell() {
   const teamOn = useTeamOn()
   // the Windows layout: every page in a window of a desktop, instead of the sidebar and one page
   const desktop = useDesktopOn()
-  // a project space (features/desktop/focus.ts) exists on the desktop only: leaving the Windows layout (the setting,
-  // a window made narrow) goes back to every project
+  // the project filter (features/desktop/focus.ts) exists on the desktop only: leaving the Windows layout (the
+  // setting, a window made narrow) goes back to every project, and its Sessions window forgets the session it named
   React.useEffect(() => {
-    if (!desktop) setFocusProject(null)
+    if (!desktop) {
+      setFocusProject(null)
+      useDesktop.getState().rest()
+    }
   }, [desktop])
   return (
     <div className="mx-shell flex h-dvh w-full overflow-hidden">

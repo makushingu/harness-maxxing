@@ -13,6 +13,9 @@ Improved:
 - **Maxxing Code engine: almost everything Claude Code does.** With Maxxing Code as the engine, the model now sees the pictures attached to a message, "Add to task" works, effort levels are offered (low to max), the topic's agents can be called as sub-agents, and every permission mode is available: Ask (Allow / Deny before an action, as with Claude Code), Default, Accept edits and Plan mode (the plan comes back as the answer, you validate it as usual). A question it asks you shows as an approval card: Deny with the answer (its label or number) as the reason. Side questions work too, with Maxxing Code 0.6.0 or later.
 - **Infra: a page per resource instead of a side panel.** Clicking a site, a database, a container, a domain or a server now opens its page in place of the list, with the same blocks for every type: Details, Manage, Linked to, Organize and Ask Claude, under its name with Open, the repository and the dashboard. A Docker app's logs show in the page.
 
+Fixed:
+- **Windows layout: the project buttons are a filter, they no longer change your open sessions.** Each project space used to keep its own set of open sessions, and the Sessions window reopened the session it showed the last time: switching to the Windows layout could bring back sessions closed days ago, which then stayed open in the other layouts and on your other devices. Now the open sessions are one list, the same in every layout and on every device: a project's space only keeps the sessions of other projects off the screen, and they come back where they were with *All* or when you leave the Windows layout.
+
 ## 2.0.1 - 2026-12-04
 
 New:

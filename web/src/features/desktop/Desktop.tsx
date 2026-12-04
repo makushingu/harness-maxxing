@@ -10,8 +10,9 @@
 // page shares with the others are scoped per window: its second-level bar (PageList.tsx `ListScope`) and its
 // keyboard shortcuts (shortcuts.ts `HotkeyScope`: the front window answers).
 //
-// Project spaces (focus.ts, the strip of the top bar): each project has its own desktop - its open sessions, its
-// topics as folders - and the pages show that project only; the windows are the same in every space. The desktop itself (Surface.tsx) holds
+// Project spaces (focus.ts, the strip of the top bar): a filter. A project shows its topics as folders and the
+// pages show that project only (its open sessions too: the others stay open, off the screen); the windows are the
+// same in every space. The desktop itself (Surface.tsx) holds
 // the folders and the widgets of the dashboard the user keeps there.
 import * as React from 'react'
 import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
