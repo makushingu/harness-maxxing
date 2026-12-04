@@ -168,6 +168,9 @@ def _adapt(assist, now: float, d: dict, rep: dict, tried: dict) -> tuple[str, st
         s = assist(rep)
     except Exception as e:  # noqa: BLE001 - not started: said under the switch, tried again later (never a loop)
         log.warning("automatic update: the adapting session for %s could not start: %s", version, e)
+        # never started: only the delay is kept, this same target is tried again after ADAPT_RETRY_S
+        d["tried"] = {"version": version, "at": now, "kind": "adapt"}
+        config.write_json(state_file(), d, mode=0o600)
         return "failed", None
     sid = (s or {}).get("id") or ""
     feed.system(f"Harness is adapting your changes to {version}",

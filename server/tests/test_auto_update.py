@@ -132,8 +132,11 @@ def test_an_adapting_session_that_cannot_start_is_said(fake, mx, monkeypatch):
         raise RuntimeError("no engine")
     monkeypatch.setattr(au, "start_assist", boom)
     fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
-    assert au.tick(fake["spawn"]) == "failed"
-    assert au.tick(fake["spawn"]) == "adapt_tried"                  # never a loop
+    assert au.tick(fake["spawn"], now=1000.0) == "failed"
+    assert au.tick(fake["spawn"], now=1000.0 + 3600) == "adapt_tried"            # never a loop
+    # the same target (stable keeps it for weeks) is tried again once the delay is over
+    monkeypatch.setattr(au, "start_assist", lambda rep: fake["assisted"].append(rep) or {"id": "s1"})
+    assert au.tick(fake["spawn"], now=1000.0 + au.ADAPT_RETRY_S + 86400) == "adapting"
 
 
 def test_somebody_arrives_before_the_adapting_session(fake, monkeypatch):
