@@ -218,6 +218,21 @@ def test_an_avif_whose_major_brand_is_mif1_is_accepted(tmp_path):
     assert themes._image_problem(f, themes.MAX_LOGO_PX) == "is not a avif image"
 
 
+def _tkhd(w: int, h: int, version: int = 0) -> bytes:
+    head = b"tkhd" + bytes([version, 0, 0, 0]) + b"\x00" * (32 if version else 20) + b"\x00" * 52
+    return (len(head) + 12).to_bytes(4, "big") + head + (w << 16).to_bytes(4, "big") + (h << 16).to_bytes(4, "big")
+
+
+def test_an_avif_sequence_is_measured_by_its_track_not_its_ispe(tmp_path):
+    f = tmp_path / "p.avif"                       # an 'avis' file is decoded from its track: ispe may say 64x64
+    for version in (0, 1):
+        f.write_bytes(b"\x00\x00\x00\x18ftypavis\x00\x00\x00\x00avisavif" + _avif(64, 64)[28:]
+                      + _tkhd(12000, 64, version))
+        assert themes._image_problem(f, themes.MAX_LOGO_PX) == f"is over {themes.MAX_LOGO_PX} px on a side"
+    f.write_bytes(b"\x00\x00\x00\x18ftypavis\x00\x00\x00\x00avisavif" + _avif(64, 64)[28:] + _tkhd(64, 64))
+    assert themes._image_problem(f, themes.MAX_LOGO_PX) is None
+
+
 def test_theme_images_too_large_in_pixels_or_of_another_type_are_refused(mx, client, tmp_path):
     bomb = _png(20000, 20000)                     # a few bytes that every tab would decode into 1.6 GB
     src = _theme(tmp_path / "src", "bomb", {"name": "Bomb", "base": "glass", "logo": "logo.png", "wallpaper": "w.png",

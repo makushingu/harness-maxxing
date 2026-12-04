@@ -517,12 +517,19 @@ def _avif_brands(data: bytes) -> set[bytes]:
 
 
 def _avif_dimensions(data: bytes) -> tuple[int, int] | None:
-    """The largest (width, height) of the 'ispe' boxes of an AVIF (one per image item: grid tiles, thumbnails)."""
+    """The largest (width, height) of an AVIF: its 'ispe' boxes (one per image item: grid tiles, thumbnails) and,
+    for a sequence ('avis', decoded from its track whatever ispe says), the 16.16 width and height of each 'tkhd'."""
     sizes, i = [], data.find(b"ispe")
     while i != -1 and i + 16 <= len(data):
         sizes.append((int.from_bytes(data[i + 8:i + 12], "big"), int.from_bytes(data[i + 12:i + 16], "big")))
         i = data.find(b"ispe", i + 4)
-    return max(sizes, key=lambda s: s[0] * s[1]) if sizes else None
+    i = data.find(b"tkhd")
+    while i != -1 and i + 5 <= len(data):
+        o = i + (92 if data[i + 4] == 1 else 80)            # version 1 has 64-bit times and duration
+        if o + 8 <= len(data):
+            sizes.append((int.from_bytes(data[o:o + 4], "big") >> 16, int.from_bytes(data[o + 4:o + 8], "big") >> 16))
+        i = data.find(b"tkhd", i + 4)
+    return (max(s[0] for s in sizes), max(s[1] for s in sizes)) if sizes else None
 
 
 def _image_problem(f: Path, px: int) -> str | None:
