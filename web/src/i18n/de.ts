@@ -4499,7 +4499,7 @@ export const de: Record<keyof typeof en, string> = {
   "appearance.cssStale": "Ausgeschaltet: Ein Update hat die Oberfläche verändert. Harness prüft sie und schaltet sie wieder ein.",
   "appearance.cssVerify": "Harness um Prüfung bitten",
   "appearance.cssVerifyPrompt": "Das erweiterte CSS meines Themes {id} wurde durch ein Update ausgeschaltet. Prüfe es gegen die aktuelle Oberfläche (skill maxxing-theme), korrigiere es bei Bedarf und schalte es dann wieder ein.",
-  "appearance.layout": "Layout",
+  "appearance.layout": "Dichte und Farben",
   "appearance.layoutDesc": "Abstände, Projektfarben und der erste Bildschirm am Smartphone.",
   "settings.skills": "Skills",
   "settings.skills.desc": "Rezepte, denen Claude für eine Art von Aufgabe folgt. Er wählt das passende selbst aus, oder du startest eines mit /name.",

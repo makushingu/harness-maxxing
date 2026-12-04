@@ -4519,7 +4519,7 @@ export const fr: Record<keyof typeof en, string> = {
   'appearance.cssStale': "Coupé : une mise à jour a changé l’interface. Harness le vérifie puis le rallume.",
   'appearance.cssVerify': "Demander à Harness de vérifier",
   'appearance.cssVerifyPrompt': "Le CSS avancé de mon thème {id} a été coupé par une mise à jour. Vérifie-le avec l’interface actuelle (skill maxxing-theme), corrige-le si besoin, puis rallume-le.",
-  'appearance.layout': "Disposition",
+  'appearance.layout': "Densité et couleurs",
   'appearance.layoutDesc': "Espacement, couleurs des projets et premier écran sur téléphone.",
   'settings.skills': "Skills",
   'settings.skills.desc': "Des recettes que Claude suit pour un type de tâche. Il choisit la bonne tout seul, ou vous en lancez une avec /nom.",

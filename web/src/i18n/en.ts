@@ -4549,7 +4549,7 @@ export const en = {
   'appearance.cssStale': "Switched off: an update changed the interface. Harness checks them and switches them back on.",
   'appearance.cssVerify': "Ask Harness to check",
   'appearance.cssVerifyPrompt': "The advanced CSS of my theme {id} was switched off by an update. Check it against the interface (skill maxxing-theme), fix it if needed, then switch it back on.",
-  'appearance.layout': "Layout",
+  'appearance.layout': "Density and colors",
   'appearance.layoutDesc': "Spacing, project colors, and the first screen on a phone.",
   'settings.skills': "Skills",
   'settings.skills.desc': "Recipes Claude follows for a kind of task. It picks the right one by itself, or you start one with /name.",

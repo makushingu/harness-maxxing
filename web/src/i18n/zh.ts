@@ -4499,7 +4499,7 @@ export const zh: Record<keyof typeof en, string> = {
   "appearance.cssStale": "已关闭：更新改变了界面。Harness 会检查后重新开启。",
   "appearance.cssVerify": "让 Harness 检查",
   "appearance.cssVerifyPrompt": "我的主题 {id} 的高级 CSS 被更新关闭了。请对照当前界面检查（skill maxxing-theme），必要时修复，然后重新开启。",
-  "appearance.layout": "布局",
+  "appearance.layout": "密度和颜色",
   "appearance.layoutDesc": "间距、项目颜色，以及手机上的首屏。",
   "settings.skills": "技能",
   "settings.skills.desc": "Claude 针对某类任务遵循的方案。它会自动选择合适的技能，也可以用 /name 手动启动。",

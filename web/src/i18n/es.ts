@@ -4499,7 +4499,7 @@ export const es: Record<keyof typeof en, string> = {
   "appearance.cssStale": "Desactivado: una actualización cambió la interfaz. Harness las comprueba y las vuelve a activar.",
   "appearance.cssVerify": "Pedir a Harness que lo compruebe",
   "appearance.cssVerifyPrompt": "El CSS avanzado de mi tema {id} fue desactivado por una actualización. Compruébalo con la interfaz actual (skill maxxing-theme), corrígelo si hace falta y vuelve a activarlo.",
-  "appearance.layout": "Diseño",
+  "appearance.layout": "Densidad y colores",
   "appearance.layoutDesc": "Espaciado, colores de los proyectos y la primera pantalla en el móvil.",
   "settings.skills": "Skills",
   "settings.skills.desc": "Recetas que Claude sigue para un tipo de tarea. Elige la adecuada por sí mismo, o tú inicias una con /nombre.",

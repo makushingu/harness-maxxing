@@ -56,3 +56,11 @@ def test_the_use_an_agent_link_of_webhooks_is_readable_and_tappable():
     cls = m.group(1).split()
     assert "text-primary-text" in cls and "text-primary" not in cls
     assert "pointer-coarse:min-h-10" in cls
+
+
+def test_the_cards_of_appearance_have_distinct_titles():
+    en = (SRC / "i18n" / "en.ts").read_text(encoding="utf-8")
+    src = (SRC / "pages" / "settings" / "sections" / "Appearance.tsx").read_text(encoding="utf-8")
+    keys = re.findall(r"<SettingsCard title=\{t\('([\w.]+)'\)\}", src)
+    titles = [re.search(rf"^\s*'{re.escape(k)}': (['\"])(.*?)\1,", en, re.M).group(2) for k in keys]
+    assert len(titles) > 1 and len(set(titles)) == len(titles), titles

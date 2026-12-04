@@ -4499,7 +4499,7 @@ export const ja: Record<keyof typeof en, string> = {
   "appearance.cssStale": "オフになりました：アップデートでインターフェースが変わりました。Harness が確認してからオンに戻します。",
   "appearance.cssVerify": "Harness に確認を依頼",
   "appearance.cssVerifyPrompt": "私のテーマ {id} の詳細 CSS がアップデートによりオフになりました。現在のインターフェースに合わせて確認し（スキル maxxing-theme）、必要なら修正してから、オンに戻してください。",
-  "appearance.layout": "レイアウト",
+  "appearance.layout": "密度とカラー",
   "appearance.layoutDesc": "余白、プロジェクトの色、スマートフォンでの最初の画面です。",
   "settings.skills": "スキル",
   "settings.skills.desc": "Claude が特定の種類のタスクで従う手順です。適切なものは自動で選ばれ、/名前 で自分で開始することもできます。",
