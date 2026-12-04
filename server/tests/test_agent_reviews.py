@@ -167,3 +167,16 @@ def test_an_agent_turn_cannot_attach_what_its_sandbox_hides(client, two, mx, mon
     assert "OTHER-PROJECT-PRIVATE" not in out and "SIBLING-AGENT-PRIVATE" not in out
     monkeypatch.delenv("MAXXING_AGENT")
     assert len(agent_reviews.ask(A, "NOTOOL look", files=[str(other)])["files"]) == 1     # the owner's script
+
+
+def test_a_damaged_reviews_file_does_not_break_the_reads(client, two, mx):
+    """A request whose dates are not numbers (a damaged or hand-edited file) is dropped, not a 500 for every read."""
+    rid = agent_reviews.ask(A, "NOTOOL look")["id"]
+    f = agent_reviews._file(A)
+    d = json.loads(Path(f).read_text())
+    d["reviews"].append(dict(d["reviews"][0], id="0123456789ab", expires="soon"))
+    Path(f).write_text(json.dumps(d))
+    r = client.get(f"{URL}/reviews")
+    assert r.status_code == 200 and [x["id"] for x in r.json()["reviews"]] == [rid]
+    assert agents.status(A)["waiting"] == 1
+    agent_reviews.ask(A, "NOTOOL again")

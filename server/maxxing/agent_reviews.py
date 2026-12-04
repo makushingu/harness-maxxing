@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import math
 import os
 import re
 import secrets as _secrets
@@ -51,9 +52,19 @@ def _file(path: str):
 def _load(path: str) -> list[dict]:
     d = config.read_json(_file(path), {}) or {}
     items = d.get("reviews") if isinstance(d, dict) else None
-    return [r for r in items if isinstance(r, dict) and ID_RE.match(str(r.get("id") or ""))] \
+    return [r for r in items if isinstance(r, dict) and ID_RE.match(str(r.get("id") or "")) and _times_ok(r)] \
         if isinstance(items, list) else []
 
+
+def _times_ok(r: dict) -> bool:
+    """Its dates are numbers (a damaged or hand-edited file must not break every read): a bad one drops the entry."""
+    for k in ("at", "expires", "done_at"):
+        v = r.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return False
+    return True
 
 
 def _save(path: str, items: list[dict]) -> None:
