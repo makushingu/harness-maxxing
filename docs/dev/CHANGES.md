@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `logs.redact`: the URL-credentials pattern bounds its scheme (`[a-z0-9+.-]{0,63}`): unbounded, `\b` matches at every
+  `a.`/`a-` of a long run and each start rescanned the run (40 KB = 6 s holding the GIL). Test in `test_logs.py`.
 - Red alerts only for real problems: `feed.agent_alerts` (the `alerts` of an agent, red badge of the list, `errs` of
   its page) counts only `level IN ('warning', 'error')`: info notices with an agent (`memory:` done + Undo,
   `cronchange:`) stay in the feed without a badge (`read_agent_alerts` still reads them when the agent is opened).
