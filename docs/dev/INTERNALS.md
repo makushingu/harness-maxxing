@@ -122,13 +122,18 @@ Python modules call each other only through these functions. Keep signatures sta
   `startup()` (only the installed server: `claude_update.runs_here()`; first pass `MAXXING_AUTO_UPDATE_DELAY` s,
   default 900; one `tick(spawn)` every `POLL_S` 30 min, `BUSY_POLL_S` 5 min after a pass that found the server
   busy: a short quiet moment between two jobs is not missed).
-- `tick() -> off|not_on_branch|pending|busy|unavailable|up_to_date|needs_review|tried_recently|failed|started`. Never on
+- `tick() -> off|not_on_branch|pending|busy|unavailable|up_to_date|needs_review|adapting|adapt_tried|tried_recently|failed|started`. Never on
   a detached HEAD (`on_branch()`: a branch under test, put there on purpose) nor while `customs.pending()` (a
   conflict or a rolled-back version waits for a person: not retried every day). Waits while `busy_reason()`: a
   browser holds `/api/stream` (`bus.browser_count()`, signed-in streams only), or `claude_update.busy_reason`
   (turn, queue, cron job, side question, last turn < 10 min ago), or the `maxxing-update` unit runs. Then
   `smartupdate.preflight()` (fetches): only the verdict "simple" with no unsaved change and every customization
-  "ok"/"included" goes on; anything else posts one notification per version (`needs_review`). An upgrade note does
+  "ok"/"included" goes on; anything else (`_adapt`) opens `smartupdate.start_assist(rep, unattended=True)` -
+  the "Update with Harness" session, told that nobody watches: adapt, update, or `maxxing feed post` what blocks -
+  (`adapting`, feed event linking the session, `tried.kind = "adapt"`), once per target and at most every
+  `ADAPT_RETRY_S` 3 days (`adapt_tried`); with config `auto_update_adapt` false: one notification per target
+  (`needs_review`; per target, not per version: beta keeps one version number for many commits). Same path from
+  the terminal: `maxxing update --with-harness` (`cmd_update_with_harness`). An upgrade note does
   NOT hold the update back (it did until a156: every version with a note stopped the automatic update for good,
   about one version out of two): a note changes the workspace, not the code. One try per target per 24 h
   (`<state>/auto-update.json` `tried`); busy is checked again after the preflight. The update is

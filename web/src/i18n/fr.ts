@@ -1974,6 +1974,8 @@ export const fr: Record<keyof typeof en, string> = {
   'system.autoRes.started': 'mise à jour lancée.',
   'system.autoRes.up_to_date': 'Harness est à jour.',
   'system.autoRes.needs_review': 'la nouvelle version a besoin de vous (une personnalisation ou une modification non enregistrée du code). Utilisez le bouton Mettre à jour.',
+  'system.autoRes.adapting': 'la nouvelle version demande d\'adapter les modifications de ce serveur : une session Harness s\'en charge, puis met à jour (voir les notifications).',
+  'system.autoRes.adapt_tried': 'une session Harness a déjà été ouverte pour les modifications de ce serveur. Nouvel essai avec une version plus récente, dans 3 jours au plus tôt.',
   'system.autoRes.pending': 'une mise à jour précédente vous attend, rien n’est tenté tant qu’elle n’est pas réglée.',
   'system.autoRes.not_on_branch': 'le code est sur un commit placé là exprès, pas sur une branche : il n’est pas touché.',
   'system.autoRes.unavailable': 'la nouvelle version n’a pas pu être lue (réseau ?). Nouvel essai dans les 30 minutes.',

@@ -1952,6 +1952,8 @@ export const es: Record<keyof typeof en, string> = {
   "system.autoRes.started": "actualización iniciada.",
   "system.autoRes.up_to_date": "Harness está actualizado.",
   "system.autoRes.needs_review": "la nueva versión necesita tu intervención (una personalización o un cambio sin guardar en el código). Usa el botón Actualizar.",
+  "system.autoRes.adapting": "la nueva versión requiere adaptar los cambios de este servidor: una sesión de Harness se encarga y luego actualiza (ver las notificaciones).",
+  "system.autoRes.adapt_tried": "ya se abrió una sesión de Harness para los cambios de este servidor. Próximo intento con una versión más reciente, dentro de 3 días como pronto.",
   "system.autoRes.pending": "una actualización anterior te está esperando, no se intenta nada hasta que se resuelva.",
   "system.autoRes.not_on_branch": "el código está en un commit puesto ahí a propósito, no en una rama: no se toca.",
   "system.autoRes.unavailable": "no se pudo leer la nueva versión (¿red?). Nuevo intento en los próximos 30 minutos.",

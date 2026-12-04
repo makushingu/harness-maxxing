@@ -2109,6 +2109,8 @@ def cmd_update(a) -> int:
         return cmd_update_check(a)
     if a.preflight:
         return cmd_update_preflight(a)
+    if getattr(a, "with_harness", False):
+        return cmd_update_with_harness(a)
     if a.verify:
         return cmd_update_verify(a)
     if a.notify or a.json:
@@ -2529,6 +2531,31 @@ def _mark_updated(new_version: str, a) -> None:
                                  auto=bool(getattr(a, "auto", False)))
 
 
+def cmd_update_with_harness(a) -> int:
+    """One command for a server the plain update cannot move (its customizations conflict with the new version):
+    simple -> the usual update; otherwise the "Update with Harness" session is opened, unattended (it adapts the
+    changes, then updates, or says in the notifications what blocks)."""
+    from . import auto_update, smartupdate
+    print(f"Harness Maxxing {__version__} - update with Harness")
+    rep = smartupdate.preflight(a.branch)
+    if not rep.get("ok"):
+        line(FAIL, "cannot check", rep.get("error", ""))
+        return 1
+    if rep["verdict"] == "up_to_date":
+        line(OK, "up to date")
+        return 0
+    if auto_update._simple(rep):
+        line(OK, f"{rep['current']} -> {rep['latest']}: nothing to adapt, plain update")
+        a.with_harness = False
+        return cmd_update(a)
+    s = smartupdate.start_assist(rep, unattended=True)
+    n = sum(1 for c in rep.get("customs") or [] if c.get("status") == "conflict")
+    line(OK, f"{rep['current']} -> {rep['latest']}: a Harness session adapts this server's changes"
+         + (f" ({n} customization(s) in conflict)" if n else "") + ", then updates",
+         f"session {s.get('id')} in {smartupdate.update_topic_path()} (/sessions/{s.get('id')})")
+    return 0
+
+
 def cmd_update_preflight(a) -> int:
     from . import smartupdate
     rep = smartupdate.preflight(a.branch)
@@ -2664,6 +2691,9 @@ def _cfg_update(p: argparse.ArgumentParser) -> None:
                         "(changes nothing; with --json: machine-readable)")
     p.add_argument("--verify", action="store_true",
                    help="check that every extension loads and every customization check passes")
+    p.add_argument("--with-harness", action="store_true",
+                   help="update even when customizations conflict: a Harness session adapts them, then updates "
+                        "(nothing to adapt: the usual update)")
     p.add_argument("--smart", action="store_true",
                    help="update started from the UI: afterwards the server applies the upgrade notes in a session")
     p.add_argument("--auto", action="store_true",

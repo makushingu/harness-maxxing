@@ -4835,6 +4835,8 @@
 "system.address": "58097e3ffe",
 "system.askClaude": "fc3100d718",
 "system.autoLast": "87c6258a7d",
+"system.autoRes.adapt_tried": "ab7370cd21",
+"system.autoRes.adapting": "8ce45c5fbd",
 "system.autoRes.failed": "f776f41b06",
 "system.autoRes.needs_review": "2ac3486f81",
 "system.autoRes.not_on_branch": "c9279b7085",

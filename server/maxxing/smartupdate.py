@@ -414,8 +414,17 @@ def _reply_in() -> str:
 
 
 # ---- "Update with Harness" -----------------------------------------------------------------------
-def assist_prompt(rep: dict) -> str:
-    """The prompt of the session that adapts this server's changes, then updates."""
+UNATTENDED = ("Nobody is watching this session: it was started by the automatic update (Settings -> Updates) or by "
+              "`maxxing update --with-harness`. Do the whole job without waiting for an answer. Never drop a customization "
+              "the new version does not already include, nor an unsaved change: adapt it. If one cannot be adapted safely, leave the current version "
+              "running (`git rebase --abort` if a rebase is under way) and post what blocks with `maxxing feed post "
+              "\"Update to the new version waits for you\" --body \"<what blocks, in two lines>\" --level warning "
+              "--source system --url /settings/updates`.")
+
+
+def assist_prompt(rep: dict, unattended: bool = False) -> str:
+    """The prompt of the session that adapts this server's changes, then updates. `unattended`: nobody watches
+    (the automatic update, `maxxing update --with-harness`): it goes to the end or says in the feed what blocks."""
     from . import customs
     lines = [f"Update Harness Maxxing from {rep.get('current')} to {rep.get('latest')} - this server has changes "
              "the update cannot carry over by itself. Here is what the preflight found "
@@ -455,17 +464,18 @@ def assist_prompt(rep: dict) -> str:
               "none (`maxxing custom check <id> \"<command>\"`).",
               "8. Apply the upgrade notes (steps 5-6 of this topic's CLAUDE.md), then tell me in plain words what "
               "changed and what you adapted.",
+              UNATTENDED if unattended else
               "If anything looks risky, stop and ask me: the current version keeps running until the update succeeds."]
     if customs.pending():
         lines.insert(1, "(A previous update attempt is pending: `maxxing update --resume` once the rebase is done.)")
     return "\n".join(lines) + _reply_in()
 
 
-def start_assist(rep: dict | None = None) -> dict:
+def start_assist(rep: dict | None = None, unattended: bool = False) -> dict:
     """Open the Harness session that adapts the changes then updates -> the session."""
     from .sessions import service
     rep = rep or cached_preflight() or preflight()
-    return service.create_session(update_topic_path(), message=assist_prompt(rep),
+    return service.create_session(update_topic_path(), message=assist_prompt(rep, unattended),
                                   title=f"Update to {rep.get('latest') or 'the new version'}", source="web",
                                   sender={"kind": "system"})
 

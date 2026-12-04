@@ -1952,6 +1952,8 @@ export const zh: Record<keyof typeof en, string> = {
   "system.autoRes.started": "已启动更新。",
   "system.autoRes.up_to_date": "Harness 已是最新版本。",
   "system.autoRes.needs_review": "新版本需要你处理（存在自定义内容或未保存的代码修改）。请使用“立即更新”按钮。",
+  "system.autoRes.adapting": "新版本需要调整本服务器的修改：一个 Harness 会话正在处理，完成后会更新（见通知）。",
+  "system.autoRes.adapt_tried": "已为本服务器的修改打开过一个 Harness 会话。下次尝试将使用更新的版本，最早在 3 天后。",
   "system.autoRes.pending": "之前的更新正在等你处理，在处理完之前不会再尝试。",
   "system.autoRes.not_on_branch": "代码位于特意指定的提交上，而不是分支：不会改动。",
   "system.autoRes.unavailable": "无法读取新版本（网络问题？）。将在 30 分钟内重试。",

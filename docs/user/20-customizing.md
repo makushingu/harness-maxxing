@@ -122,7 +122,11 @@ keeps the version to roll back to and the upgrade notes of the release.
 Off by default. Settings -> Updates -> **Update by itself when nobody is here**: when a new version is out, nobody
 is on the interface and nothing runs (no turn, no queued message, no scheduled job, nothing for 10 minutes), and
 the update is "simple" (no customization to adapt, no unsaved change), Harness runs `maxxing update` by itself
-and restarts for a few seconds. Otherwise it waits and tells you in the notifications. When the new version comes
+and restarts for a few seconds. When the new version needs your customizations adapted (a conflict, an unsaved
+change, an extension it no longer supports), Harness opens the **Update with Harness** session by itself: Claude
+adapts them, then updates, or says in the notifications what waits for you. It does this once per new version and
+at most every 3 days. To be told instead, set `"auto_update_adapt": false` in config.json. On a server that is
+already behind because of its customizations, `maxxing update --with-harness` does the same in one command. When the new version comes
 with upgrade notes (changes to make in your workspace), it updates all the same, then a notification tells you to
 open the update topic and say "update". A tab of the interface left open, even in the background, counts as
 someone being there. Under the switch, a line says when Harness last looked and what it found. It never touches a server whose code is on a branch under test (detached HEAD) or an update that

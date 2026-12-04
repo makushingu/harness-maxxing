@@ -1990,6 +1990,8 @@ export const en = {
   'system.autoRes.started': 'the update was started.',
   'system.autoRes.up_to_date': 'Harness is up to date.',
   'system.autoRes.needs_review': 'the new version needs you (a customization or an unsaved change of the code). Use the Update button.',
+  'system.autoRes.adapting': 'the new version needs this server\'s changes adapted: a Harness session is doing it, then updates (see the notifications).',
+  'system.autoRes.adapt_tried': 'a Harness session was already opened for the changes of this server. Next try with a newer version, in 3 days at the earliest.',
   'system.autoRes.pending': 'an earlier update is waiting for you, nothing is tried until it is settled.',
   'system.autoRes.not_on_branch': 'the code is on a commit put there on purpose, not on a branch: it is left alone.',
   'system.autoRes.unavailable': 'the new version could not be read (network?). Tried again within 30 minutes.',

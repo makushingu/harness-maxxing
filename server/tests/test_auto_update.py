@@ -22,6 +22,8 @@ def fake(mx, monkeypatch):
     monkeypatch.setattr(au, "pending_update", lambda: st["pending"])
     monkeypatch.setattr(au, "preflight", lambda: st["rep"])
     st["spawn"] = lambda: st.__setitem__("spawned", st["spawned"] + 1)
+    st["assisted"] = []
+    monkeypatch.setattr(au, "start_assist", lambda rep: st["assisted"].append(rep) or {"id": f"s{len(st['assisted'])}"})
     return st
 
 
@@ -97,13 +99,57 @@ def test_an_update_that_cannot_start_is_said_and_not_announced(fake, mx):
     assert au.tick(fake["spawn"], now=1000.0 + 25 * 3600) == "started"
 
 
-def test_one_notification_per_version_when_a_person_is_needed(fake, mx):
+def test_adapting_off_one_notification_per_target(fake, mx):
     from maxxing import feed
+    config.update_config(auto_update_adapt=False)
     fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
     assert au.tick(fake["spawn"]) == "needs_review"
-    fake["rep"] = {**fake["rep"], "target": "def456"}               # a new commit of the same version
+    assert au.tick(fake["spawn"]) == "needs_review"                 # same target: told once
+    fake["rep"] = {**fake["rep"], "target": "def456"}               # a new commit of the same version (beta)
     assert au.tick(fake["spawn"]) == "needs_review"
-    assert [e["title"] for e in feed.list_events()["events"]] == ["Harness 2.0.0a99 is available but needs you"]
+    assert [e["title"] for e in feed.list_events()["events"]] == ["Harness 2.0.0a99 is available but needs you"] * 2
+    assert fake["assisted"] == [] and fake["spawned"] == 0
+
+
+def test_changes_to_adapt_open_the_update_session_once(fake, mx, monkeypatch):
+    from maxxing import feed
+    fake["rep"] = {**fake["rep"], "verdict": "adapt", "customs": [{"id": "c1", "status": "conflict"}]}
+    assert au.tick(fake["spawn"], now=1000.0) == "adapting"
+    assert len(fake["assisted"]) == 1 and fake["spawned"] == 0
+    ev = feed.list_events()["events"]
+    assert ev[0]["title"] == "Harness is adapting your changes to 2.0.0a99" and ev[0]["url"] == "/sessions/s1"
+    assert au.load()["tried"]["kind"] == "adapt" and au.public()["last"]["result"] == "adapting"
+    # the same target never again; a newer one only after ADAPT_RETRY_S (beta moves every day)
+    assert au.tick(fake["spawn"], now=1000.0 + 10 * 86400) == "adapt_tried"
+    fake["rep"] = {**fake["rep"], "target": "def456"}
+    assert au.tick(fake["spawn"], now=1000.0 + 3600) == "adapt_tried"
+    assert au.tick(fake["spawn"], now=1000.0 + au.ADAPT_RETRY_S + 1) == "adapting"
+    assert len(fake["assisted"]) == 2
+
+
+def test_an_adapting_session_that_cannot_start_is_said(fake, mx, monkeypatch):
+    def boom(rep):
+        raise RuntimeError("no engine")
+    monkeypatch.setattr(au, "start_assist", boom)
+    fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
+    assert au.tick(fake["spawn"]) == "failed"
+    assert au.tick(fake["spawn"]) == "adapt_tried"                  # never a loop
+
+
+def test_somebody_arrives_before_the_adapting_session(fake, monkeypatch):
+    fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
+    calls = iter([None, "a turn is running"])
+    monkeypatch.setattr(au, "busy_reason", lambda now=None: next(calls))
+    assert au.tick(fake["spawn"]) == "busy" and fake["assisted"] == []
+
+
+def test_the_unattended_prompt_goes_to_the_end(mx):
+    from maxxing import smartupdate
+    rep = {"current": "2.0.0a180", "latest": "2.0.0", "customs": [{"id": "c1", "title": "T", "status": "conflict",
+                                                                   "conflicts": ["a.py"]}]}
+    assert "stop and ask me" in smartupdate.assist_prompt(rep)
+    p = smartupdate.assist_prompt(rep, unattended=True)
+    assert "stop and ask me" not in p and "Nobody is watching" in p and "maxxing feed post" in p
 
 
 def test_a_busy_server_is_looked_at_again_sooner(fake, monkeypatch):
@@ -129,6 +175,9 @@ def test_a_busy_server_is_looked_at_again_sooner(fake, monkeypatch):
 ])
 def test_does_not_update_when_something_needs_a_person(fake, change):
     fake["rep"] = {**fake["rep"], **change}
+    assert au.tick(fake["spawn"]) == "adapting" and fake["spawned"] == 0 and len(fake["assisted"]) == 1
+    config.update_config(auto_update_adapt=False)
+    fake["rep"] = {**fake["rep"], "target": "other"}
     assert au.tick(fake["spawn"]) == "needs_review" and fake["spawned"] == 0
 
 
@@ -200,3 +249,19 @@ def test_a_huge_integer_date_is_dropped_not_raised(fake, at):
     config.write_json(au.state_file(), {"tried": {"target": "abc123", "at": at}, "last": {"at": at, "result": "busy"}})
     assert au.public()["tried"] is None and au.public()["last"] is None
     assert au.tick(fake["spawn"], now=1000.0) == "started" and fake["spawned"] == 1
+
+
+def test_update_with_harness_command(mx, monkeypatch, capsys):
+    import argparse
+    from maxxing import cmd_core, smartupdate
+    rep = {"ok": True, "verdict": "adapt", "current": "2.0.0a180", "latest": "2.0.0", "target": "abc",
+           "unsaved": [], "customs": [{"id": "c1", "title": "T", "status": "conflict", "conflicts": ["a.py"]}]}
+    opened = []
+    monkeypatch.setattr(smartupdate, "preflight", lambda branch=None, *a, **k: rep)
+    monkeypatch.setattr(smartupdate, "start_assist", lambda r, unattended=False: opened.append(unattended) or {"id": "s9"})
+    p = argparse.ArgumentParser()
+    cmd_core._cfg_update(p)
+    assert cmd_core.cmd_update(p.parse_args(["--with-harness"])) == 0
+    assert opened == [True] and "s9" in capsys.readouterr().out
+    rep["verdict"] = "up_to_date"
+    assert cmd_core.cmd_update(p.parse_args(["--with-harness"])) == 0 and opened == [True]

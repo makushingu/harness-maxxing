@@ -88,6 +88,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "claude_deny": [],
     "claude_auto_update": False,          # Claude Code updated by the server while nothing runs (claude_update.py)
     "auto_update": False,                 # Harness updates itself while nobody is on the interface (auto_update.py)
+    "auto_update_adapt": True,            # ... and, when the new version needs this server's changes adapted, opens the "Update with Harness" session itself
     "claude_quiet_start": True,           # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: faster start, smaller prompt
     "background_agents": False,           # False: each turn asks Claude for foreground subagents (spawn.agents_args)
     "mcp_auto": False,                    # True: each turn loads only the MCP servers its session needs (mcp_auto.py)

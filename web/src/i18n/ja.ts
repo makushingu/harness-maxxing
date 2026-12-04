@@ -1952,6 +1952,8 @@ export const ja: Record<keyof typeof en, string> = {
   "system.autoRes.started": "更新を開始しました。",
   "system.autoRes.up_to_date": "Harness は最新です。",
   "system.autoRes.needs_review": "新しいバージョンにはご確認が必要です（カスタマイズ、またはコードの未保存の変更があります）。「今すぐ更新」ボタンを使ってください。",
+  "system.autoRes.adapting": "新しいバージョンではこのサーバーの変更を調整する必要があります。Harness のセッションが調整し、その後更新します（通知を確認してください）。",
+  "system.autoRes.adapt_tried": "このサーバーの変更のための Harness セッションはすでに開かれています。次の試行はより新しいバージョンで、早くても3日後です。",
   "system.autoRes.pending": "以前の更新がご対応待ちです。それが解決するまで何も試行しません。",
   "system.autoRes.not_on_branch": "コードはブランチではなく、意図的に指定されたコミットにあります。そのままにしておきます。",
   "system.autoRes.unavailable": "新しいバージョンを読み取れませんでした（ネットワーク？）。30分以内に再試行します。",
