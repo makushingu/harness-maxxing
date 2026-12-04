@@ -46,3 +46,13 @@ def test_fills_come_from_the_scale():
     adhoc = re.compile(r"\bbg-(?:muted|accent|card)/\d+")
     bad = sorted({str(p.relative_to(SRC)) for p in FILES if p.suffix == ".tsx" and adhoc.search(_code(p))})
     assert not bad, f"ad hoc fills (bg-muted/NN, bg-accent/NN, bg-card/NN) in {bad}: use bg-fill-1, bg-muted, bg-accent or bg-sunken"
+
+
+def test_the_use_an_agent_link_of_webhooks_is_readable_and_tappable():
+    # text-primary is the accent fill: as text on a light card the amber and clay accents fall under 4.5:1
+    src = (SRC / "features" / "webhooks" / "WebhooksSettings.tsx").read_text(encoding="utf-8")
+    m = re.search(r'<Link to="/agents" className="([^"]*)">\s*\{t\(\'webhooks\.useAgent\'\)\}', src)
+    assert m, "the use-an-agent link"
+    cls = m.group(1).split()
+    assert "text-primary-text" in cls and "text-primary" not in cls
+    assert "pointer-coarse:min-h-10" in cls

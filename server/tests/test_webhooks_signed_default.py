@@ -118,3 +118,24 @@ def test_generic_unsigned_to_signed_gets_a_secret(mx):
     # editing it again keeps that secret, no new one
     again = webhooks.update(h["id"], {"name": "u2"})
     assert "new_secret" not in again and not again["open"]
+
+
+def test_a_generic_hook_moved_to_another_source_drops_its_secret(mx):
+    h = webhooks.create({"name": "g", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    assert h["new_secret"]
+    u = webhooks.update(h["id"], {"trigger": {"kind": "in", "source": "stripe"}})
+    assert u["needs_secret"] and not u["has_secret"]          # Stripe signs with its own secret, asked for
+    assert not webhooks._store()[h["id"]].get("secret")
+    u = webhooks.update(h["id"], {"trigger": {"kind": "in", "source": "generic"}})
+    assert u["new_secret"] and u["new_secret"] != h["new_secret"] and u["has_secret"]
+
+
+def test_ticking_unsigned_on_a_signed_generic_hook_drops_its_secret(mx):
+    h = webhooks.create({"name": "s", "trigger": {"kind": "in"}, "action": {"kind": "store"}})
+    assert webhooks.receive(_tok(h["url"]), "POST", {}, {}, b"{}")["status"] == 401
+    u = webhooks.update(h["id"], {"trigger": {"kind": "in", "unsigned": True}})
+    assert u["trigger"]["unsigned"] and not u["has_secret"] and "new_secret" not in u
+    assert webhooks.receive(_tok(u["url"]), "POST", {}, {}, b"{}")["status"] in (200, 202)
+    # a secret set later on that unsigned hook is kept by the next edits
+    webhooks.set_secret(h["id"], "later-secret-0123456789")
+    assert webhooks.update(h["id"], {"name": "s2"})["has_secret"]

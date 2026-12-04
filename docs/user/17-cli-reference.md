@@ -303,7 +303,7 @@ one action). Harness creates them from a session; the definition is JSON (see th
 | `maxxing webhooks list [--json]` | every webhook and event: id, on/off, sentence, last call (`[needs its signing secret]` when a Stripe / Shopify / GitHub one has none) |
 | `maxxing webhooks show ID [--json] [--sign-secret]` | one of them, with its URL; `--sign-secret` prints the key that signs its calls (`X-Harness-Signature`) |
 | `maxxing webhooks add [--spec JSON]` | create one from its JSON definition (`--spec`, or JSON on stdin); prints its id and URL (a new generic webhook: also its signing secret, once; `"unsigned": true` in its trigger for a caller that cannot sign) |
-| `maxxing webhooks edit ID [--spec JSON]` | change it: the top-level keys given (`name`, `description`, `trigger`, `action`, `queue`, `report`, `enabled`) are replaced; an edit that makes it a signed generic webhook (from another kind, or `unsigned` removed) prints its new signing secret, once |
+| `maxxing webhooks edit ID [--spec JSON]` | change it: the top-level keys given (`name`, `description`, `trigger`, `action`, `queue`, `report`, `enabled`) are replaced; an edit that makes it a signed generic webhook (from another kind, or `unsigned` removed) prints its new signing secret, once; `unsigned` ticked on a signed generic webhook, or another `source` (other than `phone`), removes its old secret (a Stripe, Shopify or GitHub one then asks for its own) |
 | `maxxing webhooks describe ID "SENTENCE"` | the sentence shown on the page |
 | `maxxing webhooks on ID` / `off ID` / `remove ID` | switch on / off, delete (its calls and data too) |
 | `maxxing webhooks url ID` / `rotate ID` | print its URL / give it a new one (the old one stops at once) |
