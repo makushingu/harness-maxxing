@@ -136,7 +136,39 @@ def test_its_providers_are_key_providers_harness_lists():
     assert {p["id"] for p in providers.for_engine("maxxing-code")} == set(mc.PROVIDERS)
 
 
-# ---- at the level of Claude Code: pictures, effort, inject, sub-agents ----------------------------------------
+# ---- at the level of Claude Code: pictures, effort, inject, sub-agents, approvals, questions, plan mode -----------
+def _approval_file(mx, timeout: int = 30) -> tuple[Path, Path]:
+    """The MCP config of Harness's approval server (as runner.approval_config writes it) and its folder."""
+    folder = mx["tmp"] / "approvals"
+    f = mx["tmp"] / "approval.json"
+    f.write_text(json.dumps({"mcpServers": {"maxxing-approval": {
+        "type": "stdio", "command": sys.executable, "args": ["-I", "approval_mcp.py"],
+        "env": {"MAXXING_APPROVAL_DIR": str(folder), "MAXXING_SESSION": "s", "MAXXING_AGENT_PATH": "",
+                "MAXXING_APPROVAL_TIMEOUT": str(timeout)}}}}))
+    return f, folder
+
+
+def _answering(folder: Path, status: str, message: str = ""):
+    """A thread that answers the first approval request written in `folder` like the user's Allow / Deny; the
+    request it saw is kept in the returned list."""
+    import threading
+    import time
+    seen: list = []
+
+    def run() -> None:
+        end = time.time() + 60
+        while time.time() < end:
+            for f in folder.glob("*.json") if folder.is_dir() else []:
+                d = json.loads(f.read_text() or "{}")
+                if d.get("status") == "pending":
+                    seen.append(d)
+                    f.write_text(json.dumps({**d, "status": status, "message": message}))
+                    return
+            time.sleep(0.1)
+    threading.Thread(target=run, daemon=True).start()
+    return seen
+
+
 def test_attached_pictures_go_as_image_blocks_only_from_the_turns_folder(mx):
     (mx["ws"] / "attachments").mkdir()
     pic = mx["ws"] / "attachments" / "shot.png"
@@ -197,3 +229,67 @@ def test_the_topics_agents_become_its_sub_agent_types(mx):
     assert "model:" not in (agents / "writer.md").read_text() and "tools:" not in (agents / "writer.md").read_text()
     _run(mx, "again", fresh=False)                                       # turned off since: gone
     assert not agents.exists()
+
+
+def test_mode_ask_asks_the_user_through_harness_approvals(mx):
+    cfg, folder = _approval_file(mx)
+    seen = _answering(folder, "allow")
+    evs, call, p = _run(mx, "TOOL please", mode="default", approval_tool="mcp__maxxing-approval__approve",
+                        mcp_configs=[str(cfg)])
+    assert call["meta"]["maxxing-code"]["mode"] == "default" and call["asked"] and call["allowed"] is True, p.stderr
+    assert (mx["ws"] / "fake.txt").exists() and evs[-1]["ok"]
+    assert seen[0]["tool"] == "write" and seen[0]["tool_kind"] == "write" and seen[0]["session"] == "s"
+    assert not any(s.get("name") == "maxxing-approval" for s in call["servers"])    # never one of its tools
+    (mx["ws"] / "fake.txt").unlink()
+    _answering(folder, "deny", "not now")
+    _, call, _ = _run(mx, "TOOL please", thread="t-2", mode="default", approval_tool="mcp__maxxing-approval__approve",
+                      mcp_configs=[str(cfg)])
+    assert call["allowed"] is False and not (mx["ws"] / "fake.txt").exists()
+
+
+def test_a_mode_that_asks_without_anybody_to_answer_refuses(mx, monkeypatch):
+    monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-mxcode"))      # its calls, from the walls
+    _, call, _ = _run(mx, "TOOL please", mode="acceptEdits")
+    assert call["meta"]["maxxing-code"]["mode"] == "accept-edits" and call["allowed"] is False
+    evs, call, p = _run(mx, "TOOL please", thread="t-2", mode="acceptEdits",
+                      policy=contract.Policy(walled=True, write=[str(mx["ws"])]))
+    assert call["meta"]["maxxing-code"]["mode"] == "bypass", (evs, p.stderr)              # inside Harness's walls: asks nothing
+
+
+def test_pre_allowed_tools_are_written_as_its_allow_rules_but_never_in_plan_mode(mx):
+    _, call, _ = _run(mx, "hello", mode="default", tools_free=["Bash(npm test:*)", "mcp(maxxing-browser)"],
+                      policy=contract.Policy(allow=["edit(src/**)"]))
+    perms = json.loads(call["files"]["settings.json"])["permissions"]
+    assert perms["allow"] == ["Bash(npm test:*)", "mcp__maxxing-browser", "Edit(src/**)"]
+    _, call, _ = _run(mx, "hello", thread="t-2", mode="plan", tools_free=["Bash(npm test:*)"])
+    assert "allow" not in json.loads(call["files"]["settings.json"])["permissions"]
+
+
+def test_a_question_is_asked_and_the_answer_named_in_the_reason_is_picked(mx):
+    cfg, folder = _approval_file(mx)
+    seen = _answering(folder, "deny", "blue")
+    evs, call, _ = _run(mx, "ASK me", mode="default", approval_tool="mcp__maxxing-approval__approve",
+                        mcp_configs=[str(cfg)])
+    assert call["question"] == {"outcome": "selected", "optionId": "answer-1"} and evs[-1]["ok"]
+    assert seen[0]["tool_kind"] == "ask_user" and seen[0]["input"]["options"] == ["Red", "Blue"]
+    assert seen[0]["input"]["question"] == "Which one?"
+
+
+def test_a_plan_mode_turn_ends_with_its_plan_as_the_answer(mx):
+    evs, call, _ = _run(mx, "PLAN it", mode="plan")
+    assert call["meta"]["maxxing-code"]["mode"] == "plan" and call["plan"] == {"outcome": "cancelled"}
+    res = evs[-1]
+    assert res["ok"] and res["stop_reason"] != "interrupted"
+    assert "1. Do it" in [e["text"] for e in evs if e["type"] == "assistant"]
+    assert any(e["type"] == "tool_use" and e["kind"] == "plan" for e in evs)
+
+
+def test_its_row_is_at_the_level_of_claude_code_but_the_side_question():
+    from maxxing import engines
+    mine, claude = engines.caps("maxxing-code"), engines.caps("claude-code")
+    for k in ("inject", "plan_mode", "approvals", "images", "subagents", "ask_user", "steer", "resume"):
+        assert mine[k] == claude[k] is True, k
+    assert set(mine["modes"]) == set(claude["modes"]) and mine["aside"] is False
+    for m in ("default", "acceptEdits", "plan"):
+        assert engines.unsupported("maxxing-code", mode=m) == ""
+    assert engines.unsupported("maxxing-code", plan=True, approvals=True) == ""

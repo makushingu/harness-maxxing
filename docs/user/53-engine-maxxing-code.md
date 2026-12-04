@@ -22,12 +22,26 @@ is offered again only when the installed version is older than the one Harness w
 ## Models
 
 `provider/model` (`openrouter/nvidia/nemotron-3.5-lightning:free` by default): the models of every provider you
-chose a key for are listed, and any other model of those providers can be picked as a favourite. No effort levels yet.
+chose a key for are listed, and any other model of those providers can be picked as a favourite. Effort levels: low,
+medium, high and max (no "extra high": a session set to it runs at high).
 
 ## What works
 
-Conversation, tools, files and the Changes view, memory, skills, MCP servers, steer, agents, the Sandbox mode of a
-topic, sandboxed agents, the small calls, thinking with the models that think, the real cost of each turn.
+Conversation, tools, files and the Changes view, memory, skills, MCP servers, steer, **Add to task**, agents, the
+topic's agents called as **sub-agents**, the Sandbox mode of a topic, sandboxed agents, the small calls, thinking with
+the models that think, **pictures** attached to a message (the model sees them), **effort levels**, the real cost of
+each turn, and every permission mode:
+
+- **Ask me** and an agent's approvals: before an action Maxxing Code would ask about, the Allow / Deny card shows in
+  the session (and on Telegram), as with Claude Code. Your topic's "Always allow" rules pass without asking.
+- **Default** and **Accept edits**: what the mode would ask about is refused (nobody is there to answer), as with
+  Claude Code.
+- **Plan mode**: Maxxing Code explores without changing anything, and its plan comes back as the answer; you validate
+  it as usual, then it does the work.
+- **Questions**: when it asks you a question in the middle of a turn (in Ask me mode, or for an agent with
+  approvals), it shows as an approval card with the question and its choices: press **Deny** and write the choice
+  (its label or its number) as the reason. Allow, or another reason, lets it choose by itself. In the other modes it
+  chooses by itself and says which choice it took.
 
 ## How Harness adapts it
 
@@ -46,9 +60,10 @@ topic, sandboxed agents, the small calls, thinking with the models that think, t
 
 ## Limits
 
-- Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to
-  task, side questions, an agent's own rules (checked before each tool call). Pictures attached to a message are given
-  as file paths. It cannot ask you questions in the middle of a turn.
+- Refused with the reason, never run on another engine: side questions (they come with the next version of Maxxing
+  Code), an agent's own rules (checked before each tool call).
+- A picture outside the session's folder, or over 5 MB, is given as a file path: Maxxing Code opens it with its own
+  tool when it needs it.
 
 ## From a terminal
 

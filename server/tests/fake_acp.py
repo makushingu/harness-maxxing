@@ -25,10 +25,11 @@ A flavor (every key but `name`, `version` and `home_env` / `home` is optional):
 Prompt words: TOOL (writes fake.txt with its write tool), SHELL: <command> (runs it for real with bash, its output in
 the answer), SLOW (works until cancelled), FAIL (the prompt fails: a provider error), NOEND (exits without replying),
 ASK (it asks the user a question, when the flavor has `ask`), WAIT (works until a second prompt comes - an inject,
-answered at once - or a cancel; the injected text is in its answer). A file `forget` in $FAKE_<NAME>_DIR makes it forget
+answered at once - or a cancel; the injected text is in its answer), PLAN (gives a plan for approval, when the
+flavor has `plan`: `plan(sid, text)` = the params of its request; then stops if a cancel comes). A file `forget` in $FAKE_<NAME>_DIR makes it forget
 every session. Every prompt is appended to $FAKE_<NAME>_DIR/calls.jsonl ({argv, prompt, cwd, loaded, mode, config,
 home, env, instructions, servers, meta (the `_meta` of session/new or load), asked, allowed,
-auth, blocks (the types of the prompt's blocks), images (their mime types), injected}).
+auth, blocks (the types of the prompt's blocks), images (their mime types), injected, plan}).
 """
 from __future__ import annotations
 
@@ -175,6 +176,19 @@ def main(fl: dict) -> int:
                 send(id=0, method="session/request_permission", params={"sessionId": sid, **fl["ask"]})
                 ans = read(30) or {}
                 call["question"] = (ans.get("result") or {}).get("outcome")
+            if "PLAN" in prompt and fl.get("plan"):
+                up("tool_call", toolCallId="plan-call", title="exit_plan", kind="switch_mode", status="in_progress",
+                   rawInput={"plan": "1. Do it"})
+                send(id=0, method="session/request_permission", params={"sessionId": sid, **fl["plan"]("1. Do it")})
+                ans = read(30) or {}
+                call["plan"] = (ans.get("result") or {}).get("outcome")
+                nxt = read(5) or {}
+                if nxt.get("method") == "session/cancel":
+                    up("tool_call_update", toolCallId="plan-call", status="failed",
+                       content=[{"type": "content", "content": text("Interrupted by the user.")}])
+                    record()
+                    finish(rid, "cancelled", 1100)
+                    continue
             if "WAIT" in prompt:
                 record()
                 while (c := read(30)) is not None:

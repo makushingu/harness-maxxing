@@ -9,13 +9,21 @@ when the session opens (`_meta["maxxing-code"]` of session/new and session/load)
 At the level of Claude Code in Harness (CAPS), through ACP:
   - pictures attached to the message go as image blocks (acp.Turn.pictures);
   - a message written during the turn is a prompt it reads before its next model call (inject);
+  - Harness's modes are its own (default, accept-edits, plan, bypass; bypass inside Harness's walls); what it asks
+    before a tool goes to Harness's approvals (mode Ask, an agent's approvals: acp.Turn._ask), and is refused when
+    nobody can answer;
+  - its question to the user (options `answer-<n>`) is asked the same way: the user names the answer in the reason
+    of a Deny; without approvals it decides by itself;
+  - in plan mode its "Ready to code?" (kind switch_mode) ends the turn with the plan as the answer: the user
+    validates it in Harness, the next message runs in the session's mode;
   - the topic's agents (TurnSpec.subagents) are its sub-agent types (<home>/agents/<name>.md, `agent_files`).
 
 Its own: each Harness thread gets a Maxxing Code home of its own (<state>/engines/maxxing-code/homes/<thread>:
 MAXXING_CODE_HOME), never the user's ~/.maxxing-code. It holds the thread's sessions and two files Harness writes
 before each message:
   - settings.json: the turn's deny rules (Harness's policy and an agent's forbidden tools, in the rule syntax Maxxing
-    Code shares with Claude Code; it applies them in every mode, bypass included: CAPS `rules: "native"`), and the
+    Code shares with Claude Code; it applies them in every mode, bypass included: CAPS `rules: "native"`), its allow
+    rules (the turn's pre-allowed tools, a topic's "Always allow"; none in plan mode), and the
     session's folder in `trustedFolders`, so the folder's own tools (`.maxxing/tools/`) are loaded - except when a
     rule forbids the shell (a folder's tool runs a command that no shell rule would see);
   - MAXXING.md: what it would not read by itself (the turn's own instructions, the MCP servers to reconnect). It reads
@@ -49,11 +57,11 @@ PROVIDERS = ("openrouter", "anthropic", "openai", "gemini", "mistral", "xai", "a
              "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan")
 CAPS: dict = {
     "vendor": "open source (MIT)", "status": "beta", "rules": "native", "auth": ["api_key"], "resume": True,
-    "steer": True, "inject": True, "aside": False, "plan_mode": False, "approvals": False,
-    "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "native", "skills": True, "mcp": True,
-    "cost": "reported", "quotas": False, "effort": ["low", "medium", "high", "max"], "models": "provider",
-    "images": True, "thinking": True, "agents": True, "oneshot": True, "via": [], "subagents": True,
-    "ask_user": False, "voice": True,
+    "steer": True, "inject": True, "aside": False, "plan_mode": True, "approvals": True,
+    "modes": ["bypass", "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "harness", "memory": "native",
+    "skills": True, "mcp": True, "cost": "reported", "quotas": False, "effort": ["low", "medium", "high", "max"],
+    "models": "provider", "images": True, "thinking": True, "agents": True, "oneshot": True, "via": [],
+    "subagents": True, "ask_user": True, "voice": True,
 }
 BIN_ENV = "MAXXING_CODE_BIN"
 FORWARDED_ENV = (BIN_ENV, "FAKE_MXCODE_DIR")  # what the runner unit receives (the binary, the test double)
@@ -88,6 +96,8 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "exit_plan": ("plan", {}),
     "ask_user": ("ask_user", {}),
 }
+# Harness's permission modes (TurnSpec.mode) -> its own
+MODES = {"bypass": "bypass", "acceptEdits": "accept-edits", "default": "default", "plan": "plan"}
 EFFORTS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "max"}
 # Harness's tool kinds -> its tool names (a sub-agent's tool list: `tools` of agents/<name>.md)
 KIND_TOOLS = {"shell": ["bash"], "read": ["read"], "write": ["write"], "edit": ["edit"], "search": ["grep", "glob"],
@@ -196,14 +206,23 @@ def native_rules(rule: str) -> list[str] | None:
     return [f"{name}({arg})" if arg else name]
 
 
-def settings_of(spec) -> dict:
-    """The settings.json Harness writes into the thread's home before a message."""
-    deny: list[str] = []
-    for r in [*spec.tools_off, *spec.policy.deny]:
+def _natives(rules: list) -> list[str]:
+    out: list[str] = []
+    for r in rules:
         for x in native_rules(str(r)) or []:
-            if x not in deny:
-                deny.append(x)
-    out: dict = {"permissions": {"deny": deny}}
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def settings_of(spec) -> dict:
+    """The settings.json Harness writes into the thread's home before a message: the deny rules, and what passes
+    without asking (the turn's pre-allowed tools, a topic's "Always allow"; a rule it cannot write still asks). A
+    plan-mode turn gets no allow rule: they come before its mode, which refuses every change."""
+    out: dict = {"permissions": {"deny": _natives([*spec.tools_off, *spec.policy.deny])}}
+    allow = [] if spec.mode == "plan" else _natives([*spec.tools_free, *spec.policy.allow])
+    if allow:
+        out["permissions"]["allow"] = allow
     shell_ruled = any(R.parse(str(r))[0] == "shell" for r in [*spec.tools_off, *spec.policy.deny])
     if not spec.ephemeral and not shell_ruled:
         out["trustedFolders"] = [str(Path(spec.cwd).resolve())]
@@ -306,7 +325,7 @@ class Turn(acp.Turn):
     def _open(self) -> None:
         """The model, the mode and the effort go with the session (`_meta`); a short call opens in an empty folder of
         its home, so it reads none of the folder's instructions and has nothing to read or change there."""
-        mine = {"model": cli_model(self.model), "mode": "bypass" if self.allows() else "default"}
+        mine = {"model": cli_model(self.model), "mode": self.mode()}
         if EFFORTS.get(self.spec.effort):
             mine["effort"] = EFFORTS[self.spec.effort]
         meta = {"maxxing-code": mine}
@@ -320,8 +339,30 @@ class Turn(acp.Turn):
         else:
             self._call("session", "session/new", {"cwd": cwd, **p})
 
+    def mode(self) -> str:
+        """Its permission mode: the turn's (Harness's `ask` is `default` with the approvals: acp.Turn._ask), bypass
+        inside Harness's walls (they stand in for its questions, as for every engine), `default` for a short call
+        (refused all it asks: acp.Turn.allows)."""
+        if not self.allows():
+            return "default"
+        if self.spec.mode == "plan":
+            return "plan"
+        if self.spec.policy.walled:
+            return "bypass"
+        return MODES.get(self.spec.mode, "bypass")
+
     def before_prompt(self) -> list[tuple[str, dict]]:
         return []                            # its mode came with the session
+
+    def plan(self, msg: dict) -> str | None:
+        """Its "Ready to code?": a request of kind switch_mode whose options are the modes ("plan" = keep planning),
+        the plan in its content."""
+        p = msg.get("params") or {}
+        call = p.get("toolCall") if isinstance(p.get("toolCall"), dict) else {}
+        ids = {str((o or {}).get("optionId") or "") for o in p.get("options") or []}
+        if call.get("kind") != "switch_mode" or "plan" not in ids:
+            return None
+        return acp._text(call.get("content"))
 
     def name_of(self, up: dict) -> str:
         return str(_mc(up).get("toolName") or up.get("title") or "")
@@ -360,12 +401,13 @@ class Turn(acp.Turn):
 
 
 class Driver(helper.HelperEngine):
-    """Its own rules apply Harness's deny rules in every mode; Harness's walls enclose it in Sandbox mode."""
+    """Its own rules apply Harness's deny and allow rules in every mode; Harness's walls enclose it in Sandbox
+    mode."""
     id, label = ID, LABEL
 
     def enforces(self, walled: bool = True) -> dict[str, str]:
         out = {"walled": "none", "hidden": "none", "read_only": "none", "network": "none", "deny": "native",
-               "allow": "none", "guard": "none", "budget": "helper"}
+               "allow": "native", "guard": "none", "budget": "helper"}
         if walled:
             out.update(walled="walls", hidden="walls", read_only="walls", network="walls")
         return out

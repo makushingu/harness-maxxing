@@ -388,7 +388,9 @@ agent's forbidden tools, `maxxing_code.native_rules`) into the `settings.json` o
 Harness's walls enclose it (`walled`, `hidden`, `read_only`, `network`: `walls`), and an agent's own rules are refused
 (`guard: none`). A rule it has no name for (`search` on its own) is refused up front (`unenforceable`). As with
 Claude Code without its sandbox, its shell is not checked against `read(path)` / `edit(path)` rules, and a command
-prefix rule (`shell(rm:*)`) does not stop another command doing the same thing.
+prefix rule (`shell(rm:*)`) does not stop another command doing the same thing. Unlike the other helper engines it
+has every permission mode (its own `default`, `accept-edits`, `plan`, with Harness's approvals for what it asks:
+6.7); in Sandbox mode it runs `bypass` inside the walls, as they do.
 
 So on a `sandbox` engine the Sandbox is not a hardening option but **the** way to get any rule: a user who wants
 rules there turns the Sandbox on for the topic or the agent. Harness does not hide the difference: `rules` is a row of
@@ -517,9 +519,11 @@ The runner starts `python -m maxxing.engines acme` (`engines.command(id)`) and n
 
 ```
 stdin   {"cmd":"start","protocol":2,"spec":{...}}      first line, once (contract.cmd_start)
-        {"cmd":"message","text":"..."}                 one message = one turn of the CLI
+        {"cmd":"message","text":"..."}                 one message = one turn of the CLI; written while a turn runs,
+                                                       added to it when its Turn can (`inject`, CAPS inject)
         {"cmd":"interrupt"}                            stop the running step, keep the process and the thread
-        {"cmd":"answer","id":"...","allow":true}       reserved (no helper asks today): answered by an error note
+        {"cmd":"answer","id":"...","allow":true}       reserved (a helper that asks uses the approval server's files,
+                                                       acp.py): answered by an error note
         (end of input)                                 finish the running turn, then exit
 stdout  Harness events, one JSON line each (section 2.1)
 stderr  what the CLI said; before any event, a marker line and a non-zero exit code:
@@ -860,16 +864,30 @@ not offered (`auth: ["api_key"]`).
 single binary installed by its own script into `~/.local/bin` (`install()` runs `https://maxxing-code.com/install`)
 and updated by `maxxing-code update`, so `info()` reports as `pinned` the tested version only until a newer one is
 installed; it accepts every key provider of `providers.KEY_PROVIDERS` (Harness's `gemini` is its `google`:
-`cli_model`); the model and the permission mode go in `_meta["maxxing-code"]` of `session/new` / `session/load`
-(`bypass` for a real turn, `default` for a short internal call, which opens in an empty folder); each `usage_update`
+`cli_model`); the model, the permission mode and the effort go in `_meta["maxxing-code"]` of `session/new` /
+`session/load` (the turn's mode as its own: `default`, `accept-edits`, `plan`, `bypass`; `bypass` inside Harness's
+walls; `default` for a short internal call, which opens in an empty folder; effort `low` to `max`, `xhigh` read as
+`high`); each `usage_update`
 carries the tokens and dollars of one model call in `_meta["maxxing-code"]` and the prompt's reply the turn's total
 (`cost: "reported"`); `rules: "native"` and `memory: "native"` (it reads CLAUDE.md, imports, every level above and
 `.claude/skills` itself; Harness's skills folder is linked into its home when it is not `~/.claude`; `MAXXING.md` of
 the home holds only the turn's own instructions). Its home per thread (`MAXXING_CODE_HOME`) gets a `settings.json`
-before each message: the deny rules, and the session's folder in `trustedFolders` (its `.maxxing/tools/` custom
-tools load only in a trusted folder) unless a rule names the shell (a custom tool runs a command no shell rule sees).
-A question to the user (a permission request whose options are `answer-<n>`) is answered "cancelled"; an unknown
-session is `No session <id>`.
+before each message: the deny rules, the allow rules (`tools_free` and the policy's `allow`; none in plan mode, where
+they would come before the mode), and the session's folder in `trustedFolders` (its `.maxxing/tools/` custom
+tools load only in a trusted folder) unless a rule names the shell (a custom tool runs a command no shell rule sees);
+and an `agents/` folder with the topic's agents (`TurnSpec.subagents`) as its sub-agent types (`agent_files`: tool
+lists as its tool names, a `provider/model` model only). An unknown session is `No session <id>`.
+
+It is the ACP engine at the level of Claude Code (all of `acp.py`'s optional parts on): `IMAGES` (the attached
+pictures inside the turn's folder go as image blocks of the prompt, `acp.Turn.pictures`), `INJECT` (a message written
+during the turn is a second `session/prompt`, read before its next model call; the pipe is closed only once its reply
+came), approvals (with `TurnSpec.approval_tool`, a permission request goes to Harness's approval files with
+`approval_mcp.ask`, in a thread of its own, and the approval server is not given to the agent; without it, a mode that
+asks gets "reject"), questions (`answer-<n>` options: asked the same way, the answer being the option the user names
+in the reason of a Deny, by label or number; without approvals "cancelled", and it decides by itself) and plan mode
+(its "Ready to code?" request, kind `switch_mode`, ends the turn: the plan becomes the answer, the request is
+cancelled and the turn too, read as finished; the user validates in Harness and the next message runs in the
+session's mode). Not yet: the side question (`aside`), which waits for `session/fork` (Maxxing Code 0.6.0).
 
 Google's terms for Antigravity (read on 1 December 2026) allow a client to drive the unmodified CLI over ACP and
 forbid extracting its sign-in tokens, proxying its models and pooling accounts: to read again before a Google account

@@ -7,6 +7,23 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Engines: Maxxing Code at the level of Claude Code in `CAPS` (`inject`, `plan_mode`, `approvals`, `images`,
+  `subagents`, `ask_user`, `effort: [low, medium, high, max]`, `modes` = Claude Code's; `aside` still false, waits for
+  `session/fork`), `enforces()["allow"]` = `native`. Shared `engines/acp.py` (every ACP engine; the others keep their
+  values, nothing changes for them unless they turn the class flags on): `IMAGES` (attached pictures inside the turn's
+  folder, at most 5 MB, not under `policy.hidden`, as image blocks; `ATTACHED` reads `runner.build_prompt`'s list),
+  `INJECT` + `Turn.inject` (a message during the turn = a second `session/prompt`, `what = "inject"`, the pipe closed
+  only once every inject reply came: `_close_when_done`), approvals (`TurnSpec.approval_tool`: the approval server is
+  taken out of the agent's `mcpServers` and its env becomes the `ctx` of `approval_mcp.ask`, run in a thread; an
+  interrupt expires the cards still waiting; no approvals + a mode that asks (`asks()`) = reject), questions with
+  approvals (tool `ask_user`, the answer = the option named in the Deny reason), hook `plan(msg)` (a finished plan in
+  plan mode: the plan is emitted as the answer, the request and the turn cancelled, `stopReason: cancelled` read as
+  finished, `plan_given`), request ids under a lock (`_ids`). `helper.py`: `Turn.inject` (default False), called by
+  the input reader for a message written while a turn runs. `maxxing_code.py`: mode/effort in `_meta`
+  (`MODES`, `EFFORTS`, `bypass` when walled), `permissions.allow` from `tools_free` + `policy.allow` (none in plan
+  mode), `<home>/agents/<name>.md` from `TurnSpec.subagents` (`agent_files`, rewritten each start), `plan()` = kind
+  `switch_mode`. Fakes: `fake_acp.py` WAIT (inject) and PLAN words, `blocks` / `images` recorded.
+
 - Infra: Docker apps (`server/maxxing/infra/docker.py`, plan `infra-docker`). `validate()` parses the compose file
   (PyYAML, now a direct dependency; it was already pulled by `uvicorn[standard]`) and rewrites every published port to
   `127.0.0.1`, adds `mem_limit: 512m` / `restart: unless-stopped` when absent, refuses host network / pid / ipc,

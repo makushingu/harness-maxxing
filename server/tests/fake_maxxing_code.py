@@ -6,7 +6,8 @@ Its own: its home is MAXXING_CODE_HOME (settings.json, MAXXING.md, sessions); th
 `_meta["maxxing-code"]` of session/new or session/load; the name of a tool is in `_meta["maxxing-code"].toolName`; each
 model call ends with a usage_update whose `_meta["maxxing-code"]` holds that call's tokens and dollars, and the prompt's
 reply carries the turn's; an unknown session is "No session <id>"; a question to the user is a permission request
-whose options are the answers (`answer-<n>`); a prompt sent during a turn is answered at once (it is read before the
+whose options are the answers (`answer-<n>`); a plan is a request of kind switch_mode whose options are the modes; a
+prompt sent during a turn is answered at once (it is read before the
 next model call).
 """
 import sys
@@ -43,6 +44,12 @@ FLAVOR = {
     "ask": {"options": [{"optionId": "answer-0", "name": "Red", "kind": "allow_once"},
                         {"optionId": "answer-1", "name": "Blue", "kind": "allow_once"}],
             "toolCall": {"toolCallId": "question-1", "title": "Which one?", "kind": "other", "status": "pending"}},
+    "plan": lambda plan: {
+        "toolCall": {"toolCallId": "plan-1", "title": "Ready to code?", "kind": "switch_mode", "status": "pending",
+                     "content": [{"type": "content", "content": fake_acp.text(plan)}]},
+        "options": [{"optionId": "accept-edits", "name": "Yes, and accept edits", "kind": "allow_always"},
+                    {"optionId": "default", "name": "Yes, ask before each edit", "kind": "allow_once"},
+                    {"optionId": "plan", "name": "No, keep planning", "kind": "reject_once"}]},
     "tool": tool,
     "write": ("write", "edit", lambda p: {"file_path": p, "content": "hi\n"}),
     "shell": ("bash", "execute", lambda c: {"command": c}),
