@@ -80,3 +80,23 @@ def test_redact_more_formats():
                 f"url bot123456789:AA{secret}", f"MY_KEY_sk-{secret}", f"x_ghp_{secret}"):
         assert secret[:20] not in logs.redact(raw), raw
     assert logs.redact("task-" + "a" * 30) == "task-" + "a" * 30      # a word ending in "sk-" is not a key
+
+
+def test_redact_common_credential_formats():
+    cases = {
+        "slack " + "xox" + "b-1234567890-abcdefghijKLMN": "abcdefghijKLMN",
+        "aws " + "AKIA" + "IOSFODNN7EXAMPLE": "ODNN7EXAMPLE",
+        "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl": "c2lnbmF0dXJl",
+        "Authorization: Basic dTpzM2NyM3QtVmFsdWVfMDEyMzQ1Njc4OQ==": "dTpzM2NyM3Qt",
+        "db postgresql://admin:S3cretPassw0rd@db:5432/x": "S3cretPassw0rd",
+        '{"password": "hunter2-Value"}': "hunter2-Value",
+        "login?user=a&password=hunter2-Value&x=1": "hunter2-Value",
+        "stripe sk" + "_live_" + "a1" * 12: "a1" * 12,
+        "stripe rk" + "_live_" + "b2" * 12: "b2" * 12,
+        "hf hf" + "_" + "c3" * 17: "c3" * 17,
+    }
+    for raw, secret in cases.items():
+        assert secret not in logs.redact(raw), raw
+    for plain in ("Basic configuration works", "https://example.com:8443/path", "http://user@host/x",
+                  "the password is required", "12:30 at host:8080"):
+        assert logs.redact(plain) == plain, plain
