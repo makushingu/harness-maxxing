@@ -52,8 +52,8 @@ def _file(path: str):
 def _load(path: str) -> list[dict]:
     d = config.read_json(_file(path), {}) or {}
     items = d.get("reviews") if isinstance(d, dict) else None
-    return [r for r in items if isinstance(r, dict) and ID_RE.match(str(r.get("id") or "")) and _times_ok(r)] \
-        if isinstance(items, list) else []
+    return [r for r in items if isinstance(r, dict) and ID_RE.match(str(r.get("id") or "")) and _times_ok(r)
+            and _types_ok(r)] if isinstance(items, list) else []
 
 
 def _times_ok(r: dict) -> bool:
@@ -71,6 +71,12 @@ def _times_ok(r: dict) -> bool:
             return False
     return True
 
+
+def _types_ok(r: dict) -> bool:
+    """Its question is a text, its options and files lists of texts: else answer and cancel would raise half-way."""
+    return isinstance(r.get("question"), str) and all(
+        r.get(k) is None or (isinstance(r[k], list) and all(isinstance(x, str) for x in r[k]))
+        for k in ("options", "files"))
 
 
 def _save(path: str, items: list[dict]) -> None:

@@ -209,3 +209,22 @@ def test_a_date_too_large_for_a_float_does_not_break_the_reads(client, two, mx):
     d["reviews"].append(dict(d["reviews"][0], id="0123456789ab", at=9 ** 400))
     Path(f).write_text(json.dumps(d))
     assert [r["id"] for r in agent_reviews.list_reviews(A)] == [rid]
+
+
+def test_wrong_types_in_the_reviews_file_do_not_break_answer_or_cancel(client, two, mx):
+    """Options that are not texts or a missing question made answer and cancel raise (cancel after saving
+    `cancelled`, the thread card left waiting): such an entry is dropped like one with a bad date."""
+    rid = agent_reviews.ask(A, "NOTOOL look")["id"]
+    f = agent_reviews._file(A)
+    d = json.loads(Path(f).read_text())
+    good = d["reviews"][0]
+    d["reviews"] += [dict({k: v for k, v in good.items() if k != "question"}, id="0123456789ac", options=[1, 2]),
+                     dict(good, id="0123456789ad", files=[None])]
+    Path(f).write_text(json.dumps(d))
+    assert [r["id"] for r in agent_reviews.list_reviews(A)] == [rid]
+    for bad in ("0123456789ac", "0123456789ad"):
+        with pytest.raises(agents.AgentError):
+            agent_reviews.cancel(A, bad)
+        with pytest.raises(agents.AgentError):
+            agent_reviews.answer(A, bad, 0)
+    assert agent_reviews.cancel(A, rid)["status"] == "cancelled"
