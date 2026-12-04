@@ -3,7 +3,7 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.0.1 - 2026-12-04
 
 New:
 - **The automatic update no longer stops at your customizations.** When a new version needs this server's customizations adapted, the automatic update (Settings -> Updates) now opens the *Update with Harness* session by itself: Claude adapts them, then updates, or says in the notifications what waits for you (once per new version, at most every 3 days; `"auto_update_adapt": false` in config.json to be told instead). Before, it waited for a click, and on beta it said so only once per version number. On a server already behind, `maxxing update --with-harness` does it in one command.

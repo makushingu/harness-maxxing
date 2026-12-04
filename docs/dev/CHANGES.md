@@ -5,7 +5,9 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## Unreleased
+## 2.0.1 - 2026-12-04
+
+- Release: everything that was on `beta` since 2.0.0 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.0.1.md`.
 
 - Harness Link 0.2.0 (`link.json`, release `link-v0.2.0`): desktop apps with the functions, modes, update, bundles
   and follow above; Android app 0.2.0 (versionCode 4, same signing key) with the Screen / Browser exit switches.
