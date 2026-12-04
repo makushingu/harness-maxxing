@@ -461,7 +461,11 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
     over = len(md) > limit * 2
     head = md[: limit * 2]                                # never the whole of a huge answer: only its start is said
     if over:                                              # never half a word: cut on the last space
-        head = head[: max(head.rfind(" "), head.rfind("\n"), 0)]
+        end = max(head.rfind(" "), head.rfind("\n"))
+        if end <= len(head) // 2:                         # no space near the end (Chinese, Japanese): a stop
+            end = max(head.rfind(c) for c in "。！？.!?") + 1
+        if end > len(head) // 2:
+            head = head[:end]
     plain = spoken_text(head)
     cut = len(plain) > limit or over
     plain = _cut(plain, limit, ragged=over) if cut else plain

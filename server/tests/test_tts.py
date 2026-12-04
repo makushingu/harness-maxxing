@@ -242,3 +242,11 @@ def test_the_table_pattern_is_linear_on_empty_lines():
     assert tts._TABLE.sub("", "\n" * 12000) == "\n" * 12000
     assert time.monotonic() - t0 < 0.05
     assert tts.spoken_text("Before.\n  | a | b |  \n|---|---|\nAfter.") == "Before. After."
+
+
+def test_a_long_answer_without_spaces_is_still_read():
+    """The cut of a huge answer looked for the last space only: Chinese or Japanese text (no space) became "…"."""
+    parts, cut = tts.chunks("这是一个很长的回答，没有空格。" * 1000)
+    assert cut and len(parts) > 1 and all(p and p != "…" for p in parts)
+    parts, cut = tts.chunks("これは長い答えです。" * 700, 1500)
+    assert cut and len(parts) > 3
