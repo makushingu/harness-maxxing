@@ -389,8 +389,9 @@ def test_an_inline_edit_diff_wraps_its_lines_on_a_phone():
 
 def test_the_quote_button_is_big_enough_to_tap():
     src = (WEB / "pages" / "sessions" / "Quote.tsx").read_text()
-    btn = re.search(r"'(mx-queue-in [^']*)'", src)
-    assert btn and "pointer-coarse:h-10" in btn[1].split() and "window.innerHeight - 56" in src
+    rows = re.findall(r"'(h-8 [^']*)'", src)                   # Quote, and Send to a session / New session with it
+    assert len(rows) == 2 and all("pointer-coarse:h-10" in r.split() for r in rows)
+    assert "window.innerHeight - 56" in src and "window.innerHeight - m" in src   # kept whole on screen
 
 
 def test_the_open_url_link_of_the_infra_type_view_is_big_enough_to_tap():
