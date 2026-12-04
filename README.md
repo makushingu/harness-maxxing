@@ -13,9 +13,9 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Fair%20Source-blue" alt="License: Fair Source"></a>
-  <a href="https://github.com/makushingu/harness-maxxing/releases"><img src="https://img.shields.io/github/v/release/makushingu/harness-maxxing?include_prereleases&label=version&color=2974F3" alt="Latest version"></a>
-  <a href="https://github.com/makushingu/harness-maxxing/commits/beta"><img src="https://img.shields.io/github/commit-activity/m/makushingu/harness-maxxing/beta?label=commit%20activity&color=2974F3" alt="Commit activity"></a>
-  <a href="https://github.com/makushingu/harness-maxxing/commits/stable"><img src="https://img.shields.io/github/last-commit/makushingu/harness-maxxing/stable?label=last%20commit&color=2974F3" alt="Last commit"></a>
+  <a href="https://github.com/makushingu/harness-maxxing/releases"><img src="https://img.shields.io/github/v/release/makushingu/harness-maxxing?include_prereleases&label=version&color=2563eb" alt="Latest version"></a>
+  <a href="https://github.com/makushingu/harness-maxxing/commits/beta"><img src="https://img.shields.io/github/commit-activity/m/makushingu/harness-maxxing/beta?label=commit%20activity&color=2563eb" alt="Commit activity"></a>
+  <a href="https://github.com/makushingu/harness-maxxing/commits/stable"><img src="https://img.shields.io/github/last-commit/makushingu/harness-maxxing/stable?label=last%20commit&color=2563eb" alt="Last commit"></a>
   <a href="#install"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.harness-maxxing.com%2Fv1%2Fbadge%2Finstalls" alt="Installs"></a>
   <a href="https://discord.com/invite/jnSDSdvyQ2"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://github.com/makushingu/harness-maxxing/stargazers"><img src="https://img.shields.io/github/stars/makushingu/harness-maxxing?style=social" alt="GitHub stars"></a>
@@ -101,19 +101,24 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
   memory and character, started by hand, a schedule, a webhook, a notification, their Telegram thread or another
   agent; a daily budget, outside text kept as data, approvals (also on Telegram), Claude Code's sandbox; ready-made
   agents and Claude Code agent files (`maxxing agents`); agent groups: 2-6 agents of a project in one conversation
-  with you, answering in turn and handing work over with `@name`, with a shared folder.
+  with you, answering in turn and handing work over with `@name`, with a shared folder. Agents that run alone:
+  a readiness check with fixes, they ask once for a missing key or device, come back later by themselves, ask you
+  to review their work, and their role changes are traced (`maxxing agents check|need|later|ask|teach`).
 - **Harness Browser** (optional) - a Chromium on your server for sites without an API, driven by Claude and watched
   live (take over, hand back); profiles with their own sign-ins and sites, exits by a phone (Tailscale), a rented
   proxy or WireGuard instead of the server's data-center address; Claude asks you for captchas and sign-ins
   (`maxxing browser`).
 - **Devices** (optional) - Claude uses your own computers (Windows, Mac, Linux) and Android phones through the
-  Harness Link app: screen, clicks, typing, apps; View only or Control per device, chosen projects and agents, watched
-  live (take over, hand back); Claude asks you for passwords and codes (`maxxing devices`).
-- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Codex, OpenCode, Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build or Antigravity (beta) with
+  Harness Link app: screen, clicks, typing, apps, plus a terminal, files and video renders on your computer; it
+  follows your active window and updates in one click; View only or Control per device, chosen projects and agents, watched
+  live (take over, hand back); Claude asks you for passwords and codes, and a secret you type goes straight to
+  Settings -> Keys without Claude seeing it (`maxxing devices`).
+- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Maxxing Code (beta), Codex, OpenCode, Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build or Antigravity (beta) with
   a ChatGPT subscription or a provider's key (OpenRouter, Anthropic, OpenAI); a capability matrix says what each engine
   does, what it cannot do is greyed and refused with the reason; Harness runs each engine as it is and declares what differs;
   skills and MCP servers are shared, and the rules of a beta engine hold inside the Sandbox (`maxxing engines`; adapters: `docs/dev/ENGINES.md`);
-  several subscription accounts per engine, with an optional automatic switch at the usage limit.
+  several subscription accounts per engine, with an optional automatic switch at the usage limit, and a list of
+  engines that carry on when the main one stops.
 - **Jarvis** (optional) - one assistant to talk to who runs Harness: it creates projects and topics, hands work to
   sessions and agents, gets their answers back by itself (work board), gives a morning brief and tidies its memory
   every night (`maxxing jarvis`).
@@ -121,19 +126,23 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
   GitHub, forms, n8n / Make / Zapier, a phone Shortcut with files and an answer back) and "when a notification arrives,
   an agent or a cron job ends, do that"; run a script, call a URL (Discord, Slack, ntfy), store the data (CSV,
   widgets) or notify; signed, queued, replayable (`maxxing webhooks`).
-- **Tasks** (optional) - kanban and list on a plain `tasks.json` that Claude can edit too.
-- **Crons** - shell commands or Harness prompts on a schedule, run history, Telegram reports.
+- **Tasks** (optional) - kanban and list on a plain `tasks.json` that Claude can edit too; chains of tasks that
+  start one after the other, each in its own session.
+- **Crons** - shell commands or Harness prompts on a schedule, run history, Telegram reports; a prompt can run only
+  when a check says there is something to do; a topic's sessions and jobs can run on another server of Infra.
 - **Telegram** - built-in gateway: one thread per open session, the same sessions as the web UI, photos
   and files, voice notes, sign-in alerts.
 - **Voice messages** - mic button in every session and Telegram voice notes, transcribed on your
-  server (Whisper, private and free) or by Groq / OpenAI.
+  server (Whisper, private and free) or by Groq / OpenAI; a voice mode with a wake word of your choice.
 - **Memory backup** - daily push to a private GitHub repository, whitelist, secret scanner,
   one-click restore, used by the installer to move to a new server.
-- **Dashboard & extensions** - built-in widgets, your own widgets as JSON cards and full pages,
-  stored in your workspace so updates never touch them.
+- **Dashboard & extensions** - built-in widgets arranged on the grid itself, your own widgets as JSON cards and
+  full pages, stored in your workspace so updates never touch them; an optional Windows layout turns the interface
+  into a desktop with a dock and project spaces.
 - **Claude can run the product** - skills to set it up, diagnose it, configure Telegram and
   backups, create jobs, manage tasks and write extensions.
-- **Claude Code stays current** - the server updates the CLI by itself, only while nothing runs.
+- **Claude Code stays current** - the server updates the CLI by itself, only while nothing runs; Harness updates
+  itself too and, when your customizations need adapting, opens the session that adapts them.
 - **Ready for real work** - Node.js + Remotion (motion design videos), HTML -> PDF, ImageMagick,
   Scrapling (web scraping, JavaScript pages included), and skills for videos, PDFs, images, SEO
   audits and scraping, installed with the product.
