@@ -24,8 +24,8 @@
 
 # Harness Maxxing
 
-**A self-hosted control room for Claude Code.** Many persistent Claude conversations organised by
-project and topic, plus memory, agents, files, tasks, scheduled jobs, a Telegram bridge and a memory backup -
+**A self-hosted control room for your AI agents** (Claude Code, Codex, OpenCode, Maxxing Code...). Many persistent
+conversations organised by project and topic, plus memory, agents, files, tasks, scheduled jobs, a Telegram bridge and a memory backup -
 installed on your own server with one command and configured from a guided web onboarding.
 
 Free and [fair source](#fair-source) (source-available). No key, no account:
