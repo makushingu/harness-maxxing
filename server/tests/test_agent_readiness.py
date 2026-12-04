@@ -202,6 +202,17 @@ def test_two_runs_of_a_failing_check_at_once_post_one_notification(client, mx, m
     assert [e["title"] for e in feed.list_events(source="keys")["events"]] == ["Key KC2: its check failed"]
 
 
+def test_keycheck_scrub_base64():
+    import base64
+    value = "s3cr3t-Value_0123456789"
+    for shown in (base64.b64encode(f"u:{value}".encode()).decode(), base64.b64encode(value.encode()).decode(),
+                  base64.urlsafe_b64encode(f"me@x.io:{value}".encode()).decode().rstrip("=")):
+        out = keychecks._scrub(f"> Authorization: Basic {shown}\n< HTTP/1.1 401", value)
+        assert shown not in out and "[hidden]" in out and "401" in out, out
+    assert keychecks._scrub("> GET /v1 HTTP/1.1 dXNlcjpvdGhlcg==", value) == "> GET /v1 HTTP/1.1 dXNlcjpvdGhlcg=="
+    assert "ghp_" + "a" * 36 not in keychecks._scrub("other ghp_" + "a" * 36, value)    # the logs' rules too
+
+
 def test_key_check_api(client, mx):
     vault.put("API_TOKEN", "tok_abc_secret_9")
     assert client.put("/api/secrets/NOPE/check", json={"command": "true"}).status_code == 404

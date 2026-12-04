@@ -8,16 +8,18 @@ notification (source `keys`, ref `key:<NAME>#check`) naming the agents that use 
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import logging
 import os
+import re
 import signal
 import subprocess
 import threading
 import time
 from pathlib import Path
 
-from . import vault
+from . import logs, vault
 
 log = logging.getLogger("maxxing.keychecks")
 
@@ -35,14 +37,34 @@ def _ref(name: str) -> str:
     return f"key:{name}#check"
 
 
+_B64 = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
+
+
 def _scrub(text: str, value: str) -> str:
-    """The output without the value (and without its lines' halves when the value spans several lines)."""
+    """The output without the value (and without its lines' halves when the value spans several lines), nor any
+    base64 that holds it (`curl -v -u user:$KEY` prints `Authorization: Basic <base64 of user:key>`), nor any
+    secret the logs hide."""
     if value:
         text = text.replace(value, "[hidden]")
+        parts = [value] if len(value) >= 6 else []
         for part in (p.strip() for p in value.splitlines()):
             if len(part) >= 8:
                 text = text.replace(part, "[hidden]")
-    return text
+                parts.append(part)
+
+        def hide(m: re.Match) -> str:
+            tok = m.group(0)
+            for decode in (base64.b64decode, base64.urlsafe_b64decode):
+                try:
+                    raw = decode(tok + "=" * (-len(tok) % 4)).decode("utf-8", "replace")
+                except (ValueError, TypeError):
+                    continue
+                if any(p in raw for p in parts):
+                    return "[hidden]"
+            return tok
+        if parts:
+            text = _B64.sub(hide, text)
+    return logs.redact(text)
 
 
 def _trim(text: str) -> str:
