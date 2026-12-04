@@ -3,7 +3,8 @@
 // the text; when the message is sent, the server tells Claude how to write to each one named (mentions.py), and Claude
 // sends if the message asks it to ("summarize and send it to @Lea"). Nothing goes out by itself.
 import * as React from 'react'
-import { Bot, MessageSquare, Sparkles, User, Users } from 'lucide-react'
+import { Bot, MessageSquare, User, Users } from 'lucide-react'
+import { JarvisIcon } from '@/components/shell/JarvisIcon'
 import type { useT } from '@/i18n'
 import { FOLD, fold, type MenuRow } from './SlashMenu'
 import { agentRoute, useTopicSkills } from '@/lib/queries'
@@ -25,7 +26,7 @@ function icon(x: MentionTarget) {
   if (x.kind === 'jarvis')
     return (
       <span className="relative shrink-0">
-        <Sparkles className="size-3.5 shrink-0 text-primary" />
+        <JarvisIcon className="size-3.5 shrink-0 text-primary" />
         {x.state === 'running' && <span className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-500" />}
       </span>
     )

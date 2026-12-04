@@ -3,7 +3,8 @@
 // behind the composer's text (ChipBackdrop: the same colour, the text stays the textarea's own).
 import * as React from 'react'
 import { Link } from 'react-router'
-import { Bot, MessageSquare, Slash, Sparkles, User, Users, UsersRound } from 'lucide-react'
+import { Bot, MessageSquare, Slash, User, Users, UsersRound } from 'lucide-react'
+import { JarvisIcon } from '@/components/shell/JarvisIcon'
 import { cn } from '@/lib/utils'
 import { Sensitive } from '@/components/ui'
 import type { AgentAvatar } from '@/lib/types'
@@ -43,7 +44,7 @@ function ChipIcon({ c }: { c: ChipData }) {
     : c.kind === 'group' ? <Users className={k} />
     : c.kind === 'all' ? <UsersRound className={k} />
     : c.kind === 'command' ? <Slash className={k} />
-    : c.kind === 'jarvis' ? <Sparkles className={k} />
+    : c.kind === 'jarvis' ? <JarvisIcon className={k} />
     : <MessageSquare className={k} />
   return (
     <span className="relative grid size-4 shrink-0 place-items-center rounded-full bg-background/60">

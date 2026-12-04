@@ -4,7 +4,8 @@
 // Its settings (rights, ask first, daily conversation, brief and night pass times, internals) sit in the gear menu.
 import * as React from 'react'
 import { Link } from 'react-router'
-import { Archive, CalendarDays, Check, ExternalLink, Eye, Hand, ListTodo, MessageSquarePlus, MessagesSquare, Minimize2, Moon, PanelRightClose, Send, Settings2, ShieldCheck, Sparkles, Sun, X, type LucideIcon } from 'lucide-react'
+import { Archive, CalendarDays, Check, ExternalLink, Eye, Hand, ListTodo, MessageSquarePlus, MessagesSquare, Minimize2, Moon, PanelRightClose, Send, Settings2, ShieldCheck, Sun, X, type LucideIcon } from 'lucide-react'
+import { JarvisIcon } from '@/components/shell/JarvisIcon'
 import { useLang, useT, type TKey } from '@/i18n'
 import { useCloseJarvisWork, useJarvis, useJarvisBrief, useJarvisDream, useJarvisSettings, useNewJarvisConversation, useOpenJarvis } from '@/lib/queries'
 import type { JarvisSettings, JarvisWork } from '@/lib/types'
@@ -69,7 +70,7 @@ function JarvisView() {
 
   const badge = (
     <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-      <Sparkles className="size-[18px]" />
+      <JarvisIcon className="size-[18px]" />
     </span>
   )
   // loading or off: the header still gives the menu button on phones and tablets
@@ -82,7 +83,7 @@ function JarvisView() {
         ) : (
           <div className="flex flex-1 items-center justify-center p-6">
             <EmptyState
-              icon={Sparkles}
+              icon={JarvisIcon}
               title={t('jarvis.off.title')}
               description={t('jarvis.off.desc')}
               action={
