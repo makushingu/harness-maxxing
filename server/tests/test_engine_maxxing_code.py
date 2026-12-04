@@ -134,3 +134,66 @@ def test_its_providers_are_key_providers_harness_lists():
     ids = {p["id"] for p in providers.KEY_PROVIDERS}
     assert set(mc.PROVIDERS) <= ids
     assert {p["id"] for p in providers.for_engine("maxxing-code")} == set(mc.PROVIDERS)
+
+
+# ---- at the level of Claude Code: pictures, effort, inject, sub-agents ----------------------------------------
+def test_attached_pictures_go_as_image_blocks_only_from_the_turns_folder(mx):
+    (mx["ws"] / "attachments").mkdir()
+    pic = mx["ws"] / "attachments" / "shot.png"
+    pic.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    out = mx["tmp"] / "elsewhere.jpg"
+    out.write_bytes(b"\xff\xd8\xfffake")
+    text = f"what is it?\n\nAttached files:\n- {pic}\n- {out}\n- {mx['ws'] / 'notes.txt'}"
+    evs, call, _ = _run(mx, text)
+    assert evs[-1]["ok"] and call["blocks"] == ["text", "image"] and call["images"] == ["image/png"]
+    _, call, _ = _run(mx, "no pictures", thread="t-2")
+    assert call["blocks"] == ["text"]
+
+
+def test_the_effort_goes_with_the_session(mx):
+    _, call, _ = _run(mx, "hello", effort="max")
+    assert call["meta"]["maxxing-code"]["effort"] == "max"
+    _, call, _ = _run(mx, "hello", thread="t-2", effort="xhigh")      # a level it does not have: the nearest
+    assert call["meta"]["maxxing-code"]["effort"] == "high"
+    _, call, _ = _run(mx, "hello", thread="t-3")
+    assert "effort" not in call["meta"]["maxxing-code"]
+    assert mc.CAPS["effort"] == ["low", "medium", "high", "max"]
+
+
+def test_a_message_written_during_the_turn_is_added_to_it(mx):
+    import time
+    store = mx["tmp"] / "fake-mxcode"
+    store.mkdir(exist_ok=True)
+    start = contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread="t-i", stream=True,
+                                                 model="openrouter/test/model"))
+    env = {**os.environ, "MAXXING_STATE": str(mx["state"]), "OPENROUTER_API_KEY": "sk-or-turn",
+           "MAXXING_CODE_BIN": str(TESTS / "fake_maxxing_code.py"), "FAKE_MXCODE_DIR": str(store)}
+    p = subprocess.Popen([sys.executable, "-m", "maxxing.engines", "maxxing-code"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=mx["ws"], env=env)
+    p.stdin.write(start + contract.cmd_message("WAIT for more"))
+    p.stdin.flush()
+    end = time.time() + 30
+    while not (store / "calls.jsonl").exists() and time.time() < end:
+        time.sleep(0.05)
+    p.stdin.write(contract.cmd_message("and paint it blue"))
+    p.stdin.flush()
+    out, err = p.communicate(timeout=60)
+    evs = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+    assert [e["type"] for e in evs].count("result") == 1 and evs[-1]["ok"], (evs, err)
+    assert [e["text"] for e in evs if e["type"] == "assistant"] == ["Done, with: and paint it blue"]
+    calls = [json.loads(x) for x in (store / "calls.jsonl").read_text().splitlines()]
+    assert len({c["prompt"] for c in calls}) == 1                         # one turn: no second prompt of its own
+
+
+def test_the_topics_agents_become_its_sub_agent_types(mx):
+    subs = {"reviewer": {"description": "Reviewer: reads\nthe diff", "prompt": "Review the change.",
+                         "tools": ["Read", "Grep", "Bash(git diff:*)", "mcp__x__y"], "model": "openrouter/a/b"},
+            "writer": {"description": "Writer", "prompt": "Write.", "model": "sonnet"}}
+    _, call, _ = _run(mx, "hello", subagents=subs)
+    agents = Path(call["home"]) / "agents"
+    r = (agents / "reviewer.md").read_text()
+    assert r.startswith("---\nname: reviewer\ndescription: Reviewer: reads the diff\n")
+    assert "tools: read, grep, glob, bash\n" in r and "model: openrouter/a/b\n" in r and r.endswith("Review the change.\n")
+    assert "model:" not in (agents / "writer.md").read_text() and "tools:" not in (agents / "writer.md").read_text()
+    _run(mx, "again", fresh=False)                                       # turned off since: gone
+    assert not agents.exists()

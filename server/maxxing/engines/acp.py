@@ -19,6 +19,9 @@ walls when the policy has some):
     <- session/request_permission         answered "allow" (once: "always" makes some agents write a settings file):
                                           Harness never asks with these engines (CAPS approvals); a question to
                                           the user is answered "cancelled" (CAPS ask_user)
+    -> session/prompt (again)             a message written while the turn runs (`INJECT`: an agent that reads a
+                                          prompt sent during a turn before its next model call); its reply is waited
+                                          for before the pipe is closed
     <- the prompt's reply {stopReason}    end of turn: the pipe is closed, the agent exits
 
 What ACP does not carry is declared, not guessed: it gives the size of the context (`usage_update`), not the tokens
@@ -30,6 +33,7 @@ Stdlib only (a helper runs without the server's dependencies).
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -43,6 +47,10 @@ PROTOCOL = 1                                 # ACP's own version number (initial
 # ACP's tool kinds -> Harness's (contract.TOOL_KINDS); a module's TOOLS is more exact when it knows the tool's name
 KINDS = {"read": "read", "edit": "edit", "search": "search", "execute": "shell", "fetch": "fetch"}
 END_GRACE_S = 0.5                            # after the prompt's reply: the last notifications (usage) come in
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+               ".webp": "image/webp"}
+IMAGE_MAX = 5_000_000                        # bytes of one picture sent with the message (bigger: its path only)
+ATTACHED = re.compile(r"^Attached files:\n((?:- .+\n?)+)", re.M)     # runner.build_prompt's list of the attachments
 STOPS = {"max_tokens": "the model reached its output limit", "max_turn_requests": "the agent reached its limit of "
          "model calls for one turn", "refusal": "the model refused to go on"}
 
@@ -80,10 +88,13 @@ class Turn(helper.Turn):
     AUTH = ""                                # the auth method to select (a key given by environment), if it must be
     TOOLS: dict[str, tuple[str, dict[str, str]]] = {}    # its tool names -> (kind, {its input field: Harness's})
     LOST = re.compile(r"unknown session|session\b.*not found|not found: session|no such session|does not exist", re.I)
+    IMAGES = False                           # the message's pictures go as ACP image blocks (CAPS images)
+    INJECT = False                           # a message written during the turn goes as a prompt (CAPS inject)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self._lock = threading.Lock()
+        self._ids = threading.Lock()         # request ids: the reader of a message (inject) calls too
         self._next = 0
         self._wait: dict[int, str] = {}      # request id -> what it was
         self.live = False                    # the prompt is sent: updates are this turn's (before: a replayed history)
@@ -96,6 +107,7 @@ class Turn(helper.Turn):
         self._think: list[str] = []
         self._tools: dict[str, dict] = {}
         self.mcp = helper.servers_of(self.run)
+        self._injects = 0                    # messages sent during the turn whose reply has not come
 
     # -- the wire ---------------------------------------------------------------------------------------------------
     def _send(self, msg: dict) -> None:
@@ -110,9 +122,20 @@ class Turn(helper.Turn):
                 pass
 
     def _call(self, what: str, method: str, params: dict) -> None:
-        self._next += 1
-        self._wait[self._next] = what
-        self._send({"id": self._next, "method": method, "params": params})
+        with self._ids:
+            self._next += 1
+            rid = self._next
+            self._wait[rid] = what
+            if what == "inject":
+                self._injects += 1
+        self._send({"id": rid, "method": method, "params": params})
+
+    def _close_when_done(self) -> None:
+        """After the prompt's reply: closed unless a message sent during the turn still waits for its reply."""
+        with self._ids:
+            if self._injects:
+                return
+        self._close()
 
     def _close(self) -> None:
         """End of input: the agent saves its session and exits; killed if it is still there after the grace."""
@@ -146,8 +169,11 @@ class Turn(helper.Turn):
             elif msg["method"] == "session/update" and self.live:
                 self.start()
                 self.on((msg.get("params") or {}).get("update") or {})
-        elif msg.get("id") in self._wait:
-            self._reply(self._wait.pop(msg["id"]), msg)
+        else:
+            with self._ids:
+                what = self._wait.pop(msg.get("id"), None) if msg.get("id") in self._wait else None
+            if what is not None:
+                self._reply(what, msg)
 
     # -- the handshake ----------------------------------------------------------------------------------------------
     def _reply(self, what: str, msg: dict) -> None:
@@ -196,7 +222,14 @@ class Turn(helper.Turn):
                 if stop in STOPS:
                     helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL}: {STOPS[stop]}."))
             self.ended = True
-            threading.Timer(END_GRACE_S, self._close).start()
+            threading.Timer(END_GRACE_S, self._close_when_done).start()
+        elif what == "inject":               # (one that came too late became a turn of its own: waited for)
+            with self._ids:
+                self._injects -= 1
+            if not err:
+                self.replied_inject(res)
+            if self.ended:
+                threading.Timer(END_GRACE_S, self._close_when_done).start()
 
     def _open(self) -> None:
         p = {"cwd": self.cwd, "mcpServers": servers(self.mcp)}
@@ -229,6 +262,57 @@ class Turn(helper.Turn):
     def replied(self, res: dict) -> None:
         """The prompt's reply, for an agent that says there what the turn used (`self.total`)."""
 
+    def replied_inject(self, res: dict) -> None:
+        """The reply to a message sent during the turn (`INJECT`)."""
+
+    def blocks(self) -> list[dict]:
+        """The message's ACP content: its text, then (`IMAGES`) the pictures of its attachments as image blocks."""
+        out: list[dict] = [{"type": "text", "text": self.prompt}]
+        return out + (self.pictures(self.prompt) if self.IMAGES else [])
+
+    def pictures(self, text: str) -> list[dict]:
+        """The attached pictures (runner.build_prompt's list) as image blocks: only files inside the turn's folder
+        (a list typed by hand never reads elsewhere), under IMAGE_MAX bytes, not under a hidden folder of the
+        policy. A picture left out stays a path: the agent can read it with its own tool, under its rules."""
+        out: list[dict] = []
+        m = ATTACHED.search(text)
+        if not m:
+            return out
+        try:
+            root = os.path.realpath(self.cwd)
+        except OSError:
+            return out
+        hidden = [os.path.realpath(h) for h in self.spec.policy.hidden]
+        for line in m.group(1).splitlines():
+            path = line[2:].strip()
+            mime = IMAGE_TYPES.get(os.path.splitext(path)[1].lower())
+            if not mime:
+                continue
+            try:
+                real = os.path.realpath(path)
+                inside = os.path.commonpath([real, root]) == root
+                if not inside or any(os.path.commonpath([real, h]) == h for h in hidden) \
+                        or not os.path.isfile(real) or os.path.getsize(real) > IMAGE_MAX:
+                    continue
+                with open(real, "rb") as fh:
+                    data = base64.b64encode(fh.read()).decode()
+            except (OSError, ValueError):
+                continue
+            out.append({"type": "image", "mimeType": mime, "data": data})
+        return out
+
+    def inject(self, text: str) -> bool:
+        """A message written while the turn runs (`INJECT`): sent as a prompt the agent reads before its next model
+        call. False when it cannot be (not supported, the turn not started, ending or cut): it then runs as the
+        next message."""
+        if not self.INJECT or not self.live or self.ended or self.interrupted:
+            return False
+        p = self.proc
+        if p is None or p.poll() is not None:
+            return False
+        self._call("inject", "session/prompt", {"sessionId": self.thread, "prompt": [{"type": "text", "text": text}]})
+        return True
+
     def price(self) -> float | None:
         """This turn's cost so far from `self.usage`, when the module can price its tokens (None: it cannot)."""
         return None
@@ -260,8 +344,7 @@ class Turn(helper.Turn):
         if self.interrupted:                 # cut short while the session was opening: nothing was asked
             return self._close()
         self.live = True
-        self._call("prompt", "session/prompt", {"sessionId": self.thread,
-                                                "prompt": [{"type": "text", "text": self.prompt}]})
+        self._call("prompt", "session/prompt", {"sessionId": self.thread, "prompt": self.blocks()})
 
     def _fail(self, text: str, close: bool = True) -> None:
         self.start()

@@ -3,8 +3,13 @@
     python -m maxxing.engines maxxing-code      (Harness's helper protocol: engines/helper.py)
 
 Maxxing Code is driven over the Agent Client Protocol (`maxxing-code acp`, engines/acp.py). One run per message; the
-message, the MCP servers and their secrets go on its stdin. The model and the permission mode are chosen when the
-session opens (`_meta["maxxing-code"]` of session/new and session/load): nothing on a command line.
+message, the MCP servers and their secrets go on its stdin. The model, the permission mode and the effort are chosen
+when the session opens (`_meta["maxxing-code"]` of session/new and session/load): nothing on a command line.
+
+At the level of Claude Code in Harness (CAPS), through ACP:
+  - pictures attached to the message go as image blocks (acp.Turn.pictures);
+  - a message written during the turn is a prompt it reads before its next model call (inject);
+  - the topic's agents (TurnSpec.subagents) are its sub-agent types (<home>/agents/<name>.md, `agent_files`).
 
 Its own: each Harness thread gets a Maxxing Code home of its own (<state>/engines/maxxing-code/homes/<thread>:
 MAXXING_CODE_HOME), never the user's ~/.maxxing-code. It holds the thread's sessions and two files Harness writes
@@ -44,10 +49,11 @@ PROVIDERS = ("openrouter", "anthropic", "openai", "gemini", "mistral", "xai", "a
              "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan")
 CAPS: dict = {
     "vendor": "open source (MIT)", "status": "beta", "rules": "native", "auth": ["api_key"], "resume": True,
-    "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
+    "steer": True, "inject": True, "aside": False, "plan_mode": False, "approvals": False,
     "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "native", "skills": True, "mcp": True,
-    "cost": "reported", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
-    "agents": True, "oneshot": True, "via": [], "subagents": False, "ask_user": False, "voice": True,
+    "cost": "reported", "quotas": False, "effort": ["low", "medium", "high", "max"], "models": "provider",
+    "images": True, "thinking": True, "agents": True, "oneshot": True, "via": [], "subagents": True,
+    "ask_user": False, "voice": True,
 }
 BIN_ENV = "MAXXING_CODE_BIN"
 FORWARDED_ENV = (BIN_ENV, "FAKE_MXCODE_DIR")  # what the runner unit receives (the binary, the test double)
@@ -82,6 +88,10 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "exit_plan": ("plan", {}),
     "ask_user": ("ask_user", {}),
 }
+EFFORTS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "max"}
+# Harness's tool kinds -> its tool names (a sub-agent's tool list: `tools` of agents/<name>.md)
+KIND_TOOLS = {"shell": ["bash"], "read": ["read"], "write": ["write"], "edit": ["edit"], "search": ["grep", "glob"],
+              "fetch": ["web_fetch"], "web_search": ["web_search"], "todo": ["todo"], "skill": ["skill"]}
 # Harness's rule kinds -> the rule names Maxxing Code applies (its permission families: docs/permissions.md)
 RULE_NAMES = {"shell": "Bash", "read": "Read", "write": "Edit", "edit": "Edit", "fetch": "WebFetch",
               "web_search": "WebSearch", "subagent": "Task"}
@@ -200,13 +210,49 @@ def settings_of(spec) -> dict:
     return out
 
 
+def _line(v) -> str:
+    return " ".join(str(v or "").split())
+
+
+def agent_files(spec) -> dict[str, str]:
+    """The topic's agents callable from the turn (TurnSpec.subagents) as its sub-agent types: {file name: text} of
+    its home's agents/ folder (`name`, `description`, `tools` = its tool names, `model` = provider/model). A tool
+    list it has no tool for gives nothing more (the sub-agent gets fewer tools, never more); a model it cannot name
+    (an alias of another engine) is left out: the session's model runs it."""
+    out: dict[str, str] = {}
+    for name, a in (spec.subagents or {}).items():
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "-", str(name)).strip("-")[:60]
+        if not safe or not isinstance(a, dict):
+            continue
+        head = [f"name: {safe}", f"description: {_line(a.get('description'))[:1000]}"]
+        if a.get("tools"):
+            tools: list[str] = []
+            for r in a["tools"] if isinstance(a["tools"], list) else str(a["tools"]).split(","):
+                kind, _arg, _native = R.parse(str(r).strip())
+                tools += [t for t in KIND_TOOLS.get(kind or "", []) if t not in tools]
+            head.append(f"tools: {', '.join(tools) or 'read'}")
+        model = str(a.get("model") or "").strip()
+        if "/" in model:
+            head.append(f"model: {cli_model(model)}")
+        out[f"{safe}.md"] = "---\n" + "\n".join(head) + "\n---\n\n" + str(a.get("prompt") or "").strip() + "\n"
+    return out
+
+
 def setup(run: "helper.Run") -> dict[str, str]:
-    """Per helper process: its environment, its home for this thread, its settings and its instructions file."""
+    """Per helper process: its environment, its home for this thread, its settings, its instructions file and the
+    topic's agents as its sub-agent types (written again each time: an agent turned off is gone)."""
     from maxxing import config
     env = dict(os.environ)
     h = helper.thread_home(run)
     spec = run.spec
     (h / "settings.json").write_text(json.dumps(settings_of(spec), indent=1))
+    agents = h / "agents"
+    shutil.rmtree(agents, ignore_errors=True)
+    files = agent_files(spec)
+    if files:
+        agents.mkdir(mode=0o700)
+        for n, text in files.items():
+            (agents / n).write_text(text)
     own = [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         from maxxing.engines import mcp_bridge
@@ -247,6 +293,8 @@ class Turn(acp.Turn):
 
     TOOLS = TOOLS
     LOST = re.compile(acp.Turn.LOST.pattern + r"|\bno session\b", re.I)
+    IMAGES = True                            # its prompt takes image blocks (promptCapabilities.image)
+    INJECT = True                            # a prompt sent during a turn is read before its next model call
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -256,9 +304,12 @@ class Turn(acp.Turn):
         return [binary, "acp"]
 
     def _open(self) -> None:
-        """The model and the mode go with the session (`_meta`); a short call opens in an empty folder of its home,
-        so it reads none of the folder's instructions and has nothing to read or change there."""
-        meta = {"maxxing-code": {"model": cli_model(self.model), "mode": "bypass" if self.allows() else "default"}}
+        """The model, the mode and the effort go with the session (`_meta`); a short call opens in an empty folder of
+        its home, so it reads none of the folder's instructions and has nothing to read or change there."""
+        mine = {"model": cli_model(self.model), "mode": "bypass" if self.allows() else "default"}
+        if EFFORTS.get(self.spec.effort):
+            mine["effort"] = EFFORTS[self.spec.effort]
+        meta = {"maxxing-code": mine}
         p = {"mcpServers": acp.servers(self.mcp), "_meta": meta}
         cwd = self.cwd
         if self.spec.ephemeral:

@@ -24,10 +24,11 @@ A flavor (every key but `name`, `version` and `home_env` / `home` is optional):
 
 Prompt words: TOOL (writes fake.txt with its write tool), SHELL: <command> (runs it for real with bash, its output in
 the answer), SLOW (works until cancelled), FAIL (the prompt fails: a provider error), NOEND (exits without replying),
-ASK (it asks the user a question, when the flavor has `ask`). A file `forget` in $FAKE_<NAME>_DIR makes it forget
+ASK (it asks the user a question, when the flavor has `ask`), WAIT (works until a second prompt comes - an inject,
+answered at once - or a cancel; the injected text is in its answer). A file `forget` in $FAKE_<NAME>_DIR makes it forget
 every session. Every prompt is appended to $FAKE_<NAME>_DIR/calls.jsonl ({argv, prompt, cwd, loaded, mode, config,
 home, env, instructions, servers, meta (the `_meta` of session/new or load), asked, allowed,
-auth}).
+auth, blocks (the types of the prompt's blocks), images (their mime types), injected}).
 """
 from __future__ import annotations
 
@@ -138,7 +139,8 @@ def main(fl: dict) -> int:
             st["config"][str(p.get("configId"))] = p.get("value")
             send(id=rid, result={})
         elif method == "session/prompt":
-            prompt = "".join(b.get("text", "") for b in p.get("prompt") or [])
+            blocks = [b for b in p.get("prompt") or [] if isinstance(b, dict)]
+            prompt = "".join(b.get("text", "") for b in blocks)
             f = sessions / f"{sid}.json"
             f.write_text(json.dumps([*json.loads(f.read_text()), prompt]))
             try:
@@ -150,7 +152,8 @@ def main(fl: dict) -> int:
                     "config": st["config"], "yolo": yolo, "home": str(home), "instructions": instructions,
                     "env": {k: v for k, v in os.environ.items() if k.startswith(tuple(fl.get("env") or ("\0",)))},
                     "servers": st["new"].get("mcpServers") or [], "meta": st["new"].get("_meta"), "asked": False,
-                    "allowed": None, "auth": authed,
+                    "allowed": None, "auth": authed, "blocks": [b.get("type") for b in blocks],
+                    "images": [b.get("mimeType") for b in blocks if b.get("type") == "image"],
                     "files": {n: (home / n).read_text() for n in fl.get("files", ()) if (home / n).is_file()}}
 
             def record() -> None:
@@ -172,6 +175,20 @@ def main(fl: dict) -> int:
                 send(id=0, method="session/request_permission", params={"sessionId": sid, **fl["ask"]})
                 ans = read(30) or {}
                 call["question"] = (ans.get("result") or {}).get("outcome")
+            if "WAIT" in prompt:
+                record()
+                while (c := read(30)) is not None:
+                    if c.get("method") == "session/prompt":
+                        call["injected"] = "".join(b.get("text", "") for b in (c.get("params") or {}).get("prompt")
+                                                   or [])
+                        send(id=c.get("id"), result={"stopReason": "end_turn"})
+                        break
+                    if c.get("method") == "session/cancel":
+                        break
+                up("agent_message_chunk", content=text(f"Done, with: {call.get('injected') or 'nothing more'}"))
+                record()
+                finish(rid, "end_turn", 1250)
+                continue
             if "TOOL" in prompt:
                 ok = True
                 if not yolo:                                # a write asks first, as the real one does

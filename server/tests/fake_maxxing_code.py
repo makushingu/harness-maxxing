@@ -6,7 +6,8 @@ Its own: its home is MAXXING_CODE_HOME (settings.json, MAXXING.md, sessions); th
 `_meta["maxxing-code"]` of session/new or session/load; the name of a tool is in `_meta["maxxing-code"].toolName`; each
 model call ends with a usage_update whose `_meta["maxxing-code"]` holds that call's tokens and dollars, and the prompt's
 reply carries the turn's; an unknown session is "No session <id>"; a question to the user is a permission request
-whose options are the answers (`answer-<n>`).
+whose options are the answers (`answer-<n>`); a prompt sent during a turn is answered at once (it is read before the
+next model call).
 """
 import sys
 
