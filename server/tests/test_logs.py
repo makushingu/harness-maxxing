@@ -100,3 +100,15 @@ def test_redact_common_credential_formats():
     for plain in ("Basic configuration works", "https://example.com:8443/path", "http://user@host/x",
                   "the password is required", "12:30 at host:8080"):
         assert logs.redact(plain) == plain, plain
+
+
+def test_url_credentials_pattern_stays_linear_on_long_dotted_runs():
+    import time
+    for unit in ("a.", "a-", "a+", "a1."):
+        text = unit * (100_000 // len(unit))     # unbounded scheme: minutes; bounded: milliseconds
+        t = time.perf_counter()
+        assert logs.redact(text) == text
+        assert time.perf_counter() - t < 2, unit
+    long_run = "x." * 5000 + "postgres://admin:S3cretPassw0rd@db/x"
+    assert "S3cretPassw0rd" not in logs.redact(long_run)
+    assert "S3cretPassw0rd" not in logs.redact("db mongodb+srv://admin:S3cretPassw0rd@db/x")
