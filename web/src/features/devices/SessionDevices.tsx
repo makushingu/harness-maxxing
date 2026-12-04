@@ -6,8 +6,7 @@ import { Hand, KeyRound, MonitorSmartphone, SkipForward } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useAnswerDeviceAsk, useSessionDevices, useSettings } from '@/lib/queries'
 import type { DeviceAsk, Session } from '@/lib/types'
-import { errorMessage } from '@/lib/api'
-import { Button, Input, toast } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import { DeviceWindow } from './DeviceWindow'
 
 const opened = new Set<string>()
@@ -23,7 +22,7 @@ function SecretField({ ask, onSave }: { ask: DeviceAsk; onSave: (value: string) 
     setBusy(true)
     onSave(value)
       .then(() => setValue(''))
-      .catch((err) => toast.error(t('devices.ask.secretFailed'), errorMessage(err)))
+      .catch(() => {}) // the mutation already said why (one message, not two)
       .finally(() => setBusy(false))
   }
   return (
