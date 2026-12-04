@@ -250,3 +250,14 @@ def test_a_long_answer_without_spaces_is_still_read():
     assert cut and len(parts) > 1 and all(p and p != "…" for p in parts)
     parts, cut = tts.chunks("これは長い答えです。" * 700, 1500)
     assert cut and len(parts) > 3
+
+
+def test_spoken_text_is_linear_on_blank_lines_and_brackets():
+    """The dash pattern rescanned every run of blank lines from each of its positions, the link and image patterns
+    every run of [: about 2 s of CPU for 20 000 characters."""
+    import time
+    for md in ("|" + "\n" * 20000 + "x", "[" * 20000, "![" * 10000, " " * 20000 + "—"):
+        t0 = time.monotonic()
+        tts.spoken_text(md)
+        assert time.monotonic() - t0 < 0.05, md[:5]
+    assert tts.spoken_text("A — b and [the doc](https://x.y/z) ![img](a.png)") == "A, b and the doc."
