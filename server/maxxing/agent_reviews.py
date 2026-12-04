@@ -11,6 +11,7 @@ At most MAX_PENDING waiting per agent; a request not answered in TTL_S expires (
 """
 from __future__ import annotations
 
+import fnmatch
 import logging
 import os
 import re
@@ -54,6 +55,7 @@ def _load(path: str) -> list[dict]:
         if isinstance(items, list) else []
 
 
+
 def _save(path: str, items: list[dict]) -> None:
     now = time.time()
     kept = [r for r in items if r.get("status") == "pending" or now - float(r.get("done_at") or now) < KEEP_S]
@@ -71,10 +73,12 @@ def _inside(p: str, root: str) -> bool:
     return p == root or p.startswith(root + "/") or root == "/"
 
 
-def check_files(path: str, files: list[str] | None) -> list[str]:
+def check_files(path: str, files: list[str] | None, agent_turn: bool = False) -> list[str]:
     """The files of a request -> their absolute paths. Each one a regular file inside the agent's topic or the files
     root (config.files_root), its real path too (a symbolic link never leads out), never in a secret path of the
-    server (agent_guard.secret_paths: state, SSH keys, other tools' logins)."""
+    server (agent_guard.secret_paths: state, SSH keys, other tools' logins). agent_turn: asked by a turn of the agent
+    (this command runs outside its sandbox): never in what its sandbox hides either (agent_guard.private_paths: the
+    other projects, topics and agents), or the card would show it what it may not read."""
     if not files:
         return []
     if len(files) > agents.ATTACH_MAX:
@@ -83,9 +87,15 @@ def check_files(path: str, files: list[str] | None) -> list[str]:
     roots = [str(agents.folder(agents.topic_of(path))), str(config.files_root())]
     roots = [(os.path.normpath(r), os.path.realpath(r)) for r in roots]
     banned: list[str] = []
-    for s in agent_guard.secret_paths():
-        if "*" not in str(s):
-            banned += [os.path.normpath(str(s)), os.path.realpath(str(s))]
+    globs: list[str] = []
+    hidden = [str(s) for s in agent_guard.secret_paths()]
+    if agent_turn:
+        hidden += [str(s) for s in agent_guard.private_paths(path)]
+    for s in hidden:
+        if "*" in s:
+            globs.append(os.path.normpath(s))
+        else:
+            banned += [os.path.normpath(s), os.path.realpath(s)]
     out: list[str] = []
     for f in files:
         p = str(f or "")
@@ -100,7 +110,8 @@ def check_files(path: str, files: list[str] | None) -> list[str]:
         real = os.path.realpath(norm)
         if not any(_inside(norm, n) and _inside(real, r) for n, r in roots):
             raise AgentError(400, "bad_file", f"File outside the agent's topic and the files root: {name}")
-        if any(_inside(norm, b) or _inside(real, b) for b in banned):
+        if any(_inside(norm, b) or _inside(real, b) for b in banned) or any(
+                fnmatch.fnmatch(norm, g) or fnmatch.fnmatch(real, g) for g in globs):
             raise AgentError(400, "bad_file", f"File in a private folder of the server: {name}")
         try:
             st = os.stat(real)
@@ -223,7 +234,7 @@ def pending_count(path: str) -> int:
 
 
 def ask(path: str, question: str, files: list[str] | None = None, options: list[str] | None = None,
-        session: str = "") -> dict:
+        session: str = "", agent_turn: bool = False) -> dict:
     """A new review request -> its public record."""
     agents._must_exist(path)
     q = agents._utf8(str(question or "")).strip()
@@ -232,7 +243,7 @@ def ask(path: str, question: str, files: list[str] | None = None, options: list[
     if len(q) > QUESTION_MAX:
         raise AgentError(400, "too_long", f"A question is at most {QUESTION_MAX} characters")
     opts = _options(options)
-    fs = check_files(path, files)
+    fs = check_files(path, files, agent_turn)
     now = time.time()
     with _lock:
         items = _load(path)

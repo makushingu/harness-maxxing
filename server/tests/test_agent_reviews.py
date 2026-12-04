@@ -146,3 +146,24 @@ def test_an_agent_asks_for_itself_only(client, two, mx, monkeypatch, capsys):
     assert cli.main(["agents", "ask", "writer", "NOTOOL check mine"]) == 0
     assert len(agent_reviews.list_reviews(A)) == 1
     assert "maxxing agents ask" in agents.OWNER_NOTE
+
+
+def test_an_agent_turn_cannot_attach_what_its_sandbox_hides(client, two, mx, monkeypatch, capsys):
+    """`maxxing agents ask` runs outside the agent's sandbox: a file of another project or of a sibling agent is
+    refused (its excerpt would show the agent what it may not read); the owner's own scripts are not limited."""
+    monkeypatch.setattr(config, "files_root", lambda: mx["ws"].parent)
+    other = mx["ws"] / "projects/other/topics/t/memory.md"
+    other.parent.mkdir(parents=True, exist_ok=True)
+    other.write_text("OTHER-PROJECT-PRIVATE")
+    sibling = mx["ws"] / B / "memory.md"
+    sibling.write_text("SIBLING-AGENT-PRIVATE")
+    monkeypatch.setenv("MAXXING_AGENT", A)
+    monkeypatch.setenv("MAXXING_AGENT_DEPTH", "0")
+    for f in (other, sibling):
+        assert cli.main(["agents", "ask", "writer", "NOTOOL look", "--file", str(f)]) == 2
+        assert "private folder" in capsys.readouterr().err
+    assert cli.main(["agents", "ask", "writer", "--list", "--json"]) == 0
+    out = capsys.readouterr().out
+    assert "OTHER-PROJECT-PRIVATE" not in out and "SIBLING-AGENT-PRIVATE" not in out
+    monkeypatch.delenv("MAXXING_AGENT")
+    assert len(agent_reviews.ask(A, "NOTOOL look", files=[str(other)])["files"]) == 1     # the owner's script

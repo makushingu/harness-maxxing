@@ -894,7 +894,8 @@ def _ask(path: str, a, turn: dict) -> int:
         if not question:
             return _fail("Say what the owner should look at: maxxing agents ask <agent> \"question\" [--file PATH]")
         files = [os.path.abspath(f) for f in a.file]       # relative to where the command runs (the agent folder)
-        r = agent_reviews.ask(path, question, files, a.option, session=str(turn.get("session") or ""))
+        r = agent_reviews.ask(path, question, files, a.option, session=str(turn.get("session") or ""),
+                              agent_turn=bool(turn.get("path")))
     except agents.AgentError as e:
         return _fail(e.message)
     if a.json:
