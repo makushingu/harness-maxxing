@@ -200,3 +200,12 @@ def test_an_agent_turn_cannot_attach_a_home_file_its_sandbox_hides(client, two, 
     own.write_text("mine")
     assert cli.main(["agents", "ask", "writer", "NOTOOL look", "--file", str(own)]) == 0
 
+
+def test_a_date_too_large_for_a_float_does_not_break_the_reads(client, two, mx):
+    """math.isfinite on an int of 400 digits raised OverflowError: every read of the requests failed."""
+    rid = agent_reviews.ask(A, "NOTOOL look")["id"]
+    f = agent_reviews._file(A)
+    d = json.loads(Path(f).read_text())
+    d["reviews"].append(dict(d["reviews"][0], id="0123456789ab", at=9 ** 400))
+    Path(f).write_text(json.dumps(d))
+    assert [r["id"] for r in agent_reviews.list_reviews(A)] == [rid]

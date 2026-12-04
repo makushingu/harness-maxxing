@@ -62,9 +62,15 @@ def _times_ok(r: dict) -> bool:
         v = r.get(k)
         if v is None:
             continue
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return False
+        try:
+            if not math.isfinite(float(v)):         # an int too large for a float raises OverflowError
+                return False
+        except (OverflowError, ValueError):
             return False
     return True
+
 
 
 def _save(path: str, items: list[dict]) -> None:
