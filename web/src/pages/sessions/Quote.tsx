@@ -106,6 +106,22 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
     }
   }, [scope, selector])
 
+  // The pill (three rows with Send / New) must stay whole on screen: measured once drawn, then moved back inside.
+  const box = React.useRef<HTMLDivElement>(null)
+  const [shift, setShift] = React.useState({ x: 0, y: 0 })
+  React.useLayoutEffect(() => {
+    const el = box.current
+    if (!pill || !el) return setShift({ x: 0, y: 0 })
+    const b = el.getBoundingClientRect()
+    const r = { left: b.left - shown.current.x, right: b.right - shown.current.x, top: b.top - shown.current.y, bottom: b.bottom - shown.current.y } // where it sits unmoved
+    const m = 8
+    const x = r.left < m ? m - r.left : r.right > window.innerWidth - m ? window.innerWidth - m - r.right : 0
+    const y = r.top < m ? m - r.top : r.bottom > window.innerHeight - m ? window.innerHeight - m - r.bottom : 0
+    setShift({ x, y })
+  }, [pill])
+  const shown = React.useRef(shift)
+  shown.current = shift
+
   if (!pill) return null
   const more = [
     onSend && { key: 'send', icon: MessagesSquare, label: t('sessions.quote.send'), tip: t('sessions.quote.sendTip'), run: onSend },
@@ -114,9 +130,12 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
   const keep = (e: React.SyntheticEvent) => e.preventDefault() // keeps the selection (and the focus) where it is
   const item = 'pointer-events-auto flex items-center whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
   return createPortal(
-    <div className="pointer-events-none fixed z-50" style={{ left: pill.x, top: pill.y }}>
+    <div className="pointer-events-none fixed z-50" style={{ left: pill.x + shift.x, top: pill.y + shift.y }}>
       <div
+        ref={box}
         data-mx-quote-pill
+        onPointerDown={keep}
+        onMouseDown={keep}
         className={cn('mx-queue-in flex -translate-x-1/2 flex-col items-stretch gap-0.5', !pill.below && '-translate-y-full', more.length > 0 && 'pointer-events-auto rounded-lg border bg-card p-0.5 shadow-xs')}
       >
         <button
