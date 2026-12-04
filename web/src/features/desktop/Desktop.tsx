@@ -136,8 +136,11 @@ const WindowPage = React.memo(function WindowPage({ path, front }: { path: strin
   return useRoutes(pageRoutes, last.current)
 })
 
-function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: App; area: { w: number; h: number }; front: boolean; z: number; root: React.RefObject<HTMLDivElement | null>; ghost: (r: Rect | null) => void }) {
+function WindowView({ win, app, area, front, z, root, ghost, enter }: { win: Win; app: App; area: { w: number; h: number }; front: boolean; z: number; root: React.RefObject<HTMLDivElement | null>; ghost: (r: Rect | null) => void; enter?: number }) {
   const t = useT()
+  // there when the desktop came on screen: it arrives after the dock, in its turn (kept for the window's life, so
+  // its animation never changes name and plays once)
+  const [arrive] = React.useState(enter)
   const el = React.useRef<HTMLDivElement>(null)
   const d = useDesktop
   const r = shown(win, area)
@@ -232,7 +235,8 @@ function WindowView({ win, app, area, front, z, root, ghost }: { win: Win; app: 
       data-fill={win.max || undefined}
       inert={win.min ? true : undefined}
       className="mx-win"
-      style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: z }}
+      data-arrive={arrive === undefined ? undefined : ''}
+      style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: z, ...(arrive !== undefined && ({ '--arrive': arrive } as React.CSSProperties)) }}
       onPointerDownCapture={() => d.getState().focus(win.id)}
     >
       <div className="mx-win-bar" onPointerDown={(e) => drag(e, 'move')} onDoubleClick={(e) => !(e.target as Element).closest('[data-win-btn]') && d.getState().toggleMax(win.id)}>
@@ -391,14 +395,31 @@ export function Desktop() {
     if (want !== window.location.pathname + window.location.search + window.location.hash) navigate(want, { replace: true })
   }, [frontPath, space, navigate])
 
+  // The desktop comes on screen (the layout chosen, the app loaded): the top bar comes down, the dock rises, the
+  // folders, the widgets and the windows already open arrive in turn (desktop.css "arrival"). Once. On the first
+  // load it waits for the boot loader of index.html: it plays as the logo flies to the top bar (`mx-fade` on the
+  // desktop: the loader gives it --bd, the flight's start, and everything inside counts from it).
+  const [arriving, setArriving] = React.useState(true)
+  React.useEffect(() => {
+    let id = 0
+    const end = () => (id = window.setTimeout(() => setArriving(false), 1400))
+    if (window.mxBooted) end()
+    else window.addEventListener('mxbooted', end, { once: true })
+    return () => {
+      window.removeEventListener('mxbooted', end)
+      window.clearTimeout(id)
+    }
+  }, [])
+  const shownWins = order.filter((id) => !wins.find((w) => w.id === id)?.min)
+
   return (
-    <div className="mx-desk" data-testid="desktop">
+    <div className="mx-desk mx-fade" data-testid="desktop" data-arriving={arriving || undefined}>
       <TopBar area={area} />
       <div ref={room} className="mx-desk-room" data-space={focus || undefined} data-tint={tint ? '' : undefined} style={tint}>
         <Surface area={area} />
         {ghost && <div className="mx-desk-ghost" style={{ left: ghost.x + 6, top: ghost.y + 6, width: ghost.w - 12, height: ghost.h - 12 }} />}
         {wins.map((w) => (
-          <WindowView key={w.id} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} />
+          <WindowView key={w.id} win={w} app={byId(w.id)} area={area} front={front?.id === w.id} z={10 + order.indexOf(w.id)} root={room} ghost={setGhost} enter={arriving ? Math.max(0, shownWins.indexOf(w.id)) : undefined} />
         ))}
         <Dock apps={dock} byId={byId} area={area} />
       </div>

@@ -7,6 +7,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Windows layout, arrival (web only): `Desktop.tsx` sets `data-arriving` on `.mx-desk` for its first moments (1.4 s
+  after `mxbooted`) and a window there at that time keeps `data-arrive` + `--arrive` (its rank, back to front);
+  `desktop.css` "Arrival" animates the top bar, the dock and its buttons, the folders, the widgets and those windows
+  (transform / opacity, `backwards`). First load: `.mx-desk` has `mx-fade`, so the boot loader gives it `--bd`; the
+  arrival is paused under `html[data-boot='load']` and counted from `--bd`, over before the loader drops it.
 - Windows layout, project spaces are a filter (web only): the per-space sets of open sessions are gone
   (`pages/sessions/store.ts` `spaces` / `swapSpace` removed, dropped from localStorage `mx-sessions` on load). One list:
   `showOnly(inside | null)` moves the columns of other projects to `hidden` (persisted, with `hiddenOrder`: they come

@@ -131,7 +131,45 @@ html .mx-win .mx-win-page {
 }
 .mx-dock-sep { width: 1px; height: 28px; flex-shrink: 0; margin: 0 4px; background: var(--sidebar-border); }
 
+/* Arrival: the desktop comes on screen (the layout chosen, the app loaded). The top bar comes down, the dock rises
+ * and its buttons pop one after the other, the folders and the widgets settle, then the windows already open arrive
+ * from the back to the front one. `data-arriving` is on the desktop for the first moments only (what is added later
+ * comes in as usual); a window keeps `data-arrive` for its life, so its animation plays once. Everything ends at
+ * rest: nothing is held by the animation after it. On the first load the boot loader of index.html drives it as
+ * the rest of the app (globals.css `html[data-boot]`): paused under the logo, then counted from --bd, the start of
+ * the logo's flight (set on `.mx-desk.mx-fade`, inherited here); all of it is over before the loader drops --bd
+ * (flight + 1.2 s). */
+.mx-desk { --arr: var(--bd, 0ms); }
+.mx-desk[data-arriving] .mx-desk-top { animation: mx-desk-top-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: var(--arr); }
+.mx-desk[data-arriving] .mx-desk-top > * { animation: mx-desk-fade 0.4s ease-out backwards; animation-delay: calc(var(--arr) + 0.2s); }
+.mx-desk[data-arriving] .mx-dock { animation: mx-dock-in 0.6s cubic-bezier(0.3, 1.25, 0.4, 1) backwards; animation-delay: calc(var(--arr) + 0.1s); }
+.mx-desk[data-arriving] .mx-dock > * { animation: mx-dock-pop 0.38s cubic-bezier(0.3, 1.5, 0.45, 1) backwards; animation-delay: calc(var(--arr) + 0.26s + var(--n, 12) * 22ms); }
+.mx-desk[data-arriving] .mx-desk-folders > li { animation: mx-desk-settle 0.44s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--arr) + 0.16s + var(--n, 12) * 24ms); }
+.mx-desk[data-arriving] .mx-desk-widget { animation: mx-desk-settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--arr) + 0.28s); }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(1) { --n: 0; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(2) { --n: 1; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(3) { --n: 2; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(4) { --n: 3; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(5) { --n: 4; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(6) { --n: 5; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(7) { --n: 6; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(8) { --n: 7; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(9) { --n: 8; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(10) { --n: 9; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(11) { --n: 10; }
+.mx-desk[data-arriving] :is(.mx-dock, .mx-desk-folders) > :nth-child(12) { --n: 11; }
+.mx-win[data-arrive] { animation: mx-win-arrive 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--arr) + 0.28s + min(var(--arrive, 0), 4) * 70ms); }
+html[data-boot='load'] .mx-desk[data-arriving] :is(.mx-desk-top, .mx-desk-top > *, .mx-dock, .mx-dock > *, .mx-desk-folders > li, .mx-desk-widget),
+html[data-boot='load'] .mx-win[data-arrive] { animation-play-state: paused !important; }
+@keyframes mx-desk-top-in { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes mx-desk-fade { from { opacity: 0; } }
+@keyframes mx-dock-in { from { opacity: 0; transform: translate(-50%, 140%); } }
+@keyframes mx-dock-pop { from { opacity: 0; transform: scale(0.4); } }
+@keyframes mx-desk-settle { from { opacity: 0; transform: translateY(12px) scale(0.92); } }
+@keyframes mx-win-arrive { from { opacity: 0; transform: translateY(40px) scale(0.9); } }
+
 @media (prefers-reduced-motion: reduce) {
   .mx-win, .mx-win[data-min], .mx-desk-ghost, .mx-dock-btn { transition: none; animation: none; }
+  .mx-desk[data-arriving] :is(.mx-desk-top, .mx-desk-top > *, .mx-dock, .mx-dock > *, .mx-desk-folders > li, .mx-desk-widget), .mx-win[data-arrive] { animation: none; }
 }
 
