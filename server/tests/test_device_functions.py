@@ -170,6 +170,25 @@ def test_modes_and_older_apps():
     assert wire_mode({"mode": "control"}, None) == "control"
 
 
+def test_switches_of_before_the_modes_never_open_more(dv):
+    """A device paired before the modes kept its `functions` switches: the terminal it never allowed stays closed
+    once it updates (Harness Link 0.2 turns every function on by default)."""
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    d = store.load()
+    for x in d["devices"]:
+        if x["id"] == did:
+            x["functions"] = ["screen", "browser"]
+    config.write_json(store._path(), {k: v for k, v in d.items() if not k.startswith("_")}, mode=0o600)
+    dev = store.get(did)
+    assert dev["mode"] == "power" and "functions" not in dev
+    v3 = {"caps": CAPS_V3 + ["update"], "allow": ["screen", "browser", "models", "compute", "terminal"]}
+    assert function_state(dev, v3, "terminal") == "harness_off" and function_state(dev, v3, "browser") == "on"
+    assert store._mode_of_functions({"mode": "control", "functions": ["screen"]}) == "view"
+    assert store._mode_of_functions({"mode": "control", "functions": ["screen", "terminal"]}) == "control"
+    assert store._mode_of_functions({"mode": "view", "functions": ["terminal"]}) == "view"
+
+
 def test_modes_in_settings(dv):
     p = _pair(dv, "linux", "laptop", CAPS_V3)
     did = p["device_id"]

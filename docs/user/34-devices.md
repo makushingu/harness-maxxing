@@ -97,6 +97,8 @@ Each device has two settings:
   - **Power**: Claude looks, and Harness uses what the computer lends: its AI models, its video renders and its
     internet connection (browser exit). No clicks, no typing, no terminal.
   - **Control**: everything. Claude also clicks, types, scrolls, opens apps, presses keys and uses the terminal.
+  - A device paired before the modes gets the one that allows no more than its old switches: **Control** only if
+    its terminal was on, **Power** if its browser exit was, else **View only**.
 - **Who may use it**:
   - **All projects and agents**;
   - **Chosen projects** (tick them);

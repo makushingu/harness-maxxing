@@ -99,6 +99,9 @@ def load() -> dict:
     for x in d["devices"]:
         if not isinstance(x.get("name"), str):
             x["name"] = _text(x.get("name"), NAME_MAX)
+        if "functions" in x:                           # switches of before the modes: never wider than they were
+            x["mode"] = _mode_of_functions(x)
+            del x["functions"]
         if "scope" in x:                               # `"*" in scope` on a text or a dict would match a part of it
             scope = [v for v in _list(x["scope"]) if isinstance(v, str)]
             if scope != x["scope"]:
@@ -108,6 +111,18 @@ def load() -> dict:
     if bad_scope or any(v and (not isinstance(v, list) or len(v) != len(d[k])) for k, v in raw.items()):
         d["_dropped"] = True
     return d
+
+
+def _mode_of_functions(dev: dict) -> str:
+    """A device paired before the modes kept its own switches (`functions`): the mode that allows no more than they
+    did. Control only with the terminal on, Power with the browser, else View only; a View only device stays so."""
+    f = dev.get("functions")
+    f = [v for v in f if isinstance(v, str)] if isinstance(f, list) else []
+    if dev.get("mode") == "view":
+        return "view"
+    if "terminal" in f:
+        return "control" if dev.get("mode") in (None, "control") else str(dev.get("mode"))
+    return "power" if "browser" in f else "view"
 
 
 def save(d: dict) -> None:
