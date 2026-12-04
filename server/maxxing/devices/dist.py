@@ -146,8 +146,12 @@ def app_file(target: str) -> Path:
             raise DevicesError(502, "download", f"Harness Link could not be downloaded: {str(e)[:200]}") from None
         if hashlib.sha256(r.content).hexdigest() != want:
             raise DevicesError(502, "checksum", "The downloaded app does not match its checksum")
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        _replace_bytes(cache, r.content)
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            _replace_bytes(cache, r.content)
+        except OSError as e:                            # disk full, folder not writable: said, not a raw 500
+            why = e.strerror or str(e)
+            raise DevicesError(507, "disk", f"Harness Link could not be saved on the server: {why}") from None
         return cache
 
 

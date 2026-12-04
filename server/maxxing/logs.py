@@ -20,6 +20,15 @@ _PATTERNS = [
     (re.compile(_NB + r"(gsk_|sk-)[A-Za-z0-9_-]{20,}"), r"\1<redacted>"),            # Groq / OpenAI keys
     (re.compile(_NB + r"(xai-)[A-Za-z0-9]{20,}"), r"\1<redacted>"),                   # xAI keys
     (re.compile(_NB + r"(AIza)[0-9A-Za-z_-]{35}"), r"\1<redacted>"),                  # Google API keys
+    (re.compile(_NB + r"(xox[abposr]-)[A-Za-z0-9-]{10,}"), r"\1<redacted>"),          # Slack tokens
+    (re.compile(_NB + r"((?:AKIA|ASIA)[0-9A-Z]{4})[0-9A-Z]{12}(?![0-9A-Z])"), r"\1<redacted>"),  # AWS access keys
+    (re.compile(_NB + r"([sr]k_(?:live|test)_)[A-Za-z0-9]{16,}"), r"\1<redacted>"),    # Stripe keys
+    (re.compile(_NB + r"(hf_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                     # Hugging Face tokens
+    (re.compile(_NB + r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),  # JSON Web Tokens
+    (re.compile(r"(?i)(\bbasic\s+)(?=[A-Za-z0-9+/]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}"), r"\1<redacted>"),  # Basic auth
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),  # user:pass@ in a URL
+    (re.compile(r"""(?i)(["']?\b(?:password|passwd|client_secret)["']?\s*[:=]\s*["']?)[^"'\s&,}]+"""),
+     r"\1<redacted>"),                                                                 # "password": "..." / password=...
 ]
 
 
