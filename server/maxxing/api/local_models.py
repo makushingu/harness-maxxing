@@ -192,6 +192,8 @@ async def _relay(path: str, request: Request, upload: bool):
                if k.lower() in ("content-type", "accept", "anthropic-version", "anthropic-beta")}
     headers["accept-encoding"] = "identity"         # the raw bytes are relayed: never a compressed body
     found = [s for s in await lm.device_servers() if s["base"] == m["base"]] if m.get("device") else None
+    if m.get("device") and not found:               # gone offline since the list: never the system's DNS for it
+        return _err(503, "device_offline", f"The computer that serves {model!r} is not connected right now")
     client = lm.client(httpx.Timeout(600, connect=10 if found else 5), found)
     up = m.get("upstream") or model
     try:

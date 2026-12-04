@@ -112,7 +112,7 @@ Any app that speaks the OpenAI API: base URL = the address, API key = the key, m
 Every request names its model in its `model` field (for a transcription, the form field `model`): the exact name, as
 `GET /v1/models` lists it (`qwen3:4b`, `harness/whisper-small`...). Harness sends the request to the engine that has
 that model, and looks again once when the name is unknown (a model installed a moment ago). Two engines with the same
-name: the first one found answers (Ollama first). An unknown name gets `model_not_found`.
+name: the first one found answers (Ollama first). An unknown name gets `model_not_found`; a model of a computer that is not connected right now gets `device_offline`.
 
 It works with every engine that speaks the OpenAI API: Ollama, LocalAI, llama.cpp, vLLM, LM Studio, Speaches, and the
 dictation and voice of Harness. Engines with an API of their own (ComfyUI, Automatic1111, the whisper.cpp server) are not

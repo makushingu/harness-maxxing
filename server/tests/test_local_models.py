@@ -511,3 +511,28 @@ def test_a_device_answering_odd_json_never_hides_the_other_models(ollama, monkey
         lm.forget()
     assert [m for m in data["models"] if m["server"] == "ollama" and not m["id"].startswith("laptop/")]
     assert [s["ok"] for s in data["servers"] if s.get("device")] == [False, False]
+
+
+def test_a_model_of_a_device_gone_offline_never_goes_to_the_system_dns(on, monkeypatch):
+    """A device's model still in the 5 s list but its computer offline: no transport was mounted, so the request went to
+    http://device-<id>-<port>.invalid through the system resolver (the id leaked, a search domain could answer)."""
+    import socket
+    on.get("/api/local-models")
+    key = on.get("/api/local-models/key").json()["value"]
+    m = {"id": "laptop/llama3", "server": "ollama", "base": "http://device-dev_0123abcd-11434.invalid",
+         "device": "dev_0123abcd", "upstream": "llama3"}
+
+    async def route(model):
+        return m if model == "laptop/llama3" else None
+
+    async def device_servers():
+        return []
+    resolved = []
+    real = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: resolved.append(host) or real(host, *a, **k))
+    monkeypatch.setattr(lm, "route", route)
+    monkeypatch.setattr(lm, "device_servers", device_servers)
+    r = _anon(on).post("/api/local-models/v1/chat/completions", headers={"Authorization": f"Bearer {key}"},
+                       json={"model": "laptop/llama3", "messages": []})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "device_offline"
+    assert not [h for h in resolved if "invalid" in str(h)]
