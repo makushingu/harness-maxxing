@@ -705,7 +705,7 @@ def _up_uv(c: dict, explicit: bool = False) -> tuple[str, str]:
         tb = fetch_verified(url_of(c), sha_of(c), w / "uv.tar.gz")
         code, out = _run(["tar", "-xzf", str(tb), "-C", str(w), "--strip-components=1", "--no-same-owner"], timeout=120)
         if code != 0:
-            raise DepError("cannot extract uv: " + out[-200:])
+            raise DepError("cannot extract uv: " + _clip(out, 200))
         code, out = _run([str(w / "uv"), "--version"], timeout=20)
         if code != 0 or _version_from(out) != c["version"]:
             raise DepError(f"the downloaded uv does not run ({out.strip()[:100]})")
@@ -741,7 +741,7 @@ def _up_python(c: dict, explicit: bool = False) -> tuple[str, str]:
     env = uv_env()
     code, out = _run([uv, "python", "install", c["version"]], timeout=900, env=env)
     if code != 0:
-        raise DepError("uv python install failed: " + out.strip()[-300:])
+        raise DepError("uv python install failed: " + _clip(out))
     root = expand(c["path"])
     found = sorted((p for p in root.glob(f"cpython-{c['version']}.*/bin/python{c['version']}") if p.is_file()),
                    key=lambda p: vtuple(p.parts[-3].split("-")[1]))
@@ -816,7 +816,7 @@ def _up_node(c: dict, explicit: bool = False) -> tuple[str, str]:
                               "--no-same-permissions"], timeout=300)
             if code != 0:
                 shutil.rmtree(tmp, ignore_errors=True)
-                raise DepError("cannot extract Node.js: " + out[-200:])
+                raise DepError("cannot extract Node.js: " + _clip(out, 200))
             code, out = _run([str(tmp / "bin" / "node"), "--version"], timeout=20)
             if code != 0 or out.strip() != f"v{c['version']}":
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -881,7 +881,7 @@ def _up_claude(c: dict, explicit: bool = False) -> tuple[str, str]:
         code, out = _run([str(b), "install", c["version"]], timeout=600,
                          env={"HOME": str(home), "CLAUDE_INSTALL_ALLOW_SUDO": "1"}, cwd=w)
         if code != 0:
-            raise DepError("claude install failed: " + out.strip()[-300:])
+            raise DepError("claude install failed: " + _clip(out))
     target = expand(c["path"])
     if target.exists() and not os.path.lexists(LINK_DIR / "claude"):
         _symlink(target, LINK_DIR / "claude")
@@ -927,7 +927,7 @@ def _up_scrapling(c: dict, explicit: bool = False) -> tuple[str, str]:
         if code != 0:
             shutil.rmtree(final, ignore_errors=True)
             kept = " (kept the previous one)" if cur.exists() else ""     # `current` pointed at `final`: removed above
-            raise DepError(f"Scrapling install failed{kept}: " + out.strip()[-300:])
+            raise DepError(f"Scrapling install failed{kept}: " + _clip(out))
         _symlink(final, cur)
         _drop_other_versions(base, final.name)
         for d in (config.STATE / "tools" / "uv", config.STATE / "tools" / "bin"):
@@ -1044,7 +1044,7 @@ def _up_remotion(c: dict, explicit: bool = False) -> tuple[str, str]:
         code, out = _run([str(n), "-p", "require('remotion/package.json').version"], timeout=60, cwd=new)
     if code != 0 or out.strip() != c["version"]:
         shutil.rmtree(new, ignore_errors=True)
-        raise DepError("npm ci of Remotion failed (kept the previous one): " + out.strip()[-300:])
+        raise DepError("npm ci of Remotion failed (kept the previous one): " + _clip(out))
     drop_other_libc(new / "node_modules")
     shutil.rmtree(old, ignore_errors=True)
     if dest.exists():

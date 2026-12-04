@@ -72,7 +72,7 @@ def chrome() -> str | None:
     cache = Path.home() / ".cache/ms-playwright"
     for pat in (state.glob("tools/browsers/chromium-*/chrome-linux*/chrome"),
                 cache.glob("chromium-*/chrome-linux*/chrome"),
-                cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell")):
+                cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell")):
         found = sorted(pat)
         if found:
             return str(found[-1])
