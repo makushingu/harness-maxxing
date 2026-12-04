@@ -27,7 +27,8 @@ medium, high and max (no "extra high": a session set to it runs at high).
 
 ## What works
 
-Conversation, tools, files and the Changes view, memory, skills, MCP servers, steer, **Add to task**, agents, the
+Conversation, tools, files and the Changes view, memory, skills, MCP servers, steer, **Add to task**, **side
+questions** (asked on a copy of the conversation, which stays as it was), agents, the
 topic's agents called as **sub-agents**, the Sandbox mode of a topic, sandboxed agents, the small calls, thinking with
 the models that think, **pictures** attached to a message (the model sees them), **effort levels**, the real cost of
 each turn, and every permission mode:
@@ -60,8 +61,9 @@ each turn, and every permission mode:
 
 ## Limits
 
-- Refused with the reason, never run on another engine: side questions (they come with the next version of Maxxing
-  Code), an agent's own rules (checked before each tool call).
+- Refused with the reason, never run on another engine: an agent's own rules (checked before each tool call).
+- **Side questions** need Maxxing Code 0.6.0 or later (Install is offered again to an older one): with an older
+  version, the side question says to run `maxxing-code update` on the server.
 - A picture outside the session's folder, or over 5 MB, is given as a file path: Maxxing Code opens it with its own
   tool when it needs it.
 

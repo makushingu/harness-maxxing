@@ -20,6 +20,8 @@ A flavor (every key but `name`, `version` and `home_env` / `home` is optional):
   end(up, used)     what it sends at the end of a model call, before the reply (per call tokens in a chunk...)
   reply(used)       what its prompt reply carries besides stopReason (a turn's tokens)
   window            the size it says in usage_update (None: it sends no usage_update)
+  fork              True: it answers session/fork (a copy of a session of its home; each one is appended to
+                    $FAKE_<NAME>_DIR/forks.jsonl)
   env               prefixes of the environment variables recorded with each call
 
 Prompt words: TOOL (writes fake.txt with its write tool), SHELL: <command> (runs it for real with bash, its output in
@@ -133,6 +135,18 @@ def main(fl: dict) -> int:
                 up("user_message_chunk", content=text(old))
                 up("agent_message_chunk", content=text("(earlier answer)"))
             send(id=rid, result={})
+        elif method == "session/fork" and fl.get("fork"):     # a copy of a session of its home, under a new id
+            f = sessions / f"{p.get('sessionId')}.json"
+            if not f.is_file():
+                send(id=rid, error=fl.get("lost", lambda s: {"code": -32002, "message": f"Session not found: {s}"})(
+                    p.get("sessionId")))
+                continue
+            st["new"], loaded = p, True
+            sid = str(uuid.uuid4())
+            (sessions / f"{sid}.json").write_text(f.read_text())
+            with open(store / "forks.jsonl", "a") as fh:
+                fh.write(json.dumps({"from": p.get("sessionId"), "to": sid, "home": str(home)}) + "\n")
+            send(id=rid, result={"sessionId": sid})
         elif method == "session/set_mode":
             st["mode"] = p.get("modeId") or st["mode"]
             send(id=rid, result={})

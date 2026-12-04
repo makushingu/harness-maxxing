@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fake `maxxing-code` CLI for tests (`maxxing-code acp`): tests/fake_acp.py with the shapes of real runs of Maxxing
-Code 0.5.
+Code 0.5 and 0.6 (session/fork).
 
 Its own: its home is MAXXING_CODE_HOME (settings.json, MAXXING.md, sessions); the model and the mode come in the
 `_meta["maxxing-code"]` of session/new or session/load; the name of a tool is in `_meta["maxxing-code"].toolName`; each
@@ -33,7 +33,7 @@ def call_usage(used):
 
 
 FLAVOR = {
-    "name": "mxcode", "version": "0.5.1", "acp": lambda argv: argv == ["acp"], "home_env": "MAXXING_CODE_HOME",
+    "name": "mxcode", "version": "0.6.0", "acp": lambda argv: argv == ["acp"], "home_env": "MAXXING_CODE_HOME",
     "instructions": "MAXXING.md", "key_env": ("OPENROUTER_API_KEY", "GEMINI_API_KEY"), "env": ("MAXXING_CODE_",),
     "files": ("settings.json",),
     "lost": lambda sid: {"code": -32602, "message": f"No session {sid}"},
@@ -50,6 +50,7 @@ FLAVOR = {
         "options": [{"optionId": "accept-edits", "name": "Yes, and accept edits", "kind": "allow_always"},
                     {"optionId": "default", "name": "Yes, ask before each edit", "kind": "allow_once"},
                     {"optionId": "plan", "name": "No, keep planning", "kind": "reject_once"}]},
+    "fork": True,
     "tool": tool,
     "write": ("write", "edit", lambda p: {"file_path": p, "content": "hi\n"}),
     "shell": ("bash", "execute", lambda c: {"command": c}),

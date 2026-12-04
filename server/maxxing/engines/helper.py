@@ -77,6 +77,18 @@ class HelperEngine(contract.Engine):
         return contract.LaunchPlan(argv=list(engines.command(self.id)), env=env, cwd=spec.cwd,
                                    first=contract.cmd_start(spec))
 
+    def fork_ask(self, thread: str, question: str, *, cwd: str, model: str = "",
+                 policy: "contract.Policy | None" = None, env_extra: dict | None = None, keys=None, path: str = "",
+                 timeout: float = 120, tools_off: list[str] | None = None, budget_usd: float | None = None) -> dict:
+        """The side question (CAPS aside): an ephemeral turn in plan mode on a copy of Harness's thread `thread`
+        (`TurnSpec.fork`: the engine's module copies it and its Turn opens the copy; the thread is never written).
+        `cost` is the question's own (helper engines report each turn's cost, not a thread's running total)."""
+        spec = contract.TurnSpec(session="aside", cwd=cwd, path=path, model=model, mode="plan", ephemeral=True,
+                                 stream=False, fork=thread, mcp_strict=True, policy=policy or contract.Policy(),
+                                 tools_off=list(tools_off or []), budget_usd=budget_usd, env=dict(env_extra or {}),
+                                 keys=keys)
+        return self.run_once(spec, question, timeout)
+
     def start_failure(self, rc: int, stderr: str, errors: list[str]) -> str:
         if MARKER_EXISTS in stderr:
             return "thread_exists"
@@ -594,6 +606,11 @@ def main(argv: list[str], eng) -> int:
                     f"(or `maxxing engines install {eng.ID}`).")
     threads = Threads(eng.home() / "threads.json")
     thread = None
+    if spec.ephemeral and spec.fork:          # a side question: the engine's thread of that Harness thread, copied
+        thread = threads.get(spec.fork).get("thread")
+        if not thread or not getattr(eng, "FORKS", False):
+            sys.stderr.write(MARKER_LOST + f": {spec.fork}\n")
+            return 1
     if not spec.ephemeral:
         thread = threads.get(tid).get("thread")
         alive = getattr(eng, "thread_alive", None)

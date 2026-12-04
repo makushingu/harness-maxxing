@@ -354,6 +354,8 @@ class TurnSpec:
     ephemeral: bool = False              # a short internal call (Engine.quick): no saved thread, nothing remembered
     instructions: str = ""               # ephemeral: replaces the engine's own instructions (`system` adds to them)
     only_kinds: list[str] | None = None  # ephemeral: the only kinds of tools the model is given ([] = none)
+    fork: str = ""                       # ephemeral: Harness's thread whose copy the call reads (Engine.fork_ask,
+    #                                      CAPS aside); the thread itself is never written
     policy: Policy = field(default_factory=Policy)
     env: dict = field(default_factory=dict)              # what Harness adds to the turn's environment (MAXXING_*,
     #                                      the session's own variables); the driver adds the engine's and the keys
@@ -570,11 +572,16 @@ class Engine:
         """A short internal call (engines.quick): prompt in, text out, nothing saved.
         -> {ok, text, cost, duration_ms, error} (+ `timeout` / `spawn_failed`: True).
         The default runs an ephemeral turn through `launch` and reads its events: an engine gets it for free."""
-        import subprocess
         spec = TurnSpec(session="quick", cwd=cwd, model=model, mode="bypass" if tools is None else "default",
                         system=append_system, instructions=system, ephemeral=True, stream=False,
                         only_kinds=None if tools is None else list(tools), add_dirs=[str(d) for d in add_dirs],
                         mcp_strict=True, policy=policy or Policy(), env=dict(env_extra or {}))
+        return self.run_once(spec, prompt, timeout)
+
+    def run_once(self, spec: "TurnSpec", prompt: str, timeout: float) -> dict:
+        """One ephemeral turn through `launch`, its events read: `quick`'s result (and `fork_ask`'s, for a helper
+        engine whose helper reads `spec.fork`)."""
+        import subprocess
         out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": ""}
         plan = self.launch(spec)
         try:

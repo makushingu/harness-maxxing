@@ -174,6 +174,7 @@ restriction. `Policy` is read the same way (`Policy.from_json`).
 | `budget_usd`, `add_dirs`, `compact_window` | the turn stops past it; folders besides `cwd`; tokens after which the engine may compact inside the turn |
 | `stream` | the process stays open for more commands (steer, inject) |
 | `ephemeral`, `instructions`, `only_kinds` | a short internal call (`Engine.quick`): nothing saved, its own instructions, only these kinds of tools |
+| `fork` | an ephemeral call on a copy of this Harness thread (`Engine.fork_ask`, `CAPS` `aside`): the thread is never written |
 | `policy` | what the turn may do (2.3) |
 | `env`, `keys`, `agent` | what Harness adds to the environment; the only vault keys the turn sees; an agent's turn |
 
@@ -887,7 +888,11 @@ asks gets "reject"), questions (`answer-<n>` options: asked the same way, the an
 in the reason of a Deny, by label or number; without approvals "cancelled", and it decides by itself) and plan mode
 (its "Ready to code?" request, kind `switch_mode`, ends the turn: the plan becomes the answer, the request is
 cancelled and the turn too, read as finished; the user validates in Harness and the next message runs in the
-session's mode). Not yet: the side question (`aside`), which waits for `session/fork` (Maxxing Code 0.6.0).
+session's mode) and the side question (`FORKS`: `HelperEngine.fork_ask` runs an ephemeral plan-mode turn with
+`TurnSpec.fork` = Harness's thread; the helper finds the engine's session of that thread, `setup` copies the thread
+home's `sessions/` into the call's own home, the Turn opens it with `session/fork`, and the call's home is removed
+after: the thread is never written; an installed version older than `FORK_SINCE` (0.6.0) gets an error saying to
+update).
 
 Google's terms for Antigravity (read on 1 December 2026) allow a client to drive the unmodified CLI over ACP and
 forbid extracting its sign-in tokens, proxying its models and pooling accounts: to read again before a Google account

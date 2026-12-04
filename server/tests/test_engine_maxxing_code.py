@@ -284,12 +284,42 @@ def test_a_plan_mode_turn_ends_with_its_plan_as_the_answer(mx):
     assert any(e["type"] == "tool_use" and e["kind"] == "plan" for e in evs)
 
 
-def test_its_row_is_at_the_level_of_claude_code_but_the_side_question():
+def test_its_row_is_at_the_level_of_claude_code():
     from maxxing import engines
     mine, claude = engines.caps("maxxing-code"), engines.caps("claude-code")
-    for k in ("inject", "plan_mode", "approvals", "images", "subagents", "ask_user", "steer", "resume"):
+    for k in ("inject", "aside", "plan_mode", "approvals", "images", "subagents", "ask_user", "steer", "resume"):
         assert mine[k] == claude[k] is True, k
-    assert set(mine["modes"]) == set(claude["modes"]) and mine["aside"] is False
+    assert set(mine["modes"]) == set(claude["modes"])
     for m in ("default", "acceptEdits", "plan"):
         assert engines.unsupported("maxxing-code", mode=m) == ""
     assert engines.unsupported("maxxing-code", plan=True, approvals=True) == ""
+
+
+def test_a_side_question_reads_a_copy_of_the_thread_and_writes_nothing_to_it(mx, monkeypatch):
+    monkeypatch.setenv("MAXXING_CODE_BIN", str(TESTS / "fake_maxxing_code.py"))
+    store = mx["tmp"] / "fake-mxcode"
+    monkeypatch.setenv("FAKE_MXCODE_DIR", str(store))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-turn")
+    _run(mx, "hello", thread="t-s")
+    home = mx["state"] / "engines" / "maxxing-code" / "homes" / "t-s"
+    before = {f.name: f.read_text() for f in (home / "sessions").iterdir()}
+    from maxxing import engines
+    res = engines.driver("maxxing-code").fork_ask("t-s", "what did I say?", cwd=str(mx["ws"]),
+                                                  model="openrouter/test/model", timeout=60)
+    assert res["ok"] and res["text"] == "Fake mxcode answer to: what did I say?", res
+    assert res["cost"] == 0.0015
+    fork = json.loads((store / "forks.jsonl").read_text().splitlines()[-1])
+    assert fork["from"] + ".json" in before and fork["home"] != str(home)              # forked in a home of its own
+    call = json.loads((store / "calls.jsonl").read_text().splitlines()[-1])
+    assert call["meta"]["maxxing-code"]["mode"] == "plan" and call["cwd"] == str(mx["ws"])
+    assert {f.name: f.read_text() for f in (home / "sessions").iterdir()} == before     # the thread untouched
+    assert not Path(fork["home"]).exists()                                  # nothing kept
+    gone = engines.driver("maxxing-code").fork_ask("t-none", "x", cwd=str(mx["ws"]), timeout=60)
+    assert not gone["ok"] and engines.driver("maxxing-code").start_failure(1, gone["error"], []) == "thread_lost"
+
+
+def test_a_side_question_on_a_version_that_cannot_fork_says_to_update(mx, monkeypatch):
+    from maxxing import engines
+    monkeypatch.setattr(mc, "version_of_binary", lambda: "0.5.1")
+    res = engines.driver("maxxing-code").fork_ask("t-1", "x", cwd=str(mx["ws"]))
+    assert not res["ok"] and "0.6.0" in res["error"] and "maxxing-code update" in res["error"]

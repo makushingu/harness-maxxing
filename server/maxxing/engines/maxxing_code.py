@@ -16,7 +16,9 @@ At the level of Claude Code in Harness (CAPS), through ACP:
     of a Deny; without approvals it decides by itself;
   - in plan mode its "Ready to code?" (kind switch_mode) ends the turn with the plan as the answer: the user
     validates it in Harness, the next message runs in the session's mode;
-  - the topic's agents (TurnSpec.subagents) are its sub-agent types (<home>/agents/<name>.md, `agent_files`).
+  - the topic's agents (TurnSpec.subagents) are its sub-agent types (<home>/agents/<name>.md, `agent_files`);
+  - a side question (TurnSpec.fork) runs in a home of its own holding a copy of the thread's sessions, where the
+    session is forked (session/fork) and asked in plan mode; that home is removed after: the thread is never written.
 
 Its own: each Harness thread gets a Maxxing Code home of its own (<state>/engines/maxxing-code/homes/<thread>:
 MAXXING_CODE_HOME), never the user's ~/.maxxing-code. It holds the thread's sessions and two files Harness writes
@@ -57,7 +59,7 @@ PROVIDERS = ("openrouter", "anthropic", "openai", "gemini", "mistral", "xai", "a
              "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan")
 CAPS: dict = {
     "vendor": "open source (MIT)", "status": "beta", "rules": "native", "auth": ["api_key"], "resume": True,
-    "steer": True, "inject": True, "aside": False, "plan_mode": True, "approvals": True,
+    "steer": True, "inject": True, "aside": True, "plan_mode": True, "approvals": True,
     "modes": ["bypass", "acceptEdits", "default", "plan", "sandbox", "ask"], "sandbox": "harness", "memory": "native",
     "skills": True, "mcp": True, "cost": "reported", "quotas": False, "effort": ["low", "medium", "high", "max"],
     "models": "provider", "images": True, "thinking": True, "agents": True, "oneshot": True, "via": [],
@@ -65,7 +67,9 @@ CAPS: dict = {
 }
 BIN_ENV = "MAXXING_CODE_BIN"
 FORWARDED_ENV = (BIN_ENV, "FAKE_MXCODE_DIR")  # what the runner unit receives (the binary, the test double)
-PIN = "0.5.1"                                # the Maxxing Code version Harness was tested with (the oldest it takes)
+PIN = "0.6.0"                                # the Maxxing Code version Harness was tested with (the oldest it takes)
+FORKS = True                                 # a side question runs on a copy of the thread (session/fork)
+FORK_SINCE = "0.6.0"                         # the first version with session/fork
 INSTALL_URL = "https://maxxing-code.com/install"
 ADAPTER_VERSION = "1"
 COST_KIND = "reported"
@@ -265,6 +269,10 @@ def setup(run: "helper.Run") -> dict[str, str]:
     h = helper.thread_home(run)
     spec = run.spec
     (h / "settings.json").write_text(json.dumps(settings_of(spec), indent=1))
+    if spec.fork:                            # a side question: the thread's sessions copied into its own home
+        src = home() / "homes" / helper.safe_name(spec.fork) / "sessions"     # noqa: F821 - given by helper.fill
+        if src.is_dir():
+            shutil.copytree(src, h / "sessions", dirs_exist_ok=True)
     agents = h / "agents"
     shutil.rmtree(agents, ignore_errors=True)
     files = agent_files(spec)
@@ -331,6 +339,8 @@ class Turn(acp.Turn):
         meta = {"maxxing-code": mine}
         p = {"mcpServers": acp.servers(self.mcp), "_meta": meta}
         cwd = self.cwd
+        if self.spec.fork and self.thread:   # a side question: the copy, in the session's folder, read-only (plan)
+            return self._call("session", "session/fork", {"sessionId": self.thread, "cwd": cwd, **p})
         if self.spec.ephemeral:
             cwd = str(helper.thread_home(self.run) / "empty")
             Path(cwd).mkdir(exist_ok=True)
@@ -411,6 +421,15 @@ class Driver(helper.HelperEngine):
         if walled:
             out.update(walled="walls", hidden="walls", read_only="walls", network="walls")
         return out
+
+    def fork_ask(self, thread: str, question: str, **kw) -> dict:
+        """The side question, said plainly when the installed version cannot fork a session yet."""
+        got = version_of_binary()
+        if got and _ver(got) < _ver(FORK_SINCE):
+            return {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "rc": 1,
+                    "error": f"Side questions need Maxxing Code {FORK_SINCE} or later (installed: {got}): run "
+                             "`maxxing-code update` on the server."}
+        return super().fork_ask(thread, question, **kw)
 
     def unenforceable(self, tools_off: list[str], deny: list[str]) -> list[str]:
         """The rules it has no rule for (a search on its own: its rules count searches as reads): the turn is

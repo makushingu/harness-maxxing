@@ -23,6 +23,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   (`MODES`, `EFFORTS`, `bypass` when walled), `permissions.allow` from `tools_free` + `policy.allow` (none in plan
   mode), `<home>/agents/<name>.md` from `TurnSpec.subagents` (`agent_files`, rewritten each start), `plan()` = kind
   `switch_mode`. Fakes: `fake_acp.py` WAIT (inject) and PLAN words, `blocks` / `images` recorded.
+- Engines: side question for helper engines. `TurnSpec.fork` (new field, ephemeral only: Harness's thread to copy);
+  `contract.Engine.run_once(spec, prompt, timeout)` (the body of `quick`, shared); `HelperEngine.fork_ask` = an
+  ephemeral `mode: plan` turn with `fork`; the helper looks the engine's thread up in `threads.json` (missing, or a
+  module without `FORKS = True`: `harness: thread lost`); `acp.Turn._open` sends `session/fork` for it. Maxxing Code:
+  `CAPS aside: true`, `setup` copies `homes/<thread>/sessions` into the call's own home (removed after: the thread's
+  files are never written), `FORK_SINCE = "0.6.0"` (older binary: a clear error), `PIN` 0.6.0 (Install is offered
+  to an older one). Fakes: `fake_acp` flavor `fork` (`forks.jsonl`), `fake_maxxing_code` says 0.6.0.
 
 - Infra: Docker apps (`server/maxxing/infra/docker.py`, plan `infra-docker`). `validate()` parses the compose file
   (PyYAML, now a direct dependency; it was already pulled by `uvicorn[standard]`) and rewrites every published port to

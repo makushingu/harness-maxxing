@@ -12,6 +12,8 @@ walls when the policy has some):
     -> initialize
     -> authenticate {methodId}            when the module names one (`AUTH`: a key of the environment, never a sign-in)
     -> session/new {cwd, mcpServers}      or  session/load {sessionId, cwd, mcpServers}   (the thread to go on with)
+                                          or  session/fork {sessionId, cwd, mcpServers}   (a side question on a copy,
+                                          `TurnSpec.fork`, for a module whose agent forks: `FORKS`)
     -> session/set_mode {modeId}          when the module names one (its "never ask" mode), or what its
                                           `before_prompt` gives (an agent whose mode is a config option)
     -> session/prompt {prompt}            the message: never on a command line
@@ -252,7 +254,9 @@ class Turn(helper.Turn):
 
     def _open(self) -> None:
         p = {"cwd": self.cwd, "mcpServers": servers(self.mcp)}
-        if self.thread:
+        if self.spec.fork and self.thread:   # a side question: a copy of the session (ACP session/fork)
+            self._call("session", "session/fork", {"sessionId": self.thread, **p})
+        elif self.thread:
             self._call("session", "session/load", {"sessionId": self.thread, **p})
         else:
             self._call("session", "session/new", p)
