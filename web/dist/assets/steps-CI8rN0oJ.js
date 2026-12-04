@@ -1,0 +1,1 @@
+import{F as e}from"./index-8-t5Or8-.js";var t=e=>e.mobile||e.pathname===`/sessions`?null:`/sessions`,n=t=>n=>{n.mobile&&e.getState().setPanel(t)};export{t as n,n as t};

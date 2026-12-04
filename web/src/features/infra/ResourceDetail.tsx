@@ -1,7 +1,7 @@
 // The page of one resource of Infra (?id=<resource id>): it takes the place of the list, in the page, with the
 // same blocks for every type - Details (addresses and their checks, then the facts of the type), Manage (what can be
 // done on it here: a Docker app, a server, a domain), then on the side Linked to, Organize (project, hide, note)
-// and Ask Claude. The header holds the name, the status and the links that leave Harness.
+// and Ask Claude. Its head (back, name, status, links that leave Harness) sits under the page header, which stays Infra's.
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ArrowLeft, ArrowUpRight, FolderGit2, Link2, ListChecks, MessageSquarePlus, Tags, Wrench } from 'lucide-react'
@@ -183,45 +183,42 @@ function StatusLine({ r, v }: { r: InfraResource; v: InfraView }) {
   )
 }
 
-/** What the page header shows while a resource is open: back, its name, its status, the links that leave Harness. */
-export function useDetailHead(r: InfraResource | undefined, v: InfraView | undefined, back: () => void, backLabel: string) {
+/** The head of the resource, at the top of the page body (the page header stays Infra's): back to the list, its name,
+ *  its status, the links that leave Harness. */
+function DetailHead({ r, v, onBack, backLabel }: { r: InfraResource; v: InfraView; onBack: () => void; backLabel: string }) {
   const t = useT()
   const mask = useMask()
   const hide = usePresentation()
-  if (!r || !v) return null
   const d = r.details
-  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter(Boolean) as { git: string | null; github: string | null; path?: string }[]
+  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter((x: { git?: string } | undefined) => x?.git) as { git: string; github: string | null; path?: string }[]
   const dashboard = d.dashboard || d.hostinger_dashboard
   const Icon = KIND_ICON[r.kind]
-  return {
-    leading: (
-      <Button variant="ghost" size="icon-sm" onClick={back} aria-label={backLabel} title={backLabel} className="-ml-1" data-testid="infra-back">
+  return (
+    <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 lg:col-span-2" data-testid="infra-detail-head">
+      <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label={backLabel} title={backLabel} className="-ml-1 mt-0.5 pointer-coarse:size-10" data-testid="infra-back">
         <ArrowLeft />
       </Button>
-    ),
-    title: (
-      <span className="flex min-w-0 items-center gap-2">
-        <Icon className="size-4 shrink-0 text-primary" />
-        <span className="truncate">
-          <Sensitive length={14}>{r.name}</Sensitive>
-        </span>
-      </span>
-    ),
-    sensitiveTitle: hide ? mask(r.name) : r.name,
-    description: <StatusLine r={r} v={v} />,
-    actions: (
-      <>
-        {repos.map((rp, i) =>
-          rp.git ? (
-            <Button key={i} variant="outline" size="sm" asChild className="max-sm:hidden">
-              <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
-                <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
-              </Link>
-            </Button>
-          ) : null,
-        )}
+      <div className="grid min-w-0 flex-1 gap-1">
+        <h2 className="flex min-w-0 items-center gap-2 text-lg font-semibold tracking-tight">
+          <Icon className="size-5 shrink-0 text-primary" />
+          <span className="truncate">
+            <Sensitive length={14}>{r.name}</Sensitive>
+          </span>
+        </h2>
+        <div className="text-[13px] text-muted-foreground">
+          <StatusLine r={r} v={v} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+        {repos.map((rp, i) => (
+          <Button key={i} variant="outline" size="sm" asChild>
+            <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
+              <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
+            </Link>
+          </Button>
+        ))}
         {dashboard && (
-          <Button variant="outline" size="sm" asChild className="max-sm:hidden">
+          <Button variant="outline" size="sm" asChild>
             <a href={dashboard} target="_blank" rel="noopener noreferrer">
               {d.platform ? providerName(d.platform, t) : d.hostinger_dashboard && !d.dashboard ? 'Hostinger' : 'Cloudflare'} <ArrowUpRight />
             </a>
@@ -234,13 +231,13 @@ export function useDetailHead(r: InfraResource | undefined, v: InfraView | undef
             </a>
           </Button>
         )}
-      </>
-    ),
-  }
+      </div>
+    </div>
+  )
 }
 
 /** The body of the page of a resource. */
-export function ResourceDetail({ r, v, byId, onOpen, projects }: { r: InfraResource; v: InfraView; byId: Map<string, InfraResource>; onOpen: (id: string) => void; projects: string[] }) {
+export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects }: { r: InfraResource; v: InfraView; byId: Map<string, InfraResource>; onOpen: (id: string) => void; onBack: () => void; backLabel: string; projects: string[] }) {
   const t = useT()
   const hide = usePresentation()
   const mask = useMask()
@@ -257,8 +254,6 @@ export function ResourceDetail({ r, v, byId, onOpen, projects }: { r: InfraResou
   }, [r.id])
   const d = r.details
   const links = r.links.map((id) => byId.get(id)).filter(Boolean) as InfraResource[]
-  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter((x: { git?: string } | undefined) => x?.git) as { git: string; github: string | null; path?: string }[]
-  const dashboard = d.dashboard || d.hostinger_dashboard
   const manage =
     r.kind === 'app' ? (
       <AppPanel r={r} />
@@ -274,9 +269,7 @@ export function ResourceDetail({ r, v, byId, onOpen, projects }: { r: InfraResou
   const facts = Details({ r, t, lang })
   return (
     <div ref={root} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]" data-testid="infra-detail">
-      <p className="text-[13px] text-muted-foreground md:hidden lg:col-span-2">
-        <StatusLine r={r} v={v} />
-      </p>
+      <DetailHead r={r} v={v} onBack={onBack} backLabel={backLabel} />
       {r.missing && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[13px] lg:col-span-2">{t('infra.missingHint')}</p>}
       <div className="grid min-w-0 gap-4">
         <Block icon={ListChecks} title={t('infra.sec.details')}>
@@ -301,25 +294,6 @@ export function ResourceDetail({ r, v, byId, onOpen, projects }: { r: InfraResou
             </ul>
           )}
           {facts}
-          {/* on a phone the header has no room for these: they come back here */}
-          {(repos.length > 0 || dashboard) && (
-            <div className="flex flex-wrap gap-2 sm:hidden">
-              {repos.map((rp, i) => (
-                <Button key={i} variant="outline" size="sm" asChild>
-                  <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
-                    <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
-                  </Link>
-                </Button>
-              ))}
-              {dashboard && (
-                <Button variant="outline" size="sm" asChild>
-                  <a href={dashboard} target="_blank" rel="noopener noreferrer">
-                    {d.platform ? providerName(d.platform, t) : d.hostinger_dashboard && !d.dashboard ? 'Hostinger' : 'Cloudflare'} <ArrowUpRight />
-                  </a>
-                </Button>
-              )}
-            </div>
-          )}
           {!facts && !(r.urls.length > 0 && !hide) && <p className="text-[13px] text-muted-foreground">{t('infra.sec.nothing')}</p>}
         </Block>
         {manage && (

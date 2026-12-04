@@ -28,8 +28,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - Tests: `tests/test_infra_docker.py` (fake docker binary); conftest points `MAXXING_APPS_DIR`, `MAXXING_DOCKER_BIN`
   and `MAXXING_DOCKER_DAEMON_JSON` into tmp for every test.
 - Infra web: the resource detail is no longer a `Sheet`. `features/infra/ResourceDetail.tsx` renders it in the page body
-  in place of the tab content when `?id=` is set (`useDetailHead` gives the page header: back button, name, status line,
-  Open / repository / dashboard). Same blocks for every kind (`Block`: Details, Manage, Linked to, Organize, Ask Claude),
+  in place of the tab content when `?id=` is set; the page header stays Infra's, the resource's own head (`DetailHead`: back
+  button, name, status line, Open / repository / dashboard) is the first row of the body. Same blocks for every kind (`Block`: Details, Manage, Linked to, Organize, Ask Claude),
   two columns from `lg`. `AppPanel`, `ConnectVps`, `ServerSettings`, `RemoveDomain` lost their own frame (the block
   draws it); the Docker logs dialog became an inline toggle. i18n: `infra.sec.*`, `infra.backTo`, `infra.openSite`,
   `infra.app.hideLogs`; `infra.app.logsTitle` removed.

@@ -20,7 +20,7 @@ import { placeInfo, placeOf } from './places'
 import { AddDomain, AddServer, ConnectVps } from './ServerConnect'
 import { HowItWorks, ServerCard, SourcesPanel } from './Overview'
 import { MailInfra } from './MailInfra'
-import { ResourceDetail, useDetailHead } from './ResourceDetail'
+import { ResourceDetail } from './ResourceDetail'
 
 type Tab = 'overview' | 'problems' | 'sites' | 'databases' | 'buckets' | 'docker' | 'domains' | 'servers' | 'mail'
 type KindTab = Exclude<Tab, 'overview' | 'problems' | 'mail'>
@@ -282,7 +282,6 @@ export default function InfraPage() {
 
   // the page's title is the entry picked in the list (its name is in the list's head), like every page with a list
   const heading = tab === 'servers' ? t('infra.nav.places') : tab === 'problems' ? t('infra.problems') : tab === 'mail' ? t('infra.mail.tab') : t(`infra.tab.${tab}`)
-  const detail = useDetailHead(open, v, () => set({ id: null }), t('infra.backTo', { name: heading }))
 
   if (settings && !on)
     return (
@@ -304,15 +303,10 @@ export default function InfraPage() {
 
   return (
     <Page
-      title={detail ? detail.title : kindTab && v ? `${heading} · ${tabItems.length}` : heading}
-      sensitiveTitle={detail?.sensitiveTitle}
-      leading={detail?.leading}
-      description={detail ? detail.description : v?.generated_at ? <span title={v.took_ms ? `${(v.took_ms / 1000).toFixed(1)} s` : ''}>{t('infra.updated', { when: fmtRelative(v.generated_at, lang) })} · {t('infra.every', { count: v.refresh_min || 15 })}</span> : t('infra.desc')}
+      title={kindTab && v ? `${heading} · ${tabItems.length}` : heading}
+      description={v?.generated_at ? <span title={v.took_ms ? `${(v.took_ms / 1000).toFixed(1)} s` : ''}>{t('infra.updated', { when: fmtRelative(v.generated_at, lang) })} · {t('infra.every', { count: v.refresh_min || 15 })}</span> : t('infra.desc')}
       width="wide"
       actions={
-        detail ? (
-          detail.actions
-        ) : (
         <>
           {tab !== 'mail' && (
             <>
@@ -336,7 +330,6 @@ export default function InfraPage() {
           </Button>
           {tab === 'domains' ? <AddDomain /> : <AddServer />}
         </>
-        )
       }
     >
       {isLoading ? (
@@ -359,7 +352,7 @@ export default function InfraPage() {
               </p>
             )}
             {open ? (
-              <ResourceDetail key={open.id} r={open} v={v} byId={byId} onOpen={(id) => set({ id, tab: tabOf(byId.get(id)!.kind) })} projects={projects} />
+              <ResourceDetail key={open.id} r={open} v={v} byId={byId} onOpen={(id) => set({ id, tab: tabOf(byId.get(id)!.kind) })} onBack={() => set({ id: null })} backLabel={t('infra.backTo', { name: heading })} projects={projects} />
             ) : tab === 'overview' ? (
               <Overview v={v} items={visible} all={all} byId={byId} onOpen={(id) => set({ id })} onPlace={(x, at) => set({ tab: x, at })} onTab={(x) => set({ tab: x, at: null })} />
             ) : tab === 'mail' ? (

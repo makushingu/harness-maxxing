@@ -49,8 +49,8 @@ show hidden lines (eye button) on every tab except E-mail.
 - Click any line to open its page, in place of the list (the arrow at the top left goes back). Every type has the
   same blocks: **Details** (its addresses with the result of their checks, then what Harness knows about it), **Manage**
   (what you can do on it from here: a Docker app, a connected server, a domain you added), **Linked to**, **Organize**
-  (project, note, hide) and **Ask Claude**. The header holds its status and the buttons that leave Harness: **Open**,
-  its repository (Git page), its Cloudflare / Hostinger dashboard.
+  (project, note, hide) and **Ask Claude**. Above them: its name, its status and the buttons that leave Harness:
+  **Open**, its repository (Git page), its Cloudflare / Hostinger dashboard.
 - **Presentation mode** (eye at the bottom of the sidebar, or Shift+P) blurs names, addresses, server names, projects, details
   and notes on this page too.
 

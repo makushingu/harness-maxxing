@@ -9,7 +9,7 @@ New:
 - **Docker apps in Infra.** Ask Claude "install Uptime Kuma" (or n8n, Umami, Vaultwarden...): it writes the app's compose file from its official docs, Harness checks it against fixed rules (no port open to the internet, pinned versions, data in the app's own folder, a memory limit, no access to the rest of the server), runs it and gives it its own HTTPS address. The new **Docker** section of Infra lists every container of the server, grouped by app, with its state and memory; an app installed this way gets **Start / Stop / Restart** and **Logs** buttons, and **Create a page**: the app shows inside Harness, as a page of the sidebar. `maxxing infra docker install` installs Docker the safe way; `maxxing infra app add|list|status|logs|page|remove`.
 
 Improved:
-- **Infra: a page per resource instead of a side panel.** Clicking a site, a database, a container, a domain or a server now opens its page in place of the list, with the same blocks for every type: Details, Manage, Linked to, Organize and Ask Claude; Open, the repository and the dashboard are in the header. A Docker app's logs show in the page.
+- **Infra: a page per resource instead of a side panel.** Clicking a site, a database, a container, a domain or a server now opens its page in place of the list, with the same blocks for every type: Details, Manage, Linked to, Organize and Ask Claude, under its name with Open, the repository and the dashboard. A Docker app's logs show in the page.
 
 ## 2.0.1 - 2026-12-04
 
