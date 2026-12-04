@@ -58,7 +58,7 @@ export function ResourceRow({ r, byId, v, onOpen }: { r: InfraResource; byId: Ma
           <span className="truncate text-[13px] font-medium">
             <Sensitive length={14}>{r.name}</Sensitive>
           </span>
-          {r.kind !== 'site' && r.kind !== 'database' && r.kind !== 'bucket' && r.kind !== 'domain' && (
+          {r.kind !== 'site' && r.kind !== 'database' && r.kind !== 'bucket' && r.kind !== 'domain' && r.kind !== 'app' && (
             <Badge variant="muted" className="shrink-0">
               <Icon className="size-3" /> {tDyn(t, `infra.kind.${r.kind}`, r.kind)}
             </Badge>

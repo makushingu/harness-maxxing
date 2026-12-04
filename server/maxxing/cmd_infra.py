@@ -2,7 +2,7 @@
 them on this server (skill `maxxing-infra`, page Infra).
 
     maxxing infra status                         sources and problems of the last snapshot
-    maxxing infra list [--kind K] [--json]       resources (site, worker, pages, database, bucket, domain, server)
+    maxxing infra list [--kind K] [--json]       resources (site, worker, pages, database, bucket, domain, server, app)
     maxxing infra refresh                        gather everything now (takes 10-60 s)
     maxxing infra mail [--refresh] [--json]      e-mail: mailboxes, Cloudflare Email Routing, Hostinger, DNS health
     maxxing infra site add NAME (--dir DIR | --port PORT) [--host HOST] [--dns] [--project P] [--keep-prefix]
@@ -32,7 +32,7 @@ import sys
 
 from . import cli
 
-KINDS = ("site", "worker", "pages", "database", "bucket", "domain", "server")
+KINDS = ("site", "worker", "pages", "database", "bucket", "domain", "server", "app")
 
 
 def _configure(p) -> None:

@@ -312,7 +312,7 @@ function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
         <span className="grid text-xs">
           <span className="font-mono">{c.image}</span>
           <span className="text-muted-foreground">
-            {[c.status, c.mem && `${t('infra.d.memory')} ${c.mem}`, c.cpu_pct && `CPU ${c.cpu_pct}`].filter(Boolean).join(' · ')}
+            {[c.status, c.mem && `RAM ${c.mem}`, c.cpu_pct && `CPU ${c.cpu_pct}`].filter(Boolean).join(' · ')}
           </span>
         </span>,
       )
