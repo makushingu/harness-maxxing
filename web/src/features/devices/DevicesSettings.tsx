@@ -123,7 +123,7 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
           <DeviceIcon os={d.os} className="text-muted-foreground" />
         </span>
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm font-medium">{d.name}</span>
+          <span className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]" title={d.name}>{d.name}</span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground">
             <span>{d.os_name}{d.version ? ` · ${d.version}` : ''}</span>
             <span aria-hidden>·</span>
