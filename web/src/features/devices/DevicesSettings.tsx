@@ -344,8 +344,17 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
   const t = useT()
   const update = useUpdateDevice()
   const [sent, setSent] = React.useState(false)
-  const go = () =>
-    update.mutate(d.id, { onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()) })
+  const busy = React.useRef(false) // a double click comes before the re-render that disables the button
+  const go = () => {
+    if (busy.current || sent) return
+    busy.current = true
+    update.mutate(d.id, {
+      onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()),
+      onSettled: () => {
+        busy.current = false
+      },
+    })
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground sm:pl-12" data-testid="device-outdated">
       <span className="min-w-0">{sent ? t('devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
