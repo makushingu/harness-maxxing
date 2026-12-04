@@ -180,3 +180,23 @@ def test_a_damaged_reviews_file_does_not_break_the_reads(client, two, mx):
     assert r.status_code == 200 and [x["id"] for x in r.json()["reviews"]] == [rid]
     assert agents.status(A)["waiting"] == 1
     agent_reviews.ask(A, "NOTOOL again")
+
+
+def test_an_agent_turn_cannot_attach_a_home_file_its_sandbox_hides(client, two, mx, monkeypatch, capsys):
+    """agent_guard.home_wall hides the rest of the home folder from a sandboxed turn: `ask --file` must refuse it too,
+    or the stored excerpt shows the agent a file it may not read."""
+    home = mx["ws"].parent
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(config, "files_root", lambda: home)
+    notes = home / "dev" / "notes.txt"
+    notes.parent.mkdir(parents=True, exist_ok=True)
+    notes.write_text("HOME-PRIVATE-NOTE")
+    assert str(notes.parent) in agent_guard.home_wall()
+    monkeypatch.setenv("MAXXING_AGENT", A)
+    monkeypatch.setenv("MAXXING_AGENT_DEPTH", "0")
+    assert cli.main(["agents", "ask", "writer", "NOTOOL look", "--file", str(notes)]) == 2
+    assert "private folder" in capsys.readouterr().err
+    own = mx["ws"] / A / "draft.txt"
+    own.write_text("mine")
+    assert cli.main(["agents", "ask", "writer", "NOTOOL look", "--file", str(own)]) == 0
+

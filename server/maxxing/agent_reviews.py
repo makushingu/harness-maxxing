@@ -89,7 +89,8 @@ def check_files(path: str, files: list[str] | None, agent_turn: bool = False) ->
     root (config.files_root), its real path too (a symbolic link never leads out), never in a secret path of the
     server (agent_guard.secret_paths: state, SSH keys, other tools' logins). agent_turn: asked by a turn of the agent
     (this command runs outside its sandbox): never in what its sandbox hides either (agent_guard.private_paths: the
-    other projects, topics and agents), or the card would show it what it may not read."""
+    other projects, topics and agents; agent_guard.home_wall: the rest of the home folder), or the card would show it
+    what it may not read."""
     if not files:
         return []
     if len(files) > agents.ATTACH_MAX:
@@ -100,8 +101,8 @@ def check_files(path: str, files: list[str] | None, agent_turn: bool = False) ->
     banned: list[str] = []
     globs: list[str] = []
     hidden = [str(s) for s in agent_guard.secret_paths()]
-    if agent_turn:
-        hidden += [str(s) for s in agent_guard.private_paths(path)]
+    if agent_turn:                                  # and the home folder its sandbox hides (agent_guard.home_wall)
+        hidden += [str(s) for s in agent_guard.private_paths(path)] + agent_guard.home_wall()
     for s in hidden:
         if "*" in s:
             globs.append(os.path.normpath(s))
