@@ -115,14 +115,30 @@ def load() -> dict:
 
 def _mode_of_functions(dev: dict) -> str:
     """A device paired before the modes kept its own switches (`functions`): the mode that allows no more than they
-    did. Control only with the terminal on, Power with the browser, else View only; a View only device stays so."""
+    did. Control only with the terminal and the browser on (Control lends the browser too), Power with the browser,
+    else View only; a View only device stays so. The terminal without the browser has no mode of its own: View only,
+    and the feed says so (the person picks Control again if lending the browser is fine)."""
     f = dev.get("functions")
     f = [v for v in f if isinstance(v, str)] if isinstance(f, list) else []
     if dev.get("mode") == "view":
         return "view"
-    if "terminal" in f:
+    if "terminal" in f and "browser" in f:
         return "control" if dev.get("mode") in (None, "control") else str(dev.get("mode"))
+    if "terminal" in f:
+        _tell_narrowed(dev)
+        return "view"
     return "power" if "browser" in f else "view"
+
+
+def _tell_narrowed(dev: dict) -> None:
+    try:
+        from .. import feed
+        feed.post(f"{dev.get('name') or 'A device'} is now View only",
+                  "Its terminal was on with the browser off: Control would also lend its browser, models and compute. "
+                  "Pick Control in Settings -> Devices to get the terminal back.", "warning", "devices",
+                  dedupe=f"device-mode-narrowed:{dev.get('id')}")
+    except Exception:  # noqa: BLE001 - a notice, never a reason to break reading the devices
+        log.exception("devices: mode notice")
 
 
 def save(d: dict) -> None:

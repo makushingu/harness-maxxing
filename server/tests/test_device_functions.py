@@ -185,7 +185,7 @@ def test_switches_of_before_the_modes_never_open_more(dv):
     v3 = {"caps": CAPS_V3 + ["update"], "allow": ["screen", "browser", "models", "compute", "terminal"]}
     assert function_state(dev, v3, "terminal") == "harness_off" and function_state(dev, v3, "browser") == "on"
     assert store._mode_of_functions({"mode": "control", "functions": ["screen"]}) == "view"
-    assert store._mode_of_functions({"mode": "control", "functions": ["screen", "terminal"]}) == "control"
+    assert store._mode_of_functions({"mode": "control", "functions": ["screen", "browser", "terminal"]}) == "control"
     assert store._mode_of_functions({"mode": "view", "functions": ["terminal"]}) == "view"
 
 
@@ -419,3 +419,14 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
         assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" * 4
         assert not [k for k in d.files if k.startswith("job:")]
         assert go(token="nope") == ['{"error":"forbidden","message":"Only `maxxing` commands of this server"}']
+
+
+def test_a_terminal_without_the_browser_never_becomes_control(dv):
+    """Control lends the browser, models and compute too: a device whose browser was switched off on purpose was
+    migrated to Control. It becomes View only, and the feed says how to get the terminal back."""
+    from maxxing import feed
+    dev = {"id": "dev_0123abcd", "name": "Laptop", "mode": "control", "functions": ["screen", "terminal"]}
+    assert store._mode_of_functions(dev) == "view"
+    assert store._mode_of_functions(dev) == "view"
+    told = [e for e in feed.list_events()["events"] if "Laptop is now View only" in e["title"]]
+    assert len(told) == 1
