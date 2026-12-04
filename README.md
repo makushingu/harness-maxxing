@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://harness-maxxing.com"><img src="docs/assets/readme/banner.webp" alt="Harness Maxxing - the control room for Claude Code" width="100%"></a>
+  <a href="https://harness-maxxing.com"><img src="docs/assets/readme/banner.webp" alt="Harness Maxxing - the control room for your AI agents" width="100%"></a>
 </p>
 
 <p align="center">
