@@ -6,7 +6,7 @@
 // in a dialog), or of a new session of the same topic.
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { MessageSquarePlus, Quote, Send } from 'lucide-react'
+import { MessageSquarePlus, MessagesSquare, Quote } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
@@ -108,7 +108,7 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
 
   if (!pill) return null
   const more = [
-    onSend && { key: 'send', icon: Send, label: t('sessions.quote.send'), tip: t('sessions.quote.sendTip'), run: onSend },
+    onSend && { key: 'send', icon: MessagesSquare, label: t('sessions.quote.send'), tip: t('sessions.quote.sendTip'), run: onSend },
     onNew && { key: 'new', icon: MessageSquarePlus, label: t('sessions.quote.new'), tip: t('sessions.quote.newTip'), run: onNew },
   ].filter(Boolean) as { key: string; icon: typeof Quote; label: string; tip: string; run: (text: string) => void }[]
   const keep = (e: React.SyntheticEvent) => e.preventDefault() // keeps the selection (and the focus) where it is
@@ -149,9 +149,9 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
               m.run(pill.text)
               setPill(null)
             }}
-            className={cn(item, 'h-7 gap-1.5 rounded-md px-2.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:h-9')}
+            className={cn(item, 'h-8 gap-1.5 rounded-md px-2.5 text-[13px] font-medium hover:bg-accent pointer-coarse:h-10 pointer-coarse:px-3')}
           >
-            <m.icon className="size-3.5" /> {m.label}
+            <m.icon className="size-3.5 text-primary" /> {m.label}
           </button>
         ))}
       </div>
