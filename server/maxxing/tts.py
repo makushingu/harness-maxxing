@@ -245,8 +245,8 @@ def start_install(voices: list[str] | None = None) -> dict:
 # ---- what is said --------------------------------------------------------------------------------------------
 _FENCE = re.compile(r"```.*?(?:```|$)", re.S)
 _TABLE = re.compile(r"(?m)^[ \t]*\|.*\|[ \t]*$\n?")         # [ \t], not \s: \s crossed empty lines (O(n²))
-_IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_IMG = re.compile(r"!\[[^][\n]{0,500}\]\([^()\n]{0,500}\)")    # no [ or ( inside: a run of them is not O(n²)
+_LINK = re.compile(r"\[([^][\n]{1,500})\]\([^()\n]{0,500}\)")
 _URL = re.compile(r"https?://\S+")
 _PATH = re.compile(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@+-]+/)+[\w.@+-]*")
 _CODE = re.compile(r"`([^`\n]{1,40})`|`[^`\n]*`")
@@ -267,7 +267,7 @@ def spoken_text(md: str) -> str:
     s = _MARK.sub("", s)
     s = _EMPH.sub(r"\2", s)
     s = _EMOJI.sub("", s)
-    s = re.sub(r"\s*[—–]\s*", ", ", s)
+    s = re.sub(r"(?<!\s)\s*[—–]\s*", ", ", s)          # (?<!\s): a run of spaces is scanned once, not O(n²)
     s = re.sub(r"(?m)^[ \t]*[:·|]+[ \t]*", "", s)
     lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
     s = " ".join(ln if ln[-1] in ".!?:;," else ln + "." for ln in lines)
@@ -461,7 +461,11 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
     over = len(md) > limit * 2
     head = md[: limit * 2]                                # never the whole of a huge answer: only its start is said
     if over:                                              # never half a word: cut on the last space
-        head = head[: max(head.rfind(" "), head.rfind("\n"), 0)]
+        end = max(head.rfind(" "), head.rfind("\n"))
+        if end <= len(head) // 2:                         # no space near the end (Chinese, Japanese): a stop
+            end = max(head.rfind(c) for c in "。！？.!?") + 1
+        if end > len(head) // 2:
+            head = head[:end]
     plain = spoken_text(head)
     cut = len(plain) > limit or over
     plain = _cut(plain, limit, ragged=over) if cut else plain

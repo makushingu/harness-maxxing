@@ -242,3 +242,22 @@ def test_the_table_pattern_is_linear_on_empty_lines():
     assert tts._TABLE.sub("", "\n" * 12000) == "\n" * 12000
     assert time.monotonic() - t0 < 0.05
     assert tts.spoken_text("Before.\n  | a | b |  \n|---|---|\nAfter.") == "Before. After."
+
+
+def test_a_long_answer_without_spaces_is_still_read():
+    """The cut of a huge answer looked for the last space only: Chinese or Japanese text (no space) became "…"."""
+    parts, cut = tts.chunks("这是一个很长的回答，没有空格。" * 1000)
+    assert cut and len(parts) > 1 and all(p and p != "…" for p in parts)
+    parts, cut = tts.chunks("これは長い答えです。" * 700, 1500)
+    assert cut and len(parts) > 3
+
+
+def test_spoken_text_is_linear_on_blank_lines_and_brackets():
+    """The dash pattern rescanned every run of blank lines from each of its positions, the link and image patterns
+    every run of [: about 2 s of CPU for 20 000 characters."""
+    import time
+    for md in ("|" + "\n" * 20000 + "x", "[" * 20000, "![" * 10000, " " * 20000 + "—"):
+        t0 = time.monotonic()
+        tts.spoken_text(md)
+        assert time.monotonic() - t0 < 0.05, md[:5]
+    assert tts.spoken_text("A — b and [the doc](https://x.y/z) ![img](a.png)") == "A, b and the doc."
