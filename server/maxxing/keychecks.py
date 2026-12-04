@@ -27,6 +27,8 @@ PERIOD_S = 24 * 3600
 SOURCE = "keys"
 URL = "/settings/keys"
 _running = threading.Lock()
+_locks: dict[str, threading.Lock] = {}            # one check of a key at a time ("Run now" during the daily pass)
+_locks_guard = threading.Lock()
 
 
 def _ref(name: str) -> str:
@@ -48,8 +50,19 @@ def _trim(text: str) -> str:
     return text if len(text) <= OUT_MAX else text[:OUT_MAX - 3] + "..."
 
 
+def _lock_for(name: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(name, threading.Lock())
+
+
 def run(name: str, now: float | None = None) -> dict:
-    """Run the check of `name` now -> {name, ok, out, at} (stored with the key; `error` when it has no check)."""
+    """Run the check of `name` now -> {name, ok, out, at} (stored with the key; `error` when it has no check). Two
+    runs of the same key wait for each other: the second sees the first one's notification, never posts another."""
+    with _lock_for(name):
+        return _run(name, now)
+
+
+def _run(name: str, now: float | None) -> dict:
     c = vault.checks().get(name)
     value = vault.get(name)
     if not c or value is None:

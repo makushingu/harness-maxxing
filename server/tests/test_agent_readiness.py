@@ -188,6 +188,20 @@ def test_a_failed_check_posts_one_notification_naming_its_agents(client, topic, 
     assert "key_check_failed" not in _codes(agent_check.check(A))
 
 
+def test_two_runs_of_a_failing_check_at_once_post_one_notification(client, mx, monkeypatch):
+    import threading
+    slow = keychecks.users
+    monkeypatch.setattr(keychecks, "users", lambda n: time.sleep(0.3) or slow(n))    # between the look and the post
+    vault.put("KC2", "kc2_secret_value")
+    vault.set_check("KC2", "sleep 1; exit 3")
+    th = [threading.Thread(target=keychecks.run, args=("KC2",)) for _ in range(2)]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
+    assert [e["title"] for e in feed.list_events(source="keys")["events"]] == ["Key KC2: its check failed"]
+
+
 def test_key_check_api(client, mx):
     vault.put("API_TOKEN", "tok_abc_secret_9")
     assert client.put("/api/secrets/NOPE/check", json={"command": "true"}).status_code == 404
