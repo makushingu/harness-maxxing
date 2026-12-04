@@ -292,3 +292,36 @@ def remove_site(name: str) -> dict:
         if (r.get("recipe") or {}).get("file") == str(f):
             registry.forget(rid)
     return {"name": name, "removed": str(f), "kept_copy": str(keep)}
+
+
+FRAME_MARK = "\t# frame-parent (maxxing infra app page)"
+
+
+@_locked
+def set_frame_parent(name: str, origin: str | None) -> dict:
+    """Let one page show a host site in an iframe (origin, e.g. https://ui.example.com: the Harness address) or
+    stop it (None). The site's own X-Frame-Options is dropped and, when it sends no Content-Security-Policy,
+    `frame-ancestors 'self' <origin>` is added; a site that sends its own frame-ancestors keeps it."""
+    f = sites_dir() / f"{name}.caddy"
+    if not NAME_RE.match(name or "") or not f.exists():
+        raise CaddyError(f"no host site named {name}", "not_found")
+    if origin and not re.match(r"^https://[a-z0-9.-]+(:\d+)?\Z", origin):
+        raise CaddyError("invalid origin", "invalid_origin")
+    lines = f.read_text().splitlines()
+    out, skip = [], False
+    for ln in lines:
+        if ln == FRAME_MARK:
+            skip = True
+            continue
+        if skip:
+            if ln == "\t}":
+                skip = False
+            continue
+        out.append(ln)
+    if origin:
+        at = next((i for i, ln in enumerate(out) if ln.strip().startswith("encode ")), None)
+        at = at + 1 if at is not None else next(i for i, ln in enumerate(out) if ln.rstrip().endswith("{")) + 1
+        out[at:at] = [FRAME_MARK, "\theader {", "\t\t-X-Frame-Options",
+                      f"\t\t?Content-Security-Policy \"frame-ancestors 'self' {origin}\"", "\t\tdefer", "\t}"]
+    _apply({f: "\n".join(out) + "\n"})
+    return {"name": name, "frame_parent": origin}

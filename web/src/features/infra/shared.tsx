@@ -1,5 +1,5 @@
 // Shared bits of the Infra page and of the ```infra chat blocks.
-import { Boxes, Database, Globe, type LucideIcon, Server, Workflow, Zap } from 'lucide-react'
+import { Boxes, Container, Database, Globe, type LucideIcon, Server, Workflow, Zap } from 'lucide-react'
 import type { InfraKind, InfraResource, InfraStatus } from '@/lib/types'
 import type { DotTone } from '@/components/ui'
 import { fmtBytes } from '@/lib/format'
@@ -13,6 +13,7 @@ export const KIND_ICON: Record<InfraKind, LucideIcon> = {
   database: Database,
   bucket: Boxes,
   domain: Globe,
+  app: Container,
 }
 export const PLATFORMS = ['vercel', 'netlify', 'supabase', 'github'] as const
 
@@ -88,6 +89,13 @@ export function subtitle(r: InfraResource, t: TFn): string {
         .join(' · ')
     case 'worker':
       return (d.routes || []).join(', ')
+    case 'app': {
+      const cs: { image?: string; state?: string }[] = d.containers || []
+      const up = cs.filter((c) => c.state === 'running').length
+      return [t('infra.app.running', { n: up, count: cs.length }), cs.map((c) => c.image).filter(Boolean).join(', '), d.recipe?.type === 'docker-app' ? t('infra.app.managed') : '']
+        .filter(Boolean)
+        .join(' · ')
+    }
     case 'pages':
       return [d.platform ? providerName(d.platform, t) : '', d.framework, d.branch, d.repo?.github].filter(Boolean).join(' · ')
   }

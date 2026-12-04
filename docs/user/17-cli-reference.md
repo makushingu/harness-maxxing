@@ -216,6 +216,8 @@ Remotion, the Whisper models, Garage). As root.
 | `maxxing infra server add NAME HOST [--user U] [--port N] [--key K] [--note T] [--label L] [--force]` | read another server over SSH with a key you already have (`server rename NAME LABEL`, `server remove NAME`, `server list`) |
 | `maxxing infra remote TOPIC [SERVER FOLDER] [--credentials] [--check] [--off]` | run a topic's sessions on another server of Infra over SSH (Claude Code there, in FOLDER); without SERVER: show it; `--off`: back on this server |
 | `maxxing infra domain add NAME` / `domain remove NAME` / `domain list` | domains added by hand (any registrar) |
+| `maxxing infra docker status` / `docker install [--restart]` | Docker on this server: installed from Docker's signed repository, with safe defaults (ports on 127.0.0.1 unless a file says otherwise, rotated logs); `--restart` applies the defaults to a Docker already running (restarts its containers) |
+| `maxxing infra app add NAME --compose FILE [--host H] [--dns] [--port N] [--project P] [--env K=V] [--secret K] [--allow-socket]` | run a Docker app the standard way: the compose file is checked (`app check FILE`), copied to `/srv/apps/NAME/`, started, and served at its own address; `--secret K` generates a value kept in Keys as `APP_<NAME>_<K>`. `app list`, `app status|logs|start|stop|restart NAME`, `app page NAME [--off]` (a page of Harness showing it), `app remove NAME [--purge]` (data kept unless `--purge`) |
 | `maxxing infra annotate ID [--project P] [--note T] [--hide\|--show]` | attach a resource to a project, note it, hide it |
 
 Scripts read keys from the environment (`os.environ["NAME"]`, `$NAME`); a script that renews a token

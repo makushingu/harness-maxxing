@@ -3,6 +3,11 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
+## Unreleased
+
+New:
+- **Docker apps in Infra.** Ask Claude "install Uptime Kuma" (or n8n, Umami, Vaultwarden...): it writes the app's compose file from its official docs, Harness checks it against fixed rules (no port open to the internet, pinned versions, data in the app's own folder, a memory limit, no access to the rest of the server), runs it and gives it its own HTTPS address. The new **Docker** section of Infra lists every container of the server, grouped by app, with its state and memory; an app installed this way gets **Start / Stop / Restart** and **Logs** buttons, and **Create a page**: the app shows inside Harness, as a page of the sidebar. `maxxing infra docker install` installs Docker the safe way; `maxxing infra app add|list|status|logs|page|remove`.
+
 ## 2.0.1 - 2026-12-04
 
 New:

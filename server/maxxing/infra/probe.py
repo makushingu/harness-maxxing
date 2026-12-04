@@ -175,8 +175,17 @@ def engine_of(image):
 def containers():
     if not shutil.which("docker"):
         return []
-    code, txt = run(["docker", "ps", "--no-trunc", "--format", "{{json .}}"], timeout=8)
+    code, txt = run(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=8)
     out = []
+    mem = {}
+    if code == 0 and '"running"' in txt:                 # memory of the running ones (one call, ~2 s)
+        scode, stxt = run(["docker", "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}"], timeout=15)
+        for line in stxt.splitlines() if scode == 0 else []:
+            try:
+                st = json.loads(line)
+            except ValueError:
+                continue
+            mem[st.get("ID", "")[:12]] = {"mem": st.get("MemUsage"), "mem_pct": st.get("MemPerc"), "cpu_pct": st.get("CPUPerc")}
     for line in txt.splitlines() if code == 0 else []:
         try:
             c = json.loads(line)
@@ -190,7 +199,8 @@ def containers():
                 "status": c.get("Status", ""), "state": c.get("State", ""), "ports": ports,
                 "engine": engine_of(c.get("Image", "")),
                 "compose_project": labels.get("com.docker.compose.project"),
-                "compose_dir": labels.get("com.docker.compose.project.working_dir")}
+                "compose_dir": labels.get("com.docker.compose.project.working_dir"),
+                "service": labels.get("com.docker.compose.service"), **mem.get(c.get("ID", "")[:12], {})}
         if item["compose_dir"]:
             item["repo"] = repo_of(item["compose_dir"])
         out.append(item)

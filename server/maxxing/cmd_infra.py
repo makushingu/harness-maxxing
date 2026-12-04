@@ -14,6 +14,13 @@ them on this server (skill `maxxing-infra`, page Infra).
     maxxing infra server rename NAME LABEL | server remove NAME | server list
     maxxing infra domain add|remove NAME | domain list   domains added by hand (any registrar: public DNS + RDAP)
     maxxing infra annotate ID [--project P] [--note TEXT] [--hide | --show]
+    maxxing infra docker status | docker install [--restart]   Docker Engine (signed apt repo) + safe defaults
+    maxxing infra app check FILE                 check a compose file against the rules (nothing started)
+    maxxing infra app add NAME --compose FILE [--host HOST] [--dns] [--port N] [--project P]
+                          [--env K=V]... [--secret K]... [--allow-socket]
+    maxxing infra app list | status NAME | logs NAME [--tail N] | start|stop|restart NAME
+    maxxing infra app page NAME [--off]          a page of Harness showing the app (an extension with an iframe)
+    maxxing infra app remove NAME [--purge]      containers, address and page removed; data kept unless --purge
 
 Without --host a site is https://<Harness address>/<NAME>/ (sandboxed: no access to Harness); with --host it gets
 its own address (--dns creates the DNS record on Cloudflare when the token may).
@@ -105,6 +112,36 @@ def _configure(p) -> None:
     rm_.add_argument("--credentials", action="store_true", help="send this server's Claude sign-in with each turn")
     rm_.add_argument("--off", action="store_true", help="the topic runs here again")
     rm_.add_argument("--check", action="store_true", help="test ssh, the folder and `claude` there")
+    dk = sub.add_parser("docker", help="Docker Engine on this server").add_subparsers(dest="sub", required=True)
+    dk.add_parser("status")
+    di = dk.add_parser("install", help="install Docker (signed apt repository) and its safe defaults")
+    di.add_argument("--restart", action="store_true", help="restart Docker (and its containers) to apply the defaults")
+    ap = sub.add_parser("app", help="Docker apps (compose) run the standard way").add_subparsers(dest="sub", required=True)
+    c = ap.add_parser("check", help="check a compose file against the rules, start nothing")
+    c.add_argument("compose")
+    c.add_argument("--allow-socket", action="store_true")
+    c = ap.add_parser("add", help="check, install and start an app; its own HTTPS address with --host")
+    c.add_argument("name")
+    c.add_argument("--compose", required=True, help="the compose file (copied into the app folder)")
+    c.add_argument("--host", help="its own address, e.g. n8n.example.com")
+    c.add_argument("--dns", action="store_true", help="create the DNS record on Cloudflare when the token may")
+    c.add_argument("--port", type=int, help="the published port Caddy serves (default: the first one)")
+    c.add_argument("--project")
+    c.add_argument("--env", action="append", default=[], help="KEY=VALUE written to .env (repeatable)")
+    c.add_argument("--secret", action="append", default=[], help="KEY: random value, kept in the vault and .env")
+    c.add_argument("--allow-socket", action="store_true", help="allow mounting the Docker socket (full control of the server)")
+    ap.add_parser("list")
+    for verb in ("status", "start", "stop", "restart"):
+        ap.add_parser(verb).add_argument("name")
+    c = ap.add_parser("logs")
+    c.add_argument("name")
+    c.add_argument("--tail", type=int, default=200)
+    c = ap.add_parser("page", help="a page of Harness showing the app (extension app-<name>)")
+    c.add_argument("name")
+    c.add_argument("--off", action="store_true", help="remove the page")
+    c = ap.add_parser("remove")
+    c.add_argument("name")
+    c.add_argument("--purge", action="store_true", help="also delete its folder (data) and its vault keys")
     an = sub.add_parser("annotate", help="project, note or hide a resource")
     an.add_argument("id")
     an.add_argument("--project")
@@ -297,15 +334,73 @@ def _handler(a) -> int:
                 print(f"{a.name} removed")
             infra.mark_stale()
             return 0
+        if a.action in ("docker", "app"):
+            return _docker(a, infra)
         if a.action == "annotate":
             hidden = True if a.hide else (False if a.show else None)
             _print(registry.annotate(a.id, a.project, a.note, hidden))
             infra.mark_stale()
             return 0
-    except (caddy.CaddyError, actions.ActionError, registry.RegistryError, ValueError) as e:
+    except (caddy.CaddyError, actions.ActionError, registry.RegistryError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)       # (ValueError: remote_run.RemoteError, a bad topic path)
         return 2
     return 2
+
+
+def _docker(a, infra) -> int:
+    from .infra import docker
+    if a.action == "docker":
+        if a.sub == "status":
+            _print(docker.info())
+            return 0
+        print("Installing Docker / writing its defaults...", flush=True)
+        res = docker.install(a.restart)
+        _print(res)
+        if res.get("restart_needed"):
+            print("The defaults apply at the next Docker restart: maxxing infra docker install --restart "
+                  "(restarts every container)")
+        infra.mark_stale()
+        return 0
+    if a.sub == "check":
+        doc, notes = docker.validate(open(a.compose).read(), "check", a.allow_socket)
+        for n in notes:
+            print("note:", n)
+        print("ok: the file follows the rules")
+        return 0
+    if a.sub == "list":
+        for x in docker.app_list():
+            print(f"{x['name']:<24} {x.get('url') or 'local only':<40} {x.get('project') or '':<20} {x['dir']}")
+        return 0
+    if a.sub == "add":
+        env = {}
+        for kv in a.env:
+            k, sep, v = kv.partition("=")
+            if not sep:
+                raise ValueError(f"--env {kv}: KEY=VALUE")
+            env[k] = v
+        print(f"Starting {a.name} (pulling the images can take a few minutes)...", flush=True)
+        res = docker.app_add(a.name, open(a.compose).read(), a.host, a.port, a.project, env, a.secret, a.allow_socket)
+        if a.host and a.dns and res.get("url"):
+            ip = _public_ipv4()
+            from .infra import providers
+            res["dns"] = providers.cf_point(a.host, ip) if ip else {"done": False, "message": "no public IPv4 found"}
+        infra.mark_stale()
+        _print(res)
+        return 0
+    if a.sub == "status":
+        _print(docker.app_status(a.name))
+        return 0
+    if a.sub == "logs":
+        sys.stdout.write(docker.app_logs(a.name, a.tail))
+        return 0
+    if a.sub in ("start", "stop", "restart"):
+        _print(docker.app_action(a.name, a.sub))
+    elif a.sub == "page":
+        _print(docker.page_remove(a.name) if a.off else docker.page_create(a.name))
+    elif a.sub == "remove":
+        _print(docker.app_remove(a.name, a.purge))
+    infra.mark_stale()
+    return 0
 
 
 def _mail_summary(v: dict) -> None:

@@ -158,8 +158,39 @@ is done the same way, checked before it is applied, and appears on the page:
 - **"Create a bucket"** -> S3 storage on this server (Garage), its keys in **Keys** (`S3_<NAME>_...`), optionally
   public at `https://<your Harness address>/<name>/`. Files stay on this disk: for big public files Cloudflare R2 is
   often better, Claude says so.
+- **"Install Uptime Kuma"** (or n8n, Umami, Vaultwarden, any open source app published as a Docker image) ->
+  Claude reads the app's official docs and writes its compose file; Harness checks it against fixed rules before
+  anything runs, puts it in `/srv/apps/<name>/` and starts it, then gives it its own HTTPS address (see
+  [Docker apps](#docker-apps)). Docker is installed the first time, after you say yes.
 - **"Add my other server 203.0.113.7"** -> Claude connects it (`maxxing infra server connect`); if it does not
   accept a key of this server yet, Claude tells you the line to run there.
+
+## Docker apps
+
+The **Docker** section lists every container of this server (and of your other servers), grouped by app (one compose
+project = one app), with its state, its image and the memory it uses. An app installed by Harness
+(`maxxing infra app add`) also gets buttons in its panel:
+
+- **Start**, **Stop**, **Restart**, and **Logs** (the last lines, refreshed while the window is open);
+- **Create a page**: the app shows inside Harness, as a page of the sidebar (an extension named `app-<name>`, which you
+  can pin, rename or remove like any other). Harness tells the app's address that Harness may show it. Some apps still
+  refuse to be shown inside another page, and a sign-in inside the page only works when the app and Harness share the
+  same domain (`kuma.example.com` and `ui.example.com`): the page always has an **Open in a tab** button.
+
+The rules every app follows (Claude adapts the app's own compose file to them, the check refuses what breaks them):
+
+- **No port open to the internet**: the app listens on `127.0.0.1` only; it is reached through its HTTPS address
+  (Caddy). This holds even though Docker bypasses the `ufw` firewall.
+- **Its own folder**: `/srv/apps/<name>/compose.yaml`, `.env` (secrets, readable by root only, also kept in Keys as
+  `APP_<NAME>_...`) and `data/` for everything the app stores. No hidden Docker volume: backing up or removing an app is
+  a plain folder.
+- **Pinned versions** (no `latest`), **a memory limit** (512 MB unless the app needs more), restarted after a reboot.
+- **No access to the rest of the server**: no host network, no privileged container, no devices, no system folder,
+  and not the Docker socket unless you agree (`--allow-socket`: it gives the app full control of the server).
+
+Removing an app (`maxxing infra app remove NAME`) stops it and removes its address and its page; its folder stays
+until you ask for `--purge`. Containers that Harness did not install are shown read-only: ask Claude to take one over
+the standard way to get the buttons.
 
 ## In conversations
 

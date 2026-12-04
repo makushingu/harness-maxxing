@@ -275,3 +275,46 @@ async def check_remote(body: RemoteIn):
     except remote_run.RemoteError as e:
         raise _remote_err(e) from None
     return await asyncio.to_thread(remote_run.check, tgt)
+
+
+# ---- Docker apps (maxxing infra app): the live state and the buttons of an app made by the recipe ---------------
+def _app_err(e: Exception) -> HTTPException:
+    code = getattr(e, "code", "failed")
+    return HTTPException(404 if code == "not_found" else 422, detail={"error": code, "message": str(e)})
+
+
+@router.get("/apps/{name}")
+async def app_status(name: str):
+    _need_on()
+    from ..infra import actions, docker
+    try:
+        return await asyncio.to_thread(docker.app_status, name)
+    except actions.ActionError as e:
+        raise _app_err(e) from None
+
+
+@router.get("/apps/{name}/logs")
+async def app_logs(name: str, tail: int = 200):
+    _need_on()
+    from ..infra import actions, docker
+    try:
+        return {"logs": await asyncio.to_thread(docker.app_logs, name, tail)}
+    except actions.ActionError as e:
+        raise _app_err(e) from None
+
+
+@router.post("/apps/{name}/{verb}")
+async def app_action(name: str, verb: str):
+    _need_on()
+    from ..infra import actions, docker
+    try:
+        if verb == "page":
+            res = await asyncio.to_thread(docker.page_create, name)
+        elif verb == "unpage":
+            res = await asyncio.to_thread(docker.page_remove, name)
+        else:
+            res = await asyncio.to_thread(docker.app_action, name, verb)
+    except (actions.ActionError, caddy.CaddyError) as e:
+        raise _app_err(e) from None
+    infra.mark_stale()
+    return res

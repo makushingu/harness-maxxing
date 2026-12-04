@@ -1,6 +1,6 @@
 ---
 name: maxxing-infra
-description: Put a site online, create a database or an S3 bucket on this server the standard way, add another server, or answer "where is X / what runs where / is it up" - sites (Caddy), PostgreSQL/SQLite, Garage buckets, domains, other servers over SSH, Cloudflare (Workers, Pages, R2, D1) and Hostinger. Use when the user wants something hosted, published, stored, or asks about their sites, databases, buckets, domains or servers.
+description: Put a site online, run an open source app in Docker (n8n, Umami, Uptime Kuma, Vaultwarden...), create a database or an S3 bucket on this server the standard way, add another server, or answer "where is X / what runs where / is it up" - sites (Caddy), Docker apps, PostgreSQL/SQLite, Garage buckets, domains, other servers over SSH, Cloudflare (Workers, Pages, R2, D1) and Hostinger. Use when the user wants something hosted, published, stored, an app installed ("install n8n"), or asks about their sites, containers, databases, buckets, domains or servers.
 ---
 
 # Infra: see everything, create on this server the standard way
@@ -75,6 +75,41 @@ maxxing infra bucket create NAME [--public] [--project P]
 - `--public` serves its files at `https://<address of Harness>/<NAME>/`.
 - A bucket here lives on this disk, without a copy elsewhere: for big public files or production, advise
   Cloudflare R2 (free egress) - check the free disk first (`maxxing infra list --kind server`).
+
+## Docker apps (open source apps: n8n, Umami, Uptime Kuma, Vaultwarden...)
+No catalogue: you write the compose file from the app's **official docs** (its reference `docker-compose.yml`),
+adapted to the rules below, then the recipe checks, installs and serves it.
+```bash
+maxxing infra docker status                        # installed? running? safe defaults?
+maxxing infra docker install                       # ask the user first (signed apt repo + defaults)
+maxxing infra app check compose.yaml               # check only: fix every problem it lists
+maxxing infra app add NAME --compose compose.yaml --host NAME.example.com [--dns] [--project P] \
+    [--env TZ=Europe/Paris] [--secret DB_PASSWORD]  # starts it, waits for its port, HTTPS address
+maxxing infra app list | status NAME | logs NAME [--tail N] | start|stop|restart NAME
+maxxing infra app page NAME [--off]                # a page of Harness showing the app (extension app-NAME)
+maxxing infra app remove NAME [--purge]            # ask before --purge: it deletes the app's data
+```
+Rules of the compose file (the check refuses or rewrites):
+- every published port `127.0.0.1:<host port>:<container port>` (rewritten if not; a port without a host port is
+  refused); pick a host port that is free (`ss -ltn`); `--port` = the one Caddy serves (default: the first);
+- data in **bind mounts under `./data/<x>`** - no named volume, no top-level `volumes:`, no absolute host path (except
+  `/etc/localtime:/etc/localtime:ro`). Convert the app's named volumes to `./data/<volume>`;
+- **pinned image tags** (the current release from the app's docs or registry, never `latest`), no `build:`;
+- no `network_mode: host`, `privileged`, `devices`, host pid/ipc, `cap_add` SYS_ADMIN/NET_ADMIN/ALL, unconfined
+  profiles; the Docker socket only with `--allow-socket` after telling the user it gives full control of the server;
+- secrets: `--secret NAME` (generated, in Keys as `APP_<APP>_<NAME>`, written to `.env`) and `${NAME}` in the compose
+  file; plain settings with `--env`. Never write a secret into the compose file or the chat;
+- `mem_limit` 512m is added when absent: raise it for heavy apps (Nextcloud, a database) and check free memory first
+  (`maxxing infra list --kind server`).
+- A database: the app's own Postgres in its compose (simplest, its data in `./data/db`), or a native one with
+  `maxxing infra db create` (backed up every night; the app reaches it at `host.docker.internal` only if you add
+  `extra_hosts: ["host.docker.internal:host-gateway"]` and PostgreSQL listens there - prefer the compose Postgres).
+- After `app add`: create the admin account (the app's first page, or its CLI with `docker compose -p NAME exec`),
+  give the user the address, say what is stored where. Offer **`app page NAME`** when the user wants it inside
+  Harness: a sign-in inside the page works only when the app and Harness share the same domain - pick the host
+  accordingly (`NAME.<Harness's domain>`).
+- Containers not installed this way are shown read-only on the page; to take one over, write its compose file to the
+  rules, `docker compose down` the old one (ask first), then `app add`.
 
 ## Other servers
 ```bash

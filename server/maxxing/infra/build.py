@@ -2,7 +2,7 @@
 the Infra page.
 
 A resource: {id, kind, name, location, provider, urls, status, status_detail, details, links, project, note, hidden,
-declared, missing}. Kinds: server, site, worker, pages, database, bucket, domain. `location` is "local" (this
+declared, missing}. Kinds: server, site, worker, pages, database, bucket, domain, app (Docker). `location` is "local" (this
 server), a registered server name, "cloudflare", "hostinger" or a platform ("vercel", "netlify", "supabase", "github");
 domains are located at their registrar when it is connected, else "other". `links` are ids of related resources (a site and
 its server, a domain and its sites, a database and its server...).
@@ -228,6 +228,31 @@ def build(probes: dict[str, dict], servers: list[dict], cf: dict | None, hst: di
                     add(_res(rid, "bucket", b["name"], name, "server", links=[srv_id],
                              details={"engine": "garage", "bytes": b.get("bytes"), "objects": b.get("objects"),
                                       "website": b.get("website"), "s3_endpoint": g.get("s3_endpoint")}))["status"] = "ok"
+            # Docker: one resource per compose project (or per lone container) -----------------------
+            groups: dict[str, list[dict]] = {}
+            for c in p.get("containers") or []:
+                groups.setdefault(c.get("compose_project") or c["name"], []).append(c)
+            for key, cs in groups.items():
+                rid = f"app:{name}:{key}"
+                states = [c.get("state") or "" for c in cs]
+                running = sum(s == "running" for s in states)
+                cdir = next((c.get("compose_dir") for c in cs if c.get("compose_dir")), None)
+                det = {"engine": "docker", "compose_dir": cdir, "compose_project": cs[0].get("compose_project"),
+                       "repo": _repo(next((c.get("repo") for c in cs if c.get("repo")), None), local),
+                       "containers": [{k: c.get(k) for k in ("name", "service", "image", "state", "status", "ports", "mem", "mem_pct", "cpu_pct")}
+                                      for c in cs]}
+                r = add(_res(rid, "app", key, name, "server", details=det, links=[srv_id],
+                             project=_project_of(cdir, workspace) if local and cdir else None))
+                if running == len(cs) and not any("unhealthy" in (c.get("status") or "") for c in cs):
+                    r["status"] = "ok"
+                elif running == 0:
+                    r["status"], r["status_detail"] = "down", "stopped"
+                else:
+                    r["status"], r["status_detail"] = "warn", ("restarting" if "restarting" in states else "partly_running")
+                app_of = {c["name"]: rid for c in cs}
+                for site in [x for x in out.values() if x["kind"] == "site" and x["location"] == name]:
+                    if any(sv.get("container") in app_of for sv in site["details"].get("services") or []):
+                        _link(out, site["id"], rid)
         except (KeyError, TypeError, AttributeError, ValueError):   # an entry without its fields (remote probe output)
             for rid in set(out) - before:
                 del out[rid]

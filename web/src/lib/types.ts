@@ -1462,7 +1462,7 @@ export type GitCommitDetail = {
 export type GitPull = { number: number; title: string; author: string | null; head: string | null; base: string | null; draft: boolean; url: string; updated: number; state?: 'open' | 'closed' | 'merged'; /** By someone who is not owner, member or collaborator. */ outside?: boolean; /** A review is asked from one of the server's GitHub accounts. */ review_me?: boolean }
 
 /* ---------------------------------------------------------------- Infra (server/maxxing/infra) */
-export type InfraKind = 'server' | 'site' | 'worker' | 'pages' | 'database' | 'bucket' | 'domain'
+export type InfraKind = 'server' | 'site' | 'worker' | 'pages' | 'database' | 'bucket' | 'domain' | 'app'
 export type InfraStatus = 'ok' | 'warn' | 'down' | 'unknown'
 export type InfraResource = {
   id: string

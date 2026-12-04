@@ -5,6 +5,29 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- Infra: Docker apps (`server/maxxing/infra/docker.py`, plan `infra-docker`). `validate()` parses the compose file
+  (PyYAML, now a direct dependency; it was already pulled by `uvicorn[standard]`) and rewrites every published port to
+  `127.0.0.1`, adds `mem_limit: 512m` / `restart: unless-stopped` when absent, refuses host network / pid / ipc,
+  privileged, devices, dangerous `cap_add`, unconfined profiles, `build:`, unpinned images, named volumes, absolute
+  host mounts (except read-only `/etc/localtime`, `/etc/timezone`) and the Docker socket (unless `--allow-socket`).
+  `app_add()` writes `<MAXXING_APPS_DIR=/srv/apps>/<name>/{compose.yaml,.env (0600),data/,app.json}`, runs
+  `docker compose -p <name> config -q` then `up -d`, waits for the port, adds the host site (`caddy.add_site(kind="app")`)
+  and declares `app:local:<name>` (kind `app`, recipe `{type: docker-app, dir, port, host, page, url}`); a failure
+  removes the folder, the containers and the generated vault keys (`APP_<NAME>_<KEY>`, `expose=False`).
+- Infra: new resource kind `app` built from the probe's containers (`docker ps -a` now, + `docker stats --no-stream`
+  for the running ones: `mem`, `mem_pct`, `cpu_pct`; field `service`): one per compose project (or lone container),
+  `ok` / `warn partly_running|restarting` / `down stopped`, linked to the sites that proxy to it. Web: tab `docker`.
+- `caddy.set_frame_parent(name, origin|None)`: a marked `header { -X-Frame-Options; ?Content-Security-Policy
+  "frame-ancestors 'self' <origin>"; defer }` block in a host site; used by `docker.page_create()` which writes the
+  extension `app-<name>` (manifest + `page.js` with an iframe and an "Open in a tab" link).
+- `maxxing infra docker status|install [--restart]`: Docker's signed apt repository (Ubuntu / Debian), then
+  `/etc/docker/daemon.json` defaults merged (`ip: 127.0.0.1`, json-file logs 10m x 3); an existing Docker restarts
+  only with `--restart`. API: `GET /api/infra/apps/{name}`, `/logs`, `POST /api/infra/apps/{name}/{start|stop|restart|page|unpage}`.
+- Tests: `tests/test_infra_docker.py` (fake docker binary); conftest points `MAXXING_APPS_DIR`, `MAXXING_DOCKER_BIN`
+  and `MAXXING_DOCKER_DAEMON_JSON` into tmp for every test.
+
 ## 2.0.1 - 2026-12-04
 
 - Release: everything that was on `beta` since 2.0.0 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.0.1.md`.

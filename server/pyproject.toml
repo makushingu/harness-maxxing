@@ -10,6 +10,7 @@ dependencies = [
   "httpx>=0.27",
   "python-multipart>=0.0.9",
   "watchfiles>=0.21",           # inotify wake-ups of the session streams (sessions/wake.py)
+  "pyyaml>=6",                  # compose files of the Docker apps (infra/docker.py); already pulled by uvicorn[standard]
 ]
 
 [project.optional-dependencies]

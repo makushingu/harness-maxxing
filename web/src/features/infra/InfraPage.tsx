@@ -23,13 +23,15 @@ import { placeInfo, placeOf } from './places'
 import { AddDomain, AddServer, ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
 import { HowItWorks, ServerCard, SourcesPanel } from './Overview'
 import { MailInfra } from './MailInfra'
+import { AppPanel } from './AppPanel'
 
-type Tab = 'overview' | 'problems' | 'sites' | 'databases' | 'buckets' | 'domains' | 'servers' | 'mail'
+type Tab = 'overview' | 'problems' | 'sites' | 'databases' | 'buckets' | 'docker' | 'domains' | 'servers' | 'mail'
 type KindTab = Exclude<Tab, 'overview' | 'problems' | 'mail'>
 const TAB_KINDS: Record<KindTab, InfraKind[]> = {
   sites: ['site', 'worker', 'pages'],
   databases: ['database'],
   buckets: ['bucket'],
+  docker: ['app'],
   domains: ['domain'],
   servers: ['server'],
 }
@@ -37,13 +39,14 @@ const TABS = Object.keys(TAB_KINDS) as KindTab[]
 const tabOf = (k: InfraKind): KindTab => TABS.find((t) => TAB_KINDS[t].includes(k)) || 'sites'
 const ORDER: Record<string, number> = { down: 0, warn: 1, unknown: 2, ok: 3 }
 
-const TYPE_ICON: Record<'sites' | 'databases' | 'buckets' | 'domains', React.ComponentType<{ className?: string }>> = {
+const TYPE_ICON: Record<'sites' | 'databases' | 'buckets' | 'docker' | 'domains', React.ComponentType<{ className?: string }>> = {
   sites: KIND_ICON.site,
   databases: KIND_ICON.database,
   buckets: KIND_ICON.bucket,
+  docker: KIND_ICON.app,
   domains: KIND_ICON.domain,
 }
-const TYPES = ['sites', 'databases', 'buckets', 'domains'] as const
+const TYPES = ['sites', 'databases', 'buckets', 'docker', 'domains'] as const
 const isProblem = (r: InfraResource) => r.status === 'down' || r.status === 'warn'
 
 /** The page's list (the second-level sidebar; touch: the left drawer): the overview, what to look at,
@@ -301,6 +304,19 @@ function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
     if (d.hostinger) add('Hostinger', `${d.hostinger.plan || ''} · ${d.hostinger.state || ''}`)
     if (d.not_connected) add('SSH', <span className="text-warning">{t('infra.notConnected')}</span>)
   }
+  if (r.kind === 'app') {
+    add(t('infra.d.folder'), d.compose_dir && <span className="font-mono text-xs">{d.compose_dir}</span>)
+    for (const c of d.containers || [])
+      add(
+        c.service || t('infra.d.container'),
+        <span className="grid text-xs">
+          <span className="font-mono">{c.image}</span>
+          <span className="text-muted-foreground">
+            {[c.status, c.mem && `${t('infra.d.memory')} ${c.mem}`, c.cpu_pct && `CPU ${c.cpu_pct}`].filter(Boolean).join(' · ')}
+          </span>
+        </span>,
+      )
+  }
   if (r.kind === 'worker') add(t('infra.d.routes'), (d.routes || []).join(', '))
   if (r.kind === 'pages') {
     add(t('infra.d.deployed'), d.deployed ? fmtRelative(d.deployed, lang) : null)
@@ -410,6 +426,7 @@ function Detail({ r, v, byId, onOpen, projects }: { r: InfraResource; v: InfraVi
           </div>
         )}
         <Details r={r} t={t} lang={lang} />
+        {r.kind === 'app' && <AppPanel r={r} />}
         {r.kind === 'server' && d.not_connected && <ConnectVps r={r} />}
         {r.kind === 'domain' && d.added && <RemoveDomain name={r.name} />}
         {r.kind === 'server' && d.server && r.location !== 'local' && <ServerSettings r={r} />}
