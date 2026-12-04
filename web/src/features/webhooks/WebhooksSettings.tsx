@@ -235,7 +235,7 @@ function HooksPage({ kind }: { kind: Kind }) {
       <div className="-mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
           {t(kind === 'in' ? 'webhooks.noAi' : 'webhooks.noAiEvents')}{' '}
-          <Link to="/agents" className="font-medium text-primary underline-offset-4 hover:underline">
+          <Link to="/agents" className="font-medium text-primary-text underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center">
             {t('webhooks.useAgent')}
           </Link>
         </p>
