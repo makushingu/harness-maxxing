@@ -26,7 +26,8 @@ _PATTERNS = [
     (re.compile(_NB + r"(hf_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                     # Hugging Face tokens
     (re.compile(_NB + r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),  # JSON Web Tokens
     (re.compile(r"(?i)(\bbasic\s+)(?=[A-Za-z0-9+/]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}"), r"\1<redacted>"),  # Basic auth
-    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),  # user:pass@ in a URL
+    # user:pass@ in a URL; the scheme is bounded: an unbounded one rescans the whole run from every "a." or "a-" in it
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),
     (re.compile(r"""(?i)(["']?\b(?:password|passwd|client_secret)["']?\s*[:=]\s*["']?)[^"'\s&,}]+"""),
      r"\1<redacted>"),                                                                 # "password": "..." / password=...
 ]
