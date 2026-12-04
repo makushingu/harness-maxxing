@@ -23,7 +23,7 @@ import { Sidebar } from './Sidebar'
 import { TouchDrawers } from './TouchNav'
 import { useCompact } from '@/stores/media'
 import { useMobileViewport } from '@/lib/mobile-viewport'
-import { useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
+import { useAppsPanel, useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
 import { useNav } from './nav'
 import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
@@ -67,6 +67,33 @@ const TeamBubbles = React.lazy(withGroups(['team'], () => import('@/features/tea
 /** The desktop of the Windows layout (Settings -> Appearance -> Layout): loaded only by who picked it. */
 const Desktop = React.lazy(withGroups(['desktop'], () => import('@/features/desktop/Desktop').then((m) => ({ default: m.Desktop }))))
 const FeedbackDialog = React.lazy(withGroups(['feedback'], () => import('./FeedbackDialog').then((m) => ({ default: m.FeedbackDialog }))))
+
+const AppsPanel = React.lazy(withGroups(['apps'], () => import('./AppsPanel').then((m) => ({ default: m.AppsPanel }))))
+
+/** The Apps panel: its code (and words) load once the browser is idle after the first screen (or at the first opening,
+ *  whichever comes first) and it stays mounted, so opening it is instant. */
+function AppsHost() {
+  const open = useAppsPanel((s) => s.open)
+  const [ever, setEver] = React.useState(open)
+  React.useEffect(() => {
+    if (open) setEver(true)
+  }, [open])
+  React.useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void }
+    const later = () => setEver(true)
+    if (w.requestIdleCallback) {
+      const h = w.requestIdleCallback(later, { timeout: 4000 })
+      return () => w.cancelIdleCallback?.(h)
+    }
+    const h = window.setTimeout(later, 1500)
+    return () => window.clearTimeout(h)
+  }, [])
+  return ever ? (
+    <React.Suspense fallback={null}>
+      <AppsPanel />
+    </React.Suspense>
+  ) : null
+}
 
 /** The Feedback dialog: its code (and words) load the first time it is opened, then it stays mounted for its animations. */
 function FeedbackHost() {
@@ -303,6 +330,7 @@ export function AppShell() {
         <CommandPalette />
         <ShortcutsDialog />
         <FeedbackHost />
+        <AppsHost />
         <InstallDialog />
         <WhatsNew />
         <TourHost />

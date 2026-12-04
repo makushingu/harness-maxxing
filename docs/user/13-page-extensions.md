@@ -174,7 +174,7 @@ CSS variables are there for the rest: `--background`, `--foreground`, `--card`, 
 - Python side: call `handle()` directly (see the test snippet in
   [Dashboard widgets](dashboard-widgets), with `api.handle(ctx, "GET", "notes", {}, None)`).
 - JavaScript syntax: `node --check page.js` if Node is installed.
-- **Settings -> Pages -> Rescan**, then open the page from its **Open page** link there (or from the Extensions folder once pinned). Errors appear on the
+- **Settings -> Pages -> Rescan**, then open the page from its **Open page** link there (or from the sidebar's Extensions section once pinned). Errors appear on the
   extension's row.
 
 

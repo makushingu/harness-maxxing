@@ -12,7 +12,7 @@ def test_get_defaults(client, org):
                  "presentation_default": False, "daily_budget_usd": 0.0, "daily_budget_hard": False, "limit_retry": True, "account_auto_switch": False, "limit_retry_delay_s": 60, "session_limit_retry": False, "alert_spend_factor": 3.0, "alert_turn_usd": 0.0, "alert_tool_errors": True, "plan_alert_pct": 80, "usage_widget": False, "tasks_page": False, "git_page": False, "code_mode": False, "infra_page": False, "team_page": False, "agents_page": False, "mail_page": False, "browser_feature": False, "devices_feature": False, "local_models_feature": False, "jarvis_feature": False,
                  "maxxing_mode": False,
                  "memory_max_lines": 100, "archive_keep_days": 90, "cpu_priorities": True, "result_line_hidden": [], "donation_hidden": False, "sidebar_order": [],
-                 "nav_badges_hidden": []}
+                 "sidebar_hidden": [], "sidebar_added": [], "apps_layout": [], "app_icons": {}, "nav_badges_hidden": []}
 
 
 def test_maxxing_mode_is_an_opt_in_feature(client, org):
@@ -162,6 +162,59 @@ def test_a_broken_saved_sidebar_order_never_breaks_the_settings(client, org):
     got = client.get("/api/settings").json()["sidebar_order"]
     assert got == [f"/p{i}" for i in range(40)]
     assert client.put("/api/settings", json={"sidebar_order": got}).status_code == 200
+
+
+def test_apps_panel_layout(client, org):
+    # groups in order; an app keeps to its section and appears once; ids and titles are checked
+    layout = [{"id": "features", "title": "", "kind": "features", "items": ["/files", "/git"]},
+              {"id": "g1", "title": "  Work  ", "kind": "features", "items": ["/files", "/tasks", "/x/radar"]},
+              {"id": "extensions", "kind": "extensions", "items": ["/x/radar", "/x/notes"]}]
+    r = client.put("/api/settings", json={"apps_layout": layout})
+    assert r.status_code == 200
+    assert r.json()["apps_layout"] == [
+        {"id": "features", "title": "", "kind": "features", "items": ["/files", "/git"]},
+        {"id": "g1", "title": "Work", "kind": "features", "items": ["/tasks"]},
+        {"id": "extensions", "title": "", "kind": "extensions", "items": ["/x/radar", "/x/notes"]}]
+    assert config.load_config()["apps_layout"][1]["items"] == ["/tasks"]
+    bad = lambda **g: client.put("/api/settings", json={"apps_layout": [{"id": "g1", "items": [], **g}]}).status_code
+    assert bad(items=["javascript:alert(1)"]) == 400
+    assert bad(id="Bad Id") == 422 and bad(title="x" * 61) == 422 and bad(kind="other") == 422
+    assert client.put("/api/settings", json={"apps_layout": [{"id": f"g{i}"} for i in range(31)]}).status_code == 422
+
+
+def test_a_broken_saved_apps_layout_never_breaks_the_settings(client, org):
+    config.update_config(apps_layout={"no": "list"}, app_icons=["no"], sidebar_hidden="no")
+    s = client.get("/api/settings").json()
+    assert s["apps_layout"] == [] and s["app_icons"] == {} and s["sidebar_hidden"] == []
+    config.replace_config(apps_layout=[3, {"id": "g1", "items": ["/a", "http://x"]}, {"id": "g1", "items": ["/b"]}])
+    assert client.get("/api/settings").json()["apps_layout"] == [{"id": "g1", "title": "", "kind": "features", "items": ["/a"]}]
+
+
+def test_sidebar_hidden(client, org):
+    r = client.put("/api/settings", json={"sidebar_hidden": ["/git", "/git", "/x/radar"]})
+    assert r.status_code == 200 and r.json()["sidebar_hidden"] == ["/git", "/x/radar"]
+    assert client.put("/api/settings", json={"sidebar_hidden": ["/settings"]}).status_code == 400   # always reachable
+    assert client.put("/api/settings", json={"sidebar_hidden": ["../x"]}).status_code == 400
+
+
+def test_sidebar_added(client, org):
+    r = client.put("/api/settings", json={"sidebar_added": ["/settings", "/settings"]})
+    assert r.status_code == 200 and r.json()["sidebar_added"] == ["/settings"]
+    assert client.put("/api/settings", json={"sidebar_added": ["/files"]}).status_code == 400   # only pages out by default
+    assert client.put("/api/settings", json={"sidebar_added": []}).json()["sidebar_added"] == []
+
+
+def test_app_icons(client, org):
+    png = "data:image/png;base64," + "A" * 100
+    r = client.put("/api/settings", json={"app_icons": {"/git": "🌿", "/files": "folder", "/x/radar": png}})
+    assert r.status_code == 200 and r.json()["app_icons"] == {"/git": "🌿", "/files": "folder", "/x/radar": png}
+    put = lambda v: client.put("/api/settings", json={"app_icons": {"/git": v}}).status_code
+    assert put("data:image/svg+xml;base64,PHN2Zz4=") == 400        # an SVG could carry a script: never kept
+    assert put("data:text/html,<script>") == 400 and put("x" * 41) == 400 and put("") == 400
+    assert client.put("/api/settings", json={"app_icons": {"javascript:": "star"}}).status_code == 400
+    big = {f"/p{i}": "data:image/webp;base64," + "A" * 59_000 for i in range(14)}   # over 800 kB in all
+    assert client.put("/api/settings", json={"app_icons": big}).status_code == 400
+    assert client.put("/api/settings", json={"app_icons": {}}).json()["app_icons"] == {}
 
 
 def test_unknown_tilde_user_is_an_invalid_files_root(client, org):

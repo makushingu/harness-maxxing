@@ -1,7 +1,8 @@
 /* The desktop of the Windows layout (features/desktop/Desktop.tsx). Colours come from the theme tokens only, so
  * every theme, accent, tint and material applies; the desktop itself is the shell surface (`.mx-shell`: the frame
  * colour, or the wallpaper of a glass theme). */
-.mx-desk { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.mx-desk { display: flex; min-width: 0; flex: 1; flex-direction: column; isolation: isolate; }
+/* isolate: the windows and the dock stack among themselves, never over dialogs, menus or toasts (portaled to body) */
 .mx-desk-top {
   position: relative; z-index: 2; display: flex; height: 40px; flex-shrink: 0; align-items: center; gap: 0.75rem;
   padding: 0 0.5rem; border-bottom: 1px solid var(--sidebar-border);

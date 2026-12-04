@@ -154,7 +154,7 @@ const alertHover = {
  *  a problem is open it opens the problems window (`IssuesDialog`) instead,
  *  the meters to Settings -> System, the Claude entry to Settings -> Stats. Under it, the theme and
  *  presentation mode (`SidebarLook`). Same elements folded or not, so the keyboard focus survives folding. */
-export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /** unfolded: Settings, the first icon of the last line */ lead?: React.ReactNode; /** unfolded: Help, at its end */ tail?: React.ReactNode }) {
+export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /** unfolded: Apps, the first icon of the last line */ lead?: React.ReactNode; /** unfolded: Help and Settings, at its end */ tail?: React.ReactNode }) {
   const t = useT()
   const s = useStatusLine()
   const rows = useHealthRows()
@@ -297,10 +297,10 @@ export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /*
   )
 }
 
-/** The very bottom of the sidebar, under the Claude quota. Unfolded, one line of four icons in the middle (names in
- *  tooltips): Settings (`lead`, a page), a sun / moon that switches between light and dark (it shows the theme on
+/** The very bottom of the sidebar, under the Claude quota. Unfolded, one line of icons in the middle (names in
+ *  tooltips): Apps (`lead`), a sun / moon that switches between light and dark (it shows the theme on
  *  screen; "System" stays in Settings -> Appearance), the eye of presentation mode (crossed out and tinted while on)
- *  and Help (`tail`). Folded: the sun / moon and the eye one under the other
+ *  then Help and Settings (`tail`). Folded: the sun / moon and the eye one under the other
  *  (Help and Settings keep their rows above). */
 function SidebarLook({ collapsed, lead, tail }: { collapsed?: boolean; lead?: React.ReactNode; tail?: React.ReactNode }) {
   const t = useT()

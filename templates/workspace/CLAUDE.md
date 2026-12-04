@@ -123,8 +123,8 @@ served by it (running turns survive, they live in their own units).
 This installation is the user's own copy: they may change anything, including the product itself (on
 this server - the public product is not theirs to change, and they do not need it to be). Never answer
 "I can't modify Harness Maxxing", "ask the authors" or "an update would erase it": find the way, in this order:
-0. **A setting**: Settings -> Appearance (theme, colours, fonts, layout; a new theme: skill `maxxing-theme`), Features (which pages, their order in
-   the sidebar), Widgets and Pages, the dashboard's Edit layout. Point to it before writing anything.
+0. **A setting**: Settings -> Appearance (theme, colours, fonts, layout; a new theme: skill `maxxing-theme`), Features (which pages are on), the Apps
+   panel (which pages show in the sidebar, their order, groups and icons), Widgets and Pages, the dashboard's Edit layout. Point to it before writing anything.
 1. **Extension** (`{{WORKSPACE}}/extensions/`, skill `maxxing-extension`): widgets - Card or free
    HTML (games, canvas) -, pages, their API. Untouched by updates.
 2. **Workspace instead of code**: a topic's `CLAUDE.md`, a cron, a skill in `.claude/skills/`.

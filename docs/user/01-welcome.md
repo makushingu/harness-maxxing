@@ -41,6 +41,10 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
 
 ## What you can do
 
+- **Apps panel** (the grid of dots at the bottom of the sidebar, or first in the dock of the Windows layout): every page and extension as tiles; choose what stays
+  in the sidebar, in which order and groups, and give any app another icon or emoji. See
+  [Settings](11-settings-and-keys.md#apps-panel).
+
 - **Sessions**: several conversations side by side, live streaming, attachments, message queue
   (steer, add to the plan, edit, or ask a side question without interrupting), plan mode (validate before any change),
   model choice per session, stop, compact, hand off, archive, full-text search, move a

@@ -30,6 +30,29 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `CAPS aside: true`, `setup` copies `homes/<thread>/sessions` into the call's own home (removed after: the thread's
   files are never written), `FORK_SINCE = "0.6.0"` (older binary: a clear error), `PIN` 0.6.0 (Install is offered
   to an older one). Fakes: `fake_acp` flavor `fork` (`forks.jsonl`), `fake_maxxing_code` says 0.6.0.
+- Apps panel (`web/src/components/shell/AppsPanel.tsx`, `appsLayout.ts`, store `useAppsPanel`, mounted ahead at idle
+  by `AppShell` so it opens at once). New config keys (settings API, `DEFAULT_CONFIG`, `RESTORABLE_CONFIG`):
+  `sidebar_hidden` (routes taken off the sidebar, never `/settings`), `apps_layout` (groups `{id,title,kind,items}`,
+  `api.settings.apps_layout` cleans a saved value: an app kept once and in its section only) and `app_icons` (route ->
+  NamedIcon name, emoji or `data:image/(webp|png);base64`, 800 kB in all; SVG uploads are rasterized by the browser to
+  a 128 px canvas). `app_icons` is replaced as a whole (`config.replace_config`): `update_config` deep-merges dicts, so
+  a removed icon used to stay. Saving the layout rewrites `sidebar_order` and the extension pin order from it; a drag
+  in the sidebar `reslot`s the layout. `nav.iconComponent` swaps a page's lucide icon at the source (sidebar, palette,
+  touch menu, windows); `NamedIcon` renders emoji and image icons (`isEmojiIcon`, `isImageIcon`). Sidebar: the title
+  of a sub-group above its first app (`subGroups`, a line when folded, a label in the folded Extensions menu); `ExtFolder` unfolded = a section title in the `GroupHead` style that folds its list (no folder row, no inset), folded = a line then the `Blocks` menu; Apps
+  button (lucide `Grip`) first of the bottom line, Settings last, Help before it. Windows layout: the Apps button first in the
+  dock, a separator between sub-groups (`Dock` `kind` = sub-group id), the group title in the tooltip. Drag and drop with pointer events (mouse after 5 px,
+  touch after a 350 ms press then a move; lifted still = the tile's menu, opened on the click that follows the lift
+  (opened before, that click would dismiss it); non-passive `touchmove` blocks the scroll while holding or dragging,
+  Escape cancels, edge auto-scroll). No edit mode: click opens, right click = `useContextMenu({touch: false})`,
+  *Customize…* opens `AppInspector`; a dot marks the apps in the sidebar; an image icon fills its tile (`[&>img]:size-full`); Windows layout (`useDesktopOn`): the panel is full screen (`.mx-launchpad`: nearly opaque on Solid, blurred on Glass per DESIGN.md, a click on the empty background closes); `.mx-desk` gets `isolation: isolate` so the dock (z 1000) and the windows never cover a dialog, a menu or a toast; group handle and bin on hover (always on
+  coarse pointers). Settings is a tile of Features: config/API `sidebar_added` (only `/settings`, `SIDEBAR_OPT_IN`,
+  `400 invalid_sidebar_added`, restored by backups) puts it in the sidebar's page list (`orderPages(..., added)`),
+  its last-line button stays; the dock does not show it twice. Settings -> Features: card "Pages" (on / off) with *Open the Apps panel*
+  (`features.pagesTitle` replaces `features.inSidebar`). Showcase `apps`. Workspace template `CLAUDE.md`: the Apps
+  panel in "A setting". Upgrade notes: in the workspace `CLAUDE.md`, "Features (which pages, their order in the
+  sidebar)" becomes "Features (which pages are on), the Apps panel (which pages show in the sidebar, their order, groups
+  and icons)".
 
 - Infra: Docker apps (`server/maxxing/infra/docker.py`, plan `infra-docker`). `validate()` parses the compose file
   (PyYAML, now a direct dependency; it was already pulled by `uvicorn[standard]`) and rewrites every published port to

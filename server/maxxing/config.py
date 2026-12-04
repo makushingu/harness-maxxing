@@ -113,6 +113,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "donation_hidden": False,          # Settings -> About: hide the donation links shown elsewhere in the app
     "mail_page": False,                # Settings -> Features: the E-mail page (IMAP/SMTP mailboxes)
     "sidebar_order": [],               # sidebar: the pages in the order the user dragged them (routes; empty = default)
+    "app_icons": {},                   # Apps panel: an app's own icon (route -> icon name or emoji), shown everywhere
+    "apps_layout": [],                 # Apps panel: groups (id, title, items = routes) in the order the user arranged them
+    "sidebar_hidden": [],              # Apps panel: pages unpinned from the sidebar (routes), still opened from the panel
+    "sidebar_added": [],               # Apps panel: pages out of the sidebar by default that the user put in it (/settings)
     "nav_badges_hidden": [],           # Settings -> Features -> Badges: sidebar pages whose counter badge is off (routes)
     "browser_feature": False,          # Settings -> Features: the Harness Browser (one Chromium for the user, sessions, agents)
     "browser": {},                     # its settings (maxxing/browser DEFAULTS: sites, sign-ins, asks, sleep)
@@ -532,6 +536,15 @@ def update_config(**changes: Any) -> dict:
     """Shallow-merge top-level keys (dict values are deep-merged) and save."""
     with _lock:
         cfg = _merge(load_config(), changes)
+        save_config(cfg)
+        return cfg
+
+
+def replace_config(**values: Any) -> dict:
+    """Set top-level keys to exactly these values (a dict too: keys missing from it are removed) and save."""
+    with _lock:
+        cfg = load_config()
+        cfg.update(copy.deepcopy(values))
         save_config(cfg)
         return cfg
 

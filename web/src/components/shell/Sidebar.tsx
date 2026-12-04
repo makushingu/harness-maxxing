@@ -1,15 +1,15 @@
 import * as React from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
-import { Blocks, ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { Blocks, ChevronRight, Grip, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { SECOND_W, SIDEBAR_W, useUI } from '@/stores/ui'
 import { sideMax } from './barWidths'
 import { useViewportWidth } from './useViewportWidth'
 import { useIsTablet } from '@/stores/media'
-import { useAgentsAttention, useFeed, useOrderPins, useSaveSettings, useTeam } from '@/lib/queries'
+import { useAgentsAttention, useFeed, useOrderPins, useSaveSettings, useSettings, useTeam } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { openPalette } from '@/commands/registry'
-import { Button, CountBadge, CountDot, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, KeepTooltipShape, Kbd, MOD, NamedIcon, Tooltip } from '@/components/ui'
+import { Button, CountBadge, CountDot, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, KeepTooltipShape, Kbd, MOD, NamedIcon, Tooltip } from '@/components/ui'
 import { iconBtn, navRow, navTourId, useBadgeOn, useNavEntries, useSessionBadge, type NavItem, type PinnedPage } from './nav'
 import { armEntryPeek, entryPeek, SecondBar, useClosedList } from './PageList'
 import { Logo } from './Logo'
@@ -19,6 +19,8 @@ import { StatusBlock } from './HealthIndicator'
 import { HelpMenu } from './HelpMenu'
 import { UpdateIndicator } from './UpdateIndicator'
 import { useDragOrder } from './dragOrder'
+import { useAppsPanel } from './dialog-stores'
+import { reslot, subGroups } from './appsLayout'
 import { searchNow } from './TouchNav'
 import { useShowSessions } from '@/features/notify/showSessions'
 import { usePrefetchLink } from '@/pages/pageData'
@@ -94,7 +96,7 @@ function useScrollEdges(ref: React.RefObject<HTMLElement | null>): string {
 /** Width of the folded icon bar. */
 const FOLDED_W = 64
 
-/** The Extensions folder, after the pages: its row folds / unfolds the extension pages pinned in Settings -> Pages
+/** The Extensions section, after the pages: its title folds / unfolds the extension pages pinned in Settings -> Pages
  *  (kept per browser), dragged into the order you like; folded bar: a menu beside it. Which pages: Settings -> Pages. Its own component, so the
  *  memoized sidebar does not re-render on every URL change for its active mark. */
 function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; collapsed: boolean; drawer?: boolean; idx: number }) {
@@ -105,10 +107,23 @@ function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; colla
   const setOpen = useUI((s) => s.setExtFolderOpen)
   const onExt = useLocation().pathname.toLowerCase().startsWith('/x/')       // routes ignore the case: /X/foo too
   const orderPins = useOrderPins()
-  const drag = useDragOrder(pins.map((p) => p.id), (ids) => orderPins.mutate(ids), 'ext')
+  const { data: s } = useSettings()
+  const saveSettings = useSaveSettings()
+  const drag = useDragOrder(
+    pins.map((p) => p.id),
+    (ids) => {
+      orderPins.mutate(ids)
+      // the Apps panel keeps the same order (its layout is what the sidebar follows)
+      if (s?.apps_layout?.length) saveSettings.mutate({ apps_layout: reslot(s.apps_layout, ids.map((id) => `/x/${id}`)) })
+    },
+    'ext',
+  )
+  const groups = React.useMemo(() => subGroups(s?.apps_layout), [s?.apps_layout])
   const label = t('ext.hubTitle')
   if (collapsed)
     return (
+      <>
+      <GroupHead title={label} collapsed />
       <DropdownMenu>
         <Tooltip content={label} side="right">
           <DropdownMenuTrigger asChild>
@@ -119,43 +134,56 @@ function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; colla
           </DropdownMenuTrigger>
         </Tooltip>
         <DropdownMenuContent side="right" align="start" className="min-w-52">
-          {pins.map((p) => (
-            <DropdownMenuItem key={p.id} onSelect={() => navigate(p.to)}>
-              <NamedIcon name={p.icon} /> {p.name}
-            </DropdownMenuItem>
-          ))}
+          {pins.map((p, i) => {
+            const g = groups.get(p.to)
+            return (
+              <React.Fragment key={p.id}>
+                {g && g !== groups.get(pins[i - 1]?.to) && <DropdownMenuLabel>{g.title}</DropdownMenuLabel>}
+                <DropdownMenuItem onSelect={() => navigate(p.to)}>
+                  <NamedIcon name={p.icon} /> {p.name}
+                </DropdownMenuItem>
+              </React.Fragment>
+            )
+          })}
         </DropdownMenuContent>
       </DropdownMenu>
+      </>
     )
   return (
     <>
+      {/* a section title like the groups of the Apps panel; a click folds / unfolds its list */}
       <button
         type="button"
         data-tour="nav-extensions"
         data-testid="ext-folder"
+        data-nav-group
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         style={{ '--i': idx } as React.CSSProperties}
-        className={cn('mx-boot-item', navRow(false, !open && onExt))}
+        className={cn(
+          'mx-boot-item group/ext flex w-full items-center gap-1 rounded-md px-3 pt-3 pb-1 text-left text-[11px] font-medium tracking-wide uppercase transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          !open && onExt ? 'text-primary' : 'text-muted-foreground/80',
+        )}
       >
-        {!open && onExt && <ActiveMark className={activeMark(false)} collapsed={false} />}
-        <Blocks className={cn('size-[18px] shrink-0', !open && onExt && 'text-primary')} />
-        <span className="flex-1 truncate text-left">{label}</span>
-        <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />
+        <span className="flex-1 truncate">{label}</span>
+        <ChevronRight className={cn('size-3.5 shrink-0 opacity-60 transition-transform group-hover/ext:opacity-100', open && 'rotate-90')} />
       </button>
       {open && (
         <div className="grid gap-0.5" data-testid="ext-folder-list">
-          {drag.order.map((id) => {
+          {drag.order.map((id, i) => {
             const p = pins.find((x) => x.id === id)
             if (!p) return null
+            const g = groups.get(p.to)
+            const head = g && g !== groups.get(`/x/${drag.order[i - 1]}`)
             return (
+              <React.Fragment key={p.id}>
+              {head && <GroupHead title={g.title} collapsed={false} sub />}
               <NavLink
-                key={p.id}
                 to={p.to}
                 {...prefetchLink(p.to)}
                 {...(drawer ? {} : drag.props(p.id))}
                 data-ext={p.id}
-                className={({ isActive }) => cn(navRow(false, isActive), 'pl-7')}
+                className={({ isActive }) => navRow(false, isActive)}
               >
                 {({ isActive }) => (
                   <>
@@ -165,11 +193,61 @@ function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; colla
                   </>
                 )}
               </NavLink>
+              </React.Fragment>
             )
           })}
         </div>
       )}
     </>
+  )
+}
+
+/** The title of an Apps panel group above its first app in the sidebar (a short line on the folded bar). */
+function GroupHead({ title, collapsed, sub }: { title: string; collapsed: boolean; sub?: boolean }) {
+  if (collapsed) return <div aria-hidden className="mx-auto my-1.5 h-px w-5 shrink-0 bg-sidebar-border" data-nav-group />
+  return (
+    <div data-nav-group className={cn('truncate px-3 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase', sub && 'pt-2 normal-case tracking-normal text-muted-foreground/70')} title={title}>
+      {title}
+    </div>
+  )
+}
+
+/** Unfolded sidebar: the Apps button, first icon of the last line (Apps, theme, presentation, Help, Settings). */
+function AppsButton() {
+  const t = useT()
+  const open = useAppsPanel((s) => s.open)
+  const setOpen = useAppsPanel((s) => s.setOpen)
+  return (
+    <Tooltip content={t('nav.apps')} side="top">
+      <button type="button" data-tour="nav-apps" data-testid="apps-row" aria-label={t('nav.apps')} aria-haspopup="dialog" onClick={() => setOpen(true)} className={iconBtn(open)}>
+        <Grip />
+      </button>
+    </Tooltip>
+  )
+}
+
+/** The Apps row of the folded bar, above Help and Settings: opens the Apps panel (every page and extension, pinned or not). */
+function AppsRow({ collapsed, idx }: { collapsed: boolean; idx: number }) {
+  const t = useT()
+  const open = useAppsPanel((s) => s.open)
+  const setOpen = useAppsPanel((s) => s.setOpen)
+  const label = t('nav.apps')
+  return (
+    <Tooltip content={collapsed ? label : null} side="right">
+      <button
+        type="button"
+        data-tour="nav-apps"
+        data-testid="apps-row"
+        aria-label={collapsed ? label : undefined}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        style={{ '--i': idx } as React.CSSProperties}
+        className={cn('mx-boot-item', navRow(collapsed, open))}
+      >
+        <Grip className="size-[18px] shrink-0" />
+        {!collapsed && <span className="flex-1 truncate text-left">{label}</span>}
+      </button>
+    </Tooltip>
   )
 }
 
@@ -194,6 +272,8 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
   const barW = pinned ? width : FOLDED_W
   const slot = React.useRef<HTMLDivElement>(null)
   const saveSettings = useSaveSettings()
+  const { data: settings } = useSettings()
+  const groups = React.useMemo(() => subGroups(settings?.apps_layout), [settings?.apps_layout])
 
   // the page open has a list and the second-level sidebar is closed: resting on its entry shows the list over the page
   const closedList = useClosedList()
@@ -257,7 +337,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
   // Dragging saves the order of the pages in `sidebar_order` (the extension pages keep theirs, in their folder).
   const drag = useDragOrder(
     pages.map((p) => p.to),
-    (order) => saveSettings.mutate({ sidebar_order: order }),
+    (order) => saveSettings.mutate({ sidebar_order: order, ...(settings?.apps_layout?.length ? { apps_layout: reslot(settings.apps_layout, order) } : {}) }),
     'nav',
   )
   // rows hidden above or below in a short window: the list fades on that edge, so it shows it scrolls
@@ -328,7 +408,15 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
                 {drag.order.map((to, idx) => {
                   const page = pages.find((x) => x.to === to)
                   if (!page) return null // switched off in another tab during a drag
-                  return navItem(page, idx, drag.props(to))
+                  // a group of the Apps panel: its title above its first page
+                  const g = groups.get(to)
+                  const head = g && g !== groups.get(drag.order[idx - 1])
+                  return (
+                    <React.Fragment key={to}>
+                      {head && <GroupHead title={g.title} collapsed={collapsed} />}
+                      {navItem(page, idx, drag.props(to))}
+                    </React.Fragment>
+                  )
                 })}
                 {pins.length > 0 && <ExtFolder pins={pins} collapsed={collapsed} drawer={drawer} idx={pages.length} />}
               </nav>
@@ -342,6 +430,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
                 <UpdateIndicator collapsed={collapsed} />
               </div>
               {/* unfolded, Settings and Help are icons of the last line (StatusBlock `lead` / `tail`) */}
+              {collapsed && <AppsRow collapsed idx={pages.length + 1} />}
               {collapsed && <HelpMenu collapsed />}
               {collapsed && end.map((item) => navItem(item, pages.length + 1))}
               {/* folded: the way to pin the bar (pinned, the button sits beside the logo) */}
@@ -356,17 +445,21 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
 
             <StatusBlock
               collapsed={collapsed}
-              lead={
-                !collapsed &&
-                end.map((item) => (
+              lead={!collapsed && <AppsButton />}
+              tail={
+                !collapsed && (
+                  <>
+                    <HelpMenu collapsed={false} compact />
+                    {end.map((item) => (
                   <Tooltip key={item.to} content={t(item.label)} side="top">
                     <NavLink to={item.to} end={item.end} data-tour={navTourId(item)} aria-label={t(item.label)} className={({ isActive }) => iconBtn(isActive)}>
                       <item.icon />
                     </NavLink>
                   </Tooltip>
-                ))
+                    ))}
+                  </>
+                )
               }
-              tail={!collapsed && <HelpMenu collapsed={false} compact />}
             />
           </KeepTooltipShape.Provider>
         </aside>

@@ -14,7 +14,8 @@ import {
   Trophy, Truck, Upload, User, Users, Wallet, Wifi, Wrench, Zap, DatabaseBackup, Radar, NotebookPen, TriangleAlert,
   BookOpen, CloudUpload, ChartColumn, Notebook, Bug, Image, Video, Music, Handshake, Clapperboard, GraduationCap, FolderPlus,
   CreditCard, AppWindow, ArrowRight, ExternalLink, Info, Plus, Check, X, Pencil, Trash, Funnel, RefreshCw, Phone, MapPin,
-  Building, MessageCircle, Lightbulb, FilePlus, Contact, WandSparkles, Gamepad2, StickyNote, Loader, BellDot, History, Files, Radio, Play, Plug, Banknote, type LucideIcon,
+  Building, MessageCircle, Lightbulb, FilePlus, Contact, WandSparkles, Gamepad2, StickyNote, Loader, BellDot, History, Files, Radio, Play, Plug, Banknote,
+  FolderOpen, UsersRound, Boxes, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -41,10 +42,27 @@ const ICONS: Record<string, LucideIcon> = {
   'external-link': ExternalLink, info: Info, plus: Plus, check: Check, x: X, pencil: Pencil, trash: Trash, filter: Funnel,
   'refresh-cw': RefreshCw, phone: Phone, 'map-pin': MapPin, building: Building, 'message-circle': MessageCircle,
   lightbulb: Lightbulb, 'file-plus': FilePlus, contact: Contact, 'wand-sparkles': WandSparkles,
-  'gamepad-2': Gamepad2, 'sticky-note': StickyNote,
+  'gamepad-2': Gamepad2, 'sticky-note': StickyNote, 'folder-open': FolderOpen, 'users-round': UsersRound, boxes: Boxes,
 }
 
+/** Every icon name NamedIcon knows (the icon picker of the Apps panel). */
+export const ICON_NAMES = Object.keys(ICONS)
+
+/** An emoji given as an icon (the Apps panel lets the user pick one instead of a named icon). */
+export const isEmojiIcon = (name?: string | null) => !!name && !name.startsWith('data:') && !Object.hasOwn(ICONS, name.toLowerCase()) && /\p{Extended_Pictographic}/u.test(name)
+
+/** An image of the user's as an icon (the Apps panel turns an upload into a small WebP / PNG data URL). */
+export const isImageIcon = (name?: string | null): boolean => !!name && /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(name)
+
 export function NamedIcon({ name, className, ...props }: { name?: string | null; className?: string } & React.SVGProps<SVGSVGElement>) {
+  if (name && isImageIcon(name)) return <img src={name} alt="" aria-hidden draggable={false} className={cn('size-4 shrink-0 rounded-[22%] object-cover', className)} />
+  // an emoji: drawn at the size the icon would have (the box takes the size classes, the glyph follows its height)
+  if (isEmojiIcon(name))
+    return (
+      <span aria-hidden className={cn('inline-flex size-4 shrink-0 items-center justify-center leading-none [container-type:size]', className)}>
+        <span className="text-[88cqh]">{name}</span>
+      </span>
+    )
   const key = name?.toLowerCase()
   const Cmp = (key && Object.hasOwn(ICONS, key) && ICONS[key]) || Puzzle // "constructor" is not an icon
   return <Cmp className={cn('size-4', className)} aria-hidden {...(props as object)} />

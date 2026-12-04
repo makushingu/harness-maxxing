@@ -16,7 +16,7 @@
 import * as React from 'react'
 import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { AppWindow, Bell, BookOpen, Maximize2, Minimize2, Minus, PanelLeftOpen, X } from 'lucide-react'
+import { AppWindow, Bell, BookOpen, Grip, Maximize2, Minimize2, Minus, PanelLeftOpen, X } from 'lucide-react'
 import { CountDot, NamedIcon, Spinner, Tooltip } from '@/components/ui'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { HotkeyScope } from '@/commands/shortcuts'
@@ -24,7 +24,7 @@ import { useT, type TKey } from '@/i18n'
 import { pageRoutes } from '@/routes'
 import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
-import { useWorkspace } from '@/lib/queries'
+import { useSettings, useWorkspace } from '@/lib/queries'
 import { workspaceQuery } from '@/lib/queries/workspace'
 import type { WorkspaceTree } from '@/lib/types'
 import { pcVars } from '@/features/pcolor'
@@ -36,6 +36,8 @@ import { appOf } from './paths'
 import { InFront } from './on'
 import { filesAt, Surface } from './Surface'
 import { TopBar } from './TopBar'
+import { useAppsPanel } from '@/components/shell/dialog-stores'
+import { subGroups } from '@/components/shell/appsLayout'
 import { focused, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
 import './desktop.css'
 
@@ -54,7 +56,7 @@ function useApps(): { dock: App[]; byId: (id: string) => App } {
   return React.useMemo(() => {
     const ico = 'size-[22px]'
     const fromNav = (n: NavItem): App => ({ id: appOf(n.to), to: n.to, label: t(n.label), icon: <n.icon className={ico} strokeWidth={1.7} />, item: n })
-    const dock: App[] = [...pages.map(fromNav), ...pins.map((p) => ({ id: appOf(p.to), to: p.to, label: p.name, icon: <NamedIcon name={p.icon} className={ico} strokeWidth={1.7} /> })), ...end.map(fromNav)]
+    const dock: App[] = [...pages.map(fromNav), ...pins.map((p) => ({ id: appOf(p.to), to: p.to, label: p.name, icon: <NamedIcon name={p.icon} className={ico} strokeWidth={1.7} /> })), ...end.filter((n) => !pages.includes(n)).map(fromNav)]
     const known = new Map(dock.map((a) => [a.id, a]))
     const extra: Record<string, { label: TKey; icon: React.ReactNode }> = {
       '/docs': { label: 'nav.docs', icon: <BookOpen className={ico} strokeWidth={1.7} /> },
@@ -300,9 +302,14 @@ function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; ar
   const { data: ws } = useWorkspace()
   const wins = useDesktop((s) => s.wins)
   const frontId = useDesktop((s) => focused(s)?.id)
+  const appsOpen = useAppsPanel((s) => s.open)
+  const openApps = useAppsPanel((s) => s.setOpen)
+  const { data: settings } = useSettings()
+  const groups = React.useMemo(() => subGroups(settings?.apps_layout), [settings?.apps_layout])
   // the open windows whose page has no entry (Docs, the feed, an extension page that is not pinned) come after
   const all = [...apps, ...wins.filter((w) => !apps.some((a) => a.id === w.id)).map((w) => byId(w.id))]
-  const kind = (a: App, i: number) => (i >= apps.length ? 'extra' : !a.item ? 'pin' : a.item.group)
+  // a group of the Apps panel is a stretch of its own, its title in the tooltips
+  const kind = (a: App, i: number) => (i >= apps.length ? 'extra' : (groups.get(a.to)?.id ?? (!a.item ? 'pin' : a.item.to === '/settings' && settings?.sidebar_added?.includes('/settings') ? 'main' : a.item.group)))
   const click = (a: App) => {
     const s = useDesktop.getState()
     const w = s.wins.find((x) => x.id === a.id)
@@ -316,6 +323,13 @@ function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; ar
   }
   return (
     <nav aria-label={t('shell.navigation')} data-tour="nav" data-testid="desk-dock" className="mx-dock mx-glass">
+      {/* first: the Apps panel, every page and extension (what is not in the dock too) */}
+      <Tooltip content={t('nav.apps')} side="top">
+        <button type="button" data-tour="nav-apps" data-testid="apps-row" aria-label={t('nav.apps')} aria-haspopup="dialog" data-front={appsOpen || undefined} className="mx-dock-btn" onClick={() => openApps(true)}>
+          <Grip className="size-[22px]" strokeWidth={1.7} />
+        </button>
+      </Tooltip>
+      <span className="mx-dock-sep" aria-hidden />
       {all.map((a, i) => {
         const w = wins.find((x) => x.id === a.id)
         // the pages, the pinned extension pages, Settings, then the windows without an entry: each group apart
@@ -323,7 +337,7 @@ function Dock({ apps, byId, area }: { apps: App[]; byId: (id: string) => App; ar
         return (
           <React.Fragment key={a.id}>
             {sep && <span className="mx-dock-sep" aria-hidden />}
-            <Tooltip content={a.label} side="top">
+            <Tooltip content={groups.get(a.to) ? `${groups.get(a.to)!.title} · ${a.label}` : a.label} side="top">
               <button type="button" data-tour={a.item ? navTourId(a.item) : undefined} data-app={a.id} data-open={!!w || undefined} data-front={frontId === a.id || undefined} aria-label={a.label} className="mx-dock-btn" onClick={() => click(a)}>
                 {a.icon}
                 <DockExtra to={a.to} />

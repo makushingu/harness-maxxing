@@ -8,7 +8,7 @@ Claude ("put a snake game on my dashboard", "allow 20 sessions per topic") - it 
 level below, records what it did and carries it over every update.
 
 Many changes need no code at all: **Settings -> Appearance** (theme, colours, fonts, layout), **Settings -> Features**
-(which pages show, their order in the sidebar), the dashboard's **Edit layout**. Claude points to them first.
+(which pages are on), the **Apps panel** (which pages show in the sidebar, their order, groups and icons), the dashboard's **Edit layout**. Claude points to them first.
 
 ## Three levels
 

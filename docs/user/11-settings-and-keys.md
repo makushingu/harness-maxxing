@@ -15,7 +15,7 @@ blocks):
 | | **Appearance** | saved in this browser, in four cards. **Layout**, first: *Auto*, *Desktop* (the sidebar), *Windows* (every page in a window, see below) or *Touch*, each with a small drawing. **Theme**: *Solid* (the default: plain colors) or *Glass* (the bars, menus and dialogs become see-through over a soft backdrop in your accent color; off when your system asks for less transparency), and the themes Harness installed for you next to them ([Themes](39-themes.md); **Ask Harness** for a new one), each shown as a small preview. **Options of the theme**: mode (dark, light or system), accent color (the logo takes it too), background (neutral or tinted with the accent), interface font (23, grouped by style: modern, with character, rounded, serif, easy to read, monospace) and code font (11; a font other than the default loads the first time you pick it) - the last mode, accent and background you pick also color the sign-in page and any browser that never chose one (new phone, private window). **Layout**: density, **layout** of this device (*Auto*: the touch layout on phones and tablets, the sidebar on computers; *Touch*; *Desktop* when the screen is wide enough), the first screen of the touch layout (*Last session* or *Dashboard*) |
 | | **Profile** | your pseudo, a **photo** (kept on this server, shown instead of the color and emoji, also to your Team contacts), color and emoji (picked from a searchable list) for messages, notifications and Team, with a preview; **Stay in touch**: the optional e-mail, news and anonymous counter (see [License](license)) |
 | | **Security** | **Protections** (what protects this server, and what is left to turn on), change the password, **Two-step sign-in** (Telegram, an authenticator app, recovery codes), **Privacy**: the presentation mode by default (new browsers start with your data masked), **Signed-in devices** (the browsers signed in, **Disconnect**, **Disconnect all the others**), sign out; **What the sessions may do** (every engine): protect the secrets, the permission mode - see [Security](security#sign-in) |
-| | **Features** | every page of the sidebar: the ones always there, the optional ones with their switch, the options of the sessions under Sessions (below) |
+| | **Features** | every page: the ones always there, the optional ones with their switch (on or off), the options of the sessions under Sessions (below); what shows in the sidebar is chosen in the [Apps panel](#apps-panel) |
 | | **Voice** | how voice messages and dictation are transcribed (on the server, Groq, OpenAI, or off), the microphone and call buttons, the voice mode |
 | **AI & tools** (was Claude) | **Engine** | the coding agent that runs the whole of Harness - see [Engines](engines). The active engine, a tab per engine (Claude Code, OpenCode, Codex) that changes nothing until you press **Switch all of Harness to …** (it first shows what that engine would refuse, and why), and in each panel the same blocks: install, sign-in (Claude Code: status, token or API key, live test; Codex: Sign in with ChatGPT), the providers it is paid through, default model, small model, favourite models; Claude Code also has its **sub-agents model** (the model of the sub-agents Claude starts to split up the work: Sonnet by default, "Same as the session" for the old behaviour), short session titles and its automatic updates. A last tab, **Compare**, holds the matrix of what each engine does. |
 | | **Providers** | who you pay for the AI models: the Claude and ChatGPT subscriptions (signed in by their engine) and the API keys (OpenRouter, Anthropic, OpenAI), each one using the key **you choose** among those of Settings -> Keys; OpenRouter shows its credits left - see [Engines](engines) |
@@ -33,7 +33,7 @@ blocks):
 | | **Feed** | the [notifications feed](feed): its Telegram thread, **Server problems in the notifications**, the sources and what each one does in Telegram |
 | | **Telegram** | bot wizard, linking, mode (simple chat, threads, web mirror), notification options, two-step sign-in (also in Security) – see [Telegram](telegram) |
 | **Extensions** | **Widgets** | the widget extensions of `<workspace>/extensions`: switch on/off, **Rescan**, **Customize the dashboard** (opens the dashboard in edit mode) – see [Dashboard widgets](dashboard-widgets) |
-| | **Pages** | the page extensions: every page pinned or not, switch on/off, **Open page**, **In the sidebar** (pin: the sidebar's Extensions folder), **Rescan** – see [Page extensions](page-extensions) |
+| | **Pages** | the page extensions: every page pinned or not, switch on/off, **Open page**, **In the sidebar** (pin: the sidebar's Extensions section), **Rescan** – see [Page extensions](page-extensions) |
 | | **Agents views** | the extensions that bring a view of the Overview of the Agents page (a page or a widget that also brings one shows in both), switch on/off, **New view**, **Rescan** – see [Overview views](page-extensions#overview-views-of-the-agents-page) |
 | | **Themes** | the themes installed in `<workspace>/themes`: their state (in use, advanced CSS on or off, values ignored), folders that are not usable, **New theme** (asks Harness), **Choose in Appearance** – see [Themes](themes) |
 | | **Community** | the catalogue of the website in three tabs (Extensions, Themes, Skills): **Check and install** shows what a listing would do on this server, then installs it once you confirm – see [Community extensions](page-extensions#5-community-extensions) |
@@ -164,10 +164,11 @@ scrape_configs:
 
 ## Features
 
-**Settings -> Features** lists every page of the sidebar, in its order, with what it is for. **Dashboard**,
+**Settings -> Features** turns the pages on and off, with what each one is for. **Dashboard**,
 **Sessions** and **Files** are always there (marked **Always on**); the optional pages have a switch and say what they
-need. A page switched on gets its entry in the sidebar (and in the ⊞ menu, the palette and the `G` shortcuts); switched off, it
-is hidden and nothing is deleted (each page's doc says what still runs meanwhile).
+need. A page switched on can be opened (sidebar, Apps panel, ⊞ menu, palette, `G` shortcuts); switched off, it stops and
+nothing is deleted (each page's doc says what still runs meanwhile). Which pages show in the sidebar, in which order and
+with which icon is chosen in the [Apps panel](#apps-panel) (**Open the Apps panel** at the top of the card).
 
 | Page | On a new install | Needs |
 |---|---|---|
@@ -195,6 +196,35 @@ Changing the **time zone** (Settings -> General) does not change the server cloc
 `timedatectl set-timezone <Zone> && systemctl restart cron` too, so scheduled jobs follow (see
 [Crons](crons)).
 
+## Apps panel
+
+The **Apps** button (the grid of dots: first icon of the bottom line of the sidebar, above Help when the bar is
+folded, first icon of the dock in the Windows layout; also **Settings -> Features -> Open the Apps panel**) opens every page of Harness and every page extension as tiles, like
+the app drawer of a phone, in two sections: **Features** and **Extensions**. Type to filter, Enter opens the first one.
+In the Windows layout it takes the whole screen over the desktop (blurred with the Glass material); a click on an empty spot closes it.
+
+Everything works straight away, there is no edit mode:
+- **click** an app to open it; a page that is switched off shows **Off** and opening it switches it on;
+- **drag** an app to move it, with the mouse or, on a touch screen, press a moment then move (a quick swipe still
+  scrolls); Escape cancels a drag. Apps never move between Features and Extensions;
+- **right click** an app (on a touch screen: press a moment and lift without moving) for **Open**, **Add to the
+  sidebar** / **Remove from the sidebar** and **Customize…**: how its sidebar row looks, **In the sidebar** (a switch)
+  and its **icon**: one of the icon set, any emoji, or an image of your own (PNG, JPG, SVG..., made a small square; SVG
+  files are turned into a picture, no script of theirs ever runs). **Original** gives its own icon back. The icon shows
+  everywhere: sidebar, search, menus, windows;
+- a small dot marks the apps that are in the sidebar;
+- **New group** adds a group with a title to a section: click the title to rename it, drag its handle to move it, the
+  bin deletes it and gives its apps back to the top of the section (handle and bin show when the pointer is over the
+  group). While you search, the apps do not move.
+
+The sidebar follows the panel: its pages, then an **Extensions** section, show in the panel's order, a group's title
+above its first app (a short line on the folded bar). Click the Extensions title to fold or unfold its list; on the
+folded bar it is one icon that opens the list. The dock of the Windows layout follows it the same way: the apps in the
+sidebar, in the panel's order, a short line between groups (the group's title shows in the tooltip); an app opened
+from the panel gets its window and its place in the dock while the window is open. Dragging a page in the sidebar itself changes the panel's order too.
+**Settings** is an app of Features too: its button always stays in the last line of the sidebar, and **Add to the
+sidebar** also puts it in the list of pages, where you like. All of it is saved on the server, for every browser, and kept by the backup.
+
 ## Install the app
 
 Harness Maxxing installs like an app (its own window, an icon in the Dock, the taskbar or the home screen,
@@ -212,8 +242,8 @@ full screen on a phone). Two places: **Install app** in the ⊞ menu on a phone,
 ### Every page in a window
 
 Settings -> Appearance -> **Layout** (the first choice of the page) -> **Windows** turns the interface into a desktop: the sidebar gives way to a
-**dock** at the bottom (the same pages, in your order, with their counters, then your pinned extension pages and
-Settings) and every page opens in its own **window**, so several stay on screen at once: your sessions beside your
+**dock** at the bottom (the [Apps panel](#apps-panel) first, then the same pages as the sidebar, in your order and groups,
+with their counters, then your pinned extension pages and Settings) and every page opens in its own **window**, so several stay on screen at once: your sessions beside your
 agents, Files beside Tasks.
 - **Windows**: drag one by its title bar, resize it by an edge or a corner. Dragged against the left or right edge
   it takes that half of the screen, against the top the whole screen (a frame shows where it will land); double-click

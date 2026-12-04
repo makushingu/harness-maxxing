@@ -1047,6 +1047,13 @@ export type Settings = {
   cpu_priorities?: boolean
   /** Sidebar pages in the order the user dragged them (routes, e.g. "/sessions"); empty = the default order. */
   sidebar_order?: string[]
+  /** Apps panel: pages taken off the sidebar (routes), still opened from the panel. */
+  sidebar_hidden?: string[]
+  sidebar_added?: string[]
+  /** Apps panel: its groups (a title, apps in order: /files, /x/<id>); [] = the default layout. */
+  apps_layout?: AppGroup[]
+  /** Apps panel: the icon the user gave an app (route -> NamedIcon name or emoji), shown everywhere. */
+  app_icons?: Record<string, string>
   nav_badges_hidden?: string[]   // Settings -> Features -> Badges: sidebar pages whose counter badge is off
   /** Settings -> Features: the Harness Browser (each topic / agent may then be let use it) */
   browser_feature?: boolean
@@ -1340,6 +1347,9 @@ export type DeskWidget = { id: string; x: number; y: number; w: number; h: numbe
 export type DashboardPayload = { widgets: Widget[] }
 /** `spans`: the widths chosen by the user (columns, by widget id); absent = keep the saved ones. */
 export type DashboardLayout = { order: string[]; hidden: string[]; spans?: Record<string, number> }
+
+/** A group of the Apps panel. */
+export type AppGroup = { id: string; title: string; kind: 'features' | 'extensions'; items: string[] }
 
 export type Extension = {
   id: string

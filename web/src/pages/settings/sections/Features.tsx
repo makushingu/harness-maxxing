@@ -1,11 +1,13 @@
-// Settings > Features (2.0.0a132): every page of the sidebar in its order, the ones always there marked so and the
-// optional ones with their switch; the options of the sessions sit indented under Sessions ("Tell me when a session
+// Settings > Features (2.0.0a132): every page in the sidebar's order, the ones always there marked so and the
+// optional ones with their switch (on / off only: what is in the sidebar, its order and icons are the Apps panel's); the options of the sessions sit indented under Sessions ("Tell me when a session
 // finishes" lives in Notifications only), the Team bubbles under Team while Team is on, the agent preview on hover under Agents while Agents is on. A "This browser" mark tells the few
 // switches kept in this browser only from those saved on the server.
 import { useUI } from '@/stores/ui'
 import { useT } from '@/i18n'
 import { useSaveSettings, useSettings } from '@/lib/queries'
-import { Skeleton, Switch } from '@/components/ui'
+import { Grip } from 'lucide-react'
+import { Button, Skeleton, Switch } from '@/components/ui'
+import { useAppsPanel } from '@/components/shell/dialog-stores'
 import { Checkbox } from '@/components/ui/checkbox'
 import { SettingRow } from '@/features/common'
 import { BrowserBadge, FeaturePages } from '@/features/settings/FeaturePages'
@@ -20,6 +22,7 @@ import { DevicesFeature } from '@/features/devices/DevicesFeature'
 
 export function FeaturesSection() {
   const t = useT()
+  const openApps = useAppsPanel((x) => x.setOpen)
   const ui = useUI()
   const { data: s } = useSettings()
   const save = useSaveSettings()
@@ -71,7 +74,15 @@ export function FeaturesSection() {
 
   return (
     <SectionStack>
-      <SettingsCard title={t('features.inSidebar')} description={t('features.pagesDesc')}>
+      <SettingsCard
+        title={t('features.pagesTitle')}
+        description={t('features.pagesDesc')}
+        actions={
+          <Button variant="outline" size="sm" onClick={() => openApps(true)} data-testid="features-open-apps">
+            <Grip /> {t('features.openApps')}
+          </Button>
+        }
+      >
         <FeaturePages core sub={{ '/sessions': sessionOptions, '/agents': agentsOptions, '/team': teamOptions }} />
       </SettingsCard>
 

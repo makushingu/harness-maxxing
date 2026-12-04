@@ -44,6 +44,8 @@ export const GROUPS = {
   where: ['where'],
   show: ['show'],
   feedback: ['feedback'],
+  // the Apps panel (the Apps row of the sidebar): on its first opening
+  apps: ['apps'],
   // Maxxing mode (beta, off by default): its texts load only once its controls show
   maxxing: ['maxxing'],
   // dragging content from one session into another: loaded when a drag starts

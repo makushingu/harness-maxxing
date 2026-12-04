@@ -2,6 +2,8 @@
 import { Bot, Boxes, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Mail, MessagesSquare, Network, Settings, UsersRound, type LucideIcon } from 'lucide-react'
 import { JarvisIcon } from './JarvisIcon'
 import type { TKey } from '@/i18n'
+import * as React from 'react'
+import { NamedIcon } from '@/components/ui/icon'
 import { useExtensions, useSettings, useWorkspace } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -77,9 +79,10 @@ export type PinnedPage = { to: string; id: string; name: string; icon: string }
 
 /** The pages in the user's order (settings `sidebar_order`, routes): the saved routes first; a page it does not
  *  mention (switched on later, new in an update) right after the page it follows in NAV. Settings is not part of it.
- *  Extension pages are not here: they sit in the Extensions folder, in their pin order. */
-function orderPages(items: NavItem[], order: string[] | undefined): NavItem[] {
-  const pages = items.filter((n) => n.group === 'main')
+ *  Extension pages are not here: they sit in the Extensions section, in their pin order. `added`: the `end` pages the
+ *  user put in the list too (Settings, `sidebar_added`), placed like the others. */
+function orderPages(items: NavItem[], order: string[] | undefined, added: string[] = []): NavItem[] {
+  const pages = items.filter((n) => n.group === 'main' || added.includes(n.to))
   const known = new Map(pages.map((p) => [p.to, p]))
   const out = [...new Set(order || [])].map((to) => known.get(to)).filter((p): p is NavItem => !!p)
   pages.forEach((p, i) => {
@@ -95,19 +98,36 @@ export function orderNav(items: NavItem[], order: string[] | undefined): NavItem
   return [...orderPages(items, order), ...items.filter((n) => n.group !== 'main')]
 }
 
-/** The page extensions pinned to the sidebar, in their pin order. */
+/** An icon the user picked in the Apps panel (a NamedIcon name or an emoji) as a component that takes the place of a
+ *  page's lucide icon everywhere (sidebar, palette, touch menu, windows): one component per name, so React keeps it. */
+const picked = new Map<string, LucideIcon>()
+export function iconComponent(name: string): LucideIcon {
+  let C = picked.get(name)
+  if (!C) {
+    const Picked = ({ className, strokeWidth }: { className?: string; strokeWidth?: number | string }) => React.createElement(NamedIcon, { name, className, strokeWidth })
+    C = Picked as unknown as LucideIcon
+    picked.set(name, C)
+  }
+  return C
+}
+
+/** The page extensions pinned to the sidebar, in their pin order (with the icon the user picked, if any). */
 function usePinnedPages(): PinnedPage[] {
   const { data } = useExtensions()
+  const { data: s } = useSettings()
+  const icons = s?.app_icons || {}
   return (data || [])
     .filter((e) => e.type === 'page' && e.enabled && !e.error && e.pinned)
     .sort((a, b) => (a.pin_order ?? 1e9) - (b.pin_order ?? 1e9) || a.name.localeCompare(b.name))
-    .map((e) => ({ to: `/x/${e.id}`, id: e.id, name: e.name, icon: e.icon }))
+    .map((e) => ({ to: `/x/${e.id}`, id: e.id, name: e.name, icon: icons[`/x/${e.id}`] || e.icon }))
 }
 
 /** The pages shown on this install (optional ones only once switched on). */
-function usePages(): { pages: NavItem[]; order: string[] | undefined } {
+function usePages(): { pages: NavItem[]; order: string[] | undefined; hidden: string[]; added: string[] } {
   const { data: s } = useSettings()
-  return { pages: NAV.filter((n) => !n.setting || (s ? !!s[n.setting] : !!n.defaultOn)), order: s?.sidebar_order }
+  const icons = s?.app_icons || {}
+  const pages = NAV.filter((n) => !n.setting || (s ? !!s[n.setting] : !!n.defaultOn)).map((n) => (icons[n.to] ? { ...n, icon: iconComponent(icons[n.to]) } : n))
+  return { pages, order: s?.sidebar_order, hidden: s?.sidebar_hidden || [], added: s?.sidebar_added || [] }
 }
 
 /** The pages shown on this install, in the user's order, Settings last (touch menu, palette, shortcuts). */
@@ -119,9 +139,11 @@ export function useNav(): NavItem[] {
 /** The sidebar: the pages in the user's order, the pinned extension pages (its Extensions folder), then the `end`
  *  items (Settings). */
 export function useNavEntries(): { pages: NavItem[]; pins: PinnedPage[]; end: NavItem[] } {
-  const { pages, order } = usePages()
+  const { pages, order, hidden, added } = usePages()
   const pins = usePinnedPages()
-  return { pages: orderPages(pages, order), pins, end: pages.filter((n) => n.group !== 'main') }
+  // a page unpinned in the Apps panel leaves the bar (the panel, the palette and the shortcuts still open it);
+  // Settings keeps its button in the last line, and is a row of the list too once added in the Apps panel
+  return { pages: orderPages(pages, order, added).filter((p) => !hidden.includes(p.to)), pins, end: pages.filter((n) => n.group !== 'main') }
 }
 
 /** The sidebar entries that carry a counter badge, in the order of Settings -> Features -> Badges. */

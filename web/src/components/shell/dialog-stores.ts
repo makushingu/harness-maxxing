@@ -7,3 +7,5 @@ const openStore = () => create<OpenState>((set) => ({ open: false, setOpen: (ope
 
 export const useFeedbackDialog = openStore()
 export const useShortcutsDialog = openStore()
+/** The Apps panel (the Apps row of the sidebar). */
+export const useAppsPanel = openStore()

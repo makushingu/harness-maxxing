@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StrictFloat, StrictInt
+from pydantic import BaseModel, Field, StrictFloat, StrictInt
 
 from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts
 from ..engines import accounts
@@ -20,16 +20,24 @@ from ..vault import _is_text as _utf8
 router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_auth)])
 
 KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
-        "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "nav_badges_hidden",
+        "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "sidebar_hidden", "sidebar_added", "apps_layout", "app_icons", "nav_badges_hidden",
         "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "session_limit_retry", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct", "account_auto_switch")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
 BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar entries with a counter badge
+SIDEBAR_OPT_IN = ("/settings",)                                         # pages out of the sidebar list until the user adds them
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
 FLAGS = ("presentation_default", "usage_widget", "tasks_page", "git_page", "code_mode", "infra_page", "team_page",
          "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
          "maxxing_mode", "donation_hidden", "daily_budget_hard")
 _ROUTE = re.compile(r"^/(x/[a-z0-9][a-z0-9-]{0,47}|[a-z0-9-]{0,40})\Z")   # a page (/sessions) or a pinned extension page (/x/<id>)
 _URL = config.PUBLIC_URL_RE
+
+
+class AppGroupIn(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    title: str = Field(default="", max_length=60)    # "" for the two base groups (Features, Extensions)
+    kind: Literal["features", "extensions"] = "features"   # the section it belongs to: apps never mix between the two
+    items: list[str] = Field(default_factory=list, max_length=80)   # page routes (/files) and extension pages (/x/<id>)
 
 
 class SettingsIn(BaseModel):
@@ -56,6 +64,10 @@ class SettingsIn(BaseModel):
     donation_hidden: Optional[bool] = None
     cpu_priorities: Optional[bool] = None         # Settings -> System: the UI first when the processor is full
     sidebar_order: Optional[list[str]] = None     # routes of the sidebar pages, in the order the user dragged them
+    apps_layout: Optional[list[AppGroupIn]] = Field(default=None, max_length=30)  # Apps panel: its groups and order
+    app_icons: Optional[dict[str, str]] = None    # Apps panel: an app's own icon (route -> icon name, emoji or image), everywhere
+    sidebar_hidden: Optional[list[str]] = None    # Apps panel: pages taken off the sidebar (routes), still opened from the panel
+    sidebar_added: Optional[list[str]] = None     # Apps panel: pages out of the sidebar by default put in it (only /settings)
     nav_badges_hidden: Optional[list[Literal[BADGE_PAGES]]] = None  # type: ignore[valid-type]  # Features: pages whose badge is off
     # strict: a JSON true is not 1 (a budget of $1, a delay of 1 s)
     daily_budget_usd: Optional[StrictFloat] = None  # Settings -> Usage: dollars a day for the whole server, 0 = none
@@ -95,6 +107,10 @@ def current() -> dict:
             "cpu_priorities": cfg.get("cpu_priorities", True) is not False,
             "result_line_hidden": [f for f in RESULT_FIELDS if f in hidden],
             "sidebar_order": sidebar_order(cfg.get("sidebar_order")),
+            "sidebar_hidden": sidebar_order(cfg.get("sidebar_hidden")),
+            "sidebar_added": [r for r in SIDEBAR_OPT_IN if r in _list(cfg.get("sidebar_added"))],
+            "apps_layout": apps_layout(cfg.get("apps_layout")),
+            "app_icons": app_icons(cfg.get("app_icons")),
             "nav_badges_hidden": [p for p in BADGE_PAGES if p in _list(cfg.get("nav_badges_hidden"))]}
 
 
@@ -112,6 +128,46 @@ def sidebar_order(raw: object) -> list[str]:
     if not isinstance(raw, list):
         return []
     return list(dict.fromkeys(r for r in raw if isinstance(r, str) and _ROUTE.match(r)))[:40]
+
+
+def apps_layout(raw: object) -> list[dict]:
+    """The saved Apps panel layout (groups with a title and their apps in order), cleaned: [] = the default layout."""
+    out, seen = [], set()
+    for g in raw if isinstance(raw, list) else []:
+        if not isinstance(g, dict) or not isinstance(g.get("id"), str) or g["id"] in {x["id"] for x in out}:
+            continue
+        items = [r for r in sidebar_order(g.get("items")) if r not in seen]
+        title = g.get("title") if isinstance(g.get("title"), str) else ""
+        kind = "extensions" if g.get("kind") == "extensions" or g["id"] == "extensions" else "features"
+        items = [r for r in items if r.startswith("/x/") == (kind == "extensions")]   # an app stays in its section
+        seen.update(items)
+        out.append({"id": g["id"][:40], "title": title.strip()[:60], "kind": kind, "items": items})
+    return out[:30]
+
+
+_IMAGE_ICON = re.compile(r"^data:image/(webp|png);base64,[A-Za-z0-9+/=]{1,60000}\Z")   # a 128 px image of the user's
+_ICONS_MAX_BYTES = 800_000   # all the icons together (the settings are sent to the UI at each start)
+
+
+def _icon_ok(v: object) -> bool:
+    if not isinstance(v, str):
+        return False
+    if v.startswith("data:"):
+        return bool(_IMAGE_ICON.match(v))       # only a WebP / PNG image, never another kind of data URL
+    return 0 < len(v.strip()) <= 40             # an icon name or an emoji
+
+
+def app_icons(raw: object) -> dict[str, str]:
+    """The icons the user gave to apps (route -> icon name, emoji or small image data URL), cleaned."""
+    if not isinstance(raw, dict):
+        return {}
+    out, size = {}, 0
+    for k, v in list(raw.items())[:80]:
+        if isinstance(k, str) and _ROUTE.match(k) and _icon_ok(v):
+            size += len(v)
+            if size <= _ICONS_MAX_BYTES:
+                out[k] = v.strip()
+    return out
 
 
 ACCENTS = ("blue", "clay", "violet", "green", "amber", "rose")
@@ -414,6 +470,27 @@ def put_settings(body: SettingsIn):
         if len(order) > 40 or not all(_ROUTE.match(r) for r in order):
             raise _err("invalid_sidebar_order", "sidebar_order: at most 40 page routes like /sessions or /x/<id>")
         changes["sidebar_order"] = list(dict.fromkeys(order))
+    if "apps_layout" in changes:
+        if not all(_ROUTE.match(r) for g in changes["apps_layout"] for r in g["items"]):
+            raise _err("invalid_apps_layout", "apps_layout: items are page routes like /files or /x/<id>")
+        changes["apps_layout"] = apps_layout(changes["apps_layout"])
+    if "app_icons" in changes:
+        icons = changes["app_icons"]
+        if len(icons) > 80 or not all(_ROUTE.match(k) and _icon_ok(v) for k, v in icons.items()) \
+                or sum(len(v) for v in icons.values()) > _ICONS_MAX_BYTES:
+            raise _err("invalid_app_icons", "app_icons: at most 80 routes, each with an icon name, an emoji or a small "
+                                            "WebP / PNG image (data URL), 800 kB in all")
+        changes["app_icons"] = app_icons(icons)
+    if "sidebar_hidden" in changes:
+        hidden = changes["sidebar_hidden"]
+        if len(hidden) > 40 or not all(_ROUTE.match(r) for r in hidden) or "/settings" in hidden:
+            raise _err("invalid_sidebar_hidden", "sidebar_hidden: at most 40 page routes like /files (never /settings)")
+        changes["sidebar_hidden"] = list(dict.fromkeys(hidden))
+    if "sidebar_added" in changes:
+        added = changes["sidebar_added"]
+        if not all(r in SIDEBAR_OPT_IN for r in added):
+            raise _err("invalid_sidebar_added", "sidebar_added: only " + ", ".join(SIDEBAR_OPT_IN))
+        changes["sidebar_added"] = list(dict.fromkeys(added))
     if "files_root" in changes:
         try:
             p = Path(changes["files_root"]).expanduser() if len(changes["files_root"]) <= 4096 else None
@@ -425,7 +502,13 @@ def put_settings(body: SettingsIn):
         if not ok:
             raise _err("invalid_files_root", "files_root must be an existing absolute folder")
     if changes:
-        config.update_config(**changes)
+        # a map the user edits as a whole (an icon taken back): replaced, not merged into the saved one
+        whole = {k: changes.pop(k) for k in ("app_icons",) if k in changes}
+        if whole:
+            config.replace_config(**whole)
+        if changes:
+            config.update_config(**changes)
+        changes.update(whole)
         if "timezone" in changes:
             if not crons.keep_system_clock() and not crons.align_system_timezone(changes["timezone"]):
                 # cron must fire at the times the UI shows: the system zone cannot be switched, so the server
