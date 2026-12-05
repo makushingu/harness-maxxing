@@ -18,6 +18,7 @@ import type { Settings } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { NAV, orderNav } from './nav'
 import { useAppsPanel } from './dialog-stores'
+import { useCompact } from '@/stores/media'
 import { useDesktopOn } from '@/features/desktop/on'
 import { BASE, KINDS, flat, kindOf, moveApp, moveGroup, newGroupId, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
 
@@ -57,6 +58,7 @@ export function AppsPanel() {
   const navigate = useNavigate()
   const { open, setOpen } = useAppsPanel()
   const full = useDesktopOn()
+  const touch = useCompact()
   const [q, setQ] = React.useState('')
   // the group whose title is being renamed
   const [editing, setEditing] = React.useState<string | null>(null)
@@ -341,13 +343,15 @@ export function AppsPanel() {
         data-testid="apps-panel"
         data-full={full || undefined}
         onEscapeKeyDown={(e) => editing !== null && e.preventDefault()}
+        // touch: no focus in the search on opening, or the keyboard comes up over the apps
+        onOpenAutoFocus={(e) => touch && e.preventDefault()}
       >
         <DialogTitle className="sr-only">{t('apps.title')}</DialogTitle>
         <DialogDescription className="sr-only">{t('apps.description')}</DialogDescription>
         <div className={cn('flex shrink-0 items-center gap-3 px-5 py-3.5 md:px-8 md:pr-14', full ? 'mx-auto mt-10 w-full max-w-2xl rounded-2xl border bg-popover/70 md:pr-8' : 'border-b')}>
           <Search className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.7} />
           <input
-            autoFocus
+            autoFocus={!touch}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -362,7 +366,7 @@ export function AppsPanel() {
           ref={scroller}
           // full screen: a click on the empty background closes, like a launcher
           onClick={(e) => full && e.target === e.currentTarget && setOpen(false)}
-          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-8 md:px-8', full && 'md:pt-8 [&>*]:mx-auto [&>*]:max-w-5xl')}
+          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-[calc(2rem+var(--safe-bottom))] md:px-8 md:pb-8', full && 'md:pt-8 [&>*]:mx-auto [&>*]:max-w-5xl')}
         >
           {KINDS.map((kind) => {
             const mine = groups.filter((x) => x.g.kind === kind)
