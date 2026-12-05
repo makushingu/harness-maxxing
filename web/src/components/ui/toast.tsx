@@ -16,8 +16,8 @@ export function Toaster() {
       <Sonner
         theme={theme === 'system' ? resolveTheme('system') : theme}
         position={mobile ? 'bottom-center' : 'bottom-right'}
-        offset={mobile ? { bottom: 'calc(var(--safe-bottom-ui) + 8px)' } : { bottom: 16, right: 'var(--mx-bubbles-w, 16px)' }}
-        mobileOffset={{ bottom: 'calc(var(--safe-bottom-ui) + 8px)' }} // sonner's own offset under 600 px wide
+        offset={mobile ? { bottom: 'calc(var(--safe-bottom-ui) + var(--mx-tabbar-h, 0px) + 8px)' } : { bottom: 16, right: 'var(--mx-bubbles-w, 16px)' }}
+        mobileOffset={{ bottom: 'calc(var(--safe-bottom-ui) + var(--mx-tabbar-h, 0px) + 8px)' }} // sonner's own offset under 600 px wide
         closeButton
         toastOptions={{
           classNames: {

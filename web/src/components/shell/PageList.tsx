@@ -11,7 +11,7 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { create, useStore } from 'zustand'
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import { SECOND_W, useUI } from '@/stores/ui'
 import { secondMax } from './barWidths'
 import { useViewportWidth } from './useViewportWidth'
@@ -91,6 +91,8 @@ export const armEntryPeek = (entry: string, e: React.MouseEvent) => {
 }
 
 export const pageListId = () => useLists.getState().list
+/** Live `pageListId()`: whether the page open has a list (touch: the ☰ shows only then). */
+export const usePageListId = () => useLists((s) => s.list)
 
 /** Touch layout: the body of the left drawer, where the page's list goes while it is open. */
 export function ListSlot({ className }: { className?: string }) {
@@ -303,18 +305,7 @@ export function ListHead({ label, icon: Icon, search, children }: { label: strin
   return (
     <>
     <div className={cn('flex min-h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-sidebar-border pr-2', touch ? 'pl-1.5' : 'pl-4')}>
-      {/* touch: the list is the drawer's second level - ‹ goes back to the menu */}
-      {touch && (
-        <button
-          type="button"
-          onClick={() => useTouchNav.getState().setPanel('app')}
-          aria-label={t('shell.menu')}
-          data-testid="touch-back"
-          className="-mr-1 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronLeft className="size-[22px]" />
-        </button>
-      )}
+      {/* touch: the list is the only level of the drawer (the menu is the tab bar, TouchTabBar.tsx), so no ‹ back */}
       {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
       <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{label}</h2>
       {/* the search, facing the title: the list's filter, or (touch, a list without one) the search of the app */}

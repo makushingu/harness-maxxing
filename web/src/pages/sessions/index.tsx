@@ -31,6 +31,7 @@ import { MIN_W, MAX_W, NewSessionColumn, SessionColumn, StripContext, type Colum
 import { PreviewProvider } from './FilePreview'
 import { parseAgentPath, topicLabel, useIsMobile } from './util'
 import { useTouchNav } from '@/components/shell/TouchNav'
+import { TouchTabBar } from '@/components/shell/TouchTabBar'
 import { PageList } from '@/components/shell/PageList'
 import { useUI } from '@/stores/ui'
 import { enter, MaxxingDriver, promoteColumn, useMaxxing, useMaxxingEnabled } from './maxxing'
@@ -884,6 +885,8 @@ function MobileOverlay({ col, sessions, onPick }: { col: Col; sessions: Session[
           <ColumnFor col={col} index={0} count={1} variant="mobile" />
         </MobileTabsSlot.Provider>
       </div>
+      {/* this layer covers the shell: the tab bar comes again at its foot (hidden while the keyboard is up) */}
+      <TouchTabBar />
     </div>
   )
 }

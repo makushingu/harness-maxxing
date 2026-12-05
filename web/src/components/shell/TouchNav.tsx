@@ -8,18 +8,13 @@ import * as React from 'react'
 import { create } from 'zustand'
 import { useLocation, useNavigationType } from 'react-router'
 import { Download, Menu } from 'lucide-react'
-import { useHealth } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useT, withGroups } from '@/i18n'
 import { openPalette } from '@/commands/registry'
-import { CountBadge, CountDot } from '@/components/ui'
-import { useSessionBadge } from './nav'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { isStandalone, installApp, useInstallMode } from '@/pwa'
 import { useGuideOn, useTour } from '@/tour/store'
-import { ListSlot, pageListId } from './PageList'
-import { healthTone } from './HealthIndicator'
-import { usePendingUpdate } from './UpdateIndicator'
+import { ListSlot, pageListId, usePageListId } from './PageList'
 import { Sidebar } from './Sidebar'
 
 /** The drawer's level: 'app' the menu, 'list' the page's list, 'sessions' the sessions (Sessions page); null: closed. */
@@ -34,29 +29,19 @@ const onSessions = (path: string) => path === '/sessions' || path.startsWith('/s
 const LISTS = ['/agents', '/team', '/infra', '/mail', '/files', '/tasks', '/feed', '/git']
 const hasList = (path: string) => LISTS.some((p) => path === p || path.startsWith(p + '/'))
 
-/** The level the ☰ opens: the list of the page open when it has one, else the menu. */
-const levelHere = (): Panel => (onSessions(location.pathname) ? 'sessions' : pageListId() ? 'list' : 'app')
+/** The level the ☰ opens: the list of the page open (the menu is the tab bar, TouchTabBar.tsx); null without one. */
+const levelHere = (): Panel => (onSessions(location.pathname) ? 'sessions' : pageListId() ? 'list' : null)
 const openTouchMenu = () => useTouchNav.getState().setPanel(levelHere())
 
-/** ☰ - the drawer. The counter: sessions with an unread answer (a dot when one is running); else a dot when an update
- *  waits or the server needs attention. */
+/** ☰ - the page's list (the drawer). Shown only on a page that has one; the counters live on the tab bar. */
 function MenuButton({ className }: { className?: string }) {
   const t = useT()
-  const pending = usePendingUpdate()
-  const { data: h } = useHealth()
-  const tone = healthTone(h)
-  const { unread, running, errors } = useSessionBadge()
-  const alert = pending || tone === 'error' || tone === 'warn'
+  const { pathname } = useLocation()
+  const list = usePageListId()
+  if (!onSessions(pathname) && !list) return null
   return (
     <button type="button" className={cn(topButton, '-ml-1', className)} aria-label={t('shell.openApp')} onClick={openTouchMenu} data-tour="touch-sessions" data-testid="touch-menu-button">
       <Menu />
-      {unread > 0 ? (
-        <CountBadge count={unread} tone={errors ? 'error' : 'unread'} className="absolute top-0.5 right-0 ring-2 ring-background" title={(errors ? `${t('sessions.state.error')} - ` : '') + t('sessions.showUnread', { count: unread })} />
-      ) : running > 0 ? (
-        <CountDot tone="running" className="absolute top-1.5 right-1.5" />
-      ) : alert ? (
-        <span aria-hidden className={cn('absolute top-2 right-2 size-2 rounded-full ring-2 ring-background', pending ? 'bg-primary' : tone === 'error' ? 'bg-destructive' : 'bg-warning')} />
-      ) : null}
     </button>
   )
 }

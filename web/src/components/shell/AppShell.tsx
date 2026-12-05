@@ -21,6 +21,7 @@ import { useHotkey } from '@/commands/shortcuts'
 import { useCommandStore } from '@/commands/registry'
 import { Sidebar } from './Sidebar'
 import { TouchDrawers } from './TouchNav'
+import { TouchTabBar } from './TouchTabBar'
 import { useCompact } from '@/stores/media'
 import { useMobileViewport } from '@/lib/mobile-viewport'
 import { useAppsPanel, useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
@@ -307,7 +308,10 @@ export function AppShell() {
           <Desktop />
         </React.Suspense>
       ) : (
+      // touch: the page above the tab bar (TouchTabBar), which takes the bottom safe area in place of the page
+      <div className="flex min-w-0 flex-1 flex-col">
       <main
+        style={touch ? ({ '--safe-bottom-ui': '0px' } as React.CSSProperties) : undefined}
         id="main"
         ref={main}
         tabIndex={-1}
@@ -315,6 +319,8 @@ export function AppShell() {
       >
         {goSessions ? <Navigate to="/sessions" replace /> : <Outlet />}
       </main>
+      {touch && <TouchTabBar shell />}
+      </div>
       )}
       {teamBubbles && (
         <React.Suspense fallback={null}>

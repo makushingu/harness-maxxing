@@ -80,9 +80,24 @@
   /* Bottom inset for bars: the home indicator may overlap the last pixels (like native tab bars),
      otherwise an installed PWA shows an empty band under the tabs (iPhone inset = 34px). */
   --safe-bottom-ui: max(calc(var(--safe-bottom) - 20px), 0px);
+  /* the tab bar's own bottom inset (TouchTabBar.tsx), kept when the page sets --safe-bottom-ui to 0 above the bar */
+  --mx-safe-bar: var(--safe-bottom-ui);
   /* bottom of the layout hidden by the on-screen keyboard (iOS), visual viewport height: src/lib/mobile-viewport.ts */
   --kbd-inset: 0px;
   --header-h: 56px;
+}
+
+/* Touch layout: the tab bar at the bottom (components/shell/TouchTabBar.tsx), out of the way while the keyboard is up;
+   --mx-tabbar-h lifts what floats above the bottom edge (toasts). */
+html[data-compact]:not([data-kbd-open]) {
+  --mx-tabbar-h: 52px;
+}
+html[data-kbd-open] .mx-tabbar {
+  display: none;
+}
+/* a session's full-screen layer has its own bar at its foot (pages/sessions MobileOverlay) */
+html:has([data-testid='touch-session']) .mx-tabbar[data-shell] {
+  display: none;
 }
 
 /* A field has the focus on a touch screen: the keyboard covers the home indicator. */
