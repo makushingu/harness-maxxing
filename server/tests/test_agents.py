@@ -1335,3 +1335,33 @@ def test_concurrent_creations_never_pass_the_per_topic_cap(client, topic, monkey
     for t in ts:
         t.join()
     assert len(ok) == 2 and len(agents.names("acme", "blog")) == agents.MAX_PER_TOPIC
+
+
+def test_reading_the_failed_run_notification_clears_the_failed_status(client, topic):
+    from maxxing import agents, feed
+    _on(client)
+    _create(client)
+    url = "/api/agents/acme/blog/writer"
+    msg = agents.post(A, "result", "It broke.", ok=False)
+    agents._turn_alert(A, {"id": "s1"}, False, "It broke.", msg["at"])
+    ev = feed.find(agents._ref(A, "failed"))
+    assert ev and client.get(url).json()["failed_seen"] is False
+    client.post(f"/api/feed/{ev['id']}/act/seen")               # Seen in the feed (or on Telegram)
+    a = client.get(url).json()
+    assert a["failed_seen"] is True and a["alerts"] == 0
+    assert a["last_run"]["ok"] is False                         # the run itself stays failed
+    msg = agents.post(A, "result", "Broke again.", ok=False)    # a newer failure shows again
+    agents._turn_alert(A, {"id": "s2"}, False, "Broke again.", msg["at"])
+    assert client.get(url).json()["failed_seen"] is False
+    client.post("/api/feed/read", json={"all": True})           # Mark all as read
+    assert client.get(url).json()["failed_seen"] is True
+
+
+def test_reading_an_older_failed_alert_keeps_a_newer_failure_shown(client, topic):
+    from maxxing import agents
+    _on(client)
+    _create(client)
+    agents.post(A, "result", "It broke.", ok=False)
+    agents.failure_read(A, 1.0)                                 # an alert from long before this run
+    assert agents.status(A)["failed_seen"] is False
+    agents.failure_read("projects/acme/topics/blog/agents/ghost", 9e9)   # a deleted agent: nothing written

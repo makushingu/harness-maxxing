@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agents, failure read from the feed: `feed.mark_read` and `feed.act` (`seen` / `open`, web and Telegram) call
+  `feed._agent_failures_read` for read events with ref `agent:<path>#failed` -> `agents.failure_read(path, ev.at)`:
+  state `errors_seen_at` raised to the event's date (never lowered, nothing written for a missing agent) -> `status()`
+  `failed_seen` true; a newer result posts a new failure. Thread and `last_run.ok` untouched.
 - Health issues get an optional `detail` (`health._issue(..., detail=)`, `HealthIssue.detail`): `text` stays one short
   sentence (card, feed title, issue id), `detail` holds the raw engine error or the advice (cut to 300) and is the feed
   body. Shortened: `claude_auth`, `claude_login_ends`, `cpu_pressure` (their ids change once, so a "seen" mark on

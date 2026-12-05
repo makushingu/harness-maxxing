@@ -728,7 +728,7 @@ Agent  = {path, project, topic, name (folder slug), display_name, description, a
           rules: [{tool: "shell"|"write"|"edit"|"fetch"|"*", match, reason}], subagent: bool,
           created, session_count, archived_count, running, unread}
 Status = {cost_today: number (USD, sessions of the agent today), runs_last_hour: int, last_run: AgentMessage|null
-          (last result or skip), failed_seen: bool (that last run failed and was marked as read: `seen` `errors`), running_now: int, running_sessions: [{id, title, started}],
+          (last result or skip), failed_seen: bool (that last run failed and was marked as read: `seen` `errors`, or its "run failed" feed event read), running_now: int, running_sessions: [{id, title, started}],
           thread_unread: int (results after the last `seen`), waiting: int (approval requests pending),
           alerts: int (its open, unread feed alerts other than requests: failed run, budget, runs/h, broken trigger)}
 Rule   = {tool: "shell"|"write"|"edit"|"fetch"|"*", match: string, reason: string}   # a kind of tool; the old names

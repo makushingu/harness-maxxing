@@ -437,6 +437,8 @@ def act(event_id: int, action: str, by: str = "web") -> dict:
         bus.invalidate("feed")
         if changed and ev.get("ref") and by != "telegram":       # Telegram edits its own message after the tap
             _alert_out(get(event_id) or ev, new=False)            # its Seen button goes
+        if changed:
+            _agent_failures_read([get(event_id) or ev])
     return get(event_id) or ev
 
 
@@ -671,11 +673,24 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
                                            "AND resolved IS NULL" + where, args)]
             c.execute("UPDATE events SET read=1 WHERE read=0" + where, args)
     bus.invalidate("feed")
-    for i in out:
-        ev = get(i)
-        if ev:
-            _alert_out(ev, new=False)
+    read = [ev for ev in map(get, out) if ev]
+    for ev in read:
+        _alert_out(ev, new=False)
+    _agent_failures_read(read)
     return unread_count()
+
+
+def _agent_failures_read(events: list[dict]) -> None:
+    """An agent's "run failed" alert read here (Seen, opened, Mark all as read): its card stops showing that run as
+    failed too, up to the alert's date (a newer failure shows again). The run stays failed in its history."""
+    for ev in events:
+        ref = ev.get("ref") or ""
+        if ref.startswith("agent:") and ref.endswith("#failed") and isinstance(ev.get("at"), (int, float)):
+            try:
+                from . import agents
+                agents.failure_read(ref[len("agent:"):-len("#failed")], float(ev["at"]))
+            except Exception:  # noqa: BLE001 - reading a notification never fails on the agent
+                log.exception("feed: agent failure read %s", ref)
 
 
 def delete(event_id: int) -> None:

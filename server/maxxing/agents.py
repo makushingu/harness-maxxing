@@ -2301,6 +2301,16 @@ def mark_seen(path: str, errors: bool = False) -> None:
     tidy(path)
 
 
+def failure_read(path: str, at: float) -> None:
+    """Its "run failed" notification was read (feed, Telegram): the runs that failed up to `at` stop showing as failed
+    on its card (`failed_seen`); the thread keeps them failed, a newer failure shows again."""
+    if not exists(path) or not math.isfinite(at) or at <= float(_read_state(path).get("errors_seen_at") or 0):
+        return
+    with _edit_state(path) as st:
+        st["errors_seen_at"] = max(at, float(st.get("errors_seen_at") or 0))
+    _invalidate_thread(path)
+
+
 KEEP_UNREAD = 5     # finished sessions nobody read yet that stay listed (older ones: in the thread's To read)
 
 

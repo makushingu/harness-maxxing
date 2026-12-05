@@ -37,6 +37,8 @@ right (your browser remembers the choice):
 - **Classic**: one section per project (the dot is the project's color), one card per agent. Under each one, its name and one line that says where it is: *Working…*, *2 new results*, *Waiting for your
 OK*, *Last run failed*, *Off*, *Ran 7 min ago*, *Never run*. A small bubble above the head points out what needs you
 (dots while it works, the number of new results, a shield for an OK, **!** for a failure); an agent that is off sleeps.
+A failure stays shown until you read it (its notification marked as seen, the agent opened or marked as read) or
+the next run works; a new failure shows it again. The failed run stays failed in its Activity.
 Click a card to open the agent; point at it for its on/off switch and **Run** (always shown on a touch screen).
 - **Space**: a pixel-art office on a space station, like a small video game; a bay grows as you add agents. Each project is a **bay** with edges glowing
   in its color and a window on space; each agent sits in a pod chair at a hover console, its holographic screen
@@ -326,6 +328,9 @@ What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Tel
 - it waits for your OK: **Allow** / **Deny** right in the notification (see [Approvals](#approvals));
 - it asks you to review its work (see [Review requests](#review-requests));
 - a run failed (repeats fold into one notification, *×3*; the next good run ends it, and a failure after that is a new notification);
+  reading that notification (**Seen**, opening it, **Mark all as read**, or **Seen** on Telegram) also takes the
+  failure off the agent's card in every view (*Last run failed*, the **!** bubble, the red screen of Space): only a
+  newer failure brings it back, and the run itself stays *failed* in its Activity;
   a run stopped by the usage limit of your Claude plan starts again by itself in the same conversation one minute
   after the limit resets (the thread says when; within the agent's budget; Settings -> Usage -> **Start again after
   the usage limit**);
