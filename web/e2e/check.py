@@ -872,6 +872,24 @@ def j_rename_refused(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_rename_long(r: Run) -> None:
+    """Rename in the list: with a long name the field stays readable and the folder name beside it stays in the row."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    r.go(pg, "/sessions")
+    field = _rename_row(r, pg, "project", "acme")
+    field.fill("A Very Long Project Name To See What Happens")
+    pg.wait_for_timeout(200)
+    box = pg.get_by_test_id("inline-rename").bounding_box()
+    width = field.bounding_box()["width"]
+    slug = pg.get_by_test_id("inline-rename").locator("span.font-mono").bounding_box()
+    if width < 96:
+        raise Failure(f"the rename field is {width:.0f} px wide with a long name")
+    if slug["x"] + slug["width"] > box["x"] + box["width"] + 1:
+        raise Failure("the folder name beside the rename field goes past the row")
+    pg.keyboard.press("Escape")
+    r.healthy(pg)
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -880,7 +898,7 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
-    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "sign-out": j_sign_out,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
 }
 
 
