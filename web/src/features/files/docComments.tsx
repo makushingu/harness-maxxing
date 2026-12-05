@@ -1,69 +1,30 @@
-// Comments on a document of the file viewer, for the session it was opened from: select a passage, "Comment",
-// type, Enter - as many as wanted, across files. They wait in a tray under the document (kept per session in this
-// browser) and "Send to the session" posts them as one message, each passage quoted with its comment.
-// The passages are marked with the CSS Custom Highlight API (no change to the rendered document).
+// Quotes from a document of the file viewer, for the session it was opened from: select a passage, "Quote" (the
+// same pill as in a reply), add a note if you like, Enter. The passage goes into the quotes card of that session's
+// message box, like a passage quoted from a reply, its note under it and the file it comes from on its last line;
+// nothing is sent. The passages already quoted are marked with the CSS Custom Highlight API (no change to the
+// rendered document).
 import * as React from 'react'
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
-import { ChevronDown, MessageSquarePlus, Send, X } from 'lucide-react'
+import { Quote } from 'lucide-react'
 import { Button, toast } from '@/components/ui'
-import { errorMessage } from '@/lib/api'
-import { useSendMessage } from '@/lib/queries/sessions'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { useIsMobile } from '@/stores/media'
+import { loadQuotes, seedComposer } from '@/pages/sessions/store'
 import { useFileViewer } from './viewerStore'
-import { basename } from './kinds'
 
-type Item = { id: number; path: string; quote: string; comment: string }
-type State = {
-  /** Session the viewer was opened from (a link in its conversation), null otherwise. */
-  sid: string | null
-  bySid: Record<string, Item[]>
-  setSid: (sid: string | null) => void
-  add: (sid: string, item: Omit<Item, 'id'>) => void
-  remove: (sid: string, id: number) => void
-  edit: (sid: string, id: number, comment: string) => void
-  clear: (sid: string) => void
-}
+/** Session the viewer was opened from (a link in its conversation), null otherwise. */
+const useQuoteSession = create<{ sid: string | null }>()(() => ({ sid: null }))
 
-const useDocComments = create<State>()(
-  persist(
-    (set) => ({
-      sid: null,
-      bySid: {},
-      setSid: (sid) => set({ sid }),
-      add: (sid, item) => set((s) => ({ bySid: { ...s.bySid, [sid]: [...(s.bySid[sid] || []), { ...item, id: Date.now() }] } })),
-      edit: (sid, id, comment) => set((s) => ({ bySid: { ...s.bySid, [sid]: (s.bySid[sid] || []).map((i) => (i.id === id ? { ...i, comment } : i)) } })),
-      remove: (sid, id) => set((s) => ({ bySid: { ...s.bySid, [sid]: (s.bySid[sid] || []).filter((i) => i.id !== id) } })),
-      clear: (sid) =>
-        set((s) => {
-          const bySid = { ...s.bySid }
-          delete bySid[sid]
-          return { bySid }
-        }),
-    }),
-    { name: 'mx-doc-comments', storage: createJSONStorage(() => localStorage), partialize: (s) => ({ bySid: s.bySid }) },
-  ),
-)
-
-/** Called when a conversation opens the viewer: its comments go to that session. */
-export const setCommentSession = (sid: string | null) => useDocComments.getState().setSid(sid)
-// Opened from anywhere else (Files page...) after being closed: no session to send to.
+/** Called when a conversation opens the viewer: its quotes go to that session. */
+export const setCommentSession = (sid: string | null) => useQuoteSession.setState({ sid })
+// Opened from anywhere else (Files page...) after being closed: no session to quote into.
 useFileViewer.subscribe((s, prev) => {
   if (prev.open && !s.open) setCommentSession(null)
 })
 
-const NONE: Item[] = []
 const HL = 'mx-doc-comment'
-
-/** The message sent: per file, each passage as a blockquote followed by its comment. */
-function message(items: Item[], header: (path: string) => string): string {
-  const paths = [...new Set(items.map((i) => i.path))]
-  return paths
-    .map((p) => [header(p), ...items.filter((i) => i.path === p).map((i) => `${i.quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${i.comment}`)].join('\n\n'))
-    .join('\n\n---\n\n')
-}
+/** Last line of a passage quoted from `path`: where it comes from. */
+const source = (path: string) => `\n📎 ${path}`
 
 /** Ranges of `quote` in the text of `root` (first occurrence; whitespace may differ from the selection's). */
 function findRange(root: HTMLElement, quote: string): Range | null {
@@ -107,22 +68,15 @@ type Pick = { x: number; y: number; text: string }
 
 export function DocComments({ path, scope }: { path: string; scope: React.RefObject<HTMLElement | null> }) {
   const t = useT()
-  const sid = useDocComments((s) => s.sid)
-  const items = useDocComments((s) => (sid ? s.bySid[sid] || NONE : NONE))
-  const { add, edit, remove, clear } = useDocComments.getState()
-  const send = useSendMessage()
+  const sid = useQuoteSession((s) => s.sid)
   const [pick, setPick] = React.useState<Pick | null>(null)
   const [editing, setEditing] = React.useState(false)
-  const [comment, setComment] = React.useState('')
-  const [fixing, setFixing] = React.useState<{ id: number; text: string } | null>(null)
-  const cancelled = React.useRef(false) // Escape: the blur that follows must not save
-  const phone = useIsMobile()
-  const [open, setOpen] = React.useState<boolean | null>(null) // null: unfolded on a computer, folded on a phone
-  const unfolded = open ?? !phone
-  const live = React.useRef({ editing, comment })
-  live.current = { editing, comment }
+  const [note, setNote] = React.useState('')
+  const [added, setAdded] = React.useState(0) // re-reads the quoted passages after one is added
+  const live = React.useRef({ editing, note })
+  live.current = { editing, note }
 
-  // A selection inside the document -> the "Comment" button under it.
+  // A selection inside the document -> the "Quote" pill under it.
   React.useEffect(() => {
     if (!sid) return
     let timer = 0
@@ -143,7 +97,7 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
       const r = range.getBoundingClientRect()
       setPick({ x: Math.max(8, Math.min(r.left - box.left, box.width - 288)), y: r.bottom - box.top + 6, text })
       setEditing(false)
-      setComment('')
+      setNote('')
     }
     const onUp = () => {
       window.clearTimeout(timer)
@@ -167,12 +121,12 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
     setEditing(false)
   }, [path])
 
-  // A click anywhere else closes it (an unsaved comment being typed stays open: Escape or Cancel drops it).
+  // A click anywhere else closes it (a note being typed stays open: Escape or Cancel drops it).
   React.useEffect(() => {
     if (!pick) return
     const onDown = (e: PointerEvent) => {
       if ((e.target as Element | null)?.closest?.('[data-mx-doc-pop]')) return
-      if (live.current.editing && live.current.comment.trim()) return
+      if (live.current.editing && live.current.note.trim()) return
       setPick(null)
       setEditing(false)
     }
@@ -180,24 +134,17 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
     return () => document.removeEventListener('pointerdown', onDown, true)
   }, [pick])
 
-  /** Bring a commented passage of this file into view. */
-  const reveal = (i: Item) => {
-    const root = scope.current
-    const r = root && i.path === path ? findRange(root, i.quote) : null
-    const el = r?.startContainer.parentElement
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }
-
-  // Mark the commented passages of this file (and again when the document re-renders).
+  // Mark the passages of this file already in the session's quotes (and again when the document re-renders).
   React.useEffect(() => {
     const root = scope.current
     const hl = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
     const H = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
-    if (!root || !hl || !H) return
-    const mine = items.filter((i) => i.path === path)
+    if (!root || !hl || !H || !sid) return
+    const end = source(path)
+    const mine = loadQuotes(sid).filter((q) => q.endsWith(end)).map((q) => q.slice(0, -end.length))
     let timer = 0
     const paint = () => {
-      const ranges = mine.map((i) => findRange(root, i.quote)).filter((r): r is Range => !!r)
+      const ranges = mine.map((q) => findRange(root, q)).filter((r): r is Range => !!r)
       if (ranges.length) hl.set(HL, new H(...ranges))
       else hl.delete(HL)
     }
@@ -212,30 +159,22 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
       window.clearTimeout(timer)
       hl.delete(HL)
     }
-  }, [items, path, scope])
+  }, [sid, path, scope, added])
 
   if (!sid) return null
 
   const save = () => {
-    if (!pick || !comment.trim()) return
-    add(sid, { path, quote: pick.text, comment: comment.trim() })
+    if (!pick) return
+    const q = pick.text + source(path)
+    const n = note.trim()
+    seedComposer(sid, { text: '', quotes: [q], notes: n ? { [q]: n } : undefined, attachments: [], append: true })
     window.getSelection()?.removeAllRanges()
     setPick(null)
     setEditing(false)
-    setComment('')
+    setNote('')
+    window.setTimeout(() => setAdded((x) => x + 1), 50) // the composer has stored it
+    toast.success(t('viewer.comments.sent'))
   }
-
-  const sendAll = () =>
-    send.mutate(
-      { id: sid, text: message(items, (p) => t('viewer.comments.header', { path: p })) },
-      {
-        onSuccess: () => {
-          clear(sid)
-          toast.success(t('viewer.comments.sent'))
-        },
-        onError: (e) => toast.error(errorMessage(e)),
-      },
-    )
 
   return (
     <>
@@ -244,17 +183,17 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
         <div
           data-mx-doc-comments
           data-mx-doc-pop
-          className={cn('absolute z-20 rounded-lg border bg-popover shadow-lg', editing ? 'w-[min(280px,calc(100%-16px))] p-2' : 'p-0.5')}
+          className={cn('absolute z-20', editing && 'w-[min(280px,calc(100%-16px))] rounded-lg border bg-popover p-2 shadow-lg')}
           style={{ left: pick.x, top: pick.y }}
           onPointerUp={(e) => e.stopPropagation()}
         >
           {editing ? (
             <>
-              <div className="mb-1.5 truncate border-l-2 border-primary pl-2 text-xs text-muted-foreground">« {pick.text} »</div>
+              <blockquote className="mb-1.5 line-clamp-3 border-l-2 border-primary/50 pl-2 text-xs whitespace-pre-wrap text-muted-foreground">{pick.text}</blockquote>
               <textarea
                 autoFocus
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
@@ -272,86 +211,21 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
                 <Button variant="ghost" size="sm" onClick={() => setPick(null)}>
                   {t('common.cancel')}
                 </Button>
-                <Button size="sm" onClick={save} disabled={!comment.trim()}>
+                <Button size="sm" onClick={save}>
                   {t('viewer.comments.add')}
                 </Button>
               </div>
             </>
           ) : (
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-              <MessageSquarePlus /> {t('viewer.comments.comment')}
-            </Button>
-          )}
-        </div>
-      )}
-      {items.length > 0 && (
-        // A phone: folded to one line (the document keeps the room), hidden while a comment is typed (the keyboard).
-        <div data-mx-doc-comments className={cn('m-3 mt-0 shrink-0 rounded-xl border border-primary/40 bg-card p-2 pl-3 max-md:m-2 max-md:mt-0', editing && pick && 'max-md:hidden')}>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setOpen(!unfolded)} aria-expanded={unfolded} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13.5px] font-semibold">
-              <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', !unfolded && '-rotate-90')} />
-              <span className="truncate">{t('viewer.comments.pending', { count: items.length })}</span>
+            // the Quote pill of a reply (QuotePill), same look
+            <button
+              type="button"
+              title={t('sessions.quote.tip')}
+              onClick={() => setEditing(true)}
+              className="mx-queue-in flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-[13px] font-medium whitespace-nowrap shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-10 pointer-coarse:px-3"
+            >
+              <Quote className="size-3.5 text-primary" /> {t('sessions.quote.action')}
             </button>
-            {unfolded && (
-              <Button variant="ghost" size="sm" onClick={() => clear(sid)}>
-                {t('viewer.comments.clear')}
-              </Button>
-            )}
-            {!unfolded && (
-              <Button size="sm" onClick={sendAll} loading={send.isPending} aria-label={t('viewer.comments.send', { count: items.length })}>
-                <Send /> {items.length}
-              </Button>
-            )}
-          </div>
-          {unfolded && (
-          <>
-          <ol className="mt-1 max-h-48 overflow-y-auto max-md:max-h-[30vh]">
-            {items.map((i, n) => (
-              <li key={i.id} className="flex items-start gap-2 border-t py-1.5 text-[13px]">
-                <span className="mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full bg-primary text-[10.5px] font-bold text-primary-foreground">{n + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <button type="button" onClick={() => reveal(i)} title={t('viewer.comments.reveal')} className="block w-full truncate text-left text-muted-foreground hover:text-foreground">
-                    {i.path !== path && <span className="mr-1 font-medium">{basename(i.path)} ·</span>}« {i.quote} »
-                  </button>
-                  {fixing?.id === i.id ? (
-                    <textarea
-                      autoFocus
-                      value={fixing.text}
-                      rows={2}
-                      onChange={(e) => setFixing({ id: i.id, text: e.target.value })}
-                      onBlur={() => {
-                        if (!cancelled.current && fixing.text.trim()) edit(sid, i.id, fixing.text.trim())
-                        cancelled.current = false
-                        setFixing(null)
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault()
-                          e.currentTarget.blur()
-                        } else if (e.key === 'Escape') {
-                          e.stopPropagation()
-                          cancelled.current = true
-                          e.currentTarget.blur()
-                        }
-                      }}
-                      className="block w-full resize-none rounded-md border bg-background px-2 py-1 text-[13px] outline-none focus:border-primary"
-                    />
-                  ) : (
-                    <button type="button" onClick={() => setFixing({ id: i.id, text: i.comment })} title={t('viewer.comments.edit')} className="block w-full cursor-text whitespace-pre-wrap text-left">
-                      {i.comment}
-                    </button>
-                  )}
-                </div>
-                <Button variant="ghost" size="icon-sm" aria-label={t('viewer.comments.remove')} onClick={() => remove(sid, i.id)}>
-                  <X />
-                </Button>
-              </li>
-            ))}
-          </ol>
-          <Button className="mt-2 max-md:w-full" onClick={sendAll} loading={send.isPending}>
-            <Send /> {t('viewer.comments.send', { count: items.length })}
-          </Button>
-          </>
           )}
         </div>
       )}

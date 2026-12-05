@@ -765,7 +765,7 @@ export async function leftOutbox(k: string): Promise<OutboxEntry[]> {
 
 /* ---------------------------------------------------------------- Seeds (a message brought back into a composer) */
 /** What a message puts back in a composer: Edit on a stopped message, "New session from this message". */
-export type Seed = { text: string; quotes: string[]; notes?: Record<string, string>; attachments: string[] }
+export type Seed = { text: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; /** quotes added after the others, the last one shown unfolded (a passage quoted from a document) */ append?: boolean }
 const SEED_EVENT = 'mx-seed'
 const seeds = new Map<string, Seed>()
 /** Hands `seed` to the composer of draft `k`: applied at once if it is open, else when it mounts. */

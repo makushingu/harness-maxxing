@@ -126,11 +126,11 @@ phone).
   without the marks. In the **⋮** menu of the viewer; in the Files page, in the menu of the file.
 - **Download** (also on a phone; a picture on screen is saved at once, without downloading it again); on a folder,
   **Download as zip**. **Esc** to close.
-- **Comment a document for the session** (a file opened from a session, in Preview): select a passage, **Comment**,
-  type, Enter. The passage stays highlighted; add as many as you want, on several files. They wait under the
-  document (kept in this browser if you close the viewer): click a passage to scroll to it, a comment to change it,
-  × to remove it. **Send to the session** posts them all as one message, each passage quoted with its comment. On a
-  phone the list folds to one line with its send button.
+- **Quote a document in the session** (a file opened from a session, in Preview): select a passage, **Quote** (the
+  same pill as in a reply), add a note if you like, Enter. The passage goes into the **Quote** card of that session's
+  message box, like a passage quoted from a reply: its note under it, the file it comes from on its last line. Quote
+  as many as you want, on several files; the passages already quoted stay highlighted. Nothing is sent: you send
+  them with your message.
 
 ## Edit
 

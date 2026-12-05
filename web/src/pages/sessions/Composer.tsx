@@ -256,13 +256,15 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // A message comes back here (text first, then what was already typed; its quotes and attachments too), cursor at the end.
   const bringBack = React.useCallback((s: Seed) => {
     if (s.text) setPrompt((cur) => [s.text, cur.trim()].filter(Boolean).join('\n\n'))
-    if (s.quotes.length) setQuotes((cur) => [...s.quotes.filter((q) => !cur.includes(q)), ...cur])
-    if (s.notes && Object.keys(s.notes).length) setNotes((cur) => ({ ...s.notes, ...cur }))
+    if (s.append) s.quotes.forEach(quote)
+    else if (s.quotes.length) setQuotes((cur) => [...s.quotes.filter((q) => !cur.includes(q)), ...cur])
+    if (s.notes && Object.keys(s.notes).length) setNotes((cur) => (s.append ? { ...cur, ...s.notes } : { ...s.notes, ...cur }))
     if (s.attachments.length)
       setAtts((a) => [
         ...a,
         ...s.attachments.filter((p) => !a.some((x) => x.path === p)).map((p) => fromDraftAtt({ path: p, name: p.split('/').pop() || p, size: 0 })),
       ])
+    if (s.append) return // the document it was quoted from stays in front
     requestAnimationFrame(() => {
       const el = ta.current
       if (el) {
@@ -270,7 +272,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         el.setSelectionRange(el.value.length, el.value.length)
       }
     })
-  }, [])
+  }, [quote])
   // Files given from outside (shared to the installed app): attached as soon as this composer is there.
   React.useEffect(() => {
     const take = (e?: Event) => {
