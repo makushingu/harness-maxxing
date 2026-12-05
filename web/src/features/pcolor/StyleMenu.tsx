@@ -2,7 +2,7 @@
 // is saved at once (optimistic) and the menu stays open beside the list, so the project shows its new look while one picks.
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Hash, Palette, SlidersHorizontal } from 'lucide-react'
+import { Check, Palette, SlidersHorizontal } from 'lucide-react'
 import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, useMask } from '@/components/ui'
 import { useT, type TKey } from '@/i18n'
 import { qk } from '@/lib/queries/keys'
@@ -10,7 +10,7 @@ import { useSetProjectColor, useSetProjectEmoji, useWorkspace } from '@/lib/quer
 import type { Project, WorkspaceTree } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { format, PALETTE, parse, randomColor } from './colors'
-import { PC_STYLES, pcVars, usePc } from './store'
+import { pcVars } from './store'
 
 const EMOJIS = ['🚀', '🧠', '🛒', '📈', '🎬', '🛠️', '🌐', '💼', '💡', '📚', '🎯', '🔥', '🤖', '🧪', '🏠', '❤️']
 const HUE_TRACK = `linear-gradient(90deg, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `oklch(0.65 0.15 ${h})`).join(', ')})`
@@ -117,46 +117,6 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
           <input type="range" min={0} max={0.3} step={0.005} value={c} aria-label={t('pcolor.chroma')} onChange={(e) => slide(h, +e.target.value)} onPointerUp={commit} onKeyUp={commit} className="h-2 w-full cursor-pointer appearance-none rounded-full" style={{ background: `linear-gradient(90deg, oklch(0.65 0 ${h}), oklch(0.65 0.3 ${h}))` }} />
         </div>
       )}
-      <div className={cn(label, 'mt-3')}>{t('pcolor.look')}</div>
-      <LookPicker color={color} />
-    </div>
-  )
-}
-
-/** The three looks of the colored projects in the list (soft / band / edge), each drawn small with this project's
- *  color: one setting for every project (this browser), the same as Settings -> Appearance. */
-function LookPicker({ color }: { color: string }) {
-  const t = useT()
-  const pc = usePc()
-  const shown = color || PALETTE[0].color
-  return (
-    <div role="radiogroup" aria-label={t('pcolor.look')} className="grid grid-cols-3 gap-1.5" data-testid="project-style-look">
-      {PC_STYLES.map((s) => {
-        const on = pc.enabled && pc.style === s
-        return (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            title={t(`pcolor.s.${s}` as TKey)}
-            onClick={() => pc.set({ style: s, enabled: true })}
-            className={cn('grid gap-1 rounded-md border bg-sidebar p-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring', on ? 'border-primary ring-1 ring-primary' : 'hover:border-foreground/30')}
-          >
-            <span data-pc-group="" data-pcs={s} aria-expanded="true" aria-hidden style={pcVars(shown)} className="pointer-events-none !my-0 grid text-[10px] select-none">
-              <span data-pc-lvl="p" className="relative flex h-5 items-center gap-0.5 px-1 font-semibold">
-                <ChevronDown className="size-2.5 shrink-0" />
-                <span className="h-1.5 w-8 rounded-full bg-current opacity-60" />
-              </span>
-              <span data-pc-lvl="t" className="flex h-5 items-center gap-0.5 pl-2">
-                <Hash className="size-2.5 shrink-0 text-muted-foreground" />
-                <span className="h-1.5 w-6 rounded-full bg-muted-foreground/50" />
-              </span>
-            </span>
-            <span className={cn('truncate', on ? 'font-medium text-foreground' : 'text-muted-foreground')}>{t(`pcolor.sh.${s}` as TKey)}</span>
-          </button>
-        )
-      })}
     </div>
   )
 }

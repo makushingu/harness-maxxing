@@ -135,9 +135,8 @@ computer. One menu or window is open at a time: opening another one closes it.
   Escape cancels. A name is a folder name: the one it will get shows beside while you type. (In the step-by-step
   list of a phone, a small window asks for it.)
 - **Style ›** of a project: its emoji (common ones, or *Other emoji…*), its color (the palette, Random, No color, or
-  *Hue and intensity*), and the look of colored projects in the list: **Soft**, **Band** or **Edge** (one choice for
-  every project, the same as Settings -> Appearance). Each choice applies at once and the menu stays open, so the
-  project shows its new look while you pick.
+  *Hue and intensity*). Each choice applies at once and the menu stays open, so the project shows its new look while
+  you pick. The look of colored projects in the list (**Soft**, **Band** or **Edge**) is in Settings -> Appearance.
 - **Permissions ›** of a topic: the permission mode of its sessions and scheduled jobs (Global setting, Full access,
   Sandbox, Accept file edits, Ask me, Strict), applied at once, and the rules *Always allowed in this topic* that
   *Ask me* collected (**×** removes one). See [Security](15-security.md).
