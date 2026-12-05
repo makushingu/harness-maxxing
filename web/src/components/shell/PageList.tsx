@@ -304,8 +304,8 @@ export function ListHead({ label, icon: Icon, search, children }: { label: strin
   const glassLabel = search ? search.placeholder || t('common.search') : t('palette.open')
   return (
     <>
-    <div className={cn('flex min-h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-sidebar-border pr-2', touch ? 'pl-1.5' : 'pl-4')}>
-      {/* touch: the list is the only level of the drawer (the menu is the tab bar, TouchTabBar.tsx), so no ‹ back */}
+    <div className="flex min-h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-sidebar-border pr-2 pl-4">
+      {/* touch: the list is the only level of the drawer (the menu is the tab bar, TouchTabBar.tsx), so no ‹ back: same inset as on a computer */}
       {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
       <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{label}</h2>
       {/* the search, facing the title: the list's filter, or (touch, a list without one) the search of the app */}

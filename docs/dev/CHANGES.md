@@ -7,6 +7,17 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Touch shell pinned to the visual viewport: `lib/mobile-viewport.ts` also sets `--vv-top` (visual viewport offsetTop);
+  `globals.css` makes `html[data-compact] .mx-shell` (pointer: coarse) `position: fixed`, `top: var(--vv-top)`,
+  `height: var(--vvh)`, as `MobileOverlay` does for a session (`top`, not a transform, so the session layer inside
+  keeps the viewport as its containing block). iOS slid the page up for the keyboard and took the header away on
+  Jarvis and agent chats.
+- No page drag on touch screens: `lib/mobile-viewport.ts` `useNoPageDrag` cancels a one-finger `touchmove` whose
+  target has no ancestor scrolling along the move's axis (fields, `input` and `[data-pinch]` excepted); `html` and
+  `body` get `overflow: hidden; overscroll-behavior: none` under `html[data-compact]` (pointer: coarse).
+- App-like touch chrome (`globals.css`, pointer: coarse): no tap highlight; `user-select: none` + `-webkit-touch-callout:
+  none` on buttons, tabs, menu items, labels, `header`, `nav`, the tab bar and in-app links (`a` not `http`/`mailto:`),
+  fields restored to `text`.
 - `logs.redact`: the URL-credentials pattern bounds its scheme (`[a-z0-9+.-]{0,63}`): unbounded, `\b` matches at every
   `a.`/`a-` of a long run and each start rescanned the run (40 KB = 6 s holding the GIL). Test in `test_logs.py`.
 - Red alerts only for real problems: `feed.agent_alerts` (the `alerts` of an agent, red badge of the list, `errs` of
@@ -32,8 +43,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - Touch tab bar (web only): `components/shell/TouchTabBar.tsx` (`data-testid=touch-tabbar`, tabs `tab-jarvis` if
   `jarvis_feature`, `tab-sessions`, `tab-agents` if `agents_page`, `tab-apps`; `data-tour` = the testid) in place of
   the menu level of the touch drawer. AppShell puts it under `main` (`data-shell`, `main` gets `--safe-bottom-ui: 0px`);
-  the sessions' `MobileOverlay` renders its own, and `html:has([data-testid='touch-session']) .mx-tabbar[data-shell]`
-  hides the shell's. `globals.css`: `--mx-safe-bar`, `--mx-tabbar-h` (only under `html[data-compact]:not([data-kbd-open])`,
+  the sessions' `MobileOverlay` renders its own (side insets on its body only, `--safe-bottom-ui: 0px`), and `html:has([data-testid='touch-session']) .mx-tabbar[data-shell]`
+  hides the shell's. `globals.css`: `--mx-tabbar-pb` (the bottom inset, counted only by the bar: `max(inset - 22px, 4px)`, 48px of tabs), `--mx-tabbar-h` (only under `html[data-compact]:not([data-kbd-open])`,
   read by the toasts and the guide's card), hidden under `html[data-kbd-open]`. `TouchNav.tsx`: the drawer holds only the
   page's list (`Panel` = `'sessions' | 'list' | null`, no `'app'` level, no `fromMenu`/`settled` logic, no
   `.mx-level-*` animations); `Sidebar`'s `drawer` prop and `PageList`'s ‹ back button are gone. `AppsPanel.tsx` on

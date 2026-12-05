@@ -80,9 +80,10 @@
   /* Bottom inset for bars: the home indicator may overlap the last pixels (like native tab bars),
      otherwise an installed PWA shows an empty band under the tabs (iPhone inset = 34px). */
   --safe-bottom-ui: max(calc(var(--safe-bottom) - 20px), 0px);
-  /* the tab bar's own bottom inset (TouchTabBar.tsx): the whole home indicator area, like a native tab bar, and a
-     little air on a screen without one; kept when the page sets --safe-bottom-ui to 0 above the bar */
-  --mx-safe-bar: max(var(--safe-bottom), 6px);
+  /* the tab bar's own bottom inset (TouchTabBar.tsx), counted once and only there: the home indicator (iPhone inset
+     34px, the indicator itself in its lowest ~13px) may sit under the lower part of it, so the labels end just above
+     the indicator like a native app; 4px of air on a screen without one (Safari with its toolbar, Android, iPad) */
+  --mx-tabbar-pb: max(calc(var(--safe-bottom) - 22px), 4px);
   /* bottom of the layout hidden by the on-screen keyboard (iOS), visual viewport height: src/lib/mobile-viewport.ts */
   --kbd-inset: 0px;
   --header-h: 56px;
@@ -91,7 +92,7 @@
 /* Touch layout: the tab bar at the bottom (components/shell/TouchTabBar.tsx), out of the way while the keyboard is up;
    --mx-tabbar-h lifts what floats above the bottom edge (toasts). */
 html[data-compact]:not([data-kbd-open]) {
-  --mx-tabbar-h: calc(52px + var(--mx-safe-bar));
+  --mx-tabbar-h: calc(48px + var(--mx-tabbar-pb));
 }
 html[data-kbd-open] .mx-tabbar {
   display: none;
@@ -261,6 +262,39 @@ html:not([data-compact]) .mx-content {
   background: var(--background);
 }
 html[data-compact] .mx-shell { background: var(--background); }
+/* Touch screens: the shell follows the visual viewport (lib/mobile-viewport.ts), like a session's full-screen layer:
+   iOS does not shrink the page for the keyboard, it slides it up, which took the header off screen on every page
+   with a message box (Jarvis, an agent). `top`, not a transform: a transform would become the containing block of
+   the fixed layers inside (a session's layer pins itself the same way). */
+@media (pointer: coarse) {
+  /* nothing to scroll or bounce at the page level (lib/mobile-viewport.ts cancels the drags iOS would still do) */
+  html[data-compact],
+  html[data-compact] body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  /* Like an app, not a page: no grey flash on a tap, and a long press on the interface (a tab, a button, a header,
+     a row that opens a page of the app) neither selects its text nor opens the browser's link preview. Text you read
+     (messages, files), links to the web and every field keep both. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  :is(button, [role='button'], [role='tab'], [role='menuitem'], [role='option'], label, header, nav, .mx-tabbar, a:not([href^='http'], [href^='mailto:'])) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  :is(input, textarea, select, [contenteditable='true'], [contenteditable='']) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  html[data-compact] .mx-shell {
+    position: fixed;
+    inset: var(--vv-top, 0px) 0 auto 0;
+    height: var(--vvh, 100dvh);
+  }
+}
 
 html[data-material='glass'] {
   --glass-blur: 22px;

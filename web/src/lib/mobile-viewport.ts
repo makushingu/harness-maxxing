@@ -6,6 +6,9 @@
 //   button, iOS's Done): what folds away for typing (the tabs, the place row) comes back with that, not on the blur.
 // - --kbd-inset = how much of the layout viewport the keyboard hides at the bottom (iOS does not resize the
 //   page for it, Android does and the value stays 0): bottom sheets sit on top of the keyboard instead of under it.
+// - --vvh / --vv-top = the visual viewport (height, offset in the layout viewport): the touch shell (.mx-shell,
+//   globals.css) and a session's full-screen layer (pages/sessions MobileOverlay) are pinned to it, so their header
+//   stays on screen while iOS slides the page up for the keyboard.
 // - iOS scrolls the whole document to show a focused field and sometimes leaves it there once the keyboard
 //   is gone (also after the app comes back from the background): the fixed bars then float a few pixels up
 //   until the next scroll. The document itself never scrolls in this app, so it is put back at 0.
@@ -42,8 +45,62 @@ function useNoPinchZoom() {
   }, [])
 }
 
+/** The page itself never scrolls here, but iOS still drags the whole document (and bounces it) when a finger moves on
+ *  something that does not scroll: the tab bar, a header, an empty area. Such a move is cancelled when nothing under
+ *  the finger can scroll along its axis; a list, a chat, a text field, a pinch surface or a two-finger move keep
+ *  theirs (the gestures coded in JS - swipes, drawers, drags - still get every touch event). */
+function useNoPageDrag() {
+  React.useEffect(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches) return
+    let x = 0
+    let y = 0
+    let axis: 'x' | 'y' | null = null
+    let free = false // this touch started on something that scrolls (or edits) along the axis: leave it alone
+    const scrolls = (el: Element, a: 'x' | 'y') => {
+      const st = getComputedStyle(el)
+      const o = a === 'y' ? st.overflowY : st.overflowX
+      if (o !== 'auto' && o !== 'scroll') return false
+      return a === 'y' ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1
+    }
+    const canMove = (start: EventTarget | null, a: 'x' | 'y') => {
+      for (let el = start instanceof Element ? start : null; el && el !== document.body; el = el.parentElement) {
+        if (isField(el) || el.matches(`input, [${PINCH_ATTR}]`)) return true
+        if (scrolls(el, a)) return true
+      }
+      return false
+    }
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0]
+      x = t.clientX
+      y = t.clientY
+      axis = null
+      free = false
+    }
+    const onMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || !e.cancelable) return
+      if (!axis) {
+        const t = e.touches[0]
+        const dx = Math.abs(t.clientX - x)
+        const dy = Math.abs(t.clientY - y)
+        if (dx < 3 && dy < 3) return
+        axis = dx > dy ? 'x' : 'y'
+        free = canMove(e.target, axis)
+      }
+      if (!free) e.preventDefault()
+    }
+    const opts = { passive: false } as const
+    document.addEventListener('touchstart', onStart, { passive: true })
+    document.addEventListener('touchmove', onMove, opts)
+    return () => {
+      document.removeEventListener('touchstart', onStart)
+      document.removeEventListener('touchmove', onMove)
+    }
+  }, [])
+}
+
 export function useMobileViewport() {
   useNoPinchZoom()
+  useNoPageDrag()
   React.useEffect(() => {
     if (!window.matchMedia('(pointer: coarse)').matches) return
     const root = document.documentElement
@@ -65,6 +122,7 @@ export function useMobileViewport() {
       const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
       root.style.setProperty('--kbd-inset', `${inset}px`)
       root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
+      root.style.setProperty('--vv-top', `${Math.round(vv.offsetTop)}px`)
       if (window.innerWidth !== width) {
         width = window.innerWidth // turned: another tallest height
         full = vv.height

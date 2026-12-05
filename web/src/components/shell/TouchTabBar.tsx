@@ -22,7 +22,7 @@ import { useTouchNav } from './TouchNav'
 const under = (path: string, to: string) => path === to || path.startsWith(to + '/')
 
 const tabClass =
-  'relative flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground outline-none transition-colors active:text-foreground focus-visible:text-foreground [&>svg]:size-[22px] [&>svg]:[stroke-width:1.7]'
+  'relative flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 pt-2 pb-0.5 text-[11px] font-medium text-muted-foreground outline-none transition-colors active:text-foreground focus-visible:text-foreground [&>svg]:size-[22px] [&>svg]:[stroke-width:1.7]'
 
 function Tab({ label, icon: Icon, active, onClick, badge, testid }: { label: TKey; icon: React.ElementType; active?: boolean; onClick: () => void; badge?: React.ReactNode; testid: string }) {
   const t = useT()
@@ -60,7 +60,7 @@ export function TouchTabBar({ shell }: { shell?: boolean }) {
   const jarvis = !!s?.jarvis_feature
   const agents = s ? !!s.agents_page : true
   return (
-    <nav aria-label={t('shell.navigation')} data-testid="touch-tabbar" data-tour="touch-tabbar" data-shell={shell || undefined} className="mx-tabbar flex shrink-0 items-stretch border-t border-border bg-background/95 pr-[var(--safe-right)] pb-[var(--mx-safe-bar)] pl-[var(--safe-left)]">
+    <nav aria-label={t('shell.navigation')} data-testid="touch-tabbar" data-tour="touch-tabbar" data-shell={shell || undefined} className="mx-tabbar flex shrink-0 items-stretch border-t border-border bg-background/95 pr-[var(--safe-right)] pb-[var(--mx-tabbar-pb)] pl-[var(--safe-left)]">
       {jarvis && <Tab testid="tab-jarvis" label="nav.jarvis" icon={JarvisIcon} active={!appsOpen && under(pathname, '/jarvis')} onClick={go('/jarvis')} />}
       <Tab
         testid="tab-sessions"
