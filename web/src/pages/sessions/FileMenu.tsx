@@ -65,6 +65,8 @@ export function FileMenu({ scope, onQuote, onSend, onNew }: FileMenuProps) {
         <DropdownMenuItem onSelect={() => void downloadFile(path)}>
           <Download /> {t('files.download')}
         </DropdownMenuItem>
+        {/* the quote actions, grouped like the Quote pill of a reply (QuoteActions) */}
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => setTimeout(() => onQuote(path), 0)} data-testid="file-menu-quote">
           <Quote className="!text-primary" /> {t('sessions.quote.action')}
         </DropdownMenuItem>
