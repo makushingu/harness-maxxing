@@ -23,6 +23,7 @@ Improved:
 Fixed:
 - **Themes: installing a theme twice at once, or while a browser lists the themes, no longer shows it as missing.** The installed theme is read back while the install still holds its lock, and a theme read while its folder is being swapped is no longer kept in the cache as broken (reported in #199).
 - **Windows layout: the project buttons are a filter, they no longer change your open sessions.** Each project space used to keep its own set of open sessions, and the Sessions window reopened the session it showed the last time: switching to the Windows layout could bring back sessions closed days ago, which then stayed open in the other layouts and on your other devices. Now the open sessions are one list, the same in every layout and on every device: a project's space only keeps the sessions of other projects off the screen, and they come back where they were with *All* or when you leave the Windows layout.
+- **Zones: a session dragged by its grip drops on the lower session of a stack too, and splits its own stack.** Dropping on the lower of two stacked sessions did nothing; dropping a stacked session beside itself now takes it out of the stack. The orange line no longer runs along the dragged session itself, and a session alone shows none over itself.
 
 ## 2.0.1 - 2026-12-04
 

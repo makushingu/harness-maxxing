@@ -147,7 +147,8 @@ function ColumnShell({ col, index, count, variant, place, children }: { col: Col
   const size = place?.n ?? 1
   const groupKey = place?.top ?? col.key
   // beside the whole strip column: the line runs along every session of it, not only the one under the pointer
-  const beside = useSessionsUI((s) => (s.dropBeside?.top === groupKey ? s.dropBeside.side : null))
+  // (not along the dragged session itself: it leaves that column, the line marks where the others stay)
+  const beside = useSessionsUI((s) => (s.dropBeside?.top === groupKey && s.dragging !== col.key ? s.dropBeside.side : null))
   // widened by hand to read: the conversation and the composer use the whole width (otherwise 860 px at most)
   // a half column fixes every width of the strip (index.tsx template): no resize handle, no hand width
   const halfShown = useSessionsUI((s) => s.cols.some((c) => c.half))
@@ -161,14 +162,22 @@ function ColumnShell({ col, index, count, variant, place, children }: { col: Col
       aria-label={`Column ${index + 1}`}
       onFocusCapture={() => isCol && focus(col.key)}
       onPointerDownCapture={() => isCol && focus(col.key)}
+      // a dragenter left alone makes Chromium refuse the drop on the lower session of a stack: accept it here too
+      onDragEnter={(e) => isCol && isColDrag(e) && !(useSessionsUI.getState().dragging === col.key && size < 2) && e.preventDefault()}
       onDragOver={(e) => {
         if (!isCol || !isColDrag(e)) return
+        const ui = useSessionsUI.getState()
+        const self = ui.dragging === col.key
+        // a session alone, over itself: nowhere to go (no line, no drop)
+        if (self && size < 2) {
+          if (ui.dropBeside?.top === groupKey) ui.setDropBeside(null)
+          return
+        }
         e.preventDefault()
         const r = ref.current!.getBoundingClientRect()
-        const ui = useSessionsUI.getState()
         // upper third of a stack's top session / lower third of its last one: stack above / under it, while the
-        // column holds fewer than MAX_STACK
-        const room = size < MAX_STACK
+        // column holds fewer than MAX_STACK (never over the dragged session itself)
+        const room = size < MAX_STACK && !self
         const v = room && rank === size - 1 && e.clientY > r.top + r.height * 0.66 ? 'below' : room && rank === 0 && e.clientY < r.top + r.height * 0.34 ? 'above' : null
         ui.setDropStack(v ? { key: col.key, side: v } : null)
         ui.setDropBeside(v ? null : { top: groupKey, side: e.clientX < r.left + r.width / 2 ? 'left' : 'right' })
@@ -187,7 +196,15 @@ function ColumnShell({ col, index, count, variant, place, children }: { col: Col
         const side = dropSide ?? (ui.dropBeside?.top === groupKey ? ui.dropBeside.side : null)
         ui.setDropStack(null)
         ui.setDropBeside(null)
-        if (!key || key === col.key) return
+        if (!key) return
+        if (key === col.key) {
+          // over itself in a stack: out of it, beside the sessions left there
+          const cols = ui.cols
+          const [start, end] = groupAt(cols, cols.findIndex((c) => c.key === key))
+          const other = cols.slice(start, end + 1).find((c) => c.key !== key)
+          if (other) ui.moveBeside(key, other.key, side === 'left' ? 'left' : 'right')
+          return
+        }
         if (side === 'below') return ui.stack(key, col.key)
         if (side === 'above') return ui.stackAbove(key, col.key)
         // beside the whole strip column (a stack stays a stack)
