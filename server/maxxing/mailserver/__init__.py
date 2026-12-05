@@ -15,7 +15,7 @@ from . import checks, journal, store, system
 from .store import MailServerError
 
 __all__ = ["MailServerError", "status", "install", "uninstall", "check", "publish_dns", "add_domain",
-           "remove_domain", "set_relay", "create_mailbox", "set_password", "mailbox_password", "delete_mailbox", "connection"]
+           "remove_domain", "create_mailbox", "set_password", "mailbox_password", "delete_mailbox", "connection"]
 
 CF_COMMENT = "Harness Maxxing mail server"
 KINDS = {"A": "a", "MX": "mx", "SRV": "srv"}
@@ -65,9 +65,8 @@ def status() -> dict:
         system.reload("postfix")
         system.reload("dovecot")
     last = _last()
-    relay = store.relay()
     sending = last.get("sending") or {}
-    mode = "relay" if relay["host"] else "blocked" if sending.get("outbound25") is False else "direct"
+    mode = "blocked" if sending.get("outbound25") is False else "direct"
     domains = []
     for d in store.list_domains():
         found = (last.get("dns") or {}).get(d["name"]) or {}
@@ -75,10 +74,7 @@ def status() -> dict:
         for r in store.dns(d["name"], last.get("ip") or ""):
             k = _kind(r)
             f = found.get(k) or {}
-            ok = f.get("ok")
-            if k == "spf" and ok and relay["spf_include"] and f"include:{relay['spf_include']}" not in f.get("found", ""):
-                ok = False                                # the relay was set after the last check
-            rows.append({**r, "kind": k, "ok": ok, "found": f.get("found", "")})
+            rows.append({**r, "kind": k, "ok": f.get("ok"), "found": f.get("found", "")})
         need = [r["ok"] for r in rows if r["required"]]
         domains.append({**d, "cloudflare": bool((last.get("cloudflare") or {}).get(d["name"])),
                         "checked": found.get("checked"), "records": rows,
@@ -89,7 +85,7 @@ def status() -> dict:
             "sending": {"mode": mode, "outbound25": sending.get("outbound25"), "ptr": sending.get("ptr"),
                         "checked": sending.get("checked")},
             "receiving": {"public": None, "ports": None, "last": None, "checked": None, **(last.get("receiving") or {})},
-            "relay": relay, "queue": len(system.queue()), "domains": domains, "connection": connection()}
+            "queue": len(system.queue()), "domains": domains, "connection": connection()}
 
 
 def install(domain: str, host: str | None = None, replace: bool = False) -> dict:
@@ -185,9 +181,8 @@ def check(domain: str | None = None) -> dict:
     doms = [d for d in store.list_domains() if not domain or d["name"] == domain]
     if domain and not doms:
         raise MailServerError("not_found", f"{domain} is not a domain of this server", 404)
-    inc = store.relay()["spf_include"]
     with ThreadPoolExecutor(max_workers=6) as ex:
-        f_dns = {d["name"]: ex.submit(checks.dns, d["name"], host, ip, d["selector"], inc) for d in doms}
+        f_dns = {d["name"]: ex.submit(checks.dns, d["name"], host, ip, d["selector"]) for d in doms}
         f_zone = ex.submit(providers.cf_zones_of, [d["name"] for d in doms])
         f_send = None if domain else (ex.submit(checks.outbound25), ex.submit(checks.ptr, ip, host))
         now = int(time.time())
@@ -212,28 +207,6 @@ def publish_dns(domain: str) -> dict:
     _need()
     ip = checks.public_ipv4() or _last().get("ip") or ""
     return providers.cf_records(store.dns(domain, ip), comment=CF_COMMENT, update_own=True)
-
-
-def set_relay(host: str = "", port: int = 587, username: str = "", password: str | None = None,
-              spf_include: str = "") -> dict:
-    """Send through a relay (empty host: directly again). Refused when this machine cannot reach the relay's port
-    (hosting providers that block 25 often block 465 too). The SPF record changes with the relay: it is brought up
-    to date on the domains whose records Harness published on Cloudflare."""
-    _need()
-    host = (host or "").strip().lower()
-    if host and not system.dry() and not checks._open(host, int(port), 8):
-        raise MailServerError("unreachable", f"this server cannot reach {host} on port {port}: the hosting provider "
-                              "blocks that port, or the name is wrong. Try the relay's other port (587 or 2525).", 409)
-    before = store.relay()["spf_include"]
-    out = store.set_relay(host, port, username, password, spf_include)
-    if out["spf_include"] != before:
-        for name, on in (_last().get("cloudflare") or {}).items():
-            if on:
-                try:
-                    publish_dns(name)
-                except MailServerError:
-                    pass
-    return out
 
 
 def add_domain(name: str) -> dict:

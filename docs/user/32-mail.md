@@ -169,11 +169,10 @@ when you press **Check now**, **Check** or **Test again**.
   reading from a mail app), your domains, and the last message that came from outside. Harness sees the machine, not
   a firewall placed in front of it: if mail does not arrive, open ports 25, 587 and 993 for incoming traffic in the
   console of your hosting provider.
-- *Sending*: at install Harness tests whether this server may send to other mail servers (outgoing port 25). Most
-  hosting providers block it. Two ways out: **ask your hosting provider to open port 25** (a ticket or a form in its
-  console, often granted), then **Test again**; or send through a **relay**, a sending service that Gmail and the
-  others trust: create a key at Resend and paste it (**Another service** offers Brevo, Amazon SES, Mailgun, Cloudflare
-  or any SMTP relay). When port 25 is open, one setting is left: the **reverse DNS** of the server's address, set at
+- *Sending*: at install Harness tests whether this server may send to other mail servers (outgoing port 25). Many
+  hosting providers block it and only they can open it: **ask your hosting provider to open port 25** (a form in its
+  console, often named "Unblock ports" or "Limits", or a support ticket; usually granted), then **Test again**. When
+  port 25 is open, one setting is left: the **reverse DNS** of the server's address, set at
   your hosting provider to the server's mail name. Without it Gmail and Outlook refuse the mail.
 
 **Domains.** A domain is what comes after the `@`. DNS records tell the world that its mail arrives here. With the

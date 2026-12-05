@@ -1,17 +1,16 @@
 // Parts of the mail server page (MailServerPage.tsx): its one query (GET /api/mailserver, no network call behind it:
-// the answers of the last checks are kept), a domain's DNS records (publish, copy all, check), the relay form, the new
+// the answers of the last checks are kept), a domain's DNS records (publish, copy all, check), the new
 // mailbox form. Nothing is checked by itself: the buttons ask.
 import * as React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw, Upload } from 'lucide-react'
-import { Button, CopyButton, FormField, Input, SecretInput, Select, Spinner, StatusDot } from '@/components/ui'
+import { Check, ChevronDown, Copy, Plus, RefreshCw, Upload } from 'lucide-react'
+import { Button, CopyButton, FormField, Input, Select, Spinner, StatusDot } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import { api, errorMessage, seg } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 
-export type Relay = { host: string; port: number; username: string; password_set: boolean; spf_include: string }
 export type DnsRecord = { type: string; name: string; value: string; priority?: number; required: boolean; kind: 'a' | 'mx' | 'spf' | 'dkim' | 'dmarc' | 'srv'; ok: boolean | null; found: string }
 export type Domain = { name: string; selector: string; mailboxes: number; aliases: number; cloudflare: boolean; checked: number | null; ok: boolean | null; records: DnsRecord[] }
 export type Status = {
@@ -26,9 +25,8 @@ export type Status = {
   certificate: 'valid' | 'temporary'
   certificate_note: string
   versions: Record<string, string>
-  sending: { mode: 'direct' | 'relay' | 'blocked'; outbound25: boolean | null; ptr: { ok: boolean | null; found: string } | null; checked: number | null }
+  sending: { mode: 'direct' | 'blocked'; outbound25: boolean | null; ptr: { ok: boolean | null; found: string } | null; checked: number | null }
   receiving: { public: boolean | null; ports: Record<string, boolean> | null; last: { at: string; from: string } | null; checked: number | null }
-  relay: Relay
   queue: number
   domains: Domain[]
 }
@@ -174,97 +172,7 @@ function RecordTable({ domain, rows }: { domain: string; rows: DnsRecord[] }) {
   )
 }
 
-// ---- sending: relay -----------------------------------------------------------------------------------------------
-
-type Preset = 'resend' | 'brevo' | 'ses' | 'mailgun' | 'cloudflare' | 'other'
-// user: the fixed user name of the service (then only a key is asked). Cloudflare Email Sending listens on 465 only.
-export const PRESETS: Record<Preset, { label: string; host: string; port: number; user?: string; spf: string; keyUrl?: string }> = {
-  resend: { label: 'Resend', host: 'smtp.resend.com', port: 587, user: 'resend', spf: 'amazonses.com', keyUrl: 'https://resend.com/api-keys' },
-  brevo: { label: 'Brevo', host: 'smtp-relay.brevo.com', port: 587, spf: 'spf.brevo.com', keyUrl: 'https://app.brevo.com/settings/keys/smtp' },
-  ses: { label: 'Amazon SES', host: 'email-smtp.us-east-1.amazonaws.com', port: 587, spf: 'amazonses.com', keyUrl: 'https://console.aws.amazon.com/ses/home#/smtp' },
-  mailgun: { label: 'Mailgun', host: 'smtp.mailgun.org', port: 587, spf: 'mailgun.org', keyUrl: 'https://app.mailgun.com/' },
-  cloudflare: { label: 'Cloudflare', host: 'smtp.mx.cloudflare.net', port: 465, user: 'api_token', spf: '', keyUrl: 'https://dash.cloudflare.com/profile/api-tokens' },
-  other: { label: '', host: '', port: 587, spf: '' },
-}
-
-export function presetOf(r: Relay): Preset {
-  return (Object.keys(PRESETS) as Preset[]).find((k) => k !== 'other' && PRESETS[k].host === r.host) || 'other'
-}
-
-export const relayName = (r: Relay) => PRESETS[presetOf(r)].label || r.host
-
-/** simple: one service (Resend), one field (its key); "Another relay" opens the choice of services. */
-export function RelayForm({ current, domain, simple, onDone }: { current?: Relay; domain: string; simple?: boolean; onDone?: () => void }) {
-  const t = useT()
-  const qc = useQueryClient()
-  const [all, setAll] = React.useState(!simple)
-  const [preset, setPreset] = React.useState<Preset>(current?.host ? presetOf(current) : 'resend')
-  const P = PRESETS[preset]
-  const [host, setHost] = React.useState(current?.host || P.host)
-  const [port, setPort] = React.useState(String(current?.host ? current.port : P.port))
-  const [user, setUser] = React.useState(current?.username || P.user || '')
-  const [pw, setPw] = React.useState('')
-  const [spf, setSpf] = React.useState(current?.host ? current.spf_include : P.spf)
-  const pick = (k: Preset) => {
-    const n = PRESETS[k]
-    setPreset(k); setHost(n.host); setPort(String(n.port)); setUser(n.user || ''); setSpf(n.spf); setPw('')
-  }
-  const save = useMutation({
-    mutationFn: () => api.put<Relay>('/api/mailserver/relay', { host: host.trim(), port: Number(port) || 587, username: user.trim(), password: pw || undefined, spf_include: spf.trim() }),
-    onSuccess: () => { setPw(''); toast.success(t('mail.srv.relay.saved')); qc.invalidateQueries({ queryKey: K }); onDone?.() },
-    onError: (e) => toast.error(errorMessage(e)),
-  })
-  const fixedUser = !!P.user
-  const needPw = !current?.password_set || preset !== presetOf(current)
-  return (
-    <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-      {all && (
-        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('mail.srv.relay.service')}>
-          {(Object.keys(PRESETS) as Preset[]).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="radio"
-              aria-checked={preset === k}
-              onClick={() => pick(k)}
-              className={cn('h-8 rounded-full border px-3 text-[13px] transition-colors', preset === k ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground')}
-            >
-              {k === 'other' ? t('mail.srv.relay.other') : PRESETS[k].label}
-            </button>
-          ))}
-        </div>
-      )}
-      {preset !== 'other' && (
-        <ol className="grid list-decimal gap-1.5 pl-5 text-[13px] text-muted-foreground">
-          <li>{t('mail.srv.relay.step1', { name: P.label, domain })}</li>
-          <li>
-            {t(preset === 'cloudflare' ? 'mail.srv.relay.step2token' : fixedUser ? 'mail.srv.relay.step2key' : 'mail.srv.relay.step2smtp', { name: P.label })}
-            {P.keyUrl && <a href={P.keyUrl} target="_blank" rel="noreferrer" className="ml-1 inline-flex items-center gap-0.5 text-primary hover:underline">{t('mail.srv.relay.open', { name: P.label })}<ExternalLink className="size-3" /></a>}
-          </li>
-        </ol>
-      )}
-      {preset === 'cloudflare' && <p className="text-xs text-muted-foreground">{t('mail.srv.relay.cloudflareNote')}</p>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(preset === 'other' || preset === 'ses') && (
-          <FormField label={t('mail.srv.relay.host')} className={preset === 'other' ? '' : 'sm:col-span-2'}><Input value={host} onChange={(e) => setHost(e.target.value)} placeholder="smtp.example.com" /></FormField>
-        )}
-        {preset === 'other' && <FormField label={t('mail.srv.relay.port')}><Input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" /></FormField>}
-        {!fixedUser && <FormField label={t('mail.srv.relay.user')}><Input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" /></FormField>}
-        <FormField label={fixedUser ? t('mail.srv.relay.key', { name: P.label }) : t('mail.srv.relay.password')} hint={!needPw ? t('mail.srv.relay.kept') : undefined} className={fixedUser ? 'sm:col-span-2' : ''}>
-          <SecretInput value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" data-testid="mailsrv-relay-key" />
-        </FormField>
-        {preset === 'other' && (
-          <FormField label={t('mail.srv.relay.spf')} hint={t('mail.srv.relay.spfHint')} className="sm:col-span-2"><Input value={spf} onChange={(e) => setSpf(e.target.value)} placeholder="spf.example.com" /></FormField>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={!host.trim() || (needPw && !pw) || save.isPending} data-testid="mailsrv-relay-save">{save.isPending && <Spinner />} {t('mail.srv.relay.save')}</Button>
-        {onDone && <Button type="button" variant="ghost" onClick={onDone}>{t('common.cancel')}</Button>}
-        {!all && <Button type="button" variant="ghost" onClick={() => setAll(true)} data-testid="mailsrv-relay-all">{t('mail.srv.relay.another')}</Button>}
-      </div>
-    </form>
-  )
-}
+// ---- mailboxes ---------------------------------------------------------------------------------------------------
 
 export function BoxForm({ domains, onShown, onCancel }: { domains: string[]; onShown: (s: Shown) => void; onCancel?: () => void }) {
   const t = useT()

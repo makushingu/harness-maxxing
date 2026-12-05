@@ -34,7 +34,7 @@ def public_ipv4() -> str | None:
         return None
 
 
-def dns(domain: str, host: str, ip: str | None, selector: str, spf_include: str = "") -> dict[str, dict]:
+def dns(domain: str, host: str, ip: str | None, selector: str) -> dict[str, dict]:
     """{a, mx, spf, dkim, dmarc: {ok, found}}: is each record of the domain published as the server needs it?
     ok None = DNS could not be read."""
     out: dict[str, dict] = {}
@@ -46,8 +46,6 @@ def dns(domain: str, host: str, ip: str | None, selector: str, spf_include: str 
             out["mx"] = {"ok": host in mx, "found": ", ".join(mx)}
             spf = [t for t in _txt(c, domain) if t.lower().startswith("v=spf1")]
             ok = len(spf) == 1 and any(k in spf[0].split() for k in ("mx", f"a:{host}", f"ip4:{ip}"))
-            if ok and spf_include:                       # with a relay, the record also names the relay
-                ok = f"include:{spf_include}" in spf[0].split()
             out["spf"] = {"ok": ok, "found": " | ".join(spf)}
             dk = [t for t in _txt(c, f"{selector}._domainkey.{domain}") if "p=" in t]
             out["dkim"] = {"ok": bool(dk), "found": (dk[0][:60] + "...") if dk else ""}

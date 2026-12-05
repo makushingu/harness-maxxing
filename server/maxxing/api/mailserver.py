@@ -1,5 +1,5 @@
 """The mail server of this installation (mailboxes on the user's domain, hosted here): install, domains and their DNS,
-mailboxes, aliases, relay, queue, log. See docs/dev/API.md#mail-server."""
+mailboxes, aliases, queue, log. See docs/dev/API.md#mail-server."""
 from __future__ import annotations
 
 import asyncio
@@ -51,14 +51,6 @@ class PasswordIn(BaseModel):
 class AliasIn(BaseModel):
     source: str
     targets: list[str]
-
-
-class RelayIn(BaseModel):
-    host: str = ""
-    port: int = 587
-    username: str = ""
-    password: Optional[str] = None
-    spf_include: str = ""
 
 
 @router.get("")
@@ -139,12 +131,6 @@ async def post_alias(body: AliasIn):
 async def delete_alias(source: str):
     await _run(store.remove_alias, source)
     return {"ok": True}
-
-
-@router.put("/relay")
-async def put_relay(body: RelayIn):
-    """Send through a relay; an empty host sends directly again. password null keeps the one already set."""
-    return await _run(mailserver.set_relay, body.host, body.port, body.username, body.password, body.spf_include)
 
 
 @router.get("/queue", dependencies=[Depends(_installed)])

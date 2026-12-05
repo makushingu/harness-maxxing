@@ -169,7 +169,6 @@ def render(host: str) -> None:
     _backup(etc() / "mailname")
     (etc() / "mailname").write_text(host + "\n")
     store.apply(reload=False)
-    set_postfix(store.relay_conf())
 
 
 def set_postfix(values: dict[str, str]) -> bool:

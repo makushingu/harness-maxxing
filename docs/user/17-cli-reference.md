@@ -343,7 +343,6 @@ one action). Harness creates them from a session; the definition is JSON (see th
 | `maxxing mailserver check [DOMAIN]` | check now: the DNS of a domain, or everything with sending and receiving |
 | `maxxing mailserver box list\|add\|remove\|password ADDRESS [--show-password] [--purge]` | mailboxes (a password on stdin, else generated and kept in Keys) |
 | `maxxing mailserver alias list\|set SOURCE TARGET[,TARGET]\|remove SOURCE` | aliases and forwards (`@example.com` = every other address) |
-| `maxxing mailserver relay --host H [--port 587] [--user U] [--spf-include X]` / `--off` | send through a relay (password on stdin) or directly |
 | `maxxing mailserver domain add\|remove NAME`, `logs [--tail N] [--raw]`, `uninstall --yes [--purge]` | more domains, the mail log (one line per message: received, sent, waiting, failed, refused; `--raw` = the system log), stop the server (the mail stays unless `--purge`) |
 | `printf %s "$PW" \| maxxing mail add ADDRESS [--imap HOST[:PORT]] [--smtp HOST[:PORT]]` | add a mailbox (password on stdin) |
 

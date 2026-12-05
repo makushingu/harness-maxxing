@@ -1,5 +1,5 @@
 """`maxxing mailserver`: the mail server of this installation (mailboxes on your own domain, hosted here): install,
-domains and DNS, mailboxes, aliases, relay. Passwords never go to the terminal unless asked (--show-password): they
+domains and DNS, mailboxes, aliases. Passwords never go to the terminal unless asked (--show-password): they
 are kept in the Keys vault (key of the E-mail page)."""
 from __future__ import annotations
 
@@ -43,12 +43,6 @@ def _configure(p) -> None:
     al.add_argument("verb", choices=["list", "set", "remove"])
     al.add_argument("source", nargs="?", help="hello@example.com, or @example.com for every other address")
     al.add_argument("targets", nargs="?")
-    rl = sub.add_parser("relay", help="send through a relay (password on stdin); --off to send directly")
-    rl.add_argument("--host")
-    rl.add_argument("--port", type=int, default=587)
-    rl.add_argument("--user", default="")
-    rl.add_argument("--spf-include", default="", help="the relay's SPF include (e.g. amazonses.com)")
-    rl.add_argument("--off", action="store_true")
     for sp in sub.choices.values():
         sp.add_argument("--json", action="store_true")
 
@@ -78,10 +72,10 @@ def _status(st: dict) -> None:
     sv = st["services"]
     print(f"mail server {st['host']} ({', '.join(f'{k} ' + ('up' if v else 'DOWN') for k, v in sv.items())}; "
           f"certificate {st['certificate']})")
-    s, r = st["sending"], st["relay"]
-    how = {"relay": f"through the relay {r['host']}:{r['port']}", "direct": "directly (port 25)",
-           "blocked": "BLOCKED: outgoing port 25 is closed here: ask the hosting provider to open it, or set a relay "
-                      "(maxxing mailserver relay --host ...)"}
+    s = st["sending"]
+    how = {"direct": "directly (port 25)",
+           "blocked": "BLOCKED: outgoing port 25 is closed here: ask the hosting provider of this server to open it "
+                      "(its console or its support), then maxxing mailserver check"}
     print(f"  sending: {how[s['mode']]}; {st['queue']} message(s) waiting")
     rc = st["receiving"]
     if rc["public"] is False:
@@ -210,18 +204,6 @@ def _handler(a) -> int:
                 store.remove_alias(a.source or "")
                 print(f"alias {a.source} removed")
             return 0
-        if a.action == "relay":
-            if a.off:
-                mailserver.set_relay("")
-                print("relay off: mail leaves directly (port 25)")
-            elif a.host:
-                r = mailserver.set_relay(a.host, a.port, a.user, _stdin(), a.spf_include)
-                print(f"mail leaves through {r['host']}:{r['port']}"
-                      + (f"; add include:{r['spf_include']} to the SPF record (maxxing mailserver dns DOMAIN)"
-                         if r["spf_include"] else ""))
-            else:
-                _json(store.relay())
-            return 0
     except mailserver.MailServerError as e:
         print(f"mailserver: {e.message}", file=sys.stderr)
         return 1
@@ -229,4 +211,4 @@ def _handler(a) -> int:
 
 
 cli.register("mailserver", "the mail server of this installation: mailboxes on your own domain (install, DNS, "
-             "mailboxes, aliases, relay)", _configure, _handler)
+             "mailboxes, aliases)", _configure, _handler)

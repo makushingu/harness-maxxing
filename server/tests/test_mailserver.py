@@ -104,7 +104,7 @@ def test_mailboxes_aliases_and_the_maps(ms):
     assert "hello@example.com out@example.net" in aliases and "bob@" not in _etc("mailboxes")
 
 
-def test_dns_records_follow_the_relay(ms):
+def test_dns_records(ms):
     mailserver.install("example.com")
     rec = {(r["type"], r["name"]): r for r in store.dns("example.com", "203.0.113.7")}
     assert rec[("A", "mail.example.com")]["value"] == "203.0.113.7"
@@ -113,27 +113,24 @@ def test_dns_records_follow_the_relay(ms):
     sel = store.domain("example.com")["selector"]
     assert rec[("TXT", f"{sel}._domainkey.example.com")]["value"].startswith("v=DKIM1; k=rsa; p=MII")
     assert not rec[("SRV", "_imaps._tcp.example.com")]["required"]
-    out = mailserver.set_relay("smtp.relay.example", 465, "user", "secret", "relay.example")
-    assert out["password_set"] and "secret" not in json.dumps(out)
-    assert store.relay_conf() == {"relayhost": "[smtp.relay.example]:465", "smtp_sasl_auth_enable": "yes",
-                                  "smtp_tls_wrappermode": "yes", "smtp_tls_security_level": "encrypt"}
-    assert _etc("relay_password") == "[smtp.relay.example]:465 user:secret\n"
-    assert stat.S_IMODE((store.etc() / "relay_password").stat().st_mode) == 0o600
-    assert "include:relay.example" in next(r["value"] for r in store.dns("example.com") if r["value"].startswith("v=spf1"))
-    assert mailserver.status()["sending"]["mode"] == "relay"
-    mailserver.set_relay("smtp.relay.example", 587, "user", None, "relay.example")        # None keeps the password
-    assert _etc("relay_password") == "[smtp.relay.example]:587 user:secret\n"
-    mailserver.set_relay("")
-    assert store.relay_conf()["relayhost"] == "" and _etc("relay_password") == "" and not store.relay()["password_set"]
-    with pytest.raises(store.MailServerError):
-        mailserver.set_relay("smtp.relay.example", 1234)
+
+
+def test_an_install_that_had_a_relay_sends_directly_again(ms):
+    mailserver.install("example.com")
+    store.set_setting("relay_host", "smtp.relay.example")
+    store.set_setting("relay_password", "secret")
+    (store.etc() / "relay_password").write_text("[smtp.relay.example]:587 user:secret\n")
+    assert store._drop_relay()["relayhost"] == ""                         # the Postfix parameters to reset
+    assert not (store.etc() / "relay_password").exists() and store.setting("relay_host") == ""
+    assert store.setting("relay_password") == "" and store._drop_relay() == {}
+    assert "relay" not in mailserver.status() and "relayhost" not in (system.CONF / "main.cf").read_text()
 
 
 def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
     mailserver.install("example.com")
     calls = []
 
-    def dns(domain, host, ip, selector, inc=""):
+    def dns(domain, host, ip, selector):
         calls.append(domain)
         return {k: {"ok": k != "dmarc", "found": "v=spf1 mx ~all" if k == "spf" else ""} for k in ("a", "mx", "spf", "dkim", "dmarc")}
     monkeypatch.setattr(checks, "dns", dns)
@@ -148,9 +145,8 @@ def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
     assert st["domains"][0]["ok"] is True and st["sending"]["mode"] == "direct" and st["sending"]["ptr"]["ok"] is False
     assert st["receiving"]["ports"] == {"25": True, "587": True, "993": True} and st["receiving"]["checked"]
     assert st["receiving"]["last"] is None and st["receiving"]["public"] in (True, False)
-    mailserver.set_relay("smtp.relay.example", 587, "u", "p", "relay.example")
-    spf = next(r for r in mailserver.status()["domains"][0]["records"] if r["kind"] == "spf")
-    assert spf["ok"] is False                                            # the published SPF does not name the new relay
+    monkeypatch.setattr(checks, "outbound25", lambda: False)
+    assert mailserver.check()["sending"]["mode"] == "blocked"            # the hosting provider closes port 25
     with pytest.raises(store.MailServerError) as e:
         mailserver.check("example.org")
     assert e.value.code == "not_found"
@@ -239,9 +235,7 @@ def test_api(ms, client):
     assert client.post("/api/mailserver/aliases", json={"source": "hi@example.com", "targets": ["ann@example.com"]}).status_code == 200
     assert "hi@example.com" in [a["source"] for a in client.get("/api/mailserver/aliases").json()]
     assert client.delete("/api/mailserver/aliases/hi@example.com").json() == {"ok": True}
-    r = client.put("/api/mailserver/relay", json={"host": "smtp.relay.example", "username": "u", "password": "p"}).json()
-    assert r["host"] == "smtp.relay.example" and "password" not in r
-    assert client.get("/api/mailserver").json()["sending"]["mode"] == "relay"
+    assert client.put("/api/mailserver/relay", json={"host": "smtp.relay.example"}).status_code in (404, 405)
     assert client.get("/api/mailserver/queue").json() == [] and client.get("/api/mailserver/logs").json() == {"logs": "", "events": []}
     assert client.post("/api/mailserver/domains", json={"name": "example.org"}).json()["name"] == "example.org"
     assert client.delete("/api/mailserver/domains/example.org").json() == {"ok": True}

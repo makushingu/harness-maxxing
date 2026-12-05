@@ -58,11 +58,3 @@ postscreen_greet_action = enforce
 smtpd_milters = inet:127.0.0.1:8891
 non_smtpd_milters = $smtpd_milters
 milter_default_action = accept
-
-# Relay (empty = direct delivery on port 25; set by Harness)
-relayhost =
-smtp_sasl_auth_enable = no
-smtp_sasl_password_maps = texthash:__ROOT__/etc/relay_password
-smtp_sasl_security_options = noanonymous
-smtp_sasl_tls_security_options = noanonymous
-smtp_tls_wrappermode = no

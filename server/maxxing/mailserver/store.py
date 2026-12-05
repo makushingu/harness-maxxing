@@ -1,4 +1,4 @@
-"""The mail server's data: domains, mailboxes, aliases, relay (a SQLite file, the source of truth) and the map files
+"""The mail server's data: domains, mailboxes, aliases (a SQLite file, the source of truth) and the map files
 Postfix, Dovecot and OpenDKIM read, written again from it after every change.
 
 Everything lives in one folder (`root()`, /var/lib/maxxing-mail): email.db, etc/ (maps, DKIM keys), mail/ (Maildirs),
@@ -20,7 +20,6 @@ DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 LOCAL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$")
 EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{3,253}$")
 RESERVED = ("postmaster", "abuse")
-RELAY_PORTS = (587, 465, 2525, 25)
 
 
 class MailServerError(Exception):
@@ -204,45 +203,11 @@ def remove_domain(name: str) -> None:
     apply()
 
 
-# ---- relay -------------------------------------------------------------------------------------------------------
-
-def relay() -> dict:
-    return {"host": setting("relay_host"), "port": int(setting("relay_port", "587") or 587),
-            "username": setting("relay_user"), "password_set": bool(setting("relay_password")),
-            "spf_include": setting("relay_spf_include")}
-
-
-def set_relay(host: str = "", port: int = 587, username: str = "", password: str | None = None,
-              spf_include: str = "") -> dict:
-    """Send through a relay; an empty host sends directly again. password None keeps the one already set."""
-    host = (host or "").strip().lower()
-    if host and not re.match(r"^[a-z0-9.-]{3,253}$", host):
-        raise MailServerError("invalid", f"not a host name: {host!r}")
-    if int(port) not in RELAY_PORTS:
-        raise MailServerError("invalid", "relay ports: 587 (STARTTLS), 465 (TLS), 2525 or 25")
-    spf_include = (spf_include or "").strip().lower()
-    if spf_include and not re.match(r"^[a-z0-9._-]{3,253}$", spf_include):
-        raise MailServerError("invalid", f"not an SPF include: {spf_include!r}")
-    if any(ch in (username or "") + (password or "") for ch in "\r\n"):
-        raise MailServerError("invalid", "the relay's user name and password are one line each")
-    set_setting("relay_host", host)
-    set_setting("relay_port", str(int(port)))
-    set_setting("relay_user", (username or "").strip() if host else "")
-    set_setting("relay_spf_include", spf_include if host else "")
-    if not host:
-        set_setting("relay_password", "")
-    elif password is not None:
-        set_setting("relay_password", password)
-    apply()
-    return relay()
-
-
 def dns(name: str, ip: str = "") -> list[dict]:
     """The DNS records the domain needs. ip: the server's public address (the A record of the mail host)."""
     d = domain(name)
     n, h = d["name"], host()
-    inc = setting("relay_spf_include")
-    spf = "v=spf1 mx" + (f" a:{h}" if not h.endswith("." + n) else "") + (f" include:{inc}" if inc else "") + " ~all"
+    spf = "v=spf1 mx" + (f" a:{h}" if not h.endswith("." + n) else "") + " ~all"
     rows = []
     if ip:
         rows.append({"type": "A", "name": h, "value": ip, "required": True})
@@ -395,14 +360,17 @@ def _write(path: Path, text: str, mode: int = 0o644, group: str | None = None) -
     return True
 
 
-def relay_conf() -> dict[str, str]:
-    """The Postfix parameters the relay decides."""
-    r = relay()
-    on = bool(r["host"])
-    return {"relayhost": f"[{r['host']}]:{r['port']}" if on else "",
-            "smtp_sasl_auth_enable": "yes" if on and r["username"] else "no",
-            "smtp_tls_wrappermode": "yes" if on and r["port"] == 465 else "no",
-            "smtp_tls_security_level": "encrypt" if on and r["port"] in (465, 587) else "may"}
+def _drop_relay() -> dict[str, str]:
+    """Relays are gone (mail leaves directly, port 25): an install that had one set goes back to direct delivery.
+    The Postfix parameters to reset, {} when there is nothing to undo."""
+    f = etc() / "relay_password"
+    if not f.exists() and not setting("relay_host"):
+        return {}
+    f.unlink(missing_ok=True)
+    with db() as c:
+        c.execute("DELETE FROM settings WHERE key LIKE 'relay_%'")
+    return {"relayhost": "", "smtp_sasl_auth_enable": "no", "smtp_tls_wrappermode": "no",
+            "smtp_tls_security_level": "may"}
 
 
 def apply(reload: bool = True) -> dict:
@@ -431,9 +399,7 @@ def apply(reload: bool = True) -> dict:
     changed |= _write(e / "aliases", "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
     changed |= _write(e / "senders", "".join(f"{k} {','.join(v)}\n" for k, v in sorted(senders.items())))
     _write(e / "passwd", "".join(x + "\n" for x in passwd), 0o640, "dovecot")
-    r = relay()
-    changed |= _write(e / "relay_password", f"[{r['host']}]:{r['port']} {r['username']}:{setting('relay_password')}\n"
-                      if r["host"] and r["username"] else "", 0o600)
+    undo = _drop_relay()
     dk = _write(dkim_dir() / "key.table",
                 "".join(f"{d['selector']}._domainkey.{d['name']} {d['name']}:{d['selector']}:"
                         f"{_dkim_key(d['name'], d['selector'])}\n" for d in domains), 0o640, "opendkim")
@@ -449,7 +415,8 @@ def apply(reload: bool = True) -> dict:
                 pass
     if reload:
         from . import system
-        changed |= system.set_postfix(relay_conf())
+        if undo:
+            changed |= system.set_postfix(undo)
         if changed:
             system.reload("postfix")
         if dk:

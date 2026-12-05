@@ -1,6 +1,6 @@
 // The mail server (/mail/server): mailboxes on the user's own domain, hosted on this machine. Not installed: one form
 // (the domain), and why this machine cannot host it when it cannot. Installed, five sections (?tab=): My mail server
-// (does mail arrive, does it leave, the relay), Domains (and their DNS), Mailboxes (each with the settings of a mail
+// (does mail arrive, does it leave), Domains (and their DNS), Mailboxes (each with the settings of a mail
 // app), Aliases & forwards, Settings (queue, certificate, a readable log). Server: server/maxxing/api/mailserver.py.
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
@@ -19,7 +19,7 @@ import { api, errorMessage, seg } from '@/lib/api'
 import { fmtDate, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
-import { BoxForm, DomainRecords, Dot, K, RelayForm, relayName, useBoxes, useCheck, useStatus, type Box, type Domain, type Shown, type Status } from './parts'
+import { BoxForm, DomainRecords, Dot, K, useBoxes, useCheck, useStatus, type Box, type Domain, type Shown, type Status } from './parts'
 
 type Alias = { source: string; targets: string[] }
 type Section = 'server' | 'domains' | 'boxes' | 'aliases' | 'settings'
@@ -261,16 +261,8 @@ function Receiving({ s }: { s: Status }) {
 
 function Sending({ s }: { s: Status }) {
   const t = useT()
-  const qc = useQueryClient()
-  const [editing, setEditing] = React.useState(false)
-  const off = useMutation({
-    mutationFn: () => api.put('/api/mailserver/relay', { host: '' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: K }),
-    onError: (e) => toast.error(errorMessage(e)),
-  })
   const { mode, ptr, outbound25 } = s.sending
-  const head = mode === 'relay' ? { ok: true, title: t('mail.srv.send.relay', { name: relayName(s.relay) }), desc: t('mail.srv.send.relayOk') }
-    : mode === 'blocked' ? { ok: false, title: t('mail.srv.send.blocked'), desc: t('mail.srv.send.blockedDesc') }
+  const head = mode === 'blocked' ? { ok: false, title: t('mail.srv.send.blocked'), desc: t('mail.srv.send.blockedDesc') }
     : ptr?.ok === false ? { ok: false, title: t('mail.srv.send.direct'), desc: t('mail.srv.send.ptrMissing') }
     : outbound25 ? { ok: true, title: t('mail.srv.send.direct'), desc: t('mail.srv.send.directOk') }
     : { ok: null, title: t('mail.srv.notChecked'), desc: t('mail.srv.over.press') }
@@ -280,16 +272,8 @@ function Sending({ s }: { s: Status }) {
       <Facts rows={[
         [t('mail.srv.send.port25'), <span className="flex items-baseline gap-1.5"><Dot ok={outbound25} /> {outbound25 == null ? t('mail.srv.notChecked') : t(outbound25 ? 'mail.srv.send.open' : 'mail.srv.send.closed')}</span>],
         [t('mail.srv.send.ptr'), <span className="flex min-w-0 items-baseline gap-1.5"><Dot ok={ptr ? ptr.ok : null} /> <span className="min-w-0 break-all">{!ptr ? t('mail.srv.notChecked') : ptr.ok ? s.host : ptr.found || t('mail.srv.send.ptrUnset')}</span></span>],
-        [t('mail.srv.send.relayRow'), (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="min-w-0 break-all">{mode === 'relay' ? `${relayName(s.relay)} (${s.relay.host}:${s.relay.port})` : t('mail.srv.send.noRelay')}</span>
-            {mode !== 'blocked' && !editing && <button type="button" className="text-primary hover:underline" onClick={() => setEditing(true)} data-testid="mailsrv-relay-edit">{mode === 'relay' ? t('mail.srv.send.change') : t('mail.srv.send.useRelay')}</button>}
-            {mode === 'relay' && !editing && <button type="button" className="text-muted-foreground hover:text-foreground hover:underline" onClick={() => off.mutate()} disabled={off.isPending}>{t('mail.srv.send.stopRelay')}</button>}
-          </span>
-        )],
         [t('mail.srv.queue.title'), t('mail.srv.send.queue', { count: s.queue })],
       ]} />
-      {editing && <div className="border-t pt-3"><RelayForm current={s.relay} domain={s.domains[0]?.name || ''} onDone={() => setEditing(false)} /></div>}
     </Summary>
   )
 }
@@ -301,7 +285,6 @@ function Advice({ s, go }: { s: Status; go: (id: Section) => void }) {
   const r = s.receiving
   const problem = receivingProblem(s)
   const { mode, ptr } = s.sending
-  const main = s.domains[0]?.name || ''
   const pending = s.domains.filter((d) => d.ok !== true)
   const test = <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending} data-testid="mailsrv-check-sending">{check.isPending ? <Spinner /> : <RefreshCw />} {t('mail.srv.send.test')}</Button>
   const items: React.ReactNode[] = []
@@ -318,17 +301,10 @@ function Advice({ s, go }: { s: Status; go: (id: Section) => void }) {
   if (mode === 'blocked') {
     items.push(
       <Notice key="send" testid="mailsrv-todo-send" title={t('mail.srv.todo.blocked')} why={t('mail.srv.todo.blockedWhy')}>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="grid content-start gap-2.5 rounded-lg border bg-card p-3.5" data-testid="mailsrv-ask-host">
-            <p className="text-sm font-medium">{t('mail.srv.send.askTitle')}</p>
-            <p className="text-[13px] text-muted-foreground">{t('mail.srv.send.askDesc')}</p>
-            <div>{test}</div>
-          </div>
-          <div className="grid content-start gap-2.5 rounded-lg border bg-card p-3.5">
-            <p className="text-sm font-medium">{t('mail.srv.send.relayTitle')}</p>
-            <p className="text-[13px] text-muted-foreground">{t('mail.srv.send.relayDesc')}</p>
-            <RelayForm simple domain={main} />
-          </div>
+        <div className="grid content-start gap-2.5 rounded-lg border bg-card p-3.5" data-testid="mailsrv-ask-host">
+          <p className="text-sm font-medium">{t('mail.srv.send.askTitle')}</p>
+          <p className="text-[13px] text-muted-foreground">{t('mail.srv.send.askDesc')}</p>
+          <div>{test}</div>
         </div>
       </Notice>,
     )
