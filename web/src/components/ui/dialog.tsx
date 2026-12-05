@@ -35,7 +35,8 @@ export function DialogContent({ className, children, hideClose, ref, ...props }:
         )}
         {...props}
       >
-        <div aria-hidden className="-mt-3 flex shrink-0 justify-center pt-1 pb-1 md:hidden">
+        {/* sits in the top padding; a dialog without padding (p-0) gives it its own room, or it is cut off */}
+        <div aria-hidden className="-mt-3 flex shrink-0 justify-center pt-1 pb-1 md:hidden [.p-0>&]:mt-0 [.p-0>&]:pt-2">
           <div className="h-1 w-10 rounded-full bg-muted-foreground/30" />
         </div>
         <DialogPrimitive.Close ref={close} hidden tabIndex={-1} aria-hidden />

@@ -5,7 +5,7 @@ import { isCompact } from '@/stores/media'
 //   a list that can still scroll up keeps the gesture (the finger scrolls it, the sheet stays).
 // - Released past a quarter of its height, or flicked down, the sheet slides out (the closed-state animation
 //   picks up from where the finger left it); otherwise it springs back.
-// - Fields, sliders and horizontally scrolling rows never start a drag.
+// - Fields (except an unfocused one-line field), sliders and horizontally scrolling rows never start a drag.
 
 export const NO_DRAG = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-no-drag], [role="slider"]'
 
@@ -49,7 +49,10 @@ export function useSheetDrag(onDismiss: () => void, active: () => boolean, overl
         state = 'idle'
         if (e.touches.length !== 1 || !active()) return
         const target = e.target as Element
-        if (target.closest(NO_DRAG)) return
+        // An unfocused one-line field (a search at the top of a sheet) is where a finger grabs the sheet: it drags;
+        // focused, the finger moves the caret.
+        const field = target.closest(NO_DRAG)
+        if (field && !(field instanceof HTMLInputElement && field.type !== 'range' && field !== document.activeElement)) return
         scrollers = scrollersAbove(target, node)
         y0 = e.touches[0].clientY
         x0 = e.touches[0].clientX

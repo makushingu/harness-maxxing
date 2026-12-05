@@ -15,6 +15,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - No page drag on touch screens: `lib/mobile-viewport.ts` `useNoPageDrag` cancels a one-finger `touchmove` whose
   target has no ancestor scrolling along the move's axis (fields, `input` and `[data-pinch]` excepted); `html` and
   `body` get `overflow: hidden; overscroll-behavior: none` under `html[data-compact]` (pointer: coarse).
+- Sheet swipe from a field: `sheet-drag.ts` lets an unfocused one-line `input` (not `range`) start the drag (the
+  search at the top of Apps was the natural grab spot and blocked it); focused, it keeps the caret. `DialogContent`'s
+  grab handle (`-mt-3`, made for `p-5`) gets `mt-0 pt-2` inside a `p-0` dialog, where it was cut off.
 - App-like touch chrome (`globals.css`, pointer: coarse): no tap highlight; `user-select: none` + `-webkit-touch-callout:
   none` on buttons, tabs, menu items, labels, `header`, `nav`, the tab bar and in-app links (`a` not `http`/`mailto:`),
   fields restored to `text`.
