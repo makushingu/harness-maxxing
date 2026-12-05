@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { revealSecret, useDeleteSecret, usePutSecret, usePutSecretCheck, useRunSecretCheck, useSaveSettings, useSecrets, useSettings } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
@@ -259,6 +259,16 @@ export function KeysSection() {
   const t = useT()
   const { data, isLoading } = useSecrets()
   const [dialog, setDialog] = React.useState<{ open: boolean; editing: Secret | null }>({ open: false, editing: null })
+  const [query, setQuery] = React.useState('')
+  // the filter: every word in the name, the note or the topics of the key (never its value)
+  const shown = React.useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length || !data) return data ?? []
+    return data.filter((s) => {
+      const hay = `${s.name} ${s.note ?? ''} ${(s.topics ?? []).join(' ')}`.toLowerCase()
+      return words.every((w) => hay.includes(w))
+    })
+  }, [data, query])
   const { data: settings } = useSettings()
   const save = useSaveSettings()
   // a GitHub key arrived and the Git page is off (off by default): offer it once here, where the key was added
@@ -295,14 +305,32 @@ export function KeysSection() {
           <EmptyState compact icon={KeyRound} title={t('keys.empty')} description={t('keys.emptyDesc')} />
         ) : (
           <>
+            <div className="relative mx-4 mb-3">
+              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery('') }
+                }}
+                placeholder={t('keys.filter')}
+                aria-label={t('keys.filter')}
+                data-testid="keys-filter"
+                autoComplete="off"
+                spellCheck={false}
+                className="pl-8"
+              />
+            </div>
             <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_auto_auto] gap-4 border-y bg-fill-1 px-4 py-2 text-xs font-medium text-muted-foreground md:grid">
               <span>{t('keys.name')}</span>
               <span>{t('keys.value')}</span>
               <span>{t('keys.exposeShort')}</span>
               <span className="w-8" />
             </div>
+            {!shown.length && <p className="border-t px-4 py-6 text-center text-sm text-muted-foreground">{t('keys.noMatch', { q: query.trim() })}</p>}
             <ul className="divide-y max-md:border-t">
-              {data.map((s) => (
+              {shown.map((s) => (
                 <SecretRow key={s.name} s={s} onEdit={() => setDialog({ open: true, editing: s })} />
               ))}
             </ul>

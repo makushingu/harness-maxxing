@@ -1,12 +1,13 @@
 // /settings/:section — left sub-nav on desktop, scrollable top tabs on mobile.
 // Each section is its own component in ./sections/*.tsx (Telegram/Backup/Claude reuse src/features).
 import * as React from 'react'
-import { Link, Navigate, NavLink, useLocation, useParams } from 'react-router'
-import { ChevronRight } from 'lucide-react'
+import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router'
+import { ChevronRight, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, withGroups } from '@/i18n'
 import { PageHeader, useDocumentTitle } from '@/components/shell/Page'
 import { useIsMobile } from '@/stores/media'
+import { Input } from '@/components/ui'
 import { SECTION_MOVED, SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSectionId } from './sections'
 import { GeneralSection } from './sections/General'
 import { ProfileSection } from './sections/Profile'
@@ -87,6 +88,52 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   devices: DevicesSection,
 }
 
+/** Lower case, no accents: "Sécurité" is found by "securite". */
+const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** The sections whose name, description or keywords hold every word of the query (all of them when it is empty). */
+function useSectionSearch(query: string) {
+  const t = useT()
+  return React.useMemo(() => {
+    const words = fold(query).split(/\s+/).filter(Boolean)
+    if (!words.length) return SETTINGS_SECTIONS
+    return SETTINGS_SECTIONS.filter((s) => {
+      const hay = fold(`${s.id} ${t(s.label)} ${t(s.description)} ${s.keywords ?? ''}`)
+      return words.every((w) => hay.includes(w))
+    })
+  }, [query, t])
+}
+
+/** The search field at the top of the settings: filters the sections, Enter opens the first one, Escape clears. */
+function SettingsSearch({ value, onChange, onEnter, className }: { value: string; onChange: (v: string) => void; onEnter: () => void; className?: string }) {
+  const t = useT()
+  return (
+    <div className={cn('relative', className)}>
+      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); onEnter() }
+          else if (e.key === 'Escape' && value) { e.preventDefault(); e.stopPropagation(); onChange('') }
+        }}
+        placeholder={t('settings.search')}
+        aria-label={t('settings.search')}
+        data-testid="settings-search"
+        autoComplete="off"
+        spellCheck={false}
+        className="pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+      />
+      {value && (
+        <button type="button" aria-label={t('settings.clearSearch')} onClick={() => onChange('')} className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 export default function SettingsRoute() {
   const { section } = useParams()
   const mobile = useIsMobile()
@@ -98,16 +145,21 @@ export default function SettingsRoute() {
 /** Phones: /settings is the grouped list of the sections, as in the column of a computer. */
 function SettingsList() {
   const t = useT()
+  const navigate = useNavigate()
+  const [query, setQuery] = React.useState('')
+  const found = useSectionSearch(query)
   useDocumentTitle(t('nav.settings'))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t('nav.settings')} sensitiveTitle={t('nav.settings')} />
       <nav aria-label={t('nav.settings')} data-testid="settings-list" className="grid gap-5 px-4 py-4">
-        {SETTINGS_GROUPS.map((g) => (
+        <SettingsSearch value={query} onChange={setQuery} onEnter={() => found[0] && navigate(`/settings/${found[0].id}`)} />
+        {!found.length && <p className="px-1 text-sm text-muted-foreground">{t('common.noResults')}</p>}
+        {SETTINGS_GROUPS.filter((g) => found.some((s) => s.group === g.id)).map((g) => (
           <div key={g.id} className="grid gap-1">
             <div className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t(g.label)}</div>
             <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-              {SETTINGS_SECTIONS.filter((s) => s.group === g.id).map((s) => (
+              {found.filter((s) => s.group === g.id).map((s) => (
                 <li key={s.id}>
                   <Link to={`/settings/${s.id}`} className="flex min-h-12 items-center gap-3 px-3.5 py-2 text-[15px] outline-none active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                     <s.icon className="size-[18px] shrink-0 text-muted-foreground" />
@@ -126,7 +178,10 @@ function SettingsList() {
 
 function SettingsPage({ section }: { section: string }) {
   const t = useT()
+  const navigate = useNavigate()
   const { search, hash: anchor } = useLocation()
+  const [query, setQuery] = React.useState('')
+  const found = useSectionSearch(query)
   const meta = SETTINGS_SECTIONS.find((s) => s.id === section)
   useDocumentTitle(meta ? `${t(meta.label)} · ${t('nav.settings')}` : t('nav.settings'))
   const tabs = React.useRef<HTMLUListElement>(null)
@@ -154,7 +209,7 @@ function SettingsPage({ section }: { section: string }) {
         m.style.transition = ''
       }
     }
-  }, [section])
+  }, [section, found])
   React.useEffect(() => {
     // Keep the active mobile tab visible (horizontal scroll only, never moves the page).
     const ul = tabs.current
@@ -209,17 +264,19 @@ function SettingsPage({ section }: { section: string }) {
           aria-label={t('nav.settings')}
           className="sticky top-[calc(var(--header-h)+2rem)] -m-1 hidden max-h-[calc(100dvh-var(--header-h)-4rem-var(--safe-bottom))] w-54 shrink-0 self-start overflow-y-auto overscroll-contain p-1 [scrollbar-width:thin] md:block"
         >
+          <SettingsSearch className="mb-4" value={query} onChange={setQuery} onEnter={() => found[0] && navigate(`/settings/${found[0].id}`)} />
+          {!found.length && <p className="px-2.5 text-sm text-muted-foreground">{t('common.noResults')}</p>}
           <div className="relative grid gap-4">
             <span
               ref={mark}
               aria-hidden
               className="pointer-events-none absolute inset-x-0 top-0 h-9 pointer-coarse:h-10 rounded-md bg-accent opacity-0 transition-transform duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
             />
-            {SETTINGS_GROUPS.map((g) => (
+            {SETTINGS_GROUPS.filter((g) => found.some((s) => s.group === g.id)).map((g) => (
               <div key={g.id} className="grid gap-0.5">
                 <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase">{t(g.label)}</div>
                 <ul className="grid gap-0.5">
-                  {SETTINGS_SECTIONS.filter((s) => s.group === g.id).map((s) => (
+                  {found.filter((s) => s.group === g.id).map((s) => (
                     <li key={s.id}>
                       <NavLink
                         to={`/settings/${s.id}`}

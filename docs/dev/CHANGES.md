@@ -7,6 +7,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Settings search (web only): `pages/settings/index.tsx` `useSectionSearch` matches every word of the query, accents
+  folded, against the id, translated label and description and `keywords` of `SETTINGS_SECTIONS`; the desktop column
+  and the phone list show only the matching groups and sections, Enter opens the first. Keys: client-side filter on
+  name, note and topics (`data-testid=keys-filter`). New texts `settings.search`, `settings.clearSearch`,
+  `keys.filter`, `keys.noMatch`.
 - Windows layout, arrival (web only): `Desktop.tsx` sets `data-arriving` on `.mx-desk` for its first moments (1.4 s
   after `mxbooted`) and a window there at that time keeps `data-arrive` + `--arrive` (its rank, back to front);
   `desktop.css` "Arrival" animates the top bar, the dock and its buttons, the folders, the widgets and those windows
