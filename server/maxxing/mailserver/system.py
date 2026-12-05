@@ -135,11 +135,20 @@ def dovecot_version() -> tuple[int, int]:
     return (int(m.group(1)), int(m.group(2))) if m else (2, 3)
 
 
+OURS = "Harness Maxxing mail server"                  # in the first line of every file we write
+
+
 def _backup(path: Path) -> None:
-    """Keep the file that was there before our first install (restored by uninstall)."""
+    """Remember what was there before our first install (put back by uninstall): the file, or that there was none.
+    A file of ours left by an earlier install is never taken for the original."""
     keep = store.root() / "backup" / path.name
-    if path.exists() and not keep.exists():
-        keep.parent.mkdir(parents=True, exist_ok=True)
+    gone = keep.with_name(keep.name + ".absent")
+    if keep.exists() or gone.exists():
+        return
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        gone.touch()
+    elif OURS not in path.read_text(errors="replace")[:300]:
         shutil.copy2(path, keep)
 
 
@@ -320,8 +329,8 @@ def versions() -> dict[str, str]:
 # ---- removal --------------------------------------------------------------------------------------------------------
 
 def uninstall(purge: bool = False) -> None:
-    """Stop the daemons and put back the configuration files that were there before. The packages stay installed;
-    the mail and the keys stay in the data folder unless purge."""
+    """Stop the daemons and put back the configuration files that were there before (a file we created is removed).
+    The packages stay installed; the mail and the keys stay in the data folder unless purge."""
     _sh("systemctl", "disable", "--now", *SERVICES, f"{TIMER}.timer", timeout=120)
     if not dry():
         for f in (f"{TIMER}.service", f"{TIMER}.timer"):
@@ -331,6 +340,8 @@ def uninstall(purge: bool = False) -> None:
     for dst in [*config_files(), etc() / "mailname"]:
         if (backup / dst.name).exists():
             shutil.copy2(backup / dst.name, dst)
+        elif (backup / (dst.name + ".absent")).exists():   # nothing was there before us
+            dst.unlink(missing_ok=True)
     if purge:
         ours = _ours().exists()
         shutil.rmtree(store.root(), ignore_errors=True)

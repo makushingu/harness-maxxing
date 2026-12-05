@@ -193,6 +193,28 @@ def test_uninstall_keeps_the_mail_and_install_brings_it_back(ms):
     assert mailserver.install("example.com")["domains"][0]["mailboxes"] == 0
 
 
+def test_uninstall_puts_back_what_was_there_and_removes_what_was_not(ms):
+    main, master = system.etc() / "postfix" / "main.cf", system.etc() / "postfix" / "master.cf"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    master.write_text("# the distribution's own\n")
+    main.unlink(missing_ok=True)
+    mailserver.install("example.com")
+    assert system.OURS in main.read_text() and system.OURS in master.read_text()
+    mailserver.uninstall()
+    assert not main.exists() and master.read_text() == "# the distribution's own\n"
+    mailserver.install("example.com")                       # a second install does not take our files for originals
+    mailserver.uninstall()
+    assert not main.exists() and master.read_text() == "# the distribution's own\n"
+
+
+def test_a_file_of_ours_left_behind_is_never_kept_as_the_original(ms):
+    main = system.etc() / "postfix" / "main.cf"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    main.write_text((system.CONF / "main.cf").read_text())  # left by an install whose data folder was lost
+    mailserver.install("example.com")
+    assert not (store.root() / "backup" / "main.cf").exists()
+
+
 def test_an_install_cut_in_the_middle_is_not_installed_and_runs_again(ms, monkeypatch):
     cut = {"on": True}
     real_start = system.start

@@ -341,7 +341,7 @@ one action). Harness creates them from a session; the definition is JSON (see th
 | `maxxing mailserver install DOMAIN [--host mail.DOMAIN] [--replace]` | install it for a domain (Debian / Ubuntu, as root); `--replace` takes over mail programs already there |
 | `maxxing mailserver dns DOMAIN [--publish]` | the DNS records of a domain as a zone file; `--publish` adds them on Cloudflare |
 | `maxxing mailserver check [DOMAIN]` | check now: the DNS of a domain, or everything with sending and receiving |
-| `maxxing mailserver box list\|add\|remove\|password ADDRESS [--show-password] [--purge]` | mailboxes (a password on stdin, else generated and kept in Keys) |
+| `maxxing mailserver box list\|add\|remove\|password ADDRESS [--name NAME] [--no-page] [--show-password] [--purge]` | mailboxes (a password on stdin, else generated and kept in Keys); `add --name` = its display name, `add --no-page` = not added to the E-mail page, `remove --purge` = its mail too |
 | `maxxing mailserver alias list\|set SOURCE TARGET[,TARGET]\|remove SOURCE` | aliases and forwards (`@example.com` = every other address) |
 | `maxxing mailserver domain add\|remove NAME`, `logs [--tail N] [--raw]`, `uninstall --yes [--purge]` | more domains, the mail log (one line per message: received, sent, waiting, failed, refused; `--raw` = the system log), stop the server (the mail stays unless `--purge`) |
 | `printf %s "$PW" \| maxxing mail add ADDRESS [--imap HOST[:PORT]] [--smtp HOST[:PORT]]` | add a mailbox (password on stdin) |
