@@ -293,6 +293,9 @@ def test_probes_are_bounded_and_the_cache_keeps_the_recent_ones(tmp_path, monkey
     for t in ts:
         t.join()
     assert peak[0] <= 2 and len(videos._probes) == 5
+    videos._probes.clear()                                      # the threads end in any order: set the order here
+    for f in files[-5:]:
+        videos.probe(f)
     videos.probe(files[-5])                                     # used again: kept when a new one comes
     monkeypatch.setattr(videos, "_probe", lambda p: {"height": 1})
     (tmp_path / "new.mp4").write_bytes(b"n")

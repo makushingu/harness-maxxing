@@ -125,6 +125,8 @@ def test_an_engine_not_set_up_is_skipped(mx):
     """Codex not installed here (no fake CLI): never handed a run it would refuse; a ready engine after it is taken."""
     assert fallback.ready("codex") is False
     assert fallback.next_entry(["codex"], [], "claude-code", "") is None
+    from maxxing import config
+    config.set_secret("claude_oauth_token", "tok")      # Claude Code ready, whatever the host is signed in to
     assert fallback.next_entry(["codex", "claude-code:sonnet"], [], "claude-code", "") == ("claude-code", "sonnet")
 
 

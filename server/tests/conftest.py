@@ -28,9 +28,8 @@ os.environ["MAXXING_SHORT_TITLES"] = "0"           # no background title call (t
 os.environ["MAXXING_SEARCH_LOOP"] = "0"            # no background index refresh racing the tests (a query refreshes)
 os.environ["MAXXING_PRWATCH_LOOP"] = "0"           # no pull request watch in the background (tests call prwatch.scan)
 # run from a Claude session started by Harness: its turn variables would pass through to the fake `claude`
-for _var in ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-             "MAXXING_SESSION"):                   # the session of the turn running the tests: never theirs
-    os.environ.pop(_var, None)
+for _var in [v for v in os.environ if v.startswith(("CLAUDE_CODE_", "ANTHROPIC_"))] + ["MAXXING_SESSION"]:
+    os.environ.pop(_var, None)                     # sub-agent model, sign-in, the session of the turn: never theirs
 
 from fastapi.testclient import TestClient  # noqa: E402
 

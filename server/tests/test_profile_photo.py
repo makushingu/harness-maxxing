@@ -49,9 +49,10 @@ def _contact(monkeypatch, status="accepted", photo=""):
         monkeypatch.setattr(teampeer, table, {})
     config.update_config(public_url=ME, team_page=True)
     key = b"k" * 32
-    doc = teampeer._load()
-    doc["peers"][LEA] = {"key": teampeer._b64(key), "status": status, "name": "Lea", "photo": photo}
-    teampeer._save(doc)
+    with teampeer._lock:                    # the outbox thread writes peers.json too
+        doc = teampeer._load()
+        doc["peers"][LEA] = {"key": teampeer._b64(key), "status": status, "name": "Lea", "photo": photo}
+        teampeer._save(doc)
     return key
 
 

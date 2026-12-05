@@ -428,3 +428,29 @@ def test_a_linked_theme_folder_is_never_followed(mx, client, tmp_path):
 def test_a_huge_or_broken_color_is_refused_not_an_error(v):
     from maxxing import themes
     assert themes.parse_color(v) is None
+
+
+def test_a_theme_read_during_an_install_is_never_kept_as_missing(mx, tmp_path):
+    """A browser listing the themes while one is swapped in: the half state it may read is not cached."""
+    import threading
+    src = _theme(tmp_path / "src", "race", {"name": "Race"}, {"README.md": b"x" * 20000})
+    themes.install(src, force=True)
+    done = threading.Event()
+
+    def install():
+        for _ in range(60):
+            themes.install(src, force=True)
+
+    def read():
+        while not done.is_set():
+            themes.get("race")
+    readers = [threading.Thread(target=read) for _ in range(3)]
+    writers = [threading.Thread(target=install) for _ in range(2)]
+    for th in readers + writers:
+        th.start()
+    for th in writers:
+        th.join()
+    done.set()
+    for th in readers:
+        th.join()
+    assert themes.get("race")["name"] == "Race"

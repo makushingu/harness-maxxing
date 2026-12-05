@@ -9,7 +9,7 @@ WEB = Path(__file__).resolve().parents[2] / "web" / "src"
 def test_the_agents_list_marks_every_unread_agent_and_group_read_at_once():
     src = (WEB / "features" / "agents" / "AgentsList.tsx").read_text()
     # only while something is unread (or a failed run not marked as read), among what the topic and the search leave
-    assert "agents: matching.filter((a) => a.thread_unread || failedUnseen(a))" in src
+    assert "agents: matching.filter((a) => a.thread_unread || a.alerts || failedUnseen(a))" in src
     assert "groups: matchingRooms.filter((g) => g.unread)" in src
     assert "unread.agents.length + unread.groups.length > 0 &&" in src
     assert 'data-testid="agents-mark-all-read"' in src and "markAll.mutate(unread)" in src

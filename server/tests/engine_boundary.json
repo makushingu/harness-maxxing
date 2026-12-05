@@ -87,6 +87,10 @@
   "n": 3,
   "why": "Not the engine: names of environment variables no vault key may take (they would redirect or sign in a program), vendors' included."
  },
+ "server/maxxing/widgets.py": {
+  "n": 1,
+  "why": "The Server and usage card reads Codex's own plan windows (limits.json) for the ChatGPT plan. To move into the gateway with the other usage readers."
+ },
  "web/src/features/agents/AgentSettings.tsx": {
   "n": 2,
   "why": "The labels of the rule kinds are the tool names users know from the reference engine (Bash, WebFetch); the values saved are kinds."

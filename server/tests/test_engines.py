@@ -250,7 +250,7 @@ def test_steer_cuts_the_opencode_turn_and_the_next_message_goes_on(client, topic
     assert "change of plan" in _calls(oc)[1]["prompt"]
 
 
-def test_engines_api_and_cli(client, oc, capsys):
+def test_engines_api_and_cli(client, oc, capsys, tmp_path, monkeypatch):
     r = client.get("/api/engines").json()
     assert r["active"] == "claude-code"
     assert [e["id"] for e in r["engines"]] == [
@@ -296,6 +296,7 @@ def test_engines_api_and_cli(client, oc, capsys):
     assert cli.main(["engines", "model", "opencode", "nope"]) == 2
     assert cli.main(["engines", "favorite", "opencode", "openrouter/acme/fast:free", "--remove"]) == 0
     assert engines.settings_of(config.load_config(), "opencode")["favorites"] == []
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "no-claude"))     # never the host's own sign-in
     assert cli.main(["engines", "use", "claude-code"]) == 2                    # not signed in
     config.set_secret("claude_oauth_token", "tok")
     assert cli.main(["engines", "use", "claude-code"]) == 0
