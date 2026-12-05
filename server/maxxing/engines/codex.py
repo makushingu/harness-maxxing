@@ -26,6 +26,7 @@ Stdlib only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
@@ -105,6 +106,17 @@ def record_rate_limits(rl: object) -> None:
         pass
 
 
+def _finite(v: object) -> float | None:
+    """A JSON number as a finite float, else None (a bool, NaN, inf, an integer past the float range)."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
 def limits(now: float | None = None) -> dict | None:
     """The last windows seen in a turn: {windows: [{minutes, pct, resets_at}], plan, seen_at}; a window whose reset
     time has passed is back to 0. None = never seen."""
@@ -117,13 +129,15 @@ def limits(now: float | None = None) -> dict | None:
     now = time.time() if now is None else now
     out = []
     for w in d["windows"]:
-        if not isinstance(w, dict) or not isinstance(w.get("pct"), (int, float)):
+        if not isinstance(w, dict):
             continue
-        reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) else None
+        pct, reset = _finite(w.get("pct")), _finite(w.get("resets_at"))
+        if pct is None:                                  # a damaged file: NaN, inf or a number too big for a float
+            continue
         gone = reset is not None and reset <= now
         mins = w.get("minutes")
         mins = mins if isinstance(mins, int) and not isinstance(mins, bool) and mins > 0 else None   # a damaged file
-        out.append({"minutes": mins, "pct": 0.0 if gone else min(max(round(float(w["pct"]), 1), 0.0), 100.0),
+        out.append({"minutes": mins, "pct": 0.0 if gone else min(max(round(pct, 1), 0.0), 100.0),
                     "resets_at": None if gone else reset})
     plan = d.get("plan") if isinstance(d.get("plan"), str) else ""
     return {"windows": out, "plan": plan, "seen_at": d.get("at")} if out else None

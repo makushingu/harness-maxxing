@@ -536,3 +536,35 @@ def test_a_model_of_a_device_gone_offline_never_goes_to_the_system_dns(on, monke
                        json={"model": "laptop/llama3", "messages": []})
     assert r.status_code == 503 and r.json()["error"]["code"] == "device_offline"
     assert not [h for h in resolved if "invalid" in str(h)]
+
+
+@pytest.mark.parametrize("caps_body,tags_body", [
+    ({"data": None}, {"models": None}),
+    ({"data": 5}, {"models": 5}),
+    ({"data": [{"id": "m1", "capabilities": 5}]}, {"models": "x"}),
+])
+def test_odd_model_lists_from_a_server_never_break_the_discovery(caps_body, tags_body):
+    """data / models / capabilities that are not lists (null, a number, a text): read as empty, the models of
+    /v1/models still listed and kinded by their names."""
+    import asyncio
+    import httpx
+
+    def answer(req):
+        path = req.url.path
+        if path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "m1"}, {"id": "nomic-embed"}]})
+        if path == "/v1/models/capabilities":
+            return httpx.Response(200, json=caps_body)
+        if path == "/api/version":
+            return httpx.Response(200, json={"version": "0.9"})
+        if path == "/api/tags":
+            return httpx.Response(200, json=tags_body)
+        return httpx.Response(200, json={})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as cl:
+            return (await lm._openai(cl, "http://srv", "srv"), await lm._ollama(cl, "http://oll", "Ollama"))
+    models, (info, ollama_models) = asyncio.run(go())
+    assert {m["id"]: m["kind"] for m in models} == {"m1": "text", "nomic-embed": "embeddings"}
+    assert info["running"] and ollama_models == []
+    assert lm.kind_of("m1", 5) == "text"
