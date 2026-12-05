@@ -323,7 +323,8 @@ check: an agent's turn cannot.
 ## When an agent needs you
 
 What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Telegram by the rules of the source
-*Agents*), and the agent gets a red badge in the list until you read it:
+*Agents*), and the agent gets a red badge in the list until you read it (only for problems: a notice such as a
+memory bullet it added stays in the Notifications without a badge):
 
 - it waits for your OK: **Allow** / **Deny** right in the notification (see [Approvals](#approvals));
 - it asks you to review its work (see [Review requests](#review-requests));

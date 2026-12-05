@@ -391,6 +391,22 @@ def sync_feed() -> int:
     return n
 
 
+TRANSIENT = ("activating", "deactivating", "reloading", "refreshing")
+TRANSIENT_S = 120                   # a restart takes seconds; a service still starting after this is stuck (restart loop)
+_transient: dict[str, float] = {}   # service -> since when this process sees it between two states
+
+
+def _down_for_real(name: str, state: str, now: float | None = None) -> bool:
+    """A service caught in the middle of a restart or a reload is not down: report it only once it stays inactive or
+    failed, or stays between two states for TRANSIENT_S (a unit that restarts in a loop is "activating" forever). The
+    server sees itself "deactivating" while it restarts: the next process starts with no memory of it."""
+    now = time.time() if now is None else now
+    if state not in TRANSIENT:
+        _transient.pop(name, None)
+        return True
+    return now - _transient.setdefault(name, now) >= TRANSIENT_S
+
+
 def _collect() -> dict:
     issues: list[dict] = []
     mem = meminfo()
@@ -404,7 +420,9 @@ def _collect() -> dict:
     infos = _systemctl_show_all(watched)
     for name in watched:
         st = _state(name, infos.get(name, {}))
-        if st and st["enabled"] and not st["active"]:
+        if st and st["active"]:
+            _transient.pop(name, None)
+        if st and st["enabled"] and not st["active"] and _down_for_real(name, st["state"]):
             issues.append(_issue("error", "service_down", f"Service {st['label']} is {st['state'] or 'inactive'}"))
     for r in failed_crons():
         issues.append(_issue("warn", "cron_failed", f"Scheduled job \"{r.get('name', r.get('cron_id'))}\" failed "
@@ -440,15 +458,16 @@ def _collect() -> dict:
             elif last.get("ok") is False:
                 issues.append(_issue("warn", "backup_failed", "The last memory backup failed"))
     from . import cpu                             # processor full for a while: programs wait (CPU priorities)
-    pressure = cpu.pressure()
-    high_s = cpu.note_pressure(pressure)
+    pressure = cpu.pressure()                     # the machine's (shown); what waits for real: felt (the alert)
+    felt = cpu.felt_pressure()
+    high_s = cpu.note_pressure(felt)
     if high_s >= cpu.ALERT_S:
         top = cpu.snapshot()["top"]
         issues.append(_issue("warn", "cpu_pressure", f"Processor full for {int(high_s // 60)} min",
-                             detail="Programs wait their turn." + (f" Most of it: {top[0]['label']}." if top else "")))
+                             detail="Sessions, agents or the UI wait their turn." + (f" Most of it: {top[0]['label']}." if top else "")))
     _apply_seen(issues)
     return {"ok": not issues, "issues": issues, "cpu_pct": cpu_pct(), "load": loadavg(), "mem": mem,
-            "cpu_pressure": pressure, "cpu_waiting": bool(pressure and pressure["avg10"] >= cpu.WAITING_PCT),
+            "cpu_pressure": pressure, "cpu_waiting": bool(felt and felt["avg10"] >= cpu.WAITING_PCT),
             "disk": dsk, "uptime_s": uptime_s(), "claude_auth": auth, "claude_auth_error": ast.get("error"),
             "claude_checked_at": ast.get("checked_at"), "backup_age_h": age_h,
             "failed_logins_1h": fails, "at": time.time()}

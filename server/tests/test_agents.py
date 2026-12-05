@@ -1262,7 +1262,7 @@ def test_reading_its_errors_reads_its_open_alerts_not_its_requests(client, topic
     _on(client)
     _create(client)
     url = "/api/agents/acme/blog/writer"
-    feed.post("Memory of acme / blog / writer: a bullet added", source="agents", ref="memory:abc", agent=A,
+    feed.post("Writer reached its daily budget", level="warning", source="agents", ref=f"agent:{A}#budget", agent=A,
               actions=[{"id": "seen", "label": "Seen"}], notify=False)
     feed.post("Writer asks", source="agents", ref="approval:x1", agent=A,
               actions=[{"id": "allow", "label": "Allow"}], notify=False)
@@ -1287,9 +1287,9 @@ def test_opening_an_agent_keeps_every_kind_of_request_pending(client, topic):
             "browserexit:e1": [{"id": "allow", "label": "Allow"}]}
     for ref, acts in asks.items():
         feed.post("Writer asks", source="agents", ref=ref, agent=A, actions=acts, notify=False)
-    feed.post("Memory: a bullet added", source="agents", ref="memory:done", agent=A,
-              actions=[{"id": "undo", "label": "Undo"}], notify=False)
-    assert client.get(url).json()["alerts"] == 1                 # the notice only
+    feed.post("Writer: the run failed", level="error", source="agents", ref=f"agent:{A}#failed", agent=A,
+              actions=[{"id": "open", "label": "Open"}], notify=False)
+    assert client.get(url).json()["alerts"] == 1                 # the failure only
     client.post(url + "/seen", json={"errors": True})
     assert client.get(url).json()["alerts"] == 0
     pending = {e["ref"] for e in client.get("/api/feed?pending=true").json()["events"]}
@@ -1365,3 +1365,20 @@ def test_reading_an_older_failed_alert_keeps_a_newer_failure_shown(client, topic
     agents.failure_read(A, 1.0)                                 # an alert from long before this run
     assert agents.status(A)["failed_seen"] is False
     agents.failure_read("projects/acme/topics/blog/agents/ghost", 9e9)   # a deleted agent: nothing written
+
+
+def test_a_notice_about_an_agent_is_not_a_red_alert(client, topic):
+    """A memory bullet added or its schedules changed (info, Undo) stays in the feed but is no problem: the red badge
+    of the agents list counts only failures, limits and broken agents (warning / error)."""
+    from maxxing import feed
+    _on(client)
+    _create(client)
+    url = "/api/agents/acme/blog/writer"
+    feed.post("Memory of acme / blog / writer: a bullet added", source="agents", ref="memory:n1", agent=A,
+              actions=[{"id": "undo", "label": "Undo"}], notify=False)
+    feed.post("Schedules of the agent Writer changed", source="agents", ref="cronchange:c1", agent=A,
+              actions=[{"id": "undo", "label": "Undo"}], notify=False)
+    assert client.get(url).json()["alerts"] == 0
+    feed.post("Writer: the run failed", "Boom", "error", "agents", ref=f"agent:{A}#failed", agent=A,
+              actions=[{"id": "open", "label": "Open"}], notify=False)
+    assert client.get(url).json()["alerts"] == 1

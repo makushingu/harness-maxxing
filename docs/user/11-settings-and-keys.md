@@ -101,9 +101,10 @@ restarts it). Switch it off and every program gets the same share again.
 
 **Who takes the processor**: click the CPU meter at the bottom of the sidebar. It lists the programs using the
 processor most (Harness, a session, an agent, heavy work, a job, the browser, Docker…) with their priority and how
-long programs wait for the processor. A high CPU figure alone is not a problem; when programs wait (more than 20 % of
-the time) the meter turns amber and says **waiting**. If the processor stays full for 10 minutes, a health problem
-(also in Settings -> Feed) names the program that takes the most; it clears itself.
+long programs wait for the processor. A high CPU figure alone is not a problem, nor is background work waiting
+its turn: when the interface or your sessions and agents wait (more than 20 % of the time) the meter turns amber and
+says **waiting**. If they keep waiting for 10 minutes, a health problem (also in Settings -> Feed) names the program
+that takes the most; it clears itself. (With CPU priorities off, any program waiting counts.)
 
 ## Usage alerts
 

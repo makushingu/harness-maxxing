@@ -7,6 +7,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Red alerts only for real problems: `feed.agent_alerts` (the `alerts` of an agent, red badge of the list, `errs` of
+  its page) counts only `level IN ('warning', 'error')`: info notices with an agent (`memory:` done + Undo,
+  `cronchange:`) stay in the feed without a badge (`read_agent_alerts` still reads them when the agent is opened).
+  `cpu.felt_pressure()` = the higher `some` pressure of `maxxing.slice/maxxing-live.slice` and `maxxing-turns.slice`
+  (`<CGROUP_ROOT>/.../cpu.pressure`), the machine's `/proc/pressure/cpu` when `cpu_priorities` is off or the live slice
+  file is not installed; it drives the `cpu_pressure` health issue (`note_pressure`), `cpu_waiting` and the `waiting`
+  of `GET /api/system/cpu` (`pressure` stays the machine's). `health._down_for_real`: an enabled watched service in
+  `activating` / `deactivating` / `reloading` / `refreshing` is reported (`service_down`) only after `TRANSIENT_S` (120 s)
+  in such a state, seen by this server process.
 - Agents, failure read from the feed: `feed.mark_read` and `feed.act` (`seen` / `open`, web and Telegram) call
   `feed._agent_failures_read` for read events with ref `agent:<path>#failed` -> `agents.failure_read(path, ev.at)`:
   state `errors_seen_at` raised to the event's date (never lowered, nothing written for a missing agent) -> `status()`

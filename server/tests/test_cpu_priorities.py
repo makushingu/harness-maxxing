@@ -154,7 +154,7 @@ def test_pressure_parsing_and_the_alert(mx, monkeypatch, tmp_path):
     h = health.collect(force=True)
     assert h["cpu_pressure"]["avg10"] == 27.5 and h["cpu_waiting"] is True
     issue = next(i for i in h["issues"] if i["code"] == "cpu_pressure")
-    assert "12 min" in issue["text"] and "Heavy · launch video" in issue["text"]
+    assert "12 min" in issue["text"] and "Heavy · launch video" in issue["detail"]
     monkeypatch.setattr(cpu, "note_pressure", lambda p, now=None: 0.0)
     assert not [i for i in health.collect(force=True)["issues"] if i["code"] == "cpu_pressure"]   # clears itself
 
@@ -236,3 +236,38 @@ def test_cpu_endpoint_and_setting(client, monkeypatch):
     assert client.get("/api/settings").json()["cpu_priorities"] is True
     s = client.put("/api/settings", json={"cpu_priorities": False}).json()
     assert s["cpu_priorities"] is False and config.load_config()["cpu_priorities"] is False
+
+
+def test_the_alert_follows_what_waits_not_a_busy_background(tmp_path, monkeypatch):
+    """A render in the background slice keeps the machine's pressure high while the UI and the turns go first: no
+    alert, no "waiting". Only when the web server or a turn waits does the processor count as full."""
+    from maxxing import cpu
+    etc, root = tmp_path / "etc", tmp_path / "cgroup"
+    etc.mkdir()
+    (etc / "maxxing-live.slice").write_text("")
+    monkeypatch.setattr(cpu, "SLICE_DIR", etc)
+    monkeypatch.setattr(cpu, "CGROUP_ROOT", root)
+    machine = tmp_path / "pressure"
+    machine.write_text("some avg10=72.0 avg60=70.0 avg300=55.0 total=1\n")
+    monkeypatch.setattr(cpu, "PRESSURE_PATH", machine)
+    for sl, v in (("maxxing-live.slice", 0.1), ("maxxing-turns.slice", 0.3), ("maxxing-jobs.slice", 71.0)):
+        (root / "maxxing.slice" / sl).mkdir(parents=True)
+        (root / "maxxing.slice" / sl / "cpu.pressure").write_text(f"some avg10={v} avg60={v} avg300={v} total=1\n")
+    cfg = {"cpu_priorities": True}
+    assert cpu.felt_pressure(cfg) == {"avg10": 0.3, "avg60": 0.3, "avg300": 0.3}
+    (root / "maxxing.slice" / "maxxing-turns.slice" / "cpu.pressure").write_text("some avg10=45 avg60=50 avg300=9 total=1\n")
+    assert cpu.felt_pressure(cfg)["avg60"] == 50                           # turns wait: that is felt
+    assert cpu.felt_pressure({"cpu_priorities": False})["avg60"] == 70.0   # setting off: the machine's
+    (etc / "maxxing-live.slice").unlink()
+    assert cpu.felt_pressure(cfg)["avg60"] == 70.0                         # slices not installed: the machine's
+
+
+def test_a_service_in_the_middle_of_a_restart_is_not_down(monkeypatch):
+    from maxxing import health
+    monkeypatch.setattr(health, "_transient", {})
+    assert health._down_for_real("caddy", "deactivating", now=1000) is False
+    assert health._down_for_real("caddy", "activating", now=1060) is False
+    assert health._down_for_real("caddy", "activating", now=1000 + health.TRANSIENT_S) is True   # stuck: a loop
+    assert health._down_for_real("caddy", "failed", now=1200) is True
+    assert health._down_for_real("caddy", "reloading", now=1300) is False                      # starts again
+    assert health._down_for_real("cron", "inactive", now=1300) is True

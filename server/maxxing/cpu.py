@@ -37,7 +37,7 @@ SYSTEMD_DIR = Path("/run/systemd/system")     # present when systemd is PID 1
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 PRESSURE_PATH = Path("/proc/pressure/cpu")
 WAITING_PCT = 20.0                            # `some avg10` from which the UI says "waiting"
-ALERT_PCT, ALERT_S = 40.0, 600                # `some avg60` held this long -> a health problem
+ALERT_PCT, ALERT_S = 40.0, 600                # `some avg60` of felt_pressure() held this long -> a health problem
 CACHE_S = 3.0
 FORCE_S = 0.5                                 # ?force=true still reuses a snapshot this fresh
 TOP_N = 6
@@ -143,6 +143,25 @@ def pressure() -> dict | None:
         return parse_pressure(PRESSURE_PATH.read_text())
     except OSError:
         return None
+
+
+def felt_pressure(cfg: dict | None = None) -> dict | None:
+    """CPU pressure of what the user feels: the web server (live slice) and the turns of sessions and agents (normal
+    slice), the higher of the two. A render or a test suite in the background slice keeps the machine's pressure high
+    for an hour while the UI and the turns go first and wait for nothing: that is not a problem. Falls back to the
+    machine's pressure when the setting is off or the slices are not installed (no separate cgroups to read)."""
+    if enabled(cfg) and (SLICE_DIR / SLICES[LIVE]).is_file():
+        vals = []
+        for level in (LIVE, NORMAL):
+            try:
+                p = parse_pressure((CGROUP_ROOT / "maxxing.slice" / SLICES[level] / "cpu.pressure").read_text())
+            except OSError:
+                p = None
+            if p:
+                vals.append(p)
+        if vals:
+            return {k: max(v[k] for v in vals) for k in ("avg10", "avg60", "avg300")}
+    return pressure()
 
 
 _watch: dict = {"since": None, "seen": 0.0}
@@ -348,7 +367,8 @@ def snapshot(force: bool = False) -> dict:
         if _cache["data"] is not None and time.time() - _cache["at"] < (FORCE_S if force else CACHE_S):
             return dict(_cache["data"])
         p = pressure()
-        data = {"enabled": enabled(), "pressure": p, "waiting": bool(p and p["avg10"] >= WAITING_PCT),
+        felt = felt_pressure()
+        data = {"enabled": enabled(), "pressure": p, "waiting": bool(felt and felt["avg10"] >= WAITING_PCT),
                 "top": top(), "at": time.time()}
         _cache.update(at=time.time(), data=data)
         return dict(data)

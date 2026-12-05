@@ -331,10 +331,12 @@ _NOT_A_REQUEST = ("(ref IS NULL OR NOT (" + " OR ".join(f"ref LIKE '{p}%'" for p
 
 
 def agent_alerts(path: str) -> int:
-    """Open, unread alerts about this agent other than its requests (those are its `waiting` count)."""
+    """Open, unread problems of this agent (warning or error: a failed run, a limit reached, a broken agent.json) other
+    than its requests (those are its `waiting` count). Notices (a memory bullet added, its schedules changed) are info:
+    they stay in the feed but are not a problem, so no red badge."""
     with _conn() as c:
         return c.execute("SELECT COUNT(*) FROM events WHERE agent=? AND resolved IS NULL AND read=0 AND "
-                         + _NOT_A_REQUEST, (path,)).fetchone()[0]
+                         "level IN ('warning', 'error') AND " + _NOT_A_REQUEST, (path,)).fetchone()[0]
 
 
 def read_agent_alerts(path: str) -> int:
