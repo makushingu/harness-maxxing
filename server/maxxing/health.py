@@ -393,18 +393,24 @@ def sync_feed() -> int:
 
 TRANSIENT = ("activating", "deactivating", "reloading", "refreshing")
 TRANSIENT_S = 120                   # a restart takes seconds; a service still starting after this is stuck (restart loop)
-_transient: dict[str, float] = {}   # service -> since when this process sees it between two states
+TRANSIENT_GAP_S = 90                # not seen between two states for this long (the alerts pass runs every 30 s): a new one
+_transient: dict[str, tuple[float, float]] = {}   # service -> (since when this process sees it between two states, last seen)
 
 
 def _down_for_real(name: str, state: str, now: float | None = None) -> bool:
     """A service caught in the middle of a restart or a reload is not down: report it only once it stays inactive or
-    failed, or stays between two states for TRANSIENT_S (a unit that restarts in a loop is "activating" forever). The
-    server sees itself "deactivating" while it restarts: the next process starts with no memory of it."""
+    failed, or stays between two states for TRANSIENT_S (a unit that restarts in a loop is "activating" forever). Two
+    short restarts seen by passes far apart are two transitions, not one long one. The server sees itself
+    "deactivating" while it restarts: the next process starts with no memory of it."""
     now = time.time() if now is None else now
     if state not in TRANSIENT:
         _transient.pop(name, None)
         return True
-    return now - _transient.setdefault(name, now) >= TRANSIENT_S
+    since, seen = _transient.get(name, (now, now))
+    if now - seen > TRANSIENT_GAP_S:
+        since = now
+    _transient[name] = (since, now)
+    return now - since >= TRANSIENT_S
 
 
 def _collect() -> dict:

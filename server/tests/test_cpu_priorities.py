@@ -271,3 +271,14 @@ def test_a_service_in_the_middle_of_a_restart_is_not_down(monkeypatch):
     assert health._down_for_real("caddy", "failed", now=1200) is True
     assert health._down_for_real("caddy", "reloading", now=1300) is False                      # starts again
     assert health._down_for_real("cron", "inactive", now=1300) is True
+
+
+def test_two_short_restarts_far_apart_are_not_one_long_one(monkeypatch):
+    """A reload seen once, then no pass sees the service (systemctl silent, server busy), then another reload an
+    hour later: two short transitions, no "service down"."""
+    from maxxing import health
+    monkeypatch.setattr(health, "_transient", {})
+    assert health._down_for_real("caddy", "reloading", now=1000) is False
+    assert health._down_for_real("caddy", "reloading", now=4600) is False
+    assert health._down_for_real("caddy", "activating", now=4630) is False
+    assert health._down_for_real("caddy", "activating", now=4600 + health.TRANSIENT_S) is True   # this one is stuck
