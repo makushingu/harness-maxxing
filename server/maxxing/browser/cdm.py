@@ -176,8 +176,8 @@ def _load(f: Path) -> list[dict]:
     try:
         d = json.loads(f.read_text())
         if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list):
-            tools = d["tools"]
-    except (OSError, ValueError):
+            tools = [t for t in d["tools"] if isinstance(t, dict) and isinstance(t.get("name"), str)]
+    except (OSError, ValueError, RecursionError):    # RecursionError: a file nested too deep
         pass
     _loaded[str(f)] = (key, tools)
     return tools

@@ -752,11 +752,12 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
     <div role="treeitem" aria-expanded={open} className={cn('mt-1 first:mt-0 max-md:[contain-intrinsic-size:auto_48px] max-md:[content-visibility:auto]', intro && 'mx-rise')} {...pc} style={{ '--i': stagger, ...pc.style } as React.CSSProperties}>
       <div
         {...(renaming ? {} : dnd.props)}
-        {...press}
+        {...(renaming ? {} : press)}
         data-pc-lvl="p"
         data-testid="tree-project"
         className="group/row relative flex h-8 items-center gap-1 rounded-md pr-1 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]"
         onContextMenu={(e) => {
+          if (renaming) return // the field's own menu (paste...): the row's would take the focus and save a half-typed name
           e.preventDefault()
           setMenu(true)
         }}
@@ -988,11 +989,12 @@ function TopicNode({
       <div
         ref={row}
         {...(renaming ? drop.props : mergeDnd(dnd.props, drop.props))}
-        {...press}
+        {...(renaming ? {} : press)}
         data-testid="tree-topic"
         data-pc-lvl="t"
         className={cn('group/row relative flex h-8 items-center gap-0.5 rounded-md pr-1 pl-3 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]', active && 'bg-muted', drop.over && dropCls)}
         onContextMenu={(e) => {
+          if (renaming) return // as on a project row
           e.preventDefault()
           setMenu(true)
         }}
@@ -1460,6 +1462,7 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
   const [busy, setBusy] = React.useState(false)
   const ref = React.useRef<HTMLInputElement>(null)
   const ended = React.useRef(false)
+  const refused = React.useRef<string | null>(null) // the last name refused: a click elsewhere does not send it again
   // focused once the menu it came from is gone (while it closes it keeps the focus inside and would take it back)
   const ready = React.useRef(false)
   React.useEffect(() => {
@@ -1491,9 +1494,10 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
       await onSubmit(value)
       end()
     } catch (x) {
+      refused.current = value
       setBusy(false)
       toast.error(isApiError(x, 'exists') ? t('workspace.exists') : isApiError(x, 'has_running_sessions') ? t('workspace.hasRunningSessions') : errorMessage(x))
-      ref.current?.focus()
+      requestAnimationFrame(() => ref.current?.focus()) // once enabled again (a disabled field cannot take the focus)
     }
   }
   return (
@@ -1518,11 +1522,11 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
             end()
           }
         }}
-        onBlur={() => ready.current && void commit()}
+        onBlur={() => ready.current && (value === refused.current ? end() : void commit())}
         onPointerDown={(e) => e.stopPropagation()}
-        className={cn('h-6 min-w-0 flex-1 rounded-sm bg-background px-1 text-sm text-foreground ring-1 ring-primary outline-none max-md:h-8 max-md:text-[15px]', bold && 'font-semibold')}
+        className={cn('h-6 min-w-24 flex-1 rounded-sm bg-background px-1 text-sm text-foreground ring-1 ring-primary outline-none max-md:h-8 max-md:text-[15px]', bold && 'font-semibold')}
       />
-      {value && value !== v.trim() && <span className="shrink-0 truncate font-mono text-[10.5px] text-muted-foreground">{value}</span>}
+      {value && value !== v.trim() && <span className="max-w-[40%] min-w-0 shrink truncate font-mono text-[10.5px] text-muted-foreground">{value}</span>}
     </div>
   )
 }

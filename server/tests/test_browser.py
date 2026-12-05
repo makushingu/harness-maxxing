@@ -2511,6 +2511,22 @@ def test_a_damaged_tools_list_reads_as_nothing(raw):
         (browser.home() / "tools.json").unlink()
 
 
+@pytest.mark.parametrize("raw", ["[" * 200000, "@items"])
+def test_a_tools_list_nested_too_deep_or_with_odd_items_reads_as_the_valid_tools(raw):
+    from maxxing import browser
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    if raw == "@items":
+        raw = json.dumps({"version": cdm.unit.CDM_VERSION, "tools": [1, "x", None, {"name": 5}, {"name": "hover"}]})
+    (browser.home() / "tools.json").write_text(raw)
+    try:
+        tools = cdm.shipped_tools()
+        assert all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tools)
+        cdm.offered(tools)
+    finally:
+        (browser.home() / "tools.json").unlink()
+
+
 def test_a_saved_tab_with_a_long_key_is_found_again():
     from maxxing import browser
     from maxxing.browser import tabs as tabs_mod
