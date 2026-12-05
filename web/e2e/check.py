@@ -822,6 +822,36 @@ def j_merge_gate(r: Run) -> None:
     r.healthy(pg)
 
 
+def _rename_row(r: Run, pg, kind: str, name: str):
+    """Opens Rename in place on the project or topic row `name` (its menu by a right click): the field, focused."""
+    row = pg.get_by_test_id(f"tree-{kind}").filter(has_text=name).first
+    row.click(button="right")
+    pg.get_by_test_id(f"{kind}-rename").click()
+    field = pg.get_by_test_id("inline-rename").locator("input")
+    field.wait_for()
+    pg.wait_for_function("() => document.activeElement && document.activeElement.closest('[data-testid=inline-rename]')")
+    return field
+
+
+def j_rename_menu(r: Run) -> None:
+    """Rename in the list: a right click in the field saves nothing and opens no row menu."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent: list[str] = []
+    pg.on("request", lambda q: q.method == "PATCH" and "/api/workspace/projects/" in q.url and sent.append(q.url))
+    r.go(pg, "/sessions")
+    field = _rename_row(r, pg, "topic", "blog")
+    field.fill("blo")
+    field.click(button="right")
+    pg.wait_for_timeout(500)
+    if sent:
+        raise Failure(f"a right click in the field saved the half-typed name ({len(sent)} request)")
+    if pg.get_by_role("menu").count():
+        raise Failure("a right click in the field opened the row's menu")
+    pg.keyboard.press("Escape")
+    r.healthy(pg)
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -830,7 +860,7 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
-    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "sign-out": j_sign_out,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "sign-out": j_sign_out,
 }
 
 

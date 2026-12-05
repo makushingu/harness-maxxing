@@ -752,11 +752,12 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
     <div role="treeitem" aria-expanded={open} className={cn('mt-1 first:mt-0 max-md:[contain-intrinsic-size:auto_48px] max-md:[content-visibility:auto]', intro && 'mx-rise')} {...pc} style={{ '--i': stagger, ...pc.style } as React.CSSProperties}>
       <div
         {...(renaming ? {} : dnd.props)}
-        {...press}
+        {...(renaming ? {} : press)}
         data-pc-lvl="p"
         data-testid="tree-project"
         className="group/row relative flex h-8 items-center gap-1 rounded-md pr-1 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]"
         onContextMenu={(e) => {
+          if (renaming) return // the field's own menu (paste...): the row's would take the focus and save a half-typed name
           e.preventDefault()
           setMenu(true)
         }}
@@ -988,11 +989,12 @@ function TopicNode({
       <div
         ref={row}
         {...(renaming ? drop.props : mergeDnd(dnd.props, drop.props))}
-        {...press}
+        {...(renaming ? {} : press)}
         data-testid="tree-topic"
         data-pc-lvl="t"
         className={cn('group/row relative flex h-8 items-center gap-0.5 rounded-md pr-1 pl-3 hover:bg-muted max-md:h-12 max-md:select-none max-md:[-webkit-touch-callout:none]', active && 'bg-muted', drop.over && dropCls)}
         onContextMenu={(e) => {
+          if (renaming) return // as on a project row
           e.preventDefault()
           setMenu(true)
         }}
