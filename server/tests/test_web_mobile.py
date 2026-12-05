@@ -125,10 +125,45 @@ def test_a_sheet_that_refuses_to_close_springs_back_after_a_swipe():
     assert "setTimeout" in after and "data-state" in after and "set(0, true)" in after
 
 
-def test_search_in_the_touch_drawer_opens_the_search():
-    # the drawer's "Search…" called openPalette directly: the drawer closed on the tap and the palette never showed
-    src = (WEB / "components" / "shell" / "Sidebar.tsx").read_text()
-    assert src.count("onClick={drawer ? searchNow : openPalette}") == 2
+def test_the_apps_panel_on_touch_opens_the_search_and_never_the_keyboard():
+    # the tab bar replaced the menu drawer and its "Search…": the Apps panel gives the way to the search of everything,
+    # closing itself first (the palette never showed behind a closing dialog); its own field takes no focus on touch
+    # (the keyboard came up over the apps)
+    src = (WEB / "components" / "shell" / "AppsPanel.tsx").read_text()
+    assert re.search(r"setOpen\(false\)\s*openPalette\(\)", src)
+    assert 'data-tour="palette"' in src
+    assert "onOpenAutoFocus={(e) => touch && e.preventDefault()}" in src and "autoFocus={!touch}" in src
+
+
+def test_the_touch_tab_bar_is_the_menu():
+    shell = WEB / "components" / "shell"
+    bar = (shell / "TouchTabBar.tsx").read_text()
+    for tab in ("tab-jarvis", "tab-sessions", "tab-agents", "tab-apps"):
+        assert f'testid="{tab}"' in bar, tab
+    assert 'data-testid="touch-tabbar"' in bar and "data-shell={shell || undefined}" in bar
+    # the shell's bar under the page, and one in the session layer that covers the shell
+    assert "{touch && <TouchTabBar shell />}" in (shell / "AppShell.tsx").read_text()
+    assert "<TouchTabBar />" in (WEB / "pages" / "sessions" / "index.tsx").read_text()
+    # the drawer holds only the page's list: no menu level left
+    nav = (shell / "TouchNav.tsx").read_text()
+    assert "<Sidebar" not in nav and "'app'" not in nav
+    assert "drawer" not in (shell / "Sidebar.tsx").read_text().split("export const Sidebar")[1].split("\n")[0]
+    # what the menu had is in the Apps panel: install, the status block (the dot on the Apps tab points to it), the
+    # counters of the sidebar's rows; a page opened from inside it (a status link, Help -> Docs) closes it
+    apps = (shell / "AppsPanel.tsx").read_text()
+    assert "installApp()" in apps and "<StatusBlock" in apps and "<UpdateIndicator" in apps
+    assert "<HomeNavExtra" in apps and "<TeamNavExtra" in apps and "<AgentsNavExtra" in apps
+    assert "React.useEffect(() => setOpen(false), [pathname, setOpen])" in apps
+
+
+def test_the_touch_tab_bar_gives_way_to_the_keyboard_and_the_session_layer():
+    css = (WEB / "styles" / "globals.css").read_text()
+    # its height, read by the toasts and the guide's card, only while it shows
+    assert re.search(r"html\[data-compact\]:not\(\[data-kbd-open\]\)\s*\{[^}]*--mx-tabbar-h:", css)
+    assert re.search(r"html\[data-kbd-open\][^{]*\.mx-tabbar[^{]*\{[^}]*display:\s*none", css)
+    assert re.search(r"html:has\(\[data-testid='touch-session'\]\)[^{]*\.mx-tabbar\[data-shell\][^{]*\{[^}]*display:\s*none", css)
+    assert "var(--mx-tabbar-h, 0px)" in (WEB / "components" / "ui" / "toast.tsx").read_text()
+    assert "var(--mx-tabbar-h, 0px)" in (WEB / "guide" / "Guide.tsx").read_text()
 
 
 
@@ -347,7 +382,7 @@ def test_settings_opens_on_the_list_of_its_sections_on_a_phone():
     src = (WEB / "pages" / "settings" / "index.tsx").read_text()
     assert 'return mobile ? <SettingsList /> : <Navigate to="/settings/general" replace />' in src
     lst = src[src.index("function SettingsList"):src.index("function SettingsPage")]
-    assert "SETTINGS_GROUPS.map" in lst and "min-h-12" in lst, "every section, grouped, big enough to tap"
+    assert re.search(r"SETTINGS_GROUPS(\.filter\(.*?\))?\.map", lst) and "min-h-12" in lst, "every section, grouped, big enough to tap"
 
 
 def test_files_on_a_phone_is_the_folder_until_a_file_is_open():

@@ -21,7 +21,6 @@ import { UpdateIndicator } from './UpdateIndicator'
 import { useDragOrder } from './dragOrder'
 import { useAppsPanel } from './dialog-stores'
 import { reslot, subGroups } from './appsLayout'
-import { searchNow } from './TouchNav'
 import { useShowSessions } from '@/features/notify/showSessions'
 import { usePrefetchLink } from '@/pages/pageData'
 
@@ -99,7 +98,7 @@ const FOLDED_W = 64
 /** The Extensions section, after the pages: its title folds / unfolds the extension pages pinned in Settings -> Pages
  *  (kept per browser), dragged into the order you like; folded bar: a menu beside it. Which pages: Settings -> Pages. Its own component, so the
  *  memoized sidebar does not re-render on every URL change for its active mark. */
-function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; collapsed: boolean; drawer?: boolean; idx: number }) {
+function ExtFolder({ pins, collapsed, idx }: { pins: PinnedPage[]; collapsed: boolean; idx: number }) {
   const t = useT()
   const navigate = useNavigate()
   const prefetchLink = usePrefetchLink()
@@ -181,7 +180,7 @@ function ExtFolder({ pins, collapsed, drawer, idx }: { pins: PinnedPage[]; colla
               <NavLink
                 to={p.to}
                 {...prefetchLink(p.to)}
-                {...(drawer ? {} : drag.props(p.id))}
+                {...drag.props(p.id)}
                 data-ext={p.id}
                 className={({ isActive }) => navRow(false, isActive)}
               >
@@ -253,7 +252,7 @@ function AppsRow({ collapsed, idx }: { collapsed: boolean; idx: number }) {
 
 /** Memoized: the shell re-renders on every URL change (a session switched in the Sessions page's tabs too), and the
  *  bar has nothing to redo then (its links follow the URL by themselves). */
-export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layout: the menu level of the left drawer (TouchNav.tsx) - always unfolded, no pin, resize, drag or second bar */ drawer?: boolean }) {
+export const Sidebar = React.memo(function Sidebar() {
   const prefetchLink = usePrefetchLink()
   const t = useT()
   const { pages, pins, end } = useNavEntries()
@@ -261,7 +260,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
   const toggle = useUI((s) => s.toggleSidebar)
   const tablet = useIsTablet()
   // Folded (the default): an icon bar. Pinned: the labelled sidebar. Only the pin changes it.
-  const pinned = drawer || (!tablet && !userCollapsed)
+  const pinned = !tablet && !userCollapsed
   const collapsed = !pinned
   const badge = useSessionBadge()
   const showSessions = useShowSessions()
@@ -277,11 +276,10 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
 
   // the page open has a list and the second-level sidebar is closed: resting on its entry shows the list over the page
   const closedList = useClosedList()
-  const noPeek = drawer ? null : closedList
   const navItem = (item: NavItem, idx: number, drag?: object) => {
     const label = t(item.label)
     const list = item.to.slice(1)
-    const peek = noPeek === list
+    const peek = closedList === list
     // Unfolded: the counters stay mounted so they can animate out when they reach 0.
     const showBadge = item.to === '/sessions' && (!collapsed || badge.unread > 0 || badge.running > 0)
     return (
@@ -290,7 +288,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
         <NavLink
           to={item.to}
           {...prefetchLink(item.to)}
-          {...(drawer ? {} : drag)}
+          {...drag}
           end={item.end}
           data-tour={navTourId(item)}
           {...(peek ? entryPeek : { onClick: (e: React.MouseEvent) => armEntryPeek(list, e) })}
@@ -347,13 +345,13 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
   const pinLabel = pinned ? t('shell.collapse') : t('shell.pin')
 
   return (
-    <div className={drawer ? 'flex min-h-0 min-w-0 flex-1' : 'mx-boot-side relative z-30 flex shrink-0'}>
-      <div ref={slot} className={drawer ? 'flex min-h-0 min-w-0 flex-1' : 'relative flex shrink-0'} style={drawer ? undefined : { width: barW }}>
+    <div className="mx-boot-side relative z-30 flex shrink-0">
+      <div ref={slot} className="relative flex shrink-0" style={{ width: barW }}>
         <aside
           data-testid="sidebar"
           data-unfold={pinned ? 'pinned' : 'folded'}
           data-side-expanded={collapsed ? 'false' : 'true'}
-          className={cn('mx-side relative flex min-h-0 w-full flex-col overflow-x-clip overflow-y-auto overscroll-contain [scrollbar-width:none] mx-frame pt-[var(--safe-top)] pl-[var(--safe-left)]', drawer && 'pt-0 pl-0')}
+          className="mx-side relative flex min-h-0 w-full flex-col overflow-x-clip overflow-y-auto overscroll-contain [scrollbar-width:none] mx-frame pt-[var(--safe-top)] pl-[var(--safe-left)]"
           aria-label={t('shell.navigation')}
         >
           <KeepTooltipShape.Provider value>
@@ -370,7 +368,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
               >
                 <Logo collapsed={collapsed} boot />
               </NavLink>
-              {!collapsed && !drawer && (
+              {!collapsed && (
                 <Tooltip content={<>{pinLabel} <Kbd className="border-background/20 bg-background/15 text-background">{MOD} \</Kbd></>} side="right">
                   <Button variant="ghost" size="icon-sm" data-testid="sidebar-pin" aria-pressed={pinned} className="size-8 shrink-0 text-muted-foreground" onClick={toggle} aria-label={pinLabel}>
                     <PanelLeftClose strokeWidth={1.7} />
@@ -382,7 +380,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
             <div data-boot-rv className={cn('flex items-center gap-1.5 px-3 pt-2', collapsed && 'px-2.5')}>
               {collapsed && (
                 <Tooltip content={<>{t('palette.search')} <Kbd className="border-background/20 bg-background/15 text-background">{MOD} K</Kbd></>} side="right">
-                  <button type="button" onClick={drawer ? searchNow : openPalette} data-tour="palette" aria-label={t('palette.open')} className={navRow(true)}>
+                  <button type="button" onClick={openPalette} data-tour="palette" aria-label={t('palette.open')} className={navRow(true)}>
                     <Search className="size-[18px] shrink-0" strokeWidth={1.7} />
                   </button>
                 </Tooltip>
@@ -390,14 +388,14 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
               {!collapsed && (
                 <button
                   type="button"
-                  onClick={drawer ? searchNow : openPalette}
+                  onClick={openPalette}
                   data-tour="palette"
                   className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border bg-fill-1 px-2.5 text-sm text-muted-foreground shadow-xs transition hover:border-ring/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:bg-input/20"
                   aria-label={t('palette.open')}
                 >
                   <Search className="size-4 shrink-0" strokeWidth={1.7} />
                   <span className="flex-1 truncate text-left">{t('palette.search')}</span>
-                  {!drawer && <Kbd>{MOD} K</Kbd>}
+                  <Kbd>{MOD} K</Kbd>
                 </button>
               )}
             </div>
@@ -418,7 +416,7 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
                     </React.Fragment>
                   )
                 })}
-                {pins.length > 0 && <ExtFolder pins={pins} collapsed={collapsed} drawer={drawer} idx={pages.length} />}
+                {pins.length > 0 && <ExtFolder pins={pins} collapsed={collapsed} idx={pages.length} />}
               </nav>
             </div>
 
@@ -463,10 +461,10 @@ export const Sidebar = React.memo(function Sidebar({ drawer }: { /** touch layou
             />
           </KeepTooltipShape.Provider>
         </aside>
-        {pinned && !drawer && <ResizeEdge side={slot} min={SIDEBAR_W.min} max={maxW} onWidth={setWidth} />}
+        {pinned && <ResizeEdge side={slot} min={SIDEBAR_W.min} max={maxW} onWidth={setWidth} />}
       </div>
       {/* the second-level sidebar: the list of the page open (components/shell/PageList.tsx) */}
-      {!drawer && <SecondBar left={barW} />}
+      <SecondBar left={barW} />
     </div>
   )
 })

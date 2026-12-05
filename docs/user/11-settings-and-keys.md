@@ -45,7 +45,7 @@ blocks):
 | | **Updates** | the installed version, **Check** and **Update** (with the smart update preflight), **Automatic update**, **What's new** (also shown once after each update; the main new features have a **Show me** button that takes you to them and highlights them), then every version of Harness Maxxing, newest first, with a search |
 | | **About** | the version and the useful links (docs, GitHub, community), the optional **Enterprise key** (only for companies that need one: record it, see it, remove it - see [License](license)), **Support**: Harness Maxxing is free, **Donate** opens the donation page of the website in a new tab (nothing is sent from the app); **Hide the Donate buttons** removes them from What's new and the Feedback window, in every browser - see [License](license#donations) |
 
-The docs are not in Settings: open them with the book icon at the bottom of the sidebar (in the ⊞ menu on a phone).
+The docs are not in Settings: open them with the book icon at the bottom of the sidebar (on a phone: **Apps** → **?** at the bottom).
 The community catalogue (widgets, pages, Agents views, skills and themes shared by other users) is on the website,
 [harness-maxxing.com/community](https://harness-maxxing.com/community), and in **Settings -> Community** (Extensions,
 Themes, Skills): **Check and install** shows what a listing would do on your server, then installs it once you confirm -
@@ -166,7 +166,7 @@ scrape_configs:
 
 **Settings -> Features** turns the pages on and off, with what each one is for. **Dashboard**,
 **Sessions** and **Files** are always there (marked **Always on**); the optional pages have a switch and say what they
-need. A page switched on can be opened (sidebar, Apps panel, ⊞ menu, palette, `G` shortcuts); switched off, it stops and
+need. A page switched on can be opened (sidebar, Apps panel, tab bar, palette, `G` shortcuts); switched off, it stops and
 nothing is deleted (each page's doc says what still runs meanwhile). Which pages show in the sidebar, in which order and
 with which icon is chosen in the [Apps panel](#apps-panel) (**Open the Apps panel** at the top of the card).
 
@@ -228,7 +228,7 @@ sidebar** also puts it in the list of pages, where you like. All of it is saved 
 ## Install the app
 
 Harness Maxxing installs like an app (its own window, an icon in the Dock, the taskbar or the home screen,
-full screen on a phone). Two places: **Install app** in the ⊞ menu on a phone, and **Settings -> General -> App**.
+full screen on a phone). Two places: **Install app** at the bottom of the Apps panel on a phone, and **Settings -> General -> App**.
 
 - **Chrome, Edge (computer or Android)**: one click when the browser offers it; otherwise the button shows the
   steps (the install icon at the end of the address bar, or the browser menu).
@@ -275,17 +275,21 @@ extension and setting works the same in its window.
 
 ### On a phone or a tablet
 
-Phones and tablets get the **touch layout** (Settings -> Appearance -> Layout changes it per device): no sidebar, no
-bar at the bottom, the conversation fills the screen. Two buttons sit at the top of every screen:
-- **☰** (top left) opens the list of the page you are on, the one the second bar shows on a computer: your sessions
-  on Sessions (its counter shows the unread answers - see [Sessions](04-sessions.md)), the agents, the chats, the
-  task projects, the Infra sections, the folder, the mailboxes and folders, the notification sources. Pages without
-  a list (Home, Git, Settings...) have no ☰.
-- **⊞** (top right) opens everything else, laid out like the sidebar: a search field (the same as ⌘K), every page
-  in your sidebar order (the unread notifications count on the Home tile, red when one is an error), the extension pages apart, Feedback and Settings, then the status
-  card - server health (tap it for the issues), CPU / RAM / disk (opens Settings -> System), your Claude plan
-  (opens Settings -> Usage), presentation mode, the theme, the docs and General settings. A dot on ⊞ means an
-  update is waiting or the server needs attention.
+Phones and tablets get the **touch layout** (Settings -> Appearance -> Layout changes it per device): no sidebar,
+the page fills the screen above a **tab bar** at the bottom:
+- **Jarvis** (when Jarvis is on), **Sessions** and **Agents** (when the Agents page is on) open their page in one
+  tap. Sessions carries the count of unread answers (red when one ended in error) or a dot while a session runs;
+  Agents the count of agents that need you. A tap on the tab of the page already open opens its list.
+- **Apps** opens the [Apps panel](#apps-panel): every page and extension page, a search field for them, **⌘** for the
+  search of everything (the same as ⌘K: files, sessions, topics, settings, actions), **Install app** when this browser
+  can install it, then the status card - an update waiting, server health (tap it for the issues), CPU / RAM / disk
+  (opens Settings -> System), your Claude plan (opens Settings -> Usage), the theme, presentation mode and help. A dot
+  on Apps means an update is waiting or the server needs attention.
+
+The bar steps aside while the on-screen keyboard is up, so the message box sits right above the keys.
+**☰** (top left) opens the list of the page you are on, the one the second bar shows on a computer: your sessions on
+Sessions, the agents, the chats, the task projects, the Infra sections, the folder, the mailboxes and folders, the
+notification sources. Pages without a list (Home, Git, Settings...) have no ☰.
 
 On a computer the bottom of the sidebar holds the same status block, with the keyboard shortcuts next to the docs.
 The pages with a list (Sessions, Agents, Team, Tasks, Infra, Files, E-mail, Notifications) show it in a second bar

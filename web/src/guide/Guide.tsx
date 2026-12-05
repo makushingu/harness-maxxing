@@ -361,7 +361,7 @@ function GuideRun({ state }: { state: GuideState }) {
             'absolute grid max-h-[calc(100dvh-24px)] gap-3.5 overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-pop animate-in',
             mobile ? 'inset-x-3 p-4' : 'w-[min(500px,calc(100vw-24px))] p-5',
           )}
-          style={hole ? pos : mobile ? { bottom: 'calc(var(--safe-bottom-ui) + 12px)' } : { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+          style={hole ? pos : mobile ? { bottom: 'calc(max(var(--safe-bottom-ui), var(--mx-tabbar-h, 0px)) + 12px)' } : { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
         >
           <div className="flex items-start gap-3">
             <div className="grid min-w-0 flex-1 gap-1">

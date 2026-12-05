@@ -7,6 +7,19 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Touch tab bar (web only): `components/shell/TouchTabBar.tsx` (`data-testid=touch-tabbar`, tabs `tab-jarvis` if
+  `jarvis_feature`, `tab-sessions`, `tab-agents` if `agents_page`, `tab-apps`; `data-tour` = the testid) in place of
+  the menu level of the touch drawer. AppShell puts it under `main` (`data-shell`, `main` gets `--safe-bottom-ui: 0px`);
+  the sessions' `MobileOverlay` renders its own, and `html:has([data-testid='touch-session']) .mx-tabbar[data-shell]`
+  hides the shell's. `globals.css`: `--mx-safe-bar`, `--mx-tabbar-h` (only under `html[data-compact]:not([data-kbd-open])`,
+  read by the toasts and the guide's card), hidden under `html[data-kbd-open]`. `TouchNav.tsx`: the drawer holds only the
+  page's list (`Panel` = `'sessions' | 'list' | null`, no `'app'` level, no `fromMenu`/`settled` logic, no
+  `.mx-level-*` animations); `Sidebar`'s `drawer` prop and `PageList`'s ‹ back button are gone. `AppsPanel.tsx` on
+  touch: no autofocus, a ⌘ button (`apps-palette`, `data-tour=palette`) to the palette, **Install app**
+  (`apps-install`), the sidebar's `StatusBlock` + `UpdateIndicator` (`apps-status`), the Home / Team / Agents
+  counters on their tiles; the panel closes on any route change. Guide steps that pointed into the menu drawer
+  (`panel('app')`) target the tabs (`tab-apps`, `tab-agents`, `touch-tabbar`). Showcase `tab-bar`, texts
+  `show.tabBar.*`.
 - Settings search (web only): `pages/settings/index.tsx` `useSectionSearch` matches every word of the query, accents
   folded, against the id, translated label and description and `keywords` of `SETTINGS_SECTIONS`; the desktop column
   and the phone list show only the matching groups and sections, Enter opens the first. Keys: client-side filter on

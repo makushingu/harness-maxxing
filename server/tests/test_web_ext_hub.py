@@ -28,8 +28,9 @@ def test_the_pinned_pages_are_in_the_extensions_folder():
     assert "setExtFolderOpen" in src and "orderPins.mutate" in src
     # the pages' drag order no longer mixes the extension pages in
     assert "sidebar_order: order" in src and "/x/" not in src.split("function ExtFolder")[0]
-    # the touch drawer's menu is the same sidebar (the folder comes with it)
-    assert "<Sidebar drawer" in (WEB / "components" / "shell" / "TouchNav.tsx").read_text()
+    # touch layout (no sidebar): the Apps panel, opened by the tab bar, lists the extension pages
+    assert "<AppsPanel />" in (WEB / "components" / "shell" / "AppShell.tsx").read_text()
+    assert "useExtensions()" in (WEB / "components" / "shell" / "AppsPanel.tsx").read_text()
 
 
 def test_the_docs_say_where_the_extension_pages_are():

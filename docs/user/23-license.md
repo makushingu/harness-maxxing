@@ -65,7 +65,7 @@ and left it unchecked keeps it off. An update never turns on the email or the ne
 
 ## Feedback (bugs, ideas)
 
-**Feedback** at the bottom of the sidebar (on a phone or a tablet: ⊞ → **Feedback**) writes to the Harness Maxxing
+**Feedback** at the bottom of the sidebar (on a phone or a tablet: **Apps** → **?** → **Feedback**) writes to the Harness Maxxing
 team: pick **Bug**, **Idea** or **Other**, write your message and give your email. The email is required: it keeps
 spam away and lets us answer you (a confirmation is sent there). The server sends to `api.harness-maxxing.com`
 your email, your message, its type, the Harness Maxxing version, the interface language and your pseudo (Settings →

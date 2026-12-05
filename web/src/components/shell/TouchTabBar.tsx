@@ -2,7 +2,7 @@
 // the first-level sidebar (the menu): Jarvis, Sessions and Agents (each when switched on), then Apps, which opens the
 // Apps panel (every page, Home and Settings included). The second level stays where it was: the ☰ at the top left
 // opens the list of the page (the sessions on the Sessions page). A tap on the tab of the page already open opens that
-// list, like the ☰. Hidden while the on-screen keyboard is up (html[data-kbd-open], lib/mobile-viewport.ts), so the
+// list, like the ☰. Hidden while the on-screen keyboard is up (globals.css .mx-tabbar, lib/mobile-viewport.ts), so the
 // message box sits right above the keys.
 import * as React from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -27,7 +27,7 @@ const tabClass =
 function Tab({ label, icon: Icon, active, onClick, badge, testid }: { label: TKey; icon: React.ElementType; active?: boolean; onClick: () => void; badge?: React.ReactNode; testid: string }) {
   const t = useT()
   return (
-    <button type="button" onClick={onClick} aria-current={active ? 'page' : undefined} data-testid={testid} className={cn(tabClass, active && 'text-foreground [&>svg]:text-primary [&>svg]:[stroke-width:2]')}>
+    <button type="button" onClick={onClick} aria-current={active ? 'page' : undefined} data-testid={testid} data-tour={testid} className={cn(tabClass, active && 'text-foreground [&>svg]:text-primary [&>svg]:[stroke-width:2]')}>
       <Icon />
       <span className="max-w-full truncate">{t(label)}</span>
       {badge && <span className="absolute top-0.5 left-1/2 ml-2">{badge}</span>}
@@ -60,7 +60,7 @@ export function TouchTabBar({ shell }: { shell?: boolean }) {
   const jarvis = !!s?.jarvis_feature
   const agents = s ? !!s.agents_page : true
   return (
-    <nav aria-label={t('shell.navigation')} data-testid="touch-tabbar" data-shell={shell || undefined} className="mx-tabbar flex shrink-0 items-stretch border-t border-border bg-background/95 pr-[var(--safe-right)] pb-[var(--mx-safe-bar)] pl-[var(--safe-left)]">
+    <nav aria-label={t('shell.navigation')} data-testid="touch-tabbar" data-tour="touch-tabbar" data-shell={shell || undefined} className="mx-tabbar flex shrink-0 items-stretch border-t border-border bg-background/95 pr-[var(--safe-right)] pb-[var(--mx-safe-bar)] pl-[var(--safe-left)]">
       {jarvis && <Tab testid="tab-jarvis" label="nav.jarvis" icon={JarvisIcon} active={!appsOpen && under(pathname, '/jarvis')} onClick={go('/jarvis')} />}
       <Tab
         testid="tab-sessions"

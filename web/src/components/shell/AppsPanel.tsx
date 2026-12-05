@@ -7,9 +7,10 @@
 // not shown.
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router'
-import { ArrowUpRight, FolderPlus, GripVertical, ImageUp, Palette, Pin, PinOff, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router'
+import { ArrowUpRight, Command, Download, FolderPlus, GripVertical, ImageUp, Palette, Pin, PinOff, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { useT } from '@/i18n'
+import { openPalette } from '@/commands/registry'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DropdownMenuItem, NamedIcon, Segmented, Switch } from '@/components/ui'
 import { useContextMenu } from '@/components/ui/context-menu'
 import { ICON_NAMES, isEmojiIcon, isImageIcon } from '@/components/ui/icon'
@@ -20,6 +21,11 @@ import { NAV, orderNav } from './nav'
 import { useAppsPanel } from './dialog-stores'
 import { useCompact } from '@/stores/media'
 import { useDesktopOn } from '@/features/desktop/on'
+import { installApp, useInstallMode } from '@/pwa'
+import { StatusBlock } from './HealthIndicator'
+import { HelpMenu } from './HelpMenu'
+import { UpdateIndicator } from './UpdateIndicator'
+import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from './Sidebar'
 import { BASE, KINDS, flat, kindOf, moveApp, moveGroup, newGroupId, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
 
 type Tile = {
@@ -59,6 +65,10 @@ export function AppsPanel() {
   const { open, setOpen } = useAppsPanel()
   const full = useDesktopOn()
   const touch = useCompact()
+  const install = useInstallMode()
+  // a page opened from inside the panel (the status card's links, Help -> Docs) leaves it
+  const { pathname } = useLocation()
+  React.useEffect(() => setOpen(false), [pathname, setOpen])
   const [q, setQ] = React.useState('')
   // the group whose title is being renamed
   const [editing, setEditing] = React.useState<string | null>(null)
@@ -361,6 +371,22 @@ export function AppsPanel() {
             aria-label={t('apps.search')}
             className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
+          {touch && (
+            // touch: the way to the search of everything (files, sessions, settings, actions), the menu's field before
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                openPalette()
+              }}
+              data-tour="palette"
+              data-testid="apps-palette"
+              aria-label={t('palette.open')}
+              className="-mr-2 flex size-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none active:bg-accent [&_svg]:size-5"
+            >
+              <Command strokeWidth={1.7} />
+            </button>
+          )}
         </div>
         <div
           ref={scroller}
@@ -452,6 +478,30 @@ export function AppsPanel() {
             )
           })}
           {searching && !groups.some((x) => x.items.length) && <p className="py-10 text-center text-sm text-muted-foreground">{t('apps.nothing')}</p>}
+          {touch && install && !searching && (
+            // touch: the tab bar replaced the menu drawer that offered it
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                void installApp()
+              }}
+              className="mt-8 flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border text-sm text-muted-foreground outline-none active:bg-accent"
+              data-testid="apps-install"
+            >
+              <Download className="size-[18px]" /> {t('pwa.install')}
+            </button>
+          )}
+          {touch && !searching && (
+            // touch: the status block of the sidebar (update, health, CPU / RAM / disk, Claude plan, theme, help), that
+            // the dot on the Apps tab points to
+            <div className="mx-frame mt-8 overflow-hidden rounded-2xl border [&>[data-testid=sidebar-status]]:border-t-0 [&>[data-testid=sidebar-status]]:pb-3" data-testid="apps-status">
+              <div className="px-3 pt-2 empty:hidden">
+                <UpdateIndicator />
+              </div>
+              <StatusBlock tail={<HelpMenu collapsed={false} compact />} />
+            </div>
+          )}
         </div>
         {ghost &&
           createPortal(
@@ -475,6 +525,7 @@ type DragProps = { press: (hold: (x: number, y: number) => void) => (e: React.Po
 
 function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; drag: DragProps; swallow: React.RefObject<boolean>; takeHeld: () => (() => void) | null; onCustomize: () => void }) {
   const t = useT()
+  const touch = useCompact()
   // right click with a mouse; a finger's long press is handled with the drag (lifted still = this menu, moved = drag)
   const ctx = useContextMenu({ touch: false })
   const items = (
@@ -517,6 +568,8 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
             >
               {tile.icon}
             </span>
+            {/* touch (no sidebar): the counters of its rows - unread notifications on Home, chats, agents */}
+            {touch && TILE_COUNT[tile.key] && <span className="pointer-events-none absolute -top-1.5 -right-2 flex">{TILE_COUNT[tile.key]}</span>}
             {/* in the sidebar */}
             {tile.pinned && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-primary" title={t('apps.inSidebar')} data-testid="apps-pinned-dot" />}
           </span>
@@ -526,6 +579,12 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
       {ctx.menu(items, { className: 'w-60' })}
     </>
   )
+}
+
+const TILE_COUNT: Record<string, React.ReactNode> = {
+  '/': <HomeNavExtra collapsed={false} />,
+  '/team': <TeamNavExtra collapsed={false} />,
+  '/agents': <AgentsNavExtra collapsed={false} />,
 }
 
 /** An uploaded image as an icon: drawn on a 128 px square (cover), kept as a small WebP data URL (PNG where the

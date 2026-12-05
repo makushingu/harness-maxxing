@@ -67,8 +67,10 @@ stopped.
   **☰** at the top left opens all your sessions: the [filters](#the-sessions-list) with **New session** on
   their right (in the topic of the session on screen), then your projects and topics. **Press and hold** a session, a
   topic or a project for its menu (rename, favorite, archive, delete...). Plan mode and *Notify me on
-  Telegram* are in the session's **…** window. **⊞** at the
-  top right opens the rest of the app (see [Settings](11-settings-and-keys.md#on-a-phone-or-a-tablet)).
+  Telegram* are in the session's **…** window. At the
+  bottom of the screen, the tab bar opens Jarvis, Sessions, Agents and **Apps**, the rest of the app (see
+  [Settings](11-settings-and-keys.md#on-a-phone-or-a-tablet)); a tap on **Sessions** while you are on a session opens
+  the list too.
   While you type in the message box, it takes at most a third of the screen (its text scrolls inside) so the answer
   stays in sight, and the project line and the tabs step aside until the keyboard closes. With a single session
   open there is no tabs bar (it would only repeat the title); held sideways, the header keeps its top bar, the title
@@ -464,9 +466,9 @@ The **…** of a session (or a right-click on its header, a long press on a phon
 - **In the browser**: Settings -> **Alerts** -> *Notify me when a session finishes* shows a
   system notification when the tab is in the background (a small banner with **Open** otherwise),
   with an optional chime. A failed turn is notified too; scheduled jobs are not. **Test** checks that
-  it works in this browser. Unread answers show a green round counter in the sidebar, on the ☰ button and
+  it works in this browser. Unread answers show a green round counter in the sidebar, on the Sessions tab of a phone and
   the tree, red when one of those sessions ended in error; it can pulse until you read them (*Pulsing badge*).
-  Settings -> Features -> **Badges** -> Sessions hides the counter of the sidebar and of the ☰ button.
+  Settings -> Features -> **Badges** -> Sessions hides the counter of the sidebar and of the Sessions tab.
 - **On your phone, even with the app closed**: Settings -> **Alerts** -> **Mobile notifications** -> turn on
   *Notify on this device* (the browser asks for permission once). Every turn of yours that ends then rings on that
   device - "Harness has finished", the session title and the start of the answer - and a tap opens the session; the one

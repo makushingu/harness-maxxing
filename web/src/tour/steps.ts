@@ -26,7 +26,7 @@ export type TourStep = {
 
 /** On the Sessions page (desktop: the tree is there; touch layout: the tree is in the ☰ drawer, opened by `before`). */
 export const sessionsList = (c: StepCtx) => (c.mobile || c.pathname === '/sessions' ? null : '/sessions')
-/** Touch layout: the drawer a step points into (null closes them). */
-export const panel = (p: 'sessions' | 'app' | null) => (c: StepCtx) => {
+/** Touch layout: the drawer a step points into (null closes it). */
+export const panel = (p: 'sessions' | null) => (c: StepCtx) => {
   if (c.mobile) useTouchNav.getState().setPanel(p)
 }

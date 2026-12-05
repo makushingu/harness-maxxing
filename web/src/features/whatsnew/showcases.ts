@@ -47,7 +47,8 @@ const SHOWCASES: Record<string, TourStep[]> = {
   devices: [{ id: 'devices', targets: ['devices-feature'], title: 'show.devices.title', body: 'show.devices.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   'mobile-header': [{ id: 'mobile-header', targets: [], title: 'show.mobileHeader.title', body: 'show.mobileHeader.body' }],
   webhooks: [{ id: 'webhooks', targets: ['webhooks-new'], title: 'show.webhooks.title', body: 'show.webhooks.body', route: (c) => (c.pathname === '/settings/webhooks' ? null : '/settings/webhooks') }],
-  'touch-nav': [{ id: 'touch-nav', targets: ['touch-sessions', 'nav'], title: 'show.touchNav.title', body: 'show.touchNav.body', before: (c) => c.mobile && useTouchNav.getState().setPanel(null) }],
+  'touch-nav': [{ id: 'touch-nav', targets: ['touch-tabbar', 'nav'], title: 'show.touchNav.title', body: 'show.touchNav.body', before: (c) => c.mobile && useTouchNav.getState().setPanel(null) }],
+  'tab-bar': [{ id: 'tab-bar', targets: ['touch-tabbar'], title: 'show.tabBar.title', body: 'show.tabBar.body', before: (c) => c.mobile && useTouchNav.getState().setPanel(null) }],
 }
 
 const SHOW_HREF = '#show:'
