@@ -146,7 +146,7 @@ const alertHover = {
 
 /** The bottom of the sidebar: CPU / RAM / disk, then the Claude quota under them.
  *  - Folded bar: three tiny meters (icon + short bar) and the health dot, then the Claude ring (the sparkle as a faint watermark inside).
- *  - Unfolded / pinned: the status line (a short sentence with its dot, `mood.ts`: "All good", "Running hot! CPU at
+ *  - Unfolded / pinned: the status line (a short sentence with its dot, `mood.ts`: "All good", "CPU at
  *    92%", a problem in its alert colour; two lines at most) over CPU / RAM /
  *    disk in three columns, then the ring with "Claude quota · Max" and "5 h 47 % · Week 12 %".
  *  Each part keeps the same height folded or not, so nothing above it moves when the bar unfolds. The health line (folded:
