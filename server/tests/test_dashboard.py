@@ -210,6 +210,21 @@ def test_codex_limits_damaged_file_keeps_the_server_card(client, org, fakes, mon
     assert card["title"] == "Server" and [b["label"] for b in card["blocks"][:3]] == ["CPU", "Memory", "Disk"]
 
 
+
+def test_codex_limits_nan_or_huge_pct_is_skipped(client, org):
+    """limits.json with pct NaN, Infinity or an integer past the float range: that window is dropped, the JSON stays
+    strict and the other windows still show."""
+    import json
+    from maxxing.engines import codex
+    f = codex.limits_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text('{"at": 1, "windows": [{"pct": NaN}, {"pct": Infinity}, {"pct": 1' + "0" * 400 + '},'
+                 ' {"pct": 20, "resets_at": NaN}, {"pct": 30, "resets_at": 1' + "0" * 400 + '}]}')
+    lim = codex.limits(now=100.0)
+    assert [w["pct"] for w in lim["windows"]] == [20.0, 30.0]
+    assert [w["resets_at"] for w in lim["windows"]] == [None, None]
+    json.dumps(lim, allow_nan=False)
+
 def test_layout_and_extensions(client, org, fakes):
     d = org.ws / "extensions" / "counter"
     d.mkdir(parents=True)
