@@ -8,6 +8,32 @@ description: Read, sort, search, file and answer e-mail from the mailboxes of th
 The E-mail page (Settings -> Features -> E-mail) holds IMAP/SMTP mailboxes. Claude never sees a password: everything
 goes through `maxxing mail`. Docs: `docs/user/32-mail.md` (Docs -> E-mail).
 
+## The user's own mail server
+
+Mailboxes on the user's domain hosted on this server (E-mail -> Host a mailbox, `maxxing mailserver`): Postfix, Dovecot
+and OpenDKIM installed from the system's packages (Debian / Ubuntu, Harness as root). Only on the user's request, and
+never from an agent.
+
+```bash
+maxxing mailserver status                    # services, does mail arrive, how it leaves, what is missing in DNS
+maxxing mailserver install example.com       # a minute or two; refuses a machine that already runs a mail program
+maxxing mailserver dns example.com           # the records as a zone file; --publish adds them on Cloudflare
+maxxing mailserver check [example.com]       # DNS of a domain, or everything with sending and receiving
+maxxing mailserver box add you@example.com   # password generated, kept in Keys, mailbox added to the E-mail page
+maxxing mailserver alias set contact@example.com you@example.com
+printf %s "$KEY" | maxxing mailserver relay --host smtp.resend.com --user resend --spf-include amazonses.com
+maxxing mailserver logs --tail 500           # one line per message: received, sent, waiting, failed, refused (+ why); --raw = system log
+```
+
+- Order: install, DNS records (ask before `--publish`: it writes to the user's DNS; it never changes a record that
+  differs, except its own), sending, mailboxes. `status` says what is left.
+- `sending: BLOCKED` = the hosting provider closes outgoing port 25: a relay is needed (Resend, Brevo, SES, Mailgun;
+  Cloudflare Email Sending only listens on 465, often blocked too). The relay's key comes from the user through
+  Settings -> Keys or stdin, never typed in a command.
+- Sending directly needs the reverse DNS of the server's address = the mail name: it is set at the hosting provider,
+  not in the DNS zone. Tell the user where; you cannot do it.
+- Never print a mailbox password unless the user asks (`--show-password`). `uninstall` stops every mailbox: ask first.
+
 ## In a session
 
 ```bash

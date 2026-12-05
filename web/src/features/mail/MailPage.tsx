@@ -7,10 +7,10 @@ import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Archive, Flag, FolderPlus, Inbox, Mail, MailOpen, MoreHorizontal, Paperclip, Pencil, Plus, RefreshCw, Reply, Search, Settings2, SquarePen, Trash2, X,
+  Archive, Flag, FolderPlus, Inbox, Mail, MailOpen, MoreHorizontal, Paperclip, Pencil, Plus, RefreshCw, Reply, Search, Server, Settings2, SquarePen, Trash2, X,
 } from 'lucide-react'
 import {
-  Button, Checkbox, CountBadge, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Input, Segmented,
+  Badge, Button, Checkbox, CountBadge, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Input, Segmented,
   Sensitive, Skeleton, Tooltip, useContextMenu, useMask, WithContextMenu,
 } from '@/components/ui'
 import { PageHeader } from '@/components/shell/Page'
@@ -247,8 +247,13 @@ function MailboxNav({ acc, all, accounts, folders, loading, error, current, onPi
       <div className="shrink-0 border-t p-2">
         <button type="button" className={row(false)} onClick={onAddAccount} data-testid="mail-add-box">
           <Plus className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{t('mail.acc.addTitle')}</span>
+          <span className="min-w-0 flex-1 truncate">{t('mail.srv.connect')}</span>
         </button>
+        <Link to="/mail/server" className={row(false)} data-testid="mail-server">
+          <Server className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{t('mail.srv.create')}</span>
+          <Badge variant="outline" className="shrink-0">VPS</Badge>
+        </Link>
       </div>
     </div>
   )
@@ -338,7 +343,21 @@ function Setup({ onAdd, off }: { onAdd: () => void; off?: boolean }) {
       />
     )
   }
-  return <EmptyState icon={Mail} title={t('mail.empty')} description={t('mail.emptyDesc')} action={<Button onClick={onAdd}><Plus /> {t('mail.acc.addTitle')}</Button>} />
+  return (
+    <EmptyState
+      icon={Mail}
+      title={t('mail.empty')}
+      description={t('mail.srv.emptyDesc')}
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button onClick={onAdd} data-testid="mail-connect-box"><Plus /> {t('mail.srv.connect')}</Button>
+          <Button variant="outline" asChild>
+            <Link to="/mail/server" data-testid="mail-create-box"><Server /> {t('mail.srv.create')} <Badge variant="outline">VPS</Badge></Link>
+          </Button>
+        </div>
+      }
+    />
+  )
 }
 
 export default function MailPage() {

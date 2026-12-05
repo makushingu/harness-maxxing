@@ -1,0 +1,68 @@
+# Postfix of the Harness Maxxing mail server. Written by `maxxing mailserver install`: edits here are replaced by the
+# next install or update. __HOST__ is the server's mail name; the maps under __ROOT__/etc come from Harness.
+compatibility_level = 3.6
+myhostname = __HOST__
+myorigin = $myhostname
+mydestination = localhost
+mynetworks = 127.0.0.0/8
+inet_interfaces = all
+inet_protocols = ipv4
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+alias_maps =
+alias_database =
+recipient_delimiter = +
+message_size_limit = 52428800
+mailbox_size_limit = 0
+
+# Domains, mailboxes and aliases (read again on every change)
+virtual_mailbox_domains = texthash:__ROOT__/etc/domains
+virtual_mailbox_maps = texthash:__ROOT__/etc/mailboxes
+virtual_alias_maps = texthash:__ROOT__/etc/aliases
+virtual_transport = lmtp:unix:private/dovecot-lmtp
+smtpd_sender_login_maps = texthash:__ROOT__/etc/senders
+
+# TLS: the certificate Caddy holds for __HOST__ (a self-signed one until it exists)
+smtpd_tls_cert_file = __ROOT__/certs/fullchain.pem
+smtpd_tls_key_file = __ROOT__/certs/privkey.pem
+smtpd_tls_security_level = may
+smtpd_tls_auth_only = yes
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_protocols = >=TLSv1.2
+smtp_tls_security_level = may
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+smtp_tls_loglevel = 1
+
+# Logins (Dovecot checks the passwords), only on port 587
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = no
+
+# Incoming mail: polite clients, real domains, no relaying for strangers
+smtpd_helo_required = yes
+disable_vrfy_command = yes
+smtpd_helo_restrictions = permit_mynetworks, reject_invalid_helo_hostname, reject_non_fqdn_helo_hostname
+smtpd_sender_restrictions = permit_mynetworks, reject_non_fqdn_sender, reject_unknown_sender_domain
+smtpd_recipient_restrictions = permit_mynetworks, reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unauth_destination, reject_unlisted_recipient
+smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+
+# postscreen in front of port 25: DNS blocklists (Spamhaus answers 127.255.255.x to public resolvers: ignored)
+postscreen_access_list = permit_mynetworks
+postscreen_dnsbl_sites = zen.spamhaus.org=127.0.0.[2..11]*3 bl.spamcop.net*2 b.barracudacentral.org=127.0.0.2*2 list.dnswl.org=127.0.[0..255].[1..3]*-3
+postscreen_dnsbl_threshold = 3
+postscreen_dnsbl_action = enforce
+postscreen_greet_action = enforce
+
+# DKIM: sent mail is signed, incoming mail is checked
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = $smtpd_milters
+milter_default_action = accept
+
+# Relay (empty = direct delivery on port 25; set by Harness)
+relayhost =
+smtp_sasl_auth_enable = no
+smtp_sasl_password_maps = texthash:__ROOT__/etc/relay_password
+smtp_sasl_security_options = noanonymous
+smtp_sasl_tls_security_options = noanonymous
+smtp_tls_wrappermode = no

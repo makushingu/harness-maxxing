@@ -393,3 +393,99 @@ def cf_point(host: str, ip: str) -> dict:
         return {"done": False, "message": f"Cloudflare unreachable: {type(e).__name__}"}
     finally:
         cf.c.close()
+
+
+def cf_zones_of(names: list[str]) -> dict[str, str]:
+    """{name: its Cloudflare zone} for the names whose zone is in the account of the vault's token (empty without a
+    token or when Cloudflare cannot be read)."""
+    _, token = _key(CF_TOKEN_KEYS)
+    if not token or not names:
+        return {}
+    cf = _CF(token)
+    try:
+        zones = sorted((z["name"] for z in cf.all("/zones", 50)), key=lambda z: -len(z))
+    except (ProviderError, httpx.HTTPError, ValueError):
+        return {}
+    finally:
+        cf.c.close()
+    out = {}
+    for n in names:
+        z = next((z for z in zones if n == z or n.endswith("." + z)), None)
+        if z:
+            out[n] = z
+    return out
+
+
+def cf_records(records: list[dict], comment: str = "maxxing", update_own: bool = False) -> dict:
+    """Create the missing DNS records (MX, TXT, SRV, A) on Cloudflare; never changes an existing one that differs (an
+    MX or SPF already there may carry mail elsewhere): it is reported instead - except, with `update_own`, a record
+    this same tool created (same `comment`), which is brought up to date. {"done": [...], "updated": [...],
+    "same": [...], "conflicts": [...], "message": str}."""
+    _, token = _key(CF_TOKEN_KEYS)
+    out: dict = {"done": [], "updated": [], "same": [], "conflicts": [], "message": ""}
+    if not token:
+        out["message"] = "no Cloudflare key in the vault"
+        return out
+    cf = _CF(token)
+    try:
+        zones = cf.all("/zones", 50)
+        for rec in records:
+            name, rtype, value = rec["name"].rstrip("."), rec["type"], str(rec["value"])
+            zone = next((z for z in sorted(zones, key=lambda z: -len(z["name"]))
+                         if name == z["name"] or name.endswith("." + z["name"])), None)
+            label = f"{rtype} {name}"
+            if not zone:
+                out["conflicts"].append({"record": label, "why": "not in a Cloudflare zone of this account"})
+                continue
+            cur = cf.get(f"/zones/{zone['id']}/dns_records", {"name": name, "type": rtype}).get("result") or []
+
+            def same(r: dict) -> bool:
+                c = str(r.get("content", "")).strip('"')
+                if rtype == "SRV":
+                    d = r.get("data") or {}
+                    c = f"{d.get('priority')} {d.get('weight')} {d.get('port')} {d.get('target')}"
+                return c.rstrip(".") == value.rstrip(".") and (rtype != "MX" or r.get("priority") == rec.get("priority"))
+
+            if any(same(r) for r in cur):
+                out["same"].append(label)
+                continue
+            clash = [r for r in cur if rtype == "MX" or rtype == "A" or (rtype == "TXT" and str(r.get("content", "")).strip(
+                '"').split(" ")[0].split(";")[0] == value.split(" ")[0].split(";")[0])]
+            body: dict = {"type": rtype, "name": name, "ttl": 1, "comment": comment}
+            if rtype == "SRV":
+                pr, w, port, target = value.split()
+                body["data"] = {"priority": int(pr), "weight": int(w), "port": int(port), "target": target}
+            else:
+                body["content"] = value
+                if rtype == "MX":
+                    body["priority"] = rec.get("priority", 10)
+                if rtype == "A":
+                    body["proxied"] = False
+            own = update_own and len(clash) == 1 and clash[0].get("comment") == comment
+            if clash and not own:
+                out["conflicts"].append({"record": label, "why": "a different record is already there: "
+                                         + str(clash[0].get("content", ""))[:120]})
+                continue
+            if own:
+                r = cf.c.patch(f"{cf_api()}/zones/{zone['id']}/dns_records/{clash[0]['id']}", json=body)
+            else:
+                r = cf.c.post(f"{cf_api()}/zones/{zone['id']}/dns_records", json=body)
+            j = r.json()
+            if j.get("success"):
+                out["updated" if own else "done"].append(label)
+            else:
+                msg = "; ".join(str(e.get("message")) for e in j.get("errors") or [])[:160]
+                if r.status_code in (401, 403):
+                    msg = "the Cloudflare token may not edit DNS (permission Zone -> DNS -> Edit)"
+                out["conflicts"].append({"record": label, "why": msg})
+        out["message"] = (f"{len(out['done'])} created, " + (f"{len(out['updated'])} updated, " if out["updated"] else "")
+                          + f"{len(out['same'])} already right, {len(out['conflicts'])} to see")
+        return out
+    except ProviderError as e:
+        out["message"] = e.message
+        return out
+    except (httpx.HTTPError, ValueError) as e:
+        out["message"] = f"Cloudflare unreachable: {type(e).__name__}"
+        return out
+    finally:
+        cf.c.close()

@@ -25,6 +25,21 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   and the phone list show only the matching groups and sections, Enter opens the first. Keys: client-side filter on
   name, note and topics (`data-testid=keys-filter`). New texts `settings.search`, `settings.clearSearch`,
   `keys.filter`, `keys.noMatch`.
+- Mail server (`maxxing/mailserver/`, `api/mailserver.py`, `cmd_mailserver.py`, page `/mail/server`): Postfix +
+  Dovecot + OpenDKIM from the distribution's packages, run as system services; no container, no API of their own.
+  `store.py` = the SQLite database (`/var/lib/maxxing-mail/email.db`, `MAXXING_MAILSERVER_DIR`) and the maps written
+  from it (`etc/domains|mailboxes|aliases|senders|passwd|relay_password`, `etc/dkim/`); `system.py` = packages,
+  templates of `mailserver/conf/` rendered to `/etc/postfix/{main,master}.cf`, `/etc/dovecot/dovecot.conf` (2.3 or 2.4
+  template by `dovecot --version`), `/etc/opendkim.conf` (the files that were there are kept in `backup/` and put back
+  by uninstall), certificate = links to Caddy's files for the mail name (site `mail-server`), weekly reload timer
+  `maxxing-mail-certs`, ufw rules when ufw is on; `checks.py` = DNS over HTTPS, outgoing port 25, PTR, only on demand;
+  `journal.py` = the Postfix log as events (received / sent / waiting / failed / refused) and the last mail from
+  outside; `status().receiving` = public address, ports answered locally, that last mail (a firewall in front of the
+  machine cannot be seen from the inside: the page says so). Page: `?tab=domains|boxes|aliases|settings`.
+  Passwords are hashed by `openssl passwd -6 -stdin` (SHA512-CRYPT). A machine with mail packages Harness did not
+  install is refused (`--replace` in the CLI). Tests: `MAXXING_MAILSERVER_DRY=1` + `MAXXING_MAILSERVER_ETC` (conftest)
+  keep every command and file away from the system. `providers.cf_zones_of`, `providers.cf_records(update_own=)`.
+  Ports open to the internet: 25, 587, 993.
 - Windows layout, arrival (web only): `Desktop.tsx` sets `data-arriving` on `.mx-desk` for its first moments (1.4 s
   after `mxbooted`) and a window there at that time keeps `data-arrive` + `--arrive` (its rank, back to front);
   `desktop.css` "Arrival" animates the top bar, the dock and its buttons, the folders, the widgets and those windows

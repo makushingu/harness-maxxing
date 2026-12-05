@@ -1,0 +1,359 @@
+"""The system side of the mail server: the packages (Postfix, Dovecot, OpenDKIM from the distribution), their
+configuration files, the services, the certificate, the queue and the log.
+
+Debian and Ubuntu only (apt). Tests never reach the real system: MAXXING_MAILSERVER_ETC moves the configuration
+files and MAXXING_MAILSERVER_DRY=1 turns every command into a no-op.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+
+from . import store
+from .store import MailServerError
+
+PACKAGES = ["postfix", "dovecot-core", "dovecot-imapd", "dovecot-lmtpd", "opendkim", "openssl", "ca-certificates"]
+SERVICES = ("postfix", "dovecot", "opendkim")
+PORTS = (25, 587, 993)                       # mail from other servers, sending from mail apps, IMAP
+SITE = "mail-server"                         # the Caddy site that holds the certificate of the mail name
+TIMER = "maxxing-mail-certs"
+CONF = Path(__file__).resolve().parent / "conf"
+UFW_COMMENT = "Harness Maxxing mail server"
+
+
+def etc() -> Path:
+    return Path(os.environ.get("MAXXING_MAILSERVER_ETC", "/etc"))
+
+
+def dry() -> bool:
+    return os.environ.get("MAXXING_MAILSERVER_DRY") == "1"
+
+
+def _path() -> str:
+    """The service's PATH may leave out the folders of the system programs (postconf, useradd, ufw...)."""
+    have = os.environ.get("PATH", "/usr/bin:/bin").split(":")
+    return ":".join(have + [d for d in ("/usr/local/sbin", "/usr/sbin", "/sbin") if d not in have])
+
+
+def _sh(*cmd: str, timeout: int = 120, input: str | None = None, env: dict | None = None) -> tuple[int, str]:
+    """Run a system command. (code, output); (0, "") in dry mode; (127, reason) when the program is missing."""
+    if dry():
+        return 0, ""
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, input=input,
+                           env={**os.environ, **(env or {}), "PATH": _path()})
+    except FileNotFoundError:
+        return 127, f"{cmd[0]}: not installed"
+    except subprocess.TimeoutExpired:
+        return 124, f"{cmd[0]}: no answer after {timeout} s"
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+# ---- can this machine host it? ------------------------------------------------------------------------------------
+
+WHY_NOT = {"not_root": "the mail server needs Harness to run as root",
+           "not_debian": "the mail server installs on Debian and Ubuntu (apt and systemd)"}
+
+
+def unsupported_reason() -> str | None:
+    """not_root, not_debian, or None when this machine can host the mail server."""
+    if dry():
+        return None
+    if not shutil.which("apt-get", path=_path()) or not shutil.which("systemctl", path=_path()):
+        return "not_debian"
+    if os.geteuid() != 0:
+        return "not_root"
+    return None
+
+
+def unsupported() -> str | None:
+    """Why this machine cannot host the mail server, in words, or None."""
+    return WHY_NOT.get(unsupported_reason() or "")
+
+
+def foreign_packages() -> list[str]:
+    """Mail packages already on the machine before our install: someone else's mail server."""
+    if dry() or store.installed() or _ours().exists():
+        return []
+    out = []
+    for p in ("postfix", "dovecot-core", "opendkim", "exim4-daemon-light", "exim4-daemon-heavy", "sendmail-bin"):
+        code, text = _sh("dpkg-query", "-W", "-f=${Status}", p, timeout=30)
+        if code == 0 and "install ok installed" in text:
+            out.append(p)
+    return out
+
+
+def _ours() -> Path:
+    """Marks the mail packages as installed by Harness (a failed install can then be tried again)."""
+    return store.root() / "installed-by-harness"
+
+
+def claim() -> None:
+    """From here the mail packages are ours: written before they are installed, so that an install cut in the middle
+    (a restart of Harness) is simply run again."""
+    store.root().mkdir(parents=True, exist_ok=True)
+    _ours().touch()
+
+
+def port_busy(port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            return True
+    return False
+
+
+# ---- packages and configuration -----------------------------------------------------------------------------------
+
+def install_packages() -> None:
+    # needrestart (Ubuntu) restarts services after a package install - Harness itself among them, in the middle of this
+    env = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_SUSPEND": "1"}
+    _sh("debconf-set-selections", input="postfix postfix/main_mailer_type select No configuration\n")
+    code, out = _sh("apt-get", "install", "-y", "--no-install-recommends", *PACKAGES, timeout=900, env=env)
+    if code != 0:                                         # stale package lists: refresh once and try again
+        _sh("apt-get", "update", timeout=300, env=env)
+        code, out = _sh("apt-get", "install", "-y", "--no-install-recommends", *PACKAGES, timeout=900, env=env)
+    if code != 0:
+        raise MailServerError("install_failed", "the mail packages did not install: " + out[-400:], 500)
+    if _sh("id", "vmail")[0] != 0:
+        code, out = _sh("useradd", "--system", "--home-dir", str(store.mail_dir()), "--shell", "/usr/sbin/nologin",
+                        "--user-group", "vmail")
+        if code != 0:
+            raise MailServerError("install_failed", "the user vmail was not created: " + out[-200:], 500)
+
+
+def dovecot_version() -> tuple[int, int]:
+    m = re.match(r"(\d+)\.(\d+)", _sh("dovecot", "--version", timeout=30)[1])
+    return (int(m.group(1)), int(m.group(2))) if m else (2, 3)
+
+
+def _backup(path: Path) -> None:
+    """Keep the file that was there before our first install (restored by uninstall)."""
+    keep = store.root() / "backup" / path.name
+    if path.exists() and not keep.exists():
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, keep)
+
+
+def config_files() -> dict[Path, str]:
+    """Where each template goes."""
+    dovecot = "dovecot-2.4.conf" if dovecot_version() >= (2, 4) else "dovecot-2.3.conf"
+    e = etc()
+    return {e / "postfix" / "main.cf": "main.cf", e / "postfix" / "master.cf": "master.cf",
+            e / "dovecot" / "dovecot.conf": dovecot, e / "opendkim.conf": "opendkim.conf"}
+
+
+def render(host: str) -> None:
+    """Write the configuration of the three daemons for this mail name, and the folders they use."""
+    r = store.root()
+    for d, mode in ((r, 0o755), (store.etc(), 0o755), (store.dkim_dir(), 0o750), (store.mail_dir(), 0o700),
+                    (r / "certs", 0o755), (r / "www", 0o755)):
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, mode)
+    if not dry():
+        shutil.chown(store.mail_dir(), "vmail", "vmail")
+        shutil.chown(store.dkim_dir(), "root", "opendkim")
+    (r / "www" / "index.html").write_text(f"<!doctype html><meta charset=utf-8><title>{host}</title><p>{host}</p>\n")
+    for dst, name in config_files().items():
+        _backup(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((CONF / name).read_text().replace("__HOST__", host).replace("__ROOT__", str(r)))
+    _backup(etc() / "mailname")
+    (etc() / "mailname").write_text(host + "\n")
+    store.apply(reload=False)
+    set_postfix(store.relay_conf())
+
+
+def set_postfix(values: dict[str, str]) -> bool:
+    """Set Postfix parameters; True when one changed."""
+    if dry():
+        return False
+    code, cur = _sh("postconf", "-h", *values, timeout=30)
+    if code == 0 and [x.strip() for x in cur.split("\n")] == list(values.values()):
+        return False
+    _sh("postconf", "-e", *(f"{k}={v}" for k, v in values.items()), timeout=30)
+    return True
+
+
+# ---- certificate --------------------------------------------------------------------------------------------------
+
+def _caddy_cert(host: str) -> tuple[Path, Path] | None:
+    """The newest certificate + key Caddy holds for host (any authority)."""
+    best = None
+    base = Path(os.environ.get("MAXXING_CADDY_CERTS", "/var/lib/caddy/.local/share/caddy/certificates"))
+    for crt in base.glob(f"*/{host}/{host}.crt") if base.is_dir() else []:
+        key = crt.with_suffix(".key")
+        if key.exists() and (best is None or crt.stat().st_mtime > best[0].stat().st_mtime):
+            best = (crt, key)
+    return best
+
+
+def link_cert(host: str) -> dict:
+    """Point certs/fullchain.pem and privkey.pem to Caddy's certificate of the mail name (the daemons open them as
+    root, and Caddy renews in place); a self-signed one until Caddy has it. {real, changed}."""
+    d = store.root() / "certs"
+    d.mkdir(parents=True, exist_ok=True)
+    full, priv = d / "fullchain.pem", d / "privkey.pem"
+    src = _caddy_cert(host)
+    if not src:
+        if full.exists() and priv.exists():
+            return {"real": False, "changed": False}
+        code, out = _sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90", "-subj",
+                        f"/CN={host}", "-keyout", str(d / "selfsigned.key"), "-out", str(d / "selfsigned.crt"))
+        if code != 0:
+            raise MailServerError("install_failed", "no temporary certificate: " + out[-200:], 500)
+        src = (d / "selfsigned.crt", d / "selfsigned.key")
+    real = src[0].name != "selfsigned.crt"
+    changed = False
+    for link, target in ((full, src[0]), (priv, src[1])):
+        if not (link.is_symlink() and Path(os.readlink(link)) == target):
+            tmp = link.with_name(link.name + ".new")
+            tmp.unlink(missing_ok=True)
+            tmp.symlink_to(target)
+            os.replace(tmp, link)
+            changed = True
+    return {"real": real, "changed": changed}
+
+
+def install_timer() -> None:
+    """Once a week the daemons load the certificate again (Caddy renews it a month before it ends)."""
+    if dry():
+        return
+    unit = Path("/etc/systemd/system")
+    (unit / f"{TIMER}.service").write_text(
+        "[Unit]\nDescription=Harness Maxxing mail server: load the renewed certificate\n\n[Service]\nType=oneshot\n"
+        "ExecStart=/bin/systemctl reload postfix dovecot\n")
+    (unit / f"{TIMER}.timer").write_text(
+        "[Unit]\nDescription=Harness Maxxing mail server: weekly certificate reload\n\n[Timer]\nOnCalendar=weekly\n"
+        "RandomizedDelaySec=6h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n")
+    _sh("systemctl", "daemon-reload")
+    _sh("systemctl", "enable", "--now", f"{TIMER}.timer")
+
+
+# ---- services ------------------------------------------------------------------------------------------------------
+
+def start() -> None:
+    """Enable and (re)start the three daemons; raise with the log's last lines when one does not come up."""
+    _sh("systemctl", "enable", *SERVICES, timeout=60)
+    for s in ("opendkim", "postfix", "dovecot"):          # Postfix first: it creates the folder of Dovecot's sockets
+        code, out = _sh("systemctl", "restart", s, timeout=120)
+        if code != 0:
+            raise MailServerError("start_failed", f"{s} did not start: " + (logs(15) or out)[-600:], 500)
+
+
+def reload(service: str) -> None:
+    _sh("systemctl", "reload", service, timeout=60)
+
+
+def restart(service: str) -> None:
+    _sh("systemctl", "restart", service, timeout=120)
+
+
+def services() -> dict[str, bool]:
+    if dry():
+        return {s: True for s in SERVICES}
+    out = _sh("systemctl", "is-active", *SERVICES, timeout=30)[1].split("\n")
+    return {s: (out[i].strip() == "active" if i < len(out) else False) for i, s in enumerate(SERVICES)}
+
+
+def listening() -> dict[str, bool]:
+    """{"25": bool, "587": bool, "993": bool}: does a program of this machine answer on each mail port?"""
+    if dry():
+        return {str(p): True for p in PORTS}
+    out = {}
+    for p in PORTS:
+        try:
+            with socket.create_connection(("127.0.0.1", p), timeout=3):
+                out[str(p)] = True
+        except OSError:
+            out[str(p)] = False
+    return out
+
+
+def open_firewall() -> bool:
+    """With ufw on, let the mail ports in. True when rules were added."""
+    if dry() or not shutil.which("ufw", path=_path()) or "Status: active" not in _sh("ufw", "status", timeout=30)[1]:
+        return False
+    for p in PORTS:
+        _sh("ufw", "allow", f"{p}/tcp", "comment", UFW_COMMENT, timeout=30)
+    return True
+
+
+def queue() -> list[dict]:
+    """Mail waiting to leave: [{id, queue, from, arrived, size, to: [{address, reason}]}]."""
+    out = []
+    for line in _sh("postqueue", "-j", timeout=30)[1].splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        out.append({"id": j.get("queue_id"), "queue": j.get("queue_name"), "from": j.get("sender"),
+                    "arrived": j.get("arrival_time"), "size": j.get("message_size"),
+                    "to": [{"address": r.get("address"), "reason": r.get("delay_reason", "")}
+                           for r in j.get("recipients", [])]})
+    return out
+
+
+def flush() -> None:
+    _sh("postqueue", "-f", timeout=30)
+
+
+def logs(tail: int = 200) -> str:
+    """The last lines of the mail log (Postfix, Dovecot, OpenDKIM all write to the system's mail facility)."""
+    return _sh("journalctl", "--facility=mail", "-n", str(int(tail)), "--no-pager", "-o", "short-iso", timeout=30)[1]
+
+
+def versions() -> dict[str, str]:
+    out = {}
+    for name, cmd in (("postfix", ["postconf", "-h", "mail_version"]), ("dovecot", ["dovecot", "--version"])):
+        out[name] = (_sh(*cmd, timeout=30)[1].split() or [""])[0]
+    return out
+
+
+# ---- removal --------------------------------------------------------------------------------------------------------
+
+def uninstall(purge: bool = False) -> None:
+    """Stop the daemons and put back the configuration files that were there before. The packages stay installed;
+    the mail and the keys stay in the data folder unless purge."""
+    _sh("systemctl", "disable", "--now", *SERVICES, f"{TIMER}.timer", timeout=120)
+    if not dry():
+        for f in (f"{TIMER}.service", f"{TIMER}.timer"):
+            Path("/etc/systemd/system", f).unlink(missing_ok=True)
+        _sh("systemctl", "daemon-reload")
+    backup = store.root() / "backup"
+    for dst in [*config_files(), etc() / "mailname"]:
+        if (backup / dst.name).exists():
+            shutil.copy2(backup / dst.name, dst)
+    if purge:
+        ours = _ours().exists()
+        shutil.rmtree(store.root(), ignore_errors=True)
+        if ours:                                           # the packages stay, and stay ours for a next install
+            claim()
+    else:
+        for name in DB_FILES:                              # no database = not installed; the mail stays
+            f = store.root() / name
+            if f.exists():
+                f.rename(f.with_name(name + ".removed"))
+
+
+DB_FILES = ("email.db", "email.db-wal", "email.db-shm")
+
+
+def restore_data() -> bool:
+    """Bring back the database an uninstall put aside (the Maildirs and the DKIM keys never left)."""
+    old = store.root() / "email.db.removed"
+    if not old.exists() or store.installed():
+        return False
+    for name in DB_FILES:
+        f = store.root() / (name + ".removed")
+        if f.exists():
+            f.rename(store.root() / name)
+    return True

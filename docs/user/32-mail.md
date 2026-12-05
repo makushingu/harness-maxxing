@@ -148,6 +148,58 @@ Ready-made agents (New agent): **Mail sorter** (files each new mail, sums up the
 mails). From a terminal: `maxxing agents create acme/shop/sorter --template mail-sort --mail contact@example.com`.
 With `--role` instead of a template, `--mail` gives the mailbox with read + drafts and allows the `maxxing mail` tool.
 
+## Your own mail server
+
+Mailboxes on your own domain (`you@example.com`), hosted on this server: free, as many as you want, read on this
+page and in any mail app (phone, Apple Mail, Outlook, Thunderbird). Open it with **Host a mailbox** (badge **VPS**)
+at the bottom of the list of mailboxes or on the empty page; **Connect a mailbox** is for one you already have.
+
+**Install.** Type your domain and press **Install**. Harness installs the mail programs of the system (Postfix,
+Dovecot, OpenDKIM), names the server `mail.<your domain>` and gets its certificate through Caddy. It takes a Debian or
+Ubuntu server with a public address (a VPS), with Harness running as root: on another system the page says why it
+cannot, and on a machine without a public address (a home computer behind a box, a laptop) it warns that mail from
+the internet will not reach it. A machine that already runs a mail program is left alone.
+
+The page has five sections. Nothing is checked by itself: it keeps the answers of the last check and checks again
+when you press **Check now**, **Check** or **Test again**.
+
+**My mail server.** Two summaries side by side, *Receiving* and *Sending*, each with its state and its facts, then
+**Recommendations**: what to do, the most blocking first (or "Nothing to do").
+- *Receiving*: the public address, the three ports (25 mail from other servers, 587 sending from a mail app, 993
+  reading from a mail app), your domains, and the last message that came from outside. Harness sees the machine, not
+  a firewall placed in front of it: if mail does not arrive, open ports 25, 587 and 993 for incoming traffic in the
+  console of your hosting provider.
+- *Sending*: at install Harness tests whether this server may send to other mail servers (outgoing port 25). Most
+  hosting providers block it. Two ways out: **ask your hosting provider to open port 25** (a ticket or a form in its
+  console, often granted), then **Test again**; or send through a **relay**, a sending service that Gmail and the
+  others trust: create a key at Resend and paste it (**Another service** offers Brevo, Amazon SES, Mailgun, Cloudflare
+  or any SMTP relay). When port 25 is open, one setting is left: the **reverse DNS** of the server's address, set at
+  your hosting provider to the server's mail name. Without it Gmail and Outlook refuse the mail.
+
+**Domains.** A domain is what comes after the `@`. DNS records tell the world that its mail arrives here. With the
+domain on your Cloudflare account (key in Settings -> Keys), **Add them on Cloudflare** does it; otherwise **Copy all**
+gives them as a zone file to paste at your registrar, or copy them one by one. **Check** says which ones are in place.
+Harness never changes a record that is already there with another value, except the ones it added itself. Add as many
+domains as you want, each with its own records and signature.
+
+**Mailboxes.** **New mailbox**: type the part before the `@`; the password is made for you and the mailbox is on the
+E-mail page at once. Open a mailbox for the settings of a mail app: user name (the full address), password (shown on
+request), incoming IMAP port 993 (SSL/TLS), outgoing SMTP port 587 (STARTTLS), each with a copy button; **New
+password** (the E-mail page follows) and **Delete** (with its mail) are there too.
+
+**Aliases & forwards.** Another address that delivers to a mailbox (`contact@` -> `you@`), or mail sent on to an
+outside address or to several people; `@example.com` alone catches every address that does not exist.
+
+**Settings.** The mail waiting to leave (**Try now**), the certificate, the software, and the **log**: one line per
+message, *Received*, *Sent*, *Waiting* (will be tried again), *Failed* or *Refused* (an unknown address, someone trying
+to send through your server), with the sender, the recipient, the time and the reason. Filter by kind; **Raw log**
+shows the lines of the system.
+
+The server filters incoming mail with public blocklists, accepts no login without encryption, lets a mailbox send
+only as itself or its aliases, and signs what it sends (DKIM). It is meant for people writing to people: a newsletter
+goes through a service made for it. From a terminal: `maxxing mailserver` (see the CLI reference);
+`maxxing mailserver uninstall --yes` stops it and keeps the mail on disk.
+
 ## Where your addresses come from: Infra -> E-mail
 
 With the Infra page on (Settings -> Features -> Infra), its **E-mail** tab shows where each of your addresses comes

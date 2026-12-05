@@ -1208,6 +1208,37 @@ never written to the mailbox). An agent's `mail` setting (agent.json, `PATCH /ap
 approve_send: always|new|never, trigger: {enabled, folder, subject, senders, prompt} | null}`; enforced by `maxxing mail`
 in the agent's turns (`mail/access.py`, `cmd_mail.Guard`).
 
+## Mail server
+
+The installation's own mail server (`maxxing/mailserver/`): Postfix (25 in, 587 for mail apps), Dovecot (IMAP 993) and
+OpenDKIM from the distribution's packages (Debian, Ubuntu; Dovecot 2.3 and 2.4), configured and run as system services
+by Harness. Data in `/var/lib/maxxing-mail` (`MAXXING_MAILSERVER_DIR`): `email.db` (SQLite, the source of truth:
+settings, domains, mailboxes, aliases; its presence = installed), `etc/` (the maps the daemons read, written again
+from the database after every change, and the DKIM keys), `mail/` (Maildirs, user `vmail`), `certs/` (links to the
+certificate Caddy holds for the mail name, a self-signed one until then), `backup/` (configuration files that were
+there before). Nothing is checked in the background: `GET /api/mailserver` makes no network call and returns the
+answers of the last `POST /checks`. Errors `{error, message}`: `400 invalid`, `404 not_installed|not_found`,
+`409 exists|in_use|unsupported|other_mail_server|port_taken|unreachable|busy`, `500 install_failed|start_failed`.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/mailserver` | – | `{installed: false, unsupported: str\|null, reason: not_root\|not_debian\|null, public: bool, unfinished: bool}` (`public` false = no public IPv4 on this machine: behind NAT, a home line) or `MailServer` `{installed, host, ip, services: {postfix, dovecot, opendkim: bool}, certificate: valid\|temporary, certificate_note, versions, sending: {mode: direct\|relay\|blocked, outbound25: bool\|null, ptr: {ok, found}\|null, checked}, receiving: {public: bool\|null, ports: {"25", "587", "993": bool}\|null, last: {at, from}\|null, checked} (`ports` = a program of this machine answers; `last` = the last mail from a sender outside the server's domains, read in the log; a firewall in front of the machine is not seen), relay: Relay, queue: int, domains: [MailDomain], connection: {imap, smtp: {host, port, security}}}`; `MailDomain` `{name, selector, mailboxes, aliases, cloudflare: bool, checked, ok: bool\|null, records: [{type, name, value, priority?, required, kind: a\|mx\|spf\|dkim\|dmarc\|srv, ok: bool\|null, found}]}` (`ok` null = never checked) |
+| POST | `/api/mailserver/install` | `{domain, host?}` | `MailServer` + `pointed: {done, message}` (the A record of the mail name on Cloudflare). Installs the packages, writes the configuration, starts the services, adds the Caddy site `mail-server` for the certificate, tests outgoing port 25 once. A minute or two |
+| POST | `/api/mailserver/checks` | – (`?domain=`) | `MailServer`. With `domain`: its DNS records (1-2 s); without: every domain, outgoing port 25, the reverse DNS and receiving |
+| POST | `/api/mailserver/domains` | `{name}` | `{name, selector, mailboxes, aliases}` (a DKIM key is made) |
+| DELETE | `/api/mailserver/domains/{name}` | – | `{ok}`; `409 in_use` with mailboxes left, or for the first domain |
+| POST | `/api/mailserver/domains/{name}/publish` | – | `{done, updated, same, conflicts: [{record, why}], message}`: creates the records on Cloudflare; one already there with another value is reported, never changed, unless this tool created it |
+| GET | `/api/mailserver/mailboxes` | – | `[{address, domain, name, used_mb, created}]` |
+| POST | `/api/mailserver/mailboxes` | `{address, name?, password?, add_to_page?: true}` | the mailbox + `password` (once; generated when absent), `account` (id on the E-mail page) or `account_error`, `connection` |
+| GET / POST | `/api/mailserver/mailboxes/{address}/password` | POST `{password?}` | `{password}`: the one Harness keeps (vault key of the E-mail page), or a new one set everywhere |
+| DELETE | `/api/mailserver/mailboxes/{address}` | – (`?purge=true` deletes its mail) | `{ok}`; leaves the E-mail page too |
+| GET / POST | `/api/mailserver/aliases` | POST `{source, targets: [address]}` | `[{source, domain, targets, created}]` / the alias; `source` `@example.com` = every address that is not a mailbox |
+| DELETE | `/api/mailserver/aliases/{source}` | – | `{ok}` |
+| PUT | `/api/mailserver/relay` | `{host, port?: 587, username?, password?, spf_include?}` | `Relay` `{host, port, username, password_set, spf_include}`. Empty `host` = direct; `password` null keeps the one set; `409 unreachable` when this machine cannot open the relay's port. The SPF records Harness published are brought up to date |
+| GET | `/api/mailserver/queue` | – | `[{id, queue, from, arrived, size, to: [{address, reason}]}]` |
+| POST | `/api/mailserver/queue/flush` | – | the queue after asking Postfix to try now |
+| GET | `/api/mailserver/logs` | – (`?tail=300`) | `{logs, events: [{at, kind: received\|sent\|waiting\|failed\|refused, from, to, detail}]}`: the journal (mail facility) and the same as one event per message, newest first (`mailserver/journal.py`) |
+
 ## Team
 
 Chats between people (`maxxing/team.py`, `maxxing/teampeer.py`, Settings -> Features -> `team_page`, off by default).

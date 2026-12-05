@@ -1,0 +1,329 @@
+"""The mail server (maxxing/mailserver): its data and the maps the daemons read, DNS records, install / uninstall,
+checks, mailboxes on the E-mail page, the API. The system side is dry (conftest: MAXXING_MAILSERVER_DRY, own folders):
+no package, no service, no network."""
+from __future__ import annotations
+
+import json
+import os
+import stat
+
+import pytest
+from _conn_helpers import _Server
+
+from maxxing import config, mail, mailserver, vault
+from maxxing.infra import providers
+from maxxing.mailserver import checks, journal, store, system
+
+
+@pytest.fixture
+def ms(mx, monkeypatch, tmp_path):
+    """A fake Caddy and no network: ready for install()."""
+    d = tmp_path / "caddy"
+    d.mkdir()
+    (d / "Caddyfile").write_text("")
+    binary = tmp_path / "fake-caddy"
+    binary.write_text("#!/bin/sh\nexit 0\n")
+    binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+    for k, v in (("MAXXING_CADDY_DIR", str(d)), ("MAXXING_CADDY_BIN", str(binary)), ("MAXXING_CADDY_RELOAD", "true"),
+                 ("MAXXING_CADDY_API", "http://127.0.0.1:9"), ("MAXXING_CADDYFILE", str(d / "nothing"))):
+        monkeypatch.setenv(k, v)
+    config.update_config(public_url="https://ui.example.com")
+    monkeypatch.setattr(checks, "public_ipv4", lambda: "203.0.113.7")
+    monkeypatch.setattr(checks, "outbound25", lambda: False)
+    monkeypatch.setattr(checks, "ptr", lambda ip, host: {"ok": False, "found": "static.example.net"})
+    monkeypatch.setattr(providers, "cf_point", lambda host, ip: {"done": False, "message": "no key"})
+    monkeypatch.setattr(providers, "cf_zones_of", lambda names: {})
+    return d
+
+
+def _etc(name: str) -> str:
+    return (store.etc() / name).read_text()
+
+
+def test_nothing_exists_before_install(mx):
+    st = mailserver.status()
+    assert st.pop("public") in (True, False)                              # does this machine have a public address?
+    assert st == {"installed": False, "unsupported": None, "reason": None, "unfinished": False}
+    with pytest.raises(store.MailServerError) as e:
+        store.list_mailboxes()
+    assert e.value.code == "not_installed" and not store.installed()      # reading never creates the database
+
+
+def test_install_writes_the_configuration_and_decides_sending(ms):
+    st = mailserver.install("Example.com")
+    assert st["installed"] and st["host"] == "mail.example.com" and st["ip"] == "203.0.113.7"
+    assert [d["name"] for d in st["domains"]] == ["example.com"] and st["domains"][0]["ok"] is None
+    assert st["sending"]["mode"] == "blocked" and st["certificate"] == "temporary"
+    main = (system.etc() / "postfix" / "main.cf").read_text()
+    assert "myhostname = mail.example.com" in main and f"texthash:{store.root()}/etc/domains" in main
+    assert "__" not in main + (system.etc() / "dovecot" / "dovecot.conf").read_text()
+    assert (system.etc() / "mailname").read_text() == "mail.example.com\n"
+    assert _etc("domains") == "example.com OK\n"
+    assert "mail.example.com {" in (ms / "sites" / "mail-server.caddy").read_text()   # the address that gets the certificate
+    assert stat.S_IMODE((store.root() / "email.db").stat().st_mode) == 0o600
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.install("example.org")
+    assert e.value.code == "exists"
+
+
+def test_the_certificate_of_caddy_is_used_as_soon_as_it_exists(ms, monkeypatch, tmp_path):
+    mailserver.install("example.com")
+    certs = tmp_path / "_system" / "caddy-certs" / "acme" / "mail.example.com"
+    certs.mkdir(parents=True)
+    (certs / "mail.example.com.crt").write_text("crt")
+    (certs / "mail.example.com.key").write_text("key")
+    assert mailserver.status()["certificate"] == "valid"
+    assert os.readlink(store.root() / "certs" / "privkey.pem") == str(certs / "mail.example.com.key")
+
+
+def test_mailboxes_aliases_and_the_maps(ms):
+    mailserver.install("example.com")
+    a = store.add_mailbox("Ann@Example.com", name="Ann")
+    assert a["address"] == "ann@example.com" and len(a["password"]) >= 15
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.set_alias("hello@example.com", ["bob@example.com", "out@example.net"])
+    store.set_alias("@example.com", ["ann@example.com"])
+    assert _etc("mailboxes") == "ann@example.com example.com/ann/\nbob@example.com example.com/bob/\n"
+    aliases = _etc("aliases").splitlines()
+    assert "postmaster@example.com ann@example.com" in aliases and "abuse@example.com ann@example.com" in aliases
+    assert "hello@example.com bob@example.com,out@example.net" in aliases and "@example.com ann@example.com" in aliases
+    senders = dict(line.split(" ", 1) for line in _etc("senders").splitlines())
+    assert senders["hello@example.com"] == "bob@example.com" and "@example.com" not in senders   # who may send as what
+    passwd = _etc("passwd")
+    assert "ann@example.com:{SHA512-CRYPT}$6$" in passwd and a["password"] not in passwd
+    assert stat.S_IMODE((store.etc() / "passwd").stat().st_mode) == 0o640
+    for bad, code in (("ann@example.com", "exists"), ("hello@example.com", "exists"), ("x@example.org", "not_found"),
+                      ("bad address@example.com", "invalid")):
+        with pytest.raises(store.MailServerError) as e:
+            store.add_mailbox(bad)
+        assert e.value.code == code
+    with pytest.raises(store.MailServerError):
+        store.add_mailbox("carl@example.com", "short")
+    store.remove_mailbox("bob@example.com")
+    aliases = _etc("aliases")
+    assert "hello@example.com out@example.net" in aliases and "bob@" not in _etc("mailboxes")
+
+
+def test_dns_records_follow_the_relay(ms):
+    mailserver.install("example.com")
+    rec = {(r["type"], r["name"]): r for r in store.dns("example.com", "203.0.113.7")}
+    assert rec[("A", "mail.example.com")]["value"] == "203.0.113.7"
+    assert rec[("MX", "example.com")]["value"] == "mail.example.com" and rec[("MX", "example.com")]["priority"] == 10
+    assert rec[("TXT", "example.com")]["value"] == "v=spf1 mx ~all"
+    sel = store.domain("example.com")["selector"]
+    assert rec[("TXT", f"{sel}._domainkey.example.com")]["value"].startswith("v=DKIM1; k=rsa; p=MII")
+    assert not rec[("SRV", "_imaps._tcp.example.com")]["required"]
+    out = mailserver.set_relay("smtp.relay.example", 465, "user", "secret", "relay.example")
+    assert out["password_set"] and "secret" not in json.dumps(out)
+    assert store.relay_conf() == {"relayhost": "[smtp.relay.example]:465", "smtp_sasl_auth_enable": "yes",
+                                  "smtp_tls_wrappermode": "yes", "smtp_tls_security_level": "encrypt"}
+    assert _etc("relay_password") == "[smtp.relay.example]:465 user:secret\n"
+    assert stat.S_IMODE((store.etc() / "relay_password").stat().st_mode) == 0o600
+    assert "include:relay.example" in next(r["value"] for r in store.dns("example.com") if r["value"].startswith("v=spf1"))
+    assert mailserver.status()["sending"]["mode"] == "relay"
+    mailserver.set_relay("smtp.relay.example", 587, "user", None, "relay.example")        # None keeps the password
+    assert _etc("relay_password") == "[smtp.relay.example]:587 user:secret\n"
+    mailserver.set_relay("")
+    assert store.relay_conf()["relayhost"] == "" and _etc("relay_password") == "" and not store.relay()["password_set"]
+    with pytest.raises(store.MailServerError):
+        mailserver.set_relay("smtp.relay.example", 1234)
+
+
+def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
+    mailserver.install("example.com")
+    calls = []
+
+    def dns(domain, host, ip, selector, inc=""):
+        calls.append(domain)
+        return {k: {"ok": k != "dmarc", "found": "v=spf1 mx ~all" if k == "spf" else ""} for k in ("a", "mx", "spf", "dkim", "dmarc")}
+    monkeypatch.setattr(checks, "dns", dns)
+    mailserver.status()
+    assert calls == []                                                   # looking at the page checks nothing
+    d = mailserver.check("example.com")["domains"][0]
+    assert calls == ["example.com"] and d["ok"] is False and d["checked"]
+    assert {r["kind"]: r["ok"] for r in d["records"] if r["required"]} == {"a": True, "mx": True, "spf": True, "dkim": True, "dmarc": False}
+    monkeypatch.setattr(checks, "dns", lambda *a: {k: {"ok": True, "found": "v=spf1 mx ~all"} for k in ("a", "mx", "spf", "dkim", "dmarc")})
+    monkeypatch.setattr(checks, "outbound25", lambda: True)
+    st = mailserver.check()
+    assert st["domains"][0]["ok"] is True and st["sending"]["mode"] == "direct" and st["sending"]["ptr"]["ok"] is False
+    assert st["receiving"]["ports"] == {"25": True, "587": True, "993": True} and st["receiving"]["checked"]
+    assert st["receiving"]["last"] is None and st["receiving"]["public"] in (True, False)
+    mailserver.set_relay("smtp.relay.example", 587, "u", "p", "relay.example")
+    spf = next(r for r in mailserver.status()["domains"][0]["records"] if r["kind"] == "spf")
+    assert spf["ok"] is False                                            # the published SPF does not name the new relay
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.check("example.org")
+    assert e.value.code == "not_found"
+
+
+def test_a_mailbox_is_on_the_email_page_with_its_password(ms):
+    mailserver.install("example.com")
+    box = mailserver.create_mailbox("ann@example.com", "Ann")
+    acc = next(a for a in mail.list_accounts() if a["address"] == "ann@example.com")
+    assert box["account"] == acc["id"] and (acc["smtp_port"], acc["smtp_tls"], acc["imap_port"]) == (587, "starttls", 993)
+    assert acc["imap_host"] == "mail.example.com" and mailserver.mailbox_password("ann@example.com") == box["password"]
+    new = mailserver.set_password("ann@example.com")
+    assert new["password"] != box["password"] and vault.get(mail.password_key(acc["id"])) == new["password"]
+    mailserver.delete_mailbox("ann@example.com", purge=True)
+    assert not mail.list_accounts() and store.list_mailboxes() == []
+
+
+def test_domains(ms):
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    store.add_mailbox("ann@example.org")
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.remove_domain("example.org")
+    assert e.value.code == "in_use"
+    with pytest.raises(store.MailServerError):
+        mailserver.remove_domain("example.com")                          # the server's own domain stays
+    store.remove_mailbox("ann@example.org")
+    mailserver.remove_domain("example.org")
+    assert [d["name"] for d in store.list_domains()] == ["example.com"] and "example.org" not in _etc("aliases")
+    assert not list(store.dkim_dir().glob("example.org.*"))
+
+
+def test_uninstall_keeps_the_mail_and_install_brings_it_back(ms):
+    mailserver.install("example.com")
+    mailserver.create_mailbox("ann@example.com")
+    (store.mail_dir() / "example.com" / "ann").mkdir(parents=True)
+    mailserver.uninstall()
+    assert not store.installed() and not mail.list_accounts() and not (ms / "sites" / "mail-server.caddy").exists()
+    assert (store.mail_dir() / "example.com" / "ann").is_dir()
+    st = mailserver.install("example.com")
+    assert st["domains"][0]["mailboxes"] == 1 and [b["address"] for b in store.list_mailboxes()] == ["ann@example.com"]
+    mailserver.uninstall(purge=True)
+    assert [f.name for f in store.root().iterdir()] == ["installed-by-harness"]    # the packages are still ours
+    assert mailserver.install("example.com")["domains"][0]["mailboxes"] == 0
+
+
+def test_an_install_cut_in_the_middle_is_not_installed_and_runs_again(ms, monkeypatch):
+    cut = {"on": True}
+    real_start = system.start
+
+    def start():
+        if cut["on"]:
+            raise KeyboardInterrupt                       # Harness stopped while the services were starting
+        real_start()
+    monkeypatch.setattr(system, "start", start)
+    monkeypatch.setattr(system, "uninstall", lambda purge=False: None)   # ... too suddenly to clean up
+    with pytest.raises(KeyboardInterrupt):
+        mailserver.install("example.com")
+    st = mailserver.status()
+    assert (st["installed"], st["unfinished"], st["unsupported"]) == (False, True, None)
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.create_mailbox("ann@example.com")
+    assert e.value.code == "not_installed"
+    cut["on"] = False
+    assert mailserver.install("example.com")["installed"]
+
+
+def test_another_mail_server_is_not_replaced(ms, monkeypatch):
+    monkeypatch.setattr(system, "foreign_packages", lambda: ["postfix"])
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.install("example.com")
+    assert e.value.code == "other_mail_server" and not store.installed()
+    assert mailserver.install("example.com", replace=True)["installed"]
+
+
+def test_api(ms, client):
+    assert client.get("/api/mailserver").json()["installed"] is False
+    assert client.get("/api/mailserver/mailboxes").status_code == 404
+    assert client.post("/api/mailserver/install", json={"domain": "not a domain"}).status_code == 400
+    st = client.post("/api/mailserver/install", json={"domain": "example.com"}).json()
+    assert st["installed"] and st["connection"]["smtp"]["port"] == 587
+    box = client.post("/api/mailserver/mailboxes", json={"address": "ann@example.com"}).json()
+    assert box["password"] and client.get("/api/mailserver/mailboxes/ann@example.com/password").json()["password"] == box["password"]
+    assert [b["address"] for b in client.get("/api/mailserver/mailboxes").json()] == ["ann@example.com"]
+    assert "password" not in client.get("/api/mailserver/mailboxes").json()[0]
+    assert client.post("/api/mailserver/aliases", json={"source": "hi@example.com", "targets": ["ann@example.com"]}).status_code == 200
+    assert "hi@example.com" in [a["source"] for a in client.get("/api/mailserver/aliases").json()]
+    assert client.delete("/api/mailserver/aliases/hi@example.com").json() == {"ok": True}
+    r = client.put("/api/mailserver/relay", json={"host": "smtp.relay.example", "username": "u", "password": "p"}).json()
+    assert r["host"] == "smtp.relay.example" and "password" not in r
+    assert client.get("/api/mailserver").json()["sending"]["mode"] == "relay"
+    assert client.get("/api/mailserver/queue").json() == [] and client.get("/api/mailserver/logs").json() == {"logs": "", "events": []}
+    assert client.post("/api/mailserver/domains", json={"name": "example.org"}).json()["name"] == "example.org"
+    assert client.delete("/api/mailserver/domains/example.org").json() == {"ok": True}
+    assert client.delete("/api/mailserver/mailboxes/ann@example.com?purge=true").json() == {"ok": True}
+    client.cookies.clear()
+    assert client.get("/api/mailserver").status_code == 401
+
+
+def test_cloudflare_records_are_created_and_only_our_own_updated(mx, monkeypatch):
+    zone = [{"id": "r1", "type": "MX", "name": "example.com", "content": "mx.elsewhere.example", "priority": 10, "comment": ""},
+            {"id": "r2", "type": "TXT", "name": "example.com", "content": "v=spf1 mx ~all", "comment": "ours"}]
+    sent = []
+
+    def cf(method, path, headers, body):
+        if path.startswith("/zones?") or path == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.com"}], "result_info": {"total_pages": 1}}, "application/json"
+        if method == "GET":
+            q = dict(p.split("=") for p in path.split("?")[1].split("&"))
+            return 200, {"success": True, "result": [r for r in zone if r["name"] == q["name"] and r["type"] == q["type"]]}, "application/json"
+        sent.append((method, path.split("/")[-1], json.loads(body)))
+        return 200, {"success": True, "result": {}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    records = [{"type": "MX", "name": "example.com", "value": "mail.example.com", "priority": 10},
+               {"type": "TXT", "name": "example.com", "value": "v=spf1 mx include:relay.example ~all"},
+               {"type": "TXT", "name": "_dmarc.example.com", "value": "v=DMARC1; p=none"},
+               {"type": "A", "name": "mail.example.org", "value": "203.0.113.7"}]
+    try:
+        out = providers.cf_records(records, comment="ours", update_own=True)
+        assert providers.cf_zones_of(["example.com", "example.org"]) == {"example.com": "example.com"}
+    finally:
+        srv.httpd.shutdown()
+    assert out["done"] == ["TXT _dmarc.example.com"] and out["updated"] == ["TXT example.com"]
+    assert [c["record"] for c in out["conflicts"]] == ["MX example.com", "A mail.example.org"]   # someone else's MX stays
+    assert [(m, last) for m, last, _ in sent] == [("PATCH", "r2"), ("POST", "dns_records")]
+
+
+LOG = """\
+2026-01-02T10:00:00+00:00 box postfix/smtpd[1]: connect from mail.example.net[203.0.113.9]
+2026-01-02T10:00:01+00:00 box postfix/qmgr[2]: 3D74D3D79A1: from=<bob@example.net>, size=634, nrcpt=1 (queue active)
+2026-01-02T10:00:01+00:00 box postfix/lmtp[3]: 3D74D3D79A1: to=<ann@example.com>, relay=mail.example.com[private/dovecot-lmtp], delay=0.16, dsn=2.0.0, status=sent (250 2.0.0 <ann@example.com> L9 Saved)
+2026-01-02T10:05:00+00:00 box postfix/qmgr[2]: 9169C3D79A8: from=<ann@example.com>, size=415, nrcpt=2 (queue active)
+2026-01-02T10:05:01+00:00 box postfix/smtp[4]: 9169C3D79A8: to=<bob@example.net>, relay=mx.example.net[203.0.113.9]:25, delay=0.5, dsn=2.0.0, status=sent (250 ok)
+2026-01-02T10:05:02+00:00 box postfix/smtp[4]: 9169C3D79A8: to=<zoe@example.org>, relay=none, delay=150, dsn=4.4.1, status=deferred (connect to mx.example.org[198.51.100.7]:25: Connection timed out)
+2026-01-02T10:06:00+00:00 box postfix/smtp[4]: AE7363D79AC: to=<nobody@example.test>, relay=none, delay=0.1, dsn=5.4.4, status=bounced (Host or domain name not found)
+2026-01-02T10:07:00+00:00 box postfix/smtpd[5]: NOQUEUE: reject: RCPT from unknown[198.51.100.20]: 554 5.7.1 <victim@example.net>: Relay access denied; from=<spam@example.org> to=<victim@example.net> proto=ESMTP helo=<x>
+2026-01-02T10:08:00+00:00 box dovecot[6]: imap-login: Login: user=<ann@example.com>
+"""
+
+
+def test_the_log_reads_as_one_line_per_message():
+    ev = journal.events(LOG)
+    assert [e["kind"] for e in ev] == ["refused", "failed", "waiting", "sent", "received"]      # newest first
+    refused, failed, waiting, sent, received = ev
+    assert received == {"at": "2026-01-02T10:00:01+00:00", "kind": "received", "from": "bob@example.net", "to": "ann@example.com", "detail": ""}
+    assert sent["from"] == "ann@example.com" and sent["to"] == "bob@example.net" and sent["detail"] == "mx.example.net"
+    assert waiting["to"] == "zoe@example.org" and "Connection timed out" in waiting["detail"]
+    assert failed["from"] == "" and failed["detail"] == "Host or domain name not found"
+    assert refused["from"] == "spam@example.org" and refused["detail"] == "Relay access denied (unknown[198.51.100.20])"
+    assert journal.last_received(LOG, ["example.com"]) == {"at": "2026-01-02T10:00:01+00:00", "from": "bob@example.net"}
+    assert journal.last_received(LOG, ["example.com", "example.net"]) is None      # mail between our own addresses proves nothing
+    assert journal.events("") == [] and journal.events("not a log line") == []
+
+
+def test_why_a_machine_cannot_host_the_mail_server(mx, monkeypatch):
+    monkeypatch.setattr(system, "unsupported_reason", lambda: "not_root")
+    monkeypatch.setattr(checks, "public_ipv4", lambda: None)
+    st = mailserver.status()
+    assert st["reason"] == "not_root" and "root" in st["unsupported"] and st["public"] is False
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.install("example.com")
+    assert e.value.code == "unsupported"
+
+
+def test_a_machine_without_a_public_address_is_told_so(ms, monkeypatch):
+    mailserver.install("example.com")
+    monkeypatch.setattr(checks, "dns", lambda *a: {k: {"ok": None, "found": ""} for k in ("a", "mx", "spf", "dkim", "dmarc")})
+    monkeypatch.setattr(checks, "outbound25", lambda: False)
+    monkeypatch.setattr(checks, "public_ipv4", lambda: None)
+    monkeypatch.setattr(system, "listening", lambda: {"25": True, "587": False, "993": True})
+    monkeypatch.setattr(system, "logs", lambda tail=200: LOG)
+    r = mailserver.check()["receiving"]
+    assert r["public"] is False and r["ports"]["587"] is False and r["last"]["from"] == "bob@example.net"
+    assert mailserver.status()["receiving"] == r                             # kept: looking at the page checks nothing

@@ -53,6 +53,7 @@ ROUTERS = [
     "agent_groups",
     "approvals",
     "mail",
+    "mailserver",
     "browser",
     "devices",
     "jarvis",

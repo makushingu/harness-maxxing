@@ -1,0 +1,457 @@
+"""The mail server's data: domains, mailboxes, aliases, relay (a SQLite file, the source of truth) and the map files
+Postfix, Dovecot and OpenDKIM read, written again from it after every change.
+
+Everything lives in one folder (`root()`, /var/lib/maxxing-mail): email.db, etc/ (maps, DKIM keys), mail/ (Maildirs),
+certs/, www/. It is outside the state folder because the mail daemons, which run as their own users, read it.
+"""
+from __future__ import annotations
+
+import base64
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+LOCAL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$")
+EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{3,253}$")
+RESERVED = ("postmaster", "abuse")
+RELAY_PORTS = (587, 465, 2525, 25)
+
+
+class MailServerError(Exception):
+    def __init__(self, code: str, message: str, status: int = 400):
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+def root() -> Path:
+    return Path(os.environ.get("MAXXING_MAILSERVER_DIR", "/var/lib/maxxing-mail"))
+
+
+def etc() -> Path:
+    return root() / "etc"
+
+
+def dkim_dir() -> Path:
+    return etc() / "dkim"
+
+
+def mail_dir() -> Path:
+    return root() / "mail"
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS domains (name TEXT PRIMARY KEY, selector TEXT NOT NULL, created INTEGER);
+CREATE TABLE IF NOT EXISTS mailboxes (address TEXT PRIMARY KEY, domain TEXT NOT NULL, name TEXT DEFAULT '',
+  hash TEXT NOT NULL, quota_mb INTEGER DEFAULT 0, enabled INTEGER DEFAULT 1, created INTEGER);
+CREATE TABLE IF NOT EXISTS aliases (source TEXT PRIMARY KEY, domain TEXT NOT NULL, targets TEXT NOT NULL,
+  created INTEGER);
+"""
+
+
+def installed() -> bool:
+    """The database is there (an install may still be running: see ready())."""
+    return (root() / "email.db").is_file()
+
+
+def ready() -> bool:
+    """Installed to the end: the page and the API treat anything less as not installed."""
+    return installed() and setting("ready") == "1"
+
+
+def create() -> None:
+    """The empty database: from here on the mail server counts as installed."""
+    root().mkdir(parents=True, exist_ok=True)
+    path = root() / "email.db"
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+    os.chmod(path, 0o600)
+
+
+def db() -> sqlite3.Connection:
+    path = root() / "email.db"
+    if not path.is_file():
+        raise MailServerError("not_installed", "the mail server is not installed", 404)
+    c = sqlite3.connect(path, timeout=30, isolation_level=None)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.executescript(SCHEMA)
+    return c
+
+
+def now() -> int:
+    return int(time.time())
+
+
+def setting(key: str, default: str = "") -> str:
+    with db() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return r["value"] if r and r["value"] is not None else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with db() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key, value))
+
+
+def host() -> str:
+    """The server's mail name (mail.example.com): MX target, certificate, what mail apps connect to."""
+    return setting("host")
+
+
+# ---- validation --------------------------------------------------------------------------------------------------
+
+def clean_domain(d: str) -> str:
+    d = (d or "").strip().lower().rstrip(".")
+    if not DOMAIN_RE.match(d):
+        raise MailServerError("invalid", f"not a domain name: {d!r}")
+    return d
+
+
+def clean_address(a: str) -> tuple[str, str, str]:
+    a = (a or "").strip().lower()
+    if "@" not in a:
+        raise MailServerError("invalid", f"not an e-mail address: {a!r}")
+    local, domain = a.rsplit("@", 1)
+    if not LOCAL_RE.match(local):
+        raise MailServerError("invalid", f"the part before @ uses a-z, 0-9, . _ + - : {a!r}")
+    domain = clean_domain(domain)
+    return f"{local}@{domain}", local, domain
+
+
+def clean_email(a: str) -> str:
+    a = (a or "").strip()
+    if not EMAIL_RE.match(a) or any(ch in a for ch in "\r\n,;"):
+        raise MailServerError("invalid", f"not an e-mail address: {a!r}")
+    return a.lower()
+
+
+def hash_password(pw: str) -> str:
+    """SHA512-CRYPT, the scheme Dovecot reads (openssl: the password goes through stdin, never the command line)."""
+    if len(pw or "") < 10:
+        raise MailServerError("invalid", "passwords have at least 10 characters")
+    if "\n" in pw or "\r" in pw:
+        raise MailServerError("invalid", "a password is one line")
+    r = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=pw + "\n", capture_output=True, text=True,
+                       timeout=30)
+    out = r.stdout.strip()
+    if r.returncode != 0 or not out.startswith("$6$"):
+        raise MailServerError("failed", "openssl could not hash the password", 500)
+    return "{SHA512-CRYPT}" + out
+
+
+def new_password() -> str:
+    return secrets.token_urlsafe(15)
+
+
+# ---- domains -----------------------------------------------------------------------------------------------------
+
+def _dkim_key(domain: str, selector: str) -> Path:
+    return dkim_dir() / f"{domain}.{selector}.key"
+
+
+def dkim_public(domain: str, selector: str) -> str:
+    out = subprocess.run(["openssl", "rsa", "-in", str(_dkim_key(domain, selector)), "-pubout", "-outform", "DER"],
+                         capture_output=True, check=True, timeout=30).stdout
+    return base64.b64encode(out).decode()
+
+
+def add_domain(name: str) -> dict:
+    name = clean_domain(name)
+    selector = "mx" + time.strftime("%Y%m")
+    with db() as c:
+        if c.execute("SELECT 1 FROM domains WHERE name=?", (name,)).fetchone():
+            raise MailServerError("exists", f"{name} is already a domain of this server", 409)
+        dkim_dir().mkdir(parents=True, exist_ok=True)
+        subprocess.run(["openssl", "genrsa", "-out", str(_dkim_key(name, selector)), "2048"], capture_output=True,
+                       check=True, timeout=60)
+        c.execute("INSERT INTO domains(name,selector,created) VALUES(?,?,?)", (name, selector, now()))
+    apply()
+    return domain(name)
+
+
+def domain(name: str) -> dict:
+    with db() as c:
+        r = c.execute("SELECT * FROM domains WHERE name=?", (clean_domain(name),)).fetchone()
+        if not r:
+            raise MailServerError("not_found", f"{name} is not a domain of this server", 404)
+        boxes = c.execute("SELECT COUNT(*) FROM mailboxes WHERE domain=?", (r["name"],)).fetchone()[0]
+        aliases = c.execute("SELECT COUNT(*) FROM aliases WHERE domain=?", (r["name"],)).fetchone()[0]
+    return {"name": r["name"], "selector": r["selector"], "created": r["created"], "mailboxes": boxes,
+            "aliases": aliases}
+
+
+def list_domains() -> list[dict]:
+    with db() as c:
+        names = [r["name"] for r in c.execute("SELECT name FROM domains ORDER BY created, name")]
+    return [domain(n) for n in names]
+
+
+def remove_domain(name: str) -> None:
+    d = domain(name)
+    if d["mailboxes"]:
+        raise MailServerError("in_use", f"{d['name']} still has {d['mailboxes']} mailbox(es): remove them first", 409)
+    with db() as c:
+        c.execute("DELETE FROM aliases WHERE domain=?", (d["name"],))
+        c.execute("DELETE FROM domains WHERE name=?", (d["name"],))
+    _dkim_key(d["name"], d["selector"]).unlink(missing_ok=True)
+    apply()
+
+
+# ---- relay -------------------------------------------------------------------------------------------------------
+
+def relay() -> dict:
+    return {"host": setting("relay_host"), "port": int(setting("relay_port", "587") or 587),
+            "username": setting("relay_user"), "password_set": bool(setting("relay_password")),
+            "spf_include": setting("relay_spf_include")}
+
+
+def set_relay(host: str = "", port: int = 587, username: str = "", password: str | None = None,
+              spf_include: str = "") -> dict:
+    """Send through a relay; an empty host sends directly again. password None keeps the one already set."""
+    host = (host or "").strip().lower()
+    if host and not re.match(r"^[a-z0-9.-]{3,253}$", host):
+        raise MailServerError("invalid", f"not a host name: {host!r}")
+    if int(port) not in RELAY_PORTS:
+        raise MailServerError("invalid", "relay ports: 587 (STARTTLS), 465 (TLS), 2525 or 25")
+    spf_include = (spf_include or "").strip().lower()
+    if spf_include and not re.match(r"^[a-z0-9._-]{3,253}$", spf_include):
+        raise MailServerError("invalid", f"not an SPF include: {spf_include!r}")
+    if any(ch in (username or "") + (password or "") for ch in "\r\n"):
+        raise MailServerError("invalid", "the relay's user name and password are one line each")
+    set_setting("relay_host", host)
+    set_setting("relay_port", str(int(port)))
+    set_setting("relay_user", (username or "").strip() if host else "")
+    set_setting("relay_spf_include", spf_include if host else "")
+    if not host:
+        set_setting("relay_password", "")
+    elif password is not None:
+        set_setting("relay_password", password)
+    apply()
+    return relay()
+
+
+def dns(name: str, ip: str = "") -> list[dict]:
+    """The DNS records the domain needs. ip: the server's public address (the A record of the mail host)."""
+    d = domain(name)
+    n, h = d["name"], host()
+    inc = setting("relay_spf_include")
+    spf = "v=spf1 mx" + (f" a:{h}" if not h.endswith("." + n) else "") + (f" include:{inc}" if inc else "") + " ~all"
+    rows = []
+    if ip:
+        rows.append({"type": "A", "name": h, "value": ip, "required": True})
+    rows += [
+        {"type": "MX", "name": n, "value": h, "priority": 10, "required": True},
+        {"type": "TXT", "name": n, "value": spf, "required": True},
+        {"type": "TXT", "name": f"{d['selector']}._domainkey.{n}",
+         "value": f"v=DKIM1; k=rsa; p={dkim_public(n, d['selector'])}", "required": True},
+        {"type": "TXT", "name": f"_dmarc.{n}", "value": f"v=DMARC1; p=none; rua=mailto:postmaster@{n}",
+         "required": True},
+        {"type": "SRV", "name": f"_imaps._tcp.{n}", "value": f"0 1 993 {h}", "required": False},
+        {"type": "SRV", "name": f"_submission._tcp.{n}", "value": f"0 1 587 {h}", "required": False},
+    ]
+    return rows
+
+
+# ---- mailboxes and aliases ---------------------------------------------------------------------------------------
+
+def _need_domain(c: sqlite3.Connection, d: str) -> None:
+    if not c.execute("SELECT 1 FROM domains WHERE name=?", (d,)).fetchone():
+        raise MailServerError("not_found", f"{d} is not a domain of this server: add it first", 404)
+
+
+def _public_box(r: sqlite3.Row) -> dict:
+    local, dom = r["address"].split("@")
+    size = 0
+    for base, _dirs, files in os.walk(mail_dir() / dom / local):
+        for f in files:
+            try:
+                size += os.path.getsize(os.path.join(base, f))
+            except OSError:
+                pass
+    return {"address": r["address"], "domain": r["domain"], "name": r["name"], "quota_mb": r["quota_mb"],
+            "enabled": bool(r["enabled"]), "created": r["created"], "used_mb": round(size / 1048576, 1)}
+
+
+def list_mailboxes() -> list[dict]:
+    with db() as c:
+        return [_public_box(r) for r in c.execute("SELECT * FROM mailboxes ORDER BY address")]
+
+
+def add_mailbox(address: str, password: str | None = None, name: str = "") -> dict:
+    """A new mailbox. The password (generated when none is given) comes back once, in `password`."""
+    address, _local, dom = clean_address(address)
+    password = password or new_password()
+    h = hash_password(password)
+    with db() as c:
+        _need_domain(c, dom)
+        if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (address,)).fetchone():
+            raise MailServerError("exists", f"{address} already exists", 409)
+        if c.execute("SELECT 1 FROM aliases WHERE source=?", (address,)).fetchone():
+            raise MailServerError("exists", f"{address} is an alias: remove the alias first", 409)
+        c.execute("INSERT INTO mailboxes(address,domain,name,hash,created) VALUES(?,?,?,?,?)",
+                  (address, dom, (name or "").strip()[:100], h, now()))
+        # postmaster@ and abuse@ must exist (RFC 2142): they go to the first mailbox of the domain
+        for r in RESERVED:
+            src = f"{r}@{dom}"
+            if not c.execute("SELECT 1 FROM mailboxes WHERE address=? UNION SELECT 1 FROM aliases WHERE source=?",
+                             (src, src)).fetchone():
+                c.execute("INSERT INTO aliases(source,domain,targets,created) VALUES(?,?,?,?)",
+                          (src, dom, address, now()))
+        row = c.execute("SELECT * FROM mailboxes WHERE address=?", (address,)).fetchone()
+    apply()
+    return {**_public_box(row), "password": password}
+
+
+def set_password(address: str, password: str) -> dict:
+    address = clean_address(address)[0]
+    h = hash_password(password)
+    with db() as c:
+        if not c.execute("UPDATE mailboxes SET hash=? WHERE address=?", (h, address)).rowcount:
+            raise MailServerError("not_found", f"{address} does not exist", 404)
+        row = c.execute("SELECT * FROM mailboxes WHERE address=?", (address,)).fetchone()
+    apply()
+    return _public_box(row)
+
+
+def remove_mailbox(address: str, purge: bool = False) -> None:
+    """Remove the mailbox; its mail stays on disk unless purge."""
+    address, local, dom = clean_address(address)
+    with db() as c:
+        if not c.execute("DELETE FROM mailboxes WHERE address=?", (address,)).rowcount:
+            raise MailServerError("not_found", f"{address} does not exist", 404)
+        for r in c.execute("SELECT source, targets FROM aliases").fetchall():
+            targets = r["targets"].split(",")
+            left = [t for t in targets if t != address]
+            if not left:
+                c.execute("DELETE FROM aliases WHERE source=?", (r["source"],))
+            elif len(left) != len(targets):
+                c.execute("UPDATE aliases SET targets=? WHERE source=?", (",".join(left), r["source"]))
+    if purge:
+        shutil.rmtree(mail_dir() / dom / local, ignore_errors=True)
+    apply()
+
+
+def list_aliases() -> list[dict]:
+    with db() as c:
+        return [{"source": r["source"], "domain": r["domain"], "targets": r["targets"].split(","),
+                 "created": r["created"]} for r in c.execute("SELECT * FROM aliases ORDER BY source")]
+
+
+def set_alias(source: str, targets: list[str]) -> dict:
+    """source: an address, or @example.com for every address of the domain that is not a mailbox."""
+    source = (source or "").strip().lower()
+    if source.startswith("@"):
+        dom = clean_domain(source[1:])
+        source = "@" + dom
+    else:
+        source, _l, dom = clean_address(source)
+    targets = list(dict.fromkeys(clean_email(t) for t in targets if t and t.strip()))
+    if not targets:
+        raise MailServerError("invalid", "an alias needs at least one target address")
+    with db() as c:
+        _need_domain(c, dom)
+        if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (source,)).fetchone():
+            raise MailServerError("exists", f"{source} is a mailbox", 409)
+        c.execute("INSERT INTO aliases(source,domain,targets,created) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE "
+                  "SET targets=excluded.targets", (source, dom, ",".join(targets), now()))
+    apply()
+    return {"source": source, "domain": dom, "targets": targets}
+
+
+def remove_alias(source: str) -> None:
+    with db() as c:
+        if not c.execute("DELETE FROM aliases WHERE source=?", ((source or "").strip().lower(),)).rowcount:
+            raise MailServerError("not_found", f"no alias {source}", 404)
+    apply()
+
+
+# ---- the files Postfix, Dovecot and OpenDKIM read ----------------------------------------------------------------
+
+def _write(path: Path, text: str, mode: int = 0o644, group: str | None = None) -> bool:
+    """Write atomically; True when the content changed."""
+    try:
+        if path.read_text() == text:
+            return False
+    except FileNotFoundError:
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if group:
+        try:
+            shutil.chown(tmp, "root", group)
+        except (LookupError, PermissionError):
+            pass
+    os.replace(tmp, path)
+    return True
+
+
+def relay_conf() -> dict[str, str]:
+    """The Postfix parameters the relay decides."""
+    r = relay()
+    on = bool(r["host"])
+    return {"relayhost": f"[{r['host']}]:{r['port']}" if on else "",
+            "smtp_sasl_auth_enable": "yes" if on and r["username"] else "no",
+            "smtp_tls_wrappermode": "yes" if on and r["port"] == 465 else "no",
+            "smtp_tls_security_level": "encrypt" if on and r["port"] in (465, 587) else "may"}
+
+
+def apply(reload: bool = True) -> dict:
+    """Write the maps from the database and tell the daemons that read them. {postfix, dkim}: what changed."""
+    dkim_dir().mkdir(parents=True, exist_ok=True)
+    with db() as c:
+        domains = c.execute("SELECT * FROM domains ORDER BY name").fetchall()
+        boxes = [b for b in c.execute("SELECT * FROM mailboxes ORDER BY address").fetchall() if b["enabled"]]
+        aliases = c.execute("SELECT * FROM aliases ORDER BY source").fetchall()
+    live = {b["address"] for b in boxes}
+    # who may send as which address: a mailbox as itself, and as the aliases that lead to it
+    senders: dict[str, list[str]] = {a: [a] for a in live}
+    for a in aliases:
+        owners = [t for t in a["targets"].split(",") if t in live]
+        if owners and not a["source"].startswith("@"):
+            senders[a["source"]] = owners
+    passwd = []
+    for b in boxes:
+        local, dom = b["address"].split("@")
+        passwd.append(f"{b['address']}:{b['hash']}::::{mail_dir()}/{dom}/{local}::")
+    e = etc()
+    changed = False
+    changed |= _write(e / "domains", "".join(f"{d['name']} OK\n" for d in domains))
+    changed |= _write(e / "mailboxes", "".join(f"{b['address']} {b['domain']}/{b['address'].split('@')[0]}/\n"
+                                               for b in boxes))
+    changed |= _write(e / "aliases", "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
+    changed |= _write(e / "senders", "".join(f"{k} {','.join(v)}\n" for k, v in sorted(senders.items())))
+    _write(e / "passwd", "".join(x + "\n" for x in passwd), 0o640, "dovecot")
+    r = relay()
+    changed |= _write(e / "relay_password", f"[{r['host']}]:{r['port']} {r['username']}:{setting('relay_password')}\n"
+                      if r["host"] and r["username"] else "", 0o600)
+    dk = _write(dkim_dir() / "key.table",
+                "".join(f"{d['selector']}._domainkey.{d['name']} {d['name']}:{d['selector']}:"
+                        f"{_dkim_key(d['name'], d['selector'])}\n" for d in domains), 0o640, "opendkim")
+    dk |= _write(dkim_dir() / "signing.table",
+                 "".join(f"*@{d['name']} {d['selector']}._domainkey.{d['name']}\n" for d in domains), 0o640, "opendkim")
+    for d in domains:
+        k = _dkim_key(d["name"], d["selector"])
+        if k.exists():
+            os.chmod(k, 0o640)
+            try:
+                shutil.chown(k, "root", "opendkim")
+            except (LookupError, PermissionError):
+                pass
+    if reload:
+        from . import system
+        changed |= system.set_postfix(relay_conf())
+        if changed:
+            system.reload("postfix")
+        if dk:
+            system.restart("opendkim")
+    return {"postfix": changed, "dkim": dk}
