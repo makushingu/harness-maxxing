@@ -87,3 +87,24 @@ def test_local_toctou_sha_vs_sent_file(dv, tmp_path, monkeypatch):
     r = dv.get("/api/devices/update/darwin-arm64", headers={"Authorization": f"Bearer {p['token']}"})
     assert r.status_code == 200
     assert r.headers["x-link-sha256"] == hashlib.sha256(r.content).hexdigest()
+
+
+def test_local_build_removed_before_open_is_a_404(tmp_path, monkeypatch):
+    import pytest
+
+    from maxxing.devices import DevicesError, dist
+    bins = tmp_path / "local-bins"
+    bins.mkdir()
+    monkeypatch.setenv("MAXXING_LINK_BIN_DIR", str(bins))
+    app = bins / dist.TARGETS["linux-amd64"]
+    app.write_bytes(b"A" * 64)
+    real = dist.app_file
+
+    def then_removed(target):                                   # a build script runs `rm` right after the check
+        got = real(target)
+        got.unlink()
+        return got
+    monkeypatch.setattr(dist, "app_file", then_removed)
+    with pytest.raises(DevicesError) as e:
+        dist.update_file("linux-amd64")
+    assert e.value.status == 404

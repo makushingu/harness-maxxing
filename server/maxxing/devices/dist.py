@@ -183,7 +183,10 @@ def update_file(target: str) -> tuple[BinaryIO, str, str]:
         raise DevicesError(404, "not_found", "no update for this system")
     f = app_file(target)
     want = "" if os.environ.get("MAXXING_LINK_BIN_DIR") else (manifest().get("files") or {}).get(TARGETS[target], "")
-    fh = f.open("rb")
+    try:
+        fh = f.open("rb")
+    except FileNotFoundError:                          # removed between the check and the open (a build running)
+        raise DevicesError(404, "not_found", f"{f.name} is not built") from None
     try:
         return fh, latest_version(), want or _sha256(fh, f)
     except BaseException:
