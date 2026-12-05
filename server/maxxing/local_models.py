@@ -306,7 +306,7 @@ def suggestions(ram_gb: float, have: set[str]) -> list[dict]:
 
 def kind_of(model_id: str, caps: list[str] | None = None) -> str:
     """One of KINDS: from the server's capabilities when it gives them, else from the name."""
-    if caps:
+    if caps and isinstance(caps, list):
         return next((k for c, k in CAP_KIND if c in caps), "text")
     n = model_id.lower()
     if any(w in n for w in ("embed", "rerank", "bge-", "e5-")):
@@ -381,7 +381,8 @@ async def _ollama(client: httpx.AsyncClient, base: str | None = None, source: st
             "url": base}
     running = (ps or {}).get("models")
     loaded = {m.get("name") for m in (running if isinstance(running, list) else []) if isinstance(m, dict)}
-    found = [m for m in ((tags or {}).get("models", []) if isinstance(tags, dict) else [])
+    listed = tags.get("models") if isinstance(tags, dict) else None
+    found = [m for m in (listed if isinstance(listed, list) else [])
              if isinstance(m, dict) and isinstance(m.get("name"), str) and m["name"]]
     caps = await asyncio.gather(*[_caps(client, base, m["name"]) for m in found])
     models = []
@@ -399,8 +400,10 @@ async def _openai(client: httpx.AsyncClient, base: str, source: str, prefix: str
     data, caps = await asyncio.gather(_get(client, f"{base}/v1/models"), _get(client, f"{base}/v1/models/capabilities"))
     if not isinstance(data, dict) or not isinstance(data.get("data"), list):
         return None
-    by_id = {c["id"]: c.get("capabilities") or [] for c in (caps or {}).get("data", [])
-             if isinstance(caps, dict) and isinstance(c, dict) and isinstance(c.get("id"), str)}
+    listed = caps.get("data") if isinstance(caps, dict) else None   # odd JSON (null, a number): names decide
+    by_id = {c["id"]: [x for x in c["capabilities"] if isinstance(x, str)] if isinstance(c.get("capabilities"), list)
+             else [] for c in (listed if isinstance(listed, list) else [])
+             if isinstance(c, dict) and isinstance(c.get("id"), str)}
     out = []
     for m in data["data"]:
         if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]:
