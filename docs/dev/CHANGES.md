@@ -7,6 +7,12 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Health issues get an optional `detail` (`health._issue(..., detail=)`, `HealthIssue.detail`): `text` stays one short
+  sentence (card, feed title, issue id), `detail` holds the raw engine error or the advice (cut to 300) and is the feed
+  body. Shortened: `claude_auth`, `claude_login_ends`, `cpu_pressure` (their ids change once, so a "seen" mark on
+  them is lost once). `IssuesDialog` folds it in a `<details>` (`data-testid=issue-detail`, text `health.more`),
+  `IssueList` shows it as the title. `update.reload` is now "New version", hint `update.reloadHint` in the tooltip.
+
 - Touch tab bar (web only): `components/shell/TouchTabBar.tsx` (`data-testid=touch-tabbar`, tabs `tab-jarvis` if
   `jarvis_feature`, `tab-sessions`, `tab-agents` if `agents_page`, `tab-apps`; `data-tour` = the testid) in place of
   the menu level of the touch drawer. AppShell puts it under `main` (`data-shell`, `main` gets `--safe-bottom-ui: 0px`);

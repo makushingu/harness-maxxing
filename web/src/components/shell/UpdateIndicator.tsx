@@ -34,7 +34,7 @@ export function UpdateIndicator({ collapsed }: { collapsed?: boolean }) {
     </>
   )
   return (
-    <Tooltip content={collapsed ? label : null} side="right">
+    <Tooltip content={pending === 'reload' ? (collapsed ? `${label} · ${t('update.reloadHint')}` : t('update.reloadHint')) : collapsed ? label : null} side="right">
       {pending === 'reload' ? (
         <button type="button" onClick={applyUpdate} className={cn(row, collapsed && 'justify-center px-0')} aria-label={label}>
           {inner}

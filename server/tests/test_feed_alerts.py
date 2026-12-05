@@ -219,7 +219,8 @@ def test_a_trigger_whose_webhook_is_gone(client, topic, mx):
 
 def test_health_issues_in_the_feed(client, mx, monkeypatch):
     from maxxing import config, health
-    issues = [{"level": "error", "code": "disk_full", "text": "Disk 95 % full", "id": "d1", "seen": False},
+    issues = [{"level": "error", "code": "disk_full", "text": "Disk 95 % full", "detail": "Free some space", "id": "d1",
+               "seen": False},
               {"level": "warn", "code": "cron_failed", "text": "Job failed", "id": "c1", "seen": False}]
     monkeypatch.setattr(health, "collect", lambda force=False: {"issues": issues})
     seen: list[str] = []
@@ -230,6 +231,7 @@ def test_health_issues_in_the_feed(client, mx, monkeypatch):
     assert health.sync_feed() == 1 and health.sync_feed() == 0
     ev = feed.find("health:d1")
     assert ev["source"] == "health" and ev["level"] == "error" and ev["actions"][0]["id"] == "seen"
+    assert ev["title"] == "Disk 95 % full" and ev["body"] == "Free some space"     # the detail is the body
     assert feed.find("health:c1") is None                   # failed jobs are already in the feed
     assert client.get("/api/feed", params={"pending": True}).json()["pending"] == 1
     assert client.post(f"/api/feed/{ev['id']}/act/seen").json()["event"]["read"] is True and seen == ["d1"]

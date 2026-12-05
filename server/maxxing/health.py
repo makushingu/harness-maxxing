@@ -282,9 +282,12 @@ def invalidate_cache() -> None:
         _cache["at"] = 0.0
 
 
-def _issue(level: str, code: str, text: str, ref: str = "") -> dict:
-    """`ref` tells apart two issues whose texts match once the numbers are left out (two jobs with the same name)."""
-    return {"level": level, "code": code, "text": text, **({"ref": ref} if ref else {})}
+def _issue(level: str, code: str, text: str, ref: str = "", detail: str = "") -> dict:
+    """`text`: one short sentence (the card, the feed title). `detail`: the rest - a raw error, what to do - shown
+    folded under the card and as the feed body; it is not part of the issue's id. `ref` tells apart two issues whose
+    texts match once the numbers are left out (two jobs with the same name)."""
+    return {"level": level, "code": code, "text": text, **({"ref": ref} if ref else {}),
+            **({"detail": detail} if detail else {})}
 
 
 # ---- issues marked as seen ------------------------------------------------------------------
@@ -375,7 +378,7 @@ def sync_feed() -> int:
         ev = feed.find(ref)
         if ev is None:
             if not i["seen"]:
-                feed.post(i["text"], "", "error" if i["level"] == "error" else "warning", FEED_SOURCE,
+                feed.post(i["text"], i.get("detail", ""), "error" if i["level"] == "error" else "warning", FEED_SOURCE,
                           "/settings/system", ref=ref, actions=SEEN_ACTION)
                 n += 1
         elif i["seen"] and not ev["read"]:
@@ -417,13 +420,14 @@ def _collect() -> dict:
     auth = bool(acct["ok"])
     ast = {"error": (acct["error"] if not auth else None), "checked_at": acct.get("checked_at")}
     if not auth and not acct["method"]:
-        issues.append(_issue("error", "claude_auth", f"{name} is not connected (Settings > Engine): {acct['error']}"))
+        issues.append(_issue("error", "claude_auth", f"{name} is not connected",
+                             detail=f"Settings > Engine. {(acct['error'] or '')[:300]}".strip()))
     elif not auth:
-        issues.append(_issue("error", "claude_auth", f"{name} sign-in expired - sign in again in Settings > Engine"
-                             + (f" ({acct['error'][:200]})" if acct["error"] else "")))
+        issues.append(_issue("error", "claude_auth", f"{name} sign-in expired",
+                             detail="Sign in again in Settings > Engine." + (f" {acct['error'][:300]}" if acct["error"] else "")))
     elif acct["ends"]:
-        issues.append(_issue("warn", "claude_login_ends", f"The {name} sign-in of this server ends on {acct['ends']}: "
-                             "sign in again or paste a long-lived token in Settings > Engine"))
+        issues.append(_issue("warn", "claude_login_ends", f"{name} sign-in ends on {acct['ends']}",
+                             detail="Sign in again or paste a long-lived token in Settings > Engine."))
     age_h = None
     if backup_configured():
         last = last_backup()
@@ -440,8 +444,8 @@ def _collect() -> dict:
     high_s = cpu.note_pressure(pressure)
     if high_s >= cpu.ALERT_S:
         top = cpu.snapshot()["top"]
-        issues.append(_issue("warn", "cpu_pressure", f"The processor has been full for {int(high_s // 60)} min: "
-                             "programs wait their turn" + (f" - most of it: {top[0]['label']}" if top else "")))
+        issues.append(_issue("warn", "cpu_pressure", f"Processor full for {int(high_s // 60)} min",
+                             detail="Programs wait their turn." + (f" Most of it: {top[0]['label']}." if top else "")))
     _apply_seen(issues)
     return {"ok": not issues, "issues": issues, "cpu_pct": cpu_pct(), "load": loadavg(), "mem": mem,
             "cpu_pressure": pressure, "cpu_waiting": bool(pressure and pressure["avg10"] >= cpu.WAITING_PCT),

@@ -77,7 +77,7 @@ function IssueList({ issues }: { issues: Health['issues'] }) {
           {issues.map((i) => (
             <li key={i.id || i.code} className={cn('group flex items-start gap-2 text-[13px]', i.seen && 'text-muted-foreground')}>
               {i.seen ? <Check className="mt-0.5 size-3.5 shrink-0" /> : i.level === 'error' ? <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> : i.level === 'warn' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{i.text}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" title={i.detail}>{i.text}</span>
               {i.id && (
                 <Tooltip content={i.seen ? t('health.unsee') : t('health.seenHint')}>
                   <button
@@ -465,6 +465,14 @@ function IssuesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
         </span>
         <div className="grid min-w-0 flex-1 gap-2">
           <p className="pt-1.5 text-sm leading-snug [overflow-wrap:anywhere]">{i.text}</p>
+          {i.detail && (
+            <details data-testid="issue-detail" className="group -mt-1 text-xs text-muted-foreground">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-3 transition-transform group-open:rotate-90" /> {t('health.more')}
+              </summary>
+              <p className="mt-1 leading-snug [overflow-wrap:anywhere]">{i.detail}</p>
+            </details>
+          )}
           <div className="flex flex-wrap gap-2">
             {to && !i.seen && (
               <Button asChild size="sm" variant="outline" onClick={() => onOpenChange(false)}>

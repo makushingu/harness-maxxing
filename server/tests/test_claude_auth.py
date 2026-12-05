@@ -35,7 +35,8 @@ def test_turn_with_expired_sign_in_flips_status(client, topic, tmp_path, monkeyp
     assert st["detail"].startswith("Claude sign-in failed")
     h = client.get("/api/system/health?force=1").json()
     issue = next(i for i in h["issues"] if i["code"] == "claude_auth")
-    assert issue["text"].startswith("Claude sign-in expired") and h["claude_auth"] is False
+    assert issue["text"] == "Claude sign-in expired" and h["claude_auth"] is False      # short: the error is folded
+    assert issue["detail"].startswith("Sign in again in Settings > Engine.") and EXPIRED in issue["detail"]
     assert EXPIRED in h["claude_auth_error"]
     assert client.get("/api/onboarding").json()["steps"]["claude"] is False
     # a successful turn afterwards = signed in again
