@@ -852,6 +852,26 @@ def j_rename_menu(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_rename_refused(r: Run) -> None:
+    """Rename in the list: a name the server refuses is not sent again by a click elsewhere, which closes the field."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent: list[str] = []
+    pg.on("request", lambda q: q.method == "PATCH" and "/api/workspace/projects/" in q.url and sent.append(q.url))
+    r.go(pg, "/sessions")
+    field = _rename_row(r, pg, "topic", "blog")
+    field.fill("seo")                                     # taken in this project: refused
+    field.press("Enter")
+    pg.wait_for_timeout(600)
+    pg.locator("main").first.click(position={"x": 5, "y": 5})
+    pg.wait_for_timeout(600)
+    if len(sent) != 1:
+        raise Failure(f"a refused name was sent {len(sent)} times (once expected)")
+    if pg.get_by_test_id("inline-rename").count():
+        raise Failure("a click elsewhere after a refused name left the field open")
+    r.healthy(pg)
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -860,7 +880,7 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
-    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "sign-out": j_sign_out,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "sign-out": j_sign_out,
 }
 
 

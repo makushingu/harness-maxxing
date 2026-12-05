@@ -1462,6 +1462,7 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
   const [busy, setBusy] = React.useState(false)
   const ref = React.useRef<HTMLInputElement>(null)
   const ended = React.useRef(false)
+  const refused = React.useRef<string | null>(null) // the last name refused: a click elsewhere does not send it again
   // focused once the menu it came from is gone (while it closes it keeps the focus inside and would take it back)
   const ready = React.useRef(false)
   React.useEffect(() => {
@@ -1493,9 +1494,10 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
       await onSubmit(value)
       end()
     } catch (x) {
+      refused.current = value
       setBusy(false)
       toast.error(isApiError(x, 'exists') ? t('workspace.exists') : isApiError(x, 'has_running_sessions') ? t('workspace.hasRunningSessions') : errorMessage(x))
-      ref.current?.focus()
+      requestAnimationFrame(() => ref.current?.focus()) // once enabled again (a disabled field cannot take the focus)
     }
   }
   return (
@@ -1520,7 +1522,7 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
             end()
           }
         }}
-        onBlur={() => ready.current && void commit()}
+        onBlur={() => ready.current && (value === refused.current ? end() : void commit())}
         onPointerDown={(e) => e.stopPropagation()}
         className={cn('h-6 min-w-0 flex-1 rounded-sm bg-background px-1 text-sm text-foreground ring-1 ring-primary outline-none max-md:h-8 max-md:text-[15px]', bold && 'font-semibold')}
       />
