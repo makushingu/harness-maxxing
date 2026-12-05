@@ -44,7 +44,13 @@ NO_SCREEN = frozenset({"devices", "wait", "ask_human"}) | TERMINAL_TOOLS   # too
 RUN_DEFAULT_S = 120
 RUN_MAX_S = 3000
 RUN_OUT_MAX = 30_000                 # characters of a command's output given to Claude (its end is kept)
-FILE_CHUNK = 4 * 1024 * 1024
+# 512 KB a request: a 4 MB chunk (5.6 MB of base64) took more than 20 s to leave a computer on a slow upload, its
+# pings waited behind it and the server dropped the link mid-file (a 86 MB copy failed again and again)
+FILE_CHUNK = 512 * 1024
+FILE_BACK_S = 45.0                  # a link that drops mid-file: wait this long for the device to come back, then go on
+FILE_RETRIES = 6
+# PowerShell writes to a pipe in the OEM code page (cp850...): "décembre" came back as "d\ufffdcembre"
+PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$OutputEncoding=[Text.Encoding]::UTF8;"
 FILE_MAX = 4 * 1024 ** 3
 _blind: dict[str, tuple[int, bool]] = {}          # device id -> (actions since its latest picture, all keyboard)
 
@@ -101,8 +107,11 @@ TOOLS = [
           {"s": {"type": "number", "description": "Seconds, 0.5 to 30."}}, ["s"]),
     _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
                  "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
-                 "output. No input can be typed: use non-interactive options. Ask before anything that deletes or "
-                 "changes the person's files, settings or software.",
+                 "output. No input can be typed: use non-interactive options. The session waits for the whole call and the "
+                 "person cannot talk to you meanwhile: something longer than a minute or two (a render, an install, "
+                 "a long job) is started in the background writing to a log (Start-Process / nohup), then checked "
+                 "with short calls (never a Start-Sleep or a wait loop of minutes). Ask before anything that deletes "
+                 "or changes the person's files, settings or software.",
           {"command": {"type": "string"},
            "cwd": {"type": "string", "description": "Folder to run it in (default: the home folder; ~ works)."},
            "timeout": {"type": "integer", "description": f"Seconds, at most {RUN_MAX_S} (default {RUN_DEFAULT_S})."}},
@@ -575,13 +584,39 @@ def server_path(turn_path: str, raw: str) -> Path:
         raise Refused("a path on this server is needed")
     if not p.is_absolute():
         p = root / (turn_path or "") / p
+    seen = Path(os.path.normpath(p))
     p = Path(os.path.realpath(p))
     allowed = root
-    if agents.is_agent_path((turn_path or "").strip("/")):
+    agent = agents.is_agent_path((turn_path or "").strip("/"))
+    if agent:
         allowed = (root / turn_path.strip("/")).resolve()
-    if p != allowed and allowed not in p.parents:
+    # a session (not an agent, kept in its folder) may go through a link the person put in the workspace (a big
+    # folder moved to another disk and linked back): the path as written is inside it
+    through_link = not agent and (seen == root or root in seen.parents or seen == config.workspace()
+                                  or config.workspace() in seen.parents)
+    if p != allowed and allowed not in p.parents and not through_link:
         raise Refused(f"{raw[:120]!r} is outside " + ("this agent's folder" if allowed != root else "the workspace") + ".")
     return p
+
+
+async def _file_req(did: str, msg: dict) -> dict:
+    """One chunk of a copy. A chunk is the same bytes at the same offset whenever it is sent again, so a link that
+    drops in the middle of a file (a slow upload, the server restarting its side) does not end the copy: once the
+    device is back, the chunk is asked again and the copy goes on from there."""
+    h = hub()
+    for attempt in range(FILE_RETRIES + 1):
+        try:
+            return await h.request(did, msg)
+        except (Offline, asyncio.TimeoutError):
+            if attempt == FILE_RETRIES:
+                raise
+        end = time.monotonic() + FILE_BACK_S
+        await asyncio.sleep(1.0)
+        while not h.online(did):
+            if time.monotonic() > end:
+                raise Offline()
+            await asyncio.sleep(0.5)
+    raise Offline()
 
 
 def _cut(t: str) -> str:
@@ -595,6 +630,8 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
         if not cmd:
             raise Refused("command: what to run")
         secs = int(min(RUN_MAX_S, max(1, _num(args, "timeout", RUN_DEFAULT_S))))
+        if dev.get("os") == "windows":
+            cmd = PS_UTF8 + "\n" + cmd
         r = await h.request(did, {"t": "exec", "cmd": cmd, "cwd": str(args.get("cwd") or ""), "timeout": secs},
                             timeout=secs + 30)
         code = r.get("code")
@@ -620,7 +657,7 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
         with p.open("rb") as f:
             while True:
                 chunk = await asyncio.to_thread(f.read, FILE_CHUNK)
-                r = await h.request(did, {"t": "file_write", "path": dest, "offset": off, "truncate": off == 0,
+                r = await _file_req(did, {"t": "file_write", "path": dest, "offset": off, "truncate": off == 0,
                                           "data": base64.b64encode(chunk).decode()})
                 off += len(chunk)
                 if len(chunk) < FILE_CHUNK:
@@ -636,7 +673,7 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
     try:
         with tmp.open("wb") as f:
             while True:
-                r = await h.request(did, {"t": "file_read", "path": src, "offset": off, "len": FILE_CHUNK})
+                r = await _file_req(did, {"t": "file_read", "path": src, "offset": off, "len": FILE_CHUNK})
                 data = base64.b64decode(str(r.get("data") or ""), validate=False)
                 size = int(r.get("size") or 0)
                 if size > FILE_MAX:

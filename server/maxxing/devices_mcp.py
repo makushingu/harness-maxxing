@@ -36,7 +36,24 @@ _out_lock = threading.Lock()
 _running: list[threading.Thread] = []
 
 
+RESTART_WAIT_S = 60.0           # the server restarting (an update): its port refuses a while, the call waits for it
+
+
 def server(method: str, params: dict, timeout: float = CALL_TIMEOUT_S) -> dict:
+    """A refused connection never reached the server (nothing was done): a tool call is asked again until it is
+    back (the list of tools is not: an empty list at once, as before)."""
+    end = time.monotonic() + (RESTART_WAIT_S if method == "tools/call" else 0.0)
+    while True:
+        try:
+            return _server(method, params, timeout)
+        except ConnectionRefusedError:
+            if time.monotonic() > end:
+                raise RuntimeError("the server of Harness Maxxing did not answer (it is restarting or stopped): "
+                                   "try again in a minute") from None
+            time.sleep(2.0)
+
+
+def _server(method: str, params: dict, timeout: float) -> dict:
     url = os.environ.get("MAXXING_DEVICES_URL") or ""
     token = os.environ.get("MAXXING_DEVICES_TOKEN") or ""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
@@ -52,6 +69,12 @@ def server(method: str, params: dict, timeout: float = CALL_TIMEOUT_S) -> dict:
             msg = {}
         text = (msg.get("message") if isinstance(msg, dict) else "") or f"HTTP {e.code}"
         raise RuntimeError(f"devices: {text}") from None
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, ConnectionRefusedError):
+            raise e.reason from None
+        raise RuntimeError(f"the server of Harness Maxxing did not answer ({e})") from None
+    except ConnectionRefusedError:
+        raise
     except (OSError, ValueError) as e:
         raise RuntimeError(f"the server of Harness Maxxing did not answer ({e})") from None
     if not isinstance(msg, dict):
