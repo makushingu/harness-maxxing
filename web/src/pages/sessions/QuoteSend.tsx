@@ -1,14 +1,19 @@
 // "Send to a session" of the Quote pill: the selected text goes into the composer of another session (as a quote, with
-// whatever was already typed there), which then opens. Nothing is sent: the person writes their message there.
+// whatever was already typed there), which then opens. Also used for a quoted file (`📎 /abs/path`) and a passage of a
+// document of the file viewer. Nothing is sent: the person writes their message there.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { useSessions } from '@/lib/queries'
 import { useT } from '@/i18n'
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label } from '@/components/ui'
 import { Combobox } from '@/components/ui/combobox'
+import { cn } from '@/lib/utils'
+import { QuotedFile } from './QuotedFile'
 import { seedComposer } from './store'
+import { QUOTE_BAR, quotedFile } from './util'
 
-export function QuoteSendDialog({ text, from, onClose }: { text: string | null; from: string; onClose: () => void }) {
+/** `onSent`: after the target session opened (the file viewer closes itself there). */
+export function QuoteSendDialog({ text, from, onClose, onSent }: { text: string | null; from: string; onClose: () => void; onSent?: () => void }) {
   const t = useT()
   const navigate = useNavigate()
   const { data: sessions } = useSessions(undefined, false, text != null)
@@ -22,6 +27,7 @@ export function QuoteSendDialog({ text, from, onClose }: { text: string | null; 
     seedComposer(target, { text: '', quotes: [text], attachments: [] })
     onClose()
     navigate(`/sessions/${target}`, { state: { mxPushed: true } })
+    onSent?.()
   }
   return (
     <Dialog open={text != null} onOpenChange={(o) => !o && onClose()}>
@@ -30,7 +36,13 @@ export function QuoteSendDialog({ text, from, onClose }: { text: string | null; 
           <DialogTitle>{t('sessions.quote.sendTitle')}</DialogTitle>
           <DialogDescription>{t('sessions.quote.sendDesc')}</DialogDescription>
         </DialogHeader>
-        <blockquote className="max-h-32 overflow-auto border-l-2 border-primary/50 pl-3 text-[13px] whitespace-pre-wrap text-muted-foreground">{text}</blockquote>
+        {text != null && quotedFile(text) ? (
+          <div className={cn('pl-2', QUOTE_BAR)}>
+            <QuotedFile path={quotedFile(text)!} className="pr-2" />
+          </div>
+        ) : (
+          <blockquote className={cn('max-h-32 overflow-auto pl-3 text-[13px] whitespace-pre-wrap text-muted-foreground', QUOTE_BAR)}>{text}</blockquote>
+        )}
         <div className="flex flex-col gap-1.5">
           <Label>{t('sessions.quote.session')}</Label>
           <Combobox

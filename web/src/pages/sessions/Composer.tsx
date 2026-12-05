@@ -12,7 +12,7 @@ import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, findPaths, isImage, noteOf, ownText, quotedFile, quotesMarkdown, thumbUrl } from './util'
+import { baseName, findPaths, isImage, noteOf, ownText, QUOTE_BAR, quotedFile, quotesMarkdown, thumbUrl } from './util'
 import { QuotedFile } from './QuotedFile'
 import { useOpenPreview } from './FilePreview'
 import { useSettings } from '@/lib/queries'
@@ -855,11 +855,11 @@ export const Composer = React.forwardRef<ComposerHandle, {
           >
             <div className="group/quote flex items-start gap-1">
               {quotedFile(shownQuote) ? (
-                <div className="min-w-0 flex-1 border-l-2 border-primary/60 pl-2">
+                <div className={cn('min-w-0 flex-1 pl-2', QUOTE_BAR)}>
                   <QuotedFile path={quotedFile(shownQuote)!} className="pr-2" />
                 </div>
               ) : (
-                <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-primary/60 pl-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85">
+                <blockquote className={cn('line-clamp-3 min-w-0 flex-1 pl-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85', QUOTE_BAR)}>
                   <Sensitive length={16}>{shownQuote}</Sensitive>
                 </blockquote>
               )}

@@ -1,15 +1,20 @@
 // Quotes from a document of the file viewer, for the session it was opened from: select a passage, "Quote" (the
 // same pill as in a reply), add a note if you like, Enter. The passage goes into the quotes card of that session's
 // message box, like a passage quoted from a reply, its note under it and the file it comes from on its last line;
-// nothing is sent. The passages already quoted are marked with the CSS Custom Highlight API (no change to the
+// nothing is sent. "Send to a session" / "New session with it" put it in the message box of another session or of a
+// new session of the same topic instead, like the pill of a reply. The passages already quoted are marked with the CSS Custom Highlight API (no change to the
 // rendered document).
 import * as React from 'react'
 import { create } from 'zustand'
-import { Quote } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { Button, toast } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
+import { useSession } from '@/lib/queries/sessions'
+import { QuoteActions } from '@/pages/sessions/Quote'
+import { QuoteSendDialog } from '@/pages/sessions/QuoteSend'
 import { loadQuotes, seedComposer } from '@/pages/sessions/store'
+import { QUOTE_BAR } from '@/pages/sessions/util'
 import { useFileViewer } from './viewerStore'
 
 /** Session the viewer was opened from (a link in its conversation), null otherwise. */
@@ -73,6 +78,10 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
   const [editing, setEditing] = React.useState(false)
   const [note, setNote] = React.useState('')
   const [added, setAdded] = React.useState(0) // re-reads the quoted passages after one is added
+  const [sending, setSending] = React.useState<string | null>(null) // Send to a session: the quote, dialog open
+  const topic = useSession(sid).data?.path
+  const navigate = useNavigate()
+  const closeViewer = useFileViewer((s) => s.close)
   const live = React.useRef({ editing, note })
   live.current = { editing, note }
 
@@ -163,6 +172,20 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
 
   if (!sid) return null
 
+  const drop = () => {
+    window.getSelection()?.removeAllRanges()
+    setPick(null)
+    setEditing(false)
+    setNote('')
+  }
+  const newSession = (q: string) => {
+    if (!topic) return
+    drop()
+    seedComposer(`new:${topic}`, { text: '', quotes: [q], attachments: [] })
+    closeViewer()
+    navigate(`/sessions?path=${encodeURIComponent(topic)}&new=1`, { state: { mxPushed: true } })
+  }
+
   const save = () => {
     if (!pick) return
     const q = pick.text + source(path)
@@ -179,17 +202,18 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
   return (
     <>
       <style>{`::highlight(${HL}){background-color:color-mix(in oklch,var(--primary) 32%,transparent);color:inherit}`}</style>
+      <QuoteSendDialog text={sending} from={sid} onClose={() => setSending(null)} onSent={closeViewer} />
       {pick && (
         <div
           data-mx-doc-comments
           data-mx-doc-pop
-          className={cn('absolute z-20', editing && 'w-[min(280px,calc(100%-16px))] rounded-lg border bg-popover p-2 shadow-lg')}
+          className={cn('absolute z-20', editing && 'w-[min(280px,calc(100%-16px))] rounded-lg border bg-card p-2 shadow-xs')}
           style={{ left: pick.x, top: pick.y }}
           onPointerUp={(e) => e.stopPropagation()}
         >
           {editing ? (
             <>
-              <blockquote className="mb-1.5 line-clamp-3 border-l-2 border-primary/50 pl-2 text-xs whitespace-pre-wrap text-muted-foreground">{pick.text}</blockquote>
+              <blockquote className={cn('mb-1.5 line-clamp-3 pl-2 text-xs whitespace-pre-wrap text-muted-foreground', QUOTE_BAR)}>{pick.text}</blockquote>
               <textarea
                 autoFocus
                 value={note}
@@ -217,15 +241,16 @@ export function DocComments({ path, scope }: { path: string; scope: React.RefObj
               </div>
             </>
           ) : (
-            // the Quote pill of a reply (QuotePill), same look
-            <button
-              type="button"
-              title={t('sessions.quote.tip')}
-              onClick={() => setEditing(true)}
-              className="mx-queue-in flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-[13px] font-medium whitespace-nowrap shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-10 pointer-coarse:px-3"
-            >
-              <Quote className="size-3.5 text-primary" /> {t('sessions.quote.action')}
-            </button>
+            // the Quote pill of a reply (QuotePill), the same component
+            <QuoteActions
+              onQuote={() => setEditing(true)}
+              onSend={() => {
+                const q = pick.text + source(path)
+                drop()
+                setSending(q)
+              }}
+              onNew={topic ? () => newSession(pick.text + source(path)) : undefined}
+            />
           )}
         </div>
       )}

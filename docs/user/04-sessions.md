@@ -233,6 +233,9 @@ click **Quote** above the selection (below it on a phone). The text goes into a 
 composer; quote several passages if you like, and remove one with its **×** (or all with the card's **×**).
 When you send, the quotes go first, as Markdown blockquotes (`> …`), followed by what you typed - you can
 also send the quotes alone. Quotes are kept with the draft and shown as quote blocks in your message.
+Under **Quote**, **Send to a session** puts the passage in the message box of another session you pick (it opens),
+and **New session with it** starts a new session of the same topic with the passage quoted. Nothing is sent: you
+write your message there. A quote looks the same everywhere: a blue bar on its left.
 
 **Nothing typed is lost on a reload or another page.** What you type in a session's message box, its quotes and its attached
 files stay saved in the browser: they are still there after a page reload, an update of Harness Maxxing or a
@@ -295,7 +298,8 @@ into another app, the content arrives as plain text (a file as its path).
   the tool has run (also in the viewer).
 - **Right click** a picture, a video, an attachment or a file path (long press on Android): **Open**, **Download**,
   **Quote** (adds the file to your next message as one line with its path - Claude reads it only if needed, the
-  picture does not fill the context) and **Copy path**.
+  picture does not fill the context), **Send to a session** and **New session with it** (the same, in the message
+  box of another session or of a new session of the topic) and **Copy path**.
 - **Turn details**: the ⚙ at the end of the line under an answer -> **Turn details** shows what the turn did, in
   order: each call to the model (how much context it read, how much of it came from the cache), each tool with its
   duration, the ones that failed, then the turn's tokens and cost. **Previous turn** / **Next turn** move through

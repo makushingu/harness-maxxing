@@ -1,9 +1,9 @@
 // Right click (long press on Android) on a file of a conversation - a picture, a video, an attachment, a path in
-// an answer: Open, Download, Quote, Copy path. Quote adds ONE line to the composer's quotes (`📎 /abs/path`):
+// an answer: Open, Download, Quote (also Send to a session / New session with it), Copy path. Quote adds ONE line to the composer's quotes (`📎 /abs/path`):
 // Claude gets the path and reads the file only if it needs to, the picture itself never fills the context.
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Download, Eye, Quote } from 'lucide-react'
+import { Copy, Download, Eye, MessageSquarePlus, MessagesSquare, Quote } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, toast } from '@/components/ui'
 import { downloadFile } from '@/features/files/download'
 import { copyText } from '@/lib/utils'
@@ -21,7 +21,16 @@ function fileAt(el: Element | null): string | null {
   return p?.startsWith('/') ? p : null
 }
 
-export function FileMenu({ scope, onQuote }: { scope: React.RefObject<HTMLElement | null>; onQuote: (path: string) => void }) {
+type FileMenuProps = {
+  scope: React.RefObject<HTMLElement | null>
+  onQuote: (path: string) => void
+  /** The quoted file goes to another session (the caller asks which). */
+  onSend?: (path: string) => void
+  /** The quoted file starts a new session. */
+  onNew?: (path: string) => void
+}
+
+export function FileMenu({ scope, onQuote, onSend, onNew }: FileMenuProps) {
   const t = useT()
   const open = useOpenPreview()
   const [at, setAt] = React.useState<At | null>(null)
@@ -57,8 +66,18 @@ export function FileMenu({ scope, onQuote }: { scope: React.RefObject<HTMLElemen
           <Download /> {t('files.download')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setTimeout(() => onQuote(path), 0)} data-testid="file-menu-quote">
-          <Quote /> {t('sessions.quote.action')}
+          <Quote className="!text-primary" /> {t('sessions.quote.action')}
         </DropdownMenuItem>
+        {onSend && (
+          <DropdownMenuItem onSelect={() => setTimeout(() => onSend(path), 0)} title={t('sessions.quote.sendTip')} data-testid="file-menu-send">
+            <MessagesSquare className="!text-primary" /> {t('sessions.quote.send')}
+          </DropdownMenuItem>
+        )}
+        {onNew && (
+          <DropdownMenuItem onSelect={() => setTimeout(() => onNew(path), 0)} title={t('sessions.quote.newTip')} data-testid="file-menu-new">
+            <MessageSquarePlus className="!text-primary" /> {t('sessions.quote.new')}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void copyText(path).then((ok) => ok && toast.success(t('files.pathCopied')))}>
           <Copy /> {t('files.copyPath')}

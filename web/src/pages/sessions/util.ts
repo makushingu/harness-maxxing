@@ -273,6 +273,8 @@ function pathsOf(text: string, root: PathRoots, keep: (p: string) => boolean, ma
 /** A quoted file (right click -> Quote): one line `📎 /abs/path` - the path, never the file's content. */
 const FILE_QUOTE = '📎 '
 export const fileQuote = (path: string) => FILE_QUOTE + path
+/** Bar on the left of a quote, the same everywhere (composer, sent message, Send dialog, document viewer). */
+export const QUOTE_BAR = 'border-l-2 border-primary/60'
 /** The path of a quoted-file line, or null for a text quote. */
 export const quotedFile = (q: string): string | null => (q.startsWith(FILE_QUOTE) && !q.includes('\n') && q.slice(FILE_QUOTE.length).startsWith('/') ? q.slice(FILE_QUOTE.length).trim() : null)
 

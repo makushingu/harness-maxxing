@@ -130,7 +130,8 @@ phone).
   same pill as in a reply), add a note if you like, Enter. The passage goes into the **Quote** card of that session's
   message box, like a passage quoted from a reply: its note under it, the file it comes from on its last line. Quote
   as many as you want, on several files; the passages already quoted stay highlighted. Nothing is sent: you send
-  them with your message.
+  them with your message. **Send to a session** and **New session with it**, under **Quote**, put the passage in
+  the message box of another session or of a new session of the same topic instead.
 
 ## Edit
 

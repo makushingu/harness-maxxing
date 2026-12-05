@@ -29,7 +29,7 @@ import { gripRef } from './contentDrag'
 import { ListenItem } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
-import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
+import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
 export type ItemCtx = {
   filesRoot: string | null
@@ -341,14 +341,14 @@ export function UserMessage({
             {quotes.map((q, i) =>
               quotedFile(q) ? (
                 <React.Fragment key={i}>
-                  <div className={cn('mb-2 border-l-[3px] border-muted-foreground/30 pl-1.5 whitespace-normal last:mb-0', noteOf(notes, q) && 'mb-1')}>
+                  <div className={cn('mb-2 pl-1.5 whitespace-normal last:mb-0', QUOTE_BAR, noteOf(notes, q) && 'mb-1')}>
                     <QuotedFile path={quotedFile(q)!} draggable className="pr-2 text-muted-foreground" />
                   </div>
                   {noteOf(notes, q) && <p className="mb-2.5 pl-3.5 text-[14px] whitespace-pre-wrap">{noteOf(notes, q)}</p>}
                 </React.Fragment>
               ) : (
                 <React.Fragment key={i}>
-                  <blockquote className={cn('mb-2 border-l-[3px] border-muted-foreground/30 py-px pl-2.5 text-[13px] text-muted-foreground last:mb-0', noteOf(notes, q) && 'mb-1')}>
+                  <blockquote className={cn('mb-2 py-px pl-2.5 text-[13px] text-muted-foreground last:mb-0', QUOTE_BAR, noteOf(notes, q) && 'mb-1')}>
                     {q}
                   </blockquote>
                   {noteOf(notes, q) && <p className="mb-2.5 pl-3.5 text-[14px] whitespace-pre-wrap">{noteOf(notes, q)}</p>}

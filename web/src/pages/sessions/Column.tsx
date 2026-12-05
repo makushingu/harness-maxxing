@@ -875,6 +875,8 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
               composer.current?.quote(fileQuote(path))
               composer.current?.focus()
             }}
+            onSend={(file) => setSendQuote(fileQuote(file))}
+            onNew={path ? (file) => onFork({ text: '', quotes: [fileQuote(file)], attachments: [] }) : undefined}
           />
         )}
         {!notFound && aside.aside && <AsidePanel aside={aside.aside} onClose={aside.close} />}
