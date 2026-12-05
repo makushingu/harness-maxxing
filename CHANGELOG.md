@@ -31,6 +31,7 @@ Fixed:
 - **Zones: a session dragged by its grip drops on the lower session of a stack too, and splits its own stack.** Dropping on the lower of two stacked sessions did nothing; dropping a stacked session beside itself now takes it out of the stack. The orange line no longer runs along the dragged session itself, and a session alone shows none over itself.
 - **Devices: big files copy to and from a computer on a slow connection.** A file was sent in 4 MB pieces: on a slow upload one piece took more than 20 s, the computer could not answer the server's ping meanwhile and the link dropped mid-file, again and again. Pieces are 512 KB now, and a link that drops during a copy no longer ends it: once the computer is back, the copy goes on where it stopped. Commands on Windows answer in UTF-8 (accents were garbled), a tool call made while the server restarts waits for it instead of failing, and `send_file` / `get_file` reach a folder linked into the workspace from another disk.
 - **A very long line no longer freezes Harness while secrets are hidden from it.** A line of tens of thousands of characters such as `a.b.c.…` (a log, an approval, a key check output) made the server hang for seconds; it is now handled in milliseconds.
+- **`maxxing doctor` no longer stops when Claude Code is behind its latest release.** It crashed on that check instead of saying an update is available.
 
 ## 2.0.1 - 2026-12-04
 

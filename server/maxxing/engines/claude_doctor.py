@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from maxxing import config
-from maxxing.cmd_core import FAIL, OK, WARN, _c, home, run
+from maxxing.cmd_core import FAIL, INFO, OK, WARN, _c, home, run
 
 
 def claude_bin() -> str | None:

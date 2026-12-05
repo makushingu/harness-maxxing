@@ -168,6 +168,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   two columns from `lg`. `AppPanel`, `ConnectVps`, `ServerSettings`, `RemoveDomain` lost their own frame (the block
   draws it); the Docker logs dialog became an inline toggle. i18n: `infra.sec.*`, `infra.backTo`, `infra.openSite`,
   `infra.app.hideLogs`; `infra.app.logsTitle` removed.
+- Doctor: `engines/claude_doctor.check_version` used `INFO` without importing it (NameError once Claude Code is behind); imported, test in `test_claude_auth.py`.
 
 ## 2.0.1 - 2026-12-04
 

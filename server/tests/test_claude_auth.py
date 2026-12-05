@@ -174,3 +174,14 @@ def test_a_damaged_state_file_breaks_nothing(mx, tmp_path, monkeypatch):
 def test_a_value_json_cannot_hold_leaves_no_temporary_file(mx):
     claude_auth._write(claude_auth.limits_file(), {"five_hour": object()})
     assert not list(claude_auth.limits_file().parent.glob("claude-limits.json.*.tmp"))
+
+
+def test_doctor_reports_a_claude_code_behind_its_latest_release(monkeypatch):
+    from maxxing import claude_update, depcheck
+    monkeypatch.setattr(claude_doctor, "claude_bin", lambda: "/usr/bin/claude")
+    monkeypatch.setattr(claude_doctor, "run", lambda *a, **k: (0, "2.1.0 (Claude Code)\n"))
+    monkeypatch.setattr(depcheck, "claude_latest", lambda: "2.1.3")
+    monkeypatch.setattr(depcheck, "claude_behind", lambda installed, latest: 3)
+    monkeypatch.setattr(claude_update, "enabled", lambda: False)
+    c = claude_doctor.check_version()
+    assert c["level"] == "info" and "2.1.3 available" in c["title"]
