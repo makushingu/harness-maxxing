@@ -89,6 +89,25 @@ def test_local_toctou_sha_vs_sent_file(dv, tmp_path, monkeypatch):
     assert r.headers["x-link-sha256"] == hashlib.sha256(r.content).hexdigest()
 
 
+def test_local_build_rewritten_in_place_while_sent_keeps_the_announced_sha(tmp_path, monkeypatch):
+    """`cp -p` of a smaller build over the same file after the hash: the bytes handed back still match it."""
+    from maxxing.devices import dist
+    bins = tmp_path / "local-bins"
+    bins.mkdir()
+    monkeypatch.setenv("MAXXING_LINK_BIN_DIR", str(bins))
+    app = bins / dist.TARGETS["linux-amd64"]
+    app.write_bytes(b"A" * 4096)
+    f, _, sha = dist.update_file("linux-amd64")
+    try:
+        with app.open("r+b") as w:                              # same inode, rewritten and truncated
+            w.write(b"B" * 1000)
+            w.truncate()
+        sent = f.read()
+    finally:
+        f.close()
+    assert sha == hashlib.sha256(sent).hexdigest() == hashlib.sha256(b"A" * 4096).hexdigest()
+
+
 def test_local_build_removed_before_open_is_a_404(tmp_path, monkeypatch):
     import pytest
 
