@@ -2045,6 +2045,10 @@ function ViewMenu({ fold, onNewProject }: { fold: { anyFolded: boolean; onFold: 
         </DropdownMenuTrigger>
       </Tooltip>
       <DropdownMenuContent align="end" className="max-h-[min(80vh,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto">
+        <DropdownMenuItem onSelect={onNewProject} className="pl-8" data-testid="options-new-project">
+          <FolderPlus /> {t('sessions.tree.newProject')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuLabel>{t('sessions.view.groupBy')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={ui.listBy} onValueChange={(v) => ui.setListBy(v as ListBy)}>
           <DropdownMenuRadioItem value="project" onSelect={keep} data-testid="list-by-project">
@@ -2114,10 +2118,6 @@ function ViewMenu({ fold, onNewProject }: { fold: { anyFolded: boolean; onFold: 
             ))}
           </div>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onNewProject}>
-          <FolderPlus /> {t('sessions.tree.newProject')}
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
