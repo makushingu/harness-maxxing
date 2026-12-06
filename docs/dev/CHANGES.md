@@ -20,7 +20,6 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   chip shows only once on, `NewCopy` only once wanted; the push toggle is gone from the new session (session menu).
 - Config `short_titles_model` defaults to true (`config.DEFAULT_CONFIG`, `titles.model_enabled`, `/api/claude/status`);
   an explicit false in config.json is kept.
-
 - Agent avatars: new values in `agents.AVATAR` = `AVATAR_OPTIONS` (`pixels.ts`), appended after the old ones:
   color `mint sky indigo pink graphite cream`, skin `pale deep` + `FANCY_SKINS` `green blue purple grey` (alien/robot,
   never random, cheeks = a darker shade of the skin), hair `wavy undercut topknot` (before the specials),
@@ -36,8 +35,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `hair`: an avatar saved with one of them as hair reads as `special` (`_clean_avatar`, `normalize` in pixels.ts).
   `maxxing/avatars.py` checks the files (layers `{y, rows}` like `SPECIALS`, `body` above `NECK`, own letters not in
   the built-in palette); `GET /api/agents/specials`, `DELETE /api/agents/specials/{id}`, `maxxing agents special
-  list|check [--show]|remove`; skill `maxxing-avatar` (row added to `templates/workspace/CLAUDE.md`: the 2.1.0
-  upgrade note must tell existing workspaces to add it). Web: `registerSpecials` / `specialOf` in pixels.ts (cache
+  list|check [--show]|remove`; skill `maxxing-avatar` (row added to `templates/workspace/CLAUDE.md`: the
+  upgrade note of the next version must tell existing workspaces to add it). Web: `registerSpecials` / `specialOf` in pixels.ts (cache
   keyed on the registry version), `useCustomSpecials` in Avatar.tsx (fetched only by a face wearing one, and the
   editor), tab Special + `AskSpecial` (session draft in the Harness topic) in AvatarEditor.tsx.
 
