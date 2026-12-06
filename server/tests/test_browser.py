@@ -2749,3 +2749,30 @@ def test_a_tool_with_a_damaged_input_schema_never_breaks_the_tools_list(schema):
         assert [t["name"] for t in cdm.offered(cdm.shipped_tools())] == ["hover"]
     finally:
         (browser.home() / "tools.json").unlink()
+
+
+@pytest.mark.parametrize("answer", [b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",
+                                    b"HTTP/1.1 200 OK\r\nX-Big: " + b"a" * 70000 + b"\r\n\r\n{}",
+                                    b"HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n{}"])
+def test_an_odd_devtools_answer_is_tried_again_then_reported_as_no_answer(tmp_path, monkeypatch, answer):
+    from types import SimpleNamespace
+    from maxxing.browser import unit
+    monkeypatch.setattr(unit, "READY_TIMEOUT", 1.0)
+    (tmp_path / "cdp.sock").parent.mkdir(exist_ok=True)
+    asked = []
+
+    async def go():
+        async def serve(r, w):
+            asked.append(1)
+            await r.readuntil(b"\r\n\r\n")
+            w.write(answer)
+            await w.drain()
+            w.close()
+        srv = await asyncio.start_unix_server(serve, str(tmp_path / "cdp.sock"))
+        try:
+            with pytest.raises(RuntimeError, match="did not answer in time"):
+                await unit.ready(tmp_path, SimpleNamespace(returncode=None), "main")
+        finally:
+            srv.close()
+    asyncio.run(go())
+    assert len(asked) > 1                               # tried again

@@ -336,7 +336,8 @@ async def http_get(sock: Path, path: str, timeout: float = 5.0) -> dict:
         body = await asyncio.wait_for(r.readexactly(min(size, 1 << 20)), timeout) if size else b""
     finally:
         w.close()
-    return json.loads(body or b"{}")
+    d = json.loads(body or b"{}")
+    return d if isinstance(d, dict) else {}
 
 
 async def ready(run: Path, proc: asyncio.subprocess.Process | None, slug: str) -> str:
@@ -355,7 +356,8 @@ async def ready(run: Path, proc: asyncio.subprocess.Process | None, slug: str) -
                 url = str(v.get("webSocketDebuggerUrl") or "")
                 if "/devtools/" in url:
                     return "/devtools/" + url.split("/devtools/", 1)[1]
-            except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as e:
+            except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError,
+                    asyncio.LimitOverrunError) as e:
                 last = str(e) or type(e).__name__
         await asyncio.sleep(0.25)
     raise RuntimeError("the browser did not answer in time" + (f" ({last})" if last else ""))
