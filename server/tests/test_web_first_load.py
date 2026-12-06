@@ -44,3 +44,14 @@ def test_every_route_group_has_a_chunk_in_every_language():
         for r in m["r"]:
             for g in r[2] if len(r) > 2 else []:
                 assert (DIST / chunks[g].lstrip("/")).is_file(), (lang, r[0], g)
+
+
+FIRST_LOAD_FILES = 60  # scripts, styles and fonts index.html loads up front (121 when each shared icon was its own file)
+
+
+@pytest.mark.skipif(not (DIST / "index.html").is_file(), reason="web/dist not built")
+def test_first_load_fetches_few_files():
+    html = (DIST / "index.html").read_text(encoding="utf-8")
+    files = re.findall(r"<(?:script|link)\b[^>]*?(?:src|href)=\"(/assets/[^\"]+)\"", html)
+    assert files, "no asset tag in web/dist/index.html"
+    assert len(set(files)) <= FIRST_LOAD_FILES, f"{len(set(files))} files on the first load"
