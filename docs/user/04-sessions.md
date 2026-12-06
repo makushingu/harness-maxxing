@@ -15,7 +15,8 @@ stopped.
   **New session** (Alt+T), goes from one to the other at any time: its icon draws the mode in use (tab heads over a session for
   **Tabs**, three columns for **Zones**) and moves from one picture to the other; a new browser starts in **Tabs**, and each browser remembers its
   mode.
-  - **Tabs** (the default): one session at a time, full width, every open session as a tab at the top.
+  - **Tabs** (the default): one session at a time, full width, every open session as a tab at the top. Drag a tab
+    (on a phone: press it, then move) to change the order of the open sessions; Zones keeps that order.
   - **Zones**: the sessions side by side, in **columns**, one session each. Resize and reorder the columns, stack
     them, or detach one into its own window.
 - **Grid**, **widening**, **scrolling sideways** and the **ready-made layouts** below belong to the Zones mode.

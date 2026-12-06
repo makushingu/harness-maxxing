@@ -9,6 +9,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
 
+- Tabs: `useTabDrag` (pages/sessions/Tabs.tsx): pointer drag of a chip (mouse after 5 px, touch after a 350 ms press,
+  `touchmove` held so the bar does not scroll), drop = `moveBeside` the chip under the pointer (first / last past the ends).
 - Sessions list: `ViewMenu` (Tree.tsx) removed; `listBy` is a chip of `ListHeader` after *All* (`chip-sessions-only`); `SessionShow` gains `favorites` / `recent` (chips `chip-favorites`, `chip-recent`); any `show` renders `FlatView` with a forced sort (favorites A -> Z, the others latest first; Recent 20 at a time) instead of the narrowed tree; `TopBlocks` and the store `showFavorites` / `showRecent` / `recentCount` / `setBlocks` / `RECENT_COUNTS` are gone (dropped from `mx-sessions` by `merge`); its other choices moved to `SessionListCard` (settings/sections/Appearance.tsx),
   the header keeps `FoldButton` (tree only), "New project" joins `ProjectMenuItems`. The `drill` layout is removed
   (`DrillView`, `DrillHeader`, `DrillRow`, store `treeMode` / `drill` / `TREE_MODES`, dropped from the persisted

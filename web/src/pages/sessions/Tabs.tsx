@@ -1,7 +1,8 @@
 // Tabs mode (Sessions page, per browser; the default): one session on screen, the open sessions as chips above it.
 // A chip shows its session (and whether it works, waits for you or failed); click it, Alt+←/→ or swipe on a phone to
-// change; its cross closes the session. The other mode, Zones, shows the sessions side by side: going there puts the
-// columns back exactly as they were (Tabs never moves them).
+// change; its cross closes the session; drag a chip (a phone: press, then move) to change the order of the open
+// sessions (Zones follows it: a session moved out of a stack gets its own column). The other mode, Zones, shows the
+// sessions side by side.
 import * as React from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useT } from '@/i18n'
@@ -100,6 +101,7 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
     if (wasShown && next) onPick(next)
   }
   const waiting = cols.filter((c) => c.key !== focused && c.kind === 'session' && waits(byId.get(c.id)))
+  const { drag, startDrag, dragged } = useTabDrag(bar)
 
   if (!cols.length) return null
   return (
@@ -124,10 +126,16 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
                 'group flex h-8 max-w-56 max-md:max-w-44 max-md:shrink-0 md:min-w-28 items-center gap-1.5 rounded-full border pr-1 pl-2.5 pointer-coarse:h-10 pointer-coarse:pr-0 text-[13px] transition-colors',
                 'relative z-10 border-transparent',
                 on ? 'text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                'select-none [-webkit-touch-callout:none]',
+                drag?.key === c.key && 'cursor-grabbing bg-muted text-foreground opacity-90 shadow-md transition-none',
               )}
               data-tab={c.key}
+              onPointerDown={(e) => startDrag(e, c.key)}
+              onContextMenu={(e) => drag && e.preventDefault()}
+              style={drag?.key === c.key ? { transform: `translateX(${drag.dx}px)`, zIndex: 30 } : undefined}
             >
-              <button type="button" className="flex min-w-0 items-center gap-1.5 outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
+              {drag?.over?.key === c.key && <span aria-hidden className={cn('pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary', drag.over.side === 'left' ? '-left-[3px]' : '-right-[3px]')} />}
+              <button type="button" className="flex min-w-0 items-center gap-1.5 outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => !dragged() && onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
                 {s?.state === 'running' ? (
                   <StatusDot tone="running" pulse label={t('sessions.state.running')} />
                 ) : s?.state === 'error' ? (
@@ -144,6 +152,7 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               <button
                 type="button"
                 aria-label={t('tabs.close')}
+                data-tab-close=""
                 onClick={() => close(c)}
                 className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground pointer-coarse:size-10 hover:bg-foreground/10 hover:text-foreground', !on && 'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100')}
               >
@@ -163,6 +172,72 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
       )}
     </div>
   )
+}
+
+type TabDrag = { key: string; dx: number; over: { key: string; side: 'left' | 'right' } | null }
+
+/** Drag a chip to another place in the bar: with a mouse once it moved 5 px, with a finger after a press of 350 ms
+ *  without moving (a quick swipe still scrolls the bar). The drop puts the session beside the chip under the pointer. */
+function useTabDrag(bar: React.RefObject<HTMLDivElement | null>) {
+  const [drag, setDrag] = React.useState<TabDrag | null>(null)
+  const justDragged = React.useRef(false)
+  const startDrag = (e: React.PointerEvent, key: string) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('[data-tab-close]')) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const id = e.pointerId
+    const mouse = e.pointerType === 'mouse'
+    let active = false
+    const begin = () => {
+      active = true
+      justDragged.current = true
+      setDrag({ key, dx: 0, over: null })
+    }
+    const timer = mouse ? 0 : window.setTimeout(begin, 350)
+    const over = (x: number): TabDrag['over'] => {
+      for (const el of bar.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? []) {
+        if (el.dataset.tab === key) continue
+        const r = el.getBoundingClientRect()
+        if (x >= r.left && x <= r.right) return { key: el.dataset.tab!, side: x < r.left + r.width / 2 ? 'left' : 'right' }
+      }
+      // past either end of the bar: first or last
+      const all = [...(bar.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].filter((el) => el.dataset.tab !== key)
+      if (!all.length) return null
+      if (x < all[0].getBoundingClientRect().left) return { key: all[0].dataset.tab!, side: 'left' }
+      const last = all[all.length - 1]
+      if (x > last.getBoundingClientRect().right) return { key: last.dataset.tab!, side: 'right' }
+      return null
+    }
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      if (!active) {
+        if (mouse && Math.abs(ev.clientX - x0) > 5) begin()
+        else if (!mouse && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) return end() // a swipe: the bar scrolls
+        if (!active) return
+      }
+      setDrag({ key, dx: ev.clientX - x0, over: over(ev.clientX) })
+    }
+    const hold = (ev: TouchEvent) => active && ev.preventDefault() // the finger drags the chip, not the bar
+    const end = (ev?: PointerEvent) => {
+      if (ev && ev.pointerId !== id) return
+      window.clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('touchmove', hold)
+      if (active && ev?.type === 'pointerup') {
+        const o = over(ev.clientX)
+        if (o) useSessionsUI.getState().moveBeside(key, o.key, o.side)
+      }
+      setDrag(null)
+      if (active) window.setTimeout(() => (justDragged.current = false), 0)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('touchmove', hold, { passive: false })
+  }
+  return { drag, startDrag, dragged: () => justDragged.current }
 }
 
 /** Computer: previous / next session, on the left and right edges of the session (faint until hovered). */
