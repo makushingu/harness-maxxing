@@ -113,11 +113,15 @@ def load() -> dict:
     for k in ("cards", "tried"):
         if k in d:
             d[k] = {s: v for s, v in d[k].items() if isinstance(v, dict)} if isinstance(d[k], dict) else {}
-    for k in ("steps", "done", "uses"):
+    for k, known in (("steps", STEPS), ("done", STEPS), ("uses", USES)):
         if k in d:
-            d[k] = [s for s in d[k] if isinstance(s, str)] if isinstance(d[k], list) else []
-    if "index" in d and (not isinstance(d["index"], int) or isinstance(d["index"], bool)):
-        d["index"] = 0
+            d[k] = [s for s in d[k] if isinstance(s, str) and s in known] if isinstance(d[k], list) else []
+    for k, known in (("status", STATUSES), ("level", LEVELS), ("mode", MODES)):
+        if k in d and not (isinstance(d[k], str) and d[k] in known):
+            del d[k]
+    if "index" in d:
+        i = d["index"]
+        d["index"] = 0 if not isinstance(i, int) or isinstance(i, bool) else max(0, min(i, len(d.get("steps") or [])))
     return d
 
 

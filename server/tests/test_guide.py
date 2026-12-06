@@ -141,3 +141,14 @@ def test_a_card_that_crashes_after_a_reset_does_not_come_back(client, topic, mon
     wait_for(lambda: not guide._ACTIVE and guide._worker is None)
     assert guide.load().get("cards", {}) == {}
     assert client.get("/api/guide").json()["cards"] == {}
+
+
+def test_a_damaged_guide_file_sends_only_known_values(client):
+    guide._save({"status": ["running"], "level": {"x": 1}, "mode": "bogus", "steps": ["zzz", "welcome"],
+                 "done": ["zzz"], "uses": ["mail", "nope"], "index": 7})
+    st = client.get("/api/guide").json()
+    assert st["status"] is None and st["level"] is None and st["mode"] is None
+    assert st["steps"] == ["welcome"] and st["done"] == [] and st["uses"] == ["mail"]
+    assert st["index"] == 1                                                 # within the steps, as update() keeps it
+    guide._save({"steps": ["welcome"], "index": -3})
+    assert client.get("/api/guide").json()["index"] == 0
