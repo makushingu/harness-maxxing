@@ -185,7 +185,13 @@ def _advance(now: float | None) -> list[str]:
             feed.system(f"Task not started: {t['title'][:80]}", f"Its chain could not start its session: {e}",
                         "error", "tasks", f"/tasks?task={t['id']}")
             continue
-        link(t["id"], sid)
+        try:
+            link(t["id"], sid)
+        except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
+            log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
+            feed.system(f"Task not linked: {t['title'][:80]}", f"Its session started but the task could not be "
+                        f"linked to it: {e.message}", "error", "tasks", f"/sessions?session={sid}")
+            continue
         started.append(t["id"])
         feed.system(f"Task started: {t['title'][:80]}", "The tasks it waited for are done: its session started.",
                     "info", "tasks", f"/sessions?session={sid}")

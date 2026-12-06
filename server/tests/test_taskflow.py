@@ -376,3 +376,25 @@ def test_a_hand_edited_split_reads_in_the_shape_the_sheet_uses():
     assert board._norm_task({"id": "t1", "split": "oops"})["split"] is None
     assert board._norm_task({"id": "t1", "split": {"state": "running"}})["split"] == {"state": "running"}
 
+
+
+def test_a_task_deleted_during_its_start_does_not_stop_the_round(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    for tid in ("b", "c"):
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "topic_path": "projects/p/topics/t",
+                                               "chain": True, "created": 1, "updated": 1}))
+    board.save(data)
+    said = []
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):
+        if task["id"] == "b":                        # the owner deletes b while its session starts
+            taskflow._edit(lambda tasks: tasks.remove(next(x for x in tasks if x["id"] == "b")) or True)
+        return f"s-{task['id']}"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == ["c"]
+    assert "Task not linked: b" in said
+    assert next(t for t in board.load()["tasks"] if t["id"] == "c")["session"] == "s-c"
