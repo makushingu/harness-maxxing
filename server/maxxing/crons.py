@@ -1098,6 +1098,7 @@ def _ours(line: str) -> bool:
             st = shlex.split(m.group(1))[0]
         except (ValueError, IndexError):
             st = m.group(1)
+        st = st.replace("\\%", "%")                            # escaped for cron (managed_lines)
     mine = os.environ.get("MAXXING_STATE") or ""
     norm = lambda x: "" if not x or Path(x) == Path("/var/lib/claude-maxxing") else str(Path(x))  # noqa: E731
     return norm(st) == norm(mine)
@@ -1220,7 +1221,9 @@ def managed_lines(jobs: list[dict]) -> list[str]:
     for j in jobs:
         if not j.get("enabled", True) or not SAFE_ID.fullmatch(str(j.get("id"))):
             continue
-        run = f"{env}{DETACH_ENV}=1 {exe} cron run {j['id']}"
+        # cron(8) ends the command at an unescaped % (the rest goes to its stdin): a state dir or a binary path with
+        # one (allowed by install.sh) would cut every line; cron turns \% back into %
+        run = f"{env}{DETACH_ENV}=1 {exe} cron run {j['id']}".replace("%", "\\%")
         if is_once(j):
             fields = _once_fields(j)
             if fields is None:
