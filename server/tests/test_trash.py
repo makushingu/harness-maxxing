@@ -919,3 +919,15 @@ def test_a_folder_copy_that_stops_half_way_leaves_no_partial_duplicate(client, m
         workspace.move_to_trash(d)
     assert sorted(p.name for p in d.iterdir()) == ["f0", "f1", "f2"]
     assert list(trash.trash_dir().iterdir()) == []
+
+
+def test_an_item_dated_in_the_far_future_is_still_purged(client, mx, monkeypatch):
+    t = trash.trash_dir()
+    t.mkdir(parents=True, exist_ok=True)
+    (t / "20260101-000000-a.txt").write_text("a")
+    (t / "20260101-000000-a.txt.json").write_text(json.dumps({"original": str(mx["ws"] / "a.txt"), "at": 1e300}))
+    assert trash.list_items(purge=False)[0]["at"] < time.time() + 86400
+    now = time.time()
+    monkeypatch.setattr(trash.time, "time", lambda: now + 3650 * 86400)   # ten years later
+    assert trash.purge_old() == 1
+    assert trash.list_items(purge=False) == []
