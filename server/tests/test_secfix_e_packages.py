@@ -397,3 +397,40 @@ def test_an_install_cut_before_its_record_is_finished_by_the_next_one(mx, tmp_pa
     (dest / "SKILL.md").write_text("---\nname: cut-notes\n---\nmine\n")    # another content: still needs force
     with pytest.raises(community.PackageError, match="already installed"):
         community.install(src, r["sha256"])
+
+
+def test_two_installs_of_the_same_package_at_once_leave_the_record_matching_the_folder(mx, tmp_path, monkeypatch):
+    """The page and the CLI (or two tabs) install the same skill together: one after the other, never a raw OSError,
+    and installed.json names the content that is on disk."""
+    import threading
+    import time
+    srcs = [_pkg(tmp_path, {"SKILL.md": f"---\nname: twin\ndescription: Take notes.\n---\nVersion {n}.\n"}, f"v{n}")
+            for n in (1, 2)]
+    shas = [community.report(s)["sha256"] for s in srcs]
+    real = community._swap
+
+    def slow_swap(src, dest, force):
+        real(src, dest, force)
+        if "Version 1." in (src / "SKILL.md").read_text():
+            time.sleep(0.05)                # the other install finishes meanwhile
+    monkeypatch.setattr(community, "_swap", slow_swap)
+    dest = mx["ws"] / ".claude" / "skills" / "twin"
+    for _ in range(5):
+        errors, barrier = [], threading.Barrier(2)
+
+        def run(i):
+            barrier.wait()
+            try:
+                community.install(srcs[i], shas[i], force=True)
+            except community.PackageError:
+                pass
+            except BaseException as e:      # noqa: BLE001 - the test lists every other failure
+                errors.append(e)
+        threads = [threading.Thread(target=run, args=(i,)) for i in (0, 1)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        assert not errors, errors
+        rec = next(p for p in community.installed() if p["id"] == "twin")
+        assert rec["sha256"] == community.tree_hash(dest) and rec["state"] == "ok"

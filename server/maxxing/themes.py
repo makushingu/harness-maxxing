@@ -435,7 +435,40 @@ def _css(v: Any, warn: list[str]) -> str | None:
         if rx.search(bare):
             warn.append(f"css: {why}, ignored")
             return None
+    if _moves_a_pseudo_element(bare):
+        warn.append("css: no position other than static on ::before, ::after nor ::backdrop "
+                    "(nothing may cover the app), ignored")
+        return None
     return bare.strip() or None
+
+
+_PSEUDO = re.compile(r"::?(?:before|after|backdrop)\b", re.I)
+_MOVED = re.compile(r"(?<![\w-])position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))", re.I)
+
+
+def _moves_a_pseudo_element(css: str) -> bool:
+    """True when a rule for a ::before, ::after or ::backdrop (or a block nested in one) is positioned. Judged on
+    what the rule does, not on its selector: `& > *::before`, `:is(body)::after`, `#root::after`... all reach the
+    page, and an absolute box with a z-index can cover the app with a fake message whatever its parent."""
+    stack, seg, quote = [False], [], ""
+    for c in css:
+        if quote:                               # a string is text: `content: "position: absolute"` is fine
+            quote = "" if c in (quote, "\n") else quote
+        elif c in "\"'":
+            quote = c
+            seg.append('""')
+        elif c in "{};":
+            text = "".join(seg)
+            seg = []
+            if stack[-1] and _MOVED.search(text + ";"):
+                return True
+            if c == "{":
+                stack.append(stack[-1] or bool(_PSEUDO.search(text)))
+            elif c == "}" and len(stack) > 1:
+                stack.pop()
+        else:
+            seg.append(c)
+    return stack[-1] and bool(_MOVED.search("".join(seg) + ";"))
 
 
 _FINGERPRINT: dict[str, Any] = {}

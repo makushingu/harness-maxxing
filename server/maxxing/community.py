@@ -21,6 +21,7 @@ The catalogue (Settings -> Community): `catalogue()` reads the accepted listings
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -655,6 +656,31 @@ def _swap(src: Path, dest: Path, force: bool) -> None:
         shutil.rmtree(stage, ignore_errors=True)
 
 
+_install_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _installing() -> Iterator[None]:
+    """One install at a time, from the page and the CLI alike (a thread lock + a flock on state/community.lock): two
+    installs of the same package would rename into each other's folder and leave installed.json naming the content
+    of the one that lost."""
+    with _install_lock:
+        fd = None
+        try:
+            config.STATE.mkdir(parents=True, exist_ok=True)
+            fd = os.open(config.STATE / "community.lock", os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            if fd is not None:
+                os.close(fd)
+            fd = None
+        try:
+            yield
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+
 def install(path: Path | str, sha256: str, *, read_it: bool = False, force: bool = False, source: str = "",
             kind: str | None = None) -> dict:
     """Installs the package only if its content is the one of the report `sha256` comes from.
@@ -672,7 +698,13 @@ def install(path: Path | str, sha256: str, *, read_it: bool = False, force: bool
         if r["counts"][DANGER] and not read_it:
             raise NeedsConfirmation(f"{r['counts'][DANGER]} finding(s) to read first: the owner has to confirm having "
                                     "read what it does")
-        pid = r["id"]
+        with _installing():
+            return _install_checked(root, r, force, source)
+
+
+def _install_checked(root: Path, r: dict, force: bool, source: str) -> dict:
+    pid = r["id"]
+    try:
         if r["kind"] == "theme":
             from . import themes
             try:
@@ -694,8 +726,10 @@ def install(path: Path | str, sha256: str, *, read_it: bool = False, force: bool
                 raise PackageError("its SKILL.md has no usable name (lowercase letters, digits and dashes)")
             dest = _dest("skill", pid)
             _swap(root, dest, force)
-        r["record"] = _record(r, dest, source)
-        return r
+    except OSError as e:                    # a folder that cannot be swapped (disk full, rights...): said, not a 500
+        raise PackageError(f"cannot install {pid}: {e.strerror or e}") from None
+    r["record"] = _record(r, dest, source)
+    return r
 
 
 # ---------------------------------------------------------------------------------------------- the catalogue
@@ -774,10 +808,16 @@ def catalogue(fresh: bool = False) -> list[dict]:
     with _cache_lock:            # pages opened together download it once: the others wait, then read the cache
         if (fresh and _cache["at"] >= asked) or (not fresh and time.time() - _cache["at"] <= CATALOGUE_TTL):
             return _cache["items"]
+        if _cache.get("err_at", 0.0) >= asked:      # failed while this page waited: the same answer, not one more try
+            raise PackageError(_cache["err"])
         try:
-            raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
-        except (ValueError, AttributeError):
-            raise PackageError("the catalogue answered something unreadable") from None
+            try:
+                raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
+            except (ValueError, AttributeError, RecursionError):     # RecursionError: JSON nested too deep
+                raise PackageError("the catalogue answered something unreadable") from None
+        except PackageError as e:
+            _cache.update(err=str(e), err_at=time.time())
+            raise
         _cache.update(at=time.time(), items=[x for x in map(_listing, raw if isinstance(raw, list) else []) if x])
         return _cache["items"]
 

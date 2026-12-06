@@ -243,8 +243,11 @@ class Pool:
                 return None, None
             raise
 
-    async def stop(self, pid: str, why: str = "") -> None:
+    async def stop(self, pid: str, why: str = "", only: Browser | None = None) -> None:
+        """only: stop that browser, not one started again for this profile while the caller waited."""
         async with self._start_lock:
+            if only is not None and self.browsers.get(pid) is not only:
+                return
             await self._stop_locked(pid, why)
         self._changed()
 
@@ -317,13 +320,15 @@ class Pool:
         for pid in list(self.browsers):
             b = self.browsers.get(pid)
             if b:
-                await self._tidy(b)
+                try:
+                    await self._tidy(b)
+                except Exception:  # noqa: BLE001 - one profile's error never leaves the others running
+                    log.exception("browser watcher: profile %s", pid)
         await self._close_sessions()
         for t in self._tabs.values():
             await asyncio.to_thread(t.save)
 
     async def _tidy(self, b: Browser) -> None:
-        from . import asks
         if b.state != "running":
             return
         s = browser.settings()
@@ -333,7 +338,7 @@ class Pool:
             (b.proc is None and not await unit.unit_active(b.pid)) or not (b.watcher and b.watcher.cdp) \
             or b.watcher.cdp.closed
         if dead:
-            return await self.stop(b.pid, "the browser stopped")
+            return await self.stop(b.pid, "the browser stopped", only=b)
         if not browser.feature_on() or p is None:
             return await self.stop(b.pid, "turned off" if p else "its profile was deleted")
         for sid, t in list(b.turns.items()):
@@ -352,13 +357,20 @@ class Pool:
         for nav, c in list(b.control.items()):
             if now - c["at"] > CONTROL_IDLE:
                 self._release(b, nav)
-        busy_turns = bool(b.turns) or asks.pending_for_profile(b.pid)
-        viewers = bool(b.watcher and b.watcher.watched())
-        if not busy_turns and not viewers and not b.control and now - b.last_use > s["idle_min"] * 60:
-            return await self.stop(b.pid, "unused")
+        if self._unused(b, s, now):
+            async with self._start_lock:                # another profile's start may hold it: a turn may take it meanwhile
+                if self.browsers.get(b.pid) is not b or not self._unused(b, s, time.time()):
+                    return
+                await self._stop_locked(b.pid, "unused")
+            return self._changed()
         b.mem = await asyncio.to_thread(unit.memory_current, b.pid, b.proc)
         await self._level(b)
         await self._sleep_tabs(b, s, now)
+
+    @staticmethod
+    def _unused(b: Browser, s: dict, now: float) -> bool:
+        from . import asks
+        return not b.busy() and not asks.pending_for_profile(b.pid) and now - b.last_use > s["idle_min"] * 60
 
     async def _sleep_turn_tabs(self, b: Browser, nav: str) -> bool:
         """A session's turn ended TURN_END_SLEEP ago: its tabs sleep (a page left running - a 3D render, a video -

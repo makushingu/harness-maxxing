@@ -69,15 +69,31 @@ export function themeLook(t: InstalledTheme): ThemeLook | null {
   return { id: t.id, base: t.base, mode: t.modes.length === 1 ? t.modes[0] : null, css, extra, cssState: state, ownAccent: t.own_accent, ownSurfaces: t.own_surfaces, logo, ui: uiBuild() }
 }
 
+const MOVED = /(?<![\w-])position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))/i
+
 /** Second line of defense behind the server (themes.py _css): nothing that loads, nothing that leaves the scope. */
 function ADVANCED_OK(css: string): boolean {
   if (/[<\\\x00-\x08\x0b-\x1f\x7f\u2028\u2029]|url\s*\(|image(-set)?\s*\(|@import|expression\s*\(|javascript:|position\s*:\s*(fixed|var\s*\()|(?<![\w.#-])(?:html|body|:root|&)(?:[.#[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b/i.test(css)) return false
   let depth = 0
-  for (const c of css.replace(/"[^"\n]*"|'[^'\n]*'/g, '')) {
-    if (c === '{') depth++
-    else if (c === '}' && --depth < 0) return false
+  // like themes.py _moves_a_pseudo_element: a positioned ::before/::after/::backdrop could cover the app, whatever its selector
+  const pseudo = [false]
+  let seg = ''
+  for (const c of css.replace(/"[^"\n]*"|'[^'\n]*'/g, '""')) {
+    if (c !== '{' && c !== '}' && c !== ';') {
+      seg += c
+      continue
+    }
+    if (pseudo[pseudo.length - 1] && MOVED.test(seg + ';')) return false
+    if (c === '{') {
+      depth++
+      pseudo.push(pseudo[pseudo.length - 1] || /::?(?:before|after|backdrop)\b/i.test(seg))
+    } else if (c === '}') {
+      if (--depth < 0) return false
+      pseudo.pop()
+    }
+    seg = ''
   }
-  return depth === 0
+  return depth === 0 && !(pseudo[pseudo.length - 1] && MOVED.test(seg + ';'))
 }
 
 /** The text of <style id="mx-theme"> (index.html repeats it before the first paint). */

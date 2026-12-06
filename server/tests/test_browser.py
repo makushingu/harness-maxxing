@@ -2638,3 +2638,157 @@ def test_the_tools_list_is_read_once_and_written_only_when_it_changes(monkeypatc
         assert len(writes) == 2 and cdm.shipped_tools() == [{"name": "hover"}]
     finally:
         f.unlink(missing_ok=True)
+
+
+class _FakeWatcher:
+    def __init__(self, closed=False):
+        from types import SimpleNamespace
+        self.cdp = SimpleNamespace(closed=closed)
+
+    def watched(self, nav=None):
+        return False
+
+    async def stop(self):
+        pass
+
+
+def test_a_browser_found_dead_never_stops_the_one_started_again_meanwhile(mx, monkeypatch):
+    """_tidy waits for `systemctl is-active` before stopping a dead browser: a tool call may start that profile
+    again meanwhile; the new browser stays."""
+    from maxxing.browser import pool as pool_mod, unit
+    p, old = _browser()
+    old.state, old.watcher = "running", _FakeWatcher(closed=True)
+    stopped = []
+
+    async def start(b):
+        b.state, b.watcher = "running", _FakeWatcher()
+
+    async def unit_stop(slug, proc):
+        stopped.append(slug)
+
+    async def unit_active(slug):
+        fresh.append(await p.ensure("main"))            # a turn starts the profile again while we wait
+        return False
+    fresh = []
+    monkeypatch.setattr(p, "_start", start)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+    asyncio.run(p._tidy(old))
+    assert fresh and fresh[0] is not old
+    assert p.browsers.get("main") is fresh[0] and fresh[0].state == "running"
+    assert stopped == ["main"]                          # only the dead one
+
+
+def test_an_idle_browser_taken_again_while_its_stop_waits_for_the_lock_stays(mx, monkeypatch):
+    """The watcher finds a profile unused, but another profile's start holds the lock (up to READY_TIMEOUT): a turn
+    takes the profile again by ensure's fast path meanwhile; once the lock is free, it is not stopped under it."""
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, unit
+    p, b = _browser()
+    b.state, b.watcher, b.last_use = "running", _FakeWatcher(), time.time() - 86400
+    stopped = []
+
+    async def unit_stop(slug, proc):
+        stopped.append(slug)
+
+    async def unit_active(slug):
+        return True
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+
+    async def go():
+        await p._start_lock.acquire()                   # another profile is starting
+        tidy = asyncio.create_task(p._tidy(b))
+        await asyncio.sleep(0.05)
+        got = await p.ensure("main")                    # a turn takes it again (pool.call: ensure, then _turn)
+        got.turns["s1"] = pool_mod.Turn("s1", f"topic:{T}")
+        got.last_use = time.time()
+        p._start_lock.release()
+        await tidy
+        return got
+    assert asyncio.run(go()) is b
+    assert b.state == "running" and p.browsers.get("main") is b and stopped == []
+
+
+def test_an_error_on_one_profile_never_stops_the_tidy_of_the_others(mx, monkeypatch):
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, unit
+    for n in ("A", "B"):
+        browser.set_profile({"name": n})
+    p = pool_mod.Pool()
+    for pid in ("a", "b"):
+        b = p.browsers[pid] = pool_mod.Browser(browser.profile(pid), p.tabs(pid))
+        b.state, b.watcher, b.last_use = "running", _FakeWatcher(), time.time() - 86400
+    p.browsers["a"].turns["s1"] = pool_mod.Turn("s1", f"topic:{T}")
+
+    def turn_alive(sid):
+        raise ValueError("turn file unreadable")
+
+    async def unit_active(slug):
+        return True
+
+    async def unit_stop(slug, proc):
+        pass
+    monkeypatch.setattr(pool_mod, "turn_alive", turn_alive)
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+    asyncio.run(p.tidy())
+    assert "b" not in p.browsers and "a" in p.browsers
+
+
+@pytest.mark.parametrize("schema", ["abc", 5, {"properties": [1, 2]}, {"required": 3}, {"properties": "x"}])
+def test_a_tool_with_a_damaged_input_schema_never_breaks_the_tools_list(schema):
+    from maxxing import browser
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "tools.json").write_text(json.dumps({"version": cdm.unit.CDM_VERSION, "tools": [
+        {"name": "click", "inputSchema": schema}, {"name": "hover", "inputSchema": {"properties": {"uid": {}}}}]}))
+    try:
+        assert [t["name"] for t in cdm.offered(cdm.shipped_tools())] == ["hover"]
+    finally:
+        (browser.home() / "tools.json").unlink()
+
+
+@pytest.mark.parametrize("answer", [b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",
+                                    b"HTTP/1.1 200 OK\r\nX-Big: " + b"a" * 70000 + b"\r\n\r\n{}",
+                                    b"HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n{}"])
+def test_an_odd_devtools_answer_is_tried_again_then_reported_as_no_answer(tmp_path, monkeypatch, answer):
+    from types import SimpleNamespace
+    from maxxing.browser import unit
+    monkeypatch.setattr(unit, "READY_TIMEOUT", 1.0)
+    (tmp_path / "cdp.sock").parent.mkdir(exist_ok=True)
+    asked = []
+
+    async def go():
+        async def serve(r, w):
+            asked.append(1)
+            await r.readuntil(b"\r\n\r\n")
+            w.write(answer)
+            await w.drain()
+            w.close()
+        srv = await asyncio.start_unix_server(serve, str(tmp_path / "cdp.sock"))
+        try:
+            with pytest.raises(RuntimeError, match="did not answer in time"):
+                await unit.ready(tmp_path, SimpleNamespace(returncode=None), "main")
+        finally:
+            srv.close()
+    asyncio.run(go())
+    assert len(asked) > 1                               # tried again
+
+
+def test_a_tools_list_with_an_item_left_out_is_written_once(monkeypatch):
+    from maxxing import browser, config
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    f = browser.home() / "tools.json"
+    f.unlink(missing_ok=True)
+    writes, real_write = [], config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, d, *a, **k: writes.append(p) or real_write(p, d, *a, **k))
+    try:
+        for _ in range(5):
+            cdm.remember_tools([{"name": "click"}, {"description": "no name"}, {"name": "x", "inputSchema": 5}])
+        assert len(writes) == 1 and cdm.shipped_tools() == [{"name": "click"}]
+    finally:
+        f.unlink(missing_ok=True)

@@ -30,6 +30,7 @@ import importlib.util
 import os
 import json
 import re
+import stat
 import sys
 import threading
 import time
@@ -252,15 +253,37 @@ def _module_name(eid: str) -> str:
     return "mx_ext_" + eid.replace("-", "_")
 
 
+MANIFEST_MAX = 256 * 1024       # bytes: a manifest is a few lines of JSON
+
+
+def _read_manifest(f: Path) -> bytes:
+    """The bytes of manifest.json. Never waits on a FIFO or a device (/dev/zero) and never loads a huge file:
+    ValueError for anything but a regular file of at most MANIFEST_MAX bytes; FileNotFoundError when missing."""
+    fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("manifest.json is not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            data = fh.read(MANIFEST_MAX + 1)
+    finally:
+        os.close(fd)
+    if len(data) > MANIFEST_MAX:
+        raise ValueError(f"manifest.json is too large (over {MANIFEST_MAX // 1024} KB)")
+    return data
+
+
 def _load_one(d: Path) -> Extension:
     ext = Extension(id=d.name, dir=d)
     try:
         if not ID_RE.match(d.name):
             raise ValueError("folder name must be a lowercase slug (a-z, 0-9, -)")
         try:
-            m = json.loads((d / "manifest.json").read_text())
+            raw = _read_manifest(d / "manifest.json")  # its own ValueError: not a regular file / too large
         except FileNotFoundError:
             raise ValueError("manifest.json is missing") from None
+        try:
+            m = json.loads(raw.decode())
         except ValueError as e:
             raise ValueError(f"manifest.json is not valid JSON ({e})") from None
         if not isinstance(m, dict):
@@ -408,24 +431,27 @@ def _signature() -> tuple:
 
 
 def scan(only_if_stale: bool = False) -> list[Extension]:
-    """(Re)load every extension folder. Blocking (imports user code). `only_if_stale`: requests that saw the same
-    change and waited behind the first one's rescan get its registry instead of importing everything again."""
+    """(Re)load every extension folder. Blocking (imports user code). `only_if_stale` (the hot reload): requests that
+    saw the same change and waited behind the first one's rescan get its registry instead of importing everything
+    again, and only the folders whose files changed are reloaded (the others keep their module and cached card)."""
     global _scanned, _last_sig
     exts: dict[str, Extension] = {}
     r = root()
     with publishing():
         sig = _signature()
-        if only_if_stale:
-            with _lock:
-                if _scanned and sig == _last_sig:
-                    return list(_registry.values())
+        with _lock:
+            if only_if_stale and _scanned and sig == _last_sig:
+                return list(_registry.values())
+            same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
+            keep = {e[0]: _registry[e[0]] for e in same}
         if r.is_dir():
             for d in _folders(r):
-                exts[d.name] = _load_one(d)
+                exts[d.name] = keep.get(d.name) or _load_one(d)
     with _lock:
         _registry.clear()
         _registry.update(exts)
-        _cards.clear()
+        for eid in [k for k in _cards if k not in exts or exts[k] is not keep.get(k)]:   # reloaded or gone
+            del _cards[eid]
         _scanned = True
         _last_sig = sig
     return list(exts.values())
