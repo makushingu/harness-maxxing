@@ -223,6 +223,9 @@ export default defineConfig(({ mode }) => {
               { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
               { name: 'vendor-router', test: /node_modules[\\/](react-router|@remix-run|cookie|set-cookie-parser)[\\/]/, priority: 25 },
               { name: 'vendor-query', test: /node_modules[\\/]@tanstack[\\/]/, priority: 25 },
+              // Lucide icons shared by two chunks or more go together in one chunk: each icon alone (a few hundred
+              // bytes) would be its own file, ~90 of them on the first load since the touch tab bar.
+              { name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/, minShareCount: 2, priority: 15 },
               // The Radix parts no eager screen uses (selects, checkboxes, tabs, scroll areas, avatars...) stay out:
               // they load with the lazy pages that use them instead of riding in vendor-ui on every first load.
               {
