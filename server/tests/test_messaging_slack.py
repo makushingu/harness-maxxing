@@ -134,7 +134,9 @@ def test_manifest_has_everything_needed(mx):
         assert m["display_information"]["name"] == "Harness Maxxing"
         assert m["settings"]["socket_mode_enabled"] is True and m["settings"]["interactivity"]["is_enabled"] is True
         assert set(m["settings"]["event_subscriptions"]["bot_events"]) == {
-            "message.im", "app_mention", "message.channels", "message.groups"}
+            "message.im", "app_mention", "message.channels", "message.groups", "channel_archive", "channel_deleted",
+            "group_archive", "group_deleted", "group_left", "member_left_channel"}
+        assert {"groups:write", "groups:read", "groups:history", "channels:read"} <= set(m["oauth_config"]["scopes"]["bot"])
         assert {"chat:write", "im:history", "files:read", "files:write", "commands", "reactions:write"} <= set(
             m["oauth_config"]["scopes"]["bot"])
         cmd = m["features"]["slash_commands"][0]

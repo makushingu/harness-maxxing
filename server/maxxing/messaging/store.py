@@ -3,8 +3,10 @@
 - config.json `messaging.<id>`: {enabled, owners, home, mode, notify: {alerts, crons, system, agents}, two_factor,
   options: {...}}. Everything is off until the user connects the app (FEU rule: optional features off by default).
 - the Keys vault: `msg_<id>_<field>` (tokens, secrets) - never in config.json, never sent back to the UI.
-- <state>/messaging/<id>.json: the pending link code, the last session per chat, session threads, alert messages, and
-  which message belongs to which session (so a reply continues the right one). Small, capped, atomic writes.
+- <state>/messaging/<id>.json: the pending link code, the last session per chat, session places (`threads`: sid ->
+  {chat, thread, title, renamed}), the places of the reports (`specials`: crons / alerts / notifications), alert
+  messages, and which message belongs to which session (so a reply continues the right one). Small, capped, atomic
+  writes.
 """
 from __future__ import annotations
 
@@ -27,7 +29,9 @@ DEFAULTS: dict[str, Any] = {
     "owners": [],              # platform user ids allowed to talk to Harness (strings)
     "home": "",                # the conversation that gets alerts and reports (set when the owner links)
     "home_name": "",
-    "mode": "simple",          # simple (one conversation, a reply = that session) | threads (a thread per session)
+    "mode": "simple",          # simple (one conversation, a reply = that session) | threads (a place per open
+    #                            session, kept in sync with the web UI: sync.py) | mirror (threads + the turns of the web
+    #                            UI and the other apps copied there; apps without places: into the home conversation)
     "notify": dict(NOTIFY_DEFAULTS),
     "two_factor": False,       # sign-in approvals of Settings -> Security can come here
     "options": {},             # adapter options (non secret fields of its setup form)
@@ -195,19 +199,71 @@ def sid_of_thread(cid: str, chat: str, thread: str | None, d: dict | None = None
     return None
 
 
-def set_thread(cid: str, sid: str, chat: str, thread: str, title: str = "") -> None:
-    """`sid` lives in this thread - alone: a session started in the thread of another (/new there) takes it over."""
+def set_thread(cid: str, sid: str, chat: str, thread: str, title: str = "", renamed: float | None = None,
+               kind: str | None = None, own: bool | None = None) -> None:
+    """`sid` lives in this thread - alone: a session started in the thread of another (/new there) takes it over.
+    `renamed`: when the place got this name (the sync spaces renames out); `kind`: the adapter's place_kind when it
+    was opened; `own`: opened by the sync (closed when going back to simple mode - a thread the user made is not).
+    All kept when not given (same place)."""
     def fn(d: dict) -> None:
         threads = d.setdefault("threads", {})
+        old = threads.get(sid) if isinstance(threads.get(sid), dict) else {}
         for other in [k for k, t in threads.items() if isinstance(t, dict) and t.get("chat") == chat
                       and str(t.get("thread")) == str(thread)]:
             del threads[other]
-        threads[sid] = {"chat": chat, "thread": thread, "title": title}
+        entry = {"chat": chat, "thread": thread, "title": title}
+        same = str(old.get("thread")) == str(thread)
+        at = renamed if renamed is not None else (old.get("renamed") if same else None)
+        if at:
+            entry["renamed"] = at
+        k = kind if kind is not None else (old.get("kind") if same else None)
+        if k:
+            entry["kind"] = k
+        o = own if own is not None else (old.get("own") if same else None)
+        if o:
+            entry["own"] = True
+        threads[sid] = entry
     change(cid, fn)
 
 
 def drop_thread(cid: str, sid: str) -> None:
     change(cid, lambda d: (d.get("threads") or {}).pop(sid, None))
+
+
+def threads(cid: str, d: dict | None = None) -> dict[str, dict]:
+    """sid -> {chat, thread, title[, renamed, kind, own]} of every session place."""
+    t = (load(cid) if d is None else d).get("threads") or {}
+    return {k: dict(v) for k, v in t.items() if isinstance(v, dict) and v.get("thread")}
+
+
+def place_of(cid: str, thread: str, d: dict | None = None) -> tuple[str, str] | None:
+    """(kind, key) of a place by its id alone: ("session", sid) or ("special", kind) - the adapters of caps.rooms use it
+    to know that a channel / room / group is one of theirs."""
+    if not thread:
+        return None
+    d = load(cid) if d is None else d
+    for sid, t in (d.get("threads") or {}).items():
+        if isinstance(t, dict) and str(t.get("thread")) == str(thread):
+            return ("session", sid)
+    for kind, t in (d.get("specials") or {}).items():
+        if isinstance(t, dict) and str(t.get("thread")) == str(thread):
+            return ("special", kind)
+    return None
+
+
+def special(cid: str, kind: str, d: dict | None = None) -> dict | None:
+    """The place of a kind of report (crons | alerts | notifications): {chat, thread}."""
+    t = ((load(cid) if d is None else d).get("specials") or {}).get(kind)
+    return t if isinstance(t, dict) and t.get("thread") else None
+
+
+def set_special(cid: str, kind: str, chat: str, thread: str, place_kind: str = "") -> None:
+    entry = {"chat": chat, "thread": thread, **({"kind": place_kind} if place_kind else {})}
+    change(cid, lambda d: d.setdefault("specials", {}).__setitem__(kind, entry))
+
+
+def drop_special(cid: str, kind: str) -> None:
+    change(cid, lambda d: (d.get("specials") or {}).pop(kind, None))
 
 
 def note_alert(cid: str, ev_id: Any, sent: dict | None) -> None:

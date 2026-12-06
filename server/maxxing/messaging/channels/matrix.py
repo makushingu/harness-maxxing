@@ -17,6 +17,22 @@ Receiving: /sync with a filter (room messages, reactions, members, encryption), 
 - end-to-end encryption is not supported (it would need libolm / vodozemac): in an encrypted room the bot posts ONE
   notice asking for a room with encryption off, and ignores the room.
 
+Session places (modes threads / mirror), option "places":
+- "rooms" (default, caps.rooms): one room per session in a private space "Harness Maxxing" (an m.space room made once,
+  its owners invited once). Each room: createRoom preset private_chat, name = the session label, topic = its project /
+  topic and web link, NO encryption (a homeserver that forces it is detected: the room is dropped and a clear error
+  says to pick "threads"), the owners invited AND join rule "restricted" to the space members (MSC3083, room v8+;
+  `room_version` given when the server's default is older): Element lists the room in the space (suggested), so the
+  owner joins it from the space or accepts the invite. The space key given to the core is the space's room id, the
+  place id the session room's id ("!..."): send(chat=<space>, thread=<room>) posts in that room. Rename = m.room.name;
+  close = the room leaves the space (m.space.child emptied), the owners are removed (Element keeps the room greyed
+  with "Forget", its history readable), then the bot leaves and forgets it - no archived room lingers in the space.
+  An owner leaving the room (after joining it), the bot kicked or the room deleted -> place_gone (a new room while
+  the session is open). The space deleted / the bot out of it -> a new space, the places move there.
+- "threads" (caps.rooms off): one m.thread per session in the home room, hung from the intro message (place id = its
+  event id "$..."). Rename / close = an edit (m.replace) of that root (title / "📦 ... (archived)"); the root redacted
+  by the user (seen in /sync) -> place_gone.
+
 The bot sends HTML (org.matrix.custom.html, the Telegram subset) with a plain body; replies use m.in_reply_to,
 threads m.thread (with the reply fallback for clients without threads). M_LIMIT_EXCEEDED waits retry_after_ms (a few
 times at most). The access token only goes to the homeserver and never appears in errors or logs.
@@ -54,11 +70,20 @@ E2EE_KEEP = 500
 _transport: httpx.AsyncBaseTransport | None = None   # tests: httpx.MockTransport
 _sleep = asyncio.sleep                                # tests: no real waits
 
-TIMELINE_TYPES = ["m.room.message", "m.reaction", "m.room.member", "m.room.encryption", "m.room.encrypted"]
+TIMELINE_TYPES = ["m.room.message", "m.reaction", "m.room.member", "m.room.encryption", "m.room.encrypted",
+                  "m.room.redaction"]
 STATE_TYPES = ["m.room.member", "m.room.encryption"]
 E2EE_NOTICE = ("Harness Maxxing cannot read end-to-end encrypted rooms, so this room is ignored. Create a new room "
                "with encryption turned off (Element: + -> New room -> untick \"Enable end-to-end encryption\"; it "
                "cannot be turned off later), invite me there and write to me in it.")
+PLACES = ("rooms", "threads")
+SPACE_NAME = "Harness Maxxing"
+E2EE_FORCED_FOR = 6 * 3600         # a homeserver that forces encryption: not tried again before (or a new setup)
+E2EE_FORCED = ("Your Matrix homeserver turns end-to-end encryption on in every new private room, and the bot cannot "
+               "read encrypted rooms: one room per session is not possible there. Choose \"threads\" in Settings -> "
+               "Messaging -> Matrix -> Places (or, on your own Synapse, set encryption_enabled_by_default_for_room_type "
+               "to off).")
+GONE = ("M_FORBIDDEN", "M_NOT_FOUND", "http_404")    # in a room of ours: the bot is no longer in it / it is gone
 _USER_ID = re.compile(r"^@[^:\s]+:[^\s/]+$")
 _MXC = re.compile(r"^mxc://([A-Za-z0-9.\-:\[\]]+)/([A-Za-z0-9_\-]+)$")
 _KEYCAP = re.compile("^([0-9])\ufe0f?\u20e3$")
@@ -168,14 +193,43 @@ def _rate_wait(resp: httpx.Response) -> float | None:
     return max(wait or net.retry_after(resp), 0.1)
 
 
+def _caps(rooms: bool) -> Caps:
+    # max_chars: an event is 65536 bytes at most, and carries the text twice (body + formatted_body), up to 3 bytes
+    # per character (CJK) or 5 (a line break as <br/>): 8000 keeps a long answer in Chinese under the limit
+    return Caps(threads=True, rooms=rooms, edit=True, buttons=0, reply=True, typing=True, max_chars=8000,
+                max_file_mb=50, voice_out=True, markdown="html")
+
+
+CAPS_ROOMS, CAPS_THREADS = _caps(True), _caps(False)
+
+
+def _places() -> str:
+    got = str((store.settings(CID)["options"] or {}).get("places") or "")
+    return got if got in PLACES else PLACES[0]
+
+
+class _PlaceCaps:
+    """`caps` follow the "places" option (rooms or threads). Read on the class (api/messaging.py), the default (rooms).
+    A plain descriptor without __set__: tests may still assign `ch.caps`."""
+
+    def __get__(self, obj: Any, owner: Any = None) -> Caps:
+        return CAPS_THREADS if obj is not None and _places() == "threads" else CAPS_ROOMS
+
+
+def _is_room(place: str | None) -> bool:
+    """A place of the "rooms" kind is a room id ("!..."); a thread is an event id ("$...")."""
+    return bool(place) and str(place).startswith("!")
+
+
 class MatrixChannel(Channel):
     id = CID
     name = "Matrix"
     docs = "messaging.md#matrix"
-    # max_chars: an event is 65536 bytes at most, and carries the text twice (body + formatted_body), up to 3 bytes
-    # per character (CJK) or 5 (a line break as <br/>): 8000 keeps a long answer in Chinese under the limit
-    caps = Caps(threads=True, edit=True, buttons=0, reply=True, typing=True, max_chars=8000, max_file_mb=50,
-                voice_out=True, markdown="html")
+    caps = _PlaceCaps()                                    # type: ignore[assignment]
+
+    @property
+    def place_kind(self) -> str:                           # type: ignore[override]
+        return _places()
 
     def __init__(self, core: Any):
         super().__init__(core)
@@ -196,6 +250,11 @@ class MatrixChannel(Channel):
         self._seen = net.Lru(KEEP)
         self._thread_last = net.Lru(KEEP)             # (room, thread) -> last event
         self._order = net.Serial(self.spawn)          # each room's syncs handled in order
+        self._place_rooms: dict[str, str] = {}        # session room -> its space (mode rooms; filled on demand)
+        self._closing = net.Lru(KEEP)                 # rooms we close / drop ourselves: their "leave" is no news
+        self._room_of = net.Lru(KEEP)                 # event id -> room (react() is given the space as chat)
+        self._space_lock = asyncio.Lock()
+        self._versions: tuple[str | None, bool] | None = None   # (room_version to ask, restricted possible)
         self._backoff = net.Backoff(cap=BACKOFF_MAX)
 
     # ---- setup -------------------------------------------------------------------------------
@@ -211,6 +270,9 @@ class MatrixChannel(Channel):
                        "and give the password."),
             Field("password", "Password", secret=True, kind="password", required=False,
                   help="Used once to sign in (device \"Harness Maxxing\"); only the resulting token is kept."),
+            Field("places", "Places", kind="select", options=list(PLACES), required=False,
+                  help="Modes threads / mirror: \"rooms\" = one room per session in a private space \"Harness "
+                       "Maxxing\"; \"threads\" = one thread per session in your conversation with the bot."),
         ]
 
     async def check(self, values: dict[str, str]) -> dict:
@@ -268,8 +330,9 @@ class MatrixChannel(Channel):
 
         def keep(d: dict) -> None:
             if d.get("account") != who:
-                for k in ("since", "e2ee"):
+                for k in ("since", "e2ee", "space"):
                     d.pop(k, None)
+            d.pop("e2ee_forced", None)                    # a new setup tries the rooms again
             d.update({"account": who, "hs": hs, "base": base, "device_id": device})
 
         def save() -> None:
@@ -460,6 +523,9 @@ class MatrixChannel(Channel):
             for room in (rooms.get("leave") or {}):
                 self._rooms.pop(room, None)
                 self._noticed.discard(room)
+                if not first:
+                    with contextlib.suppress(Exception):
+                        await self._left(room)
         except Exception:  # noqa: BLE001
             log.exception("messaging matrix: sync not handled")
 
@@ -487,6 +553,11 @@ class MatrixChannel(Channel):
             if isinstance(ev, dict):
                 enc_now |= self._state(room, ev, summary)
         if first:
+            return
+        for ev in timeline:                                # an owner leaving a session room (mode rooms)
+            if ev.get("type") == "m.room.member" and "state_key" in ev:
+                await self._member(room, ev)
+        if room in self._closing:
             return
         if room not in self._noticed and (enc_now or any(e.get("type") == "m.room.encrypted" for e in timeline)):
             await self._e2ee_notice(room)
@@ -554,6 +625,9 @@ class MatrixChannel(Channel):
         if ev.get("type") == "m.reaction":
             await self._reaction(room, ev)
             return
+        if ev.get("type") == "m.room.redaction":
+            await self._redaction(room, ev)
+            return
         if ev.get("type") != "m.room.message":
             return
         inc = await self.incoming(room, ev)
@@ -592,6 +666,16 @@ class MatrixChannel(Channel):
             body = body if c.get("filename") and body != c.get("filename") else ""
         elif mtype not in ("m.text", "m.notice", "m.emote"):
             return None
+        if eid:
+            self._room_of.put(eid, room)
+        space = await self._place_space(room)
+        if space:                                          # a session room: its space + the room, no mention needed
+            if mtype == "m.emote":
+                body = f"* {body}"
+            return Incoming(chat=space, user=sender, text=body.strip(), msg_id=eid,
+                            user_name=self._room(room)["names"].get(sender, ""), thread=room,
+                            reply_to=None if reply == thread else reply, quote=quoted, files=files, private=False,
+                            mentioned=True)
         count = await self._members(room)
         private = count == 2
         info = self._room(room)
@@ -627,9 +711,87 @@ class MatrixChannel(Channel):
             if got.get("sender") != self.me:
                 return
         sender = str(ev.get("sender") or "")
-        await self.core.receive(self, Incoming(chat=room, user=sender, text=n, msg_id=str(ev.get("event_id") or ""),
-                                               user_name=self._room(room)["names"].get(sender, ""),
-                                               private=await self._members(room) == 2, mentioned=True))
+        space = await self._place_space(room)
+        await self.core.receive(self, Incoming(
+            chat=space or room, user=sender, text=n, msg_id=str(ev.get("event_id") or ""),
+            user_name=self._room(room)["names"].get(sender, ""), thread=room if space else None,
+            private=False if space else await self._members(room) == 2, mentioned=True))
+
+    # ---- session places seen from /sync -------------------------------------------------------
+    async def _place_space(self, room: str) -> str | None:
+        """The space of a session room (mode rooms), None for any other room. Read from the core's store once, then
+        cached (new_thread fills it too)."""
+        if not _is_room(room):
+            return None
+        if room in self._place_rooms:
+            return self._place_rooms[room]
+        d = await asyncio.to_thread(store.load, CID)
+        got = store.place_of(CID, room, d)
+        if got is None:
+            return None
+        t = store.thread_of(CID, got[1], d) if got[0] == "session" else store.special(CID, got[1], d)
+        space = str((t or {}).get("chat") or "")
+        if space:
+            self._place_rooms[room] = space
+        return space or None
+
+    def _place_gone(self, place: str) -> None:
+        sync = getattr(self.core, "sync", None)
+        if sync is not None:
+            self.spawn(sync.place_gone(self.id, place), "msg-matrix-gone")
+
+    async def _left(self, room: str) -> None:
+        """The bot is out of a room (kicked, the room deleted, or it left): our space -> made again on next use; a
+        session room -> place_gone. Rooms we closed ourselves are no news."""
+        if room in self._closing:
+            return
+        st = await asyncio.to_thread(store.load, CID)
+        if (st.get("space") or {}).get("room") == room:
+            log.info("messaging matrix: the space is gone, a new one will be made")
+            await asyncio.to_thread(store.change, CID, lambda d: d.pop("space", None))
+            return
+        if await self._place_space(room):
+            self._place_rooms.pop(room, None)
+            self._closing.put(room)
+            self._place_gone(room)
+            with contextlib.suppress(ChannelError):
+                await self._call("POST", f"/_matrix/client/v3/rooms/{_q(room)}/forget", body={})
+
+    async def _member(self, room: str, ev: dict) -> None:
+        """An owner who had joined a session room left it (or was banned): the place is gone. A declined invite is
+        not (prev membership "invite"): the owner may join from the space instead."""
+        c = ev.get("content") if isinstance(ev.get("content"), dict) else {}
+        prev = ((ev.get("unsigned") or {}).get("prev_content") or {}).get("membership")
+        who = str(ev.get("state_key") or "")
+        if c.get("membership") not in ("leave", "ban") or prev != "join" or room in self._closing:
+            return
+        owners = store.settings(CID)["owners"]
+        if who not in owners or not await self._place_space(room):
+            return
+        try:
+            joined = (await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/joined_members")).get("joined")
+        except ChannelError:
+            joined = {}
+        if any(o in (joined or {}) for o in owners):      # another owner is still there
+            return
+        space = self._place_rooms.pop(room, "")
+        self._closing.put(room)
+        self._place_gone(room)
+        with contextlib.suppress(ChannelError):           # the bot does not stay alone in it
+            await self._drop_room(space, room, kick=[])
+
+    async def _redaction(self, room: str, ev: dict) -> None:
+        """Mode threads: the root of a session thread deleted by the user -> place_gone."""
+        target = str(ev.get("redacts") or (ev.get("content") or {}).get("redacts") or "")
+        if not target.startswith("$"):
+            return
+        d = await asyncio.to_thread(store.load, CID)
+        got = store.place_of(CID, target, d)
+        if got is None:
+            return
+        t = store.thread_of(CID, got[1], d) if got[0] == "session" else store.special(CID, got[1], d)
+        if (t or {}).get("chat") == room:
+            self._place_gone(target)
 
     # ---- sending -----------------------------------------------------------------------------
     def _relation(self, room: str, thread: str | None, reply_to: str | None) -> dict | None:
@@ -648,6 +810,7 @@ class MatrixChannel(Channel):
         eid = await self._put_event(room, "m.room.message", content)
         if eid:
             self._mine.put(eid, content.get("msgtype"))
+            self._room_of.put(eid, room)
             if thread:
                 self._thread_last.put((room, thread), eid)
         return Sent(eid, room, thread)
@@ -659,14 +822,29 @@ class MatrixChannel(Channel):
         content = _html("m.notice" if silent else "m.text", text)
         if silent:
             content["m.mentions"] = {}
-        return await self._post(chat, content, thread, reply_to)
+        return await self._post_in(chat, content, thread, reply_to)
+
+    async def _post_in(self, chat: str, content: dict, thread: str | None, reply_to: str | None) -> Sent:
+        """Post in `chat` (thread = an m.thread root), or in a session room when `thread` is a room id: then the
+        Sent keeps (space, room) for the core, and a room the bot is out of is "thread_gone"."""
+        if not _is_room(thread):
+            return await self._post(chat, content, thread, reply_to)
+        room = str(thread)
+        try:
+            sent = await self._post(room, content, None, reply_to)
+        except ChannelError as e:
+            if e.code in GONE:
+                raise ChannelError("Matrix: this session's room is gone", "thread_gone") from None
+            raise
+        return Sent(sent.msg_id, chat, room)
 
     async def edit(self, sent: Sent, text: str, buttons: list[list[Button]] | None = None) -> bool:
         new = _html(self._mine.get(sent.msg_id) or "m.text", text)
         content = {**new, "body": "* " + new["body"], "formatted_body": "* " + new["formatted_body"],
                    "m.new_content": new, "m.relates_to": {"rel_type": "m.replace", "event_id": sent.msg_id}}
         try:
-            await self._put_event(sent.chat, "m.room.message", content)
+            await self._put_event(str(sent.thread) if _is_room(sent.thread) else sent.chat, "m.room.message",
+                                  content)
         except ChannelError as e:
             log.info("messaging matrix: edit refused (%s)", e.code)
             return False
@@ -692,7 +870,7 @@ class MatrixChannel(Channel):
         if voice:
             content["org.matrix.msc3245.voice"] = {}
             content["org.matrix.msc1767.audio"] = {}
-        return await self._post(chat, content, thread, reply_to)
+        return await self._post_in(chat, content, thread, reply_to)
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         """Authenticated media (/_matrix/client/v1/media/download), the legacy /_matrix/media/v3 path on servers
@@ -716,14 +894,263 @@ class MatrixChannel(Channel):
     async def typing(self, chat: str, thread: str | None = None) -> None:
         if not self.me:
             await self.identify()
-        await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(chat)}/typing/{_q(self.me)}",
+        room = str(thread) if _is_room(thread) else chat
+        await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(room)}/typing/{_q(self.me)}",
                          body={"typing": True, "timeout": 5000})
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
-        """A Matrix thread hangs from an event: the session's first message."""
-        return first.msg_id if first is not None and first.msg_id else None
+    # ---- session places ----------------------------------------------------------------------
+    async def _server(self) -> str:
+        """The bot's server name: the `via` of space links and matrix.to links."""
+        if not self.me:
+            await self.identify()
+        return self.me.split(":", 1)[1] if ":" in self.me else ""
+
+    @staticmethod
+    def _slow(e: ChannelError) -> ChannelError:
+        """A homeserver limit the sync must stop on (and try again next pass)."""
+        if e.code in ("M_LIMIT_EXCEEDED", "http_429"):
+            return ChannelError("Matrix: rate limited", "rate_limited")
+        return e
+
+    async def _forced_e2ee(self) -> bool:
+        st = await asyncio.to_thread(store.load, CID)
+        return time.time() - float(st.get("e2ee_forced") or 0) < E2EE_FORCED_FOR
+
+    async def _encrypted(self, room: str) -> bool:
+        """The room has an m.room.encryption state (the homeserver turned it on by itself)."""
+        try:
+            got = await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/state/m.room.encryption/")
+        except ChannelError:
+            return False                                   # M_NOT_FOUND: no encryption
+        return bool(got.get("algorithm"))
+
+    async def _refuse_e2ee(self, room: str) -> ChannelError:
+        """Encryption forced by the homeserver: the room is dropped, rooms are not tried again for a while."""
+        log.warning("messaging matrix: the homeserver forces encryption, no room per session")
+        self._closing.put(room)
+        with contextlib.suppress(ChannelError):
+            await self._call("POST", f"/_matrix/client/v3/rooms/{_q(room)}/leave", body={})
+            await self._call("POST", f"/_matrix/client/v3/rooms/{_q(room)}/forget", body={})
+        await asyncio.to_thread(store.change, CID, lambda d: d.update({"e2ee_forced": time.time()}))
+        return ChannelError(E2EE_FORCED, "e2ee_forced")
+
+    async def _room_version(self) -> tuple[str | None, bool]:
+        """(room_version to ask for, restricted join possible). Restricted joins (MSC3083) need room v8+: the
+        server's default when it is one, else the newest stable version that has them, else invite only."""
+        if self._versions is None:
+            try:
+                got = (await self._call("GET", "/_matrix/client/v3/capabilities")).get("capabilities") or {}
+            except ChannelError:
+                got = {}
+            rv = got.get("m.room_versions") if isinstance(got.get("m.room_versions"), dict) else {}
+            default = str(rv.get("default") or "")
+            stable = [v for v, st in (rv.get("available") or {}).items() if st == "stable" and str(v).isdigit()]
+            if not default or (default.isdigit() and int(default) >= 8):
+                self._versions = (None, True)          # unknown: tried, and asked again without on a refusal
+            else:
+                ok = sorted((v for v in stable if int(v) >= 8), key=int)
+                self._versions = (ok[-1], True) if ok else (None, False)
+        return self._versions
+
+    async def space(self, home: str) -> str:
+        """Mode threads: the home room. Mode rooms: the room id of the private space "Harness Maxxing", made once
+        (owners invited once, a new owner invited when linked)."""
+        if self.place_kind != "rooms":
+            return home
+        async with self._space_lock:
+            if await self._forced_e2ee():
+                raise ChannelError(E2EE_FORCED, "e2ee_forced")
+            owners = store.settings(CID)["owners"]
+            sp = dict((await asyncio.to_thread(store.load, CID)).get("space") or {})
+            if not sp.get("room"):
+                try:
+                    got = await self._call("POST", "/_matrix/client/v3/createRoom", body={
+                        "name": SPACE_NAME, "topic": "Your Harness Maxxing sessions, one room each",
+                        "preset": "private_chat", "visibility": "private", "invite": owners,
+                        "creation_content": {"type": "m.space"},
+                        # only the bot adds rooms to it (as Element does for spaces)
+                        "power_level_content_override": {"events_default": 100, "invite": 100}})
+                except ChannelError as e:
+                    raise self._forbidden(self._slow(e), "a space") from None
+                room = str(got.get("room_id") or "")
+                if not room:
+                    raise ChannelError("Matrix: the homeserver made no space", "no_space")
+                if await self._encrypted(room):
+                    raise await self._refuse_e2ee(room)
+                sp = {"room": room, "invited": list(owners)}
+                await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("space", sp))
+                log.info("messaging matrix: space made")
+            missing = [o for o in owners if o not in (sp.get("invited") or [])]
+            for o in missing:                              # an owner linked after the space was made
+                with contextlib.suppress(ChannelError):
+                    await self._call("POST", f"/_matrix/client/v3/rooms/{_q(sp['room'])}/invite", body={"user_id": o})
+            if missing:
+                done = sorted({*(sp.get("invited") or []), *owners})
+                await asyncio.to_thread(store.change, CID,
+                                        lambda d: (d.get("space") or {}).__setitem__("invited", done))
+            return str(sp["room"])
+
+    @staticmethod
+    def _forbidden(e: ChannelError, what: str) -> ChannelError:
+        if e.code == "M_FORBIDDEN":
+            return ChannelError(f"The Matrix homeserver does not let the bot create {what} ({e}). Allow room "
+                                f"creation for its account, or choose \"threads\" in Settings -> Messaging -> "
+                                f"Matrix -> Places.", "forbidden")
+        return e
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+        """Mode threads: a Matrix thread hangs from an event, the session's first message. Mode rooms (no `first`):
+        a private room in the space `chat`, restricted to its members, the owners invited."""
+        if first is not None:
+            return first.msg_id or None
+        if not chat.startswith("!"):
+            return None
+        if await self._forced_e2ee():
+            raise ChannelError(E2EE_FORCED, "e2ee_forced")
+        via = await self._server()
+        owners = store.settings(CID)["owners"]
+        version, restricted = await self._room_version()
+        body: dict[str, Any] = {
+            "preset": "private_chat", "visibility": "private", "name": title[:255], "invite": owners,
+            "initial_state": [{"type": "m.space.parent", "state_key": chat,
+                               "content": {"via": [via], "canonical": True}}]}
+        if about:
+            body["topic"] = about[:1000]
+        if restricted:
+            body["initial_state"].append({"type": "m.room.join_rules", "state_key": "", "content": {
+                "join_rule": "restricted", "allow": [{"type": "m.room_membership", "room_id": chat}]}})
+            if version:
+                body["room_version"] = version
+        try:
+            got = await self._call("POST", "/_matrix/client/v3/createRoom", body=body)
+        except ChannelError as e:
+            e = self._slow(e)
+            if e.code in ("rate_limited", "network", "M_FORBIDDEN") or not restricted:
+                raise self._forbidden(e, "rooms") from None
+            # an older server refusing the restricted join rule / the room version: invite only
+            self._versions = (None, False)
+            body["initial_state"] = body["initial_state"][:1]
+            body.pop("room_version", None)
+            try:
+                got = await self._call("POST", "/_matrix/client/v3/createRoom", body=body)
+            except ChannelError as e2:
+                raise self._forbidden(self._slow(e2), "rooms") from None
+        room = str(got.get("room_id") or "")
+        if not room:
+            return None
+        if await self._encrypted(room):
+            raise await self._refuse_e2ee(room)
+        self._place_rooms[room] = chat
+        try:                                               # listed in the space (suggested: shown in its room list)
+            await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(chat)}/state/m.space.child/{_q(room)}",
+                             body={"via": [via], "suggested": True})
+        except ChannelError as e:
+            if e.code in GONE:                             # the space is gone: a new one, this room is dropped
+                await asyncio.to_thread(store.change, CID, lambda d: d.pop("space", None))
+                self._place_rooms.pop(room, None)
+                with contextlib.suppress(ChannelError):
+                    await self._drop_room("", room, kick=owners)
+                raise ChannelError("Matrix: the space was deleted, a new one is made", "network") from None
+            log.info("messaging matrix: room not listed in the space (%s)", e.code)   # still reachable by invite
+        return room
+
+    async def _drop_room(self, space: str, room: str, kick: list[str]) -> None:
+        """Out of the space, `kick` removed, the bot leaves and forgets. Limits stop it (tried again); a room
+        already gone is not an error."""
+        self._closing.put(room)
+        steps: list[tuple[str, str, dict]] = []
+        if space:
+            steps.append(("PUT", f"/rooms/{_q(space)}/state/m.space.child/{_q(room)}", {}))
+        steps += [("POST", f"/rooms/{_q(room)}/kick", {"user_id": o, "reason": "Session closed"}) for o in kick]
+        steps += [("POST", f"/rooms/{_q(room)}/leave", {}), ("POST", f"/rooms/{_q(room)}/forget", {})]
+        for method, path, body in steps:
+            try:
+                await self._call(method, "/_matrix/client/v3" + path, body=body)
+            except ChannelError as e:
+                e = self._slow(e)
+                if e.code in ("rate_limited", "network"):
+                    raise e from None
+                log.info("messaging matrix: room cleanup step refused (%s)", e.code)
+
+    async def _root(self, room: str, root: str) -> tuple[str, str]:
+        """Mode threads: (msgtype, current HTML) of a thread's root - its latest edit when the server says.
+        A root deleted / unreadable -> thread_gone."""
+        try:
+            ev = await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/event/{_q(root)}")
+        except ChannelError as e:
+            if e.code in GONE:
+                raise ChannelError("Matrix: this session's thread is gone", "thread_gone") from None
+            raise self._slow(e) from None
+        c = ev.get("content") if isinstance(ev.get("content"), dict) else {}
+        unsigned = ev.get("unsigned") if isinstance(ev.get("unsigned"), dict) else {}
+        if not c.get("msgtype") or unsigned.get("redacted_because"):
+            raise ChannelError("Matrix: this session's thread is gone", "thread_gone")
+        cur = c
+        edit = ((unsigned.get("m.relations") or {}).get("m.replace") or {}) if isinstance(
+            unsigned.get("m.relations"), dict) else {}
+        if isinstance(edit, dict) and edit.get("event_id"):
+            with contextlib.suppress(ChannelError):
+                got = await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/event/{_q(edit['event_id'])}")
+                new = (got.get("content") or {}).get("m.new_content")
+                if isinstance(new, dict) and new.get("body"):
+                    cur = new
+        html = str(cur.get("formatted_body") or "") or htmllib.escape(str(cur.get("body") or ""))
+        return str(c.get("msgtype") or "m.notice"), html
+
+    async def _edit_root(self, room: str, root: str, head: Any) -> None:
+        """Replace the first line of a thread's root (`head(old first line)` -> new one), the rest kept."""
+        mtype, html = await self._root(room, root)
+        first, sep, rest = html.partition("<br/>")
+        new = _html(mtype, head(first) + sep + rest)
+        content = {**new, "body": "* " + new["body"], "formatted_body": "* " + new["formatted_body"],
+                   "m.new_content": new, "m.relates_to": {"rel_type": "m.replace", "event_id": root},
+                   "m.mentions": {}}
+        try:
+            await self._put_event(room, "m.room.message", content)
+        except ChannelError as e:
+            if e.code in GONE:
+                raise ChannelError("Matrix: this session's thread is gone", "thread_gone") from None
+            raise self._slow(e) from None
+
+    async def rename_thread(self, chat: str, thread: str, title: str) -> None:
+        """Rooms: the room's name. Threads: the root's first line becomes the new title."""
+        if _is_room(thread):
+            try:
+                await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(thread)}/state/m.room.name/",
+                                 body={"name": title[:255]})
+            except ChannelError as e:
+                if e.code in GONE:
+                    raise ChannelError("Matrix: this session's room is gone", "thread_gone") from None
+                raise self._slow(e) from None
+            return
+        await self._edit_root(chat, thread, lambda _old: f"🧵 <b>{htmllib.escape(title)}</b>")
+
+    async def close_thread(self, chat: str, thread: str) -> None:
+        """Rooms: out of the space, the owners removed, the bot leaves and forgets it (see the module docstring).
+        Threads: the root marked "📦 ... (archived)". A place already gone is not an error."""
+        if _is_room(thread):
+            self._place_rooms.pop(thread, None)
+            await self._drop_room(chat if chat.startswith("!") else "", thread, kick=store.settings(CID)["owners"])
+            return
+        try:
+            await self._edit_root(chat, thread, lambda old: "📦 " + re.sub(r"^\s*🧵\s*", "", old)
+                                  + " <i>(archived)</i>")
+        except ChannelError as e:
+            if e.code != "thread_gone":
+                raise
+
+    def place_link(self, chat: str, thread: str) -> str:
+        """A matrix.to link: the session room, or the thread's root in the home room."""
+        via = self.me.split(":", 1)[1] if ":" in self.me else ""
+        tail = f"?via={quote(via, safe='')}" if via else ""
+        if _is_room(thread):
+            return f"https://matrix.to/#/{quote(thread, safe='!')}{tail}"
+        if chat and thread:
+            return f"https://matrix.to/#/{quote(chat, safe='!')}/{quote(thread, safe='$')}{tail}"
+        return ""
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
+        chat = self._room_of.get(msg_id) or chat
         try:
             await self._put_event(chat, "m.reaction", {"m.relates_to": {"rel_type": "m.annotation",
                                                                          "event_id": msg_id, "key": emoji}})

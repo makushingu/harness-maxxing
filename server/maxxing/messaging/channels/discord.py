@@ -6,11 +6,29 @@ backoff. A close the user must fix (4004 bad token, 4014 Message Content intent 
 next start and shows in health(). Sending = the REST API (works on a fresh adapter, without start()), with Discord's
 rate limits respected (429 retry_after, buckets emptied by X-RateLimit-Remaining: 0).
 
-Mapping: a DM channel or a guild channel = `chat`; a Discord thread = `thread` with `chat` = its parent channel (the
-core opens one per session in threads mode, hung from the session's first message). Slash commands (/new /sessions
-/open /stop /status /help, registered once per application) arrive as interactions: acknowledged at once with a short
-ephemeral echo, then handed to the core as the text "/<name> <args>". Buttons are message components; a tap is acked
-with a deferred update (type 6) and goes to core.button().
+Mapping: a DM channel or a guild channel = `chat`; a Discord thread = `thread` with `chat` = its parent channel. Slash
+commands (/new /sessions /open /stop /status /close /help, registered once per application) arrive as interactions:
+acknowledged at once with a short ephemeral echo, then handed to the core as the text "/<name> <args>". Buttons are
+message components; a tap is acked with a deferred update (type 6) and goes to core.button().
+
+Session places (modes "threads" / "mirror", sync.py), option "places":
+- "channels" (default, like Telegram's topics): one text channel per session in a private "Harness Maxxing" category
+  of the server (option "server", else the only server the bot is in). The category is created when missing (its id
+  kept in the state, checked again, found again by its name when lost); @everyone is denied View Channel on it AND on
+  each channel (a channel created through the API does not sync its category's overwrites), the bot and the owners
+  are allowed in. `space()` = the category id, a place = a channel id (Incoming chat=category, thread=channel). A
+  channel the owner creates by hand in the category becomes the place of a new session. Closing = DELETE the channel.
+  Discord allows 50 channels per category: 45 sessions at most, room left for the report channels.
+- "forum": one post per session in a forum channel "harness-maxxing" of that category (space = the forum id, a
+  place = a post). A forum post is created with its first message (POST /channels/{forum}/threads): caps.rooms is
+  True (a forum takes no message of its own to hang a thread from), the post opens on the session's title and topic
+  and the sync posts its intro inside. Closing = archive + lock (the history stays readable, no limit is reached:
+  archived posts do not count among the active threads).
+- "threads": a public thread per session in a server text channel (option "channel", else the home conversation),
+  hung from the session's intro message; closing = archive + lock. Discord has no threads in DMs: refused clearly.
+A place deleted on Discord (CHANNEL_DELETE / THREAD_DELETE, or a send refused 404 Unknown Channel) goes to
+sync.place_gone (reopened while the session is open). The bot needs "Manage Channels" (invite_url): an existing
+installation without it gets a "forbidden" error carrying the invite link to open again.
 
 The token is only ever sent in the Authorization header to the API: never logged, never sent to the CDN (downloads).
 """
@@ -26,6 +44,7 @@ import os
 import random
 import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -42,15 +61,31 @@ GATEWAY_QUERY = "?v=10&encoding=json"
 
 # Gateway intents: GUILDS, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT (privileged: on in the Developer Portal)
 INTENTS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15)
-# Invite permissions: view channels, send messages, send in threads, create public threads, manage threads, read
-# message history, attach files, add reactions, use application commands.
-PERMISSIONS = ((1 << 10) | (1 << 11) | (1 << 38) | (1 << 35) | (1 << 34) | (1 << 16) | (1 << 15) | (1 << 6)
-               | (1 << 31))
+VIEW_CHANNEL, SEND_MESSAGES, READ_HISTORY, ATTACH_FILES = 1 << 10, 1 << 11, 1 << 16, 1 << 15
+ADD_REACTIONS, EMBED_LINKS, USE_COMMANDS, SEND_IN_THREADS = 1 << 6, 1 << 14, 1 << 31, 1 << 38
+MANAGE_CHANNELS, MANAGE_THREADS, CREATE_PUBLIC_THREADS = 1 << 4, 1 << 34, 1 << 35
+# Invite permissions: view channels, send messages, send in threads, create public threads, manage threads (rename,
+# archive and lock the session threads / forum posts), read message history, attach files, add reactions, use
+# application commands, manage channels (create / rename / delete the session channels and their category).
+# Not Manage Roles: the overwrites are given when a channel is created, and Discord lets a bot set there any
+# permission it has itself in the server - only editing the overwrites of an existing channel needs Manage Roles.
+PERMISSIONS = (VIEW_CHANNEL | SEND_MESSAGES | SEND_IN_THREADS | CREATE_PUBLIC_THREADS | MANAGE_THREADS | READ_HISTORY
+               | ATTACH_FILES | ADD_REACTIONS | USE_COMMANDS | MANAGE_CHANNELS)
+# What the owners and the bot get in the private places (overwrites of type member)
+PLACE_ALLOW = (VIEW_CHANNEL | SEND_MESSAGES | SEND_IN_THREADS | READ_HISTORY | ATTACH_FILES | ADD_REACTIONS
+               | EMBED_LINKS | USE_COMMANDS)
 APP_FLAG_CONTENT = (1 << 18) | (1 << 19)      # GATEWAY_MESSAGE_CONTENT (verified bots) | _LIMITED (under 100 servers)
 IS_VOICE_MESSAGE = 1 << 13
 SUPPRESS_NOTIFICATIONS = 1 << 12
 EPHEMERAL = 1 << 6
 THREAD_TYPES = (10, 11, 12)                   # announcement / public / private thread
+TEXT, CATEGORY, FORUM = 0, 4, 15              # channel types
+PLACES = ("channels", "forum", "threads")     # option "places"; the first is the default
+CATEGORY_NAME = "Harness Maxxing"
+FORUM_NAME = "harness-maxxing"
+SPACE_CHECK_EVERY = 120.0                     # the category / forum is asked again at most this often
+RENAME_WAIT = 5.0                             # a rename refused for longer (2 per 10 min per channel) is not waited
+ARCHIVED = 50083                              # Discord error code: "Thread is archived"
 MESSAGE_TYPES = (0, 19)                       # DEFAULT, REPLY (joins, pins, slash command echoes... are ignored)
 MAX_RETRY_WAIT = 60.0
 BACKOFF_MAX = 120.0
@@ -79,6 +114,7 @@ COMMANDS: list[dict] = [
      "options": [{"type": 4, "name": "n", "description": "Number in /sessions", "required": True, "min_value": 1}]},
     {"name": "stop", "description": "Stop the running turn"},
     {"name": "status", "description": "The current session"},
+    {"name": "close", "description": "Archive the session and close its channel"},
     {"name": "help", "description": "What this bot can do"},
 ]
 for _c in COMMANDS:
@@ -141,12 +177,32 @@ def _name(user: dict) -> str:
     return str(user.get("global_name") or user.get("username") or "")
 
 
+def channel_name(title: str) -> str:
+    """A text channel name from a place title: Discord lowercases and refuses spaces, so "🛒 acme/blog · Plan" ->
+    "acme-blog-plan" (letters of every script kept, the rest one dash, 100 characters at most)."""
+    s = re.sub(r"[\W_]+", "-", unicodedata.normalize("NFKC", title or "").lower())
+    return s.strip("-")[:100].strip("-") or "session"
+
+
+def _caps(places: str) -> Caps:
+    return Caps(threads=True, rooms=places != "threads", max_threads=45 if places == "channels" else 50, edit=True,
+                buttons=5, button_chars=80, reply=True, typing=True, max_chars=2000, max_file_mb=10, voice_out=False,
+                markdown="markdown")
+
+
+class _PlacesCaps:
+    """`caps` follow the option "places" (rooms for channels / forum posts, threads of a channel otherwise). Read on the
+    class (api/messaging.py does `cls.caps`), it gives the default's. No __set__: tests may still assign `ch.caps`."""
+
+    def __get__(self, obj: Any, owner: Any = None) -> Caps:
+        return _caps(obj.places if obj is not None else PLACES[0])
+
+
 class DiscordChannel(Channel):
     id = CID
     name = "Discord"
     docs = "messaging.md#discord"
-    caps = Caps(threads=True, edit=True, buttons=5, button_chars=80, reply=True, typing=True, max_chars=2000,
-                max_file_mb=10, voice_out=False, markdown="markdown")
+    caps = _PlacesCaps()                                   # type: ignore[assignment]
 
     def __init__(self, core: Any):
         super().__init__(core)
@@ -168,13 +224,36 @@ class DiscordChannel(Channel):
         self._kinds: dict[str, int] = {}                # channel id -> channel type (GET /channels, cached)
         self._limits: dict[str, float] = {}             # rate limit bucket -> monotonic time it opens again
         self._order = net.Serial(self.spawn)            # messages of one channel reach the core in order
+        self._parents: dict[str, str] = {}              # guild channel id -> its category / forum (places)
+        self._spaces: set[str] | None = None            # ids of our category and forum (None: not read from the state)
+        self._space: tuple[str, str, str, float] | None = None   # (places, server option, space id, checked at)
+        self._ctx: dict[str, Any] = {}                  # guild + overwrites of the last space(): new channels get them
+        self._closing: set[str] = set()                 # places deleted by us: their CHANNEL_DELETE is no news
+
+    @property
+    def places(self) -> str:
+        p = str((store.settings(CID)["options"] or {}).get("places") or PLACES[0])
+        return p if p in PLACES else PLACES[0]
+
+    @property
+    def place_kind(self) -> str:                           # type: ignore[override]
+        return self.places
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
     def fields(cls) -> list[Field]:
         return [Field("token", "Bot token", secret=True, kind="password", placeholder="MTEx…",
                       help="Developer Portal -> your application -> Bot -> Reset Token. Turn on Message Content "
-                           "Intent on the same page.")]
+                           "Intent on the same page."),
+                Field("places", "Session places", required=False, kind="select", options=list(PLACES),
+                      help="Modes threads / mirror: channels = one private channel per session in a \"Harness "
+                           "Maxxing\" category of your server; forum = one post per session in a private forum; "
+                           "threads = one thread per session in a server channel."),
+                Field("server", "Server id", required=False, placeholder="123456789012345678",
+                      help="Only when the bot is in several servers: the one where the session channels go "
+                           "(Discord: right-click the server -> Copy Server ID, with Developer Mode on)."),
+                Field("channel", "Thread channel id", required=False, placeholder="123456789012345678",
+                      help="Places \"threads\" only: the server text channel the session threads open in.")]
 
     async def check(self, values: dict[str, str]) -> dict:
         """The token works (GET /users/@me) and its application is known (invite link, slash commands)."""
@@ -202,7 +281,8 @@ class DiscordChannel(Channel):
                 "https://discord.com/developers/applications -> New Application",
                 "Bot -> Reset Token -> paste it here",
                 "Bot -> Privileged Gateway Intents -> Message Content Intent: on",
-                "Open the invite link to add the bot to your server (or DM the bot)",
+                ("Open the invite link to add the bot to your server: it creates a private \"Harness Maxxing\" "
+                 "category there for the session channels (permission Manage Channels)"),
             ],
         }
 
@@ -216,9 +296,11 @@ class DiscordChannel(Channel):
             async with _new_client() as c:
                 yield c
 
-    async def _api(self, method: str, path: str, *, token: str | None = None, auth: bool = True, **kw: Any) -> Any:
+    async def _api(self, method: str, path: str, *, token: str | None = None, auth: bool = True,
+                   max_wait: float = MAX_RETRY_WAIT, **kw: Any) -> Any:
         """One REST call (kw: json / data / files): waits for an empty bucket, retries a 429 after retry_after (3
-        times, never past MAX_RETRY_WAIT), maps errors to ChannelError (Discord's messages never hold the token)."""
+        times, never past `max_wait`), maps errors to ChannelError (Discord's messages never hold the token; the
+        ChannelError carries Discord's own error code as `.discord`)."""
         headers = {}
         if auth:
             tok = _clean_token(token if token is not None else self._token or store.secret(CID, "token"))
@@ -227,6 +309,8 @@ class DiscordChannel(Channel):
             headers["Authorization"] = f"Bot {tok}"
         bucket = _bucket(method, path)
         wait = self._limits.get(bucket, 0) - time.monotonic()
+        if wait > max_wait and max_wait < MAX_RETRY_WAIT:   # a short-wait call (renames): refused, not waited
+            raise ChannelError(f"Discord: rate limited, try again in {int(wait) + 1} s.", "rate_limited")
         if wait > 0:
             await _sleep(min(wait, MAX_RETRY_WAIT))
 
@@ -245,7 +329,7 @@ class DiscordChannel(Channel):
             log.info("discord: rate limited on %s, retry in %.1fs", bucket, retry)
             return retry
         async with self._client() as c:
-            r = await net.request(c, method, api_base() + path, who="Discord", tries=4, max_wait=MAX_RETRY_WAIT,
+            r = await net.request(c, method, api_base() + path, who="Discord", tries=4, max_wait=max_wait,
                                   limited=limited, sleep=_sleep, headers=headers, **kw)
         body = net.json_of(r)
         if r.status_code < 300:
@@ -257,7 +341,10 @@ class DiscordChannel(Channel):
             msg = BAD_TOKEN
         elif r.status_code == 403:
             msg = f"Discord: missing permission ({msg}). Invite the bot again with the invite link of Settings."
-        raise ChannelError(msg if msg.startswith("Discord") else f"Discord: {msg}", code)
+        err = ChannelError(msg if msg.startswith("Discord") else f"Discord: {msg}", code)
+        err.discord = int(body.get("code") or 0) if isinstance(body, dict) and str(body.get("code") or "").isdigit() \
+            else 0                                      # type: ignore[attr-defined]
+        raise err
 
     async def _app_id(self) -> str:
         if not self._app:
@@ -416,12 +503,13 @@ class DiscordChannel(Channel):
             for th in d.get("threads") or []:
                 self._note_thread(th)
             for c in d.get("channels") or []:
-                if c.get("id") is not None:
-                    self._kinds[str(c["id"])] = int(c.get("type") or 0)
+                self._note_channel(c)
         elif t in ("THREAD_CREATE", "THREAD_UPDATE"):
             self._note_thread(d)
-        elif t == "THREAD_DELETE":
-            self._threads.pop(str(d.get("id")), None)
+        elif t in ("CHANNEL_CREATE", "CHANNEL_UPDATE"):
+            self._note_channel(d)
+        elif t in ("THREAD_DELETE", "CHANNEL_DELETE"):
+            self._gone(str(d.get("id") or ""))
         elif t == "MESSAGE_CREATE":
             self._order.run(str(d.get("channel_id") or ""), self._on_message(d), "discord-message")
         elif t == "INTERACTION_CREATE":
@@ -432,24 +520,68 @@ class DiscordChannel(Channel):
             self._threads[str(th["id"])] = str(th["parent_id"])
             self._kinds[str(th["id"])] = int(th.get("type") or 11)
 
+    def _note_channel(self, c: dict) -> None:
+        """A guild channel's type and parent (a category, a forum): how a message there is mapped to a place."""
+        if c.get("id") is None:
+            return
+        kind = int(c.get("type") or 0)
+        if kind in THREAD_TYPES:
+            self._note_thread(c)
+            return
+        cid = str(c["id"])
+        self._kinds[cid] = kind
+        if c.get("parent_id"):
+            self._parents[cid] = str(c["parent_id"])
+        else:
+            self._parents.pop(cid, None)
+
+    def _gone(self, channel_id: str) -> None:
+        """A channel or thread was deleted on Discord: forgotten; one of our places -> the sync opens it again while its
+        session is open (place_gone ignores ids that are not places); our category / forum -> found again or created
+        on the next pass."""
+        if not channel_id:
+            return
+        self._threads.pop(channel_id, None)
+        self._kinds.pop(channel_id, None)
+        self._parents.pop(channel_id, None)
+        if channel_id in self._closing:                 # deleted by close_thread: the sync already knows
+            self._closing.discard(channel_id)
+            return
+        if channel_id in self._space_ids():
+            self._spaces.discard(channel_id)            # type: ignore[union-attr]
+            self._space = None
+            return
+        sync = getattr(self.core, "sync", None)
+        if sync is not None:
+            self.spawn(sync.place_gone(CID, channel_id), "discord-place-gone")
+
+    def _space_ids(self) -> set[str]:
+        """Our category and forum (read once from the state: messages in their channels are places)."""
+        if self._spaces is None:
+            saved = store.load(CID).get("places") or {}
+            self._spaces = {str(v) for k, v in saved.items() if k in ("category", "forum") and v}
+        return self._spaces
+
     async def _kind(self, channel_id: str) -> int:
         """The channel's type (asked once; a failure is not cached); a thread's parent is noted on the way."""
         if channel_id not in self._kinds:
             c = await self._api("GET", f"/channels/{channel_id}")
-            self._kinds[channel_id] = kind = int(c.get("type") or 0)
-            if c.get("parent_id") and kind in THREAD_TYPES:
-                self._threads[channel_id] = str(c["parent_id"])
+            self._note_channel({**c, "id": channel_id, "type": int(c.get("type") or 0)})
         return self._kinds[channel_id]
 
     async def _where(self, channel_id: str, guild_id: str, channel: dict | None = None) -> tuple[str, str | None]:
-        """(chat, thread) of a channel: a thread is (its parent, itself). Unknown guild channels are asked once."""
-        if channel and channel.get("parent_id") and int(channel.get("type") or 0) in THREAD_TYPES:
-            self._note_thread(channel)
+        """(chat, thread) of a channel: a thread (a forum post too) is (its parent, itself); a channel of our category
+        is (the category, itself). Unknown guild channels are asked once."""
+        if channel and channel.get("id") is not None:
+            self._note_channel(channel)
         if guild_id and channel_id not in self._threads:
             with contextlib.suppress(Exception):    # treated as a plain channel this time, asked again next time
                 await self._kind(channel_id)
         if channel_id in self._threads:
             return self._threads[channel_id], channel_id
+        parent = self._parents.get(channel_id)
+        if parent and parent in self._space_ids():
+            return parent, channel_id
         return channel_id, None
 
     async def to_incoming(self, d: dict) -> Incoming | None:
@@ -465,7 +597,7 @@ class DiscordChannel(Channel):
         ref = d.get("referenced_message") if isinstance(d.get("referenced_message"), dict) else None
         mref = d.get("message_reference") or {}
         reply_to = str(mref.get("message_id")) if mref.get("message_id") and not mref.get("type") else None
-        mentioned = not guild or (bool(self._me) and (
+        mentioned = not guild or (thread is not None and chat in self._space_ids()) or (bool(self._me) and (
             any(str(u.get("id")) == self._me for u in d.get("mentions") or [])
             or (ref is not None and str((ref.get("author") or {}).get("id")) == self._me)))
         text = str(d.get("content") or "")
@@ -556,8 +688,11 @@ class DiscordChannel(Channel):
         return await self._post(chat, thread, body)
 
     async def _post(self, chat: str, thread: str | None, body: dict, files: dict | None = None) -> Sent:
-        """POST a message into the thread (else the chat); a thread deleted on Discord (404 Unknown Channel) ->
-        into its parent channel instead of losing the message."""
+        """POST a message into the thread (else the chat). A session place deleted on Discord (404 Unknown Channel) ->
+        ChannelError "thread_gone" (the core opens a new place); another thread deleted -> into its parent channel
+        instead of losing the message (never into a category or a forum: no messages there). An archived thread is
+        unarchived first (a forum post or thread idle for a week)."""
+        unarchived = False
         while True:
             kw: dict[str, Any] = {"data": {"payload_json": json.dumps(body)}, "files": files} if files \
                 else {"json": body}
@@ -565,8 +700,15 @@ class DiscordChannel(Channel):
                 m = await self._api("POST", f"/channels/{thread or chat}/messages", **kw)
                 return Sent(str(m.get("id") or ""), chat, thread)
             except ChannelError as e:
+                if thread and not unarchived and getattr(e, "discord", 0) == ARCHIVED:
+                    unarchived = True
+                    await self._api("PATCH", f"/channels/{thread}", json={"archived": False})
+                    continue
                 if not thread or thread == chat or e.code != "not_found":
                     raise
+                if chat in self._space_ids() or await asyncio.to_thread(store.place_of, CID, thread):
+                    self._gone_quietly(thread)
+                    raise ChannelError("Discord: this session's place was deleted.", "thread_gone") from None
             log.info("discord: thread %s gone, writing in its channel", thread)
             self._threads.pop(thread, None)
             body = {k: v for k, v in body.items() if k != "message_reference"}
@@ -609,24 +751,242 @@ class DiscordChannel(Channel):
         with contextlib.suppress(ChannelError):
             await self._api("POST", f"/channels/{thread or chat}/typing")
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
-        """A public thread hung from the session's first message (guild text / announcement channels only)."""
+    def _gone_quietly(self, channel_id: str) -> None:
+        self._threads.pop(channel_id, None)
+        self._kinds.pop(channel_id, None)
+        self._parents.pop(channel_id, None)
+
+    # ---- session places ----------------------------------------------------------------------
+    def _forbidden(self, e: ChannelError, what: str) -> ChannelError:
+        """A 403 while managing places: the permission to add (an installation invited before Manage Channels)."""
+        if e.code != "forbidden":
+            return e
+        link = invite_url(self._app or str(store.load(CID).get("app_id") or ""))
+        return ChannelError(f"Discord refused to {what} (missing permission \"Manage Channels\" or \"Manage "
+                            f"Threads\"). Open the invite link again to give the bot its permissions"
+                            + (f": {link}" if link else " (Settings -> Messaging -> Discord)") + ".", "forbidden")
+
+    async def _call(self, what: str, method: str, path: str, **kw: Any) -> Any:
+        try:
+            return await self._api(method, path, **kw)
+        except ChannelError as e:
+            raise self._forbidden(e, what) from None
+
+    async def _guild(self) -> tuple[str, str]:
+        """(id, name) of the server of the places: option "server", else the only server the bot is in."""
+        want = str((store.settings(CID)["options"] or {}).get("server") or "").strip()
+        guilds = await self._api("GET", "/users/@me/guilds")
+        guilds = [g for g in guilds if isinstance(g, dict)] if isinstance(guilds, list) else []
+        link = invite_url(await self._app_id())
+        if want:
+            for g in guilds:
+                if str(g.get("id")) == want:
+                    return want, str(g.get("name") or want)
+            raise ChannelError(f"Discord: the bot is not in the server {want} (option Server). Add it with the invite "
+                               f"link{': ' + link if link else ''}, or correct the server id.", "no_server")
+        if not guilds:
+            raise ChannelError("Discord: the bot is in no server, and session channels need one. Add it to your server "
+                               f"with the invite link{': ' + link if link else ''} (a direct message has no channels "
+                               "nor threads), or go back to mode simple.", "no_server")
+        if len(guilds) > 1:
+            names = ", ".join(f"{g.get('name') or '?'} ({g.get('id')})" for g in guilds[:10])
+            raise ChannelError(f"Discord: the bot is in several servers ({names}): put the id of the one to use in "
+                               "the Server field (Settings -> Messaging -> Discord).", "no_server")
+        return str(guilds[0].get("id")), str(guilds[0].get("name") or "")
+
+    async def _bot_id(self) -> str:
+        if not self._me:
+            self._me = str(store.load(CID).get("bot_id") or "") or \
+                str((await self._api("GET", "/users/@me")).get("id") or "")
+        return self._me
+
+    async def _overwrites(self, guild: str, guild_name: str) -> list[dict]:
+        """Private: @everyone (its role id = the server id) may not see; the bot and the owners who are members of the
+        server may. No owner in the server -> a clear error (nobody could read the places)."""
+        members = []
+        for owner in store.settings(CID)["owners"]:
+            try:
+                await self._api("GET", f"/guilds/{guild}/members/{owner}")
+                members.append(owner)
+            except ChannelError as e:
+                if e.code != "not_found":
+                    raise
+        if not members:
+            raise ChannelError(f"Discord: your account is not a member of the server {guild_name or guild}, where the "
+                               "session channels go: join it (or put another server id in the Server field), then "
+                               "try again.", "not_member")
+        ow = [{"id": guild, "type": 0, "allow": "0", "deny": str(VIEW_CHANNEL)}]
+        for uid in dict.fromkeys([await self._bot_id(), *members]):
+            if uid:
+                ow.append({"id": uid, "type": 1, "allow": str(PLACE_ALLOW), "deny": "0"})
+        return ow
+
+    async def _find(self, saved: str, guild: str, kind: int, name: str, parent: str, listing: list | None,
+                    body: dict, what: str) -> tuple[str, list | None]:
+        """Our category / forum: the id kept (checked), else one of that name found in the server, else created."""
+        if saved:
+            try:
+                c = await self._api("GET", f"/channels/{saved}")
+                if int(c.get("type") or 0) == kind and str(c.get("guild_id") or guild) == guild \
+                        and (not parent or str(c.get("parent_id") or "") == parent):
+                    return saved, listing
+            except ChannelError as e:
+                if e.code != "not_found":
+                    raise
+        if listing is None:
+            listing = await self._api("GET", f"/guilds/{guild}/channels")
+            listing = listing if isinstance(listing, list) else []
+        for c in listing:
+            if isinstance(c, dict) and int(c.get("type") or 0) == kind and \
+                    str(c.get("name") or "").lower() == name.lower() and \
+                    (not parent or str(c.get("parent_id") or "") == parent):
+                return str(c["id"]), listing
+        c = await self._call(what, "POST", f"/guilds/{guild}/channels", json=body)
+        return str(c.get("id") or ""), listing
+
+    async def space(self, home: str) -> str:
+        """The key of the places: the "Harness Maxxing" category (channels), its forum (forum), or the text channel the
+        threads hang in (threads). Checked again every SPACE_CHECK_EVERY seconds."""
+        places = self.places
+        opts = store.settings(CID)["options"] or {}
+        if places == "threads":
+            target = str(opts.get("channel") or "").strip() or home
+            try:
+                kind = await self._kind(target)
+            except ChannelError as e:
+                if e.code != "not_found":
+                    raise
+                kind = -1
+            if kind not in (TEXT, 5):
+                raise ChannelError("Discord has no threads in a direct message: put a server text channel id in the "
+                                   "Thread channel field, or choose places \"channels\" or \"forum\" (Settings -> "
+                                   "Messaging -> Discord).", "unsupported")
+            return target
+        server = str(opts.get("server") or "").strip()
+        got = self._space
+        if got and got[:2] == (places, server) and time.monotonic() - got[3] < SPACE_CHECK_EVERY and self._ctx:
+            return got[2]
+        guild, guild_name = await self._guild()
+        ow = await self._overwrites(guild, guild_name)
+        saved = (await asyncio.to_thread(store.load, CID)).get("places") or {}
+        if saved.get("guild") != guild:
+            saved = {}
+        cat, listing = await self._find(str(saved.get("category") or ""), guild, CATEGORY, CATEGORY_NAME, "", None,
+                                        {"name": CATEGORY_NAME, "type": CATEGORY, "permission_overwrites": ow},
+                                        "create the \"Harness Maxxing\" category")
+        key, forum = cat, str(saved.get("forum") or "")
+        if places == "forum":
+            try:
+                forum, _ = await self._find(forum, guild, FORUM, FORUM_NAME, cat, listing,
+                                            {"name": FORUM_NAME, "type": FORUM, "parent_id": cat,
+                                             "permission_overwrites": ow, "topic": "Harness Maxxing sessions"},
+                                            "create the session forum")
+            except ChannelError as e:
+                if e.code in ("forbidden", "rate_limited", "network"):
+                    raise
+                raise ChannelError(f"Discord refused to create a forum channel ({e}): choose places \"channels\" "
+                                   "(Settings -> Messaging -> Discord).", "unsupported") from None
+            key = forum
+        new = {"guild": guild, "category": cat, "forum": forum}
+        if new != {k: saved.get(k, "") for k in new}:
+            await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("places", new))
+        self._spaces = {v for v in (cat, forum) if v}
+        if forum:
+            self._kinds[forum], self._parents[forum] = FORUM, cat
+        self._ctx = {"guild": guild, "overwrites": ow, "category": cat}
+        self._space = (places, server, key, time.monotonic())
+        return key
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+        """Open a session's place in `chat` (= space()): a private channel of the category, a post of the forum, or
+        a public thread hung from the session's first message (server text / announcement channels only)."""
+        places = self.places
+        if places == "channels":
+            if self._ctx.get("category") != chat:
+                await self.space("")
+            body = {"name": channel_name(title), "type": TEXT, "parent_id": chat, "topic": (about or "")[:1024],
+                    "permission_overwrites": self._ctx["overwrites"]}
+            c = await self._call("create a session channel", "POST", f"/guilds/{self._ctx['guild']}/channels",
+                                 json=body)
+            cid = str(c.get("id") or "")
+            if cid:
+                self._kinds[cid], self._parents[cid] = TEXT, chat
+            return cid or None
+        if places == "forum":
+            # a forum post is created with its first message: the title and the topic (the intro follows inside)
+            head = f"**{(title or 'Harness')[:200]}**" + (f"\n{about}" if about else "")
+            th = await self._call("create a forum post", "POST", f"/channels/{chat}/threads",
+                                  json={"name": (title or "Harness")[:100], "auto_archive_duration": 10080,
+                                        "message": {"content": head[:2000], "allowed_mentions": QUIET}})
+            tid = str(th.get("id") or "")
+            if tid:
+                self._threads[tid], self._kinds[tid] = chat, 11
+            return tid or None
         if first is None or not first.msg_id:
             return None
         try:
-            if await self._kind(chat) not in (0, 5):    # DMs, forums, voice text... stay in the main conversation
+            if await self._kind(chat) not in (TEXT, 5):     # DMs, forums, voice text...: no thread hung there
                 return None
         except ChannelError:
             return None
-        th = await self._api("POST", f"/channels/{chat}/messages/{first.msg_id}/threads",
-                             json={"name": (title or "Harness")[:100], "auto_archive_duration": 10080})
+        th = await self._call("create a thread", "POST", f"/channels/{chat}/messages/{first.msg_id}/threads",
+                              json={"name": (title or "Harness")[:100], "auto_archive_duration": 10080})
         tid = str(th.get("id") or "")
         if tid:
             self._threads[tid], self._kinds[tid] = chat, 11
         return tid or None
 
     async def rename_thread(self, chat: str, thread: str, title: str) -> None:
-        await self._api("PATCH", f"/channels/{thread}", json={"name": (title or "Harness")[:100]})
+        """A channel takes a channel name, a thread / post the title as is. Discord allows 2 renames of a channel per
+        10 minutes: a longer wait is refused at once ("rate_limited": the pass goes on, the next one retries)."""
+        kind = self._kinds.get(thread)                  # unknown (a restart): a place of the category is a channel
+        if kind is None:
+            cat = self._ctx.get("category") or str((store.load(CID).get("places") or {}).get("category") or "")
+            kind = TEXT if cat and chat == cat else 11
+        name = channel_name(title) if kind == TEXT else (title or "Harness")[:100]
+        try:
+            await self._call("rename a session place", "PATCH", f"/channels/{thread}", json={"name": name},
+                             max_wait=RENAME_WAIT)
+        except ChannelError as e:
+            if e.code == "not_found":
+                raise ChannelError("Discord: this session's place was deleted.", "thread_gone") from None
+            raise
+
+    async def close_thread(self, chat: str, thread: str) -> None:
+        """A session channel is deleted (only a text channel of the category `chat`: never another channel); a thread
+        or forum post is archived and locked - its history stays readable, nobody writes there any more."""
+        try:
+            kind = await self._kind(thread)
+        except ChannelError as e:
+            if e.code == "not_found":
+                return
+            raise
+        if kind in THREAD_TYPES:
+            try:
+                await self._call("archive a session thread", "PATCH", f"/channels/{thread}",
+                                 json={"archived": True, "locked": True})
+            except ChannelError as e:
+                if e.code == "not_found":
+                    return
+                if e.code != "forbidden":
+                    raise
+                # locking needs Manage Threads; archiving a thread of its own does not
+                await self._api("PATCH", f"/channels/{thread}", json={"archived": True})
+            return
+        if kind != TEXT or self._parents.get(thread) != chat:
+            log.info("discord: %s is not a session channel of %s, left as is", thread, chat)
+            return
+        self._closing.add(thread)
+        try:
+            await self._call("delete a session channel", "DELETE", f"/channels/{thread}")
+        except ChannelError as e:
+            self._closing.discard(thread)
+            if e.code != "not_found":
+                raise
+        self._gone_quietly(thread)
+
+    def place_link(self, chat: str, thread: str) -> str:
+        return f"<#{thread}>" if thread else ""
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
         await self._api("PUT", f"/channels/{chat}/messages/{msg_id}/reactions/{quote(emoji, safe='')}/@me")

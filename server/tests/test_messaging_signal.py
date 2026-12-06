@@ -513,9 +513,9 @@ def test_the_process_environment_has_no_server_secrets(mx, monkeypatch):
 def test_caps_and_identity():
     c = sig.SignalChannel.caps
     assert (sig.ADAPTER.id, sig.ADAPTER.name, sig.ADAPTER.docs) == ("signal", "Signal", "messaging.md#signal")
-    assert (c.threads, c.edit, c.buttons, c.reply, c.typing, c.max_chars, c.max_file_mb, c.voice_out, c.markdown) == \
-        (False, False, 0, True, True, 4000, 100, True, "plain")
-    assert [f.key for f in sig.SignalChannel.fields()] == ["mode", "number", "captcha", "code", "pin"]
+    assert (c.threads, c.rooms, c.max_threads, c.edit, c.buttons, c.reply, c.typing, c.max_chars, c.max_file_mb,
+            c.voice_out, c.markdown) == (True, True, 30, False, 0, True, True, 4000, 100, True, "plain")
+    assert [f.key for f in sig.SignalChannel.fields()] == ["mode", "number", "captcha", "code", "pin", "places"]
 
 
 # ---- deps.toml -------------------------------------------------------------------------------------------------

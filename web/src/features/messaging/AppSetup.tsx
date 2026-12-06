@@ -6,7 +6,7 @@ import * as React from 'react'
 import { Check, Download, ExternalLink, Link2, RefreshCw, RotateCw, Send, Smartphone, Timer, Trash2 } from 'lucide-react'
 import { useMessagingLink, useMessagingRemove, useMessagingRestart, useMessagingSettings, useMessagingSetup, useMessagingTest } from '@/lib/queries'
 import { ApiError, errorMessage } from '@/lib/api'
-import type { MessagingApp, MessagingField, MessagingNotifyKind } from '@/lib/types'
+import type { MessagingApp, MessagingField, MessagingMode, MessagingNotifyKind } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { tDyn, useLang, useT } from '@/i18n'
 import { fmtRelative } from '@/lib/format'
@@ -200,6 +200,10 @@ function LinkRow({ label, href }: { label: string; href: string }) {
 
 type Values = Record<string, string | boolean>
 
+/** Options the adapters read on each pass of the session sync (where the places go): once the app works, changing
+ *  only these is a settings change, without checking the credentials and restarting the app again. */
+const LIVE = new Set(['places', 'server', 'channel'])
+
 const fieldValue = (app: MessagingApp, f: MessagingField): string | boolean => {
   if (f.secret) return ''
   const v = app.options?.[f.key]
@@ -229,6 +233,18 @@ export function SetupForm({ app }: { app: MessagingApp }) {
     setError(null)
     const missing = app.fields.find((f) => f.required && !f.set && f.kind !== 'bool' && !String(values[f.key] ?? '').trim())
     if (missing) return setError({ message: t('msg.required', { field: missing.label }), field: missing.key })
+    const changed = app.fields.filter((f) => values[f.key] !== initial[f.key])
+    if (app.configured && app.enabled && changed.length && changed.every((f) => !f.secret && LIVE.has(f.key)))
+      return settings.mutate(
+        { options: Object.fromEntries(changed.map((f) => [f.key, values[f.key]])) },
+        {
+          onSuccess: () => {
+            setTouched(false)
+            toast.success(t('msg.saved', { app: app.name }))
+          },
+          onError: (e) => setError({ message: errorMessage(e), field: e instanceof ApiError ? e.field : undefined }),
+        },
+      )
     // a switch turned off: an empty value would keep the stored one, so the option is cleared first
     const off = app.fields.filter((f) => f.kind === 'bool' && !f.secret && values[f.key] === false && initial[f.key] === true)
     try {
@@ -364,6 +380,44 @@ const KINDS: MessagingNotifyKind[] = ['alerts', 'crons', 'system', 'agents']
 const VOICE = ['off', 'voice', 'all'] as const
 type Voice = (typeof VOICE)[number]
 
+/** Mode labels and descriptions follow the app: "threads" only with places, a room of its own or a thread. */
+type ModeKey = 'simple' | 'threads.rooms' | 'threads.threads' | 'mirror.rooms' | 'mirror.threads' | 'mirror.home'
+function modeKey(m: MessagingMode, app: MessagingApp): ModeKey {
+  if (m === 'simple') return 'simple'
+  const places = !!app.caps?.threads
+  if (m === 'mirror') return places ? (app.caps?.rooms ? 'mirror.rooms' : 'mirror.threads') : 'mirror.home'
+  return app.caps?.rooms ? 'threads.rooms' : 'threads.threads'
+}
+
+/** How the app follows the sessions of the web UI (server: messaging/sync.py), like Telegram's threads. */
+function ModeRow({ app }: { app: MessagingApp }) {
+  const t = useT()
+  const save = useMessagingSettings(app.id)
+  // "threads" needs places (the server refuses it otherwise); still listed while it is the stored mode
+  const modes: MessagingMode[] = app.caps?.threads || app.mode === 'threads' ? ['simple', 'threads', 'mirror'] : ['simple', 'mirror']
+  const mode: MessagingMode = modes.includes(app.mode) ? app.mode : 'simple'
+  const id = `msg-${app.id}-o-mode`
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 py-4 first:pt-0 last:pb-0">
+      <SettingRow label={t('msg.mode')} description={t(`msg.modeDesc.${modeKey(mode, app)}`)} htmlFor={id} className="py-0">
+        <Select
+          id={id}
+          value={mode}
+          onValueChange={(v) => save.mutate({ mode: v as MessagingMode })}
+          aria-label={t('msg.mode')}
+          className="w-[min(100%,17rem)]"
+          options={modes.map((m) => ({ value: m, label: t(`msg.mode.${modeKey(m, app)}`) }))}
+        />
+      </SettingRow>
+      {!!app.sync_error && (
+        <Callout tone="warning" title={t('msg.syncError')} className="mx-unfold">
+          {app.sync_error}
+        </Callout>
+      )}
+    </div>
+  )
+}
+
 export function AppOptions({ app }: { app: MessagingApp }) {
   const t = useT()
   const save = useMessagingSettings(app.id)
@@ -373,19 +427,7 @@ export function AppOptions({ app }: { app: MessagingApp }) {
       <SettingRow label={t('msg.enabled')} description={t('msg.enabledDesc')} htmlFor={id('on')}>
         <Switch id={id('on')} checked={app.enabled} onCheckedChange={(v) => save.mutate({ enabled: v })} />
       </SettingRow>
-      {!!app.caps?.threads && (
-        <SettingRow label={t('msg.mode')} description={t('msg.modeDesc')}>
-          <Segmented
-            value={app.mode}
-            onChange={(v) => save.mutate({ mode: v })}
-            aria-label={t('msg.mode')}
-            options={[
-              { value: 'simple', label: t('msg.mode.simple') },
-              { value: 'threads', label: t('msg.mode.threads') },
-            ]}
-          />
-        </SettingRow>
-      )}
+      {app.linked && <ModeRow app={app} />}
       {KINDS.map((k) => (
         <SettingRow key={k} label={t(`msg.notify.${k}`)} description={t(`msg.notify.${k}.desc`)} htmlFor={id(k)}>
           <Switch id={id(k)} checked={!!app.notify?.[k]} onCheckedChange={(v) => save.mutate({ notify: { [k]: v } })} />

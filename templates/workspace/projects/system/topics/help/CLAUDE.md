@@ -33,6 +33,7 @@ is the only authority: `{{CODE_DIR}}/docs/user/` (the same pages as the Docs of 
 | `07-tasks.md` | task board, tasks.json |
 | `08-crons.md` | scheduled jobs: shell or Claude, schedule syntax, time zone, notifications (something when a job ends: Events) |
 | `09-telegram.md` | Telegram bot, modes (Simple = one chat where a reply continues a session; one thread per open session; threads + web conversations; `maxxing telegram mode`), agents' threads, alerts with buttons, commands, voice, two-step sign-in (`maxxing 2fa off`) |
+| `54-messaging.md` | Other messaging apps (WhatsApp, Discord, Slack, Signal, Teams, Matrix, LINE, WeChat): setup, link code, modes Simple / Threads / Mirror (one channel, room, group or thread per open session, synced with the web UI like Telegram), what each app supports |
 | `10-backup.md` | memory backup to GitHub, restore, new server |
 | `11-settings-and-keys.md` | settings in seven blocks (General with Appearance, Security and Features, AI & tools (was Claude) = Engine, Providers, Memory, Skills, MCP, Keys, Browser, Devices, Usage, Automate, Notifications, Extensions = Widgets + Pages, Workspace = Templates + Import + Backup + Trash, Server = System + Updates + About), secret keys vault, secret files (keystores, service-account JSON, certificates: `maxxing keys put-file`, path exposed as a variable, never in the backup), trash |
 | `12-dashboard-widgets.md` / `13-page-extensions.md` | extensions |

@@ -13,6 +13,7 @@ from websockets.asyncio.server import serve
 
 from maxxing.messaging import core as mcore
 from maxxing.messaging import store
+from maxxing.messaging import sync as msync
 from maxxing.messaging.base import Button, ChannelError
 from maxxing.messaging.channels import discord as dc
 
@@ -412,6 +413,7 @@ class FakeService:
 def e2e(api, monkeypatch):
     svc = FakeService()
     monkeypatch.setattr(mcore, "_service", lambda: svc)
+    monkeypatch.setattr(msync, "_service", lambda: svc)
     c = mcore.Core()
     d = dc.DiscordChannel(c)
     d._me = ME
@@ -453,8 +455,10 @@ def test_dm_message_to_session_and_long_answer_split(e2e, api):
 
 
 def test_guild_threads_mode_session_thread_end_to_end(e2e, api):
+    """Places "threads": a public thread per session in a server channel (option channel; the home is a DM, where
+    Discord has no threads), hung from the session's intro."""
     c, d, svc = e2e
-    store.update("discord", mode="threads")
+    store.update("discord", mode="threads", options={"places": "threads", "channel": "c1"})
     api.on("GET", "/channels/c1", (200, {"id": "c1", "type": 0}))
     api.on("POST", "/channels/c1/messages", (200, {"id": "intro"}))
     api.on("POST", "/channels/c1/messages/intro/threads", (201, {"id": "th1", "parent_id": "c1", "type": 11}))
@@ -477,6 +481,9 @@ def test_guild_threads_mode_session_thread_end_to_end(e2e, api):
     run(go())
     assert [m[1] for m in svc.messages] == ["build it", "and tests"] and {m[0] for m in svc.messages} == {"s1"}
     assert _posts(api, "/channels/th1/messages"), "the answer goes into the thread"
+    assert store.thread_of("discord", "s1")["thread"] == "th1"
+    # the channel is told where the conversation goes on
+    assert any("<#th1>" in p[2]["content"] for p in _posts(api, "/channels/c1/messages"))
 
 
 def test_stranger_in_guild_is_silent_and_link_code_in_guild_is_refused(e2e, api):

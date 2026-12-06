@@ -54,6 +54,8 @@ def _inline(line: str, flavour: str) -> str:
             return keep(url)
         return keep(f"{text} ({url})")
     line = _LINK.sub(link, line)
+    if flavour == "slack":                              # a channel link (a session's place): kept, never a mention
+        line = re.sub(r"<#[CG][A-Z0-9]{2,20}(?:\|[^<>|]{0,80})?>", lambda m: keep(m.group(0)), line)
     for rx, mark in zip((_BOLD, _ITALIC, _STRIKE), _MARKS[flavour]):
         line = rx.sub(lambda m, mark=mark: keep(f"{mark}{_esc(m.group(m.lastindex), flavour)}{mark}"), line)
     line = _esc(line, flavour)                          # mrkdwn control characters (outside our own markup)
