@@ -20,6 +20,7 @@ def _put(mx, sid, data):
 
 @pytest.mark.parametrize("change, why", [
     ({"colors": {"m": "#ffffff"}}, "built-in role"),                       # a letter of the built-in palette
+    ({"colors": {"\U0001D400": "#ffffff"}}, "ASCII letter"),                # outside the BMP: 2 UTF-16 units in pixels.ts
     ({"body": {"y": 6, "rows": ["...ppppp"] * 7}}, "above the neck"),       # the head must nod as one
     ({"body": {"y": 1, "rows": ["...pppp"]}}, "8 \\(left half"),             # a row of 7
     ({"eyes": {"y": 3, "rows": ["......z."]}}, "not in colors"),            # an unknown letter

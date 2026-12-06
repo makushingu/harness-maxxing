@@ -83,8 +83,8 @@ def clean(data: Any, sid: str) -> dict:
     if not isinstance(colors, dict) or len(colors) > MAX_COLORS:
         raise SpecialError(f"colors: at most {MAX_COLORS} letters")
     for k, v in colors.items():
-        if not (isinstance(k, str) and len(k) == 1 and k.isalpha() and k not in ROLES and k != "o"):
-            raise SpecialError(f"colors: {k!r} must be one letter that is not a built-in role ({''.join(sorted(ROLES))}) nor 'o'")
+        if not (isinstance(k, str) and len(k) == 1 and k.isascii() and k.isalpha() and k not in ROLES and k != "o"):
+            raise SpecialError(f"colors: {k!r} must be one ASCII letter that is not a built-in role ({''.join(sorted(ROLES))}) nor 'o'")
         if not (isinstance(v, str) and HEX_RE.match(v)):
             raise SpecialError(f"colors: {k!r} must be #rrggbb")
     letters = ROLES | set(colors)
