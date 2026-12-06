@@ -260,9 +260,14 @@ def _tidy(meta: dict, sha: str | None) -> None:
         log.info("copy of %s kept: %s", meta["id"], e.message)
 
 
+def _delivered(t: dict) -> bool:
+    return isinstance(t.get("work"), dict) and bool(t["work"].get("merged"))
+
+
 def _follow(task: dict, seen: dict | None = None) -> tuple[dict, bool] | None:
     """(work, delivered) of a task to write back, or None when nothing is to be read. `seen`: what one round
-    already read, by session (many tasks may share one session: its file, copy and pull request are read once)."""
+    already read, by session (many tasks may share one session: its file, copy and pull request are read once);
+    its key "busy" holds the sessions a task not delivered yet still works in: their copy is never removed."""
     from .sessions import store
     seen = {} if seen is None else seen
     sid = task["session"]
@@ -273,7 +278,7 @@ def _follow(task: dict, seen: dict | None = None) -> tuple[dict, bool] | None:
         return None
     old = task.get("work") if isinstance(task.get("work"), dict) else None
     if old and old.get("merged"):                    # delivered: only the copy may still be there
-        if ("tidy", sid) not in seen:
+        if ("tidy", sid) not in seen and sid not in seen.get("busy", ()):
             seen[("tidy", sid)] = True
             merged = old["merged"]                   # an object, unless tasks.json was edited by hand
             _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
@@ -315,7 +320,9 @@ def scan(only: str | None = None) -> None:
         tasks = board.load(copy_=False)["tasks"]
     except board.CorruptFile:
         return
-    found, seen = {}, {}
+    found: dict = {}
+    seen: dict = {"busy": {t["session"] for t in tasks if t.get("session") and t.get("status") != "done"
+                           and not _delivered(t)}}
     for t in tasks:
         if not t.get("session") or (only and t["session"] != only):
             continue

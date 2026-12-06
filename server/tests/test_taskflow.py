@@ -440,3 +440,23 @@ def test_a_hand_edited_waiting_since_does_not_block_every_chain(mx, monkeypatch)
     monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
     monkeypatch.setattr(taskflow, "_start", lambda task, by: f"s-{task['id']}")
     assert taskflow.advance() == ["r"]
+
+
+def test_a_second_task_of_a_delivered_session_keeps_its_copy(mx, monkeypatch):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"] += [board._norm_task({"id": "tA", "title": "a", "status": "done", "session": "s1", "created": 1,
+                                        "updated": 1, "work": {"branch": "b", "merged": {"number": 1, "sha": "abc"}}}),
+                      board._norm_task({"id": "tB", "title": "b", "status": "doing", "session": "s1", "created": 1,
+                                        "updated": 1})]
+    board.save(data)
+    tidied = []
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_tidy", lambda meta, sha: tidied.append(sha))
+    monkeypatch.setattr(taskflow, "_read", lambda meta: {"branch": "b", "github": "acme/app", "pr": {"number": 2},
+                                                         "checks": None, "merged": None})
+    monkeypatch.setattr(taskflow, "advance", lambda: [])
+    monkeypatch.setattr(taskflow, "split_settle", lambda: None)
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "tB")
+    assert tidied == [] and t["work"] and t["work"]["pr"] == {"number": 2}, (tidied, t)
