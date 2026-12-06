@@ -317,11 +317,19 @@ def test_advanced_css_cannot_cover_the_app(tmp_path):
                 "& aside {\n  z-index: 99\n}",
                 "& body::after { content: 'Session expired'; position: absolute; inset: 0; z-index: 9; background: #000 }",
                 "&::before { content: ''; position: absolute; inset: 0; z-index: 9 }",
-                "&.dark body:after { content: ''; position: sticky; z-index: 9 }", ":root::after { content: '' }"]:
+                "&.dark body:after { content: ''; position: sticky; z-index: 9 }", ":root::after { content: '' }",
+                *(f"{sel} {{ content: 'Session expired'; position: absolute; inset: 0; z-index: 9; background: #fff }}"
+                  for sel in ["& > *::before", "& > :nth-child(2)::before", ":is(body)::after", "&:not(.a, .b)::before",
+                              "&:has(> body)::after", "#root::after", "& aside::before"]),
+                "& aside { &::after { content: ''; position: absolute; inset: 0; z-index: 9 } }",
+                "& aside::after { @media (min-width: 0) { content: ''; position: absolute; inset: 0 } }",
+                "& aside::after { content: ''; position:relative; z-index: 9 }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "cover", {"name": "C", "css": bad}))
         assert t["css"] is None and any(w.startswith("css:") for w in warn), bad
     for ok in ["& aside { z-index: 2; opacity: .9 }", "& aside { z-index: auto !important }",
-               "& aside::before { content: '' }", "& .body::after, & tbody::after { content: '' }"]:
+               "& aside::before { content: '' }", "& .body::after, & tbody::after { content: '' }",
+               "& aside::before { content: 'position: absolute'; position: static; background-position: 0 0 }",
+               "& aside { position: relative } & aside::after { content: '' }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "fine", {"name": "F", "css": ok}))
         assert t["css"], (ok, warn)
 

@@ -54,7 +54,8 @@ rules in **one field**, `"css"` of `theme.json`: a string, or a list of lines, a
   starts with `&` (the page), `&.dark` for the dark mode, `&:not(.dark)` for the light one.
 - Refused as a whole, with a warning (the rest of the theme still works): `url()` and other images, `@import`,
   `@font-face` and every at-rule except `@media`, `@supports` and `@container`, `position: fixed`, `if()`, `attr()`,
-  `::before` / `::after` on the page itself (`&`, `html`, `body`, `:root`), a `z-index` over 9, `<`, backslashes, control characters, unbalanced braces or quotes.
+  `::before` / `::after` on the page itself (`&`, `html`, `body`, `:root`), a `position` other than `static` on any
+  `::before` / `::after` / `::backdrop`, a `z-index` over 9, `<`, backslashes, control characters, unbalanced braces or quotes.
 - **Unlike the values, these rules may look wrong after an update** (the interface they style changes). So an update
   that changes the interface's CSS **switches them off by itself**: Settings -> Appearance -> Options says "Switched
   off" with a button that asks Harness to check them. Harness looks at the pages with the new version, fixes the
