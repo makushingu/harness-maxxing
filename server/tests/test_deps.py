@@ -715,3 +715,44 @@ def test_drop_other_libc_reads_the_string_form_like_npm(tmp_path):
         d.mkdir(parents=True)
         (d / "package.json").write_text(json.dumps({"libc": libc}))
     assert deps.drop_other_libc(nm, "glibc") == ["@rspack/binding-linux-x64-musl"]
+
+
+@pytest.mark.parametrize("rec", [{"uv": "x"}, {"uv": {"files": ["a"]}}, {"uv": {"files": None}}, {"remotion": [1]}])
+def test_verify_reports_on_a_damaged_record_instead_of_crashing(st, rec):
+    deps.record_path().write_text(json.dumps(rec))
+    out = deps.verify(["uv"], versions={"uv": "0.1.0"})
+    assert out and out[0]["name"] == "uv"
+    assert isinstance(deps.read_record().get("remotion", {}).get("lock", ""), str | type(None))
+
+
+def test_node_update_replaces_a_version_folder_left_without_node(st, monkeypatch, tmp_path):
+    c = deps.get("node")
+    tb = tmp_path / "node.tar.xz"
+    with tarfile.open(tb, "w:xz") as tf:
+        data = f"#!/bin/sh\necho v{c['version']}\n".encode()
+        ti = tarfile.TarInfo(f"node-v{c['version']}/bin/node")
+        ti.size, ti.mode = len(data), 0o755
+        tf.addfile(ti, io.BytesIO(data))
+    monkeypatch.setattr(deps, "fetch_verified", lambda url, sha, dest, timeout=600: (Path(dest).write_bytes(tb.read_bytes()), dest)[1])
+    monkeypatch.setattr(deps, "node_required", lambda: (0, 0, 0))
+    final = deps.node_dir() / c["version"]
+    (final / "lib").mkdir(parents=True)                 # a removal that stopped half way
+    (final / "lib" / "junk").write_text("x")
+    r = deps._update(["node"], log=lambda s: None, explicit=True)
+    assert r[0]["result"] in ("installed", "updated", "ok"), r
+    assert (final / "bin" / "node").exists() and not (final / "lib").exists()
+    assert not (deps.node_dir() / f".{c['version']}.new").exists()
+
+
+def test_scrapling_wrappers_work_with_a_space_in_the_state_path(tmp_path, monkeypatch):
+    state = tmp_path / "my state"
+    (state / "tools").mkdir(parents=True)
+    monkeypatch.setattr(config, "STATE", state)
+    deps.LINK_DIR.mkdir(parents=True, exist_ok=True)
+    cur = deps.scrapling_dir() / "current" / "bin"
+    cur.mkdir(parents=True)
+    (cur / "python").write_text("#!/bin/sh\necho RAN \"$PLAYWRIGHT_BROWSERS_PATH\"\n")
+    (cur / "python").chmod(0o755)
+    deps._scrapling_wrappers(cur.parent)
+    r = subprocess.run([str(deps.LINK_DIR / "scrapling-python")], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0 and r.stdout.strip() == f"RAN {deps.browsers_dir()}"

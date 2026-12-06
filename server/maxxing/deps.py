@@ -18,6 +18,7 @@ import sys
 import platform
 import pwd
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -137,7 +138,15 @@ def read_record() -> dict:
         rec = json.loads(record_path().read_text())
     except (OSError, ValueError, RecursionError):        # RecursionError: 100000 "["
         return {}
-    return rec if isinstance(rec, dict) else {}
+    if not isinstance(rec, dict):
+        return {}
+    # A damaged entry (written by hand, by an old version) is kept as empty, so readers can use .get() and .items()
+    for name, entry in rec.items():
+        if not isinstance(entry, dict):
+            rec[name] = {}
+        elif not isinstance(entry.get("files", {}), dict):
+            entry["files"] = {}
+    return rec
 
 
 def write_record(name: str, entry: dict | None) -> None:
@@ -821,6 +830,13 @@ def _up_node(c: dict, explicit: bool = False) -> tuple[str, str]:
             if code != 0 or out.strip() != f"v{c['version']}":
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise DepError(f"the downloaded Node.js does not run ({out.strip()[:100]})")
+            # a folder of this version without bin/node (a removal that stopped half way): os.replace cannot
+            # replace a folder that is not empty, every update would fail on it
+            if os.path.lexists(final):
+                if final.is_dir() and not final.is_symlink():
+                    shutil.rmtree(final)
+                else:
+                    final.unlink()
             os.replace(tmp, final)
     if vtuple(c["version"]) < node_required():
         raise DepError(f"Node.js {c['version']} is older than the {'.'.join(map(str, node_required()))} the lockfiles need")
@@ -897,7 +913,7 @@ def _scrapling_wrappers(venv: Path) -> None:
     for name, (what, target) in texts.items():
         dest = LINK_DIR / name
         body = (f"#!/bin/bash\n# Harness Maxxing wrapper: {what} (written by `maxxing deps update`)\n"
-                f"export PLAYWRIGHT_BROWSERS_PATH={browsers_dir()}\nexec {target} \"$@\"\n")
+                f"export PLAYWRIGHT_BROWSERS_PATH={shlex.quote(str(browsers_dir()))}\nexec {shlex.quote(str(target))} \"$@\"\n")
         tmp = dest.with_name(f".{name}.new")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(body)

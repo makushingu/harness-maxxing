@@ -37,13 +37,14 @@ PARTS = ("leftovers", "caches", "journal", "apt", "previews", "trash")
 DEFAULT_ON = {"leftovers", "caches", "journal", "apt"}
 
 _lock = threading.Lock()
-_last: dict[str, Any] = {"at": 0.0, "parts": None}
+_last: dict[str, Any] = {"at": 0.0, "parts": None, "gen": 0}
 
 
 def forget() -> None:
     """Drop the last scan: something else freed space (the Trash page's Empty, deps clean), so its sizes are stale.
-    No lock: run() calls it, through trash.empty() and deps.clean(), while it holds _lock."""
-    _last.update(at=0.0, parts=None)
+    No lock: run() calls it, through trash.empty() and deps.clean(), while it holds _lock. The generation tells a
+    scan already under way that its sizes are older than this: it does not keep them."""
+    _last.update(at=0.0, parts=None, gen=_last["gen"] + 1)
 
 
 _UNITS = {"B": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
@@ -156,12 +157,13 @@ def scan(force: bool = False) -> list[dict]:
     with _lock:
         if not force and _last["parts"] is not None and time.time() - _last["at"] < SCAN_TTL:
             return _last["parts"]
-        parts = []
+        gen, parts = _last["gen"], []
         for p in PARTS:
             size, items = _measure(p)
             parts.append({"id": p, "bytes": size, "default": p in DEFAULT_ON and size > 0,
                           "items": [{"path": i["path"], "why": i["why"], "bytes": i["bytes"]} for i in items[:50]]})
-        _last.update(at=time.time(), parts=parts)
+        if _last["gen"] == gen:
+            _last.update(at=time.time(), parts=parts)
         return parts
 
 

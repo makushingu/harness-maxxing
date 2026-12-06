@@ -21,8 +21,17 @@ const BROWSER_PATH = /^projects\/[^/]+\/topics\/[^/]+(\/agents\/[^/]+)?$/
 
 /** Requests already shown once: a new one opens the window by itself, never again after the user closed it. */
 const opened = new Set<string>()
-/** Sessions whose line the user hid (until Claude uses the browser again). */
-const hidden = new Set<string>()
+/** Sessions whose line the user hid, with whether Claude was using the browser then and the session's turn count:
+ * the line comes back when Claude uses the browser again, in a later turn when it was hidden during one. Kept for the
+ * session, not for the line: the line is mounted again on each return to the session and would miss a turn begun
+ * while it was away. */
+const hidden = new Map<string, { using: boolean; turns: number }>()
+
+function lineHidden(sid: string, using: boolean, turns: number): boolean {
+  const h = hidden.get(sid)
+  if (h && using && (!h.using || turns !== h.turns)) hidden.delete(sid)
+  return hidden.has(sid)
+}
 
 /** Above the composer: nothing unless the browser feature is on and the session is in a topic or an agent. */
 export function SessionBrowserBar({ session }: { session: Session | undefined }) {
@@ -54,14 +63,12 @@ function Bar({ session }: { session: Session }) {
   const tab = [...tabs].sort((x, y) => y.used - x.used)[0]
   const down = session.browser_exit
   // hidden until Claude starts using the browser again (not while it still is: the x did nothing then)
-  const wasUsing = React.useRef(using)
-  if (using && !wasUsing.current) hidden.delete(session.id)
-  wasUsing.current = using
+  const isHidden = lineHidden(session.id, using, session.turns || 0)
   // x: the session's tabs close (hiding the line alone lasted until a reload or another device, as long as the tab
   // stayed open); while Claude is using them it only hides the line
   const close = () => {
     if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
-    hidden.add(session.id)
+    hidden.set(session.id, { using, turns: session.turns || 0 })
     redraw()
   }
 
@@ -73,7 +80,7 @@ function Bar({ session }: { session: Session }) {
     openBrowserOf(session.id)
   }, [fresh, session.id])
 
-  const line = running && (using || tabs.length > 0) && !hidden.has(session.id)
+  const line = running && (using || tabs.length > 0) && !isHidden
   if (!line && !waiting.length && !open && !down) return null
   return (
     <div className="mx-auto grid w-full max-w-(--mx-read,860px) shrink-0 gap-1.5 px-3 pb-2" data-testid="session-browser">

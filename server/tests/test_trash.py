@@ -866,3 +866,68 @@ def test_an_edit_under_way_does_not_bring_a_trashed_session_back(mx):
     assert store.read(sid) is None and sid not in store.list_ids()
     assert sorted(p.name for p in out["dest"].iterdir()) == [f"{sid}.json", f"{sid}.log"]
     assert json.loads((out["dest"] / f"{sid}.json").read_text())["state"] == "idle"   # the edit was kept
+
+
+def test_a_folder_moved_across_disks_whose_source_cannot_be_emptied_stays_restorable(client, mx, monkeypatch):
+    from maxxing import workspace
+    d = mx["files"] / "big"
+    d.mkdir()
+    for i in range(5):
+        (d / f"f{i}").write_text(str(i))
+    real_rename, real_rmtree = os.rename, shutil.rmtree
+
+    def cross_disk(a, b, *k, **kw):
+        if Path(a) == d:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_rename(a, b, *k, **kw)
+
+    def half_rmtree(path, *a, **kw):                    # the copy is complete, removing the original stops half way
+        if Path(path) == d:
+            os.unlink(d / "f0")
+            os.unlink(d / "f1")
+            raise OSError(errno.EACCES, "Permission denied", str(d / "f2"))
+        return real_rmtree(path, *a, **kw)
+    monkeypatch.setattr(workspace.os, "rename", cross_disk)
+    monkeypatch.setattr(workspace.shutil, "rmtree", half_rmtree)
+    with pytest.raises(OSError):
+        workspace.move_to_trash(d)
+    assert sorted(p.name for p in d.iterdir()) == ["f2", "f3", "f4"]
+    items = trash.list_items(purge=False)
+    assert len(items) == 1 and items[0]["restorable"] and items[0]["original"] == str(d)
+
+
+def test_a_folder_copy_that_stops_half_way_leaves_no_partial_duplicate(client, mx, monkeypatch):
+    from maxxing import workspace
+    d = mx["files"] / "big"
+    d.mkdir()
+    for i in range(3):
+        (d / f"f{i}").write_text(str(i))
+    real_rename = os.rename
+
+    def cross_disk(a, b, *k, **kw):
+        if Path(a) == d:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_rename(a, b, *k, **kw)
+
+    def half_copy(s, t, *a, **kw):
+        os.makedirs(t)
+        shutil.copy2(os.path.join(s, "f0"), t)
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(workspace.os, "rename", cross_disk)
+    monkeypatch.setattr(workspace.shutil, "copytree", half_copy)
+    with pytest.raises(OSError):
+        workspace.move_to_trash(d)
+    assert sorted(p.name for p in d.iterdir()) == ["f0", "f1", "f2"]
+    assert list(trash.trash_dir().iterdir()) == []
+
+
+def test_an_item_dated_in_the_far_future_is_still_purged(client, mx, monkeypatch):
+    t = trash.trash_dir()
+    t.mkdir(parents=True, exist_ok=True)
+    (t / "20260101-000000-a.txt").write_text("a")
+    (t / "20260101-000000-a.txt.json").write_text(json.dumps({"original": str(mx["ws"] / "a.txt"), "at": 1e300}))
+    assert trash.list_items(purge=False)[0]["at"] < time.time() + 86400
+    now = time.time()
+    monkeypatch.setattr(trash.time, "time", lambda: now + 3650 * 86400)   # ten years later
+    assert trash.purge_old() == 1
+    assert trash.list_items(purge=False) == []

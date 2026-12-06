@@ -157,9 +157,10 @@ def _is_extra(p: Path) -> bool:
 
 def _deleted_at(p: Path, side: dict) -> float:
     """When it went to the trash. Without a valid date in the sidecar: the newer of the item and its sidecar (the
-    item keeps the date of the original file, so an old file would be purged at once)."""
+    item keeps the date of the original file, so an old file would be purged at once). A date more than a day ahead
+    (a damaged sidecar, a clock that was ahead) is not valid: it would never be purged and stay first in the list."""
     at = side.get("at")
-    if at:
+    if at and float(at) <= time.time() + 86400:
         return float(at)
     t = p.lstat().st_mtime
     try:
