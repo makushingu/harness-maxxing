@@ -5,7 +5,9 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## Unreleased
+## 2.1.0 - 2026-12-06
+
+- Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
 
 - Zones: `sideBySide` (`pages/sessions/store.ts`), called by `close` and `showOnly`: when the strip goes from more than
   two sessions to a stack of two, both lose `below` / `wide` / `half` and their set widths (even shares, top one on the

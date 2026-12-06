@@ -3,7 +3,7 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.1.0 - 2026-12-06
 
 New:
 - **Screenshot.** Settings -> Features -> Screenshot adds **Screenshot** to the Help menu (the ? at the bottom of the sidebar): point at a part of the page (the wheel or Up / Down takes the bigger or smaller part around it), click, and it is downloaded as a PNG. **Whole screen** takes what is on screen; **Whole session** the whole conversation, earlier messages loaded first (a very long one comes as several images). Everything happens in your browser. Off by default.
