@@ -21,7 +21,7 @@ export function AppearanceDialog({ agent: a, open, onOpenChange }: { agent: Agen
   const save = () =>
     patch.mutate({ path: a.path, display_name: name.trim() || a.name, avatar }, { onSuccess: () => (toast.success(t('agents.look.saved')), onOpenChange(false)) })
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={t('agents.look.title')} description={t('agents.look.desc')} className="md:max-w-3xl"
+    <FormDialog open={open} onOpenChange={onOpenChange} title={t('agents.look.title')} description={t('agents.look.desc')} className="md:max-w-4xl"
       formClassName="gap-5" testid="agent-appearance" saving={patch.isPending} onSave={save}>
       <FormField label={t('agents.create.name')} hint={t('agents.settings.folder', { name: a.name })}>
         <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} data-testid="agent-appearance-name" />
