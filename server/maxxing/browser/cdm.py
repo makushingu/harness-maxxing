@@ -207,6 +207,7 @@ def shipped_tools() -> list[dict]:
 def remember_tools(tools: list[dict]) -> None:
     from .. import browser, config
     f = browser.home() / "tools.json"
+    tools = [t for t in tools if _valid(t)]          # what _load keeps: else never equal, a write every turn
     if tools == _load(f):                            # every turn start: no write when nothing changed
         return
     try:

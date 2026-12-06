@@ -2776,3 +2776,19 @@ def test_an_odd_devtools_answer_is_tried_again_then_reported_as_no_answer(tmp_pa
             srv.close()
     asyncio.run(go())
     assert len(asked) > 1                               # tried again
+
+
+def test_a_tools_list_with_an_item_left_out_is_written_once(monkeypatch):
+    from maxxing import browser, config
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    f = browser.home() / "tools.json"
+    f.unlink(missing_ok=True)
+    writes, real_write = [], config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, d, *a, **k: writes.append(p) or real_write(p, d, *a, **k))
+    try:
+        for _ in range(5):
+            cdm.remember_tools([{"name": "click"}, {"description": "no name"}, {"name": "x", "inputSchema": 5}])
+        assert len(writes) == 1 and cdm.shipped_tools() == [{"name": "click"}]
+    finally:
+        f.unlink(missing_ok=True)
