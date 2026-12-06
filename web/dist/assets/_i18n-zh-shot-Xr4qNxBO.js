@@ -1,0 +1,1 @@
+var e={"shot.hint":`点击要截取的部分 · 滚轮或 ↑ ↓ = 放大 / 缩小 · Esc = 取消`,"shot.hintTouch":`轻点要截取的部分，然后点击截取`,"shot.capture":`截取`,"shot.screen":`整个屏幕`,"shot.session":`整个会话`,"shot.loading":`正在加载整个会话…`,"shot.working":`正在截取…`,"shot.done":`截图已下载`,"shot.doneParts":`会话较长：已下载 {count} 张图片`,"shot.failed":`截图失败`,"shot.ready":`截图已就绪`,"shot.save":`保存`};export{e as default};
