@@ -365,7 +365,7 @@ def test_postmaster_and_abuse_stay_when_their_mailbox_goes(ms):
     lines = _etc("aliases").splitlines()
     assert "postmaster@example.com bob@example.com" in lines and "abuse@example.com bob@example.com" in lines
     store.remove_mailbox("bob@example.com")
-    assert "postmaster@" not in _etc("aliases")                         # no mailbox left: nowhere to send it
+    assert not any(x.startswith("postmaster@example.com ") for x in _etc("aliases").splitlines())                       # no mailbox left: nowhere to send it
 
 
 def test_the_dkim_check_compares_the_key(ms, monkeypatch):
@@ -432,3 +432,78 @@ def test_uninstall_closes_the_ports_it_opened_and_starts_the_old_server_again(ms
     system.uninstall()
     assert "ufw delete allow 587/tcp" in calls and "ufw delete allow 993/tcp" in calls
     assert not any("delete allow 25/" in c for c in calls) and "systemctl enable --now postfix" in calls
+
+
+def test_a_mailbox_name_has_no_plus(ms):
+    mailserver.install("example.com")
+    with pytest.raises(store.MailServerError) as e:
+        store.add_mailbox("ann+news@example.com", "a-long-password")   # Dovecot would deliver it to ann@
+    assert e.value.code == "invalid"
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.set_alias("ann+shop@example.com", ["ann@example.com"])        # an alias may have one
+
+
+def test_the_notices_of_the_server_reach_a_person(ms):
+    mailserver.install("example.com")
+    lines = _etc("aliases").splitlines()
+    assert "postmaster@mail.example.com postmaster@example.com" in lines and "root@mail.example.com postmaster@example.com" in lines
+
+
+def test_behind_a_cloud_address_translation_the_public_address_is_found(monkeypatch):
+    class Sock:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def connect(self, a): pass
+        def getsockname(self): return ("172.31.5.9", 4000)
+    monkeypatch.setattr(checks.socket, "socket", Sock)
+    monkeypatch.setattr(checks, "_egress", {})
+    monkeypatch.setattr(checks.httpx, "get", lambda *a, **k: type("R", (), {"text": "fl=1\nip=93.184.216.34\nts=1\n"})())
+    assert checks.public_ipv4() == "93.184.216.34"
+
+
+def test_changes_at_the_same_time_never_break_the_maps(ms):
+    from concurrent.futures import ThreadPoolExecutor
+    mailserver.install("example.com")
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda i: store.set_alias(f"a{i}@example.com", ["x@example.net"]), range(24)))
+    assert sum(1 for x in _etc("aliases").splitlines() if x.startswith("a") and "@example.com x@" in x) == 24
+    assert not list(store.etc().glob("*.tmp"))
+
+
+def test_a_message_given_up_after_days_is_failed_in_the_log():
+    log = ("2026-01-07T10:00:00+00:00 mx postfix/qmgr[9]: 4A1B2C3D4E: from=<ann@example.com>, status=expired, "
+           "returned to sender\n")
+    assert journal.events(log) == [{"at": "2026-01-07T10:00:00+00:00", "kind": "failed", "from": "ann@example.com",
+                                    "to": "", "detail": "expired, returned to sender"}]
+
+
+def test_mail_apps_that_say_a_short_name_may_send():
+    sub = (system.CONF / "master.cf").read_text().split("submission inet")[1].split("\npickup")[0]
+    assert "-o smtpd_helo_restrictions=\n" in sub          # Outlook says EHLO DESKTOP-AB12C: not a reason to refuse
+
+
+def test_exim_or_sendmail_is_never_taken_over(ms, monkeypatch):
+    monkeypatch.setattr(system, "foreign_packages", lambda: ["exim4-daemon-light"])
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.install("example.com", replace=True)    # Postfix would remove it, and uninstall could not bring it back
+    assert e.value.code == "other_mail_server" and not store.installed()
+
+
+def test_the_configuration_is_written_again_when_harness_or_dovecot_changes(ms, monkeypatch):
+    mailserver.install("example.com")
+    main = system.etc() / "postfix" / "main.cf"
+    main.write_text("# an old version\n")
+    assert mailserver.refresh()["rewritten"] is False and main.read_text() == "# an old version\n"
+    monkeypatch.setattr(system, "dovecot_version", lambda: (2, 4))   # a release upgrade brought Dovecot 2.4
+    assert mailserver.status()["installed"] and "myhostname = mail.example.com" in main.read_text()
+    assert "dovecot_config_version" in (system.etc() / "dovecot" / "dovecot.conf").read_text()
+    assert mailserver.refresh()["rewritten"] is False
+
+
+def test_the_old_mail_server_is_still_known_after_a_purge(ms, monkeypatch):
+    mailserver.install("example.com")
+    system._was_on().parent.mkdir(parents=True, exist_ok=True)
+    system._was_on().write_text('["postfix"]')
+    mailserver.uninstall(purge=True)
+    assert system._was_on().read_text() == '["postfix"]' and not store.installed()

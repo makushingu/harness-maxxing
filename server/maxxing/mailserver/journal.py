@@ -39,7 +39,10 @@ def events(text: str, limit: int = 200) -> list[dict]:
         qid, body = q.groups()
         if prog.endswith("qmgr"):
             f = FROM.match(body)
-            if f:
+            if f and "status=expired" in body:            # tried for days: given up, the sender gets a report
+                out.append({"at": at, "kind": "failed", "from": f.group(1), "to": "",
+                            "detail": "expired, returned to sender"})
+            elif f:
                 senders[qid] = f.group(1)
             continue
         s, t = STATUS.search(body), TO.search(body)

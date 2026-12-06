@@ -15,7 +15,7 @@ from . import checks, journal, store, system
 from .store import MailServerError
 
 __all__ = ["MailServerError", "status", "install", "uninstall", "check", "publish_dns", "add_domain",
-           "remove_domain", "create_mailbox", "set_password", "mailbox_password", "delete_mailbox", "connection"]
+           "remove_domain", "refresh", "create_mailbox", "set_password", "mailbox_password", "delete_mailbox", "connection"]
 
 CF_COMMENT = "Harness Maxxing mail server"
 KINDS = {"A": "a", "MX": "mx", "SRV": "srv"}
@@ -60,6 +60,8 @@ def status() -> dict:
         return {"installed": False, "unsupported": system.unsupported(), "reason": system.unsupported_reason(),
                 "public": bool(checks.public_ipv4()), "unfinished": store.installed()}
     host = store.host()
+    if store.setting("rendered") != system.signature():  # Harness or Dovecot changed: the files are written again
+        refresh()
     cert = system.link_cert(host)
     if cert["changed"]:                                   # Caddy got the certificate since the last look
         system.reload("postfix")
@@ -101,6 +103,10 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
     if why:
         raise MailServerError("unsupported", why, 409)
     foreign = system.foreign_packages()
+    other = [p for p in foreign if p.startswith(("exim4", "sendmail"))]
+    if other:                                             # installing Postfix removes them: nothing to give back
+        raise MailServerError("other_mail_server", f"this machine already has a mail program ({', '.join(other)}): "
+                              "installing Postfix would remove it. Uninstall it first if it is not used.", 409)
     if foreign and not replace:
         raise MailServerError("other_mail_server", f"this machine already has a mail program ({', '.join(foreign)}): "
                               "Harness does not replace it by itself. `maxxing mailserver install DOMAIN --replace` "
@@ -140,6 +146,7 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
             system.reload("postfix")
             system.reload("dovecot")
         system.install_timer()
+        store.set_setting("rendered", system.signature())
     except BaseException:
         try:
             caddy.remove_site(system.SITE)
@@ -151,6 +158,24 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
            "sending": {"checked": int(time.time()), "outbound25": checks.outbound25(), "ptr": checks.ptr(ip, host)}})
     store.set_setting("ready", "1")
     return {**status(), "pointed": pointed}
+
+
+def refresh() -> dict:
+    """Run every day (and by `maxxing mailserver refresh`): point to the certificate Caddy holds now, and write the
+    configuration again when Dovecot or Harness changed since. {certificate, rewritten}."""
+    _need()
+    host = store.host()
+    rewritten = store.setting("rendered") != system.signature()
+    if rewritten:
+        system.render(host)
+        system.start()
+        system.install_timer()
+        store.set_setting("rendered", system.signature())
+    cert = system.link_cert(host)
+    if cert["changed"] or not rewritten:                  # a renewed certificate is read again
+        system.reload("postfix")
+        system.reload("dovecot")
+    return {"certificate": "valid" if cert["real"] else "temporary", "rewritten": rewritten}
 
 
 def uninstall(purge: bool = False) -> None:

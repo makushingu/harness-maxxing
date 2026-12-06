@@ -245,16 +245,29 @@ def link_cert(host: str) -> dict:
     return {"real": real, "changed": changed}
 
 
+def signature() -> str:
+    """What the configuration files were written for: the templates and the Dovecot version (2.3 and 2.4 do not read
+    the same file). When it changes, they are written again."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(CONF.iterdir()):
+        h.update(f.name.encode() + f.read_bytes())
+    major, minor = dovecot_version()
+    return f"{major}.{minor}-{h.hexdigest()[:16]}"
+
+
 def install_timer() -> None:
-    """Once a week the daemons load the certificate again (Caddy renews it a month before it ends)."""
+    """Every day `maxxing mailserver refresh`: the certificate Caddy renewed (or got from another authority), and the
+    configuration written again after an upgrade of Dovecot or of Harness."""
     if dry():
         return
+    from ..crons import maxxing_bin
     unit = Path("/etc/systemd/system")
     (unit / f"{TIMER}.service").write_text(
-        "[Unit]\nDescription=Harness Maxxing mail server: load the renewed certificate\n\n[Service]\nType=oneshot\n"
-        "ExecStart=/bin/systemctl reload postfix dovecot\n")
+        "[Unit]\nDescription=Harness Maxxing mail server: certificate and configuration up to date\n\n[Service]\n"
+        f"Type=oneshot\nExecStart={maxxing_bin()} mailserver refresh\n")
     (unit / f"{TIMER}.timer").write_text(
-        "[Unit]\nDescription=Harness Maxxing mail server: weekly certificate reload\n\n[Timer]\nOnCalendar=weekly\n"
+        "[Unit]\nDescription=Harness Maxxing mail server: daily refresh\n\n[Timer]\nOnCalendar=daily\n"
         "RandomizedDelaySec=6h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n")
     _sh("systemctl", "daemon-reload")
     _sh("systemctl", "enable", "--now", f"{TIMER}.timer")
@@ -390,14 +403,17 @@ def uninstall(purge: bool = False) -> None:
         before = json.loads(_was_on().read_text())
     except (OSError, ValueError):
         before = []
-    if before:
+    if before:                                             # (the list stays: true again for a next install)
         _sh("systemctl", "enable", "--now", *before, timeout=120)
-    _was_on().unlink(missing_ok=True)
     if purge:
         ours = _ours().exists()
+        was_on = _was_on().read_text() if _was_on().exists() else None
         shutil.rmtree(store.root(), ignore_errors=True)
         if ours:                                           # the packages stay, and stay ours for a next install
             claim()
+        if was_on is not None:                             # and the mail server that was there before is known
+            _was_on().parent.mkdir(parents=True, exist_ok=True)
+            _was_on().write_text(was_on)
     else:
         for name in DB_FILES:                              # no database = not installed; the mail stays
             f = store.root() / name

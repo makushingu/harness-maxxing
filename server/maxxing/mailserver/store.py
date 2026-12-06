@@ -7,12 +7,14 @@ certs/, www/. It is outside the state folder because the mail daemons, which run
 from __future__ import annotations
 
 import base64
+import fcntl
 import os
 import re
 import secrets
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -264,7 +266,10 @@ def _reserved(c: sqlite3.Connection, dom: str) -> None:
 
 def add_mailbox(address: str, password: str | None = None, name: str = "") -> dict:
     """A new mailbox. The password (generated when none is given) comes back once, in `password`."""
-    address, _local, dom = clean_address(address)
+    address, local, dom = clean_address(address)
+    if "+" in local:                                      # Dovecot reads ann+news@ as ann@ (its address extension)
+        raise MailServerError("invalid", f"a mailbox has no + in its name ({address}): ann+news@ already reaches ann@; "
+                              "make it an alias")
     password = password or new_password()
     h = hash_password(password)
     with db() as c:
@@ -354,7 +359,7 @@ def _write(path: Path, text: str, mode: int = 0o644, group: str | None = None) -
             return False
     except FileNotFoundError:
         pass
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "w") as f:
         f.write(text)
@@ -382,7 +387,15 @@ def _drop_relay() -> dict[str, str]:
 
 
 def apply(reload: bool = True) -> dict:
-    """Write the maps from the database and tell the daemons that read them. {postfix, dkim}: what changed."""
+    """Write the maps from the database and tell the daemons that read them. {postfix, dkim}: what changed.
+    One at a time, across processes too (the page and the CLI): else the older maps could be written last."""
+    etc().mkdir(parents=True, exist_ok=True)
+    with open(etc() / ".apply.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _apply(reload)
+
+
+def _apply(reload: bool) -> dict:
     dkim_dir().mkdir(parents=True, exist_ok=True)
     with db() as c:
         domains = c.execute("SELECT * FROM domains ORDER BY name").fetchall()
@@ -408,6 +421,11 @@ def apply(reload: bool = True) -> dict:
     # domain would get nothing and the catch-all everything
     catch = {a["source"][1:] for a in aliases if a["source"].startswith("@")}
     own = [f"{b['address']} {b['address']}\n" for b in boxes if b["domain"] in catch]
+    # the server's own notices (bounces it could not deliver, mail to root) go to postmaster@<mail name>: without
+    # these lines they would loop back to this server and be lost
+    h, names = setting("host"), [d["name"] for d in sorted(domains, key=lambda d: (d["created"] or 0, d["name"]))]
+    if h and names and h not in names:
+        own += [f"{u}@{h} postmaster@{names[0]}\n" for u in ("postmaster", "root", "abuse")]
     changed |= _write(e / "aliases", "".join(own) + "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
     changed |= _write(e / "senders", "".join(f"{k} {','.join(v)}\n" for k, v in sorted(senders.items())))
     _write(e / "passwd", "".join(x + "\n" for x in passwd), 0o640, "dovecot")

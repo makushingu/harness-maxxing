@@ -12,11 +12,14 @@ from . import cli
 def _configure(p) -> None:
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("status", help="installed? services, sending, domains")
+    sub.add_parser("refresh", help="the renewed certificate, and the configuration written again after an upgrade "
+                   "(run every day by itself)")
     ins = sub.add_parser("install", help="install the mail server for a domain (packages, mail.<domain>, certificate)")
     ins.add_argument("domain")
     ins.add_argument("--host", help="the server's mail name (default: mail.<domain>)")
-    ins.add_argument("--replace", action="store_true", help="take over mail programs already on the machine (their "
-                     "configuration is kept aside)")
+    ins.add_argument("--replace", action="store_true", help="take over a Postfix, Dovecot or OpenDKIM already on the "
+                     "machine (its configuration is kept aside, put back by uninstall; Exim and Sendmail are never "
+                     "taken over)")
     un = sub.add_parser("uninstall", help="stop the mail server (the mail stays on disk)")
     un.add_argument("--purge", action="store_true", help="delete the mail and the keys too")
     un.add_argument("--yes", action="store_true")
@@ -112,6 +115,11 @@ def _handler(a) -> int:
         if a.action == "status":
             st = mailserver.status()
             _json(st) if a.json else _status(st)
+            return 0
+        if a.action == "refresh":
+            r = mailserver.refresh()
+            _json(r) if a.json else print(f"certificate {r['certificate']}"
+                                          + ("; configuration written again" if r["rewritten"] else ""))
             return 0
         if a.action == "install":
             print("installing Postfix, Dovecot and OpenDKIM (a minute or two)...", file=sys.stderr)

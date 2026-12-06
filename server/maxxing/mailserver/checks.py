@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -23,15 +24,35 @@ def _txt(c: httpx.Client, name: str) -> list[str]:
     return ["".join(p for p in x.split('"') if p.strip()) if '"' in x else x for x in _q(c, name, "TXT")]
 
 
+_egress: dict = {}
+
+
+def _egress_ipv4() -> str | None:
+    """The address other machines see when this one goes out (Cloudflare's trace), kept 10 minutes."""
+    if time.time() - _egress.get("at", 0) < 600:
+        return _egress.get("ip")
+    ip = None
+    try:
+        r = httpx.get("https://1.1.1.1/cdn-cgi/trace", timeout=4)
+        found = next((x[3:] for x in r.text.splitlines() if x.startswith("ip=")), "")
+        ip = found if found and ipaddress.ip_address(found).version == 4 and ipaddress.ip_address(found).is_global \
+            else None
+    except (httpx.HTTPError, ValueError):
+        pass
+    _egress.update(at=time.time(), ip=ip)
+    return ip
+
+
 def public_ipv4() -> str | None:
-    """This server's public IPv4, as other machines see it (the address of the default route)."""
+    """This server's public IPv4, as other machines see it: the address of the default route, or - behind the 1:1
+    address translation of clouds such as AWS, Google Cloud, Azure, Oracle - the one it goes out with."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("1.1.1.1", 53))
             ip = s.getsockname()[0]
-        return ip if ipaddress.ip_address(ip).is_global else None
     except OSError:
         return None
+    return ip if ipaddress.ip_address(ip).is_global else _egress_ipv4()
 
 
 def _dkim_p(record: str) -> str:
