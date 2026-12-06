@@ -13,8 +13,6 @@ import {
   FolderOpen,
   GripVertical,
   Hash,
-  BellOff,
-  BellRing,
   ListChecks,
   MoreHorizontal,
   Upload,
@@ -107,7 +105,6 @@ import type { TermPlace } from '@/features/terminal/TermDrawer'
 import { absTopicDir, fileQuote, findAgent, fmtCost, placeOptions, topicLabel, topicPathOf } from './util'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
 import { CONTENT_MIME, contentDragLeave, contentDragOver, contentDrop, useContentDrag, type Dropped } from './contentDrag'
-import { useHasPushDevice } from '@/features/notify/push'
 
 export type ColumnVariant = 'column' | 'solo' | 'mobile'
 export { MIN_W }
@@ -1327,12 +1324,10 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [model, setModel] = React.useState('')
   const [effort, setEffort] = React.useState<Effort | ''>('')
   const [planMode, setPlanMode] = React.useState(false)
-  const [push, setPush] = React.useState(true)
-  const phones = useHasPushDevice()
   const copy = useNewCopy(col.path, hasTask(`new:${col.path}`))
   const eng = useActiveEngine()
   const planOk = !eng.caps || eng.caps.plan_mode
-  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }) })
+  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }), copy: copy.want, onCopy: copy.available ? () => copy.toggle(!copy.want) : undefined })
   const composer = React.useRef<ComposerHandle>(null)
   const drop = useFileDrop(col.key, null, composer)
   const mask = useMask()
@@ -1362,7 +1357,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   // The first message (or voice note) creates the session, which then takes the column.
   const start = async (body: { message?: string; client_id?: string; attachments?: string[]; voice?: string }, pending: Parameters<ReturnType<typeof usePending.getState>['add']>[1]) => {
     try {
-      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, push: push ? undefined : false, worktree: copy.value, ...body })
+      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
       made.current = s.id
       const task = takeTask(`new:${col.path}`, body.message || '')
       if (task) void api.post(`/api/tasks/${seg(task)}/session`, { session: s.id }).catch(() => undefined)   // the task follows this session
@@ -1461,7 +1456,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
               </Label>
               <Input id={`title-${col.key}`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('sessions.new.titlePlaceholder')} maxLength={120} autoComplete="off" />
             </div>
-            <NewCopy c={copy} title={title} id={`copy-${col.key}`} />
+            {/* the separate copy (`/worktree`) shows its options once on */}
+            {copy.want && <NewCopy c={copy} title={title} id={`copy-${col.key}`} />}
             <p className="text-[13px] text-muted-foreground">{t('sessions.new.hint')}</p>
           </div>
         </div>
@@ -1480,37 +1476,17 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           toolbar={
             <>
               <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
-              {/* no plan mode with the active engine: greyed with the reason, never hidden */}
-              <Tooltip content={planOk ? t('plan.newHint') : t('engoff.notWith', { engine: eng.caps?.label || eng.id })}>
-                <button
-                  type="button"
-                  aria-pressed={planOk && planMode}
-                  aria-label={t('plan.newLabel')}
-                  disabled={!planOk}
-                  onClick={() => setPlanMode((p) => !p)}
-                  data-testid="new-plan"
-                  className={cn(
-                    'inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:h-10',
-                    planOk && planMode ? 'bg-primary/12 text-primary hover:bg-primary/20' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                >
-                  <ListChecks className="size-3.5" /> <span className="@max-sm:hidden">{t('plan.newLabel')}</span>
-                </button>
-              </Tooltip>
-              {phones && (
-                <Tooltip content={t('sessions.options.pushHint')}>
+              {/* plan mode (`/plan`) shows once on, as in a session: a click turns it off */}
+              {planOk && planMode && (
+                <Tooltip content={t('plan.chipTip')}>
                   <button
                     type="button"
-                    aria-pressed={push}
-                    aria-label={t('sessions.options.push')}
-                    onClick={() => setPush((v) => !v)}
-                    data-testid="new-push"
-                    className={cn(
-                      'inline-flex size-6 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-10',
-                      push ? 'text-foreground hover:bg-accent' : 'text-muted-foreground/60 hover:bg-accent hover:text-foreground',
-                    )}
+                    aria-label={t('plan.chip')}
+                    onClick={() => setPlanMode(false)}
+                    data-testid="new-plan"
+                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-primary/12 px-2 text-xs font-medium whitespace-nowrap text-primary transition-colors outline-none hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10"
                   >
-                    {push ? <BellRing className="size-3.5" /> : <BellOff className="size-3.5" />}
+                    <ListChecks className="size-3.5" /> <span className="@max-sm:hidden">{t('plan.chip')}</span>
                   </button>
                 </Tooltip>
               )}

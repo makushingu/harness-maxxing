@@ -146,8 +146,10 @@ buttons are absent.
 
 ## Separate copy (Code mode)
 
-With **Code mode** on, a new session in a topic that holds a git repository offers **Separate copy**: the session gets
-its own folder and its own branch, so two sessions on the same repository never step on each other.
+With **Code mode** on, a new session in a topic that holds a git repository offers **Separate copy**: type
+`/worktree` in its message box (again to turn it off); its options (repository, base branch, preparation) then show
+above. The session gets its own folder and its own branch, so two sessions on the same repository never step on each
+other.
 
 - **Where**: in the topic, `worktrees/<name>` beside the clone (visible in **Files**; `.worktrees/` when the topic
   folder is itself the repository, so that its tests and tools do not walk into it). Claude works there and still

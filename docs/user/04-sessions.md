@@ -162,7 +162,8 @@ confirm button has the focus: Enter confirms, Escape cancels, the arrows go from
 
 Pick a topic, click **New session**, write your message. The topic picker shows the projects as the list does
 (emoji, and their color when project colors are on), and searches as you type. Under the message box, as in every
-session: the model (and its effort), **Plan mode**, and the bell of mobile notifications when a phone is linked. The session runs in the topic folder, so
+session: the model (and its effort). The rest is a command: type `/` (`/plan` for plan mode, `/worktree` for a
+[separate copy](code#separate-copy-code-mode)); what you turn on shows above the message box or as a chip under it. The session runs in the topic folder, so
 Claude automatically loads the workspace, project and topic memory (see [Memory](memory)).
 A topic has one new-session draft: picking, in a new session, a topic that already has one open takes you to it.
 
@@ -332,8 +333,7 @@ With plan mode on, Claude **changes nothing before you agree**. It reads and exp
 answers with a plan: goal, steps, files concerned, risks and open questions. It cannot write files or run
 commands that modify anything in this mode.
 
-- Turn it on in the session's **…** window, with `/plan` in the message box, or tick **Plan mode** when
-  you start a new session. The composer shows a *Plan mode* chip (click it to leave).
+- Turn it on in the session's **…** window, or with `/plan` in the message box (a new session too). The composer shows a *Plan mode* chip (click it to leave).
 - Once the turn is over, a slim *Plan ready* line appears on top of the composer (waiting messages take
   its place while there are some):
   - **Adjust** (or just write): say what should change - Claude sends the updated plan. Repeat as often as

@@ -15,8 +15,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `mx-sessions` by `merge`; texts `sessions.mode.*`, `sessions.drill.*`, `sessions.view.{groupBy,projects,layout}`,
   `sessions.options`, `sessions.options.blocks` gone).
 - New session column: `TopicPicker` (pages/sessions/TopicPicker.tsx: cmdk groups per project with `data-pc-group` +
-  `pcVars`, so `pcolor.css` styles them like the tree) replaces the Combobox; model, plan mode and push move from the
-  form to the composer `toolbar`.
+  `pcVars`, so `pcolor.css` styles them like the tree) replaces the Combobox; the model moves to the composer `toolbar`, plan mode and the separate copy become
+  commands (`/plan`, new `/worktree`: `SlashActions.copy` / `onCopy`, offered when `useNewCopy().available`), the plan
+  chip shows only once on, `NewCopy` only once wanted; the push toggle is gone from the new session (session menu).
 - Config `short_titles_model` defaults to true (`config.DEFAULT_CONFIG`, `titles.model_enabled`, `/api/claude/status`);
   an explicit false in config.json is kept.
 
