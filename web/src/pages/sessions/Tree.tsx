@@ -412,6 +412,10 @@ function ListHeader({
   const markAll = useMarkAllRead()
   const flat = useSessionsUI((s) => s.listBy === 'session')
   const setListBy = useSessionsUI((s) => s.setListBy)
+  // One chip of All / Sessions only / Favorites / Recent is lit: All = the tree with no filter
+  const picked = show === 'favorites' || show === 'recent'
+  const flatOn = flat && !picked
+  const allOn = !show && !flat
   const chip = (on: boolean) =>
     cn(
       'flex items-center font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
@@ -450,11 +454,11 @@ function ListHeader({
             data-testid="tree-filter"
             data-hscroll-ok={touch ? undefined : true}
           >
-            <button type="button" className={cn(chip(!show), 'px-2.5')} aria-pressed={!show} onClick={() => onShow(null)} aria-label={t('sessions.filter.all')} title={t('sessions.filter.all')} data-testid="chip-all">
+            <button type="button" className={cn(chip(allOn), 'px-2.5')} aria-pressed={allOn} onClick={() => { onShow(null); setListBy('project') }} aria-label={t('sessions.filter.all')} title={t('sessions.filter.all')} data-testid="chip-all">
               <Layers className="size-3.5" />
             </button>
             {/* the list as one list of sessions (no projects or topics), on or off; its sort is in Settings -> Appearance */}
-            <button type="button" className={cn(chip(flat), 'px-2.5')} aria-pressed={flat} onClick={() => setListBy(flat ? 'project' : 'session')} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
+            <button type="button" className={cn(chip(flatOn), 'px-2.5')} aria-pressed={flatOn} onClick={() => { if (picked) onShow(null); setListBy(flatOn ? 'project' : 'session') }} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
               <List className="size-3.5" />
             </button>
             {/* only the starred sessions / only the latest ones (20, then See more); again shows all */}
