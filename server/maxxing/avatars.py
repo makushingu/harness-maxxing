@@ -149,7 +149,10 @@ def remove(sid: str) -> None:
     f = avatars_dir() / f"{sid}.json"
     if not f.is_file():
         raise SpecialError("unknown special character")
-    f.unlink()
+    try:
+        f.unlink()
+    except FileNotFoundError:                     # deleted meanwhile (another request): same answer as unknown
+        raise SpecialError("unknown special character") from None
 
 
 SHIRT = {"y": NECK, "rows": ["...cccCs", "..cccccc", "..cccccc", "..cccccc"]}     # = SHIRT in pixels.ts

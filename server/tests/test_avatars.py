@@ -80,3 +80,19 @@ def test_a_fifo_is_left_out_without_blocking_the_list(mx):
     items, warnings = res[0]
     assert [i["id"] for i in items] == ["robot"]
     assert len(warnings) == 1 and warnings[0].startswith("pipe.json")
+
+
+def test_remove_of_a_file_deleted_meanwhile_is_unknown_not_a_crash(mx, monkeypatch):
+    _put(mx, "robot", ROBOT)
+    f = mx["ws"] / "avatars" / "robot.json"
+    real_is_file = type(f).is_file
+
+    def is_file_then_gone(self):
+        ok = real_is_file(self)
+        if self == f:
+            f.unlink()                                                      # another request deletes it now
+        return ok
+
+    monkeypatch.setattr(type(f), "is_file", is_file_then_gone)
+    with pytest.raises(avatars.SpecialError, match="unknown special character"):
+        avatars.remove("robot")
