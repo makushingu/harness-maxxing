@@ -15,6 +15,9 @@ Improved:
 - **New session like every session.** The model sits under the message box, as in any session; the rest is a command (`/plan`, and the new `/worktree` for a separate copy, whose options show once it is on), so the page is just the topic, an optional title and the message box. The topic picker shows the projects as the list does, with their emoji and color, and searches as you type.
 - **Titles written by Claude by default.** A new session gets a short title naming its subject a few seconds after its first message (one quick call to the smallest model, counted in your Claude plan; Settings -> Engine -> Claude Code turns it off). If you had turned it off yourself, it stays off.
 
+Fixed:
+- **Mail server: the right certificate right after the install.** When the real certificate of the mail name arrived during the install, the IMAP server kept showing the temporary one (or the one of a previous mail name) until the next daily check, so mail apps refused to connect. It now switches at once.
+
 ## 2.1.0 - 2026-12-06
 
 New:

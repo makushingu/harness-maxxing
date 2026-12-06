@@ -218,6 +218,22 @@ def _caddy_cert(host: str) -> tuple[Path, Path] | None:
     return best
 
 
+def _linked_name(d: Path, full: Path) -> str:
+    """The mail name the current certificate link was made for: Caddy's <host>/<host>.crt, or the self-signed one's
+    (written next to it; its subject for one made before that). "" when unknown."""
+    if not full.is_symlink():
+        return ""
+    target = Path(os.readlink(full))
+    if target.name != "selfsigned.crt":
+        return target.stem
+    mark = d / "selfsigned.host"
+    if mark.exists():
+        return mark.read_text().strip()
+    code, out = _sh("openssl", "x509", "-noout", "-subject", "-in", str(target))
+    m = re.search(r"CN\s*=\s*([^,/\s]+)", out) if code == 0 else None
+    return m.group(1) if m else ""
+
+
 def link_cert(host: str) -> dict:
     """Point certs/fullchain.pem and privkey.pem to Caddy's certificate of the mail name (the daemons open them as
     root, and Caddy renews in place); a self-signed one until Caddy has it. {real, changed}."""
@@ -225,16 +241,18 @@ def link_cert(host: str) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     full, priv = d / "fullchain.pem", d / "privkey.pem"
     src = _caddy_cert(host)
+    changed = False
     if not src:
-        if full.exists() and priv.exists():
+        if full.exists() and priv.exists() and _linked_name(d, full) == host:
             return {"real": False, "changed": False}
         code, out = _sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90", "-subj",
                         f"/CN={host}", "-keyout", str(d / "selfsigned.key"), "-out", str(d / "selfsigned.crt"))
         if code != 0:
             raise MailServerError("install_failed", "no temporary certificate: " + out[-200:], 500)
+        (d / "selfsigned.host").write_text(host)
         src = (d / "selfsigned.crt", d / "selfsigned.key")
+        changed = True                                    # a new self-signed one at the same path: read it again
     real = src[0].name != "selfsigned.crt"
-    changed = False
     for link, target in ((full, src[0]), (priv, src[1])):
         if not (link.is_symlink() and Path(os.readlink(link)) == target):
             tmp = link.with_name(link.name + ".new")

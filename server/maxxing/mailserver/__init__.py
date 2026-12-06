@@ -138,11 +138,7 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
         except caddy.CaddyError as e:                     # no Caddy here: the temporary certificate stays
             if e.code != "exists":
                 store.set_setting("certificate_note", str(e)[:300])
-        for _ in range(12 if pointed.get("done") and not system.dry() else 0):   # the certificate, up to a minute
-            if system.link_cert(host)["real"]:
-                break
-            time.sleep(5)
-        if system.link_cert(host)["changed"]:
+        if _await_certificate(host, 12 if pointed.get("done") and not system.dry() else 0):
             system.reload("postfix")
             system.reload("dovecot")
         system.install_timer()
@@ -158,6 +154,19 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
            "sending": {"checked": int(time.time()), "outbound25": checks.outbound25(), "ptr": checks.ptr(ip, host)}})
     store.set_setting("ready", "1")
     return {**status(), "pointed": pointed}
+
+
+def _await_certificate(host: str, tries: int) -> bool:
+    """Wait for Caddy's certificate of the mail name (5 s per try) and point to it. True when the links changed since
+    the daemons were started, on any call: they must read it again."""
+    changed = False
+    for _ in range(tries):
+        cert = system.link_cert(host)
+        changed |= cert["changed"]
+        if cert["real"]:
+            break
+        time.sleep(5)
+    return system.link_cert(host)["changed"] or changed
 
 
 def refresh() -> dict:

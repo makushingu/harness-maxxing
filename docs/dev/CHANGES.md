@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Mail server: `install()` reloads postfix + dovecot when any `link_cert` after `start()` changed the links (new
+  `_await_certificate`; the waiting loop's `changed` was dropped). `system.link_cert` keeps existing links only when they
+  are of the same mail name (`_linked_name`: Caddy file name, `certs/selfsigned.host`, else the self-signed CN), else
+  writes a self-signed one for the new name and returns `changed`.
 - Tabs: `useTabDrag` (pages/sessions/Tabs.tsx): pointer drag of a chip (mouse after 5 px, touch after a 350 ms press,
   `touchmove` held so the bar does not scroll), drop = `moveBeside` the chip under the pointer (first / last past the ends).
 - Sessions list: `ViewMenu` (Tree.tsx) removed; `listBy` is a chip of `ListHeader` after *All* (`chip-sessions-only`); `SessionShow` gains `favorites` / `recent` (chips `chip-favorites`, `chip-recent`); any `show` renders `FlatView` with a forced sort (favorites A -> Z, the others latest first; Recent 20 at a time) instead of the narrowed tree; `TopBlocks` and the store `showFavorites` / `showRecent` / `recentCount` / `setBlocks` / `RECENT_COUNTS` are gone (dropped from `mx-sessions` by `merge`); its other choices moved to `SessionListCard` (settings/sections/Appearance.tsx),

@@ -76,6 +76,31 @@ def test_the_certificate_of_caddy_is_used_as_soon_as_it_exists(ms, monkeypatch, 
     assert os.readlink(store.root() / "certs" / "privkey.pem") == str(certs / "mail.example.com.key")
 
 
+def test_the_certificate_found_while_waiting_reloads_the_daemons(ms, monkeypatch):
+    calls = iter([{"real": False, "changed": False}, {"real": True, "changed": True}, {"real": True, "changed": False}])
+    monkeypatch.setattr(system, "link_cert", lambda host: next(calls))
+    monkeypatch.setattr(mailserver.time, "sleep", lambda s: None)
+    assert mailserver._await_certificate("mail.example.com", 12)      # changed in the loop, not on the last call
+    monkeypatch.setattr(system, "link_cert", lambda host: {"real": True, "changed": False})
+    assert not mailserver._await_certificate("mail.example.com", 12)
+
+
+def test_a_new_mail_name_never_keeps_the_certificate_of_the_old_one(ms, tmp_path):
+    old = tmp_path / "_system" / "caddy-certs" / "acme" / "mail.old.com"
+    old.mkdir(parents=True)
+    (old / "mail.old.com.crt").write_text("crt")
+    (old / "mail.old.com.key").write_text("key")
+    d = store.root() / "certs"
+    assert system.link_cert("mail.old.com") == {"real": True, "changed": True}
+    assert system.link_cert("mail.new.com") == {"real": False, "changed": True}   # a self-signed one of the new name
+    assert os.readlink(d / "fullchain.pem") == str(d / "selfsigned.crt")
+    assert (d / "selfsigned.host").read_text() == "mail.new.com"
+    (d / "selfsigned.crt").write_text("crt")                                   # what openssl writes (dry here)
+    (d / "selfsigned.key").write_text("key")
+    assert system.link_cert("mail.new.com") == {"real": False, "changed": False}
+    assert system.link_cert("mail.other.com")["changed"]                          # nor the self-signed one of another
+
+
 def test_mailboxes_aliases_and_the_maps(ms):
     mailserver.install("example.com")
     a = store.add_mailbox("Ann@Example.com", name="Ann")
