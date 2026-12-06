@@ -31,6 +31,7 @@ class V3Device:
         self.store: dict[str, bytes] = {}                          # bundles: files kept by SHA-256
         self.socks: dict[int, socket.socket] = {}
         self.local_port = 0                                        # a model server "of the computer"
+        self.lie = False                                           # announce a size of 0 for every file read
         self.lock = threading.Lock()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -112,7 +113,8 @@ class V3Device:
                     continue
                 b = self.files[key]
                 part = b[msg["offset"]:msg["offset"] + 5]           # small chunks: several requests
-                self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(), "size": len(b),
+                self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(),
+                           "size": 0 if self.lie else len(b),
                            "eof": msg["offset"] + len(part) >= len(b)})
             elif t == "stream" and msg.get("kind") == "local":
                 if msg.get("port") != 11434:
@@ -147,6 +149,23 @@ class V3Device:
 
 def _dev(c, did) -> dict:
     return next(d for d in c.get("/api/devices").json()["devices"] if d["id"] == did)
+
+
+def test_get_file_stops_at_the_limit_even_when_the_app_announces_less(dv, monkeypatch):
+    """The size a device announces is not trusted: the bytes written count too."""
+    from maxxing.devices import tools
+    monkeypatch.setattr(tools, "FILE_MAX", 20)
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "terminal"])
+        _online(dv, did)
+        tok = turns.write_turn("sess01", T)
+        d.files["~/big.bin"] = b"y" * 50
+        d.lie = True
+        r = _call(dv, "sess01", "get_file", {"device": did, "src": "~/big.bin", "dest": "got/big.bin"}, tok)
+        assert r.get("isError") and "too large" in _text(r), r
+        assert not (config.workspace() / T / "got" / "big.bin").exists()
 
 
 def test_modes_and_older_apps():
@@ -426,7 +445,18 @@ def test_a_terminal_without_the_browser_never_becomes_control(dv):
     migrated to Control. It becomes View only, and the feed says how to get the terminal back."""
     from maxxing import feed
     dev = {"id": "dev_0123abcd", "name": "Laptop", "mode": "control", "functions": ["screen", "terminal"]}
-    assert store._mode_of_functions(dev) == "view"
-    assert store._mode_of_functions(dev) == "view"
+    assert store._mode_of_functions(dict(dev)) == "view"
+    config.write_json(store._path(), {"devices": [dev], "invites": []}, mode=0o600)
+    posts = []
+    real = feed.post
+    feed.post = lambda *a, **k: posts.append(a) or real(*a, **k)
+    try:
+        for _ in range(5):                         # migrated and saved at the first read, told once
+            assert next(x for x in store.load()["devices"] if x["id"] == dev["id"])["mode"] == "view"
+    finally:
+        feed.post = real
+    assert len(posts) == 1
+    saved = json.loads(store._path().read_text())["devices"][0]
+    assert saved["mode"] == "view" and "functions" not in saved
     told = [e for e in feed.list_events()["events"] if "Laptop is now View only" in e["title"]]
     assert len(told) == 1

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 
 from maxxing import config, search
 from maxxing.sessions import store
@@ -89,6 +90,22 @@ def test_a_memory_archive_bigger_than_a_plain_file_is_still_found(client, mx):
     search.refresh(deep=True)
     hits = client.get("/api/search", params={"q": "zanzibarite"}).json()["results"]
     assert [h["title"] for h in hits] == ["memory-archive.md"] and hits[0]["kind"] == "memory"
+
+
+def test_a_long_memory_file_answers_fast_with_its_excerpt(client, mx):
+    """snippet() costs the square of the text's size: a 3 MB memory-archive.md held every search ~15 s."""
+    d = config.workspace() / "projects" / "acme"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "memory-archive.md").write_text("# Archive\n" + "- old fact about the zanzibarite rollout\n" * 75_000)
+    search.refresh(deep=True)
+    t0 = time.perf_counter()
+    hits = search.search("zanzibarite")["results"]
+    assert time.perf_counter() - t0 < 2.5
+    assert [h["title"] for h in hits] == ["memory-archive.md"]
+    snip = hits[0]["snippet"]
+    assert "\x02zanzibarite\x03" in snip and len(snip.split()) <= 20, snip
+    assert "the \x02zanzibarite\x03 rollout" in search._excerpt("an old fact about the zanzibarite rollout", "Zanz", 8)
+    assert search._excerpt("nothing here at all", "zz", 2) == "nothing here…"
 
 
 def test_query_parsing():

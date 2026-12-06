@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Check, FileQuestion, Play, Scissors, Settings2, Trash2, Wrench, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
-import { api, errorMessage, seg } from '@/lib/api'
+import { ApiError, api, errorMessage, seg } from '@/lib/api'
 import { clip, fmtDate } from '@/lib/format'
 import { qk, usePatchTask, useDeleteTask, useSettings, useTopics } from '@/lib/queries'
 import type { Task, TaskInput, TaskPriority, TaskProject, TaskStatus } from '@/lib/types'
@@ -36,7 +36,7 @@ import {
   usePresentation,
 } from '@/components/ui'
 import { Combobox } from '@/components/ui/combobox'
-import { PRIORITIES, PRIORITY_KEY, STATUSES, STATUS_KEY, addDays, allLabels, dueState, todayISO } from './model'
+import { PRIORITIES, PRIORITY_KEY, STATUSES, STATUS_KEY, addDays, afterOptions, allLabels, dueState, todayISO } from './model'
 import { LabelChip, PriorityIcon, ProjectDot, WorkBadge, workState } from './parts'
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import { giveTask } from '@/lib/taskStart'
@@ -175,8 +175,8 @@ function TaskEditor({
         // drawer already closed: plain request + refresh
         try {
           await api.patch(`/api/tasks/${seg(task.id)}`, b)
-        } catch {
-          toast.error(t('tasks.saveFailed'))
+        } catch (e) {
+          toast.error(e instanceof ApiError && e.status === 400 ? errorMessage(e) : t('tasks.saveFailed'))
           return false
         }
         await qc.invalidateQueries({ queryKey: qk.tasks })
@@ -187,8 +187,9 @@ function TaskEditor({
         await patch.mutateAsync({ id: task.id, ...b })
         if (mounted.current) setState('saved')
         return true
-      } catch {
+      } catch (e) {
         if (mounted.current) setState('error')
+        if (e instanceof ApiError && e.status === 400) toast.error(errorMessage(e))   // a refused value says why
         return false
       }
     },
@@ -406,7 +407,7 @@ function TaskEditor({
             <Combobox
               value=""
               onChange={(v) => v && void save({ after: [...(task.after || []).filter((x) => tasks.some((y) => y.id === x)), v] })}
-              options={tasks.filter((x) => x.id !== task.id && !(task.after || []).includes(x.id)).map((x) => ({ value: x.id, label: mask(x.title, 8) }))}
+              options={afterOptions(task, tasks).map((id) => ({ value: id, label: mask(tasks.find((x) => x.id === id)?.title || '', 8) }))}
               placeholder={t('tasks.addAfter')}
               searchPlaceholder={t('tasks.searchTask')}
               aria-label={t('tasks.field.after')}

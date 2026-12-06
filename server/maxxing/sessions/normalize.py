@@ -142,12 +142,16 @@ def normalize(ev: dict) -> list[dict]:
 def _finite(v: Any) -> bool:
     """False for a value holding a number that cannot be sent as JSON (a hand-edited 1e999 or NaN, at any depth):
     its item is skipped, the rest of the thread is served."""
-    if isinstance(v, float):
-        return math.isfinite(v)
-    if isinstance(v, dict):
-        return all(_finite(x) for x in v.values())
-    if isinstance(v, list):
-        return all(_finite(x) for x in v)
+    stack = [v]                                         # iterative: a deeply nested item is not dropped by a RecursionError
+    while stack:
+        x = stack.pop()
+        if isinstance(x, float):
+            if not math.isfinite(x):
+                return False
+        elif isinstance(x, dict):
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
     return True
 
 

@@ -1347,3 +1347,23 @@ def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):
     assert out == ["NotAllowedError", None, 1]
     src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
     assert "heard === 0) fail(" in src and "unlockedAudio()" in src
+
+
+def test_a_chart_scale_stays_finite_at_the_ends_of_the_float_range(tmp_path):
+    """1.7e308 made a max of Infinity, 5e-324 a max of 0: the chart drew NaN coordinates."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts",
+                  "return [[1.7e308], [-1.7e308], [5e-324], [3, 1.7e308]].map((v) => m.chartScale(v))")
+    for sc in out:
+        assert isinstance(sc["min"], (int, float)) and isinstance(sc["max"], (int, float)), out   # null = not finite
+        assert sc["max"] > sc["min"] and all(isinstance(t, (int, float)) for t in sc["ticks"]), out
+
+
+def test_after_offers_no_task_that_already_waits_for_this_one(tmp_path):
+    """A waits for B, C waits for A: B's "After" offered A and C, and the server refused both (a loop)."""
+    out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", """
+        const ts = [{id: 'A', after: ['B']}, {id: 'B', after: []}, {id: 'C', after: ['A']}, {id: 'D'}]
+        const many = Array.from({length: 21}, (_, i) => ({id: 'x' + i, after: []}))
+        return [m.afterOptions(ts[1], ts), m.afterOptions(ts[0], ts),
+                m.afterOptions({id: 'y', after: many.slice(0, 20).map((x) => x.id)}, [...many, {id: 'y'}])]""")
+    assert out == [["D"], ["D"], []]
+

@@ -89,19 +89,28 @@ def _list(v: Any) -> list:
 
 def load() -> dict:
     """devices.json, with the shapes the code relies on: lists of dicts, a text name (a hand-edited file must not
-    break every device call)."""
+    break every device call). The switches of before the modes are migrated once: the file is saved at once and
+    the notice of a narrowed device posted then, never again at each read."""
+    with _lock:
+        return _load()
+
+
+def _load() -> dict:
     d = config.read_json(_path(), {}) or {}
     if not isinstance(d, dict):
         d = {}
     raw = {k: d.get(k) for k in ("devices", "invites")}
     d["devices"] = [x for x in _list(d.get("devices")) if isinstance(x, dict) and ID_RE.match(str(x.get("id") or ""))]
     bad_scope = False
+    migrated: list[dict] = []
+    narrowed: list[dict] = []
     for x in d["devices"]:
         if not isinstance(x.get("name"), str):
             x["name"] = _text(x.get("name"), NAME_MAX)
         if "functions" in x:                           # switches of before the modes: never wider than they were
-            x["mode"] = _mode_of_functions(x)
+            x["mode"] = _mode_of_functions(x, narrowed)
             del x["functions"]
+            migrated.append(x)
         if "scope" in x:                               # `"*" in scope` on a text or a dict would match a part of it
             scope = [v for v in _list(x["scope"]) if isinstance(v, str)]
             if scope != x["scope"]:
@@ -110,10 +119,18 @@ def load() -> dict:
     # entries left out (a dict of devices instead of a list...): save() keeps a copy of the file before writing it
     if bad_scope or any(v and (not isinstance(v, list) or len(v) != len(d[k])) for k, v in raw.items()):
         d["_dropped"] = True
+    if migrated:
+        try:
+            save(d)
+        except OSError:
+            log.exception("devices: could not save the migrated modes")
+            return d
+        for x in narrowed:
+            _tell_narrowed(x)
     return d
 
 
-def _mode_of_functions(dev: dict) -> str:
+def _mode_of_functions(dev: dict, narrowed: list | None = None) -> str:
     """A device paired before the modes kept its own switches (`functions`): the mode that allows no more than they
     did. Control only with the terminal and the browser on (Control lends the browser too), Power with the browser,
     else View only; a View only device stays so. The terminal without the browser has no mode of its own: View only,
@@ -125,7 +142,8 @@ def _mode_of_functions(dev: dict) -> str:
     if "terminal" in f and "browser" in f:
         return "control" if dev.get("mode") in (None, "control") else str(dev.get("mode"))
     if "terminal" in f:
-        _tell_narrowed(dev)
+        if narrowed is not None:
+            narrowed.append(dev)
         return "view"
     return "power" if "browser" in f else "view"
 

@@ -364,3 +364,15 @@ def test_a_split_without_a_usable_block_fails_and_can_be_dropped(client, code, m
     assert "split" not in _task(client, t["id"]) or not _task(client, t["id"])["split"]
     assert taskflow.split_items('```tasks\n{"tasks": [{"title": ""}]}\n```') is None
     assert client.post("/api/tasks", json={"title": "No topic"}).json()["id"]
+
+
+def test_a_hand_edited_split_reads_in_the_shape_the_sheet_uses():
+    """The sheet read it.after.length and items.map: an item without `after` or `items` as a dict broke its render."""
+    from maxxing.api import tasks as board
+    t = board._norm_task({"id": "t1", "title": "x", "split": {"state": "ready", "items": [
+        {"title": "a"}, "junk", {"title": "b", "notes": 3, "after": [0, 1, 5, True, "0"]}]}})
+    assert t["split"]["items"] == [{"title": "a", "notes": "", "after": []}, {"title": "b", "notes": "3", "after": [0]}]
+    assert board._norm_task({"id": "t1", "split": {"state": "ready", "items": {}}})["split"]["items"] == []
+    assert board._norm_task({"id": "t1", "split": "oops"})["split"] is None
+    assert board._norm_task({"id": "t1", "split": {"state": "running"}})["split"] == {"state": "running"}
+

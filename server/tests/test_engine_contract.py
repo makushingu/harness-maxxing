@@ -338,6 +338,17 @@ def test_non_finite_number_at_any_depth_drops_only_its_item():
         assert {"hi", "hello", "old"} <= {e.get("text") for e in evs}, line
 
 
+def test_deeply_nested_item_is_still_served_and_a_deep_nan_still_dropped():
+    """The finiteness check used to recurse: an item nested ~500 levels deep hit a RecursionError and vanished."""
+    deep = '{"a":' * 600 + '1' + '}' * 600
+    nan = '{"a":' * 600 + 'NaN' + '}' * 600
+    head = json.dumps({"type": "mx_user", "text": "hi", "at": 1.0})
+    ok = normalize.normalize_lines([head, '{"v":2,"type":"tool_use","id":"t","name":"X","kind":"other","input":' + deep + '}'])
+    assert [e["type"] for e in ok][-1] == "tool_use"
+    bad = normalize.normalize_lines([head, '{"v":2,"type":"tool_use","id":"t","name":"X","kind":"other","input":' + nan + '}'])
+    assert "tool_use" not in [e["type"] for e in bad]
+
+
 def test_claude_code_says_when_a_compaction_starts_and_ends():
     """A compaction in the middle of a turn may take a minute: its start is a note the page shows as the activity."""
     start = claude_code.translate({"type": "system", "subtype": "status", "status": "compacting"})

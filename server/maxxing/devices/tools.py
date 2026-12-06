@@ -677,7 +677,7 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
                 r = await _file_req(did, {"t": "file_read", "path": src, "offset": off, "len": FILE_CHUNK})
                 data = base64.b64decode(str(r.get("data") or ""), validate=False)
                 size = int(r.get("size") or 0)
-                if size > FILE_MAX:
+                if size > FILE_MAX or off + len(data) > FILE_MAX:    # an app may announce less than it sends
                     raise Refused("That file is too large (4 GB at most).")
                 await asyncio.to_thread(f.write, data)
                 off += len(data)

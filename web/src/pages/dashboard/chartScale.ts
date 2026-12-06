@@ -3,7 +3,9 @@ export function niceMax(v: number) {
   if (v <= 0) return 1
   const p = 10 ** Math.floor(Math.log10(v))
   const n = v / p
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p
+  const r = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p
+  // the ends of the float range: 1.7e308 rounds up to Infinity, 5e-324 has a power of ten of 0: the value itself
+  return Number.isFinite(r) && r >= v ? r : v
 }
 
 /** A point's value as a number: a number, or a number written as text ("40", what a shell or jq extension often
