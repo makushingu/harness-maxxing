@@ -108,19 +108,19 @@ The top of the list is the same on a computer and on a phone:
   **Sessions** entry of the sidebar: the sessions working right now, and the answers you have not read yet (green,
   red when one of them ended in error). Click a counter to show only those sessions (unfolded), click it again for
   all of them; a counter at 0 is hidden. On a computer, **Open all** opens them next to the columns already open.
-- **Display** (the sliders icon at the end of the chips): every display choice in one menu.
-  - **Group by**: **Projects and topics** (the default: the tree) or **Sessions only**: every session in one
-    list, whatever its project, sorted as you choose (**most used** first by default: the sessions you talk to
-    the most lately come first; then recent activity, A → Z, creation date). One line each: the title and its
-    `# topic` on the right; hover it for `project › topic`.
-  - **Show projects as**: **Tree** (projects, topics, sessions, each folds; drag a project or a topic within its
-    project to reorder, drag a session onto another topic to move it, or above or below another session of its
-    own topic to choose its place - see [below](#the-order-of-the-sessions-in-a-topic)) or **One level at a time** (the projects;
-    click one for its topics, a topic for its sessions; the small arrow at the top goes back one level).
-    **Fold all folders** / **Unfold all folders** (tree only).
-  - **Blocks on top**: tick **Favorites** and **Recent** to show them at the top of the list, and how many
-    recent sessions to show (3, 5, 10 or 20). The Favorites block only shows once you have a favorite.
-  - **New project**.
+- **Fold all** / **Unfold all** (the arrows at the end of the chips, tree only): every folder in one click.
+
+Drag a project or a topic within its project to reorder, drag a session onto another topic to move it, or above or
+below another session of its own topic to choose its place (see [below](#the-order-of-the-sessions-in-a-topic)).
+**New project** is in the menu of any project.
+
+**How the list looks** is chosen once, in Settings -> Appearance -> **Sessions list** (saved in this browser):
+- **Sessions only**: every session in one list, whatever its project, sorted as you choose (**most used** first by
+  default: the sessions you talk to the most lately come first; then recent activity, A → Z, creation date). One line
+  each: the title and its `# topic` on the right; hover it for `project › topic`. Off (the default): the tree of
+  projects, topics and sessions.
+- **Favorites** and **Recent**: blocks at the top of the list, and how many recent sessions to show (3, 5, 10 or
+  20). The Favorites block only shows once you have a favorite.
 
 With a mouse, the **+** (new session in this topic) and **…** of a row show when you hover it, in place of its
 counters; on a touch screen **+** stays visible and a long press opens the menu.
@@ -160,15 +160,17 @@ confirm button has the focus: Enter confirms, Escape cancels, the arrows go from
 
 ## Starting a session
 
-Pick a topic, click **New session**, write your message. The session runs in the topic folder, so
+Pick a topic, click **New session**, write your message. The topic picker shows the projects as the list does
+(emoji, and their color when project colors are on), and searches as you type. Under the message box, as in every
+session: the model (and its effort), **Plan mode**, and the bell of mobile notifications when a phone is linked. The session runs in the topic folder, so
 Claude automatically loads the workspace, project and topic memory (see [Memory](memory)).
 A topic has one new-session draft: picking, in a new session, a topic that already has one open takes you to it.
 
-**Its title** is short: the start of the message shows at once, then a shortened title replaces it (greetings and
-"can you…" removed, cut on a word): "Tu vas me créer une session d'automatisation de E-ink" becomes *Créer une
-session d'automatisation*. With **Titles written by Claude** on (Settings -> Engine -> Claude Code, off by default: one quick call
-to the smallest model per new session, counted in your Claude plan), the title names the subject instead -
-*Automatisation E-ink* - a few seconds later (if the call fails, the message is shortened). The same goes for a session started from Telegram (its thread is renamed too) and for an empty session
+**Its title** is chosen by Claude: the start of the message shows at once, then, a few seconds later, a short title
+naming the subject replaces it - *Automatisation E-ink* (**Titles written by Claude**, Settings -> Engine -> Claude
+Code, on by default: one quick call to the smallest model per new session, counted in your Claude plan). If the call
+fails, or with that option off, the message is shortened instead (greetings and "can you…" removed, cut on a word):
+"Tu vas me créer une session d'automatisation de E-ink" becomes *Créer une session d'automatisation*. The same goes for a session started from Telegram (its thread is renamed too) and for an empty session
 on its first message. A title you typed, a Telegram thread you named, or a rename made meanwhile, is never replaced. Turn it off in Settings -> Engine -> Claude Code
 (**Short session titles**): the title is then the start of the first message.
 

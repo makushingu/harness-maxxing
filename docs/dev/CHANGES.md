@@ -9,6 +9,17 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
 
+- Sessions list: `ViewMenu` (Tree.tsx) removed; its choices moved to `SessionListCard` (settings/sections/Appearance.tsx),
+  the header keeps `FoldButton` (tree only), "New project" joins `ProjectMenuItems`. The `drill` layout is removed
+  (`DrillView`, `DrillHeader`, `DrillRow`, store `treeMode` / `drill` / `TREE_MODES`, dropped from the persisted
+  `mx-sessions` by `merge`; texts `sessions.mode.*`, `sessions.drill.*`, `sessions.view.{groupBy,projects,layout}`,
+  `sessions.options`, `sessions.options.blocks` gone).
+- New session column: `TopicPicker` (pages/sessions/TopicPicker.tsx: cmdk groups per project with `data-pc-group` +
+  `pcVars`, so `pcolor.css` styles them like the tree) replaces the Combobox; model, plan mode and push move from the
+  form to the composer `toolbar`.
+- Config `short_titles_model` defaults to true (`config.DEFAULT_CONFIG`, `titles.model_enabled`, `/api/claude/status`);
+  an explicit false in config.json is kept.
+
 - Zones: `sideBySide` (`pages/sessions/store.ts`), called by `close` and `showOnly`: when the strip goes from more than
   two sessions to a stack of two, both lose `below` / `wide` / `half` and their set widths (even shares, top one on the
   left). A pair of two made on purpose (layout `pair`) is left alone.

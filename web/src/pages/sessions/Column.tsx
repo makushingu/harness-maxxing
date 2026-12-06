@@ -13,6 +13,8 @@ import {
   FolderOpen,
   GripVertical,
   Hash,
+  BellOff,
+  BellRing,
   ListChecks,
   MoreHorizontal,
   Upload,
@@ -56,7 +58,6 @@ import type { Effort, SentMention, Session } from '@/lib/types'
 import {
   Button,
   confirm,
-  Checkbox,
   Input,
   Label,
   Sensitive,
@@ -73,6 +74,7 @@ import {
 import { Combobox } from '@/components/ui/combobox'
 import { endingCut, forgetLog, getLog, loadEarlier, loadLog, seedEmptyLog, useLogSelect, useSessionLog, useSessionStream } from './log'
 import { PlanChip, PlanNotice } from './Plan'
+import { TopicPicker } from './TopicPicker'
 import { ApprovalCards } from './Approvals'
 import { SessionBrowserBar } from '@/features/browser/SessionBrowser'
 import { SessionDevicesBar } from '@/features/devices/SessionDevices'
@@ -1451,7 +1453,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           <div className="mx-auto grid w-full max-w-[560px] gap-4 px-4 py-6">
             <div className="grid gap-1.5">
               <Label htmlFor={`topic-${col.key}`}>{t('sessions.new.topic')}</Label>
-              <Combobox id={`topic-${col.key}`} value={col.path} onChange={(v) => setNewPath(col.key, v)} options={options} placeholder={t('sessions.new.pickTopic')} />
+              <TopicPicker id={`topic-${col.key}`} ws={ws} value={col.path} onChange={(v) => setNewPath(col.key, v)} fmt={(l) => mask(l, 10)} />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor={`title-${col.key}`}>
@@ -1459,28 +1461,6 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
               </Label>
               <Input id={`title-${col.key}`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('sessions.new.titlePlaceholder')} maxLength={120} autoComplete="off" />
             </div>
-            <div className="grid gap-1.5">
-              <span className="text-sm font-medium">{t('sessions.model.label')}</span>
-              <div>
-                <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
-              </div>
-            </div>
-            {/* no plan mode with the active engine: greyed with the reason, never hidden */}
-            <label htmlFor={`plan-${col.key}`} className={cn('flex items-start gap-2.5 rounded-lg border px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-primary/[0.06]', planOk ? 'cursor-pointer' : 'cursor-not-allowed opacity-60')}>
-              <Checkbox id={`plan-${col.key}`} checked={planOk && planMode} onCheckedChange={(v) => setPlanMode(v === true)} disabled={!planOk} className="mt-0.5" />
-              <span className="grid gap-0.5 leading-tight">
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  <ListChecks className="size-3.5 text-primary" /> {t('plan.newLabel')}
-                </span>
-                <span className="text-xs text-muted-foreground">{planOk ? t('plan.newHint') : t('engoff.notWith', { engine: eng.caps?.label || eng.id })}</span>
-              </span>
-            </label>
-            {phones && (
-              <label htmlFor={`push-${col.key}`} className="flex cursor-pointer items-center gap-2.5 px-1 text-sm">
-                <Checkbox id={`push-${col.key}`} checked={push} onCheckedChange={(v) => setPush(v === true)} />
-                {t('sessions.options.push')}
-              </label>
-            )}
             <NewCopy c={copy} title={title} id={`copy-${col.key}`} />
             <p className="text-[13px] text-muted-foreground">{t('sessions.new.hint')}</p>
           </div>
@@ -1497,6 +1477,45 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           onSendVoice={onSendVoice}
           autoFocus={variant !== 'mobile'}
           placeholder={planMode ? t('plan.placeholder') : t('sessions.new.placeholder')}
+          toolbar={
+            <>
+              <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
+              {/* no plan mode with the active engine: greyed with the reason, never hidden */}
+              <Tooltip content={planOk ? t('plan.newHint') : t('engoff.notWith', { engine: eng.caps?.label || eng.id })}>
+                <button
+                  type="button"
+                  aria-pressed={planOk && planMode}
+                  aria-label={t('plan.newLabel')}
+                  disabled={!planOk}
+                  onClick={() => setPlanMode((p) => !p)}
+                  data-testid="new-plan"
+                  className={cn(
+                    'inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:h-10',
+                    planOk && planMode ? 'bg-primary/12 text-primary hover:bg-primary/20' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                >
+                  <ListChecks className="size-3.5" /> <span className="@max-sm:hidden">{t('plan.newLabel')}</span>
+                </button>
+              </Tooltip>
+              {phones && (
+                <Tooltip content={t('sessions.options.pushHint')}>
+                  <button
+                    type="button"
+                    aria-pressed={push}
+                    aria-label={t('sessions.options.push')}
+                    onClick={() => setPush((v) => !v)}
+                    data-testid="new-push"
+                    className={cn(
+                      'inline-flex size-6 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-10',
+                      push ? 'text-foreground hover:bg-accent' : 'text-muted-foreground/60 hover:bg-accent hover:text-foreground',
+                    )}
+                  >
+                    {push ? <BellRing className="size-3.5" /> : <BellOff className="size-3.5" />}
+                  </button>
+                </Tooltip>
+              )}
+            </>
+          }
         />
         {drop.overlay}
       </div>

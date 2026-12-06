@@ -3,7 +3,7 @@
 A new session without an explicit title gets a provisional one at once (the start of its first message, as
 before). A worker thread then writes a short title - only if the title is still the provisional one (the user may
 have renamed the session meanwhile): `heuristic()` shortens the first message locally; with `short_titles_model`
-(off by default: one call per new session, counted in the Claude plan) a small model names the subject in 2-5
+(on by default: one call per new session, counted in the Claude plan) a small model names the subject in 2-5
 words first, the heuristic staying the fallback when the call fails or times out.
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ def enabled() -> bool:
 
 
 def model_enabled() -> bool:
-    return bool(config.load_config().get("short_titles_model", False))
+    return bool(config.load_config().get("short_titles_model", True))
 
 
 def provisional(message: str) -> str:

@@ -9,9 +9,6 @@ import type { SentMention } from '@/lib/types'
 /** What the sessions list is grouped by: `project` (projects > topics > sessions) or `session` (only the
  *  sessions, each labelled with its project › topic, most used first by default). */
 export type ListBy = 'project' | 'session'
-/** Layout of the `project` list: `tree` (foldable), `drill` (one level at a time). */
-export type TreeMode = 'tree' | 'drill'
-export const TREE_MODES: TreeMode[] = ['tree', 'drill']
 /** `used`: most used lately (turns, faded by the age of the last activity). */
 export type FlatSort = 'used' | 'recent' | 'name' | 'created'
 export const FLAT_SORTS: FlatSort[] = ['used', 'recent', 'name', 'created']
@@ -108,9 +105,6 @@ type State = {
   expanded: Record<string, boolean>
   treeHidden: boolean
   listBy: ListBy
-  treeMode: TreeMode
-  /** Where the `drill` layout is: projects (both null), a project's topics, or a topic's sessions. */
-  drill: { project: string | null; topic: string | null }
   flatSort: FlatSort
   /** Sort direction of the `flat` layout (true = newest / Z first). */
   flatDesc: boolean
@@ -118,8 +112,6 @@ type State = {
   showRecent: boolean
   recentCount: number
   setListBy: (by: ListBy) => void
-  setTreeMode: (m: TreeMode) => void
-  setDrill: (d: { project: string | null; topic: string | null }) => void
   setFlatSort: (sort: FlatSort, desc?: boolean) => void
   setBlocks: (b: Partial<Pick<State, 'showFavorites' | 'showRecent' | 'recentCount'>>) => void
   /** Tree shows only these sessions (a badge was clicked); not persisted. */
@@ -205,16 +197,12 @@ export const useSessionsUI = create<State>()(
       expanded: {},
       treeHidden: false,
       listBy: 'project',
-      treeMode: 'tree',
-      drill: { project: null, topic: null },
       flatSort: 'used',
       flatDesc: true,
       showFavorites: true,
       showRecent: false,
       recentCount: 5,
       setListBy: (listBy) => set({ listBy }),
-      setTreeMode: (treeMode) => set({ treeMode }),
-      setDrill: (drill) => set({ drill }),
       // A new criterion starts in its natural direction: newest first for dates, A to Z for names.
       setFlatSort: (flatSort, desc) => set({ flatSort, flatDesc: desc ?? flatSort !== 'name' }),
       setBlocks: (b) => set(b),
@@ -452,7 +440,7 @@ export const useSessionsUI = create<State>()(
       migrate: (persisted, version) => {
         const p = (persisted || {}) as Record<string, unknown>
         if (version < 2) {
-          if (p.treeMode === 'flat') Object.assign(p, { listBy: 'session', treeMode: 'tree' })
+          if (p.treeMode === 'flat') p.listBy = 'session'
           p.flatSort = 'used'
         }
         return p as unknown as State
@@ -466,8 +454,6 @@ export const useSessionsUI = create<State>()(
         treeHidden: s.treeHidden,
         tabs: s.tabs,
         listBy: s.listBy,
-        treeMode: s.treeMode,
-        drill: s.drill,
         flatSort: s.flatSort,
         flatDesc: s.flatDesc,
         showFavorites: s.showFavorites,
@@ -485,11 +471,12 @@ export const useSessionsUI = create<State>()(
         if (p.listBy !== 'session') p.listBy = 'project'
         p.cols = normalizeCols(Array.isArray(p.cols) ? p.cols : [])
         if (typeof p.rowSplit !== 'number' || !(p.rowSplit >= ROW_SPLIT_MIN && p.rowSplit <= ROW_SPLIT_MAX)) p.rowSplit = 0.5
-        if (!TREE_MODES.includes(p.treeMode)) p.treeMode = 'tree'
         if (!FLAT_SORTS.includes(p.flatSort)) p.flatSort = 'used'
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
         if (!RECENT_COUNTS.includes(p.recentCount)) p.recentCount = 5
-        if (!p.drill || typeof p.drill !== 'object') p.drill = { project: null, topic: null }
+        // (the one-level-at-a-time layout, `treeMode` / `drill`, is gone: the tree only)
+        delete (p as { treeMode?: unknown; drill?: unknown }).treeMode
+        delete (p as { drill?: unknown }).drill
         // (the open sessions each project space once kept for itself, `spaces`, are dropped: one list, filtered)
         delete (p as { spaces?: unknown }).spaces
         const open = new Set(p.cols.map((c) => c.key))

@@ -49,9 +49,10 @@ def test_title_from_the_model(client, mx, on, monkeypatch):
     assert call["cwd"] == str(config.STATE / "claude-titles")
 
 
-def test_default_titles_are_made_locally(client, mx, local):
-    """By default no call is made (it would count in the Claude plan): the first message is shortened here."""
-    assert client.get("/api/claude/status").json()["short_titles_model"] is False
+def test_titles_made_locally_without_the_model(client, mx, local):
+    """With the model call off, no call is made (it would count in the Claude plan): the first message is shortened here."""
+    assert client.get("/api/claude/status").json()["short_titles_model"] is True     # on by default
+    config.update_config(short_titles_model=False)
     s = client.post("/api/sessions", json={"message": MSG}).json()
     wait_for(lambda: _title(client, s["id"]) == titles.heuristic(MSG))
     wait_idle(client, s["id"])

@@ -1,6 +1,6 @@
 // Left pane: project → topic → sessions, with live badges, the All / Running / Unread chips, folding (persisted),
 // per-topic "+", context menus (rename / delete / new topic…) and an archived fold per topic.
-// Grouped by project (tree or drill-down, one level at a time) or by session (sessions only, most used first, each
+// Grouped by project (a foldable tree) or by session (sessions only, most used first, each
 // labelled project › topic); optional Favorites / Recent blocks on top. The header is the same on a computer and
 // on a phone: All / Running / Unread chips, one view menu holding every display choice (no filter field: Ctrl K).
 import { useFocusProject } from '@/features/desktop/focus'
@@ -13,7 +13,6 @@ import {
   CopyX,
   PanelsTopLeft,
   Bot,
-  ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -203,7 +202,6 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
 
   const allProjects = ws.data?.projects
   const projects = React.useMemo(() => (focus ? (allProjects || []).filter((p) => p.name === focus) : allProjects || []), [allProjects, focus])
-  const mode = useSessionsUI((s) => s.treeMode)
   const expanded = useSessionsUI((s) => s.expanded)
   const setExpanded = useSessionsUI((s) => s.setExpanded)
   // Something is open (a project is unfolded by default) -> the footer button folds everything;
@@ -256,7 +254,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
       sessions={liveData || []}
       onNew={touch ? (newHere === null ? undefined : () => onNewSession(newHere)) : undefined}
       menu={
-        projects.length > 0 && !narrowing && listBy === 'project' && mode === 'tree' && <FoldButton anyFolded={anyFolded} onFold={() => foldAll(anyFolded)} />
+        projects.length > 0 && !narrowing && listBy === 'project' && <FoldButton anyFolded={anyFolded} onFold={() => foldAll(anyFolded)} />
       }
     />
   )
@@ -311,19 +309,6 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
                 focusedId={focusedId}
                 onOpen={onOpenSession}
                 labelOf={labelOf}
-              />
-            ) : mode === 'drill' && !narrowing ? (
-              <DrillView
-                projects={projects}
-                byPath={byPath}
-                archivedByPath={archivedByPath}
-                rootSessions={rootSessions}
-                openIds={openIds}
-                focusedId={focusedId}
-                onOpenSession={onOpenSession}
-                onNewSession={onNewSession}
-                onDialog={setDialog}
-                rootDirOf={(path) => absTopicDir(ws.data, path)}
               />
             ) : (
           <>
@@ -1434,7 +1419,7 @@ function RowMenu({ open, onOpenChange, label, keepFocus, children }: { open: boo
   )
 }
 
-/* ---------------------------------------------------------------- menus shared by the tree and drill-down */
+/* ---------------------------------------------------------------- menus of the tree */
 /** A section title inside a row's ⋯ menu (Project / Topic / Session, Organize). */
 function MenuSection({ first, children }: { first?: boolean; children: React.ReactNode }) {
   return <DropdownMenuLabel className={cn('pb-0.5 text-[10.5px] font-semibold tracking-wider uppercase', first ? 'pt-1' : 'pt-2')}>{children}</DropdownMenuLabel>
@@ -1766,238 +1751,6 @@ function FlatView({ sessions, openIds, focusedId, onOpen, labelOf }: { sessions:
           {t('sessions.tree.showMore', { count: sorted.length - shown })}
         </button>
       )}
-    </div>
-  )
-}
-
-/* ---------------------------------------------------------------- drill-down layout */
-function DrillView({
-  projects,
-  byPath,
-  archivedByPath,
-  rootSessions,
-  openIds,
-  focusedId,
-  onOpenSession,
-  onNewSession,
-  onDialog,
-  rootDirOf,
-}: {
-  projects: Project[]
-  byPath: Map<string, Session[]>
-  archivedByPath: Map<string, Session[]>
-  rootSessions: Session[]
-  openIds: Set<string>
-  focusedId: string | null
-  onOpenSession: (s: Session) => void
-  onNewSession: (path: string) => void
-  onDialog: (d: DialogState) => void
-  rootDirOf: (path: string) => string | null
-}) {
-  const t = useT()
-  const drill = useSessionsUI((s) => s.drill)
-  const setDrill = useSessionsUI((s) => s.setDrill)
-  const archOpen = useSessionsUI((s) => (drill.topic ? !!s.expanded[`a:${drill.topic}`] : false))
-  const toggle = useSessionsUI((s) => s.toggle)
-  // A project / topic that no longer exists (renamed, deleted) brings the list back one level.
-  const project = projects.find((p) => p.name === drill.project)
-  const topic = project?.topics.find((tp) => tp.path === drill.topic)
-  const level = !project ? 'projects' : !topic ? 'topics' : 'sessions'
-
-  if (level === 'projects')
-    return (
-      <div key="projects" className="animate-in" data-testid="drill-projects">
-        {projects.map((p, i) => (
-          <DrillRow
-            key={p.name}
-            stagger={Math.min(i, 10)}
-            icon={p.emoji ? <span className="w-3.5 shrink-0 text-center text-[14px] leading-none" aria-hidden>{p.emoji}</span> : <FolderOpen className="size-3.5 text-muted-foreground" />}
-            name={p.name}
-            bold
-            count={p.topics.length}
-            running={p.topics.reduce((n, tp) => n + tp.running, 0)}
-            unread={p.topics.reduce((n, tp) => n + tp.unread, 0)}
-            errors={p.topics.reduce((n, tp) => n + (tp.errors || 0), 0)}
-            onOpen={() => setDrill({ project: p.name, topic: null })}
-            menu={<ProjectMenuItems project={p} onDialog={onDialog} />}
-          />
-        ))}
-        {rootSessions.length > 0 && (
-          <div className="mt-2 border-t pt-2">
-            <div className="flex h-8 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
-              <FolderOpen className="size-3.5" /> {t('sessions.root')}
-            </div>
-            <SessionRows sessions={rootSessions} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} depth={0} />
-          </div>
-        )}
-      </div>
-    )
-
-  if (level === 'topics')
-    return (
-      <div key={`p:${project!.name}`} className="animate-in" data-testid="drill-topics">
-        <DrillHeader back={t('sessions.drill.projects')} onBack={() => setDrill({ project: null, topic: null })} title={project!.emoji ? `${project!.emoji} ${project!.name}` : project!.name} menu={<ProjectMenuItems project={project!} onDialog={onDialog} />} />
-        {project!.topics.map((tp, i) => (
-          <DrillRow
-            key={tp.path}
-            stagger={Math.min(i, 10)}
-            icon={<Hash className="size-3.5 text-muted-foreground" />}
-            name={tp.name}
-            count={tp.session_count}
-            running={tp.running}
-            unread={tp.unread}
-            errors={tp.errors}
-            onOpen={() => setDrill({ project: project!.name, topic: tp.path })}
-            onNew={() => onNewSession(tp.path)}
-            menu={<TopicMenuItems topic={tp} rootDir={rootDirOf(tp.path)} onNewSession={onNewSession} onDialog={onDialog} />}
-            below={<TopicAgents topic={tp} className="pl-6" />}
-          />
-        ))}
-        {project!.topics.length === 0 && (
-          <button type="button" onClick={() => onDialog({ kind: 'topic', project: project!.name })} className="ml-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-            <Plus className="size-3.5" /> {t('sessions.tree.newTopic')}
-          </button>
-        )}
-      </div>
-    )
-
-  const sessions = byPath.get(topic!.path) || []
-  const archived = archivedByPath.get(topic!.path) || []
-  const nArchived = topic!.archived_count ?? archived.length
-  return (
-    <div key={`t:${topic!.path}`} className="animate-in" data-testid="drill-sessions">
-      <DrillHeader
-        back={project!.emoji ? `${project!.emoji} ${project!.name}` : project!.name}
-        onBack={() => setDrill({ project: project!.name, topic: null })}
-        title={topic!.name}
-        hash
-        onNew={() => onNewSession(topic!.path)}
-        menu={<TopicMenuItems topic={topic!} rootDir={rootDirOf(topic!.path)} onNewSession={onNewSession} onDialog={onDialog} />}
-        below={<TopicAgents topic={topic!} className="pl-1" />}
-      />
-      {sessions.length === 0 && nArchived === 0 && (
-        <button type="button" onClick={() => onNewSession(topic!.path)} className="ml-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-10">
-          <Plus className="size-3.5" /> {t('sessions.newSession')}
-        </button>
-      )}
-      <SessionRows sessions={sessions} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} depth={0} />
-      {nArchived > 0 && (
-        <>
-          <button
-            type="button"
-            onClick={() => toggle(`a:${topic!.path}`, !archOpen)}
-            aria-expanded={archOpen}
-            className="ml-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground max-md:h-10"
-          >
-            <Chevron open={archOpen} />
-            <Archive className="size-3.5" /> {t('sessions.tree.archived', { count: nArchived })}
-          </button>
-          {archOpen && <SessionRows sessions={archived} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} depth={1} />}
-        </>
-      )}
-    </div>
-  )
-}
-
-function DrillHeader({ back, onBack, title, hash, onNew, menu, below }: { back: string; onBack: () => void; title: string; hash?: boolean; onNew?: () => void; menu: React.ReactNode; below?: React.ReactNode }) {
-  const t = useT()
-  const [open, setOpen] = React.useState(false)
-  return (
-    <div className="mb-1 grid gap-0.5 border-b pb-1.5">
-      <button type="button" onClick={onBack} className="flex h-7 w-fit max-w-full items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-10" data-testid="drill-back">
-        <ChevronLeft className="size-3.5 shrink-0" />
-        <span className="truncate">
-          <Sensitive length={8}>{back}</Sensitive>
-        </span>
-      </button>
-      <div className="group/row flex h-8 items-center gap-1 rounded-md pr-1 pl-2 max-md:h-10">
-        {hash && <Hash className="size-3.5 shrink-0 text-muted-foreground" />}
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-          <Sensitive length={8}>{title}</Sensitive>
-        </span>
-        {onNew && (
-          <Tooltip content={t('sessions.newIn')}>
-            <Button variant="ghost" size="icon-sm" aria-label={t('sessions.newIn')} onClick={onNew} className="size-7 max-md:size-10">
-              <Plus />
-            </Button>
-          </Tooltip>
-        )}
-        <RowMenu open={open} onOpenChange={setOpen} label={t('common.more')}>
-          {menu}
-        </RowMenu>
-      </div>
-      {below}
-    </div>
-  )
-}
-
-function DrillRow({
-  icon,
-  name,
-  bold,
-  count,
-  running,
-  unread,
-  errors,
-  onOpen,
-  onNew,
-  menu,
-  stagger,
-  below,
-}: {
-  icon: React.ReactNode
-  name: string
-  bold?: boolean
-  count: number
-  running: number
-  unread: number
-  errors?: number
-  onOpen: () => void
-  onNew?: () => void
-  menu: React.ReactNode
-  stagger: number
-  /** under the row (the topic's agents) */
-  below?: React.ReactNode
-}) {
-  const t = useT()
-  const [open, setOpen] = React.useState(false)
-  // iPhone Safari fires no contextmenu: a long press opens the menu too (its "..." is hidden on phones)
-  const press = useLongPress(() => setOpen(true))
-  const row = (
-    <div
-      className={cn('group/row flex h-9 items-center gap-0.5 rounded-md pr-1 hover:bg-muted max-md:h-12', !below && 'mx-rise')}
-      style={below ? undefined : ({ '--i': stagger } as React.CSSProperties)}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        setOpen(true)
-      }}
-      {...press}
-    >
-      <button type="button" onClick={onOpen} className={cn('flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md pl-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', bold && 'font-semibold')} data-drill-row={name}>
-        {icon}
-        <span className="truncate">
-          <Sensitive length={8}>{name}</Sensitive>
-        </span>
-        {running > 0 || unread > 0 ? <Badges running={running} unread={unread} errors={errors} /> : count > 0 && <span className="ml-auto text-[11px] font-normal text-muted-foreground tabular-nums">{count}</span>}
-        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground', !(running > 0 || unread > 0 || count > 0) && 'ml-auto')} />
-      </button>
-      {onNew && (
-        <Tooltip content={t('sessions.newIn')}>
-          <Button variant="ghost" size="icon-sm" aria-label={t('sessions.newIn')} onClick={onNew} className="size-7 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 max-md:size-10 max-md:opacity-100 pointer-coarse:opacity-100">
-            <Plus />
-          </Button>
-        </Tooltip>
-      )}
-      <RowMenu open={open} onOpenChange={setOpen} label={t('common.more')}>
-        {menu}
-      </RowMenu>
-    </div>
-  )
-  if (!below) return row
-  return (
-    <div className="mx-rise" style={{ '--i': stagger } as React.CSSProperties}>
-      {row}
-      {below}
     </div>
   )
 }

@@ -171,7 +171,7 @@ async def status():
             "smart_resume_tokens": config.int_setting(cfg, "smart_resume_tokens"),
             "protect_secrets": bool(cfg.get("protect_secrets", True)),
             "short_titles": bool(cfg.get("short_titles", True)),
-            "short_titles_model": bool(cfg.get("short_titles_model", False)),
+            "short_titles_model": bool(cfg.get("short_titles_model", True)),
             "auto_update": await asyncio.to_thread(claude_update.public),
             "models": await asyncio.to_thread(service.models)}
 

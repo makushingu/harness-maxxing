@@ -13,7 +13,7 @@ import { FONT_GROUPS, loadFontPreview, MONO_FONTS, SANS_FONTS, type FontGroup } 
 import { useT, type TKey } from '@/i18n'
 import { Button, Segmented, Select, Switch, Tooltip } from '@/components/ui'
 import { useShallow } from 'zustand/react/shallow'
-import { FLAT_SORTS, RECENT_COUNTS, TREE_MODES, useSessionsUI, type FlatSort, type ListBy, type TreeMode } from '@/pages/sessions/store'
+import { FLAT_SORTS, RECENT_COUNTS, useSessionsUI, type FlatSort } from '@/pages/sessions/store'
 import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
 import { ProjectColorsRows } from '@/features/pcolor'
@@ -434,8 +434,6 @@ function SessionListCard() {
     useShallow((s) => ({
       listBy: s.listBy,
       setListBy: s.setListBy,
-      mode: s.treeMode,
-      setMode: s.setTreeMode,
       flatSort: s.flatSort,
       setFlatSort: s.setFlatSort,
       showFavorites: s.showFavorites,
@@ -447,22 +445,10 @@ function SessionListCard() {
   return (
     <SettingsCard title={t('appearance.sessionList')} description={t('appearance.sessionListDesc')}>
       <div className="divide-y">
-        <SettingRow label={t('sessions.view.groupBy')}>
-          <Segmented<ListBy>
-            value={v.listBy}
-            onChange={v.setListBy}
-            aria-label={t('sessions.view.groupBy')}
-            options={[
-              { value: 'project', label: t('sessions.view.projects') },
-              { value: 'session', label: t('sessions.view.sessions') },
-            ]}
-          />
+        <SettingRow label={t('sessions.view.sessions')} description={t('appearance.sessionsOnlyDesc')}>
+          <Switch checked={v.listBy === 'session'} onCheckedChange={(on) => v.setListBy(on ? 'session' : 'project')} aria-label={t('sessions.view.sessions')} />
         </SettingRow>
-        {v.listBy === 'project' ? (
-          <SettingRow label={t('sessions.view.layout')}>
-            <Segmented<TreeMode> value={v.mode} onChange={v.setMode} aria-label={t('sessions.view.layout')} options={TREE_MODES.map((m) => ({ value: m, label: t(`sessions.mode.${m}` as const) }))} />
-          </SettingRow>
-        ) : (
+        {v.listBy === 'session' && (
           <SettingRow label={t('sessions.view.sort')}>
             <Select value={v.flatSort} onValueChange={(x) => v.setFlatSort(x as FlatSort)} options={FLAT_SORTS.map((f) => ({ value: f, label: t(`sessions.sort.${f}` as const) }))} className="h-8 w-44" aria-label={t('sessions.view.sort')} />
           </SettingRow>

@@ -97,7 +97,7 @@ Python modules call each other only through these functions. Keep signatures sta
   without a message carries meta `title_auto` (= that title); the first message pops it and, if the title is still
   it and the switch is on, sets `provisional(message)` and schedules. Later messages: one cached meta read, no write.
 - `refine(sid, current, message) -> str | None` - `heuristic(message)`, or `ask_claude(message) or heuristic(message)`
-  with config `short_titles_model` (default false: a call per new session counts in the Claude plan), written under
+  with config `short_titles_model` (default true: a call per new session counts in the Claude plan), written under
   `store.edit` only if the title is still `current` (the provisional one), then `bus.invalidate("sessions")`.
 - `ask_claude(message) -> str | None` - `claude -p --output-format json --model haiku --tools ""
   --no-session-persistence --strict-mcp-config --system-prompt …`, stdin = first 1000 chars, cwd

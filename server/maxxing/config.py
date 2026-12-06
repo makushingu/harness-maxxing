@@ -84,7 +84,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "protect_secrets": True,
     # A new session without a title gets a short one (2-5 words) from a small model call, else from its first message.
     "short_titles": True,
-    "short_titles_model": False,          # short titles by the smallest model (a call per new session) rather than locally
+    "short_titles_model": True,           # short titles by the smallest model (a call per new session), the local heuristic as fallback
     "claude_deny": [],
     "claude_auto_update": False,          # Claude Code updated by the server while nothing runs (claude_update.py)
     "auto_update": False,                 # Harness updates itself while nobody is on the interface (auto_update.py)
