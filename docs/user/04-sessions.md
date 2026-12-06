@@ -109,7 +109,7 @@ The top of the list is the same on a computer and on a phone:
   star shows only your **Favorites** (A → Z), the clock only the **Recent** sessions (the latest first, 20 at a
   time, **See more** under them); click again for all of them; then two counters, the same as on the
   **Sessions** entry of the sidebar: the sessions working right now, and the answers you have not read yet (green,
-  red when one of them ended in error). Click a counter to show only those sessions (unfolded), click it again for
+  red when one of them ended in error). Click a counter to show only those sessions, in one list (the latest first), click it again for
   all of them; a counter at 0 is hidden. On a computer, **Open all** opens them next to the columns already open.
 - **Fold all** / **Unfold all** (the arrows at the end of the chips, tree only): every folder in one click.
 

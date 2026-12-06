@@ -303,17 +303,17 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
           />
         ) : (
           <>
-            {show === 'favorites' || show === 'recent' ? (
-              // Favorites / Recent: only those, one list (Recent: the latest first, 20 at a time)
+            {show ? (
+              // A chip: only those sessions, one list (Favorites A -> Z; the others the latest first; Recent 20 at a time)
               <FlatView
                 sessions={(liveData || []).filter(shows)}
                 openIds={openIds}
                 focusedId={focusedId}
                 onOpen={onOpenSession}
                 labelOf={labelOf}
-                sort={show === 'recent' ? 'recent' : 'name'}
+                sort={show === 'favorites' ? 'name' : 'recent'}
                 step={show === 'recent' ? RECENT_SHOWN : undefined}
-                empty={show === 'favorites' ? t('sessions.tree.noneFavorites') : undefined}
+                empty={t(show === 'favorites' ? 'sessions.tree.noneFavorites' : show === 'running' ? 'sessions.tree.noneRunning' : show === 'unread' ? 'sessions.tree.noneUnread' : 'sessions.flat.empty')}
                 favs={show === 'favorites'}
               />
             ) : listBy === 'session' && !narrowing ? (
@@ -412,9 +412,8 @@ function ListHeader({
   const markAll = useMarkAllRead()
   const flat = useSessionsUI((s) => s.listBy === 'session')
   const setListBy = useSessionsUI((s) => s.setListBy)
-  // One chip of All / Sessions only / Favorites / Recent is lit: All = the tree with no filter
-  const picked = show === 'favorites' || show === 'recent'
-  const flatOn = flat && !picked
+  // One chip is lit at a time: All = the tree with no filter; a filter chip shows one list of those sessions
+  const flatOn = flat && !show
   const allOn = !show && !flat
   const chip = (on: boolean) =>
     cn(
@@ -458,7 +457,7 @@ function ListHeader({
               <Layers className="size-3.5" />
             </button>
             {/* the list as one list of sessions (no projects or topics), on or off; its sort is in Settings -> Appearance */}
-            <button type="button" className={cn(chip(flatOn), 'px-2.5')} aria-pressed={flatOn} onClick={() => { if (picked) onShow(null); setListBy(flatOn ? 'project' : 'session') }} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
+            <button type="button" className={cn(chip(flatOn), 'px-2.5')} aria-pressed={flatOn} onClick={() => { if (show) onShow(null); setListBy(flatOn ? 'project' : 'session') }} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
               <List className="size-3.5" />
             </button>
             {/* only the starred sessions / only the latest ones (20, then See more); again shows all */}
