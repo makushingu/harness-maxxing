@@ -3,18 +3,16 @@ from __future__ import annotations
 
 
 STATUS_WORDS = {
-    "en": {"working": "Working…", "done": "Done", "failed": "Stopped with an error", "steps": "steps",
-           "step": "step", "earlier": "earlier steps"},
+    "en": {"working": "Working…", "done": "Done", "failed": "Stopped with an error", "steps": "steps", "step": "step"},
     "fr": {"working": "Harness travaille…", "done": "Terminé", "failed": "Arrêté sur une erreur", "steps": "étapes",
-           "step": "étape", "earlier": "étapes précédentes"},
+           "step": "étape"},
     "es": {"working": "Harness está trabajando…", "done": "Terminado", "failed": "Detenido por un error",
-           "steps": "pasos", "step": "paso", "earlier": "pasos anteriores"},
+           "steps": "pasos", "step": "paso"},
     "de": {"working": "Harness arbeitet…", "done": "Fertig", "failed": "Mit einem Fehler gestoppt",
-           "steps": "Schritte", "step": "Schritt", "earlier": "frühere Schritte"},
-    "zh": {"working": "Harness 正在工作…", "done": "已完成", "failed": "因错误而停止", "steps": "个步骤",
-           "step": "个步骤", "earlier": "之前的步骤"},
+           "steps": "Schritte", "step": "Schritt"},
+    "zh": {"working": "Harness 正在工作…", "done": "已完成", "failed": "因错误而停止", "steps": "个步骤", "step": "个步骤"},
     "ja": {"working": "Harness が作業中…", "done": "完了", "failed": "エラーで停止しました", "steps": "ステップ",
-           "step": "ステップ", "earlier": "以前のステップ"},
+           "step": "ステップ"},
 }
 
 
@@ -147,7 +145,7 @@ WORDS["en"].update({
     "linked_threads": ("<b>Linked to Harness Maxxing.</b>\nEach open session gets its own thread. "
                        "Write here (the main chat) to start a new session. /help lists the commands."),
     "ev_gone": "This notification no longer exists.", "ev_no_sessions": "Sessions are not available.",
-    "ev_opened": "Opened: {name}", "ev_started": "Session started.",
+    "ev_started": "Session started.",
     # Simple mode: one chat, a reply continues the session of the message it answers
     "where_last": "↩ Continue: {title}",
     "continued": "↩ <b>{title}</b> · {where}",
@@ -158,7 +156,7 @@ WORDS["en"].update({
     "no_target": "Which session? Reply to one of its messages (or /sessions).",
     "about": "<i>{title}</i>",
     # alerts: health problems of the server (dashboard) and alerts of other modules (post_alert)
-    "seen_btn": "✓ Seen", "seen": "✓ Seen", "resolved": "✅ Resolved", "cb_seen": "Marked as seen.",
+    "seen": "✓ Seen", "resolved": "✅ Resolved", "cb_seen": "Marked as seen.",
     "open_btn": "Open",
 })
 WORDS["fr"].update({
@@ -229,7 +227,7 @@ WORDS["fr"].update({
     "linked_threads": ("<b>Relié à Harness Maxxing.</b>\nChaque session ouverte a son propre fil. "
                        "Écrivez ici (le chat principal) pour démarrer une nouvelle session. /help liste les commandes."),
     "ev_gone": "Cette notification n'existe plus.", "ev_no_sessions": "Les sessions ne sont pas disponibles.",
-    "ev_opened": "Ouvert : {name}", "ev_started": "Session démarrée.",
+    "ev_started": "Session démarrée.",
     "where_last": "↩ Continuer : {title}",
     "continued": "↩ <b>{title}</b> · {where}",
     "reply_hint": "\n<i>Répondez à ce message pour écrire dans cette session.</i>",
@@ -238,7 +236,7 @@ WORDS["fr"].update({
     "no_recent": "Aucune session pour l'instant - écrivez simplement un message.",
     "no_target": "Quelle session ? Répondez à un de ses messages (ou /sessions).",
     "about": "<i>{title}</i>",
-    "seen_btn": "✓ Vu", "seen": "✓ Vu", "resolved": "✅ Résolu", "cb_seen": "Marqué comme vu.",
+    "seen": "✓ Vu", "resolved": "✅ Résolu", "cb_seen": "Marqué comme vu.",
     "open_btn": "Ouvrir",
 })
 
@@ -339,7 +337,7 @@ WORDS["es"].update({
     "linked_threads": ("<b>Vinculado a Harness Maxxing.</b>\nCada sesión abierta tiene su propio hilo. "
                        "Escribe aquí (el chat principal) para iniciar una sesión nueva. /help lista los comandos."),
     "ev_gone": "Esta notificación ya no existe.", "ev_no_sessions": "Las sesiones no están disponibles.",
-    "ev_opened": "Abierto: {name}", "ev_started": "Sesión iniciada.",
+    "ev_started": "Sesión iniciada.",
     "where_last": "↩ Continuar: {title}",
     "continued": "↩ <b>{title}</b> · {where}",
     "reply_hint": "\n<i>Responde a este mensaje para escribir en esta sesión.</i>",
@@ -348,7 +346,7 @@ WORDS["es"].update({
     "no_recent": "Ninguna sesión por ahora: simplemente escribe un mensaje.",
     "no_target": "¿Qué sesión? Responde a uno de sus mensajes (o /sessions).",
     "about": "<i>{title}</i>",
-    "seen_btn": "✓ Visto", "seen": "✓ Visto", "resolved": "✅ Resuelto", "cb_seen": "Marcado como visto.",
+    "seen": "✓ Visto", "resolved": "✅ Resuelto", "cb_seen": "Marcado como visto.",
     "open_btn": "Abrir",
     "agent_intro": "🤖 <b>{name}</b> publica sus resultados aquí. Escribe aquí para encargarle una tarea.",
     "agent_started": "⏳ {name} se pone a ello.",
@@ -430,7 +428,7 @@ WORDS["de"].update({
     "linked_threads": ("<b>Mit Harness Maxxing verbunden.</b>\nJede offene Sitzung bekommt ihren eigenen Thread. "
                        "Schreib hier (im Hauptchat), um eine neue Sitzung zu starten. /help listet die Befehle auf."),
     "ev_gone": "Diese Benachrichtigung gibt es nicht mehr.", "ev_no_sessions": "Sitzungen sind nicht verfügbar.",
-    "ev_opened": "Geöffnet: {name}", "ev_started": "Sitzung gestartet.",
+    "ev_started": "Sitzung gestartet.",
     "where_last": "↩ Fortsetzen: {title}",
     "continued": "↩ <b>{title}</b> · {where}",
     "reply_hint": "\n<i>Antworte auf diese Nachricht, um in dieser Sitzung zu schreiben.</i>",
@@ -439,7 +437,7 @@ WORDS["de"].update({
     "no_recent": "Noch keine Sitzung - schreib einfach eine Nachricht.",
     "no_target": "Welche Sitzung? Antworte auf eine ihrer Nachrichten (oder /sessions).",
     "about": "<i>{title}</i>",
-    "seen_btn": "✓ Gesehen", "seen": "✓ Gesehen", "resolved": "✅ Behoben", "cb_seen": "Als gesehen markiert.",
+    "seen": "✓ Gesehen", "resolved": "✅ Behoben", "cb_seen": "Als gesehen markiert.",
     "open_btn": "Öffnen",
     "agent_intro": "🤖 <b>{name}</b> postet seine Ergebnisse hier. Schreib hier, um ihm eine Aufgabe zu geben.",
     "agent_started": "⏳ {name} kümmert sich darum.",
@@ -516,7 +514,7 @@ WORDS["zh"].update({
     "linked_threads": ("<b>已关联 Harness Maxxing。</b>\n每个打开的会话都有自己的话题。"
                        "在这里（主聊天）发消息即可开始新会话。/help 列出所有命令。"),
     "ev_gone": "此通知已不存在。", "ev_no_sessions": "会话不可用。",
-    "ev_opened": "已打开：{name}", "ev_started": "会话已开始。",
+    "ev_started": "会话已开始。",
     "where_last": "↩ 继续：{title}",
     "continued": "↩ <b>{title}</b> · {where}",
     "reply_hint": "\n<i>回复这条消息即可在此会话中发言。</i>",
@@ -525,7 +523,7 @@ WORDS["zh"].update({
     "no_recent": "还没有会话，直接发一条消息即可。",
     "no_target": "哪个会话？请回复它的某条消息（或 /sessions）。",
     "about": "<i>{title}</i>",
-    "seen_btn": "✓ 已读", "seen": "✓ 已读", "resolved": "✅ 已解决", "cb_seen": "已标记为已读。",
+    "seen": "✓ 已读", "resolved": "✅ 已解决", "cb_seen": "已标记为已读。",
     "open_btn": "打开",
     "agent_intro": "🤖 <b>{name}</b> 会把结果发在这里。在这里发消息即可给它布置任务。",
     "agent_started": "⏳ {name} 正在处理。",
@@ -609,7 +607,7 @@ WORDS["ja"].update({
                        "作られます。ここ（メインチャット）に書くと新しいセッションが始まります。/help でコマンドの"
                        "一覧を表示します。"),
     "ev_gone": "この通知はもう存在しません。", "ev_no_sessions": "セッションを利用できません。",
-    "ev_opened": "開きました：{name}", "ev_started": "セッションを開始しました。",
+    "ev_started": "セッションを開始しました。",
     "where_last": "↩ 続ける：{title}",
     "continued": "↩ <b>{title}</b> · {where}",
     "reply_hint": "\n<i>このメッセージに返信すると、このセッションに書き込めます。</i>",
@@ -618,7 +616,7 @@ WORDS["ja"].update({
     "no_recent": "セッションはまだありません。メッセージを書くだけで始まります。",
     "no_target": "どのセッションですか？そのメッセージのいずれかに返信してください（または /sessions）。",
     "about": "<i>{title}</i>",
-    "seen_btn": "✓ 確認済み", "seen": "✓ 確認済み", "resolved": "✅ 解決済み", "cb_seen": "確認済みにしました。",
+    "seen": "✓ 確認済み", "resolved": "✅ 解決済み", "cb_seen": "確認済みにしました。",
     "open_btn": "開く",
     "agent_intro": "🤖 <b>{name}</b> はここに結果を投稿します。ここに書くとタスクを任せられます。",
     "agent_started": "⏳ {name} が対応中です。",

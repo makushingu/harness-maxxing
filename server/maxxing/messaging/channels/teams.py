@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import hashlib
 import hmac
 import html
@@ -38,7 +39,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -101,6 +102,12 @@ def _int(s: str) -> int:
     return int.from_bytes(_b64url(s), "big")
 
 
+@functools.lru_cache(maxsize=32)
+def _rsa_key(n: str, e: str) -> tuple[int, int]:
+    """A JWK's (n, e) as integers, decoded once per key (not on every webhook call)."""
+    return _int(n), _int(e)
+
+
 def rsa_verify(n: int, e: int, message: bytes, signature: bytes) -> bool:
     """RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 8.2.2): s^e mod n must be the exact padded DigestInfo of the
     message. The whole encoded block is rebuilt and compared in constant time (no parsing of the decrypted block, so
@@ -140,7 +147,7 @@ def verify_jwt(token: str, keys: dict[str, dict], app_id: str, *, service_url: s
     if not jwk:
         raise AuthError("unknown key")
     try:
-        n, e = _int(jwk["n"]), _int(jwk["e"])
+        n, e = _rsa_key(jwk["n"], jwk["e"])
     except (KeyError, ValueError, TypeError) as ex:
         raise AuthError("bad key") from ex
     if not rsa_verify(n, e, f"{h64}.{p64}".encode(), sig):
@@ -254,7 +261,9 @@ class TeamsChannel(Channel):
         self._client: httpx.AsyncClient | None = None
         self._error = ""
         self._seen = 0.0
-        self._ids: dict[str, None] = {}
+        self._ids = net.Lru(SEEN_KEEP)                     # redelivered activities
+        self._conv = net.Lru(SERVICE_KEEP)                 # chat -> {url, type, tenant}, as stored
+        self._bot = ""
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -269,12 +278,15 @@ class TeamsChannel(Channel):
         ]
 
     def _creds(self, values: dict[str, str] | None = None) -> tuple[str, str, str]:
-        if values is not None:
-            return (values.get("app_id") or "").strip().lower(), values.get("app_password") or "", \
-                (values.get("tenant_id") or "").strip()
-        opts = store.settings(CID)["options"] or {}
-        return str(opts.get("app_id") or "").strip().lower(), store.secret(CID, "app_password") or "", \
-            str(opts.get("tenant_id") or "").strip()
+        if values is None:
+            values = {**(store.settings(CID)["options"] or {}), "app_password": store.secret(CID, "app_password")}
+        return str(values.get("app_id") or "").strip().lower(), str(values.get("app_password") or ""), \
+            str(values.get("tenant_id") or "").strip()
+
+    @staticmethod
+    def _app_id() -> str:
+        """The app id alone (no read of the Keys vault): every webhook call needs it."""
+        return str((store.settings(CID)["options"] or {}).get("app_id") or "").strip().lower()
 
     async def check(self, values: dict[str, str]) -> dict:
         app_id, password, tenant = self._creds(values)
@@ -295,7 +307,7 @@ class TeamsChannel(Channel):
     def setup_info(self) -> dict:
         from ..core import hook_url, public_url
         url = hook_url(CID)
-        app_id = self._creds()[0]
+        app_id = self._app_id()
         steps = [
             ("Azure portal -> Create a resource -> Azure Bot. Type of App: Single Tenant, Creation type: Create new "
              "Microsoft App ID (multi-tenant bots can no longer be created)."),
@@ -320,7 +332,7 @@ class TeamsChannel(Channel):
     def manifest_zip(self) -> bytes:
         """The app package for this bot (a route of api/messaging.py can offer it as a download)."""
         from ..core import public_url
-        return manifest_zip(self._creds()[0], public_url())
+        return manifest_zip(self._app_id(), public_url())
 
     # ---- lifecycle ---------------------------------------------------------------------------
     async def start(self) -> None:
@@ -355,15 +367,11 @@ class TeamsChannel(Channel):
         got = _tokens.get(key)
         if got and not fresh and time.time() < got[1] - TOKEN_MARGIN:
             return got[0]
-        try:
-            r = await self._http().post(f"{_login_base()}/{quote(tenant, safe='')}/oauth2/v2.0/token", data={
+        r = await net.request(self._http(), "POST", f"{_login_base()}/{quote(tenant, safe='')}/oauth2/v2.0/token",
+                              who="Microsoft sign-in", unreachable=("did not answer", "unreachable"), data={
                 "grant_type": "client_credentials", "client_id": app_id, "client_secret": password, "scope": SCOPE})
-        except httpx.HTTPError as e:
-            raise ChannelError(f"Microsoft sign-in did not answer: {type(e).__name__}", "unreachable") from None
-        try:
-            data = r.json()
-        except ValueError:
-            data = {}
+        data = net.json_of(r)
+        data = data if isinstance(data, dict) else {}
         if r.status_code != 200 or not data.get("access_token"):
             desc = str(data.get("error_description") or data.get("error") or f"HTTP {r.status_code}")
             for code, msg, kind in _AADSTS:
@@ -406,7 +414,7 @@ class TeamsChannel(Channel):
         except Exception as e:
             raise AuthError("malformed token") from e
         keys = await self._signing_keys(kid)
-        claims = verify_jwt(token, keys, self._creds()[0], service_url=str(activity.get("serviceUrl") or ""),
+        claims = verify_jwt(token, keys, self._app_id(), service_url=str(activity.get("serviceUrl") or ""),
                             channel_id=str(activity.get("channelId") or ""))
         # the same Azure Bot also serves Web Chat / Direct Line, whose clients choose their own `from` (the owner's id)
         if activity.get("channelId") != "msteams":
@@ -430,14 +438,10 @@ class TeamsChannel(Channel):
             return 401, {"error": "unauthorized"}
         self._seen = time.time()
         kind = activity.get("type")
-        await asyncio.to_thread(self._remember, activity)
-        if kind in ("message", "invoke") and activity.get("id"):
-            key = f"{(activity.get('conversation') or {}).get('id')}|{activity['id']}"
-            if key in self._ids:
-                return 200, {}                              # redelivered (Bot Framework retries slow answers)
-            self._ids[key] = None
-            while len(self._ids) > SEEN_KEEP:
-                self._ids.pop(next(iter(self._ids)))
+        await self._remember(activity)
+        if kind in ("message", "invoke") and activity.get("id") and \
+                not self._ids.first(f"{(activity.get('conversation') or {}).get('id')}|{activity['id']}"):
+            return 200, {}                                  # redelivered (Bot Framework retries slow answers)
         if kind == "invoke":
             if activity.get("name") == "adaptiveCard/action":
                 self.core.spawn(self._handle(activity), "teams-invoke")
@@ -447,21 +451,20 @@ class TeamsChannel(Channel):
             self.core.spawn(self._handle(activity), "teams-message")
         return 200, {}
 
-    def _remember(self, activity: dict) -> None:
+    async def _remember(self, activity: dict) -> None:
         """Keep the serviceUrl, the kind of the conversation and the bot's own id: sends need them later."""
         url = str(activity.get("serviceUrl") or "")
         conv = activity.get("conversation") or {}
         chat, _ = _split_conv(str(conv.get("id") or ""))
         if not (url.startswith("https://") and chat):
             return
-        kind = str(conv.get("conversationType") or "")
         bot = str((activity.get("recipient") or {}).get("id") or "")
         tenant = str(conv.get("tenantId") or ((activity.get("channelData") or {}).get("tenant") or {}).get("id") or "")
-        entry = {"url": url, "type": kind, "tenant": tenant}
-        st = store.load(CID)
-        if (st.get("conv") or {}).get(chat) == entry and (not bot or st.get("bot") == bot):
-            return                                          # no disk write per message
-
+        entry = {"url": url, "type": str(conv.get("conversationType") or ""), "tenant": tenant}
+        if self._conv.get(chat) == entry and (not bot or self._bot == bot):
+            return                                          # known: no thread hop, no disk write per message
+        self._conv.put(chat, entry)
+        self._bot = bot or self._bot
         home = store.settings(CID)["home"]
 
         def fn(d: dict) -> None:
@@ -472,13 +475,10 @@ class TeamsChannel(Channel):
                 del c[k]                                    # never the home: alerts go there
             if bot:
                 d["bot"] = bot
-        store.change(CID, fn)
+        await asyncio.to_thread(store.change, CID, fn)
 
     async def _handle(self, activity: dict) -> None:
-        conv = activity.get("conversation") or {}
-        chat, thread = _split_conv(str(conv.get("id") or ""))
-        frm = activity.get("from") or {}
-        user = str(frm.get("aadObjectId") or frm.get("id") or "")
+        chat, thread, user = _who(activity)
         value = activity.get("value")
         if activity.get("type") == "invoke":
             value = ((value or {}).get("action") or {}).get("data") if isinstance(value, dict) else None
@@ -493,16 +493,14 @@ class TeamsChannel(Channel):
 
     def incoming(self, activity: dict) -> Incoming | None:
         """A Bot Framework message activity -> Incoming (None when it is not one Harness reads)."""
-        conv = activity.get("conversation") or {}
-        chat, thread = _split_conv(str(conv.get("id") or ""))
-        frm = activity.get("from") or {}
-        user = str(frm.get("aadObjectId") or frm.get("id") or "")
+        chat, thread, user = _who(activity)
         if not chat or not user:
             return None
+        conv = activity.get("conversation") or {}
         private = conv.get("conversationType") == "personal"
         bot = activity.get("recipient") or {}
         bot_id = str(bot.get("id") or "")
-        app_id = self._creds()[0]
+        app_id = self._app_id()
         text = str(activity.get("text") or "")
         mentioned = private
         for ent in activity.get("entities") or []:
@@ -532,41 +530,49 @@ class TeamsChannel(Channel):
                                     mime=ft if "/" in ft else ""))
             elif ct.startswith("image/") and a.get("contentUrl"):
                 files.append(FileIn(ref=str(a["contentUrl"]), name=str(a.get("name") or ""), mime=ct))
-        msg_id = str(activity.get("id") or "")
-        return Incoming(chat=chat, user=user, text=text.strip(), msg_id=msg_id, user_name=str(frm.get("name") or ""),
+        return Incoming(chat=chat, user=user, text=text.strip(), msg_id=str(activity.get("id") or ""),
+                        user_name=str((activity.get("from") or {}).get("name") or ""),
                         thread=thread, reply_to=str(activity.get("replyToId") or "") or None, files=files,
                         private=private, mentioned=mentioned, lang=str(activity.get("locale") or "")[:2].lower())
 
     # ---- sending -----------------------------------------------------------------------------
-    def _service_url(self, chat: str) -> str:
-        url = str(((store.load(CID).get("conv") or {}).get(chat) or {}).get("url") or "")
+    async def _conv_of(self, chat: str) -> dict:
+        """What _remember kept for `chat` (memory first: a sends-only adapter reads the disk once per chat)."""
+        if chat not in self._conv:
+            got = ((await asyncio.to_thread(store.load, CID)).get("conv") or {}).get(chat)
+            if not got:
+                return {}
+            self._conv.put(chat, got)
+        return self._conv[chat]
+
+    async def _conv_url(self, chat: str, thread: str | None) -> str:
+        url = str((await self._conv_of(chat)).get("url") or "")
         if not url:
             raise ChannelError("Teams has not written from this conversation yet (its service address is unknown): "
                                "send a message to the bot first", "unknown_conversation")
-        return url.rstrip("/")
+        conv = f"{chat};messageid={thread}" if thread else chat
+        return f"{url.rstrip('/')}/v3/conversations/{quote(conv, safe='')}/activities"
 
     async def _call(self, method: str, url: str, payload: dict) -> dict:
+        """One Bot Connector call (a 429 waits Retry-After); a refusal is kept for health()."""
         token = await self._token()
         try:
-            r = await self._http().request(method, url, json=payload, headers={"Authorization": f"Bearer {token}"})
-        except httpx.HTTPError as e:
-            self._error = f"Teams did not answer: {type(e).__name__}"
-            raise ChannelError(self._error, "unreachable") from None
+            r = await net.request(self._http(), method, url, who="Teams", unreachable=("did not answer", "unreachable"),
+                                  json=payload, headers={"Authorization": f"Bearer {token}"})
+        except ChannelError as e:
+            self._error = str(e)
+            raise
+        out = net.json_of(r, {})
+        out = out if isinstance(out, dict) else {}
         if r.status_code >= 400:
-            try:
-                err = (r.json().get("error") or {}).get("message") or ""
-            except (ValueError, AttributeError):
-                err = ""
+            err = out.get("error")
+            err = (err.get("message") or "") if isinstance(err, dict) else ""
             self._error = f"Teams refused ({r.status_code}): {str(err)[:200]}".rstrip(": ")
             if r.status_code in (401, 403):
                 _tokens.clear()                             # a revoked secret / app: sign in again next time
             raise ChannelError(self._error, "refused")
         self._error, self._seen = "", time.time()
-        try:
-            out = r.json()
-        except ValueError:
-            out = {}
-        return out if isinstance(out, dict) else {}
+        return out
 
     def _activity(self, text: str, buttons: list[list[Button]] | None) -> dict:
         if not buttons:
@@ -590,14 +596,10 @@ class TeamsChannel(Channel):
                 "version": "1.4", "body": body}
         return {"type": "message", "attachments": [{"contentType": CARD, "content": card}]}
 
-    def _conv_url(self, chat: str, thread: str | None) -> str:
-        conv = f"{chat};messageid={thread}" if thread else chat
-        return f"{self._service_url(chat)}/v3/conversations/{quote(conv, safe='')}/activities"
-
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
                    incoming: Incoming | None = None) -> Sent | None:
-        url = self._conv_url(chat, thread)
+        url = await self._conv_url(chat, thread)
         payload = self._activity(text, buttons)
         target = reply_to or thread
         if target:
@@ -609,7 +611,7 @@ class TeamsChannel(Channel):
     async def edit(self, sent: Sent, text: str, buttons: list[list[Button]] | None = None) -> bool:
         if not sent.msg_id:
             return False
-        url = f"{self._conv_url(sent.chat, sent.thread)}/{quote(sent.msg_id, safe='')}"
+        url = f"{await self._conv_url(sent.chat, sent.thread)}/{quote(sent.msg_id, safe='')}"
         payload = {**self._activity(text, buttons), "id": sent.msg_id}
         try:
             await self._call("PUT", url, payload)
@@ -619,7 +621,7 @@ class TeamsChannel(Channel):
         return True
 
     async def typing(self, chat: str, thread: str | None = None) -> None:
-        await self._call("POST", self._conv_url(chat, thread), {"type": "typing"})
+        await self._call("POST", await self._conv_url(chat, thread), {"type": "typing"})
 
     async def send_file(self, chat: str, path: Path, caption: str = "", *, thread: str | None = None,
                         voice: bool = False, reply_to: str | None = None) -> Sent | None:
@@ -628,8 +630,9 @@ class TeamsChannel(Channel):
 
     async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
         """In a channel the post itself is the thread; personal and group chats have none."""
-        kind = ((store.load(CID).get("conv") or {}).get(chat) or {}).get("type")
-        return first.msg_id if first is not None and first.msg_id and kind == "channel" else None
+        if first is None or not first.msg_id:
+            return None
+        return first.msg_id if (await self._conv_of(chat)).get("type") == "channel" else None
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         """downloadUrl (a pre-signed SharePoint address) is fetched as is; an inline image (contentUrl) needs the bot
@@ -638,31 +641,26 @@ class TeamsChannel(Channel):
         p = urlparse(url)
         if p.scheme != "https" or not p.hostname:
             raise ChannelError("unsupported file address", "unsupported")
-        headers = {}
         host = p.hostname.lower()
-        if any(host.endswith(h) or host == h.lstrip(".") for h in TOKEN_HOSTS):
-            headers["Authorization"] = f"Bearer {await self._token()}"
-        size = 0
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            async with self._http().stream("GET", url, headers=headers) as r:
-                if r.status_code != 200:
-                    raise ChannelError(f"Teams refused the file ({r.status_code})", "refused")
-                with dest.open("wb") as fh:
-                    async for chunk in r.aiter_bytes():
-                        size += len(chunk)
-                        if size > MAX_DOWNLOAD:
-                            raise ChannelError("file too big", "too_big")
-                        fh.write(chunk)
-        except httpx.HTTPError as e:
-            raise ChannelError(f"file not downloaded: {type(e).__name__}", "unreachable") from None
-        return dest
+        token = any(host.endswith(h) or host == h.lstrip(".") for h in TOKEN_HOSTS)
+        headers = {"Authorization": f"Bearer {await self._token()}"} if token else None
+        # redirects: https only; the token is dropped as soon as one leaves the first host
+        return await net.download(self._http(), url, dest, who="Teams", max_bytes=MAX_DOWNLOAD, headers=headers,
+                                  hops=lambda u: u.startswith("https://"), too_big="file too big",
+                                  unreachable=("file not downloaded", "unreachable"))
 
 
 def _split_conv(conv_id: str) -> tuple[str, str | None]:
     """'19:x@thread.tacv2;messageid=123' -> ('19:x@thread.tacv2', '123'); other ids are left whole."""
     base, sep, root = conv_id.partition(";messageid=")
     return (base, root or None) if sep else (conv_id, None)
+
+
+def _who(activity: dict) -> tuple[str, str | None, str]:
+    """(chat, thread, sender's stable id) of an activity."""
+    frm = activity.get("from") or {}
+    chat, thread = _split_conv(str((activity.get("conversation") or {}).get("id") or ""))
+    return chat, thread, str(frm.get("aadObjectId") or frm.get("id") or "")
 
 
 ADAPTER = TeamsChannel

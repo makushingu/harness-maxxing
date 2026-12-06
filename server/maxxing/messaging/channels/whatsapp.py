@@ -31,7 +31,7 @@ from typing import Any
 import httpx
 
 from ... import bus, config
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -55,6 +55,8 @@ BRIDGE_SRC = Path(__file__).with_name("whatsapp_web")
 BACKOFF_MAX = 300.0
 HISTORY_SKIP = 600                 # web: messages older than this (history sync, catch-up) are not acted upon
 CALL_TIMEOUT = 60.0
+OWN_KEEP = 2000                    # web: ids of the messages Harness sent (never taken for the user's)
+UNREACHABLE = ("did not answer", "unreachable")
 WINDOW_ERROR = 131047              # "re-engagement message": more than 24 h since the user's last message
 
 WINDOW_MESSAGE = ("WhatsApp refused the message: more than 24 hours passed since your last message to this number. "
@@ -88,6 +90,14 @@ class _ModeCaps:
 def _ext(mime: str) -> str:
     m = (mime or "").split(";")[0].strip().lower()
     return _EXT.get(m) or mimetypes.guess_extension(m) or ""
+
+
+def _mime(path: Path, voice: bool) -> str:
+    return "audio/ogg" if voice else (mimetypes.guess_type(path.name)[0] or "application/octet-stream").lower()
+
+
+def _text(body: str) -> dict:
+    return {"type": "text", "text": {"body": body, "preview_url": False}}
 
 
 def _jid_user(jid: str | None) -> str:
@@ -159,6 +169,17 @@ async def node_check() -> str:
     return node
 
 
+def _npm(node: str | None) -> str:
+    """npm (and git, for the bridge's dependencies), or ChannelError."""
+    npm = shutil.which("npm") or str(Path(node or "/x").parent / "npm")
+    if not Path(npm).is_file():
+        raise ChannelError("The QR code mode needs npm (it comes with Node.js) to install its bridge.", "no_npm")
+    if not shutil.which("git"):
+        raise ChannelError("The QR code mode needs git on the server to install its bridge (apt install git).",
+                           "no_git")
+    return npm
+
+
 def installed() -> bool:
     d = web_dir()
     try:
@@ -180,13 +201,16 @@ class WhatsAppChannel(Channel):
         opts = store.settings(CID)["options"] or {}
         mode = str(opts.get("mode") or "cloud")
         self.mode = mode if mode in MODES else "cloud"
+        self._pid = str(opts.get("phone_id") or "")       # read once: a new setup starts a new instance
         self.transport: httpx.AsyncBaseTransport | None = None     # tests: httpx.MockTransport
+        self._http: httpx.AsyncClient | None = None
+        self._http_for: Any = None
         self._error = ""
         self._seen = 0.0
-        self._ids: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._ids = net.Lru(SEEN_KEEP)                    # Meta retries a webhook it did not get a 200 for
         self._last_in: dict[str, str] = {}                 # chat -> last incoming message id (read receipt, typing)
-        self._typed: dict[str, float] = {}
-        self._chat_locks: dict[str, asyncio.Lock] = {}    # one chat's messages reach the core one by one, in order
+        self._typed = net.Throttle(TYPING_EVERY)
+        self._serial = net.Serial(self.spawn)              # one chat's messages reach the core one by one, in order
         # web mode
         self._state = "stopped"
         self._qr = ""
@@ -199,7 +223,7 @@ class WhatsAppChannel(Channel):
         self._stopping = False
         self._calls: dict[int, asyncio.Future] = {}
         self._n = 0
-        self._own: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._own = net.Lru(OWN_KEEP)
         self._stderr: collections.deque[str] = collections.deque(maxlen=3)
 
     # ---- setup -------------------------------------------------------------------------------
@@ -225,14 +249,9 @@ class WhatsAppChannel(Channel):
         if mode not in MODES:
             raise ChannelError(f"Unknown connection {mode!r} (cloud or web)", "bad_mode")
         if mode == "web":
-            await node_check()
+            node = await node_check()
             if not installed():
-                if not shutil.which("npm") and not (Path(_node() or "/x").parent / "npm").is_file():
-                    raise ChannelError("The QR code mode needs npm (it comes with Node.js) to install its bridge.",
-                                       "no_npm")
-                if not shutil.which("git"):
-                    raise ChannelError("The QR code mode needs git on the server to install its bridge "
-                                       "(apt install git).", "no_git")
+                _npm(node)
             return {"name": "WhatsApp (QR code)", "mode": "web"}
         for key, label in (("phone_id", "Phone number ID"), ("token", "Access token"), ("app_secret", "App secret")):
             if not (values.get(key) or "").strip():
@@ -240,8 +259,11 @@ class WhatsAppChannel(Channel):
         phone_id = values["phone_id"].strip()
         if not re.fullmatch(r"\d{5,30}", phone_id):
             raise ChannelError("The phone number ID is the long number of API Setup, not the phone number", "bad_phone_id")
-        got = await self._api("GET", phone_id, params={"fields": "display_phone_number,verified_name"},
-                              token=values["token"].strip())
+        try:
+            got = await self._api("GET", phone_id, params={"fields": "display_phone_number,verified_name"},
+                                  token=values["token"].strip())
+        finally:
+            await self._close()                            # a throwaway instance (the API checks before saving)
         return {"name": got.get("verified_name") or got.get("display_phone_number") or "WhatsApp",
                 "phone": got.get("display_phone_number") or "", "mode": "cloud"}
 
@@ -288,6 +310,12 @@ class WhatsAppChannel(Channel):
         if self._task is not None and not self._task.done() and self._task is not asyncio.current_task():
             self._task.cancel()
         self._state = "stopped"
+        await self._close()
+
+    async def _close(self) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
 
     def health(self) -> dict:
         if self.mode == "web":
@@ -302,13 +330,15 @@ class WhatsAppChannel(Channel):
         return tok
 
     def _phone_id(self) -> str:
-        pid = str((store.settings(CID)["options"] or {}).get("phone_id") or "")
-        if not pid:
+        if not self._pid:
             raise ChannelError("WhatsApp is not set up (no phone number ID)", "not_configured")
-        return pid
+        return self._pid
 
-    def _client(self, timeout: float = 30) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=timeout, transport=self.transport, follow_redirects=True)
+    def _client(self) -> httpx.AsyncClient:
+        """One client (its connections kept) per transport."""
+        if self._http is None or self._http.is_closed or self._http_for is not self.transport:
+            self._http, self._http_for = httpx.AsyncClient(timeout=30, transport=self.transport), self.transport
+        return self._http
 
     def _refusal(self, status: int, body: Any) -> ChannelError:
         err = body.get("error") if isinstance(body, dict) else None
@@ -325,17 +355,10 @@ class WhatsAppChannel(Channel):
 
     async def _api(self, method: str, path: str, *, token: str | None = None, **kw: Any) -> dict:
         """One Graph API call; ChannelError with the platform's reason (never the token, never the URL)."""
-        tok = token or self._token()
-        try:
-            async with self._client() as c:
-                r = await c.request(method, f"{_api_base()}/{path.lstrip('/')}",
-                                    headers={"Authorization": f"Bearer {tok}"}, **kw)
-        except httpx.HTTPError as e:
-            raise ChannelError(f"WhatsApp did not answer ({type(e).__name__})", "unreachable") from None
-        try:
-            body = r.json()
-        except ValueError:
-            body = {}
+        r = await net.request(self._client(), method, f"{_api_base()}/{path.lstrip('/')}", who="WhatsApp",
+                              unreachable=UNREACHABLE, headers={"Authorization": f"Bearer {token or self._token()}"},
+                              **kw)
+        body = net.json_of(r, {})
         if r.status_code >= 400 or (isinstance(body, dict) and "error" in body):
             raise self._refusal(r.status_code, body)
         self._seen = time.time()
@@ -360,11 +383,11 @@ class WhatsAppChannel(Channel):
         text = (text or "…")[:TEXT_MAX]
         flat = [b for row in buttons or [] for b in row if b.data][:BUTTONS_MAX]
         if not flat:
-            return await self._message(chat, {"type": "text", "text": {"body": text, "preview_url": False}}, reply_to)
+            return await self._message(chat, _text(text), reply_to)
         first: Sent | None = None
         if len(text) > BODY_MAX:
             # the body of an interactive message is short: the text alone first, the buttons under it
-            first = await self._message(chat, {"type": "text", "text": {"body": text, "preview_url": False}}, reply_to)
+            first = await self._message(chat, _text(text), reply_to)
             text, reply_to = "👆", None
         used: set[str] = set()
         inter = {"type": "button", "body": {"text": text},
@@ -388,13 +411,13 @@ class WhatsAppChannel(Channel):
 
     async def _send_file_cloud(self, chat: str, path: Path, caption: str, voice: bool,
                                reply_to: str | None) -> Sent:
-        mime = "audio/ogg" if voice else (mimetypes.guess_type(path.name)[0] or "application/octet-stream").lower()
+        mime = _mime(path, voice)
         media = await self._upload(path, mime)
         caption = caption[:CAPTION_MAX]
         if voice or mime in CLOUD_AUDIO:
             sent = await self._message(chat, {"type": "audio", "audio": {"id": media}}, reply_to)
             if caption:                                    # audio messages take no caption
-                await self._message(chat, {"type": "text", "text": {"body": caption, "preview_url": False}}, None)
+                await self._message(chat, _text(caption), None)
             return sent
         if mime in ("image/jpeg", "image/png"):
             kind, obj = "image", {"id": media}
@@ -415,23 +438,13 @@ class WhatsAppChannel(Channel):
         if not f.name:
             dest = dest.with_name(dest.name + _ext(mime))
         try:
-            n = 0
-            async with self._client(timeout=120) as c, \
-                    c.stream("GET", url, headers={"Authorization": f"Bearer {self._token()}"}) as r:
+            async with net.stream(self._client(), url, headers={"Authorization": f"Bearer {self._token()}"},
+                                  who="WhatsApp") as r:
                 if r.status_code >= 400:
                     raise ChannelError(f"WhatsApp refused the file download (HTTP {r.status_code})", "refused")
-                with dest.open("wb") as out:
-                    async for chunk in r.aiter_bytes():
-                        n += len(chunk)
-                        if n > DOWNLOAD_MAX:
-                            raise ChannelError("The file is too big", "too_big")
-                        out.write(chunk)
+                await net.save(r, dest, DOWNLOAD_MAX, "The file is too big")
         except httpx.HTTPError as e:
-            dest.unlink(missing_ok=True)
             raise ChannelError(f"WhatsApp did not answer ({type(e).__name__})", "unreachable") from None
-        except BaseException:
-            dest.unlink(missing_ok=True)
-            raise
         self._seen = time.time()
         return dest
 
@@ -456,28 +469,17 @@ class WhatsAppChannel(Channel):
         except ValueError:
             return 400, {"error": "bad_json"}
         self._seen = time.time()
-        work = self._parse(payload)
-        if work:
-            # Meta waits a few seconds for the 200 and retries otherwise: the core works after the answer
-            self.core.spawn(self._dispatch(work), "whatsapp-webhook")
+        # Meta waits a few seconds for the 200 and retries otherwise: the core works after the answer
+        for inc, data in self._parse(payload):
+            self._serial.run(inc.chat, self._deliver(inc, data), "whatsapp-webhook")
         return 200, {"ok": True}
-
-    def _fresh(self, msg_id: str) -> bool:
-        if not msg_id:
-            return True
-        if msg_id in self._ids:
-            return False
-        self._ids[msg_id] = None
-        while len(self._ids) > SEEN_KEEP:
-            self._ids.popitem(last=False)
-        return True
 
     def _parse(self, payload: Any) -> list[tuple[Incoming, str | None]]:
         """Webhook payload -> [(Incoming, button data or None)]. Other phone numbers of the same app are skipped."""
         out: list[tuple[Incoming, str | None]] = []
         if not isinstance(payload, dict) or payload.get("object") not in (None, "whatsapp_business_account"):
             return out
-        own_pid = str((store.settings(CID)["options"] or {}).get("phone_id") or "")
+        own_pid = self._pid
         for entry in payload.get("entry") or []:
             for change in (entry or {}).get("changes") or []:
                 value = (change or {}).get("value") or {}
@@ -508,13 +510,13 @@ class WhatsAppChannel(Channel):
         kind = m.get("type") or ""
         msg_id = str(m.get("id") or "")
         sender = str(m.get("from") or "")
-        if not sender or kind in ("reaction", "system", "ephemeral") or not self._fresh(msg_id):
+        if not sender or kind in ("reaction", "system", "ephemeral") or not self._ids.first(msg_id):
             return None
         ctx = m.get("context") if isinstance(m.get("context"), dict) else {}
         inc = Incoming(chat=sender, user=sender, msg_id=msg_id, user_name=names.get(sender, ""),
                        reply_to=str(ctx.get("id")) if ctx.get("id") else None, private=True)
         self._last_in[sender] = msg_id
-        self._typed.pop(sender, None)                     # a new message: read mark + typing at once
+        self._typed.forget(sender)                        # a new message: read mark + typing at once
         data: str | None = None
         if kind == "text":
             inc.text = str((m.get("text") or {}).get("body") or "")
@@ -533,21 +535,15 @@ class WhatsAppChannel(Channel):
             inc.text = str((m.get("button") or {}).get("text") or "")
         return inc, data
 
-    async def _dispatch(self, work: list[tuple[Incoming, str | None]]) -> None:
-        for inc, data in work:
-            await self._deliver(inc, data)
-
     async def _deliver(self, inc: Incoming, data: str | None = None) -> None:
-        """To the core, one message of a chat at a time: Meta sends each message in its own webhook call (3 photos =
-        3 calls) and the bridge each in its own line; handled side by side they made several new sessions for one
-        conversation and lost their order."""
-        lock = self._chat_locks.setdefault(inc.chat, asyncio.Lock())
-        async with lock:
-            if data:
-                with contextlib.suppress(Exception):
-                    await self.core.button(self, inc.chat, inc.user, data, incoming=inc)
-            else:
-                await self.core.receive(self, inc)
+        """To the core, run through self._serial: one message of a chat at a time. Meta sends each message in its own
+        webhook call (3 photos = 3 calls) and the bridge each in its own line; handled side by side they made several
+        new sessions for one conversation and lost their order."""
+        if data:
+            with contextlib.suppress(Exception):
+                await self.core.button(self, inc.chat, inc.user, data, incoming=inc)
+        else:
+            await self.core.receive(self, inc)
 
     # ---- sending (both modes) ----------------------------------------------------------------
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
@@ -562,8 +558,8 @@ class WhatsAppChannel(Channel):
                         voice: bool = False, reply_to: str | None = None) -> Sent | None:
         path = Path(path)
         if self.mode == "web":
-            mime = "audio/ogg" if voice else (mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-            res = await self._call({"cmd": "send_file", "to": chat, "path": str(path), "mime": mime, "name": path.name,
+            res = await self._call({"cmd": "send_file", "to": chat, "path": str(path), "mime": _mime(path, voice),
+                                    "name": path.name,
                                     "caption": caption[:CAPTION_MAX], "voice": voice, "quoted": reply_to or ""},
                                    timeout=180)
             return self._sent(res, chat)
@@ -584,10 +580,8 @@ class WhatsAppChannel(Channel):
         return await self._download_cloud(f, dest)
 
     async def typing(self, chat: str, thread: str | None = None) -> None:
-        now = time.monotonic()
-        if now - self._typed.get(chat, -TYPING_EVERY) < TYPING_EVERY:
+        if not self._typed.ready(chat):
             return
-        self._typed[chat] = now
         if self.mode == "web":
             if self._state == "connected":
                 await self._call({"cmd": "typing", "to": chat}, timeout=10)
@@ -608,12 +602,7 @@ class WhatsAppChannel(Channel):
         await asyncio.to_thread(shutil.copyfile, BRIDGE_SRC / "bridge.mjs", d / "bridge.mjs")
         if installed():
             return {"ok": True, "installed": False}
-        npm = shutil.which("npm") or str(Path(node).parent / "npm")
-        if not Path(npm).is_file():
-            raise ChannelError("npm was not found (it comes with Node.js)", "no_npm")
-        if not shutil.which("git"):
-            raise ChannelError("The QR code mode needs git on the server to install its bridge (apt install git).",
-                               "no_git")
+        npm = _npm(node)
         # deps.toml [whatsapp-web]: `npm ci` of the shipped lockfile (every package pinned with its integrity hash),
         # no install scripts
         for name in ("package.json", "package-lock.json"):
@@ -654,35 +643,32 @@ class WhatsAppChannel(Channel):
         bus.invalidate("messaging")
 
     async def _web_loop(self) -> None:
-        delay = 1.0
-        while not self._stopping:
-            try:
-                if not installed():
-                    self._set_state("installing")
-                await self.install()
-            except ChannelError as e:
-                self._set_state("error", str(e))
-                log.warning("whatsapp: %s", e)
-                return                                     # fixed by the user, then Restart / setup again
-            started = time.monotonic()
-            try:
-                reason = await self._bridge_once()
-            except Exception as e:  # noqa: BLE001 - one bad line never ends the reconnect loop
-                log.exception("whatsapp: QR code bridge failed")
-                self._set_state("starting", f"The bridge failed: {type(e).__name__}")
-                reason = "exited"
-            if self._stopping:
-                return
-            if reason == "logged_out":
-                # unlinked from the phone: forget the credentials, a new QR code at the next start
-                await asyncio.to_thread(shutil.rmtree, web_dir() / "auth", True)
-                self._qr = ""
-                self._set_state("logged_out", "Unlinked from the phone: restart WhatsApp in Settings to get a new QR code")
-                return
-            if time.monotonic() - started > 120:
-                delay = 1.0
-            await asyncio.sleep(0.2 if reason == "restart" else delay)
-            delay = min(delay * 2, BACKOFF_MAX)
+        """Install, run the bridge, run it again (backoff) until stopped, unlinked or the install fails."""
+        await net.reconnect(self._web_once, stopping=lambda: self._stopping, on_error=self._web_error,
+                            backoff=net.Backoff(cap=BACKOFF_MAX, healthy=120))
+
+    async def _web_once(self) -> str | None:
+        try:
+            if not installed():
+                self._set_state("installing")
+            await self.install()
+        except ChannelError as e:
+            raise net.Fatal("error", str(e)) from None     # fixed by the user, then Restart / setup again
+        reason = await self._bridge_once()
+        if reason == "logged_out" and not self._stopping:
+            # unlinked from the phone: forget the credentials, a new QR code at the next start
+            await asyncio.to_thread(shutil.rmtree, web_dir() / "auth", True)
+            self._qr = ""
+            raise net.Fatal("logged_out", "Unlinked from the phone: restart WhatsApp in Settings to get a new QR code")
+        return "again" if reason == "restart" else None
+
+    def _web_error(self, e: BaseException) -> None:
+        if isinstance(e, net.Fatal):
+            self._set_state(*e.args)
+            log.warning("whatsapp: %s", e.args[1])
+        else:                                              # one bad line never ends the reconnect loop
+            log.exception("whatsapp: QR code bridge failed")
+            self._set_state("starting", f"The bridge failed: {type(e).__name__}")
 
     async def _bridge_once(self) -> str:
         """Run the bridge until it exits; returns why ("logged_out", "restart", "closed", "exited")."""
@@ -762,7 +748,7 @@ class WhatsAppChannel(Channel):
             inc = self._from_bridge(ev)
             if inc is not None:
                 self._seen = time.time()
-                self.core.spawn(self._deliver(inc), "whatsapp-web-in")
+                self._serial.run(inc.chat, self._deliver(inc), "whatsapp-web-in")
         elif kind == "closed":
             reason = str(ev.get("reason") or "closed")
             log.info("whatsapp: QR code connection closed (%s)", reason)
@@ -804,7 +790,7 @@ class WhatsAppChannel(Channel):
             user, chat_out, name = self._me_user, self._me_jid, "Me"
         else:
             return None
-        if not self._fresh(msg_id):
+        if not self._ids.first(msg_id):
             return None
         inc = Incoming(chat=chat_out, user=user, text=str(ev.get("text") or ""), msg_id=msg_id, user_name=name,
                        reply_to=str(ev.get("quoted") or "") or None, quote=str(ev.get("quoted_text") or ""),
@@ -841,9 +827,7 @@ class WhatsAppChannel(Channel):
     def _sent(self, res: dict, chat: str) -> Sent:
         msg_id = str(res.get("msg_id") or "")
         if msg_id:
-            self._own[msg_id] = None
-            while len(self._own) > 2000:
-                self._own.popitem(last=False)
+            self._own.put(msg_id)
         return Sent(msg_id, chat)
 
 

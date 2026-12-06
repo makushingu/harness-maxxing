@@ -16,7 +16,7 @@ openclaw-weixin, MIT, docs/protocol.md) and from the Hermes Agent plugin github.
 - typing: getconfig {ilink_user_id} -> typing_ticket, then sendtyping {status 1 | 2}.
 - media: AES-128-ECB (PKCS#7) files on Tencent's CDN (novac2c.cdn.weixin.qq.com/c2c). Upload = getuploadurl, POST the
   ciphertext, read the x-encrypted-param header. `cryptography` is not a dependency: AES is implemented below in pure
-  Python (~1 MB/s), so files are capped (MAX_SEND_MB out, DOWNLOAD_MAX in).
+  Python, a whole chunk of blocks at a time (~10 MB/s), so files are capped (MAX_SEND_MB out, DOWNLOAD_MAX in).
 Voice notes come as SILK audio, which ffmpeg cannot read: WeChat's own transcript is used when there is one, else the
 audio is given to Claude as a plain .silk file.
 
@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import collections
 import contextlib
 import hashlib
 import logging
@@ -43,7 +42,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ... import __version__
-from .. import store
+from .. import net, store
 from ..base import Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -70,8 +69,11 @@ MAX_SEND_MB = 20
 DOWNLOAD_MAX = 25 * 1024 * 1024
 ITEM_TEXT, ITEM_IMAGE, ITEM_VOICE, ITEM_FILE, ITEM_VIDEO = 1, 2, 3, 4, 5
 MEDIA_IMAGE, MEDIA_VIDEO, MEDIA_FILE = 1, 2, 3
+MEDIA = {ITEM_IMAGE: ("image_item", MEDIA_IMAGE, "image-{}.jpg", "image/jpeg"),     # item: key, upload type, name, mime
+         ITEM_VIDEO: ("video_item", MEDIA_VIDEO, "video-{}.mp4", "video/mp4"), ITEM_FILE: ("file_item", MEDIA_FILE, "", "")}
 CDN_HOSTS = {"novac2c.cdn.weixin.qq.com", "ilinkai.weixin.qq.com", "mmbiz.qpic.cn", "mmbiz.qlogo.cn",
              "wx.qlogo.cn", "thirdwx.qlogo.cn", "res.wx.qq.com"}
+NOT_CONNECTED = "WeChat is not connected: scan the QR code in Settings -> Messaging -> WeChat"
 _transport: httpx.AsyncBaseTransport | None = None   # tests: httpx.MockTransport
 _sleep = asyncio.sleep                                # tests: no real waits
 
@@ -98,8 +100,11 @@ def _version_int(v: str) -> int:
     return (int(parts[0]) & 255) << 16 | (int(parts[1]) & 255) << 8 | (int(parts[2]) & 255)
 
 
+_CLIENT_VERSION = str(_version_int(CHANNEL_VERSION))
+
+
 def _headers(token: str | None = None, json_body: bool = True) -> dict[str, str]:
-    h = {"iLink-App-Id": APP_ID, "iLink-App-ClientVersion": str(_version_int(CHANNEL_VERSION))}
+    h = {"iLink-App-Id": APP_ID, "iLink-App-ClientVersion": _CLIENT_VERSION}
     if json_body:
         uin = str(int.from_bytes(secrets.token_bytes(4), "big")).encode()
         h.update({"Content-Type": "application/json", "AuthorizationType": "ilink_bot_token",
@@ -113,6 +118,14 @@ def _base_info() -> dict:
     return {"channel_version": CHANNEL_VERSION, "bot_agent": f"HarnessMaxxing/{__version__}"}
 
 
+def _mime(name: str) -> str:
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
+def _new_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=_transport, timeout=httpx.Timeout(API_TIMEOUT, connect=10.0))
+
+
 def _code(data: dict) -> tuple[int, int, str]:
     def num(v: Any) -> int:
         try:
@@ -123,8 +136,7 @@ def _code(data: dict) -> tuple[int, int, str]:
 
 
 def _expired(data: dict) -> bool:
-    ret, errcode, _ = _code(data)
-    return EXPIRED in (ret, errcode)
+    return EXPIRED in _code(data)[:2]
 
 
 def _stale(data: dict) -> bool:
@@ -144,7 +156,23 @@ def _allowed_cdn(url: str) -> bool:
     return parts.scheme in ("http", "https") and (host in CDN_HOSTS or host in mine or host.endswith(".weixin.qq.com"))
 
 
+def _invalidate() -> None:
+    with contextlib.suppress(Exception):
+        from ... import bus
+        bus.invalidate("messaging")
+
+
+def _feed(title: str, body: str, level: str) -> None:
+    try:
+        from ... import feed
+        feed.system(title, body, level, "security")
+    except Exception as e:  # noqa: BLE001 - the feed is a nicety
+        log.debug("messaging wechat: feed note failed: %s", e)
+
+
 # ---- AES-128-ECB (pure Python: `cryptography` is not a dependency) ---------------------------------------------
+# Every block of a chunk at once: SubBytes is one bytes.translate, ShiftRows 16 strided slices, MixColumns big-int
+# XORs and byte rotations inside each 4-byte column. The state is column-major (byte r + 4c = row r, column c).
 def _gmul(a: int, b: int) -> int:
     r = 0
     while b:
@@ -155,41 +183,46 @@ def _gmul(a: int, b: int) -> int:
     return r
 
 
-def _make_sbox() -> list[int]:
-    box = [0] * 256
-    p = q = 1
-    while True:                    # walk GF(2^8) by 3 (p) and its inverse by 1/3 (q), apply the affine map
-        p = p ^ ((p << 1) & 0xFF) ^ (0x1B if p & 0x80 else 0)
-        q ^= q << 1
-        q ^= q << 2
-        q ^= q << 4
-        q &= 0xFF
-        if q & 0x80:
-            q ^= 0x09
-        x = q ^ ((q << 1 | q >> 7) & 0xFF) ^ ((q << 2 | q >> 6) & 0xFF) ^ ((q << 3 | q >> 5) & 0xFF) \
-            ^ ((q << 4 | q >> 4) & 0xFF)
-        box[p] = x ^ 0x63
-        if p == 1:
-            break
-    box[0] = 0x63
-    return box
+def _mul(m: int, box: Any) -> bytes:
+    return bytes(_gmul(s, m) for s in box)
 
 
-def _ror(w: int, n: int) -> int:
-    return ((w >> n) | (w << (32 - n))) & 0xFFFFFFFF
+_EXP = [1]
+for _ in range(254):               # powers of the generator 3: 1/x = 3^-log(x)
+    _EXP.append(_gmul(_EXP[-1], 3))
+_RECIP = {_EXP[i]: _EXP[-i % 255] for i in range(255)}
+_SBOX = [0x63 ^ q ^ ((q * 0x101) >> 7 ^ (q * 0x101) >> 6 ^ (q * 0x101) >> 5 ^ (q * 0x101) >> 4) & 0xFF
+         for q in (_RECIP.get(x, 0) for x in range(256))]                   # the affine map of FIPS-197 5.1.1
+_INV = sorted(range(256), key=_SBOX.__getitem__)
+_SB, _SB2, _ISB = bytes(_SBOX), _mul(2, _SBOX), bytes(_INV)
+_DEC = tuple(_mul(m, _INV) for m in (14, 11, 13, 9))           # InvMixColumns row 0, fused with InvSubBytes
+_IMC = tuple(_mul(m, range(256)) for m in (14, 11, 13, 9))     # InvMixColumns alone (the decryption round keys)
+_SHIFT = [k % 4 + 4 * ((k // 4 + k % 4) % 4) for k in range(16)]     # ShiftRows: byte k <- byte _SHIFT[k]
+_UNSHIFT = [k % 4 + 4 * ((k // 4 - k % 4) % 4) for k in range(16)]
+CHUNK = 1 << 14                    # bytes per pass: big enough to amortise, small enough to stay in cache
 
 
-_SBOX = _make_sbox()
-_INV = [0] * 256
-for _i, _v in enumerate(_SBOX):
-    _INV[_v] = _i
-_TE0 = [(_gmul(s, 2) << 24) | (s << 16) | (s << 8) | _gmul(s, 3) for s in _SBOX]
-_TE = (_TE0, [_ror(w, 8) for w in _TE0], [_ror(w, 16) for w in _TE0], [_ror(w, 24) for w in _TE0])
-_TD0 = [(_gmul(s, 14) << 24) | (_gmul(s, 9) << 16) | (_gmul(s, 13) << 8) | _gmul(s, 11) for s in _INV]
-_TD = (_TD0, [_ror(w, 8) for w in _TD0], [_ror(w, 16) for w in _TD0], [_ror(w, 24) for w in _TD0])
+def _shift(b: bytes, src: list[int]) -> bytearray:
+    out = bytearray(len(b))
+    for k in range(16):
+        out[k::16] = b[src[k]::16]
+    return out
 
 
-def _round_keys(key: bytes, decrypt: bool) -> list[int]:
+def _masks(n: int) -> tuple[int, int]:
+    """Big-endian ints of n bytes selecting rows 0-2 / row 3 of every column (the rotations below)."""
+    return int.from_bytes(b"\xff\xff\xff\x00" * (n // 4), "big"), int.from_bytes(b"\0\0\0\xff" * (n // 4), "big")
+
+
+def _horner(y: list[int], hi: int, lo: int) -> int:
+    """y0 ^ R1(y1) ^ R2(y2) ^ R3(y3), R1 = each byte takes the next row of its column."""
+    acc = y[3]
+    for v in (y[2], y[1], y[0]):
+        acc = v ^ ((acc << 8) & hi | (acc >> 24) & lo)
+    return acc
+
+
+def _round_keys(key: bytes, decrypt: bool) -> list[bytes]:
     w = [int.from_bytes(key[i:i + 4], "big") for i in range(0, 16, 4)]
     rcon = 1
     for i in range(4, 44):
@@ -199,48 +232,38 @@ def _round_keys(key: bytes, decrypt: bool) -> list[int]:
                  | _SBOX[t >> 24]) ^ (rcon << 24)
             rcon = _gmul(rcon, 2)
         w.append(w[i - 4] ^ t)
+    ks = [b"".join(x.to_bytes(4, "big") for x in w[i:i + 4]) for i in range(0, 44, 4)]
     if not decrypt:
-        return w
-    td0, td1, td2, td3 = _TD
-    out = w[40:44]
-    for r in range(9, 0, -1):     # the equivalent inverse cipher: InvMixColumns on the middle round keys
-        out += [td0[_SBOX[k >> 24]] ^ td1[_SBOX[(k >> 16) & 255]] ^ td2[_SBOX[(k >> 8) & 255]] ^ td3[_SBOX[k & 255]]
-                for k in w[4 * r:4 * r + 4]]
-    return out + w[0:4]
+        return ks
+    hi, lo = _masks(16)            # the equivalent inverse cipher: InvMixColumns on the middle round keys
+    mid = [_horner([int.from_bytes(k.translate(t), "big") for t in _IMC], hi, lo).to_bytes(16, "big")
+           for k in ks[9:0:-1]]
+    return [ks[10], *mid, ks[0]]
 
 
 def aes_ecb(data: bytes, key: bytes, decrypt: bool = False) -> bytes:
     """AES-128-ECB over whole 16-byte blocks (no padding here). Checked against FIPS-197 in the tests."""
     if len(key) != 16 or len(data) % 16:
         raise ValueError("AES-128-ECB needs a 16-byte key and whole blocks")
-    rk = _round_keys(key, decrypt)
-    t0, t1, t2, t3 = _TD if decrypt else _TE
-    box = _INV if decrypt else _SBOX
-    last = rk[40:44]
-    out = bytearray(len(data))
-    for off in range(0, len(data), 16):
-        a = int.from_bytes(data[off:off + 4], "big") ^ rk[0]
-        b = int.from_bytes(data[off + 4:off + 8], "big") ^ rk[1]
-        c = int.from_bytes(data[off + 8:off + 12], "big") ^ rk[2]
-        d = int.from_bytes(data[off + 12:off + 16], "big") ^ rk[3]
-        if decrypt:               # rows shift right: column j takes rows from j, j-1, j-2, j-3
-            for r in range(4, 40, 4):
-                a, b, c, d = (t0[a >> 24] ^ t1[(d >> 16) & 255] ^ t2[(c >> 8) & 255] ^ t3[b & 255] ^ rk[r],
-                              t0[b >> 24] ^ t1[(a >> 16) & 255] ^ t2[(d >> 8) & 255] ^ t3[c & 255] ^ rk[r + 1],
-                              t0[c >> 24] ^ t1[(b >> 16) & 255] ^ t2[(a >> 8) & 255] ^ t3[d & 255] ^ rk[r + 2],
-                              t0[d >> 24] ^ t1[(c >> 16) & 255] ^ t2[(b >> 8) & 255] ^ t3[a & 255] ^ rk[r + 3])
-            cols = ((a, d, c, b), (b, a, d, c), (c, b, a, d), (d, c, b, a))
-        else:                     # rows shift left: column j takes rows from j, j+1, j+2, j+3
-            for r in range(4, 40, 4):
-                a, b, c, d = (t0[a >> 24] ^ t1[(b >> 16) & 255] ^ t2[(c >> 8) & 255] ^ t3[d & 255] ^ rk[r],
-                              t0[b >> 24] ^ t1[(c >> 16) & 255] ^ t2[(d >> 8) & 255] ^ t3[a & 255] ^ rk[r + 1],
-                              t0[c >> 24] ^ t1[(d >> 16) & 255] ^ t2[(a >> 8) & 255] ^ t3[b & 255] ^ rk[r + 2],
-                              t0[d >> 24] ^ t1[(a >> 16) & 255] ^ t2[(b >> 8) & 255] ^ t3[c & 255] ^ rk[r + 3])
-            cols = ((a, b, c, d), (b, c, d, a), (c, d, a, b), (d, a, b, c))
-        for j, (w0, w1, w2, w3) in enumerate(cols):
-            w = ((box[w0 >> 24] << 24) | (box[(w1 >> 16) & 255] << 16) | (box[(w2 >> 8) & 255] << 8)
-                 | box[w3 & 255]) ^ last[j]
-            out[off + 4 * j:off + 4 * j + 4] = w.to_bytes(4, "big")
+    ks = _round_keys(key, decrypt)
+    src, box = (_UNSHIFT, _ISB) if decrypt else (_SHIFT, _SB)
+    out, per_size = bytearray(), {}
+    for off in range(0, len(data), CHUNK):
+        b = data[off:off + CHUNK]
+        n = len(b)
+        if n not in per_size:      # masks and round keys as ints of this chunk's size (all chunks but the last)
+            per_size[n] = (*_masks(n), [int.from_bytes(k * (n // 16), "big") for k in ks])
+        hi, lo, K = per_size[n]
+        x = int.from_bytes(b, "big") ^ K[0]
+        for r in range(1, 10):
+            s = _shift(x.to_bytes(n, "big"), src)
+            if decrypt:
+                y = [int.from_bytes(s.translate(t), "big") for t in _DEC]
+            else:                  # MixColumns row 0 = 2a ^ 3b ^ c ^ d, 3b = 2b ^ b
+                a, a2 = int.from_bytes(s.translate(_SB), "big"), int.from_bytes(s.translate(_SB2), "big")
+                y = [a2, a2 ^ a, a, a]
+            x = _horner(y, hi, lo) ^ K[r]
+        out += (int.from_bytes(_shift(x.to_bytes(n, "big"), src).translate(box), "big") ^ K[10]).to_bytes(n, "big")
     return bytes(out)
 
 
@@ -310,9 +333,7 @@ _login = _Login()
 
 def _note(state: str, error: str = "") -> None:
     _login.state, _login.error = state, error
-    with contextlib.suppress(Exception):
-        from ... import bus
-        bus.invalidate("messaging")
+    _invalidate()
 
 
 async def _login_flow(client: httpx.AsyncClient) -> bool:
@@ -325,14 +346,12 @@ async def _login_flow(client: httpx.AsyncClient) -> bool:
     old = await asyncio.to_thread(store.secret, CID, "token")
 
     async def new_qr() -> str:
-        try:
-            r = await client.post(f"{api_base()}/ilink/bot/get_bot_qrcode?bot_type={BOT_TYPE}",
-                                  json={"local_token_list": [old] if old else []}, headers=_headers(),
-                                  timeout=API_TIMEOUT)
-            data = r.json() if r.status_code == 200 else {}
-        except (httpx.HTTPError, ValueError) as e:
-            raise ChannelError(f"WeChat unreachable ({type(e).__name__})", "network") from None
-        qrcode, img = str((data or {}).get("qrcode") or ""), str((data or {}).get("qrcode_img_content") or "")
+        r = await net.request(client, "POST", f"{api_base()}/ilink/bot/get_bot_qrcode?bot_type={BOT_TYPE}",
+                              who="WeChat", sleep=_sleep, json={"local_token_list": [old] if old else []},
+                              headers=_headers(), timeout=API_TIMEOUT)
+        data = net.json_of(r) if r.status_code == 200 else None
+        data = data if isinstance(data, dict) else {}
+        qrcode, img = str(data.get("qrcode") or ""), str(data.get("qrcode_img_content") or "")
         if not qrcode:
             raise ChannelError(f"WeChat gave no QR code (HTTP {r.status_code})", "no_qr")
         L.qr = img or qrcode
@@ -342,87 +361,78 @@ async def _login_flow(client: httpx.AsyncClient) -> bool:
 
     try:
         qrcode = await new_qr()
+        base = api_base()
+        refreshes = 1
+        deadline = time.monotonic() + LOGIN_MAX
+        while time.monotonic() < deadline:
+            if L.state == "need_code" and not L.code:
+                L.wake.clear()
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(L.wake.wait(), timeout=max(1.0, deadline - time.monotonic()))
+                continue
+            params = {"qrcode": qrcode}
+            if L.code:
+                params["verify_code"] = L.sent_code = L.code
+                L.code = ""
+            L.wake.clear()
+            req = asyncio.ensure_future(client.get(f"{base}/ilink/bot/get_qrcode_status", params=params,
+                                                   headers=_headers(json_body=False), timeout=POLL_MS / 1000 + 5))
+            woke = asyncio.ensure_future(L.wake.wait())
+            done, _ = await asyncio.wait({req, woke}, return_when=asyncio.FIRST_COMPLETED)
+            woke.cancel()
+            if req not in done:                            # digits typed meanwhile: poll again with them
+                req.cancel()
+                with contextlib.suppress(BaseException):
+                    await req
+                continue
+            try:
+                r = req.result()
+                data = net.json_of(r) if r.status_code == 200 else None
+            except httpx.HTTPError:
+                data = None                                # a failed poll counts as "wait"
+            if not isinstance(data, dict) or not data:
+                await _sleep(1)
+                continue
+            status = str(data.get("status") or "wait")
+            if "need_verifycode" in status:
+                L.wrong_code = bool(L.sent_code)
+                L.sent_code = ""
+                _note("need_code")
+            elif status in ("scaned", "scaned_but_redirect"):
+                host = str(data.get("redirect_host") or "")
+                if status == "scaned":
+                    L.sent_code, L.wrong_code = "", False
+                elif re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", host):
+                    base = f"https://{host}"
+                if L.state != "scanned":
+                    _note("scanned")
+            elif status in ("expired", "verify_code_blocked"):
+                refreshes += 1
+                if refreshes > QR_REFRESH_MAX:
+                    _note("expired", "The QR code expired: press Restart (Settings -> Messaging -> WeChat) for a new "
+                          "one" if status == "expired" else "Too many wrong numbers: wait a little, then press Restart")
+                    return False
+                qrcode = await new_qr()
+                base = api_base()
+            elif status == "binded_redirect":
+                if old:                                    # already bound to this server: the token stays valid
+                    await asyncio.to_thread(store.change, CID, lambda d: d.pop("expired", None))
+                    _note("connected")
+                    return True
+                _note("failed", "This WeChat account is already bound to another bot: remove that bot in WeChat, "
+                                "then press Restart")
+                return False
+            elif status == "confirmed":
+                L.qr = ""
+                return await _confirmed(data, base)
+            await _sleep(1)
+        _note("expired", "Nobody scanned the QR code in time: press Restart for a new one")
+        return False
     except ChannelError as e:
-        L.qr = ""
         _note("failed", str(e))
         return False
-    base = api_base()
-    refreshes = 1
-    deadline = time.monotonic() + LOGIN_MAX
-    while time.monotonic() < deadline:
-        if L.state == "need_code" and not L.code:
-            L.wake.clear()
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(L.wake.wait(), timeout=max(1.0, deadline - time.monotonic()))
-            continue
-        params = {"qrcode": qrcode}
-        if L.code:
-            params["verify_code"] = L.sent_code = L.code
-            L.code = ""
-        L.wake.clear()
-        req = asyncio.ensure_future(client.get(f"{base}/ilink/bot/get_qrcode_status", params=params,
-                                               headers=_headers(json_body=False), timeout=POLL_MS / 1000 + 5))
-        woke = asyncio.ensure_future(L.wake.wait())
-        done, _ = await asyncio.wait({req, woke}, return_when=asyncio.FIRST_COMPLETED)
-        woke.cancel()
-        if req not in done:                                # digits typed meanwhile: poll again with them
-            req.cancel()
-            with contextlib.suppress(BaseException):
-                await req
-            continue
-        try:
-            r = req.result()
-            data = r.json() if r.status_code == 200 else {}
-        except (httpx.HTTPError, ValueError):
-            data = {}                                      # a failed poll counts as "wait"
-        if not isinstance(data, dict) or not data:
-            await _sleep(1)
-            continue
-        status = str(data.get("status") or "wait")
-        if "need_verifycode" in status:
-            L.wrong_code = bool(L.sent_code)
-            L.sent_code = ""
-            _note("need_code")
-        elif status == "scaned":
-            L.sent_code, L.wrong_code = "", False
-            if L.state != "scanned":
-                _note("scanned")
-        elif status == "scaned_but_redirect":
-            host = str(data.get("redirect_host") or "")
-            if re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", host):
-                base = f"https://{host}"
-            if L.state != "scanned":
-                _note("scanned")
-        elif status in ("expired", "verify_code_blocked"):
-            refreshes += 1
-            if refreshes > QR_REFRESH_MAX:
-                L.qr = ""
-                _note("expired", "The QR code expired: press Restart (Settings -> Messaging -> WeChat) for a new one"
-                      if status == "expired" else "Too many wrong numbers: wait a little, then press Restart")
-                return False
-            try:
-                qrcode = await new_qr()
-            except ChannelError as e:
-                L.qr = ""
-                _note("failed", str(e))
-                return False
-            base = api_base()
-        elif status == "binded_redirect":
-            L.qr = ""
-            if old:                                        # already bound to this server: the token stays valid
-                await asyncio.to_thread(store.change, CID, lambda d: d.pop("expired", None))
-                _note("connected")
-                return True
-            _note("failed", "This WeChat account is already bound to another bot: remove that bot in WeChat, "
-                            "then press Restart")
-            return False
-        elif status == "confirmed":
-            L.qr = ""
-            return await _confirmed(data, base)
-        await _sleep(1)
-    L.qr = ""
-    _note("expired", "Nobody scanned the QR code in time: press Restart for a new one")
-    return False
+    finally:
+        L.qr = ""
 
 
 async def _confirmed(data: dict, poll_base: str) -> bool:
@@ -430,33 +440,31 @@ async def _confirmed(data: dict, poll_base: str) -> bool:
     if not token or not account:
         _note("failed", "WeChat confirmed the login without credentials: press Restart to try again")
         return False
-    if not (await asyncio.to_thread(store.settings, CID))["enabled"]:
+    st = await asyncio.to_thread(store.settings, CID)
+    if not st["enabled"]:
         _note("idle")                                      # WeChat was removed from Settings meanwhile
         return False
     base = str(data.get("baseurl") or "").rstrip("/")
     if not base.startswith("https://"):
         base = poll_base if poll_base.startswith("https://") else DEFAULT_API
     user = str(data.get("ilink_user_id") or "")
-    prev = (await asyncio.to_thread(store.settings, CID))["options"].get("account_id")
-    await asyncio.to_thread(store.set_secret, CID, "token", token)
-    await asyncio.to_thread(store.update, CID, options={"account_id": account, "base_url": base})
+    prev = st["options"].get("account_id")
 
-    def reset(d: dict) -> None:
-        d.pop("expired", None)
-        if prev != account:                                # another bot: its cursor and conversations are not ours
-            for k in ("cursor", "ctx"):
+    def save() -> None:
+        store.set_secret(CID, "token", token)
+        owner = {"owners": [user], "home": user, "home_name": "WeChat"} if user else {}   # the scanner is the owner
+        store.update(CID, options={"account_id": account, "base_url": base}, **owner)
+
+        def reset(d: dict) -> None:
+            d.pop("expired", None)
+            drop = (("cursor", "ctx") if prev != account else ()) + (("link",) if user else ())
+            for k in drop:                                 # another bot: its cursor and conversations are not ours
                 d.pop(k, None)
-    await asyncio.to_thread(store.change, CID, reset)
-    if user:                                               # the scanner is the owner: no link code needed
-        await asyncio.to_thread(store.update, CID, owners=[user], home=user, home_name="WeChat")
-        await asyncio.to_thread(store.change, CID, lambda d: d.pop("link", None))
+        store.change(CID, reset)
+    await asyncio.to_thread(save)
     log.info("messaging wechat: connected as %s", account)
     _note("connected")
-    try:
-        from ... import feed
-        feed.system("WeChat connected", account, "success", "security")
-    except Exception as e:  # noqa: BLE001 - the feed is a nicety
-        log.debug("messaging wechat: feed note failed: %s", e)
+    _feed("WeChat connected", account, "success")
     return True
 
 
@@ -475,10 +483,11 @@ class WeChatChannel(Channel):
         self._state = "stopped"
         self._error = ""
         self._seen_at = 0.0
-        self._seen: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._seen = net.Lru(SEEN_KEEP)
         self._tickets: dict[str, tuple[str, float]] = {}
-        self._typed: dict[str, float] = {}
-        self._inbox: asyncio.Future | None = None   # the last incoming message handed to the core
+        self._typed = net.Throttle(TYPING_EVERY)
+        self._inbox = net.Serial(self.spawn)
+        self._ctx_kept: dict[str, str] = {}       # context tokens this adapter already saved (no rewrite)
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -496,26 +505,24 @@ class WeChatChannel(Channel):
         return {"name": "WeChat", "state": self.setup_info()["state"]}
 
     def setup_info(self) -> dict:
-        st = store.settings(CID)
-        flagged = bool(store.load(CID).get("expired"))
-        if _login.active() or (_login.state in ("expired", "failed") and not self._token()):
+        token = self._token()
+        if _login.active() or (_login.state in ("expired", "failed") and not token):
             state, error = _login.state, _login.error
-        elif flagged:
+        elif store.load(CID).get("expired"):
             state, error = "expired", self._error or "The WeChat session expired: press Restart and scan again"
-        elif self._token():
+        elif token:
             state, error = self._state if self._task is not None else "connected", self._error
         else:
             state, error = "not_connected", ""
         info: dict[str, Any] = {"state": state, "qr": _login.qr if state in ("waiting_scan", "need_code") else "",
-                                "error": error, "steps": list(STEPS),
-                                "account": str(st["options"].get("account_id") or "")}
+                                "error": error, "steps": list(STEPS), "account": self._account()}
         if state == "need_code":
             info["code_wrong"] = _login.wrong_code
         return info
 
     async def forget(self) -> None:
         """Settings -> Remove: a QR login still waiting stops (its account would be saved after the removal)."""
-        if _login.task is not None and not _login.task.done():
+        if _login.active():
             _login.task.cancel()
             with contextlib.suppress(BaseException):
                 await _login.task
@@ -526,8 +533,7 @@ class WeChatChannel(Channel):
     async def start(self) -> None:
         self._stopping = False
         self._state = "connecting"
-        spawn = getattr(self.core, "spawn", None)
-        self._task = spawn(self._run(), "msg-wechat") if spawn else asyncio.ensure_future(self._run())
+        self._task = self.spawn(self._run(), "msg-wechat")
 
     async def stop(self) -> None:
         self._stopping = True
@@ -552,15 +558,10 @@ class WeChatChannel(Channel):
 
     async def _await_login(self) -> bool:
         if not _login.active():
-            spawn = getattr(self.core, "spawn", None)
-            client = httpx.AsyncClient(transport=_transport, timeout=httpx.Timeout(API_TIMEOUT, connect=10.0))
-
             async def run() -> bool:
-                try:
+                async with _new_client() as client:
                     return await _login_flow(client)
-                finally:
-                    await client.aclose()
-            _login.task = spawn(run(), "msg-wechat-login") if spawn else asyncio.ensure_future(run())
+            _login.task = self.spawn(run(), "msg-wechat-login")
         self._state = "login"
         return bool(await asyncio.shield(_login.task))
 
@@ -591,11 +592,17 @@ class WeChatChannel(Channel):
     # ---- iLink API ---------------------------------------------------------------------------
     def _client(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(transport=_transport, timeout=httpx.Timeout(API_TIMEOUT, connect=10.0))
+            self._http = _new_client()
         return self._http
 
     def _token(self) -> str:
         return store.secret(CID, "token")
+
+    def _need_token(self) -> str:
+        token = self._token()
+        if not token:
+            raise ChannelError(NOT_CONNECTED, "not_configured")
+        return token
 
     def _base(self) -> str:
         if os.environ.get("MAXXING_WECHAT_API"):
@@ -606,18 +613,16 @@ class WeChatChannel(Channel):
         return str(store.settings(CID)["options"].get("account_id") or "")
 
     async def _post(self, path: str, payload: dict, timeout: float = API_TIMEOUT) -> dict:
-        """One bot API call. Network errors -> ChannelError("network" | "timeout"); HTTP errors -> http_<status>."""
-        token = self._token()
-        if not token:
-            raise ChannelError("WeChat is not connected: scan the QR code in Settings -> Messaging -> WeChat",
-                               "not_configured")
+        """One bot API call. Network errors -> ChannelError("network" | "timeout"); HTTP errors -> http_<status>.
+        Not net.request: an empty long poll (a read timeout) must stay apart from a network error."""
+        token = self._need_token()
         try:
             r = await self._client().post(f"{self._base()}/{path}", json={**payload, "base_info": _base_info()},
                                           headers=_headers(token), timeout=timeout)
-        except httpx.ConnectTimeout:
+        except httpx.TimeoutException as e:
+            if not isinstance(e, httpx.ConnectTimeout):
+                raise ChannelError("WeChat did not answer in time", "timeout") from None
             raise ChannelError("WeChat unreachable (ConnectTimeout)", "network") from None
-        except httpx.TimeoutException:
-            raise ChannelError("WeChat did not answer in time", "timeout") from None
         except httpx.HTTPError as e:
             raise ChannelError(f"WeChat unreachable ({type(e).__name__})", "network") from None
         if r.status_code >= 400:
@@ -634,6 +639,7 @@ class WeChatChannel(Channel):
         cursor = str((await asyncio.to_thread(store.load, CID)).get("cursor") or "")
         wait_ms = POLL_MS
         fails = 0
+        backoff = net.Backoff(2.0, BACKOFF_MAX, jitter=0)
         started = False
         while not self._stopping:
             if not started:
@@ -643,20 +649,15 @@ class WeChatChannel(Channel):
             try:
                 data = await self._post("ilink/bot/getupdates", {"get_updates_buf": cursor},
                                         timeout=wait_ms / 1000 + 10)
+                err = ""
             except ChannelError as e:
                 if e.code == "timeout":                    # an empty long poll
                     continue
                 if e.code == "not_configured":
                     return
-                fails += 1
-                self._error = str(e)
-                if fails >= 3:
-                    self._state = "reconnecting"
-                delay = min(2.0 * 2 ** (fails - 1), BACKOFF_MAX)
-                log.info("messaging wechat: %s (retry in %.0f s)", e, delay)
-                await _sleep(delay)
-                continue
-            if _expired(data):
+                data, err = {}, str(e)
+            ret, errcode, msg = _code(data)
+            if EXPIRED in (ret, errcode):
                 def flag(d: dict) -> Any:
                     was, d["expired"] = d.get("expired"), time.time()
                     return was
@@ -666,29 +667,27 @@ class WeChatChannel(Channel):
                                "scan again")
                 log.warning("messaging wechat: session expired (scan the QR code again)")
                 if not was:                                # the owner is told once (WeChat itself cannot carry it)
-                    with contextlib.suppress(Exception):
-                        from ... import feed
-                        feed.system("WeChat disconnected", self._error, "warning", "security")
-                with contextlib.suppress(Exception):
-                    from ... import bus
-                    bus.invalidate("messaging")
+                    _feed("WeChat disconnected", self._error, "warning")
+                _invalidate()
                 await _sleep(EXPIRED_RETRY)
                 started = False
                 continue
-            ret, errcode, msg = _code(data)
-            if ret or errcode:
+            if err or ret or errcode:                      # network errors (err) or iLink's own: back off
                 fails += 1
-                self._error = f"WeChat: error {ret or errcode}" + (f" ({msg[:120]})" if msg else "")
-                await _sleep(min(2.0 * 2 ** (fails - 1), BACKOFF_MAX))
+                self._error = err or f"WeChat: error {ret or errcode}" + (f" ({msg[:120]})" if msg else "")
+                delay = backoff.next()
+                if err:
+                    self._state = "reconnecting" if fails >= 3 else self._state
+                    log.info("messaging wechat: %s (retry in %.0f s)", err, delay)
+                await _sleep(delay)
                 continue
             if self._state != "connected" or self._error:
                 if self._state == "expired":
                     await asyncio.to_thread(store.change, CID, lambda d: d.pop("expired", None))
                 self._state, self._error = "connected", ""
-                with contextlib.suppress(Exception):
-                    from ... import bus
-                    bus.invalidate("messaging")
+                _invalidate()
             fails = 0
+            backoff.reset()
             self._seen_at = time.time()
             hint = data.get("longpolling_timeout_ms")
             if isinstance(hint, int) and 1000 <= hint <= 120_000:
@@ -701,31 +700,12 @@ class WeChatChannel(Channel):
                 except Exception:  # noqa: BLE001
                     log.exception("messaging wechat: message %s not read", m.get("message_id"))
                     continue
-                if inc is not None:
-                    self._dispatch(inc)
+                if inc is not None:                        # to the core in the order written, per chat
+                    self._inbox.run(inc.chat, self.core.receive(self, inc), "msg-wechat-in")
             nxt = str(data.get("get_updates_buf") or "")
             if nxt and nxt != cursor:                      # saved after dispatch: a crash re-reads, never loses
                 cursor = nxt
                 await asyncio.to_thread(store.change, CID, lambda d, c=nxt: d.__setitem__("cursor", c))
-
-    def _dispatch(self, inc: Incoming) -> None:
-        """To the core one after the other, in the order written (two at once would race: order, a second session)."""
-        prev = self._inbox
-
-        async def run() -> None:
-            if prev is not None and not prev.done():
-                await asyncio.wait([prev])
-            await self.core.receive(self, inc)
-        spawn = getattr(self.core, "spawn", None)
-        self._inbox = spawn(run(), "msg-wechat-in") if spawn else asyncio.ensure_future(run())
-
-    def _first_time(self, key: str) -> bool:
-        if key in self._seen:
-            return False
-        self._seen[key] = None
-        while len(self._seen) > SEEN_KEEP:
-            self._seen.popitem(last=False)
-        return True
 
     async def incoming(self, m: dict) -> Incoming | None:
         """One WeixinMessage -> Incoming (None: ours, a group, a duplicate). Keeps the sender's context token."""
@@ -735,10 +715,10 @@ class WeChatChannel(Channel):
         if m.get("group_id") or m.get("room_id"):          # the bot lives in one-to-one chats only
             return None
         mid = str(m.get("message_id") or m.get("seq") or "")
-        if mid and not self._first_time(mid):
+        if not self._seen.first(mid):
             return None
         ctx = str(m.get("context_token") or "").strip()
-        if ctx:
+        if ctx and self._ctx_kept.get(sender) != ctx:      # the same token again: no rewrite of the state file
             await asyncio.to_thread(self._keep_ctx, sender, ctx)
         text: list[str] = []
         files: list[FileIn] = []
@@ -747,6 +727,7 @@ class WeChatChannel(Channel):
             if not isinstance(it, dict):
                 continue
             kind = it.get("type")
+            tag = mid or secrets.token_hex(3)
             if kind == ITEM_TEXT:
                 text.append(str((it.get("text_item") or {}).get("text") or ""))
                 ref = it.get("ref_msg") if isinstance(it.get("ref_msg"), dict) else None
@@ -762,20 +743,14 @@ class WeChatChannel(Channel):
                 if said:                                   # WeChat's transcript: ffmpeg cannot read SILK audio
                     text.append(said)
                 elif (v.get("media") or {}).get("aes_key"):
-                    files.append(self._file(ITEM_VOICE, v, f"voice-{mid or secrets.token_hex(3)}.silk", "audio/silk"))
-            elif kind in (ITEM_IMAGE, ITEM_FILE, ITEM_VIDEO):
-                key = {ITEM_IMAGE: "image_item", ITEM_FILE: "file_item", ITEM_VIDEO: "video_item"}[kind]
-                d = it.get(key) or {}
-                tag = mid or secrets.token_hex(3)
-                if kind == ITEM_IMAGE:
-                    name, mime = f"image-{tag}.jpg", "image/jpeg"
-                elif kind == ITEM_VIDEO:
-                    name, mime = f"video-{tag}.mp4", "video/mp4"
-                else:
-                    name = str(d.get("file_name") or f"file-{tag}")
-                    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-                if (d.get("media") or {}).get("encrypt_query_param") or (d.get("media") or {}).get("full_url"):
-                    files.append(self._file(kind, d, name, mime))
+                    files.append(self._file(ITEM_VOICE, v, f"voice-{tag}.silk", "audio/silk"))
+            elif kind in MEDIA:
+                field, _, name, mime = MEDIA[kind]
+                d = it.get(field) or {}
+                name = name.format(tag) if name else str(d.get("file_name") or f"file-{tag}")
+                media = d.get("media") or {}
+                if media.get("encrypt_query_param") or media.get("full_url"):
+                    files.append(self._file(kind, d, name, mime or _mime(name)))
         return Incoming(chat=sender, user=sender, text="\n".join(t for t in text if t).strip(), msg_id=mid,
                         reply_to=reply_to, quote=quote_, files=files, private=True)
 
@@ -798,22 +773,25 @@ class WeChatChannel(Channel):
             while len(c) > CTX_KEEP:
                 del c[next(iter(c))]
         store.change(CID, fn)
+        self._ctx_kept[user] = ctx
+        if len(self._ctx_kept) > CTX_KEEP:
+            self._ctx_kept.clear()
 
     def _ctx(self, user: str) -> str:
         return str((store.load(CID).get("ctx") or {}).get(user) or "")
 
     def _drop_ctx(self, user: str) -> None:
+        self._ctx_kept.pop(user, None)
         store.change(CID, lambda d: (d.get("ctx") or {}).pop(user, None))
 
     # ---- sending -----------------------------------------------------------------------------
     async def _send_items(self, chat: str, items: list[dict]) -> str:
-        if not self._token():
-            raise ChannelError("WeChat is not connected: scan the QR code in Settings -> Messaging -> WeChat",
-                               "not_configured")
-        if await asyncio.to_thread(lambda: store.load(CID).get("expired")):
+        self._need_token()
+        state = await asyncio.to_thread(store.load, CID)
+        if state.get("expired"):
             raise ChannelError("The WeChat session expired: press Restart in Settings -> Messaging -> WeChat and "
                                "scan the QR code again", "expired")
-        ctx = await asyncio.to_thread(self._ctx, chat)
+        ctx = str((state.get("ctx") or {}).get(chat) or "")
         for attempt in range(3):
             client_id = f"hm-{secrets.token_hex(12)}"
             msg: dict[str, Any] = {"from_user_id": "", "to_user_id": chat, "client_id": client_id, "message_type": 2,
@@ -825,14 +803,14 @@ class WeChatChannel(Channel):
             if not ret and not errcode:
                 self._seen_at = time.time()
                 return str(data.get("message_id") or client_id)
-            if (_expired(data) or _stale(data)) and ctx:   # this conversation's token went stale: once without
-                ctx = ""
+            if _expired(data) or _stale(data):
+                if not ctx:
+                    raise ChannelError("WeChat did not take the message: write to the bot in WeChat first (it can "
+                                       "only answer a conversation you opened), or scan the QR code again if the "
+                                       "session expired", "no_context")
+                ctx = ""                                   # this conversation's token went stale: once without
                 await asyncio.to_thread(self._drop_ctx, chat)
                 continue
-            if _expired(data) or _stale(data):
-                raise ChannelError("WeChat did not take the message: write to the bot in WeChat first (it can only "
-                                   "answer a conversation you opened), or scan the QR code again if the session "
-                                   "expired", "no_context")
             if LIMITED in (ret, errcode) and attempt < 2:
                 await _sleep(3.0 * (attempt + 1))
                 continue
@@ -840,30 +818,32 @@ class WeChatChannel(Channel):
                                + (f": {errmsg[:120]}" if errmsg else "") + ")", "refused")
         raise ChannelError("WeChat: too many messages, try again later", "rate_limited")
 
-    async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
-                   buttons: Any = None, silent: bool = False, incoming: Incoming | None = None) -> Sent | None:
-        text = text if text and text.strip() else "…"
-        mid = await self._send_items(chat, [{"type": ITEM_TEXT, "text_item": {"text": text}}])
+    async def _send(self, chat: str, item: dict) -> Sent:
+        mid = await self._send_items(chat, [item])
         await self._stop_typing(chat)
         return Sent(mid, chat)
+
+    async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
+                   buttons: Any = None, silent: bool = False, incoming: Incoming | None = None) -> Sent | None:
+        return await self._send(chat, {"type": ITEM_TEXT, "text_item": {"text": text if text and text.strip() else "…"}})
 
     async def send_file(self, chat: str, path: Path, caption: str = "", *, thread: str | None = None,
                         voice: bool = False, reply_to: str | None = None) -> Sent | None:
         path = Path(path)
-        size = path.stat().st_size
-        if size > MAX_SEND_MB * 1024 * 1024:
+        if path.stat().st_size > MAX_SEND_MB * 1024 * 1024:
             raise ChannelError(f"WeChat: files above {MAX_SEND_MB} MB are not sent from this server", "too_big")
-        if not self._token():
-            raise ChannelError("WeChat is not connected", "not_configured")
-        plain = await asyncio.to_thread(path.read_bytes)
-        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        media_type = MEDIA_IMAGE if mime.startswith("image/") else MEDIA_VIDEO if mime.startswith("video/") \
-            else MEDIA_FILE
+        self._need_token()
+        mime = _mime(path.name)
+        kind = ITEM_IMAGE if mime.startswith("image/") else ITEM_VIDEO if mime.startswith("video/") else ITEM_FILE
+        field, media_type = MEDIA[kind][:2]
         key, filekey = secrets.token_bytes(16), secrets.token_hex(16)
-        cipher = await asyncio.to_thread(encrypt, plain, key)
-        md5 = hashlib.md5(plain).hexdigest()               # iLink's checksum, not security
+
+        def seal() -> tuple[int, bytes, str]:
+            plain = path.read_bytes()
+            return len(plain), encrypt(plain, key), hashlib.md5(plain).hexdigest()   # iLink's checksum, not security
+        size, cipher, md5 = await asyncio.to_thread(seal)
         up = await self._post("ilink/bot/getuploadurl", {
-            "filekey": filekey, "media_type": media_type, "to_user_id": chat, "rawsize": len(plain),
+            "filekey": filekey, "media_type": media_type, "to_user_id": chat, "rawsize": size,
             "rawfilemd5": md5, "filesize": len(cipher), "no_need_thumb": True, "aeskey": key.hex()})
         url = str(up.get("upload_full_url") or "")
         if not url and up.get("upload_param"):
@@ -872,7 +852,7 @@ class WeChatChannel(Channel):
         if not url or not _allowed_cdn(url):
             raise ChannelError("WeChat gave no upload address for the file", "no_upload")
         param = ""
-        for attempt in range(3):
+        for attempt in range(3):                           # network errors and 5xx: tried 3 times
             try:
                 r = await self._client().post(url, content=cipher, headers={"Content-Type": "application/octet-stream"},
                                               timeout=120)
@@ -887,17 +867,12 @@ class WeChatChannel(Channel):
                 raise ChannelError(f"WeChat CDN refused the file (HTTP {r.status_code})", "upload_failed")
         media = {"encrypt_query_param": param, "aes_key": base64.b64encode(key.hex().encode()).decode(),
                  "encrypt_type": 1}
-        if media_type == MEDIA_IMAGE:
-            item = {"type": ITEM_IMAGE, "image_item": {"media": media, "mid_size": len(cipher)}}
-        elif media_type == MEDIA_VIDEO:
-            item = {"type": ITEM_VIDEO, "video_item": {"media": media, "video_size": len(cipher), "video_md5": md5}}
-        else:
-            item = {"type": ITEM_FILE, "file_item": {"media": media, "file_name": path.name, "len": str(len(plain))}}
+        extra = {ITEM_IMAGE: {"mid_size": len(cipher)}, ITEM_VIDEO: {"video_size": len(cipher), "video_md5": md5},
+                 ITEM_FILE: {"file_name": path.name, "len": str(size)}}[kind]
+        item = {"type": kind, field: {"media": media, **extra}}
         if caption and caption.strip():                    # captions go as their own message (as WeChat does)
             await self._send_items(chat, [{"type": ITEM_TEXT, "text_item": {"text": caption}}])
-        mid = await self._send_items(chat, [item])
-        await self._stop_typing(chat)
-        return Sent(mid, chat)
+        return await self._send(chat, item)
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         ref = f.ref if isinstance(f.ref, dict) else {}
@@ -911,22 +886,18 @@ class WeChatChannel(Channel):
         key = _media_key(ref)
         if key is None and ref.get("kind") != ITEM_IMAGE:
             raise ChannelError("WeChat gave no key for this file", "no_media")
-        buf = bytearray()
-        try:
-            async with self._client().stream("GET", url, timeout=httpx.Timeout(60.0, connect=10.0)) as r:
+        try:                                               # redirects followed on the CDN only; no token sent there
+            async with net.stream(self._client(), url, hops=_allowed_cdn, who="WeChat",
+                                  timeout=httpx.Timeout(60.0, connect=10.0)) as r:
                 if r.status_code != 200:
                     raise ChannelError(f"WeChat CDN: HTTP {r.status_code}", f"http_{r.status_code}")
-                async for chunk in r.aiter_bytes():
-                    buf += chunk
-                    if len(buf) > DOWNLOAD_MAX + 16:
-                        raise ChannelError(f"WeChat: files above {DOWNLOAD_MAX // 1024 // 1024} MB are not "
-                                           "fetched by this server", "too_big")
+                buf = await net.read_capped(r, DOWNLOAD_MAX + 16, f"WeChat: files above {DOWNLOAD_MAX // 1024 // 1024}"
+                                            " MB are not fetched by this server")
         except httpx.HTTPError as e:
             raise ChannelError(f"WeChat CDN unreachable ({type(e).__name__})", "network") from None
-        data = await asyncio.to_thread(decrypt, bytes(buf), key) if key else bytes(buf)
         if not dest.suffix:
             dest = dest.with_suffix(mimetypes.guess_extension(f.mime or "") or ".bin")
-        await asyncio.to_thread(dest.write_bytes, data)
+        await asyncio.to_thread(lambda: dest.write_bytes(decrypt(buf, key) if key else buf))
         return dest
 
     # ---- typing ------------------------------------------------------------------------------
@@ -942,27 +913,25 @@ class WeChatChannel(Channel):
             self._tickets[chat] = (ticket, time.time())
         return ticket
 
+    async def _typing(self, chat: str, ticket: str, status: int) -> None:
+        await self._post("ilink/bot/sendtyping", {"ilink_user_id": chat, "typing_ticket": ticket, "status": status},
+                         timeout=10)
+
     async def typing(self, chat: str, thread: str | None = None) -> None:
-        now = time.monotonic()
-        if (chat in self._typed and now - self._typed[chat] < TYPING_EVERY) or not self._token():
+        if not self._token() or not self._typed.ready(chat):   # tried at most every TYPING_EVERY, ticket or not
             return
-        self._typed[chat] = now                            # tried at most every TYPING_EVERY, ticket or not
         try:
             ticket = await self._ticket(chat)
             if ticket:
-                await self._post("ilink/bot/sendtyping", {"ilink_user_id": chat, "typing_ticket": ticket, "status": 1},
-                                 timeout=10)
+                await self._typing(chat, ticket, 1)
         except ChannelError as e:
             log.debug("messaging wechat: typing not shown: %s", e)
 
     async def _stop_typing(self, chat: str) -> None:
-        if self._typed.pop(chat, None) is None:
-            return
         got = self._tickets.get(chat)
-        if got:
+        if self._typed.forget(chat) and got:
             with contextlib.suppress(ChannelError):
-                await self._post("ilink/bot/sendtyping", {"ilink_user_id": chat, "typing_ticket": got[0], "status": 2},
-                                 timeout=10)
+                await self._typing(chat, got[0], 2)
 
 
 ADAPTER = WeChatChannel

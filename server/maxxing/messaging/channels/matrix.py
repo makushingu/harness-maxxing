@@ -29,18 +29,15 @@ import html as htmllib
 import json
 import logging
 import mimetypes
-import os
-import random
 import re
 import time
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
 
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -67,6 +64,11 @@ _MXC = re.compile(r"^mxc://([A-Za-z0-9.\-:\[\]]+)/([A-Za-z0-9_\-]+)$")
 _KEYCAP = re.compile("^([0-9])\ufe0f?\u20e3$")
 _VARIANTS = re.compile("[\ufe0f\U0001F3FB-\U0001F3FF]")
 _PRE = re.compile(r"(<pre>.*?</pre>)", re.S)
+_FATAL = ("M_UNKNOWN_TOKEN", "M_USER_DEACTIVATED", "not_configured")
+
+
+def _q(s: str) -> str:
+    return quote(s, safe="")
 
 
 def _filter(limit: int) -> str:
@@ -107,6 +109,11 @@ def _plain(html: str) -> str:
     return htmllib.unescape(text)
 
 
+def _html(msgtype: str, html: str) -> dict[str, Any]:
+    return {"msgtype": msgtype, "body": _plain(html) or " ", "format": "org.matrix.custom.html",
+            "formatted_body": _formatted(html)}
+
+
 def _strip_fallback(body: str) -> tuple[str, str]:
     """A reply's body starts with the quoted message ("> " lines, a blank line): (text, quoted text)."""
     lines = (body or "").split("\n")
@@ -142,6 +149,25 @@ def _friendly(code: str, msg: str) -> str:
     return f"Matrix: {msg or code}"
 
 
+def _body(resp: httpx.Response) -> dict:
+    data = net.json_of(resp, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _rate_wait(resp: httpx.Response) -> float | None:
+    """429 / M_LIMIT_EXCEEDED: the seconds the homeserver asks to wait (retry_after_ms, Retry-After), else None."""
+    if resp.status_code < 400:
+        return None
+    data = _body(resp)
+    if resp.status_code != 429 and data.get("errcode") != "M_LIMIT_EXCEEDED":
+        return None
+    try:
+        wait = float(data.get("retry_after_ms") or 0) / 1000
+    except (TypeError, ValueError):
+        wait = 0.0
+    return max(wait or net.retry_after(resp), 0.1)
+
+
 class MatrixChannel(Channel):
     id = CID
     name = "Matrix"
@@ -160,14 +186,17 @@ class MatrixChannel(Channel):
         self._error = ""
         self._seen_at = 0.0
         self._base = ""
+        self._since: str | None = None                # next_batch, read from the store once
         self._txn = 0
         self.me = ""
         self.my_name = ""
         self._rooms: dict[str, dict] = {}             # room -> {"count": int | None, "enc": bool, "names": {}}
-        self._mine: OrderedDict[str, str] = OrderedDict()   # event id -> msgtype of the messages we sent
-        self._seen: OrderedDict[str, None] = OrderedDict()
-        self._thread_last: dict[tuple[str, str], str] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._noticed: set[str] = set()               # encrypted rooms already handled (notice sent or known)
+        self._mine = net.Lru(KEEP)                    # event id -> msgtype of the messages we sent
+        self._seen = net.Lru(KEEP)
+        self._thread_last = net.Lru(KEEP)             # (room, thread) -> last event
+        self._order = net.Serial(self.spawn)          # each room's syncs handled in order
+        self._backoff = net.Backoff(cap=BACKOFF_MAX)
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -235,8 +264,6 @@ class MatrixChannel(Channel):
             raise ChannelError(f"This token belongs to {who or 'another account'}, not {user}", "wrong_user")
         device = device or str(me.get("device_id") or "")
         values["token"], values["password"] = token, ""     # stored by the setup flow (declared secret fields)
-        store.set_secret(CID, "token", token)
-        store.set_secret(CID, "password", None)
         values["homeserver"] = hs
 
         def keep(d: dict) -> None:
@@ -244,11 +271,14 @@ class MatrixChannel(Channel):
                 for k in ("since", "e2ee"):
                     d.pop(k, None)
             d.update({"account": who, "hs": hs, "base": base, "device_id": device})
-        store.change(CID, keep)
-        name = ""
-        with contextlib.suppress(ChannelError):
-            name = str((await self._call("GET", f"/_matrix/client/v3/profile/{quote(who, safe='')}/displayname",
-                                         base=base, token=token)).get("displayname") or "")
+
+        def save() -> None:
+            store.set_secret(CID, "token", token)
+            store.set_secret(CID, "password", None)
+            store.change(CID, keep)
+        await asyncio.to_thread(save)
+        self._since, self._base = None, ""
+        name = await self._display_name(who, base=base, token=token)
         return {"name": f"{name} ({who})" if name else who, "user_id": who, "device_id": device, "homeserver": base}
 
     def setup_info(self) -> dict:
@@ -282,10 +312,9 @@ class MatrixChannel(Channel):
         try:
             r = await self._client().get(f"{parts.scheme}://{parts.netloc}/.well-known/matrix/client",
                                          timeout=httpx.Timeout(10.0), follow_redirects=True)
-            data = r.json() if r.status_code == 200 else {}
-        except (httpx.HTTPError, ValueError):
+        except httpx.HTTPError:
             return hs
-        got = data.get("m.homeserver") if isinstance(data, dict) else None
+        got = _body(r).get("m.homeserver") if r.status_code == 200 else None
         url = (got.get("base_url") if isinstance(got, dict) else "") or ""      # a malformed well-known: ignored
         url = str(url).strip().rstrip("/")
         if url.startswith("https://") or (url.startswith("http://") and parts.scheme == "http"):
@@ -314,57 +343,41 @@ class MatrixChannel(Channel):
         hdrs = dict(headers or {})
         if auth:
             hdrs["Authorization"] = f"Bearer {token or self._token()}"
-        to = httpx.Timeout(timeout or 30.0, connect=10.0)
-        for attempt in range(RATE_TRIES):
-            try:
-                resp = await self._client().request(method, url, json=body, params=params, content=content,
-                                                    headers=hdrs, timeout=to)
-            except httpx.HTTPError as e:
-                raise ChannelError(f"Matrix homeserver unreachable ({type(e).__name__})", "network") from None
-            try:
-                data = resp.json()
-            except ValueError:
-                data = None
-            if not isinstance(data, dict):
-                data = {}
-            if resp.status_code == 429 or data.get("errcode") == "M_LIMIT_EXCEEDED":
-                try:
-                    wait = float(data.get("retry_after_ms") or 0) / 1000 or float(resp.headers.get("Retry-After") or 1)
-                except ValueError:
-                    wait = 1.0
-                if attempt < RATE_TRIES - 1 and wait <= RATE_WAIT_MAX:
-                    await _sleep(max(wait, 0.1))
-                    continue
-                err = ChannelError("Matrix: rate limited", "M_LIMIT_EXCEEDED")
-                err.retry_after = wait                    # type: ignore[attr-defined] - the sync loop waits that long
-                raise err
-            if resp.status_code >= 400 or data.get("errcode"):
-                code = str(data.get("errcode") or f"http_{resp.status_code}")
-                raise ChannelError(f"Matrix: {str(data.get('error') or code)[:300]}", code)
-            self._seen_at = time.time()
-            return data
-        raise ChannelError("Matrix: rate limited", "M_LIMIT_EXCEEDED")              # pragma: no cover
+        resp = await net.request(self._client(), method, url, who="Matrix homeserver", tries=RATE_TRIES,
+                                 max_wait=RATE_WAIT_MAX, limited=_rate_wait, sleep=_sleep, json=body, params=params,
+                                 content=content, headers=hdrs, timeout=httpx.Timeout(timeout or 30.0, connect=10.0))
+        wait = _rate_wait(resp)
+        if wait is not None:
+            err = ChannelError("Matrix: rate limited", "M_LIMIT_EXCEEDED")
+            err.retry_after = wait                        # type: ignore[attr-defined] - the sync loop waits that long
+            raise err
+        data = _body(resp)
+        if resp.status_code >= 400 or data.get("errcode"):
+            code = str(data.get("errcode") or f"http_{resp.status_code}")
+            raise ChannelError(f"Matrix: {str(data.get('error') or code)[:300]}", code)
+        self._seen_at = time.time()
+        return data
 
     def _txn_id(self) -> str:
         self._txn += 1
         return f"hm{time.time_ns()}{self._txn}"
 
     async def _put_event(self, room: str, etype: str, content: dict) -> str:
-        data = await self._call("PUT", f"/_matrix/client/v3/rooms/{quote(room, safe='')}/send/{etype}/{self._txn_id()}",
+        data = await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(room)}/send/{etype}/{self._txn_id()}",
                                 body=content)
         return str(data.get("event_id") or "")
 
-    def _remember(self, d: OrderedDict, key: str, value: Any = None) -> None:
-        d[key] = value
-        d.move_to_end(key)
-        while len(d) > KEEP:
-            d.popitem(last=False)
+    async def _display_name(self, who: str, **kw: Any) -> str:
+        with contextlib.suppress(ChannelError):
+            return str((await self._call("GET", f"/_matrix/client/v3/profile/{_q(who)}/displayname", **kw))
+                       .get("displayname") or "")
+        return ""
 
     # ---- lifecycle ---------------------------------------------------------------------------
     async def start(self) -> None:
         self._stopping = False
-        spawn = getattr(self.core, "spawn", None)
-        self._task = spawn(self._run(), "msg-matrix") if spawn else asyncio.ensure_future(self._run())
+        self._task = self.spawn(net.reconnect(self._once, stopping=lambda: self._stopping, backoff=self._backoff,
+                                              on_error=self._failed, sleep=_sleep), "msg-matrix")
 
     async def stop(self) -> None:
         self._stopping = True
@@ -385,13 +398,13 @@ class MatrixChannel(Channel):
     async def identify(self) -> None:
         me = await self._call("GET", "/_matrix/client/v3/account/whoami")
         self.me = str(me.get("user_id") or "")
-        with contextlib.suppress(ChannelError):
-            self.my_name = str((await self._call(
-                "GET", f"/_matrix/client/v3/profile/{quote(self.me, safe='')}/displayname")).get("displayname") or "")
+        self.my_name = await self._display_name(self.me)
 
     async def sync_once(self) -> dict:
         """One /sync (the first one after setup: no wait, only where the history ends)."""
-        since = (await asyncio.to_thread(store.load, CID)).get("since")
+        if self._since is None:
+            self._since = str((await asyncio.to_thread(store.load, CID)).get("since") or "")
+        since = self._since
         params: dict[str, Any] = {"filter": _filter(50 if since else 1), "timeout": SYNC_TIMEOUT_MS if since else 0}
         if since:
             params["since"] = since
@@ -400,46 +413,31 @@ class MatrixChannel(Channel):
         nb = str(data.get("next_batch") or "")
         if nb and nb != since:
             await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("since", nb))
+            self._since = nb
         self._synced, self._error = True, ""
         return {"data": data, "first": not since}
 
-    async def _run(self) -> None:
-        """Sync, hand over, sync again: never raises (except cancellation); a refused token stops it."""
-        delay = 1.0
-        while not self._stopping:
-            try:
-                if not self.me:
-                    await self.identify()
-                got = await self.sync_once()
-                spawn = getattr(self.core, "spawn", None)
-                coro = self.handle_sync(got["data"], first=got["first"])
-                if spawn:
-                    spawn(coro, "msg-matrix-in")
-                else:
-                    asyncio.ensure_future(coro)
-                delay = 1.0
-                continue
-            except asyncio.CancelledError:
-                raise
-            except ChannelError as e:
-                self._synced = False
-                if e.code in ("M_UNKNOWN_TOKEN", "M_USER_DEACTIVATED", "not_configured"):
-                    self._error = _friendly(e.code, str(e)) + " (Settings -> Messaging -> Matrix)"
-                    log.warning("messaging matrix: %s", self._error)
-                    return
-                self._error = str(e)
-                log.info("messaging matrix: %s", self._error)
-                wait = float(getattr(e, "retry_after", 0) or 0)
-                if wait > delay:                           # the homeserver asked for a longer pause
-                    delay = min(wait, 3600.0)
-            except Exception as e:  # noqa: BLE001 - DNS, TLS, a bad answer...: try again
-                self._synced = False
-                self._error = f"connection lost ({type(e).__name__})"
-                log.info("messaging matrix: %s", self._error)
-            if self._stopping:
-                break
-            await _sleep(delay + random.uniform(0, delay / 4))
-            delay = min(delay * 2, BACKOFF_MAX)
+    async def _once(self) -> str:
+        """One sync, handed over in the background (rooms stay in order): the next sync starts at once."""
+        if not self.me:
+            await self.identify()
+        got = await self.sync_once()
+        self.spawn(self.handle_sync(got["data"], first=got["first"]), "msg-matrix-in")
+        self._backoff.reset()
+        return "again"
+
+    def _failed(self, e: BaseException) -> bool:
+        """The sync failed: True (stop) when the user must act (token refused...)."""
+        self._synced = False
+        code = getattr(e, "code", "")
+        if isinstance(e, ChannelError) and code in _FATAL:
+            self._error = _friendly(code, str(e)) + " (Settings -> Messaging -> Matrix)"
+            log.warning("messaging matrix: %s", self._error)
+            return True
+        self._error = str(e) if isinstance(e, ChannelError) else f"connection lost ({type(e).__name__})"
+        log.info("messaging matrix: %s", self._error)
+        self._backoff.floor(min(float(getattr(e, "retry_after", 0) or 0), 3600.0))   # the homeserver's pause
+        return False
 
     # ---- incoming ----------------------------------------------------------------------------
     def _room(self, room: str) -> dict:
@@ -451,15 +449,17 @@ class MatrixChannel(Channel):
             if not self.me:
                 await self.identify()
             rooms = data.get("rooms") if isinstance(data.get("rooms"), dict) else {}
+            jobs = [self._order.run(room, self._joined(room, r, first), "msg-matrix-room")
+                    for room, r in (rooms.get("join") or {}).items() if isinstance(r, dict)]
             for room, r in (rooms.get("invite") or {}).items():
                 with contextlib.suppress(Exception):
                     await self._invite(room, r if isinstance(r, dict) else {})
-            jobs = [self._joined(room, r, first) for room, r in (rooms.get("join") or {}).items() if isinstance(r, dict)]
             for res in await asyncio.gather(*jobs, return_exceptions=True):
                 if isinstance(res, Exception):
                     log.warning("messaging matrix: room not handled (%s)", type(res).__name__)
             for room in (rooms.get("leave") or {}):
                 self._rooms.pop(room, None)
+                self._noticed.discard(room)
         except Exception:  # noqa: BLE001
             log.exception("messaging matrix: sync not handled")
 
@@ -472,42 +472,34 @@ class MatrixChannel(Channel):
         sender = str(inv.get("sender") or "")
         owners = store.settings(CID)["owners"]
         ok = (sender in owners) if owners else bool((inv.get("content") or {}).get("is_direct"))
-        path = f"/_matrix/client/v3/rooms/{quote(room, safe='')}/" + ("join" if ok else "leave")
+        path = f"/_matrix/client/v3/rooms/{_q(room)}/" + ("join" if ok else "leave")
         await self._call("POST", path, body={})
         log.info("messaging matrix: invite %s", "accepted" if ok else "declined")
 
     async def _joined(self, room: str, r: dict, first: bool) -> None:
-        lock = self._locks.setdefault(room, asyncio.Lock())
-        async with lock:
-            info = self._room(room)
-            summary = r.get("summary") or {}
-            if isinstance(summary.get("m.joined_member_count"), int):
-                info["count"] = summary["m.joined_member_count"]
-            enc_now = False
-            for ev in ((r.get("state") or {}).get("events") or []):
-                if isinstance(ev, dict):
-                    enc_now |= self._state(room, ev, summary)
-            timeline = ((r.get("timeline") or {}).get("events")) or []
-            for ev in timeline:
-                if isinstance(ev, dict) and "state_key" in ev:
-                    enc_now |= self._state(room, ev, summary)
-            if first:
-                return
-            if enc_now or any(isinstance(e, dict) and e.get("type") == "m.room.encrypted" for e in timeline):
-                await self._e2ee_notice(room)
-            if info["enc"]:
-                return
-            for ev in timeline:
-                if not isinstance(ev, dict) or "state_key" in ev:
-                    continue
-                eid = str(ev.get("event_id") or "")
-                if not eid or eid in self._seen:
-                    continue
-                self._remember(self._seen, eid)
-                try:
-                    await self._event(room, ev)
-                except Exception:  # noqa: BLE001 - one event never stops the others
-                    log.exception("messaging matrix: event not handled")
+        info = self._room(room)
+        summary = r.get("summary") or {}
+        if isinstance(summary.get("m.joined_member_count"), int):
+            info["count"] = summary["m.joined_member_count"]
+        timeline = [ev for ev in ((r.get("timeline") or {}).get("events")) or [] if isinstance(ev, dict)]
+        enc_now = False
+        for ev in [*((r.get("state") or {}).get("events") or []), *(e for e in timeline if "state_key" in e)]:
+            if isinstance(ev, dict):
+                enc_now |= self._state(room, ev, summary)
+        if first:
+            return
+        if room not in self._noticed and (enc_now or any(e.get("type") == "m.room.encrypted" for e in timeline)):
+            await self._e2ee_notice(room)
+        if info["enc"]:
+            return
+        for ev in timeline:
+            eid = str(ev.get("event_id") or "")
+            if "state_key" in ev or not eid or not self._seen.first(eid):
+                continue
+            try:
+                await self._event(room, ev)
+            except Exception:  # noqa: BLE001 - one event never stops the others
+                log.exception("messaging matrix: event not handled")
 
     def _state(self, room: str, ev: dict, summary: dict) -> bool:
         """A state event: encryption (True when it turns on), members (names, count)."""
@@ -525,15 +517,18 @@ class MatrixChannel(Channel):
         return False
 
     async def _e2ee_notice(self, room: str) -> None:
-        done = (await asyncio.to_thread(store.load, CID)).get("e2ee") or []
+        """Once per room ever (the list of rooms told survives restarts)."""
         self._room(room)["enc"] = True
-        if room in done:
-            return
+        self._noticed.add(room)
 
-        def note(d: dict) -> None:
-            d["e2ee"] = ((d.get("e2ee") or []) + [room])[-E2EE_KEEP:]
-        await asyncio.to_thread(store.change, CID, note)
-        self._room(room)["enc"] = True
+        def note(d: dict) -> bool:
+            done = d.get("e2ee") or []
+            if room in done:
+                return False
+            d["e2ee"] = (done + [room])[-E2EE_KEEP:]
+            return True
+        if not await asyncio.to_thread(store.change, CID, note):
+            return
         with contextlib.suppress(ChannelError):
             await self._put_event(room, "m.room.message", {"msgtype": "m.notice", "body": E2EE_NOTICE,
                                                            "m.mentions": {}})
@@ -542,7 +537,7 @@ class MatrixChannel(Channel):
         info = self._room(room)
         if info["count"] is None:
             try:
-                got = await self._call("GET", f"/_matrix/client/v3/rooms/{quote(room, safe='')}/joined_members")
+                got = await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/joined_members")
                 joined = got.get("joined") or {}
                 info["count"] = len(joined)
                 for uid, m in joined.items():
@@ -577,7 +572,7 @@ class MatrixChannel(Channel):
         if thread and rel.get("is_falling_back"):
             reply = thread
         if thread:
-            self._thread_last[(room, thread)] = eid
+            self._thread_last.put((room, thread), eid)
         body, fbody = str(c.get("body") or ""), str(c.get("formatted_body") or "")
         quoted = ""
         if reply and not rel.get("is_falling_back"):
@@ -606,11 +601,9 @@ class MatrixChannel(Channel):
             mentioned = True
             body = body.replace(self.me, "")
         name = self.my_name or info["names"].get(self.me, "")
-        if name:
-            pat = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I)
-            if pat.search(body):
-                mentioned = True
-                body = re.sub(rf"^\s*{re.escape(name)}\s*[:,]?\s*", "", body, flags=re.I)
+        if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", body, re.I):
+            mentioned = True
+            body = re.sub(rf"^\s*{re.escape(name)}\s*[:,]?\s*", "", body, flags=re.I)
         if mtype == "m.emote":
             body = f"* {body}"
         return Incoming(chat=room, user=sender, text=body.strip(), msg_id=eid,
@@ -628,8 +621,7 @@ class MatrixChannel(Channel):
             return
         if target not in self._mine:
             try:
-                got = await self._call("GET", f"/_matrix/client/v3/rooms/{quote(room, safe='')}/event/"
-                                              f"{quote(target, safe='')}")
+                got = await self._call("GET", f"/_matrix/client/v3/rooms/{_q(room)}/event/{_q(target)}")
             except ChannelError:
                 return
             if got.get("sender") != self.me:
@@ -655,24 +647,22 @@ class MatrixChannel(Channel):
             content["m.relates_to"] = rel
         eid = await self._put_event(room, "m.room.message", content)
         if eid:
-            self._remember(self._mine, eid, content.get("msgtype"))
+            self._mine.put(eid, content.get("msgtype"))
             if thread:
-                self._thread_last[(room, thread)] = eid
+                self._thread_last.put((room, thread), eid)
         return Sent(eid, room, thread)
 
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
                    incoming: Incoming | None = None) -> Sent | None:
         """`text` is the HTML of format.py: formatted_body + a plain body; silent = m.notice (no ping)."""
-        content: dict[str, Any] = {"msgtype": "m.notice" if silent else "m.text", "body": _plain(text) or " ",
-                                   "format": "org.matrix.custom.html", "formatted_body": _formatted(text)}
+        content = _html("m.notice" if silent else "m.text", text)
         if silent:
             content["m.mentions"] = {}
         return await self._post(chat, content, thread, reply_to)
 
     async def edit(self, sent: Sent, text: str, buttons: list[list[Button]] | None = None) -> bool:
-        new = {"msgtype": self._mine.get(sent.msg_id) or "m.text", "body": _plain(text) or " ",
-               "format": "org.matrix.custom.html", "formatted_body": _formatted(text)}
+        new = _html(self._mine.get(sent.msg_id) or "m.text", text)
         content = {**new, "body": "* " + new["body"], "formatted_body": "* " + new["formatted_body"],
                    "m.new_content": new, "m.relates_to": {"rel_type": "m.replace", "event_id": sent.msg_id}}
         try:
@@ -712,37 +702,21 @@ class MatrixChannel(Channel):
             raise ChannelError("not a Matrix media address", "bad_url")
         if f.size and f.size > DOWNLOAD_MAX:
             raise ChannelError("file is too big", "too_big")
-        srv, media = quote(m.group(1), safe=""), m.group(2)
-        base = await self.base()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
+        tail = f"/download/{_q(m.group(1))}/{m.group(2)}"
+        base, hdrs = await self.base(), {"Authorization": f"Bearer {self._token()}"}
         try:
-            for path in (f"/_matrix/client/v1/media/download/{srv}/{media}", f"/_matrix/media/v3/download/{srv}/{media}"):
-                async with self._client().stream("GET", base + path, headers={"Authorization": f"Bearer {self._token()}"},
-                                                 follow_redirects=True, timeout=httpx.Timeout(300.0, connect=10.0)) as r:
-                    if r.status_code in (400, 404, 405) and "/client/v1/" in path:
-                        continue                         # a server without authenticated media
-                    if r.status_code != 200:
-                        raise ChannelError(f"Matrix download failed (HTTP {r.status_code})", f"http_{r.status_code}")
-                    size = 0
-                    with open(tmp, "wb") as out:
-                        async for chunk in r.aiter_bytes():
-                            size += len(chunk)
-                            if size > DOWNLOAD_MAX:
-                                raise ChannelError("file is too big", "too_big")
-                            out.write(chunk)
-                os.replace(tmp, dest)
-                return dest
-        except httpx.HTTPError as e:
-            raise ChannelError(f"Matrix download failed ({type(e).__name__})", "network") from None
-        finally:
-            tmp.unlink(missing_ok=True)
-        raise ChannelError("Matrix download failed", "not_found")                # pragma: no cover
+            return await net.download(self._client(), f"{base}/_matrix/client/v1/media{tail}", dest, who="Matrix",
+                                      max_bytes=DOWNLOAD_MAX, headers=hdrs)
+        except ChannelError as e:
+            if e.code not in ("http_400", "http_404", "http_405"):
+                raise
+        return await net.download(self._client(), f"{base}/_matrix/media/v3{tail}", dest, who="Matrix",  # old servers
+                                  max_bytes=DOWNLOAD_MAX, headers=hdrs)
 
     async def typing(self, chat: str, thread: str | None = None) -> None:
-        me = self.me or str((await self._call("GET", "/_matrix/client/v3/account/whoami")).get("user_id") or "")
-        self.me = me
-        await self._call("PUT", f"/_matrix/client/v3/rooms/{quote(chat, safe='')}/typing/{quote(me, safe='')}",
+        if not self.me:
+            await self.identify()
+        await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(chat)}/typing/{_q(self.me)}",
                          body={"typing": True, "timeout": 5000})
 
     async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:

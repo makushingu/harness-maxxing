@@ -67,6 +67,7 @@ import inspect
 import json
 import logging
 import os
+import pickle
 import re
 import secrets
 import sqlite3
@@ -262,9 +263,33 @@ def _read_dict(p: Path) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _save(p: Path, data: Any, what: str) -> bool:
+    """Write a state file; a failure (disk full) is logged, never raised."""
+    try:
+        config.write_json(p, data)
+        return True
+    except OSError:
+        log.warning("telegram %s not saved", what, exc_info=True)
+        return False
+
+
+_state_cache: tuple[Any, bytes] = (None, b"")
+
+
 def load_state() -> dict:
-    """Gateway runtime state (bot identity, last error, pending link…)."""
-    return _read_dict(_state_path())
+    """Gateway runtime state (bot identity, last error, pending link…) - a fresh copy. The file is parsed again only
+    when it changed (every write is an atomic rename: a new inode), as config.load_config does."""
+    p = _state_path()
+    try:
+        st = os.stat(p)
+    except OSError:
+        return {}
+    global _state_cache
+    key = (str(p), st.st_ino, st.st_mtime_ns, st.st_size, st.st_ctime_ns)
+    cached = _state_cache
+    if cached[0] != key:
+        cached = _state_cache = (key, pickle.dumps(_read_dict(p)))
+    return pickle.loads(cached[1])
 
 
 def update_state(**changes: Any) -> dict:
@@ -285,9 +310,20 @@ def _set_poll_error(msg: str | None, code: str | None = None) -> None:
 
 
 
+_tg_cache: tuple[Any, bytes] = (None, b"")
+
+
 def tg_config() -> dict:
-    """The `telegram` section of config.json (with defaults)."""
-    return config.load_config()["telegram"]
+    """The `telegram` section of config.json (with defaults) - a fresh copy, unpickled from the section alone while
+    the cached merged config is the same object (read many times per message)."""
+    global _tg_cache
+    blob, merged = config._config_cached()                      # noqa: SLF001 - same package
+    if blob is None:                                            # not cacheable: `merged` is a fresh copy already
+        return merged["telegram"]
+    cached = _tg_cache
+    if cached[0] is not merged:
+        cached = _tg_cache = (merged, pickle.dumps(merged["telegram"]))
+    return pickle.loads(cached[1])
 
 
 def mutate_tg(fn: Callable[[dict], None]) -> dict:
@@ -315,10 +351,8 @@ def _forget_thread(tid: int) -> None:
     threads, and the thread of a session that is still open - it is in use since we wrote to it)."""
     def fn(tg: dict) -> None:
         tg["threads"] = {k: v for k, v in (tg.get("threads") or {}).items() if v != tid}
-        st = tg.get("session_threads") or {}
-        tg["session_threads"] = {k: v for k, v in st.items() if not (isinstance(v, dict) and v.get("tid") == tid)}
-        at = tg.get("agent_threads") or {}
-        tg["agent_threads"] = {k: v for k, v in at.items() if not (isinstance(v, dict) and v.get("tid") == tid)}
+        for sec in ("session_threads", "agent_threads"):
+            tg[sec] = {k: v for k, v in (tg.get(sec) or {}).items() if not (isinstance(v, dict) and v.get("tid") == tid)}
     mutate_tg(fn)
     gw = _gw
     if gw is not None and gw.running:
@@ -403,6 +437,11 @@ def _lang() -> str:
     return config.language()
 
 
+def _base_url() -> str:
+    """The public URL of the web UI ("" when unknown), without its final "/"."""
+    return (config.load_config().get("public_url") or "").rstrip("/")
+
+
 def _w(key: str, lang: str | None = None, **kw: Any) -> str:
     words = WORDS.get(lang or _lang()) or WORDS["en"]
     return (words.get(key) or WORDS["en"][key]).format(**kw)
@@ -447,10 +486,25 @@ def _msg_thread(msg: dict) -> int | None:
     return msg.get("message_thread_id") if msg.get("is_topic_message") or msg.get("message_thread_id") else None
 
 
+def _links(section: str) -> dict[str, dict]:
+    """key -> {tid, name} of config.telegram[section]: "session_threads" (session id), "agent_threads" (agent path)."""
+    at = tg_config().get(section) or {}
+    return {k: v for k, v in at.items() if isinstance(v, dict) and v.get("tid") is not None}
+
+
+def _link_of(section: str, tid: int | None) -> str | None:
+    return None if tid is None else next((k for k, v in _links(section).items() if v.get("tid") == tid), None)
+
+
+def _set_link(section: str, key: str, tid: int | None, name: str = "") -> None:
+    """Map `key` to its thread; tid None: forget it."""
+    mutate_tg(lambda tg: (tg.get(section) or {}).pop(key, None) if tid is None
+              else tg.setdefault(section, {}).__setitem__(key, {"tid": tid, "name": name}))
+
+
 def session_threads() -> dict[str, dict]:
     """session id -> {tid, name} of the open sessions' threads."""
-    st = tg_config().get("session_threads") or {}
-    return {k: v for k, v in st.items() if isinstance(v, dict) and v.get("tid") is not None}
+    return _links("session_threads")
 
 
 def thread_of(sid: str) -> int | None:
@@ -458,19 +512,15 @@ def thread_of(sid: str) -> int | None:
 
 
 def sid_of_thread(tid: int | None) -> str | None:
-    if tid is None:
-        return None
-    return next((sid for sid, v in session_threads().items() if v.get("tid") == tid), None)
+    return _link_of("session_threads", tid)
 
 
 def _set_session_thread(sid: str, tid: int, name: str) -> None:
-    mutate_tg(lambda tg: tg.setdefault("session_threads", {}).__setitem__(sid, {"tid": tid, "name": name}))
+    _set_link("session_threads", sid, tid, name)
 
 
 def _drop_session_thread(sid: str) -> None:
-    def fn(tg: dict) -> None:
-        (tg.get("session_threads") or {}).pop(sid, None)
-    mutate_tg(fn)
+    _set_link("session_threads", sid, None)
 
 
 # ---- replies: (chat, message id) -> the session or agent it belongs to ------------------------------
@@ -597,11 +647,7 @@ def _note_set(key: str, value: list | None) -> None:
             d.pop(key, None)
         else:
             d[key] = value
-        d = dict(list(d.items())[-500:])
-        try:
-            config.write_json(config.state_dir("telegram") / "notes.json", d)
-        except OSError:
-            log.warning("telegram notes not saved", exc_info=True)
+        _save(config.state_dir("telegram") / "notes.json", dict(list(d.items())[-500:]), "notes")
 
 
 def is_human(s: dict) -> bool:
@@ -628,18 +674,19 @@ def session_label(s: dict) -> str:
 # =============================================================================================
 # Lazy access to other domains
 # =============================================================================================
-def _service():
+def _optional(name: str) -> Any:
     try:
-        return importlib.import_module("maxxing.sessions.service")
+        return importlib.import_module(name)
     except ImportError:
         return None
+
+
+def _service():
+    return _optional("maxxing.sessions.service")
 
 
 def _workspace():
-    try:
-        return importlib.import_module("maxxing.workspace")
-    except ImportError:
-        return None
+    return _optional("maxxing.workspace")
 
 
 async def _svc(fn: Callable[..., Any], *a: Any, **kw: Any) -> Any:
@@ -857,6 +904,17 @@ def _unique(p: Path) -> Path:
         names = [p.with_name(f"{stem}-{secrets.token_hex(3)}{suf}")]
 
 
+async def _quiet(due: Callable[[], float | None]) -> bool:
+    """Sleep until the monotonic time due(), asked again after each sleep (more pieces may come meanwhile). False:
+    due() gave None (the pieces were taken meanwhile)."""
+    while (d := due()) is not None:
+        delay = d - time.monotonic()
+        if delay <= 0:
+            return True
+        await asyncio.sleep(delay)
+    return False
+
+
 def _takes(fn: Callable[..., Any], name: str) -> bool:
     try:
         return name in inspect.signature(fn).parameters
@@ -953,16 +1011,20 @@ class Gateway:
         t.add_done_callback(self._tasks.discard)
         return t
 
-    def submit(self, coro: Awaitable[Any]) -> None:
-        """Thread-safe spawn (from the loop or from any other thread)."""
+    def _on_loop(self, fn: Callable[[], Any]) -> None:
+        """fn() now when called on the gateway's loop, else soon on it (from any thread)."""
         try:
             running = asyncio.get_running_loop()
         except RuntimeError:
             running = None
         if running is self.loop:
-            self.spawn(coro)
+            fn()
         elif self.loop is not None and not self.loop.is_closed():
-            self.loop.call_soon_threadsafe(lambda: self.spawn(coro))
+            self.loop.call_soon_threadsafe(fn)
+
+    def submit(self, coro: Awaitable[Any]) -> None:
+        """Thread-safe spawn (from the loop or from any other thread)."""
+        self._on_loop(lambda: self.spawn(coro))
 
     async def _watch_sessions(self) -> None:
         """Keep the session threads in sync: soon after any session change, and periodically. Also
@@ -1298,9 +1360,10 @@ class Gateway:
             return
         # a reply to a message of a session or of an agent goes there (any mode, any thread that is not a session's)
         sid = sid_of_thread(tid) if uses_threads() else None
-        if not sid and cmd is None and _replied_id(msg) is None and await self._split_rest(msg, text):
+        rep = _replied_id(msg)
+        if not sid and cmd is None and rep is None and await self._split_rest(msg, text):
             return
-        to = await asyncio.to_thread(bound, msg["chat"]["id"], _replied_id(msg)) if not sid and _replied_id(msg) else None
+        to = await asyncio.to_thread(bound, msg["chat"]["id"], rep) if not sid and rep else None
         if to and to.get("agent"):
             self._agent_lane(msg, to["agent"], cmd, text)
             return
@@ -1381,15 +1444,11 @@ class Gateway:
 
     async def _agent_gather(self, gk: str, key: str, path: str) -> None:
         """Wait until no piece came for AGENT_GATHER (MEDIA_GROUP_MAX at most), then one run in the agent's lane."""
-        while True:
-            g = self._agent_pieces.get(gk)
-            if g is None:
-                return
-            delay = min(g["last"] + AGENT_GATHER, g["first"] + MEDIA_GROUP_MAX) - time.monotonic()
-            if delay <= 0:
-                break
-            await asyncio.sleep(delay)
-        g = self._agent_pieces.pop(gk)
+        pieces = self._agent_pieces
+        if not await _quiet(lambda: min(pieces[gk]["last"] + AGENT_GATHER, pieces[gk]["first"] + MEDIA_GROUP_MAX)
+                            if gk in pieces else None):
+            return
+        g = pieces.pop(gk)
         self._lane(key, lambda: self._then_drop(self._agent_message(g["msgs"], path, g["texts"]), g["marks"]), "agent")
 
     async def _then_drop(self, work: Awaitable[Any], marks: list[str]) -> None:
@@ -1529,15 +1588,8 @@ class Gateway:
         return f"{(msg.get('chat') or {}).get('id')}:{_msg_thread(msg)}"
 
     async def _paste_wait(self, pk: str) -> None:
-        while True:
-            p = self._pastes.get(pk)
-            if p is None:
-                return
-            delay = p["last"] + PASTE_WAIT - time.monotonic()
-            if delay <= 0:
-                break
-            await asyncio.sleep(delay)
-        await self._paste_flush(pk)
+        if await _quiet(lambda: self._pastes[pk]["last"] + PASTE_WAIT if pk in self._pastes else None):
+            await self._paste_flush(pk)
 
     async def _paste_flush(self, pk: str) -> None:
         """One turn for the parts of a long text (in the session's lane when it has work queued)."""
@@ -1607,19 +1659,11 @@ class Gateway:
                 out[sid] = {"chat": p["chat"], "thread": p["thread"], "refs": list(p["refs"]),
                             "at": p.get("since") or time.time(), "reply_to": p.get("reply_to")}
         data = json.dumps(out, sort_keys=True)
-        if data == self._replies_saved:
-            return
-        try:
-            config.write_json(_replies_path(), out)
+        if data != self._replies_saved and _save(_replies_path(), out, "replies list"):
             self._replies_saved = data
-        except OSError:
-            log.warning("telegram replies list not saved", exc_info=True)
 
     def _inflight_save(self) -> None:
-        try:
-            config.write_json(_inflight_path(), self._inflight)
-        except OSError:
-            log.warning("telegram inflight list not saved", exc_info=True)
+        _save(_inflight_path(), self._inflight, "inflight list")
 
     def _inflight_take(self) -> dict:
         """Once per process, before the first update: what the previous process left running."""
@@ -1682,11 +1726,8 @@ class Gateway:
             self._new_save()
 
     def _new_save(self) -> None:
-        keep = {str(k): {f: v for f, v in p.items() if f != "task"} for k, p in self._new.items()}
-        try:
-            config.write_json(_new_path(), keep)
-        except OSError:
-            log.warning("telegram pending new sessions not saved", exc_info=True)
+        _save(_new_path(), {str(k): {f: v for f, v in p.items() if f != "task"} for k, p in self._new.items()},
+              "pending new sessions")
 
     def _new_restore(self) -> None:
         """Once per process: the "where?" questions of the previous process get their messages back (their
@@ -1936,19 +1977,10 @@ class Gateway:
             self.spawn(self.sync_threads(), "sync")
 
         def arm() -> None:
-            if self._sync_handle:
-                return
-            assert self.loop is not None
-            self._sync_handle = self.loop.call_later(delay, go)
-
-        try:
-            running = asyncio.get_running_loop()
-        except RuntimeError:
-            running = None
-        if running is self.loop:
-            arm()
-        elif not self.loop.is_closed():
-            self.loop.call_soon_threadsafe(arm)
+            if not self._sync_handle:
+                assert self.loop is not None
+                self._sync_handle = self.loop.call_later(delay, go)
+        self._on_loop(arm)
 
     # ---- conversation ----------------------------------------------------------------------
     @staticmethod
@@ -1964,14 +1996,9 @@ class Gateway:
 
     async def _flush_group(self, gid: str, path: str, sid: str | None = None) -> None:
         """Wait until no item of the album came for MEDIA_GROUP_WAIT (MEDIA_GROUP_MAX at most), then one turn."""
-        while True:
-            now = time.monotonic()
-            first, last = self._group_seen.get(gid) or (now, now)
-            delay = min(last + MEDIA_GROUP_WAIT, first + MEDIA_GROUP_MAX) - now
-            if delay <= 0:
-                break
-            await asyncio.sleep(delay)
-        self._group_seen.pop(gid, None)
+        seen = self._group_seen
+        await _quiet(lambda: min(seen[gid][1] + MEDIA_GROUP_WAIT, seen[gid][0] + MEDIA_GROUP_MAX) if gid in seen else None)
+        seen.pop(gid, None)
         msgs = self._groups.pop(gid, [])
         try:
             if msgs:
@@ -2080,7 +2107,7 @@ class Gateway:
         chat = first["chat"]["id"]
         thread = _msg_thread(first)
         await asyncio.to_thread(bind_messages, chat, [m.get("message_id") for m in msgs], {"sid": sid})
-        update_state(last={"sid": sid, "at": time.time()})
+        await asyncio.to_thread(update_state, last={"sid": sid, "at": time.time()})
         ref = secrets.token_hex(6)                        # found again in the meta of the turn that runs this message
         # outside the session's own thread (main chat) the status and the answer are replies to the message
         p = await self._track(sid, chat, thread, ref, reply_to=first.get("message_id") if thread_of(sid) is None else None,
@@ -2228,6 +2255,9 @@ class Gateway:
         svc = _service()
         if svc is None or not hasattr(svc, "read_events"):
             return
+        now = time.monotonic()
+        if final is None and (now - p["edited"] < PROGRESS_EVERY if p["msg_id"] else now - p["started"] < PROGRESS_DELAY):
+            return                                      # nothing can be shown yet: the events are read when it can
         try:
             events, nxt = await _svc(svc.read_events, sid, p.get("offset", 0))
         except Exception:
@@ -2252,14 +2282,9 @@ class Gateway:
                     st["state"] = "ok" if final == "ok" else "error"
         now = time.monotonic()
         elapsed = now - p["started"]
-        if not p["msg_id"]:
-            if not p["steps"] and not p["todos"]:
-                return                                  # nothing to show (quick or text-only answer)
-            if final is None and elapsed < PROGRESS_DELAY:
-                return
-        elif final is None and now - p["edited"] < PROGRESS_EVERY:
-            return
-        html = render_status(p["steps"], p["todos"], elapsed, final, config.load_config().get("language") or "en")
+        if not p["msg_id"] and not p["steps"] and not p["todos"]:
+            return                                      # nothing to show (quick or text-only answer)
+        html = render_status(p["steps"], p["todos"], elapsed, final, _lang())
         if html == p["shown"]:
             return
         p["edited"], p["shown"] = now, html
@@ -2268,19 +2293,8 @@ class Gateway:
                                        bind={"sid": sid})
             p["msg_id"] = (res or {}).get("message_id") if isinstance(res, dict) else None
             return
-        try:
-            await self.client.call("editMessageText", chat_id=p["chat"], message_id=p["msg_id"], text=html,
-                                   parse_mode="HTML", link_preview_options={"is_disabled": True})
-        except TelegramError as e:
-            if _bad_html(e):                         # never leave the status frozen on a parse error
-                try:
-                    await self.client.call("editMessageText", chat_id=p["chat"], message_id=p["msg_id"],
-                                           text=fmt.strip_tags(html)[:4096],
-                                           link_preview_options={"is_disabled": True})
-                except TelegramError as e2:
-                    log.warning("telegram status edit failed: %s", e2.description)
-            elif "not modified" not in (e.description or ""):
-                log.warning("telegram status edit failed: %s", e.description)
+        await self._edit({"chat": {"id": p["chat"]}, "message_id": p["msg_id"]}, html,
+                         link_preview_options={"is_disabled": True})
 
     async def on_turn_end(self, session: dict, result: dict | None) -> None:
         """A turn of any session finished: answer the turns started from Telegram, mirror / notify the others.
@@ -2686,10 +2700,7 @@ class Gateway:
         if key not in self._new or self._new[key].get("starting"):
             return _w("cb_done")
         if h == "+":
-            with contextlib.suppress(TelegramError):
-                await self.client.call("editMessageReplyMarkup", chat_id=msg["chat"]["id"],
-                                       message_id=msg.get("message_id"),
-                                       reply_markup=keyboard(await self._where_rows(key, more=True)))
+            await self._edit_markup(msg, keyboard(await self._where_rows(key, more=True)))
             return ""
         if h == "s":                                       # "↩ Continue" the last session
             last = await self._recent_session()
@@ -2717,22 +2728,18 @@ class Gateway:
             approval_done(rid, decision)                   # edited here: with feed alerts approvals.py no longer does
             return _w(f"approval_{decision}")
         except approvals.ApprovalError as e:               # answered elsewhere, or before a restart: drop the buttons
-            try:
-                await self.client.call("editMessageReplyMarkup", chat_id=msg["chat"]["id"],
-                                       message_id=msg["message_id"], reply_markup={"inline_keyboard": []})
-            except Exception:  # noqa: BLE001
-                pass
+            await self._edit_markup(msg, None)
             return e.message[:190]
 
-    async def _edit(self, msg: dict, html: str) -> None:
+    async def _edit(self, msg: dict, html: str, **extra: Any) -> None:
+        """editMessageText; refused HTML -> plain text (a status never stays frozen on a parse error)."""
+        ids = {"chat_id": msg["chat"]["id"], "message_id": msg.get("message_id"), **extra}
         try:
-            await self.client.call("editMessageText", chat_id=msg["chat"]["id"],
-                                   message_id=msg.get("message_id"), text=html, parse_mode="HTML")
+            await self.client.call("editMessageText", text=html, parse_mode="HTML", **ids)
         except TelegramError as e:
             if _bad_html(e):
                 try:
-                    await self.client.call("editMessageText", chat_id=msg["chat"]["id"],
-                                           message_id=msg.get("message_id"), text=fmt.strip_tags(html)[:4096])
+                    await self.client.call("editMessageText", text=fmt.strip_tags(html)[:4096], **ids)
                     return
                 except TelegramError as e2:
                     e = e2
@@ -2781,7 +2788,7 @@ def finished_message(session: dict) -> str:
     else:
         preview = fmt.preview(session.get("last_text") or "", NOTIFY_PREVIEW)   # markdown -> one clean line
         head = f"✅ <b>{title}</b>" + (f" - {fmt.escape(preview)}" if preview else "")
-    base = (config.load_config().get("public_url") or "").rstrip("/")
+    base = _base_url()
     if base and session.get("id"):
         page = "/jarvis" if own else f"/sessions/{session['id']}"
         head += f'\n<a href="{fmt.escape(base)}{fmt.escape(page)}">Open</a>'
@@ -3066,7 +3073,7 @@ async def _intro(call: Callable[..., Awaitable[Any]], chat: int, tid: int, s: di
     """First message of a thread opened for a web session."""
     html = _w("intro", title=fmt.escape(s.get("title") or "Untitled"),
               where=fmt.escape(topic_label(s.get("path") or "")))
-    base = (config.load_config().get("public_url") or "").rstrip("/")
+    base = _base_url()
     if base:
         html += f'\n<a href="{fmt.escape(base)}/sessions/{fmt.escape(s["id"])}">Open in the web UI</a>'
     try:
@@ -3176,6 +3183,9 @@ def _on_workspace_change(change: dict | None = None, *_a: Any, **_k: Any) -> Non
     gw.schedule_sync()
 
 
+NOT_A_TOKEN = "This does not look like a bot token (expected 123456789:ABC…, from @BotFather)."
+
+
 class SetupError(ValueError):
     """A setup step refused, with a stable `code` for the UI (bad_token, unreachable, webhook_set,
     webhook_check_failed, conflict, not_configured)."""
@@ -3231,7 +3241,7 @@ async def set_token(tok: str) -> dict:
     reset the link if the bot changed. Raises SetupError."""
     tok = (tok or "").strip()
     if not TOKEN_RE.match(tok):
-        raise SetupError("bad_token", "This does not look like a bot token (expected 123456789:ABC…, from @BotFather).")
+        raise SetupError("bad_token", NOT_A_TOKEN)
     c = Client(tok, timeout=15)
     try:
         try:
@@ -3295,7 +3305,7 @@ async def remove_webhook(tok: str | None = None) -> dict:
     if not tok:
         raise SetupError("not_configured", "Set the bot token first.")
     if not TOKEN_RE.match(tok):
-        raise SetupError("bad_token", "This does not look like a bot token (expected 123456789:ABC…, from @BotFather).")
+        raise SetupError("bad_token", NOT_A_TOKEN)
     c = Client(tok, timeout=15)
     try:
         await c.call("deleteWebhook", drop_pending_updates=False)
@@ -3575,14 +3585,11 @@ _agent_lock = threading.Lock()
 
 
 def agent_threads() -> dict[str, dict]:
-    at = tg_config().get("agent_threads") or {}
-    return {k: v for k, v in at.items() if isinstance(v, dict) and v.get("tid") is not None}
+    return _links("agent_threads")
 
 
 def agent_of_thread(tid: int | None) -> str | None:
-    if tid is None:
-        return None
-    return next((p for p, v in agent_threads().items() if v.get("tid") == tid), None)
+    return _link_of("agent_threads", tid)
 
 
 def _agent_display(path: str) -> str:
@@ -3603,17 +3610,10 @@ def agent_label(path: str) -> str:
     return f"{AGENT_ICON} {_agent_display(path)} · {where}"[:128]
 
 
-def _set_agent_thread(path: str, tid: int, name: str) -> None:
-    mutate_tg(lambda tg: tg.setdefault("agent_threads", {}).__setitem__(path, {"tid": tid, "name": name}))
-
-
 def drop_agent_thread(path: str, delete: bool = False) -> None:
     """Forget the thread of an agent (deleted agent); delete=True also deletes it in Telegram (best effort)."""
     info = agent_threads().get(path)
-
-    def fn(tg: dict) -> None:
-        (tg.get("agent_threads") or {}).pop(path, None)
-    mutate_tg(fn)
+    _set_link("agent_threads", path, None)
     tok, chat = token(), tg_config().get("chat_id")
     if delete and info and tok and chat:
         try:
@@ -3634,10 +3634,10 @@ def _agent_thread_sync(tok: str, chat: int, path: str) -> int | None:
             if info.get("name") != name:
                 try:
                     call_sync(tok, "editForumTopic", chat_id=chat, message_thread_id=info["tid"], name=name)
-                    _set_agent_thread(path, info["tid"], name)
+                    _set_link("agent_threads", path, info["tid"], name)
                 except TelegramError as e:
                     if _not_modified(e):
-                        _set_agent_thread(path, info["tid"], name)
+                        _set_link("agent_threads", path, info["tid"], name)
                     elif _thread_gone(e):
                         drop_agent_thread(path)
                         info = None
@@ -3655,7 +3655,7 @@ def _agent_thread_sync(tok: str, chat: int, path: str) -> int | None:
         tid = (r or {}).get("message_thread_id")
         if tid is None:
             return None
-        _set_agent_thread(path, tid, name)
+        _set_link("agent_threads", path, tid, name)
     bus.invalidate("telegram")
     try:
         call_sync(tok, "sendMessage", chat_id=chat, message_thread_id=tid, parse_mode="HTML",
@@ -3706,13 +3706,23 @@ def _agent_target(tok: str, chat: int, path: str) -> tuple[int, int | None] | No
     return None
 
 
+def _send_for_agent(tok: str, chat: int, path: str, html: str, silent: bool,
+                    markup: dict | None) -> tuple[int, int] | None:
+    """One message in the agent's thread (option `telegram`), else in Alerts - where a reply goes to the agent.
+    Returns (chat, message id), None when it was not sent."""
+    target = _agent_target(tok, chat, path)
+    sent: list = []
+    _send_sync(ALERTS, [html], silent, markup, target=target, sent=sent,
+               bind={"agent": path} if path and (target is None or target[1] is None) else None)
+    return ((target or _target(ALERTS))[0] or chat, sent[-1]) if sent else None
+
+
 def _approval_send_sync(d: dict) -> None:
     from .. import approvals
     tok, chat = token(), tg_config().get("chat_id")
     if not tok or not chat or not d.get("id"):
         return
     path = d.get("agent_path") or ""
-    target = _agent_target(tok, chat, path)
     name = fmt.escape(_agent_display(path) if path else approvals.requester(d)[0])
     what, whole = approvals.summary(str(d.get("tool") or ""), d.get("input"), approvals.tool_kind(d))
     html = _w("approval_ask", name=name, what=fmt.escape(what))
@@ -3720,11 +3730,9 @@ def _approval_send_sync(d: dict) -> None:
         html += "\n" + _w("approval_cut")
     markup = keyboard([([(_w("approval_btn_allow"), f"p:{d['id']}:allow")] if whole else [])
                        + [(_w("approval_btn_deny"), f"p:{d['id']}:deny")]])
-    sent: list = []
-    _send_sync(ALERTS, [html], False, markup, target=target, sent=sent,
-               bind={"agent": path} if path and (target is None or target[1] is None) else None)
-    if sent:
-        _approval_msgs[d["id"]] = ((target or _target(ALERTS))[0] or chat, sent[-1], html)
+    where = _send_for_agent(tok, chat, path, html, False, markup)
+    if where:
+        _approval_msgs[d["id"]] = (*where, html)
         _note_set(f"p:{d['id']}", list(_approval_msgs[d["id"]]))    # still edited after a restart
 
 
@@ -3840,7 +3848,7 @@ def _utf8(s: str) -> str:
 def _https_url(url: str) -> str:
     """A link for a button: a UI path on the public URL, or an https URL; "" when there is none."""
     if url.startswith("/"):
-        base = (config.load_config().get("public_url") or "").rstrip("/")
+        base = _base_url()
         url = base + url if base.startswith("https://") else ""
     return url if url.startswith("https://") else ""
 
@@ -3877,13 +3885,10 @@ def _alert_send_sync(ev: dict) -> None:
         return
     if ev.get("source") in ("health", "system") and not asks and not tg_config().get("notify_system", True):
         return
-    path = ev.get("agent") or ""
-    target = _agent_target(tok, chat, path)
-    sent: list = []
-    _send_sync(ALERTS, [_alert_html(ev)], not (asks or rule == "loud"), _alert_markup(ev), target=target, sent=sent,
-               bind={"agent": path} if path and (target is None or target[1] is None) else None)
-    if sent:
-        _note_set(f"al:{ev['id']}", [(target or _target(ALERTS))[0] or chat, sent[-1], ""])
+    where = _send_for_agent(tok, chat, ev.get("agent") or "", _alert_html(ev), not (asks or rule == "loud"),
+                            _alert_markup(ev))
+    if where:
+        _note_set(f"al:{ev['id']}", [*where, ""])
         # answered / changed while it was being sent (update_alert found no message then): edit it now
         try:
             from .. import feed

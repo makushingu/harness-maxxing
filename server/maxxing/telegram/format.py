@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Iterable
 
 LIMIT = 4096
 
@@ -32,6 +33,16 @@ _QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
 _RULE = re.compile(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _TASK = re.compile(r"^\[([ xX])\]\s+(.*)$")
+_URL_OK = re.compile(r"^(https?|tg|mailto):", re.I)
+_SLOT = re.compile(r"\x00(\d+)\x00")
+_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+_LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_AUTOLINK = re.compile(r"<((?:https?|mailto):[^>\s\x00]+)>")
+_EMPHASIS = [(re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*"), r"<b>\1</b>"),
+             (re.compile(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])"), r"<b>\1</b>"),
+             (re.compile(r"~~(?=\S)(.+?)(?<=\S)~~"), r"<s>\1</s>"),
+             (re.compile(r"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])"), r"<i>\1</i>"),
+             (re.compile(r"(?<![\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w])"), r"<i>\1</i>")]
 
 
 def escape(text: str) -> str:
@@ -41,7 +52,7 @@ def escape(text: str) -> str:
 
 def _safe_url(url: str) -> str | None:
     url = url.strip().strip("<>")
-    if re.match(r"^(https?|tg|mailto):", url, re.I):
+    if _URL_OK.match(url):
         return html.escape(url, quote=True)
     return None
 
@@ -61,11 +72,11 @@ def inline(text: str) -> str:
 
     text = text.replace("\x00", "")
     # inline code (``a`b`` or `a`) - content is verbatim
-    text = re.sub(r"(`+)(.+?)\1", lambda m: keep(f"<code>{escape(m.group(2).strip())}</code>"), text)
+    text = _CODE_SPAN.sub(lambda m: keep(f"<code>{escape(m.group(2).strip())}</code>"), text)
 
     def _label(src: str) -> str:
         # the label may hold code slots already: render the text around them, keep the slots
-        parts = re.split(r"\x00(\d+)\x00", src)
+        parts = _SLOT.split(src)
         return "".join(slots[int(x)] if i % 2 else inline(x) for i, x in enumerate(parts))
 
     # links [label](url) and autolinks <https://…>
@@ -75,31 +86,29 @@ def inline(text: str) -> str:
         label = _label(m.group(1)) if m.group(1) else escape(m.group(2))
         return keep(f'<a href="{url}">{label}</a>') if url else keep(escape(m.group(0)))
 
-    text = re.sub(r"!?\[([^\]\n]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", _link, text)
-    text = re.sub(r"<((?:https?|mailto):[^>\s\x00]+)>",
-                  lambda m: keep(f'<a href="{_safe_url(m.group(1))}">{escape(m.group(1))}</a>'), text)
-
+    text = _LINK.sub(_link, text)
+    text = _AUTOLINK.sub(lambda m: keep(f'<a href="{_safe_url(m.group(1))}">{escape(m.group(1))}</a>'), text)
     text = escape(text)
-    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])", r"<b>\1</b>", text)
-    text = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<s>\1</s>", text)
-    text = re.sub(r"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])", r"<i>\1</i>", text)
-    text = re.sub(r"(?<![\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w])", r"<i>\1</i>", text)
+    for rx, tag in _EMPHASIS:
+        text = rx.sub(tag, text)
     text = _nest(text)
     # restore protected fragments (nested slots from link labels resolve recursively)
     for _ in range(3):
         if "\x00" not in text:
             break
-        text = re.sub(r"\x00(\d+)\x00", lambda m: slots[int(m.group(1))], text)
+        text = _SLOT.sub(lambda m: slots[int(m.group(1))], text)
     return text
 
 
 _EMPH_TAG = re.compile(r"</?[bis]>")
+_EMPTY_TAG = re.compile(r"<([bis])></\1>")
 
 
 def _nest(text: str) -> str:
     """Crossed markers (`**a *b** c*`) give crossed tags, which Telegram refuses: close the inner tags before
     the outer one ends and reopen them after. Only our tags can match (the text itself is escaped)."""
+    if not _EMPH_TAG.search(text):
+        return text
     out: list[str] = []
     stack: list[str] = []
     pos = 0
@@ -124,7 +133,7 @@ def _nest(text: str) -> str:
             out.append(f"<{t}>")
     out.append(text[pos:])
     out.extend(f"</{t}>" for t in reversed(stack))
-    return re.sub(r"<([bis])></\1>", "", "".join(out))
+    return _EMPTY_TAG.sub("", "".join(out))
 
 
 def _code_block(code: str, lang: str) -> str:
@@ -246,15 +255,18 @@ def _table_lines(table: str) -> list[str]:
     return out
 
 
-def _render_block(b: Block) -> str:
+def _rendered(b: Block) -> list[str]:
+    """The rendered lines of a table, text or quote block."""
+    return _table_lines(b[1]) if b[0] == "table" else [_line(x) for x in b[1]]
+
+
+def _render_block(b: Block, lines: list[str] | None = None) -> str:
+    """One block as HTML (`lines`: its rendered lines, when already known)."""
     kind, payload = b
     if kind == "code":
         return _code_block(payload[1], payload[0])
-    if kind == "table":
-        return "\n".join(_table_lines(payload))
-    if kind == "quote":
-        return "<blockquote>" + "\n".join(_line(x) for x in payload) + "</blockquote>"
-    return "\n".join(_line(x) for x in payload)
+    body = "\n".join(_rendered(b) if lines is None else lines)
+    return f"<blockquote>{body}</blockquote>" if kind == "quote" else body
 
 
 def to_html(md: str) -> str:
@@ -262,64 +274,79 @@ def to_html(md: str) -> str:
     return "\n\n".join(_render_block(b) for b in blocks(md or "")).strip()
 
 
-def _split_big(b: Block, limit: int) -> list[str]:
+def _pack(frags: Iterable[tuple[str, str]], limit: int, skip_blank: bool = False) -> list[str]:
+    """Join (html, separator before it) fragments greedily into messages of at most `limit` UTF-16 units."""
+    msgs: list[str] = []
+    cur, n = "", 0                                           # n = _u16(cur), kept as it grows
+    for f, sep in frags:
+        if skip_blank and not f.strip():
+            continue
+        m = _u16(f)
+        if not cur:
+            cur, n = f, m
+        elif n + len(sep) + m <= limit:
+            cur, n = cur + sep + f, n + len(sep) + m
+        else:
+            msgs.append(cur)
+            cur, n = f, m
+    if cur:
+        msgs.append(cur)
+    return msgs
+
+
+def _split_big(b: Block, limit: int, lines: list[str] | None = None) -> list[str]:
     """Render a block that does not fit into one message as several valid fragments."""
     kind, payload = b
-    if kind == "table":                                      # rendered lines, packed like text
-        frags: list[str] = []
-        cur = ""
-        for r in _table_lines(payload):
-            if _u16(r) > limit - 30:                          # a monster cell: its text, escaped, in pieces
-                plain_r = strip_tags(r)
-                step = max(1, (limit - 30) // 5)
-                pieces = [escape(plain_r[k:k + step]) for k in range(0, len(plain_r), step)]
-            else:
-                pieces = [r]
-            for x in pieces:
-                if cur and _u16(cur) + 1 + _u16(x) > limit:
-                    frags.append(cur)
-                    cur = x
-                else:
-                    cur = f"{cur}\n{x}" if cur else x
-        return frags + ([cur] if cur else [])
     if kind == "code":
         lang, code = payload
         overhead = _u16(_code_block("", lang))
         pieces: list[str] = []
-        cur = ""
+        cur, n = "", 0                                       # n = _u16(escape(cur)): escaping goes char by char
         for ln in code.split("\n"):
-            add = (cur + "\n" + ln) if cur else ln
-            if _u16(escape(add)) + overhead > limit and cur:
+            m = _u16(escape(ln))
+            if cur and n + 1 + m + overhead > limit:
                 pieces.append(cur)
-                cur = ln
+                cur, n = ln, m
             else:
-                cur = add
-            if _u16(escape(cur)) + overhead > limit:           # one gigantic line: cut it all at once
+                cur, n = (cur + "\n" + ln, n + 1 + m) if cur else (ln, m)
+            if n + overhead > limit:                            # one gigantic line: cut it all at once
                 cut = max(1, (limit - overhead) // 5)          # worst case: every char -> &amp;
                 chunks = [cur[k:k + cut] for k in range(0, len(cur), cut)]
                 pieces.extend(chunks[:-1])
                 cur = chunks[-1] if chunks else ""
+                n = _u16(escape(cur))
         if cur:
             pieces.append(cur)
         return [_code_block(p, lang) for p in pieces]
-    lines = payload if isinstance(payload, list) else [str(payload)]
+    lines = _rendered(b) if lines is None else lines
+    step = max(1, (limit - 30) // 5)
+    if kind == "table":                                      # rendered lines, packed like text
+        rows: list[str] = []
+        for r in lines:
+            if _u16(r) > limit - 30:                          # a monster cell: its text, escaped, in pieces
+                plain_r = strip_tags(r)
+                rows += [escape(plain_r[k:k + step]) for k in range(0, len(plain_r), step)]
+            else:
+                rows.append(r)
+        return _pack(((x, "\n") for x in rows), limit)
     wrap = (lambda s: f"<blockquote>{s}</blockquote>") if kind == "quote" else (lambda s: s)
+    room = limit - _u16(wrap(""))
     frags: list[str] = []
     cur_lines: list[str] = []
-    for ln in lines:
-        r = _line(ln)
-        if _u16(r) > limit - 30:                                 # split a monster line on chars
+    n = 0                                                    # _u16("\n".join(cur_lines))
+    for ln, r in zip(payload, lines):
+        m = _u16(r)
+        if m > limit - 30:                                   # split a monster line on chars
             if cur_lines:
                 frags.append(wrap("\n".join(cur_lines)))
                 cur_lines = []
-            step = max(1, (limit - 30) // 5)
             frags.extend(wrap(escape(ln[k:k + step])) for k in range(0, len(ln), step))
             continue
-        trial = "\n".join(cur_lines + [r])
-        if _u16(wrap(trial)) > limit and cur_lines:
+        if cur_lines and n + 1 + m > room:
             frags.append(wrap("\n".join(cur_lines)))
-            cur_lines = [r]
+            cur_lines, n = [r], m
         else:
+            n = n + 1 + m if cur_lines else m
             cur_lines.append(r)
     if cur_lines:
         frags.append(wrap("\n".join(cur_lines)))
@@ -334,29 +361,16 @@ def render(md: str, limit: int = LIMIT) -> list[str]:
     """
     frags: list[tuple[str, str]] = []                  # (html, separator before it)
     for b in blocks(md or ""):
-        r = _render_block(b)
+        lines = None if b[0] == "code" else _rendered(b)
+        r = _render_block(b, lines)
         if _u16(r) <= limit:
             frags.append((r, "\n\n"))
         elif b[0] in ("text", "table"):                 # lines stand alone: fill the current message first
             frags.extend((x, "\n\n" if k == 0 else "\n")
-                         for k, x in enumerate(y for f in _split_big(b, limit) for y in f.split("\n")))
+                         for k, x in enumerate(y for f in _split_big(b, limit, lines) for y in f.split("\n")))
         else:
-            frags.extend((f, "\n\n") for f in _split_big(b, limit))
-    msgs: list[str] = []
-    cur = ""
-    for f, sep in frags:
-        if not f.strip():
-            continue
-        if not cur:
-            cur = f
-        elif _u16(cur) + len(sep) + _u16(f) <= limit:
-            cur += sep + f
-        else:
-            msgs.append(cur)
-            cur = f
-    if cur:
-        msgs.append(cur)
-    return msgs
+            frags.extend((f, "\n\n") for f in _split_big(b, limit, lines))
+    return _pack(frags, limit, skip_blank=True)
 
 
 def code(text: str, limit: int = LIMIT) -> list[str]:
@@ -368,21 +382,10 @@ def code(text: str, limit: int = LIMIT) -> list[str]:
 
 def plain(text: str, limit: int = LIMIT) -> list[str]:
     """Escape plain text and split it on line boundaries (for notifications)."""
-    out: list[str] = []
-    cur = ""
     step = max(1, limit // 5)                    # worst case: every char becomes "&amp;"
-    for ln in (text or "").split("\n"):
-        parts = [ln] if _u16(escape(ln)) <= limit else [ln[k:k + step] for k in range(0, len(ln), step)]
-        for part in parts:
-            e = escape(part)
-            if cur and _u16(cur) + 1 + _u16(e) > limit:
-                out.append(cur)
-                cur = e
-            else:
-                cur = f"{cur}\n{e}" if cur else e
-    if cur:
-        out.append(cur)
-    return out or [""]
+    parts = (part for ln in (text or "").split("\n")
+             for part in ([ln] if _u16(escape(ln)) <= limit else [ln[k:k + step] for k in range(0, len(ln), step)]))
+    return _pack(((escape(p), "\n") for p in parts), limit) or [""]
 
 
 def head(text: str, n: int) -> str:

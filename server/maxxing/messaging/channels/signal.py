@@ -26,7 +26,6 @@ into the topic when used and the others deleted after ATTACH_KEEP. Phone numbers
 from __future__ import annotations
 
 import asyncio
-import collections
 import contextlib
 import json
 import logging
@@ -41,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from ... import bus, config
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -73,6 +72,9 @@ VOTE = {"👍": "1", "👎": "2"}       # a reaction on a numbered choice of the
 _VARIANTS = re.compile("[\ufe0f\U0001F3FB-\U0001F3FF]")   # skin tones / emoji style: 👍🏽 is a 👍
 _NUMBER = re.compile(r"^\+[1-9]\d{6,14}$")
 _ATTACH_ID = re.compile(r"^[A-Za-z0-9._-]{1,200}$")
+_TS = re.compile(r"\d{1,20}")
+_LINK_CODE = re.compile(r"HM-\d{6}", re.I)
+NOT_CONNECTED = "Signal is not connected"
 _EXT = {"audio/aac": ".aac", "audio/mp4": ".m4a", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "image/jpeg": ".jpg",
         "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "video/mp4": ".mp4",
         "application/pdf": ".pdf", "text/plain": ".txt"}
@@ -144,6 +146,10 @@ def _child_env() -> dict[str, str]:
     return env
 
 
+def _not_installed(why: Any) -> ChannelError:
+    return ChannelError(f"signal-cli could not be installed: {why}", "install_failed")
+
+
 def _install_sync() -> dict:
     """Download, check, extract, switch `current`. Nothing runs or is extracted before the sha256 matched."""
     from ... import deps
@@ -156,7 +162,7 @@ def _install_sync() -> dict:
         try:
             archive = deps.fetch_verified(url, SIGNAL_CLI_SHA256[m], w / "signal-cli.tar.gz", timeout=DOWNLOAD_TIMEOUT)
         except deps.DepError as e:
-            raise ChannelError(f"signal-cli could not be installed: {e}", "install_failed") from None
+            raise _not_installed(e) from None
         out = w / "x"
         out.mkdir()
         try:
@@ -164,15 +170,14 @@ def _install_sync() -> dict:
                 member = next((t for t in tf.getmembers() if t.isfile() and Path(t.name).name == "signal-cli"
                                and Path(t.name).parts[-2:-1] in ((), ("bin",))), None)
                 if member is None or member.size > BINARY_MAX:
-                    raise ChannelError("signal-cli could not be installed: the archive has no signal-cli binary",
-                                       "install_failed")
+                    raise _not_installed("the archive has no signal-cli binary")
                 src = tf.extractfile(member)
                 if src is None:
-                    raise ChannelError("signal-cli could not be installed: unreadable archive", "install_failed")
+                    raise _not_installed("unreadable archive")
                 with src, open(out / "signal-cli", "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
         except tarfile.TarError as e:
-            raise ChannelError(f"signal-cli could not be installed: bad archive ({e})", "install_failed") from None
+            raise _not_installed(f"bad archive ({e})") from None
         b = out / "signal-cli"
         b.chmod(0o755)
         with contextlib.suppress(PermissionError):
@@ -193,6 +198,16 @@ def _install_sync() -> dict:
         deps.write_record("signal-cli", {"version": SIGNAL_CLI_VERSION, "files": {str(final / "signal-cli"): sha}})
     log.info("signal: signal-cli %s installed", SIGNAL_CLI_VERSION)
     return {"ok": True, "installed": True, "version": SIGNAL_CLI_VERSION}
+
+
+def _move(src: Path, dest: Path) -> None:
+    """A rename when on the same disk, else a copy then the source removed."""
+    try:
+        os.replace(src, dest)
+    except OSError:
+        shutil.copyfile(src, dest)
+        with contextlib.suppress(OSError):
+            src.unlink()
 
 
 def _ext(mime: str) -> str:
@@ -220,15 +235,26 @@ class SignalChannel(Channel):
         self._stopping = False
         self._calls: dict[int, asyncio.Future] = {}
         self._n = 0
-        self._own: collections.OrderedDict[str, None] = collections.OrderedDict()       # timestamps the bot sent
-        self._authors: collections.OrderedDict[str, str] = collections.OrderedDict()   # chat|timestamp -> author
-        self._typed: dict[str, float] = {}
+        self._own = net.Lru(OWN_KEEP)                 # timestamps the bot sent
+        self._authors = net.Lru(AUTHORS_KEEP)         # chat|timestamp -> author
+        self._typed = net.Throttle(TYPING_EVERY)
+        self._backoff = net.Backoff(cap=BACKOFF_MAX, jitter=0.0, healthy=120.0)
         self._pruned = 0.0
+        self._acct: dict | None = None                # the store's account, read once (this adapter writes it)
 
     # ---- account ----------------------------------------------------------------------------
     def _account(self) -> dict:
-        a = store.load(CID).get("account")
-        return a if isinstance(a, dict) and (a.get("number") or a.get("aci")) else {}
+        if self._acct is None:
+            a = store.load(CID).get("account")
+            self._acct = a if isinstance(a, dict) and (a.get("number") or a.get("aci")) else {}
+        return self._acct
+
+    def _set_account(self, a: dict) -> None:
+        def write(d: dict) -> None:
+            d["account"] = a
+            d.pop("reg", None)
+        store.change(CID, write)
+        self._acct = a
 
     def _acct_id(self) -> str:
         a = self._account()
@@ -237,9 +263,6 @@ class SignalChannel(Channel):
     def _me(self) -> set[str]:
         a = self._account()
         return {str(x) for x in (a.get("number"), a.get("aci")) if x}
-
-    def _self_chat(self) -> str:
-        return self._acct_id()
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -286,8 +309,7 @@ class SignalChannel(Channel):
         info: dict[str, Any] = {"mode": self.mode, "state": state, "error": self._error,
                                 "number": self._acct_id(), "version": SIGNAL_CLI_VERSION,
                                 "steps": LINK_STEPS if self.mode == "link" else REGISTER_STEPS,
-                                "captcha_url": CAPTCHA_URL}
-        info["qr"] = self._qr if state == "waiting_qr" else ""
+                                "captcha_url": CAPTCHA_URL, "qr": self._qr if state == "waiting_qr" else ""}
         try:
             supported()
         except ChannelError as e:
@@ -300,7 +322,8 @@ class SignalChannel(Channel):
         supported()
         self._stopping = False
         self._set_state("starting")
-        self._task = self.core.spawn(self._loop(), "signal")
+        self._task = self.spawn(net.reconnect(self._once, stopping=lambda: self._stopping, backoff=self._backoff,
+                                              on_error=self._failed), "signal")
 
     async def stop(self) -> None:
         self._stopping = True
@@ -331,32 +354,30 @@ class SignalChannel(Channel):
         p = self._proc
         return p is not None and getattr(p, "returncode", None) is None
 
-    async def _loop(self) -> None:
-        delay = 1.0
-        while not self._stopping:
-            try:
-                if not installed():
-                    self._set_state("installing", "")
-                await self.install()
-            except ChannelError as e:
-                self._set_state("error", str(e))
-                log.warning("signal: %s", _mask(e))
-                return                                     # fixed by the user, then Restart / setup again
-            except Exception as e:  # noqa: BLE001
-                self._set_state("error", f"signal-cli could not be installed: {type(e).__name__}")
-                log.exception("signal: install failed")
-                return
-            started = time.monotonic()
-            reason = await self._run_once()
-            if self._stopping or reason == "stop":
-                return
-            if reason == "again":                          # linked / registered: start with the account at once
-                delay = 1.0
-                continue
-            if time.monotonic() - started > 120:
-                delay = 1.0
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, BACKOFF_MAX)
+    async def _once(self) -> str:
+        """Install when needed, then one run of signal-cli. net.Fatal: the user must act (Restart / setup again)."""
+        try:
+            if not installed():
+                self._set_state("installing", "")
+            await self.install()
+        except ChannelError as e:
+            raise net.Fatal(str(e)) from None
+        except Exception as e:  # noqa: BLE001
+            log.exception("signal: install failed")
+            raise net.Fatal(str(_not_installed(type(e).__name__))) from None
+        reason = await self._run_once()
+        if reason == "stop":
+            raise net.Fatal()
+        if reason == "again":                              # linked / registered: start with the account at once
+            self._backoff.reset()
+        return reason
+
+    def _failed(self, e: BaseException) -> None:
+        if not isinstance(e, net.Fatal):
+            log.warning("signal: run failed (%s)", type(e).__name__)
+        elif e.args:                                       # none: the state already says why
+            self._set_state("error", str(e))
+            log.warning("signal: %s", _mask(e))
 
     async def _spawn(self) -> Any:
         """The signal-cli process (tests replace this with a fake one)."""
@@ -377,9 +398,9 @@ class SignalChannel(Channel):
             self._set_state("error", f"signal-cli did not start: {e}")
             return "exited"
         self._proc = proc
-        reader = self.core.spawn(self._read(proc), "signal-out")
-        err_task = self.core.spawn(self._drain(proc), "signal-err") if getattr(proc, "stderr", None) else None
-        work = self.core.spawn(self._work(), "signal-work")
+        reader = self.spawn(self._read(proc), "signal-out")
+        err_task = self.spawn(self._drain(proc), "signal-err") if getattr(proc, "stderr", None) else None
+        work = self.spawn(self._work(), "signal-work")
         reason = "exited"
         try:
             done, _ = await asyncio.wait({reader, work}, return_when=asyncio.FIRST_COMPLETED)
@@ -389,7 +410,7 @@ class SignalChannel(Channel):
             self._proc = None
             for fut in self._calls.values():
                 if not fut.done():
-                    fut.set_exception(ChannelError("Signal is not connected", "not_connected"))
+                    fut.set_exception(ChannelError(NOT_CONNECTED, "not_connected"))
             self._calls.clear()
             for t in (work, reader, err_task):
                 if t is not None and not t.done():
@@ -402,9 +423,11 @@ class SignalChannel(Channel):
     async def _work(self) -> str:
         """What this run is for: receive (an account), show a QR code (link) or wait for the SMS code (register)."""
         if self._account():
-            for key in ("code", "captcha"):                # one-shot values of the registration
-                if store.secret(CID, key):
-                    await asyncio.to_thread(store.set_secret, CID, key, None)
+            def drop() -> None:                            # one-shot values of the registration
+                for key in ("code", "captcha"):
+                    if store.secret(CID, key):
+                        store.set_secret(CID, key, None)
+            await asyncio.to_thread(drop)
             try:
                 await self._call("listAccounts", {}, account=False)
             except ChannelError as e:
@@ -439,24 +462,21 @@ class SignalChannel(Channel):
             except ChannelError as e:
                 if e.code == "timeout":
                     continue                               # QR code expired: a new one
-                self._qr = ""
                 self._set_state("error", f"Linking failed: {_mask(e)}")
                 return "exited"
-            self._qr = ""
+            finally:
+                self._qr = ""
             await self._linked(res or {})
             return "again"
-        self._qr = ""
         self._set_state("link_expired", "The QR code expired: restart Signal in Settings to get a new one.")
         return "stop"
 
     async def _linked(self, res: dict) -> None:
         number = str(res.get("number") or "")
         aci = str(res.get("aci") or "")
-        await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__(
-            "account", {"number": number, "aci": aci, "mode": "link", "at": time.time()}))
+        await asyncio.to_thread(self._set_account, {"number": number, "aci": aci, "mode": "link", "at": time.time()})
         me = aci or number
-        st = store.settings(CID)
-        if me and not st["owners"]:
+        if me and not store.settings(CID)["owners"]:
             # the account holder is the owner: "Note to Self" is the conversation with Harness until someone links
             # another number with the code of Settings (a second-number setup)
             await asyncio.to_thread(store.update, CID, owners=[me], home=number or aci, home_name="Note to Self",
@@ -470,12 +490,16 @@ class SignalChannel(Channel):
         return {"number": str(opts.get("number") or ""), "captcha": store.secret(CID, "captcha"),
                 "code": store.secret(CID, "code"), "pin": store.secret(CID, "pin")}
 
+    @staticmethod
+    def _reg() -> dict:
+        return store.load(CID).get("reg") or {}
+
     async def _register_pending(self) -> None:
         values = await asyncio.to_thread(self._values)
         if not _NUMBER.match(values["number"]):
             self._set_state("error", "Enter the phone number to register in Settings -> Messaging -> Signal.")
             return
-        reg = store.load(CID).get("reg") or {}
+        reg = await asyncio.to_thread(self._reg)
         if reg.get("number") == values["number"] and not (values.get("code") or "").strip():
             self._set_state("waiting_code", "")            # an SMS is on its way: no second one at each restart
             return
@@ -489,30 +513,27 @@ class SignalChannel(Channel):
         number, else ask Signal for an SMS code (with the captcha when there is one). ChannelError for the user."""
         number = values["number"]
         code = re.sub(r"\D", "", values.get("code") or "")
-        reg = store.load(CID).get("reg") or {}
-        if code and reg.get("number") == number:
+        if code and (await asyncio.to_thread(self._reg)).get("number") == number:
             params: dict[str, Any] = {"account": number, "verificationCode": code}
             if (values.get("pin") or "").strip():
                 params["pin"] = values["pin"].strip()
             await self._call("verify", params, account=False, timeout=120)
 
-            def done(d: dict) -> None:
-                d["account"] = {"number": number, "aci": "", "mode": "register", "at": time.time()}
-                d.pop("reg", None)
-            await asyncio.to_thread(store.change, CID, done)
-            await asyncio.to_thread(store.set_secret, CID, "code", None)
+            def done() -> None:
+                self._set_account({"number": number, "aci": "", "mode": "register", "at": time.time()})
+                store.set_secret(CID, "code", None)
+            await asyncio.to_thread(done)
             with contextlib.suppress(ChannelError):
                 await self._call("updateProfile", {"account": number, "givenName": "Harness", "familyName": "Maxxing"},
                                  account=False)
             log.info("signal: %s registered", _mask(number))
             self._set_state("starting", "")
             if self._proc is not None:
-                self.core.spawn(self._kill(), "signal-restart")       # loaded with its account at the next start
+                self.spawn(self._kill(), "signal-restart")       # loaded with its account at the next start
             return {"name": number, "mode": "register", "registered": True,
                     "next": "Registered. Write to this number from your own Signal and send the link code."}
         params = {"account": number}
-        captcha = (values.get("captcha") or "").strip()
-        if captcha:
+        if captcha := (values.get("captcha") or "").strip():
             params["captcha"] = captcha
         try:
             await self._call("register", params, account=False, timeout=120)
@@ -539,13 +560,12 @@ class SignalChannel(Channel):
     def _prune(self) -> None:
         """Attachments signal-cli downloaded that nobody used (other chats, old ones)."""
         self._pruned = time.time()
-        d = data_dir() / "attachments"
-        if not d.is_dir():
-            return
-        for p in d.iterdir():
-            with contextlib.suppress(OSError):
-                if p.is_file() and time.time() - p.stat().st_mtime > ATTACH_KEEP:
-                    p.unlink()
+        old = self._pruned - ATTACH_KEEP
+        with contextlib.suppress(OSError), os.scandir(data_dir() / "attachments") as it:
+            for p in it:
+                with contextlib.suppress(OSError):
+                    if p.is_file(follow_symlinks=False) and p.stat().st_mtime < old:
+                        os.unlink(p.path)
 
     async def _read(self, proc: Any) -> None:
         while True:
@@ -589,12 +609,10 @@ class SignalChannel(Channel):
                     timeout: float = CALL_TIMEOUT) -> Any:
         """One JSON-RPC request -> its result; ChannelError with signal-cli's reason."""
         proc = self._proc
-        if proc is None or getattr(proc, "returncode", None) is not None:
-            raise ChannelError("Signal is not connected", "not_connected")
+        acct = self._acct_id() if account else "-"
+        if not self._alive() or not acct:
+            raise ChannelError(NOT_CONNECTED, "not_connected")
         if account:
-            acct = self._acct_id()
-            if not acct:
-                raise ChannelError("Signal is not connected", "not_connected")
             params = {"account": acct, **params}
         self._n += 1
         n = self._n
@@ -605,7 +623,7 @@ class SignalChannel(Channel):
             await proc.stdin.drain()
             res = await asyncio.wait_for(fut, timeout)
         except (BrokenPipeError, ConnectionResetError):
-            raise ChannelError("Signal is not connected", "not_connected") from None
+            raise ChannelError(NOT_CONNECTED, "not_connected") from None
         except TimeoutError:
             raise ChannelError("Signal did not answer in time", "timeout") from None
         finally:
@@ -637,8 +655,8 @@ class SignalChannel(Channel):
         params = msg.get("params") or {}
         if isinstance(params.get("result"), dict):         # subscription form
             params = params["result"]
-        acct = str(params.get("account") or "")
-        if acct and self._me() and acct not in self._me():
+        acct, me = str(params.get("account") or ""), self._me()
+        if acct and me and acct not in me:
             return                                         # another local account (not ours)
         env = params.get("envelope")
         if not isinstance(env, dict):
@@ -659,14 +677,14 @@ class SignalChannel(Channel):
             return
         if not self._allowed(inc):
             return
-        self.core.spawn(self.core.receive(self, inc), "signal-in")
+        self.spawn(self.core.receive(self, inc), "signal-in")
 
     def _allowed(self, inc: Incoming) -> bool:
         """Owners always; anyone else only with the pending link code (no answer to a personal account's contacts)."""
         st = store.settings(CID)
         if inc.user in st["owners"]:
             return True
-        return bool(re.search(r"HM-\d{6}", inc.text or "", re.I)) and store.pending_link(CID) is not None
+        return bool(_LINK_CODE.search(inc.text or "")) and store.pending_link(CID) is not None
 
     async def _vote(self, inc: Incoming, emoji: str) -> None:
         """👍 / 👎 on a message of the bot while a numbered choice waits = answer 1 / 2."""
@@ -678,15 +696,14 @@ class SignalChannel(Channel):
             return
         inc.text = VOTE[_VARIANTS.sub("", emoji)]
         inc.files = []
-        self.core.spawn(self.core.receive(self, inc), "signal-vote")
+        self.spawn(self.core.receive(self, inc), "signal-vote")
 
     def _map(self, env: dict) -> tuple[Incoming, str | None] | None:
         """An envelope -> (Incoming, the vote emoji of a reaction or None), or None: not for Harness."""
         me = self._me()
-        src_num = str(env.get("sourceNumber") or "")
-        src_uuid = str(env.get("sourceUuid") or "")
-        src_legacy = str(env.get("source") or "")
-        from_me = bool(me) and bool({src_num, src_uuid, src_legacy} & me)
+        srcs = (str(env.get("sourceUuid") or ""), str(env.get("sourceNumber") or ""), str(env.get("source") or ""))
+        src_uuid, src_num, src_legacy = srcs
+        from_me = bool(set(srcs) & me)
         sync = (env.get("syncMessage") or {}).get("sentMessage") if isinstance(env.get("syncMessage"), dict) else None
         if isinstance(sync, dict):
             # the owner wrote from another device of the account: only "Note to Self" is a message to Harness
@@ -694,14 +711,14 @@ class SignalChannel(Channel):
             if not from_me or not (dest & me) or sync.get("groupInfo"):
                 return None
             data = sync
-            chat, user, name = self._self_chat(), self._user(src_uuid, src_num, src_legacy), "Note to Self"
+            chat, user, name = self._acct_id(), self._user(*srcs), "Note to Self"
             private, mentioned = True, True
         elif isinstance(env.get("dataMessage"), dict):
             data = env["dataMessage"]
             group = (data.get("groupInfo") or {}).get("groupId") if isinstance(data.get("groupInfo"), dict) else None
             if from_me:
                 return None                                # our own sends coming back
-            user = self._user(src_uuid, src_num, src_legacy)
+            user = self._user(*srcs)
             if not user:
                 return None
             name = str(env.get("sourceName") or "")
@@ -714,7 +731,7 @@ class SignalChannel(Channel):
         else:
             return None
         ts = str(data.get("timestamp") or env.get("timestamp") or "")
-        if ts and ts in self._own:
+        if ts in self._own:
             return None                                    # a message the bot sent (loops)
         reaction = data.get("reaction")
         if isinstance(reaction, dict):
@@ -770,20 +787,13 @@ class SignalChannel(Channel):
         return re.sub(r"\s{2,}", " ", "".join(out)).strip() if mentions else text.strip()
 
     def _remember(self, chat: str, ts: str, author: str) -> None:
-        if not author:
-            return
-        key = f"{chat}|{ts}"
-        self._authors.pop(key, None)
-        self._authors[key] = author
-        while len(self._authors) > AUTHORS_KEEP:
-            self._authors.popitem(last=False)
+        if author:
+            self._authors.put(f"{chat}|{ts}", author)
 
     def _sent_by_me(self, chat: str, res: Any) -> Sent:
-        ts = str((res or {}).get("timestamp") or "") if isinstance(res, dict) else ""
+        ts = str(res.get("timestamp") or "") if isinstance(res, dict) else ""
         if ts:
-            self._own[ts] = None
-            while len(self._own) > OWN_KEEP:
-                self._own.popitem(last=False)
+            self._own.put(ts)
             self._remember(chat, ts, self._acct_id())
         return Sent(ts, chat)
 
@@ -796,16 +806,12 @@ class SignalChannel(Channel):
         return {"recipient": [chat]}
 
     def _quote(self, chat: str, reply_to: str | None) -> dict:
-        if not reply_to or not re.fullmatch(r"\d{1,20}", str(reply_to)):
-            return {}
-        author = self._authors.get(f"{chat}|{reply_to}")
-        if not author:
-            return {}
-        return {"quoteTimestamp": int(reply_to), "quoteAuthor": author}
+        author = self._authors.get(f"{chat}|{reply_to}") if reply_to and _TS.fullmatch(str(reply_to)) else None
+        return {"quoteTimestamp": int(reply_to), "quoteAuthor": author} if author else {}
 
     def _connected(self) -> None:
         if self._proc is None or not self._account():
-            raise ChannelError("Signal is not connected", "not_connected")
+            raise ChannelError(NOT_CONNECTED, "not_connected")
 
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
@@ -825,8 +831,7 @@ class SignalChannel(Channel):
         params = {**self._to(chat), "attachments": [str(path.resolve())], **self._quote(chat, reply_to)}
         if caption:
             params["message"] = caption[: self.caps.max_chars]
-        res = await self._call("send", params, timeout=300)
-        return self._sent_by_me(chat, res)
+        return self._sent_by_me(chat, await self._call("send", params, timeout=300))
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         ref = str(f.ref or "")
@@ -840,27 +845,21 @@ class SignalChannel(Channel):
             if ext and not dest.name.endswith(ext):
                 dest = dest.with_name(dest.name + ext)
         try:
-            await asyncio.to_thread(shutil.copyfile, src, dest)
+            await asyncio.to_thread(_move, src, dest)      # it lives in the topic now
         except BaseException:
             dest.unlink(missing_ok=True)
             raise
-        with contextlib.suppress(OSError):
-            src.unlink()                                   # it lives in the topic now
         return dest
 
     async def typing(self, chat: str, thread: str | None = None) -> None:
-        if not chat or chat in self._me() or self._proc is None or not self._account():
+        if not chat or chat in self._me() or self._proc is None or not self._typed.ready(chat):
             return                                         # no "typing…" in Note to Self
-        now = time.monotonic()
-        if now - self._typed.get(chat, 0.0) < TYPING_EVERY:
-            return
-        self._typed[chat] = now
         with contextlib.suppress(ChannelError):
             await self._call("sendTyping", self._to(chat), timeout=15)
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
         author = self._authors.get(f"{chat}|{msg_id}")
-        if not author or self._proc is None or not re.fullmatch(r"\d{1,20}", str(msg_id or "")):
+        if not author or self._proc is None or not _TS.fullmatch(str(msg_id or "")):
             return
         with contextlib.suppress(ChannelError):
             await self._call("sendReaction", {**self._to(chat), "emoji": emoji, "targetAuthor": author,

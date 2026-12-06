@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import collections
 import contextlib
 import hashlib
 import hmac
@@ -36,7 +35,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -59,6 +58,7 @@ DOWNLOAD_MAX = 300 * 1024 * 1024
 RETRY_WAIT = 1.0                   # a push is tried again once after this (same X-Line-Retry-Key)
 QUOTA_EVERY = 600.0                # the quota is read again at most this often (after pushes)
 NAMES_KEEP = 500
+UNREACHABLE = ("did not answer", "unreachable")
 _ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 QUOTA_MESSAGE = ("LINE refused the message: the monthly message limit of your LINE Official Account plan is reached. "
@@ -67,6 +67,7 @@ QUOTA_MESSAGE = ("LINE refused the message: the monthly message limit of your LI
 QUOTA_NOTE = ("The first answer to each of your messages is a free reply. Everything else (the next parts of a long "
               "answer, answers that take more than a minute, alerts and reports) is a push message, counted against "
               "the monthly limit of your LINE Official Account plan.")
+NOT_READY = "LINE is still preparing the file: try again later"
 _EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "video/mp4": ".mp4",
         "audio/x-m4a": ".m4a", "audio/m4a": ".m4a", "audio/mp4": ".m4a", "audio/aac": ".aac", "audio/mpeg": ".mp3",
         "application/pdf": ".pdf", "text/plain": ".txt"}
@@ -110,11 +111,22 @@ def _fit(text: str, n: int) -> str:
     return text if len(u) <= 2 * n else u[:2 * n].decode("utf-16-le", "ignore")
 
 
-def _remember(d: collections.OrderedDict, key: str, value: Any, keep: int) -> None:
-    d.pop(key, None)
-    d[key] = value
-    while len(d) > keep:
-        d.popitem(last=False)
+def _source(ev: dict) -> tuple[str, str, str]:
+    """(source type, sender, conversation) of an event; conversation "" when unknown."""
+    src = ev.get("source") if isinstance(ev.get("source"), dict) else {}
+    kind = str(src.get("type") or "")
+    user = str(src.get("userId") or "")
+    chat = {"user": user, "group": str(src.get("groupId") or ""), "room": str(src.get("roomId") or "")}.get(kind, "")
+    return kind, user, chat
+
+
+def _bot(info: dict) -> dict:
+    return {"name": str(info.get("displayName") or "LINE"), "basic_id": str(info.get("basicId") or ""),
+            "user_id": str(info.get("userId") or "")}
+
+
+def _usage(quota: Any) -> dict | None:
+    return {"used": quota.get("used"), "limit": quota.get("limit")} if isinstance(quota, dict) and quota else None
 
 
 class LineChannel(Channel):
@@ -128,14 +140,17 @@ class LineChannel(Channel):
     def __init__(self, core: Any):
         super().__init__(core)
         self.transport: httpx.AsyncBaseTransport | None = None     # tests: httpx.MockTransport
+        self._http: httpx.AsyncClient | None = None
+        self._http_for: Any = None
         self._error = ""
         self._seen = 0.0
-        self._events: collections.OrderedDict[str, None] = collections.OrderedDict()
-        self._quotes: collections.OrderedDict[str, str] = collections.OrderedDict()
-        self._names: collections.OrderedDict[str, tuple[str, str]] = collections.OrderedDict()
+        self._events = net.Lru(SEEN_KEEP)
+        self._quotes = net.Lru(QUOTES_KEEP)
+        self._names = net.Lru(NAMES_KEEP)
         self._typed: dict[str, float] = {}
         self._quota_at = 0.0
-        self._inbox: asyncio.Future | None = None   # the last webhook handed to the core
+        self._saved: dict | None = None             # the app's state file (bot, quota), read once
+        self._serial = net.Serial(self.spawn)       # one conversation's events reach the core in order
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -155,19 +170,19 @@ class LineChannel(Channel):
             raise ChannelError("The channel access token is required", "missing")
         if not re.fullmatch(r"[0-9a-fA-F]{32}", secret):
             raise ChannelError("The channel secret is the 32 characters of Basic settings -> Channel secret", "bad_secret")
-        info = await self._api("GET", "/v2/bot/info", token=token)
-        bot = {"name": str(info.get("displayName") or "LINE"), "basic_id": str(info.get("basicId") or ""),
-               "user_id": str(info.get("userId") or "")}
-        quota = await self._read_quota(token)
-        await asyncio.to_thread(store.change, CID, lambda d: d.update(bot=bot, quota=quota))
+        try:
+            bot = _bot(await self._api("GET", "/v2/bot/info", token=token))
+            quota = await self._read_quota(token)
+        finally:
+            await self.stop()                       # a throwaway instance (the API checks before saving)
+        await self._keep(bot=bot, quota=quota)
         return {"name": bot["name"], "basic_id": bot["basic_id"], "quota": quota}
 
     def setup_info(self) -> dict:
         from ..core import hook_url
         url = hook_url(CID)
-        state = store.load(CID)
+        state = self._state()
         bot = state.get("bot") if isinstance(state.get("bot"), dict) else {}
-        quota = state.get("quota") if isinstance(state.get("quota"), dict) else {}
         steps = [
             ("LINE Official Account Manager (manager.line.biz): create a LINE Official Account, then Settings -> "
              "Messaging API -> Enable Messaging API and choose (or create) a provider. Since 2024 Messaging API "
@@ -191,30 +206,41 @@ class LineChannel(Channel):
         if bot.get("basic_id"):
             link = f"https://line.me/R/ti/p/{quote(bot['basic_id'], safe='@')}"
             info.update(basic_id=bot["basic_id"], add_friend_url=link, qr=link)
-        if quota:
-            info["quota"] = {"used": quota.get("used"), "limit": quota.get("limit")}
+        if quota := _usage(state.get("quota")):
+            info["quota"] = quota
         return info
 
     # ---- lifecycle ---------------------------------------------------------------------------
     async def start(self) -> None:
         self._quota_at = 0.0
         if await asyncio.to_thread(store.secret, CID, "token"):
-            self.core.spawn(self._refresh(), "line-info")
+            self.spawn(self._refresh(), "line-info")
+
+    async def stop(self) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
 
     def health(self) -> dict:
         out: dict[str, Any] = {"ok": not self._error, "error": self._error, "seen": self._seen}
-        quota = store.load(CID).get("quota")
-        if isinstance(quota, dict):
-            out["quota"] = {"used": quota.get("used"), "limit": quota.get("limit")}
+        if quota := _usage(self._state().get("quota")):
+            out["quota"] = quota
         return out
+
+    def _state(self) -> dict:
+        if self._saved is None:
+            self._saved = store.load(CID)
+        return self._saved
+
+    async def _keep(self, **values: Any) -> None:
+        """Into the app's state file (and the copy in memory)."""
+        self._state().update(values)
+        await asyncio.to_thread(store.change, CID, lambda d: d.update(values))
 
     async def _refresh(self) -> None:
         """The bot's name / basic id and the quota, kept in the app's state for setup_info (never raises)."""
         try:
-            info = await self._api("GET", "/v2/bot/info")
-            bot = {"name": str(info.get("displayName") or "LINE"), "basic_id": str(info.get("basicId") or ""),
-                   "user_id": str(info.get("userId") or "")}
-            await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("bot", bot))
+            await self._keep(bot=_bot(await self._api("GET", "/v2/bot/info")))
         except Exception as e:  # noqa: BLE001
             log.info("line: bot info not read: %s", e)
         await self._refresh_quota()
@@ -226,12 +252,12 @@ class LineChannel(Channel):
         except Exception as e:  # noqa: BLE001
             log.info("line: quota not read: %s", e)
             return
-        await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("quota", quota))
+        await self._keep(quota=quota)
 
     async def _read_quota(self, token: str | None = None) -> dict:
         """{"limit": messages a month or None (no limit), "used": this month, "at": epoch}."""
-        q = await self._api("GET", "/v2/bot/message/quota", token=token)
-        used = await self._api("GET", "/v2/bot/message/quota/consumption", token=token)
+        q, used = await asyncio.gather(self._api("GET", "/v2/bot/message/quota", token=token),
+                                       self._api("GET", "/v2/bot/message/quota/consumption", token=token))
         limit = int(q.get("value") or 0) if q.get("type") == "limited" else None
         return {"limit": limit, "used": int(used.get("totalUsage") or 0), "at": time.time()}
 
@@ -242,13 +268,16 @@ class LineChannel(Channel):
             raise ChannelError("LINE is not set up (no channel access token)", "not_configured")
         return tok
 
-    def _client(self, timeout: float = 30) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=timeout, transport=self.transport, follow_redirects=True)
+    def _client(self) -> httpx.AsyncClient:
+        """One client (its connections kept) per transport."""
+        if self._http is None or self._http.is_closed or self._http_for is not self.transport:
+            self._http, self._http_for = httpx.AsyncClient(timeout=30, transport=self.transport), self.transport
+        return self._http
 
     def _refusal(self, status: int, body: Any) -> ChannelError:
-        msg = str((body or {}).get("message") or f"HTTP {status}") if isinstance(body, dict) else f"HTTP {status}"
-        details = [str(d.get("message") or "") for d in (body or {}).get("details") or [] if isinstance(d, dict)] \
-            if isinstance(body, dict) else []
+        body = body if isinstance(body, dict) else {}
+        msg = str(body.get("message") or f"HTTP {status}")
+        details = [str(d.get("message") or "") for d in body.get("details") or [] if isinstance(d, dict)]
         low = msg.lower()
         if status == 429 and "monthly limit" in low:
             return ChannelError(QUOTA_MESSAGE, "quota")
@@ -265,33 +294,29 @@ class LineChannel(Channel):
     async def _api(self, method: str, path: str, *, token: str | None = None, retry_key: str | None = None,
                    **kw: Any) -> dict:
         """One Messaging API call; ChannelError with LINE's reason (never the token). With `retry_key` (push), one retry
-        after a network error or a 5xx with the same key: LINE answers 409 when the first one went through."""
-        tok = token or self._token()
-        headers = {"Authorization": f"Bearer {tok}"}
+        after a network error or a 5xx with the same key: LINE answers 409 when the first one went through. No wait on
+        a 429: it is the monthly quota or a burst, retrying at once does not help."""
+        headers = {"Authorization": f"Bearer {token or self._token()}"}
         if retry_key:
             headers["X-Line-Retry-Key"] = retry_key
-        r: httpx.Response | None = None
-        for attempt in range(2 if retry_key else 1):
-            try:
-                async with self._client() as c:
-                    r = await c.request(method, f"{_api_base()}{path}", headers=headers, **kw)
-            except httpx.HTTPError as e:
-                if attempt == 0 and retry_key:
-                    await asyncio.sleep(RETRY_WAIT)
-                    continue
-                raise ChannelError(f"LINE did not answer ({type(e).__name__})", "unreachable") from None
-            if r.status_code >= 500 and attempt == 0 and retry_key:
+        tries = 2 if retry_key else 1
+        for attempt in range(tries):
+            if attempt:
                 await asyncio.sleep(RETRY_WAIT)
+            last = attempt == tries - 1
+            try:
+                r = await net.request(self._client(), method, f"{_api_base()}{path}", who="LINE", tries=1,
+                                      unreachable=UNREACHABLE, headers=headers, **kw)
+            except ChannelError:
+                if last:
+                    raise
                 continue
-            break
-        assert r is not None
+            if last or r.status_code < 500:
+                break
         if retry_key and r.status_code == 409 and r.headers.get("x-line-accepted-request-id"):
             self._seen = time.time()
             return {}                                       # the first try was accepted: nothing sent twice
-        try:
-            body = r.json() if r.content else {}
-        except ValueError:
-            body = {}
+        body = net.json_of(r, {})
         if r.status_code >= 400:
             raise self._refusal(r.status_code, body)
         self._seen = time.time()
@@ -311,49 +336,34 @@ class LineChannel(Channel):
         except ValueError:
             return 400, {"error": "bad_json"}
         self._seen = time.time()
-        events = [e for e in (payload.get("events") if isinstance(payload, dict) else None) or []
-                  if isinstance(e, dict) and self._fresh(e)]
-        if events:                                         # "Verify" in the console sends no events: just the 200
-            self._inbox = self.core.spawn(self._dispatch(events, self._inbox), "line-webhook")
+        # handled after the answer; LINE posts each event on its own (three photos sent at once = three webhooks):
+        # one conversation's events go to the core in order, else each one races to open its own session.
+        # "Verify" in the console sends no events: just the 200
+        for e in (payload.get("events") if isinstance(payload, dict) else None) or []:
+            if isinstance(e, dict) and self._events.first(str(e.get("webhookEventId") or "")):
+                self._serial.run(_source(e)[2], self._handle(e), "line-webhook")
         return 200, {"ok": True}
 
-    def _fresh(self, ev: dict) -> bool:
-        eid = str(ev.get("webhookEventId") or "")
-        if not eid:
-            return True
-        if eid in self._events:
-            return False
-        _remember(self._events, eid, None, SEEN_KEEP)
-        return True
-
-    async def _dispatch(self, events: list[dict], prev: asyncio.Future | None = None) -> None:
-        """After the previous webhook's events (LINE posts each event on its own: three photos sent at once must reach
-        the core in order, else each one races to open its own session)."""
-        if prev is not None and not prev.done():
-            await asyncio.wait([prev])
-        for ev in events:
-            try:
-                kind = ev.get("type")
-                if kind == "message":
-                    inc = self._map(ev)
-                    if inc is not None:
-                        await self._who(inc)
-                        await self.core.receive(self, inc)
-                elif kind == "postback":
-                    inc = self._base(ev)
-                    data = str((ev.get("postback") or {}).get("data") or "")
-                    if inc is not None and data:
-                        await self.core.button(self, inc.chat, inc.user, data, incoming=inc)
-                # follow / unfollow / join / leave / memberJoined...: nothing (the owner then sends the link code)
-            except Exception:                      # one event never drops the others
-                log.exception("line: event %s not handled", ev.get("type"))
+    async def _handle(self, ev: dict) -> None:
+        try:
+            kind = ev.get("type")
+            if kind == "message":
+                inc = self._map(ev)
+                if inc is not None:
+                    await self._who(inc)
+                    await self.core.receive(self, inc)
+            elif kind == "postback":
+                inc = self._base(ev)
+                data = str((ev.get("postback") or {}).get("data") or "")
+                if inc is not None and data:
+                    await self.core.button(self, inc.chat, inc.user, data, incoming=inc)
+            # follow / unfollow / join / leave / memberJoined...: nothing (the owner then sends the link code)
+        except Exception:                      # one event never drops the others
+            log.exception("line: event %s not handled", ev.get("type"))
 
     def _base(self, ev: dict) -> Incoming | None:
         """The conversation, the sender and the reply token of an event."""
-        src = ev.get("source") if isinstance(ev.get("source"), dict) else {}
-        kind = src.get("type")
-        user = str(src.get("userId") or "")
-        chat = {"user": user, "group": str(src.get("groupId") or ""), "room": str(src.get("roomId") or "")}.get(kind or "")
+        kind, user, chat = _source(ev)
         if not chat:
             return None
         inc = Incoming(chat=chat, user=user, private=kind == "user", mentioned=kind == "user")
@@ -373,11 +383,11 @@ class LineChannel(Channel):
         qt = str(m.get("quoteToken") or "")
         if qt and inc.msg_id:
             inc.extra["quote_token"] = qt
-            _remember(self._quotes, inc.msg_id, qt, QUOTES_KEEP)
+            self._quotes.put(inc.msg_id, qt)
         if kind == "text":
             text = str(m.get("text") or "")
             mention = m.get("mention") if isinstance(m.get("mention"), dict) else {}
-            me = str((store.load(CID).get("bot") or {}).get("user_id") or "")
+            me = str((self._state().get("bot") or {}).get("user_id") or "")
             selfs = [x for x in mention.get("mentionees") or [] if isinstance(x, dict)
                      and (x.get("isSelf") is True or (me and str(x.get("userId") or "") == me))]
             if selfs:
@@ -404,7 +414,7 @@ class LineChannel(Channel):
                 got = (str(p.get("displayName") or ""), str(p.get("language") or "")[:2])
             except ChannelError:
                 got = ("", "")
-            _remember(self._names, inc.user, got, NAMES_KEEP)
+            self._names.put(inc.user, got)
         inc.user_name, inc.lang = got
 
     # ---- sending -----------------------------------------------------------------------------
@@ -420,7 +430,8 @@ class LineChannel(Channel):
         ex["reply_used"] = True
         return str(tok)
 
-    def _quick(self, buttons: list[list[Button]] | None) -> list[dict]:
+    @staticmethod
+    def _quick(buttons: list[list[Button]] | None) -> list[dict]:
         items: list[dict] = []
         for b in [b for row in buttons or [] for b in row][:QUICK_MAX]:
             label = _fit((b.label or "…").strip(), LABEL_MAX) or "…"
@@ -434,12 +445,11 @@ class LineChannel(Channel):
 
     def _sent(self, got: dict, chat: str) -> Sent:
         msgs = [m for m in got.get("sentMessages") or [] if isinstance(m, dict)]
-        msg_id = str(msgs[0].get("id") or "") if msgs else ""
         for m in msgs:
             if m.get("id") and m.get("quoteToken"):
-                _remember(self._quotes, str(m["id"]), str(m["quoteToken"]), QUOTES_KEEP)
+                self._quotes.put(str(m["id"]), str(m["quoteToken"]))
         self._error = ""
-        return Sent(msg_id, chat)
+        return Sent(str(msgs[0].get("id") or "") if msgs else "", chat)
 
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
@@ -450,11 +460,9 @@ class LineChannel(Channel):
             qt = incoming.extra.get("quote_token")
         if qt:
             msg["quoteToken"] = qt
-        items = self._quick(buttons)
-        if items:
+        if items := self._quick(buttons):
             msg["quickReply"] = {"items": items}
-        tok = self._take_token(incoming, chat)
-        if tok:
+        if tok := self._take_token(incoming, chat):
             try:
                 got = await self._api("POST", "/v2/bot/message/reply",
                                       json={"replyToken": tok, "messages": [msg], "notificationDisabled": silent})
@@ -472,7 +480,7 @@ class LineChannel(Channel):
             raise
         if time.monotonic() - self._quota_at > QUOTA_EVERY:
             self._quota_at = time.monotonic()
-            self.core.spawn(self._refresh_quota(), "line-quota")
+            self.spawn(self._refresh_quota(), "line-quota")
         return self._sent(got, chat)
 
     async def send_file(self, chat: str, path: Path, caption: str = "", *, thread: str | None = None,
@@ -498,50 +506,35 @@ class LineChannel(Channel):
             raise ChannelError("LINE: bad message id", "bad_ref")
         url = f"{_data_base()}/v2/bot/message/{mid}/content"
         auth = {"Authorization": f"Bearer {self._token()}"}
-        out_path = dest
+        c = self._client()
         try:
-            async with self._client(timeout=120) as c:
-                for tries in range(3):
-                    async with c.stream("GET", url, headers=auth) as r:
-                        if r.status_code == 202:            # a video / audio LINE is still preparing
-                            if tries >= 2:
-                                raise ChannelError("LINE is still preparing the file: try again later", "not_ready")
-                            await self._transcoded(c, mid, auth)
-                            continue
+            for tries in range(3):
+                async with net.stream(c, url, headers=auth, who="LINE") as r:
+                    if r.status_code != 202:                # 202: a video / audio LINE is still preparing
                         if r.status_code >= 400:
                             raise ChannelError(f"LINE refused the file download (HTTP {r.status_code})", "refused")
                         if not f.name:
-                            out_path = dest.with_name(dest.name + _ext(r.headers.get("content-type") or ""))
-                        n = 0
-                        with out_path.open("wb") as out:
-                            async for chunk in r.aiter_bytes():
-                                n += len(chunk)
-                                if n > DOWNLOAD_MAX:
-                                    raise ChannelError("The file is too big", "too_big")
-                                out.write(chunk)
-                        break
+                            dest = dest.with_name(dest.name + _ext(r.headers.get("content-type") or ""))
+                        await net.save(r, dest, DOWNLOAD_MAX, "The file is too big")
+                        self._seen = time.time()
+                        return dest
+                if tries < 2:
+                    await self._transcoded(c, mid, auth)
         except httpx.HTTPError as e:
-            out_path.unlink(missing_ok=True)
             raise ChannelError(f"LINE did not answer ({type(e).__name__})", "unreachable") from None
-        except BaseException:
-            out_path.unlink(missing_ok=True)
-            raise
-        self._seen = time.time()
-        return out_path
+        raise ChannelError(NOT_READY, "not_ready")
 
     async def _transcoded(self, c: httpx.AsyncClient, mid: str, auth: dict) -> None:
         """Wait until LINE says the content is ready (bounded); ChannelError when it failed."""
         for _ in range(TRANSCODE_TRIES):
             await asyncio.sleep(TRANSCODE_WAIT)
-            r = await c.get(f"{_data_base()}/v2/bot/message/{mid}/content/transcoding", headers=auth)
-            status = ""
-            with contextlib.suppress(ValueError):
-                status = str((r.json() or {}).get("status") or "")
+            body = net.json_of(await c.get(f"{_data_base()}/v2/bot/message/{mid}/content/transcoding", headers=auth))
+            status = str(body.get("status") or "") if isinstance(body, dict) else ""
             if status == "succeeded":
                 return
             if status == "failed":
                 raise ChannelError("LINE could not prepare the file", "failed")
-        raise ChannelError("LINE is still preparing the file: try again later", "not_ready")
+        raise ChannelError(NOT_READY, "not_ready")
 
 
 ADAPTER = LineChannel

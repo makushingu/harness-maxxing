@@ -68,17 +68,20 @@ sock.ev.on('connection.update', (u) => {
   }
 })
 
+const unwrap = (m) => {             // the content inside disappearing / view once / document-with-caption wrappers
+  const u = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
+  return u.documentWithCaptionMessage?.message || u
+}
 const textOf = (m) => {
   if (!m) return ''
-  const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
+  const inner = unwrap(m)
   return inner.conversation || inner.extendedTextMessage?.text || inner.imageMessage?.caption
-    || inner.videoMessage?.caption || inner.documentMessage?.caption || inner.documentWithCaptionMessage?.message?.documentMessage?.caption || ''
+    || inner.videoMessage?.caption || inner.documentMessage?.caption || ''
 }
 const MEDIA = { imageMessage: 'image', videoMessage: 'video', audioMessage: 'audio', documentMessage: 'document', stickerMessage: 'sticker' }
 const mediaOf = (m) => {
   if (!m) return null
-  const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message
-    || m.documentWithCaptionMessage?.message || m
+  const inner = unwrap(m)
   for (const [k, kind] of Object.entries(MEDIA)) {
     const x = inner[k]
     if (x) return { kind, mime: x.mimetype || '', name: x.fileName || '', size: Number(x.fileLength || 0), voice: kind === 'audio' && !!x.ptt }
@@ -87,8 +90,7 @@ const mediaOf = (m) => {
 }
 const ctxOf = (m) => {
   if (!m) return null
-  const inner = m.ephemeralMessage?.message || m
-  for (const v of Object.values(inner)) if (v && typeof v === 'object' && v.contextInfo) return v.contextInfo
+  for (const v of Object.values(unwrap(m))) if (v && typeof v === 'object' && v.contextInfo) return v.contextInfo
   return null
 }
 
@@ -96,10 +98,7 @@ const ctxOf = (m) => {
 // deletions, reactions, poll votes, group key exchanges. Reported, they each got an "unsupported message" answer.
 const SYSTEM = new Set(['protocolMessage', 'reactionMessage', 'encReactionMessage', 'senderKeyDistributionMessage',
   'messageContextInfo', 'pollUpdateMessage', 'keepInChatMessage', 'pinInChatMessage', 'editedMessage'])
-const isSystem = (m) => {
-  const inner = m.ephemeralMessage?.message || m
-  return Object.keys(inner).every((k) => SYSTEM.has(k) || inner[k] == null)
-}
+const isSystem = (m, inner = unwrap(m)) => Object.keys(inner).every((k) => SYSTEM.has(k) || inner[k] == null)
 
 sock.ev.on('messages.upsert', ({ messages, type }) => {
   for (const m of messages || []) {
@@ -140,10 +139,11 @@ const handle = async (c) => {
     case 'download': {
       const m = cache.get(c.msg)
       if (!m) throw new Error('message no longer available')
-      if ((mediaOf(m.message)?.size || 0) > DOWNLOAD_MAX) throw new Error('the file is too big')
+      const media = mediaOf(m.message)
+      if ((media?.size || 0) > DOWNLOAD_MAX) throw new Error('the file is too big')
       const buf = await downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
-      fs.writeFileSync(c.path, buf, { mode: 0o600 })
-      return { path: c.path, size: buf.length, mime: mediaOf(m.message)?.mime || '' }
+      await fs.promises.writeFile(c.path, buf, { mode: 0o600 })   // never blocks the socket's event loop
+      return { path: c.path, size: buf.length, mime: media?.mime || '' }
     }
     case 'typing':
       await sock.sendPresenceUpdate('composing', jidNormalizedUser(c.to) || c.to)
