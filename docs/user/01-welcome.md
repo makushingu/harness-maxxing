@@ -53,7 +53,7 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   before a message, commit (Claude proposes the message), push and open a pull request, and a terminal under the
   conversation (Settings -> Features -> Sessions -> Code mode). See [Code in a session](code).
 - **Sessions list**: a foldable tree of projects or one list of sessions, favorites and recent
-  sessions on top, an emoji and a color per project.
+  sessions one click away, an emoji and a color per project.
 - **Files**: browse, edit, and preview almost anything in one viewer (pictures, videos, PDF, CSV as a
   table, HTML pages, archives, fonts), with ← / → through the files of a conversation or a folder.
 - **Infra** (Settings -> Features): every site, database, bucket, domain and server, here and at Cloudflare /

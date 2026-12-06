@@ -94,7 +94,7 @@ another topic.
 In the tree of the sessions list, drag a session above or below another session of the same topic: it keeps that
 place, on every device. A session you never placed comes before the placed ones, the most recently active first,
 so a new session still shows up at the top of its topic. A session that is working can change place too. The
-**Favorites** and **Recent** blocks keep their own order.
+**Favorites** (A → Z) and **Recent** (latest first) chips keep their own order.
 
 ## The sessions list
 
@@ -106,8 +106,8 @@ The top of the list is the same on a computer and on a phone:
 
 - **Filters**: the first button (a stack of layers) shows every session; the second (a list) shows **Sessions
   only**: every session in one list, whatever its project, instead of the tree (click it again for the tree); the
-  star and the clock show the **Favorites** and **Recent** blocks at the top of the list (the Favorites block only
-  shows once you have a favorite); then two counters, the same as on the
+  star shows only your **Favorites** (A → Z), the clock only the **Recent** sessions (the latest first, 20 at a
+  time, **See more** under them); click again for all of them; then two counters, the same as on the
   **Sessions** entry of the sidebar: the sessions working right now, and the answers you have not read yet (green,
   red when one of them ended in error). Click a counter to show only those sessions (unfolded), click it again for
   all of them; a counter at 0 is hidden. On a computer, **Open all** opens them next to the columns already open.
@@ -121,7 +121,6 @@ below another session of its own topic to choose its place (see [below](#the-ord
 - **Sort of Sessions only**: the order of that list (**most used** first by default: the sessions you talk to the
   most lately come first; then recent activity, A → Z, creation date). One line each: the title and its `# topic` on
   the right; hover it for `project › topic`.
-- **Recent sessions shown**: how many the Recent block lists (3, 5, 10 or 20).
 
 With a mouse, the **+** (new session in this topic) and **…** of a row show when you hover it, in place of its
 counters; on a touch screen **+** stays visible and a long press opens the menu.
@@ -156,8 +155,8 @@ confirm button has the focus: Enter confirms, Escape cancels, the arrows go from
 - **Favorites**: add a session with its **…** menu (or a right-click) -> **Add to favorites**; same menu to
   remove it. A star marks favorite sessions. Favorites are saved on the server: the same on your computer,
   your phone and the installed app, and a continued session (*cont.*) stays a favorite.
-- **Recent**: the most recently active sessions (a favorite is not repeated there while Favorites is shown).
-- The view, the layout, the sort and the blocks are remembered by this browser.
+- **Recent**: the most recently active sessions, favorites included.
+- The view and the sort are remembered by this browser.
 
 ## Starting a session
 

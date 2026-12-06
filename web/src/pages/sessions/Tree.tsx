@@ -116,13 +116,14 @@ import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, wit
 // the browser settings of a project or a topic (Settings -> Features -> browser on): loaded when its dialog opens
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
 const RemotePanel = React.lazy(() => import('@/features/infra/RemotePanel').then((m) => ({ default: m.RemotePanel })))
-import { saveDraft, saveQuotes, useSessionsUI } from './store'
+import { saveDraft, saveQuotes, useSessionsUI, type FlatSort, type SessionShow } from './store'
 import { absTopicDir, modelLabel, topicLabel } from './util'
 
 const SESSIONS_SHOWN = 8
 /** While filtering, topics open by themselves: still cap their rows so a broad match does not mount thousands at once. */
 const SESSIONS_SHOWN_FILTERED = 30
 const FLAT_SHOWN = 60
+const RECENT_SHOWN = 20
 /** "Open all" of a badge filter opens at most this many columns. */
 const SHOW_OPEN_MAX = 6
 
@@ -175,7 +176,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
   // The list's search (the 🔍 of its head): sessions whose title or folder has the words, unfolded like a filter.
   const q = (query || '').trim().toLowerCase()
   const shows = React.useCallback(
-    (s: Session) => (!show || (show === 'running' ? s.state === 'running' : !!s.unread)) && (!q || s.title.toLowerCase().includes(q) || s.path.toLowerCase().includes(q)),
+    (s: Session) => (!show || show === 'recent' || (show === 'running' ? s.state === 'running' : show === 'favorites' ? !!s.favorite : !!s.unread)) && (!q || s.title.toLowerCase().includes(q) || s.path.toLowerCase().includes(q)),
     [show, q],
   )
   const narrowing = !!show || !!q
@@ -264,7 +265,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     <nav aria-label={t('sessions.tree.label')} data-tour="tree" className={cn('flex min-h-0 flex-col', className)}>
       {header}
       <ColorPickerHost />
-      {narrowing && !touch && shown.length > 1 && (
+      {narrowing && show !== 'recent' && !touch && shown.length > 1 && (
         <div className="mx-2 mb-1 flex shrink-0 items-center gap-1.5 px-1 text-xs text-muted-foreground animate-in" role="status">
           <span className="tabular-nums">{t('sessions.tree.shownCount', { count: shown.length })}</span>
           <Button
@@ -302,8 +303,20 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
           />
         ) : (
           <>
-            {!narrowing && <TopBlocks sessions={liveData || []} openIds={openIds} focusedId={focusedId} onOpen={onOpenSession} labelOf={labelOf} />}
-            {listBy === 'session' && !narrowing ? (
+            {show === 'favorites' || show === 'recent' ? (
+              // Favorites / Recent: only those, one list (Recent: the latest first, 20 at a time)
+              <FlatView
+                sessions={(liveData || []).filter(shows)}
+                openIds={openIds}
+                focusedId={focusedId}
+                onOpen={onOpenSession}
+                labelOf={labelOf}
+                sort={show === 'recent' ? 'recent' : 'name'}
+                step={show === 'recent' ? RECENT_SHOWN : undefined}
+                empty={show === 'favorites' ? t('sessions.tree.noneFavorites') : undefined}
+                favs={show === 'favorites'}
+              />
+            ) : listBy === 'session' && !narrowing ? (
               <FlatView
                 sessions={liveData || []}
                 openIds={openIds}
@@ -387,8 +400,8 @@ function ListHeader({
 }: {
   touch?: boolean
   head?: (actions: React.ReactNode) => React.ReactNode
-  show: 'running' | 'unread' | null
-  onShow: (s: 'running' | 'unread' | null) => void
+  show: SessionShow | null
+  onShow: (s: SessionShow | null) => void
   sessions: Session[]
   onNew?: () => void
   menu: React.ReactNode
@@ -399,7 +412,6 @@ function ListHeader({
   const markAll = useMarkAllRead()
   const flat = useSessionsUI((s) => s.listBy === 'session')
   const setListBy = useSessionsUI((s) => s.setListBy)
-  const blocks = useSessionsUI(useShallow((s) => ({ showFavorites: s.showFavorites, showRecent: s.showRecent, setBlocks: s.setBlocks })))
   const chip = (on: boolean) =>
     cn(
       'flex items-center font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
@@ -445,11 +457,11 @@ function ListHeader({
             <button type="button" className={cn(chip(flat), 'px-2.5')} aria-pressed={flat} onClick={() => setListBy(flat ? 'project' : 'session')} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
               <List className="size-3.5" />
             </button>
-            {/* the Favorites and Recent blocks at the top of the list, on or off (how many recent: Settings -> Appearance) */}
-            <button type="button" className={cn(chip(blocks.showFavorites), 'px-2.5')} aria-pressed={blocks.showFavorites} onClick={() => blocks.setBlocks({ showFavorites: !blocks.showFavorites })} aria-label={t('sessions.fav.title')} title={t('sessions.fav.title')} data-testid="chip-favorites">
+            {/* only the starred sessions / only the latest ones (20, then See more); again shows all */}
+            <button type="button" className={cn(chip(show === 'favorites'), 'px-2.5')} aria-pressed={show === 'favorites'} onClick={() => onShow(show === 'favorites' ? null : 'favorites')} aria-label={t('sessions.fav.title')} title={t('sessions.fav.title')} data-testid="chip-favorites">
               <Star className="size-3.5" />
             </button>
-            <button type="button" className={cn(chip(blocks.showRecent), 'px-2.5')} aria-pressed={blocks.showRecent} onClick={() => blocks.setBlocks({ showRecent: !blocks.showRecent })} aria-label={t('sessions.recent.title')} title={t('sessions.recent.title')} data-testid="chip-recent">
+            <button type="button" className={cn(chip(show === 'recent'), 'px-2.5')} aria-pressed={show === 'recent'} onClick={() => onShow(show === 'recent' ? null : 'recent')} aria-label={t('sessions.recent.title')} title={t('sessions.recent.title')} data-testid="chip-recent">
               <Clock className="size-3.5" />
             </button>
             {/* The counters of the sidebar's Sessions entry (CountBadge colours): a click shows only those, again shows all */}
@@ -1695,41 +1707,6 @@ function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { 
 }
 
 /* ---------------------------------------------------------------- Favorites / Recent blocks */
-function TopBlocks({ sessions, openIds, focusedId, onOpen, labelOf }: { sessions: Session[]; openIds: Set<string>; focusedId: string | null; onOpen: (s: Session) => void; labelOf: (s: Session) => string }) {
-  const t = useT()
-  const { showFavorites, showRecent, recentCount } = useSessionsUI(useShallow((s) => ({ showFavorites: s.showFavorites, showRecent: s.showRecent, recentCount: s.recentCount })))
-  const favs = React.useMemo(() => sessions.filter((s) => s.favorite).sort((a, b) => a.title.localeCompare(b.title)), [sessions])
-  // A favorite is not repeated in Recent while the Favorites block is shown.
-  const recent = React.useMemo(
-    () => [...sessions].filter((s) => !(showFavorites && s.favorite)).sort((a, b) => b.updated - a.updated).slice(0, recentCount),
-    [sessions, showFavorites, recentCount],
-  )
-  // An empty Favorites block is not shown (the hint lives in the docs and the session menu).
-  const withFavs = showFavorites && favs.length > 0
-  const withRecent = showRecent && recent.length > 0
-  if (!withFavs && !withRecent) return null
-  return (
-    <div className="mb-2 grid gap-1 border-b pb-2" data-testid="tree-blocks">
-      {withFavs && (
-        <section aria-label={t('sessions.fav.title')} className="mx-unfold" data-testid="block-favorites" data-pc-favs="">
-          <h3 className="flex h-7 items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            <Star className="size-3" /> {t('sessions.fav.title')}
-          </h3>
-          <SessionRows sessions={favs} openIds={openIds} focusedId={focusedId} onOpen={onOpen} depth={0} labelOf={labelOf} compact />
-        </section>
-      )}
-      {withRecent && (
-        <section aria-label={t('sessions.recent.title')} data-testid="block-recent">
-          <h3 className="flex h-7 items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            <Clock className="size-3" /> {t('sessions.recent.title')}
-          </h3>
-          <SessionRows sessions={recent} openIds={openIds} focusedId={focusedId} onOpen={onOpen} depth={0} labelOf={labelOf} compact />
-        </section>
-      )}
-    </div>
-  )
-}
-
 /* ---------------------------------------------------------------- session list */
 const USAGE_HALF_LIFE_DAYS = 7
 
@@ -1740,11 +1717,16 @@ function usage(s: Session, now: number) {
   return (s.turns + 1) * 0.5 ** (days / USAGE_HALF_LIFE_DAYS)
 }
 
-function FlatView({ sessions, openIds, focusedId, onOpen, labelOf }: { sessions: Session[]; openIds: Set<string>; focusedId: string | null; onOpen: (s: Session) => void; labelOf: (s: Session) => string }) {
+/** One list of sessions: Sessions only (the sort of Settings -> Appearance), or the Favorites / Recent chips (`sort`
+ *  forced, `step` rows at a time, `favs`: the rows keep their project's color as a small edge). */
+function FlatView({ sessions, openIds, focusedId, onOpen, labelOf, sort, step = FLAT_SHOWN, empty, favs }: { sessions: Session[]; openIds: Set<string>; focusedId: string | null; onOpen: (s: Session) => void; labelOf: (s: Session) => string; sort?: FlatSort; step?: number; empty?: string; favs?: boolean }) {
   const t = useT()
-  const { flatSort, flatDesc } = useSessionsUI(useShallow((s) => ({ flatSort: s.flatSort, flatDesc: s.flatDesc })))
+  const ui = useSessionsUI(useShallow((s) => ({ flatSort: s.flatSort, flatDesc: s.flatDesc })))
+  const flatSort = sort ?? ui.flatSort
+  const flatDesc = sort ? sort !== 'name' : ui.flatDesc
   const intro = React.useContext(TreeIntro)
-  const [shown, setShown] = React.useState(FLAT_SHOWN)
+  const [shown, setShown] = React.useState(step)
+  React.useEffect(() => setShown(step), [step, sort])
   const sorted = React.useMemo(() => {
     const now = Date.now() / 1000
     const key = (s: Session) =>
@@ -1757,12 +1739,12 @@ function FlatView({ sessions, openIds, focusedId, onOpen, labelOf }: { sessions:
     })
     return out
   }, [sessions, flatSort, flatDesc])
-  if (!sorted.length) return <p className="px-3 py-6 text-center text-sm text-muted-foreground">{t('sessions.flat.empty')}</p>
+  if (!sorted.length) return <p className="px-3 py-6 text-center text-sm text-muted-foreground">{empty ?? t('sessions.flat.empty')}</p>
   return (
-    <div data-testid="flat-view">
+    <div data-testid="flat-view" data-pc-favs={favs ? '' : undefined}>
       <SessionRows sessions={sorted.slice(0, shown)} openIds={openIds} focusedId={focusedId} onOpen={onOpen} depth={0} labelOf={labelOf} compact rise={intro} />
       {sorted.length > shown && (
-        <button type="button" onClick={() => setShown((n) => n + FLAT_SHOWN)} className="ml-2 h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground max-md:h-10 pointer-coarse:h-10">
+        <button type="button" onClick={() => setShown((n) => n + step)} className="ml-2 h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground max-md:h-10 pointer-coarse:h-10">
           {t('sessions.tree.showMore', { count: sorted.length - shown })}
         </button>
       )}

@@ -12,7 +12,6 @@ export type ListBy = 'project' | 'session'
 /** `used`: most used lately (turns, faded by the age of the last activity). */
 export type FlatSort = 'used' | 'recent' | 'name' | 'created'
 export const FLAT_SORTS: FlatSort[] = ['used', 'recent', 'name', 'created']
-export const RECENT_COUNTS = [3, 5, 10, 20]
 
 /** `below`: the column sits under the one before it (sessions share a column of the strip: 2 or 3 stacked).
  *  `wide`: without a set width, its column of the strip takes two shares of the room instead of one.
@@ -108,12 +107,8 @@ type State = {
   flatSort: FlatSort
   /** Sort direction of the `flat` layout (true = newest / Z first). */
   flatDesc: boolean
-  showFavorites: boolean
-  showRecent: boolean
-  recentCount: number
   setListBy: (by: ListBy) => void
   setFlatSort: (sort: FlatSort, desc?: boolean) => void
-  setBlocks: (b: Partial<Pick<State, 'showFavorites' | 'showRecent' | 'recentCount'>>) => void
   /** Tree shows only these sessions (a badge was clicked); not persisted. */
   show: SessionShow | null
   setShow: (show: SessionShow | null) => void
@@ -183,7 +178,8 @@ type State = {
   showOnly: (inside: ((c: Col) => boolean) | null) => void
 }
 
-export type SessionShow = 'running' | 'unread'
+/** A chip above the list: only the sessions running, unread, starred, or the latest ones. */
+export type SessionShow = 'running' | 'unread' | 'favorites' | 'recent'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -199,13 +195,9 @@ export const useSessionsUI = create<State>()(
       listBy: 'project',
       flatSort: 'used',
       flatDesc: true,
-      showFavorites: true,
-      showRecent: false,
-      recentCount: 5,
       setListBy: (listBy) => set({ listBy }),
       // A new criterion starts in its natural direction: newest first for dates, A to Z for names.
       setFlatSort: (flatSort, desc) => set({ flatSort, flatDesc: desc ?? flatSort !== 'name' }),
-      setBlocks: (b) => set(b),
       openSession: (id, opts = {}) => {
         const { focus = true } = opts
         const existing = get().cols.find((c) => c.kind === 'session' && c.id === id)
@@ -456,9 +448,6 @@ export const useSessionsUI = create<State>()(
         listBy: s.listBy,
         flatSort: s.flatSort,
         flatDesc: s.flatDesc,
-        showFavorites: s.showFavorites,
-        showRecent: s.showRecent,
-        recentCount: s.recentCount,
         hidden: s.hidden,
         hiddenOrder: s.hiddenOrder,
       }),
@@ -473,10 +462,11 @@ export const useSessionsUI = create<State>()(
         if (typeof p.rowSplit !== 'number' || !(p.rowSplit >= ROW_SPLIT_MIN && p.rowSplit <= ROW_SPLIT_MAX)) p.rowSplit = 0.5
         if (!FLAT_SORTS.includes(p.flatSort)) p.flatSort = 'used'
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
-        if (!RECENT_COUNTS.includes(p.recentCount)) p.recentCount = 5
         // (the one-level-at-a-time layout, `treeMode` / `drill`, is gone: the tree only)
         delete (p as { treeMode?: unknown; drill?: unknown }).treeMode
         delete (p as { drill?: unknown }).drill
+        // (the Favorites / Recent blocks on top became the chips of the same names: `show`)
+        for (const k of ['showFavorites', 'showRecent', 'recentCount']) delete (p as Record<string, unknown>)[k]
         // (the open sessions each project space once kept for itself, `spaces`, are dropped: one list, filtered)
         delete (p as { spaces?: unknown }).spaces
         const open = new Set(p.cols.map((c) => c.key))

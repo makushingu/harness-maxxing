@@ -13,7 +13,7 @@ import { FONT_GROUPS, loadFontPreview, MONO_FONTS, SANS_FONTS, type FontGroup } 
 import { useT, type TKey } from '@/i18n'
 import { Button, Segmented, Select, Switch, Tooltip } from '@/components/ui'
 import { useShallow } from 'zustand/react/shallow'
-import { FLAT_SORTS, RECENT_COUNTS, useSessionsUI, type FlatSort } from '@/pages/sessions/store'
+import { FLAT_SORTS, useSessionsUI, type FlatSort } from '@/pages/sessions/store'
 import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
 import { ProjectColorsRows } from '@/features/pcolor'
@@ -434,8 +434,6 @@ function SessionListCard() {
     useShallow((s) => ({
       flatSort: s.flatSort,
       setFlatSort: s.setFlatSort,
-      recentCount: s.recentCount,
-      setBlocks: s.setBlocks,
     })),
   )
   return (
@@ -443,9 +441,6 @@ function SessionListCard() {
       <div className="divide-y">
         <SettingRow label={t('appearance.sessionsSort')} description={t('appearance.sessionsSortDesc')}>
           <Select value={v.flatSort} onValueChange={(x) => v.setFlatSort(x as FlatSort)} options={FLAT_SORTS.map((f) => ({ value: f, label: t(`sessions.sort.${f}` as const) }))} className="h-8 w-44" aria-label={t('appearance.sessionsSort')} />
-        </SettingRow>
-        <SettingRow label={t('sessions.recent.count')} description={t('appearance.recentDesc')}>
-          <Segmented<string> value={String(v.recentCount)} onChange={(n) => v.setBlocks({ recentCount: Number(n) })} aria-label={t('sessions.recent.count')} options={RECENT_COUNTS.map((n) => ({ value: String(n), label: String(n) }))} />
         </SettingRow>
       </div>
     </SettingsCard>
