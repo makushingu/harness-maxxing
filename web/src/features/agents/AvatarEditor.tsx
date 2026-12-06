@@ -121,7 +121,7 @@ function TileGrid({ part, value, onChange }: { part: Drawn; value: AgentAvatar; 
           const tile = (
             <button key={opt} type="button" role="radio" aria-checked={selected} aria-label={name} title={name} onClick={() => onChange({ ...value, [part]: opt })}
               className={cn(
-                'grid aspect-square place-items-center rounded-lg border bg-muted/30 text-foreground transition-colors hover:border-foreground/25 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'grid aspect-square w-full place-items-center rounded-lg border bg-muted/30 text-foreground transition-colors hover:border-foreground/25 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 selected && 'border-primary bg-primary/10 ring-1 ring-primary hover:border-primary hover:bg-primary/15',
               )}
               data-testid={`avatar-${part}-${opt}`}
