@@ -42,31 +42,31 @@ export function AvatarEditor({ value, onChange, project, className, preview = tr
   useCustomSpecials(true)
   return (
     <div className={cn('@container', className)} data-testid="avatar-editor">
-      <div className={cn('grid gap-4', preview && '@lg:grid-cols-[9.5rem_minmax(0,1fr)] @lg:gap-5')}>
-        <div className={cn('flex items-center gap-4 rounded-xl border bg-muted/40 p-3 @lg:flex-col @lg:justify-center @lg:p-4', !preview && 'hidden')}>
-          <span className="grid place-items-center">
-            <AgentAvatarIcon avatar={value} size={128} animate className="@max-lg:size-20" />
-          </span>
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange(randomAvatar(project ? colorOf(project) : undefined))} data-testid="avatar-random">
-            <Dices /> {t('agents.avatar.random')}
-          </Button>
-        </div>
-        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0">
-          <TabsList className="w-full justify-start">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="grid gap-4 @lg:grid-cols-[9.5rem_minmax(0,1fr)] @lg:gap-5">
+        <div className="grid min-w-0 content-start gap-3">
+          <div className={cn('flex items-center gap-4 rounded-xl border bg-muted/40 p-3 @lg:flex-col @lg:justify-center @lg:p-4', !preview && 'hidden')}>
+            <span className="grid place-items-center">
+              <AgentAvatarIcon avatar={value} size={128} animate className="@max-lg:size-20" />
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={() => onChange(randomAvatar(project ? colorOf(project) : undefined))} data-testid="avatar-random">
+              <Dices /> {t('agents.avatar.random')}
+            </Button>
+          </div>
+          <TabsList className="w-full justify-start @lg:h-auto! @lg:flex-col @lg:items-stretch">
             {TABS.map(({ id, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="flex-1 gap-1 px-1.5" data-testid={`avatar-tab-${id}`}>
+              <TabsTrigger key={id} value={id} className="flex-1 gap-1 px-1.5 @lg:h-9 @lg:flex-none @lg:justify-start @lg:px-2.5" data-testid={`avatar-tab-${id}`}>
                 <Icon /> <span className="@max-md:sr-only">{t(`agents.avatar.${id}` as 'agents.avatar.color')}</span>
               </TabsTrigger>
             ))}
           </TabsList>
-          {TABS.map(({ id, swatches, tiles }) => (
-            <TabsContent key={id} value={id} className="mt-3 grid min-h-[16rem] content-start gap-3 @lg:h-[17rem] @lg:overflow-y-auto @lg:pr-1">
-              {swatches.map((sw) => <SwatchRow key={sw.label || sw.part} {...sw} value={value} onChange={onChange} project={project} labelled={!!tiles || !!sw.label} />)}
-              {tiles && <TileGrid part={tiles} value={value} onChange={onChange} />}
-            </TabsContent>
-          ))}
-        </Tabs>
-      </div>
+        </div>
+        {TABS.map(({ id, swatches, tiles }) => (
+          <TabsContent key={id} value={id} className="mt-0 grid min-h-[16rem] min-w-0 content-start gap-3 @lg:h-[27rem] @lg:overflow-y-auto @lg:pr-1">
+            {swatches.map((sw) => <SwatchRow key={sw.label || sw.part} {...sw} value={value} onChange={onChange} project={project} labelled={!!tiles || !!sw.label} />)}
+            {tiles && <TileGrid part={tiles} value={value} onChange={onChange} />}
+          </TabsContent>
+        ))}
+      </Tabs>
     </div>
   )
 }
