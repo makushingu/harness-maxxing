@@ -718,6 +718,31 @@ def _reader() -> sqlite3.Connection:
     return _rcon
 
 
+SNIPPET_SQL_MAX = 64 * 1024        # characters of a text above which its excerpt is cut in Python (_excerpt)
+
+
+def _excerpt(body: str, q: str, n_words: int) -> str:
+    """snippet() of FTS5 for a long text: about n_words words around the first word starting with a word of `q`,
+    the hit between \x02 and \x03; the start of the text when no word is found as written (accents...)."""
+    hit = None
+    for term in dict.fromkeys(re.findall(r"\w+", q.lower())):
+        m = re.search(r"(?<!\w)" + re.escape(term) + r"\w*", body, re.IGNORECASE)
+        if m and (hit is None or m.start() < hit.start()):
+            hit = m
+    if hit is None:
+        words = body[:2000].split()
+        return " ".join(words[:n_words]) + ("…" if len(words) > n_words else "")
+    before = body[max(0, hit.start() - 600):hit.start()].split()
+    keep = (n_words - 1) // 2
+    if before and hit.start() > 0 and not body[hit.start() - 1].isspace():
+        before = before[:-1]                           # a word glued to the hit (a quote...) is cut with it
+    after = body[hit.end():hit.end() + 1200].split()[:n_words - 1 - min(keep, len(before))]
+    head = before[-keep:] if keep else []
+    out = " ".join([*head, "\x02" + hit.group(0) + "\x03", *after])
+    return ("…" if len(before) > len(head) or hit.start() > 600 else "") + out + \
+        ("…" if hit.end() + len(" ".join(after)) + 1 < len(body) else "")
+
+
 def search(q: str, kinds: list[str] | None = None, limit: int = 30,
            cancelled: Callable[[], bool] | None = None, *, loose: bool = False, not_session: str = "",
            snippet: int = 16) -> dict:
@@ -775,11 +800,19 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 (match, floor, *wanted, *skip[1], limit)).fetchall()
             # snippets of the shown rows only: snippet() tokenizes the whole text again, so running it on every
             # matching row (thousands for a common prefix) cost ten times the ranking itself
+            n_words = max(4, min(64, int(snippet)))
             ids = [r[5] for r in best]
+            # snippet() costs the square of the text's size (26 s on a 4 MB memory-archive.md, holding the reader):
+            # a long text gets its excerpt cut in Python around the first hit
+            big = {i: b for i, b in con.execute(
+                f"SELECT id, body FROM items WHERE id IN ({','.join('?' * len(ids))}) AND length(body) > ?",
+                (*ids, SNIPPET_SQL_MAX)).fetchall()} if ids else {}
+            small = [i for i in ids if i not in big]
             snips = dict(con.execute(
-                f"""SELECT rowid, snippet(fts, 1, char(2), char(3), '…', {max(4, min(64, int(snippet)))}) FROM fts
-                    WHERE fts MATCH ? AND rowid IN ({','.join('?' * len(ids))})""",
-                (match, *ids)).fetchall()) if ids else {}
+                f"""SELECT rowid, snippet(fts, 1, char(2), char(3), '…', {n_words}) FROM fts
+                    WHERE fts MATCH ? AND rowid IN ({','.join('?' * len(small))})""",
+                (match, *small)).fetchall()) if small else {}
+            snips.update({i: _excerpt(b, q, n_words) for i, b in big.items()})
             rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
                     for kind, ref, path, title, at, rid, score in best]
             untitled = [f"{r[0][0]}:{r[1]}" for r in rows if r[0] in ("session", "group") and not r[3]]
