@@ -243,8 +243,11 @@ class Pool:
                 return None, None
             raise
 
-    async def stop(self, pid: str, why: str = "") -> None:
+    async def stop(self, pid: str, why: str = "", only: Browser | None = None) -> None:
+        """only: stop that browser, not one started again for this profile while the caller waited."""
         async with self._start_lock:
+            if only is not None and self.browsers.get(pid) is not only:
+                return
             await self._stop_locked(pid, why)
         self._changed()
 
@@ -333,7 +336,7 @@ class Pool:
             (b.proc is None and not await unit.unit_active(b.pid)) or not (b.watcher and b.watcher.cdp) \
             or b.watcher.cdp.closed
         if dead:
-            return await self.stop(b.pid, "the browser stopped")
+            return await self.stop(b.pid, "the browser stopped", only=b)
         if not browser.feature_on() or p is None:
             return await self.stop(b.pid, "turned off" if p else "its profile was deleted")
         for sid, t in list(b.turns.items()):

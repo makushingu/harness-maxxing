@@ -2638,3 +2638,42 @@ def test_the_tools_list_is_read_once_and_written_only_when_it_changes(monkeypatc
         assert len(writes) == 2 and cdm.shipped_tools() == [{"name": "hover"}]
     finally:
         f.unlink(missing_ok=True)
+
+
+class _FakeWatcher:
+    def __init__(self, closed=False):
+        from types import SimpleNamespace
+        self.cdp = SimpleNamespace(closed=closed)
+
+    def watched(self, nav=None):
+        return False
+
+    async def stop(self):
+        pass
+
+
+def test_a_browser_found_dead_never_stops_the_one_started_again_meanwhile(mx, monkeypatch):
+    """_tidy waits for `systemctl is-active` before stopping a dead browser: a tool call may start that profile
+    again meanwhile; the new browser stays."""
+    from maxxing.browser import pool as pool_mod, unit
+    p, old = _browser()
+    old.state, old.watcher = "running", _FakeWatcher(closed=True)
+    stopped = []
+
+    async def start(b):
+        b.state, b.watcher = "running", _FakeWatcher()
+
+    async def unit_stop(slug, proc):
+        stopped.append(slug)
+
+    async def unit_active(slug):
+        fresh.append(await p.ensure("main"))            # a turn starts the profile again while we wait
+        return False
+    fresh = []
+    monkeypatch.setattr(p, "_start", start)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+    asyncio.run(p._tidy(old))
+    assert fresh and fresh[0] is not old
+    assert p.browsers.get("main") is fresh[0] and fresh[0].state == "running"
+    assert stopped == ["main"]                          # only the dead one
