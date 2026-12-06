@@ -253,18 +253,29 @@ def prepare(p: Path, q: int) -> dict:
             if sum(j.get("state") == "queued" for j in _jobs.values()) >= MAX_QUEUED:
                 raise VideoError("Too many video copies are waiting - try again in a moment")
             _jobs[key] = {"state": "queued", "progress": 0.0}
-            _pool.submit(_encode, p, q, dest, key, info["duration"])
+            _pool.submit(_encode, p, q, dest, key, info["duration"], info.get("bitrate") or 0, short_side(info))
     return status(p)
 
 
-def encode_args(src: Path, q: int, part: Path) -> list[str]:
+def _rate_cap(q: int, src_bps: int, src_short: int) -> tuple[str, str]:
+    """-maxrate and -bufsize of the copy at `q`: never above the source's bitrate scaled by area (a copy heavier
+    than its original saves nothing, and Auto stepping down after a stall would skip it), at least 300 kbit/s."""
+    if src_bps <= 0 or src_short <= 0:
+        return MAXRATE[q], BUFSIZE[q]
+    top = int(float(MAXRATE[q].rstrip("kM")) * (1e6 if MAXRATE[q].endswith("M") else 1e3))
+    k = max(300, min(top, int(src_bps * (q / src_short) ** 2)) // 1000)
+    return (MAXRATE[q], BUFSIZE[q]) if k * 1000 >= top else (f"{k}k", f"{2 * k}k")
+
+
+def encode_args(src: Path, q: int, part: Path, src_bps: int = 0, src_short: int = 0) -> list[str]:
     """The ffmpeg command making the copy whose short side is `q` into `part` (ffmpeg rotates the frames first, so
-    `iw` / `ih` are as shown)."""
+    `iw` / `ih` are as shown). `src_bps` / `src_short`: the source's bitrate and short side (0 = unknown)."""
+    maxrate, bufsize = _rate_cap(q, src_bps, src_short)
     nice = shutil.which("nice")
     return [*([nice, "-n", "10"] if nice else []), shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-y",
             "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS, "-i", str(src),
             "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"scale='if(gt(iw,ih),-2,{q})':'if(gt(iw,ih),{q},-2)'", "-c:v", "libx264", "-preset", ENCODE_PRESET,
-            "-crf", ENCODE_CRF, "-maxrate", MAXRATE[q], "-bufsize", BUFSIZE[q], "-pix_fmt", "yuv420p",
+            "-crf", ENCODE_CRF, "-maxrate", maxrate, "-bufsize", bufsize, "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", "-threads", "2",
             "-progress", "pipe:1", "-nostats", str(part)]
 
@@ -281,11 +292,11 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-def _encode(src: Path, q: int, dest: Path, key: str, duration: float) -> None:
+def _encode(src: Path, q: int, dest: Path, key: str, duration: float, src_bps: int = 0, src_short: int = 0) -> None:
     with _lock:
         _jobs[key] = {"state": "running", "progress": 0.0}
     part = dest.with_suffix(".part.mp4")
-    cmd = encode_args(src, q, part)
+    cmd = encode_args(src, q, part, src_bps, src_short)
     err = ""
     # stderr to a file, not a pipe: a broken source can print more than a pipe holds while we read stdout, and
     # ffmpeg would then wait for us forever (the one encode slot taken for hours)

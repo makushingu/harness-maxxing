@@ -130,6 +130,15 @@ def test_encoder_settings(tmp_path):
     assert "-protocol_whitelist" in cmd and cmd[-1].endswith("out.part.mp4")
 
 
+def test_a_copy_is_never_encoded_heavier_than_its_low_rate_original(tmp_path):
+    rates = lambda q, bps, short: (lambda c: (c[c.index("-maxrate") + 1], c[c.index("-bufsize") + 1]))(  # noqa: E731
+        videos.encode_args(tmp_path / "in.mov", q, tmp_path / "o.mp4", bps, short))
+    assert rates(720, 1_350_000, 1080) == ("600k", "1200k")          # 1080p at 1.35 Mbit/s: 720p under 0.6 Mbit/s
+    assert rates(480, 1_350_000, 1080) == ("300k", "600k")           # never under 300 kbit/s
+    assert rates(720, 40_000_000, 2160) == ("4M", "8M")              # a heavy source keeps the usual ceiling
+    assert rates(720, 0, 1080) == ("4M", "8M")                       # bitrate unknown
+
+
 def test_cache_is_trimmed(mx, monkeypatch):
     import os
     d = videos.cache_dir()
