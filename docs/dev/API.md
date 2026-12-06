@@ -392,6 +392,24 @@ unit `maxxing-hook-<id>-<call>` (jobs slice, timeout), like a cron job.
 | POST | `/api/telegram/test` | – | sends a test message and checks the receiving side → `{ok, sent, poller:{running, last_poll_ok, last_poll_age, error, error_code}, webhook:{url, pending_updates, last_error}\|null, problems:[string]}` (`ok` = sent and no problem: poller stopped or in error, no getUpdates for 5 min, webhook set) · `409 not_linked` · `502 telegram_error` (not sent; same fields) |
 | DELETE | `/api/telegram` | `{password?}` | unlink + forget token, threads and the reply map (`messages.db`). With two-step sign-in on (which this turns off), the current password is required: `401 bad_password` / `429 throttled` otherwise |
 
+## Messaging
+The messaging apps other than Telegram (`maxxing/messaging`, ids: `whatsapp`, `discord`, `slack`, `signal`, `teams`, `matrix`, `line`, `wechat`). Each is off until set up; one core routes messages to sessions, adapters speak the platforms. Credentials are stored in the Keys vault as `msg_<id>_<field>` and never sent back (not even inside an error message). Every change sends the SSE topic `messaging` (`/api/stream`).
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/messaging` | – | `{apps:[App]}` - `App = {id, name, enabled, configured, linked, running, home_name, mode:"simple"\|"threads", notify:{alerts, crons, system, agents}, two_factor, options, link:{code, expires}\|null, fields:[{key, label, secret, required, placeholder, help, kind, options, set}], setup:{...app specific: qr, state, steps, warning, webhook_url, manifest...}, health:{ok, error, seen}\|null, webhook:bool, docs, caps:{threads, buttons, edit, voice_out}}` |
+| GET | `/api/messaging/{id}` | – | `App` · `404 not_found` |
+| PUT | `/api/messaging/{id}/setup` | `{values:{field: value}}` | checks the credentials with the platform, stores them (secret fields in the vault, empty = keep the stored one), turns the app on and starts it → `{ok, info, app}` · `400 {error, message, field?}` (refused by the platform or missing field) · `502 unreachable` |
+| PUT | `/api/messaging/{id}/settings` | partial `{mode, notify:{alerts, crons, system, agents}, options, two_factor, enabled}` | `App` (options: only the non-secret fields of the setup form and `voice_reply`; other keys ignored) · `409 not_linked` (two_factor before linking) · `409 not_configured` (enabled before setup) |
+| POST | `/api/messaging/{id}/link` | – | `{code:"HM-123456", expires}` (15 min): the owner sends it to the bot in private · `409 not_configured` |
+| POST | `/api/messaging/{id}/test` | – | a test message into the home conversation → `{ok}` · `409 not_linked` · `502 not_sent` |
+| POST | `/api/messaging/{id}/restart` | – | `{ok}` (an app that is off stays off: `{ok:false}`) |
+| DELETE | `/api/messaging/{id}` | – | stops the app, forgets its settings, credentials and files (two-step sign-in goes off when no way is left) → `{ok}` |
+| GET | `/api/messaging/teams/manifest` | – | the Teams app package (`application/zip`) · `409 not_configured` |
+| GET | `/api/messaging/hook/{id}` | – | public: the platform's webhook check (WhatsApp `hub.challenge`) |
+| POST | `/api/messaging/hook/{id}` | platform payload | public: WhatsApp Cloud API, LINE, Teams call it; each adapter checks the platform's signature (`401` otherwise) · `404` app off · `503` not running |
+| POST | `/api/messaging/relay` | `{what, ...}` | public but loopback only (not through the proxy: no `X-Forwarded-For`) + header `X-Maxxing-Relay` (key in `<state>/messaging/relay.key`, 0600): notifications from other processes of the server (cron runs, CLI) · `403` |
+
 Agent threads (agent.json `telegram: true`): `config.telegram.agent_threads = {agent path: {tid, name}}`, one permanent
 thread per agent named `🤖 <display name> · <project>/<topic>`, created on its first result, renamed when the name
 changes, never deleted by the session sync, deleted with the agent. A message there = `agents.fire(trigger:

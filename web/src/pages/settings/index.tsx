@@ -47,6 +47,9 @@ const EngineSection = React.lazy(withGroups(['engines'], () => import('@/feature
 // The crons section is a whole page (list, history, editor): its own chunk, loaded when it opens.
 const CronsSection = React.lazy(() => import('@/pages/crons'))
 
+// Messaging (WhatsApp, Discord, Slack...): its own chunk, loaded when it opens (texts: the settings group).
+const MessagingSection = React.lazy(() => import('./sections/Messaging').then((m) => ({ default: m.MessagingSection })))
+
 // Webhooks and Events: one chunk (and texts) for both, loaded when one of them opens.
 const loadHooks = withGroups(['webhooks'], () => import('@/features/webhooks/WebhooksSettings'))
 const WebhooksSection = React.lazy(() => loadHooks().then((m) => ({ default: m.WebhooksSection })))
@@ -67,6 +70,7 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   engine: EngineSection,
   providers: ProvidersSection,
   telegram: TelegramSection,
+  messaging: MessagingSection,
   voice: VoiceSection,
   backup: BackupSection,
   keys: KeysSection,

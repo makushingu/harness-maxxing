@@ -26,6 +26,7 @@ ROUTERS = [
     "themes",
     "community",
     "telegram",
+    "messaging",
     "backup",
     "settings",
     "secrets",

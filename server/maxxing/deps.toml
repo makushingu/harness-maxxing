@@ -21,6 +21,7 @@
 #   path       where it lives ({state} = the state directory, {home} = root's home)
 #   links      commands put in /usr/local/bin (wrappers or symlinks to the version in use)
 #   remove     what `maxxing deps remove <name>` / `maxxing uninstall --purge` deletes
+#   machines   the machines it exists for when not both (signal-cli: x86_64 only)
 #   owner      every file of it must belong to this user (`deps verify`, doctor): another owner could replace code
 #              that root runs
 # Machines: x86_64 and aarch64 (the names of `uname -m`).
@@ -158,3 +159,29 @@ remove = ["/usr/local/bin/garage"]
 update = "manual"
 owner = "root"
 source = "garagehq.deuxfleurs.fr static musl build; no checksum is published, the pin is the sha256 checked by the maintainer"
+
+[signal-cli]
+title = "signal-cli (Signal in Settings -> Messaging, installed when Signal is set up)"
+kind = "archive"
+# version, URL and the x86_64 sha256 live in server/maxxing/messaging/channels/signal.py (SIGNAL_CLI_VERSION,
+# SIGNAL_CLI_URL, SIGNAL_CLI_SHA256: the one place that downloads it). Official GraalVM native build, x86_64 only:
+# signal-cli publishes none for aarch64 (Java 25 + a self-built libsignal there), so Signal is refused on arm64
+pins = "server/maxxing/messaging/channels/signal.py"
+machines = ["x86_64"]
+path = "{state}/tools/signal-cli"
+remove = ["{state}/tools/signal-cli"]
+update = "manual"
+owner = "root"
+source = "github.com/AsamK/signal-cli releases, signal-cli-<version>-Linux-native.tar.gz; the pin is the sha256 of the release asset (GitHub's asset digest), checked before extraction"
+
+[whatsapp-web]
+title = "WhatsApp QR code bridge (Baileys; Settings -> Messaging -> WhatsApp, QR code mode only)"
+kind = "npm"
+version = "6.7.24"
+lock = "server/maxxing/messaging/channels/whatsapp_web/package-lock.json"
+path = "{state}/messaging/whatsapp-web"
+remove = ["{state}/messaging/whatsapp-web/node_modules"]
+update = "manual"
+owner = "root"
+osv = { ecosystem = "npm", name = "@whiskeysockets/baileys" }
+source = "npm, `npm ci --ignore-scripts` of the shipped lockfile (integrity hashes), run with the Node.js above; installed when the QR code mode is chosen"

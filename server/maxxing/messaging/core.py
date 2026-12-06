@@ -1,0 +1,832 @@
+"""The messaging core: one instance on the server's event loop drives every connected app (adapters in channels/).
+
+Incoming message (adapter -> `receive`):
+  1. who: the owner(s) linked in Settings -> Messaging only; anyone else gets one "how to link" answer in private,
+     nothing in a group. Linking = sending the code of Settings (store.new_link) to the bot in private.
+  2. groups: only messages that mention the bot, or written in a session's thread.
+  3. commands: /new /sessions /open N /stop /status /help (also typed as plain text by apps without commands), and
+     a bare number answering a numbered choice (apps without buttons).
+  4. which session: the thread it was written in (threads mode) > the message it replies to / quotes > the last session
+     of this conversation if written to in the last LAST_WAIT > a new session in the default topic.
+  5. files are saved under <topic>/attachments/<app>/YYYY-MM/, voice notes transcribed (Settings -> Voice) and echoed.
+  6. the message goes to the session (sessions.service.send_message, source = the app id, a `ref` found again at the
+     turn's end); "typing…" and, on apps that edit messages, a live status while it runs.
+Turn end (sessions.service.on_turn_end -> `on_turn_end`): the answer goes back where the message came from, cut to the
+app's size and format, bound to the session (a reply to it continues it), + an audio note when asked.
+Alerts and reports (notify.py -> `alert` / `report`): into each app's home conversation, with buttons (or a numbered
+choice) that act on the Notifications feed (feed.act).
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import re
+import secrets
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .. import bus, config
+from . import CHANNELS, adapter_class, store
+from . import format as mfmt
+from .base import Button, Channel, ChannelError, Incoming, Sent
+from .texts import w
+
+log = logging.getLogger("maxxing.messaging")
+
+LAST_WAIT = 2 * 3600          # a message without reply continues the last session written to this long ago at most
+TYPING_EVERY = 4.0
+STATUS_DELAY = 6.0            # quick answers get no status message
+STATUS_EVERY = 5.0            # a status message is edited at most this often
+STILL_EVERY = 10 * 60         # apps without edits: one "still working" note this often
+TURN_MAX = 3 * 3600
+CHOICE_TTL = 30 * 60          # a numbered choice can be answered this long
+RECENT_SHOWN = 8
+REFUSE_KEEP = 300
+LINK_MISSES = 5               # wrong link codes before the pending one is burnt (a new one in Settings)
+COMMANDS = ("new", "sessions", "open", "stop", "status", "help", "start")
+_CMD = re.compile(r"^[/!]([a-zA-Z]{2,10})(?:@\S+)?(?:\s+(.*))?$", re.S)
+
+
+def _service():
+    from ..sessions import service
+    return service
+
+
+def _lang() -> str:
+    return config.load_config().get("language") or "en"
+
+
+def topic_label(path: str) -> str:
+    m = re.match(r"^projects/([^/]+)/topics/([^/]+)", path or "")
+    return f"{m.group(1)} / {m.group(2)}" if m else (path or "General")
+
+
+def default_path() -> str:
+    """The topic of new sessions: `general/inbox` when it exists, else the workspace root."""
+    ws = config.workspace()
+    try:
+        if (ws / "projects" / "general" / "topics" / "inbox").is_dir():
+            return "projects/general/topics/inbox"
+        for p in sorted((ws / "projects").glob("*/topics/inbox")):
+            return str(p.relative_to(ws))
+    except OSError:
+        pass
+    return ""
+
+
+def _topic_dir(path: str) -> Path:
+    ws = config.workspace()
+    return (ws / path) if path else ws
+
+
+def _safe_name(name: str, default: str) -> str:
+    name = re.sub(r"[^\w.\- ]+", "_", os.path.basename(name or "")).strip(" ._")[:120]
+    return name or default
+
+
+def _unique(p: Path) -> Path:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists():
+        return p
+    for k in range(2, 1000):
+        q = p.with_name(f"{p.stem}-{k}{p.suffix}")
+        if not q.exists():
+            return q
+    return p.with_name(f"{p.stem}-{secrets.token_hex(3)}{p.suffix}")
+
+
+@dataclass
+class Pending:
+    """A conversation waiting for the answer of a turn of `sid`."""
+    cid: str
+    chat: str
+    thread: str | None
+    reply_to: str | None
+    refs: list[str] = field(default_factory=list)
+    incoming: Incoming | None = None
+    heard: bool = False
+    status: Sent | None = None
+    shown: str = ""
+    steps: int = 0
+    last_step: str = ""
+    offset: int = 0
+    started: float = field(default_factory=time.monotonic)
+    task: asyncio.Task | None = None
+    by_ref: dict[str, tuple[Incoming | None, str | None, bool]] = field(default_factory=dict)  # ref -> (incoming,
+    # reply_to, heard) of its message: a turn's answer goes to its own message, not to one queued after it
+
+
+class Core:
+    def __init__(self) -> None:
+        self.channels: dict[str, Channel] = {}
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._pending: dict[str, Pending] = {}
+        self._lanes: dict[str, asyncio.Lock] = {}
+        # (app, chat) -> (when, options, ids of its messages, superseded: something else was said after it)
+        self._choices: dict[tuple[str, str], tuple[float, list[tuple[str, str]], list[str], bool]] = {}
+        self._chat_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
+        self._recent: dict[tuple[str, str], list[str]] = {}
+        self._tasks: set[asyncio.Task] = set()
+        self._refused: list[tuple[str, str]] = []
+        self._hooked = False
+
+    # ---- lifecycle ---------------------------------------------------------------------------
+    def spawn(self, coro: Any, name: str = "messaging") -> asyncio.Task:
+        t = asyncio.ensure_future(coro)
+        t.set_name(name)
+        self._tasks.add(t)
+        t.add_done_callback(self._done)
+        return t
+
+    def _done(self, t: asyncio.Task) -> None:
+        self._tasks.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            log.error("messaging task %s failed", t.get_name(), exc_info=t.exception())
+
+    def submit(self, coro: Any) -> None:
+        """Run `coro` on the core's loop from any thread."""
+        if self.loop is None or self.loop.is_closed():
+            coro.close()
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self.loop:
+            self.spawn(coro)
+        else:
+            self.loop.call_soon_threadsafe(lambda: self.spawn(coro))
+
+    def configured(self, cid: str) -> bool:
+        return store.settings(cid)["enabled"]
+
+    async def start(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        if not self._hooked:
+            svc = _service()
+            svc.on_turn_end(self._on_turn_end)
+            self._hooked = True
+        for cid in CHANNELS:
+            if self.configured(cid):
+                await self.start_channel(cid)
+
+    async def start_channel(self, cid: str) -> Channel | None:
+        await self.stop_channel(cid)
+        try:
+            ch = adapter_class(cid)(self)
+            await ch.start()
+        except Exception:  # noqa: BLE001 - one app failing never stops the others
+            log.exception("messaging: %s did not start", cid)
+            return None
+        self.channels[cid] = ch
+        bus.invalidate("messaging")
+        return ch
+
+    async def stop_channel(self, cid: str) -> None:
+        ch = self.channels.pop(cid, None)
+        if ch is not None:
+            with contextlib.suppress(Exception):
+                await ch.stop()
+            bus.invalidate("messaging")
+
+    async def stop(self) -> None:
+        for cid in list(self.channels):
+            await self.stop_channel(cid)
+        for t in list(self._tasks):
+            t.cancel()
+
+    def channel(self, cid: str) -> Channel:
+        """The running adapter, or a fresh one (sends only) when the app is configured but not started."""
+        ch = self.channels.get(cid)
+        return ch if ch is not None else adapter_class(cid)(self)
+
+    # ---- sending helpers ---------------------------------------------------------------------
+    async def say(self, ch: Channel, chat: str, md: str, *, thread: str | None = None, reply_to: str | None = None,
+                  buttons: list[list[Button]] | None = None, silent: bool = False, bind: str | None = None,
+                  incoming: Incoming | None = None) -> list[Sent]:
+        """Markdown -> the app's format, cut, sent; the last part carries the buttons (or a numbered choice)."""
+        parts = mfmt.render(md, ch.caps.markdown, ch.caps.max_chars) or ["…"]
+        choice: list[tuple[str, str]] = []
+        flat_all = [b for row in buttons or [] for b in row]
+        if buttons and (not ch.caps.buttons or len(flat_all) > ch.caps.buttons):   # none, or more than one message
+            flat = [b for b in flat_all if b.data]                                   # takes: a numbered choice
+            if flat:
+                choice = [(b.label, b.data) for b in flat]
+                opts = " · ".join(f"{k + 1} = {b.label}" for k, b in enumerate(flat))
+                extra = mfmt.render(w("choose", _lang(), options=opts), ch.caps.markdown, 10**6)[0]
+                if len(parts[-1]) + 2 + len(extra) <= ch.caps.max_chars:
+                    parts[-1] += "\n\n" + extra
+                else:
+                    parts += mfmt.split(extra, ch.caps.max_chars)
+            buttons = None
+        out: list[Sent] = []
+        for k, p in enumerate(parts):
+            last = k == len(parts) - 1
+            try:
+                s = await ch.send(chat, p, thread=thread, reply_to=reply_to if k == 0 else None,
+                                  buttons=buttons if last else None, silent=silent, incoming=incoming)
+            except ChannelError as e:
+                log.warning("messaging %s send refused: %s", ch.id, e)
+                break
+            except Exception:  # noqa: BLE001
+                log.exception("messaging %s send failed", ch.id)
+                break
+            if s is not None:
+                out.append(s)
+        if bind and out:
+            await asyncio.to_thread(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
+        if choice:
+            self._choices[(ch.id, chat)] = (time.time(), choice, [s.msg_id for s in out], False)
+        elif out and (got := self._choices.get((ch.id, chat))) and not got[3]:
+            # a later message (an answer of Claude...): a bare number now answers it, not the older choice - unless
+            # it replies to the choice itself
+            self._choices[(ch.id, chat)] = (*got[:3], True)
+        return out
+
+    # ---- incoming ----------------------------------------------------------------------------
+    async def receive(self, ch: Channel, inc: Incoming) -> None:
+        """Entry point of the adapters (never raises)."""
+        try:
+            await self._receive(ch, inc)
+        except Exception as e:  # noqa: BLE001
+            log.exception("messaging %s: message not handled", ch.id)
+            with contextlib.suppress(Exception):
+                await self.say(ch, inc.chat, w("error", _lang(), error=str(e)[:500]), thread=inc.thread,
+                               reply_to=inc.msg_id, incoming=inc)
+
+    def _owner(self, cid: str, user: str) -> bool:
+        return bool(user) and user in store.settings(cid)["owners"]
+
+    async def _receive(self, ch: Channel, inc: Incoming) -> None:
+        # one message of a conversation at a time, in order: two quick messages must not open two sessions
+        key = (ch.id, inc.chat, inc.thread or "")
+        lock = self._chat_locks.get(key)
+        if lock is None:
+            if len(self._chat_locks) > 2000:
+                for k in [k for k, v in self._chat_locks.items() if not v.locked()][:1000]:
+                    self._chat_locks.pop(k, None)
+            lock = self._chat_locks[key] = asyncio.Lock()
+        async with lock:
+            await self._receive_one(ch, inc)
+
+    async def _receive_one(self, ch: Channel, inc: Incoming) -> None:
+        cid = ch.id
+        text = (inc.text or "").strip()
+        if not self._owner(cid, inc.user):
+            if await self._try_link(ch, inc, text):
+                return
+            key = (cid, inc.chat)
+            if inc.private and key not in self._refused:
+                self._refused = (self._refused + [key])[-REFUSE_KEEP:]
+                await self.say(ch, inc.chat, w("refused", inc.lang or _lang()), incoming=inc)
+            return
+        sid_thread = await asyncio.to_thread(store.sid_of_thread, cid, inc.chat, inc.thread)
+        if not inc.private and not inc.mentioned and not sid_thread:
+            return
+        lang = _lang()
+        if re.fullmatch(r"\d{1,2}", text) and not inc.files:
+            got = self._choices.get((cid, inc.chat))
+            if got and time.time() - got[0] < CHOICE_TTL and (not got[3] or (inc.reply_to and inc.reply_to in got[2])):
+                n = int(text)
+                if 1 <= n <= len(got[1]):
+                    label, data = got[1][n - 1]
+                    self._choices.pop((cid, inc.chat), None)
+                    await self.button(ch, inc.chat, inc.user, data, incoming=inc)
+                    return
+        m = _CMD.match(text)
+        if m and m.group(1).lower() in COMMANDS and not inc.files:
+            await self._command(ch, inc, m.group(1).lower(), (m.group(2) or "").strip(), sid_thread)
+            return
+        sid = sid_thread or await asyncio.to_thread(store.bound, cid, inc.chat, inc.reply_to)
+        gone = bool(sid) and not await self._exists(sid)
+        if gone:                                         # deleted since: a new session (in that thread)
+            if sid_thread:
+                await asyncio.to_thread(store.drop_thread, cid, sid_thread)
+            sid = None
+        if not sid and not (gone and sid_thread):
+            last = await asyncio.to_thread(store.last, cid, inc.chat)
+            if last.get("sid") and time.time() - float(last.get("at") or 0) < LAST_WAIT \
+                    and await self._usable(last["sid"]):
+                sid = last["sid"]
+        if not text and not inc.files:
+            await self.say(ch, inc.chat, w("unsupported", lang), thread=inc.thread, incoming=inc)
+            return
+        if not sid:
+            s = await self._new_session(ch, inc, title="")
+            sid = s["id"]
+        lane = self._lanes.setdefault(sid, asyncio.Lock())
+        async with lane:
+            await self._converse(ch, inc, sid, text)
+
+    async def _exists(self, sid: str) -> bool:
+        try:
+            return bool(await asyncio.to_thread(_service().get_session, sid))
+        except Exception:  # noqa: BLE001
+            return True                                # unsure: let send_message say what is wrong
+
+    async def _usable(self, sid: str) -> bool:
+        try:
+            s = await asyncio.to_thread(_service().get_session, sid)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(s) and not s.get("archived")
+
+    async def _try_link(self, ch: Channel, inc: Incoming, text: str) -> bool:
+        import hmac
+        link = await asyncio.to_thread(store.pending_link, ch.id)
+        if not link or not text:
+            return False
+        code = str(link["code"])
+        found = re.search(r"HM-\d{6}", text, re.I)
+        if not found:
+            return False
+        if not hmac.compare_digest(found.group(0).upper().encode(), code.encode()):
+            # guessing (one code per message, as many messages as wanted): a few wrong codes burn the real one
+            def miss(d: dict) -> None:
+                lk = d.get("link") or {}
+                lk["misses"] = int(lk.get("misses") or 0) + 1
+                if lk["misses"] >= LINK_MISSES:
+                    d.pop("link", None)
+            await asyncio.to_thread(store.change, ch.id, miss)
+            return False
+        if not inc.private:                            # seen by others: the code is burnt, a new one is needed
+            await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
+            bus.invalidate("messaging")
+            await self.say(ch, inc.chat, w("link_private", inc.lang or _lang()), incoming=inc)
+            return True
+        await asyncio.to_thread(store.update, ch.id, owners=[inc.user], home=inc.chat,
+                                home_name=inc.user_name or inc.user, enabled=True)
+        await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
+        bus.invalidate("messaging")
+        lang = inc.lang if inc.lang in config.LANGUAGES else _lang()
+        await self.say(ch, inc.chat, w("linked", lang, help=w("help", lang)), incoming=inc)
+        try:
+            from .. import feed
+            feed.system(f"{ch.name} linked", f"{inc.user_name or inc.user}", "success", "security")
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    # ---- sessions ----------------------------------------------------------------------------
+    async def _new_session(self, ch: Channel, inc: Incoming, title: str, path: str | None = None) -> dict:
+        svc = _service()
+        path = default_path() if path is None else path
+        s = await asyncio.to_thread(svc.create_session, path, source=ch.id, title=title or None,
+                                    auto_title=not title)
+        await asyncio.to_thread(store.set_last, ch.id, inc.chat, s["id"])
+        thread = None
+        if store.settings(ch.id)["mode"] == "threads" and ch.caps.threads and not inc.thread:
+            intro = await self.say(ch, inc.chat, w("new", _lang(), title=s.get("title") or ch.name,
+                                                   where=topic_label(path)), bind=s["id"], incoming=inc)
+            try:
+                thread = await ch.new_thread(inc.chat, s.get("title") or ch.name, intro[0] if intro else None)
+            except Exception:  # noqa: BLE001 - the session stays in the main conversation
+                log.exception("messaging %s: thread not created", ch.id)
+            if thread:
+                await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, thread, s.get("title") or "")
+                inc.thread = thread
+                inc.reply_to = None
+        elif inc.thread and ch.caps.threads:
+            await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, inc.thread, s.get("title") or "")
+        return s
+
+    async def _converse(self, ch: Channel, inc: Incoming, sid: str, text: str) -> None:
+        svc = _service()
+        lang = _lang()
+        s = await asyncio.to_thread(svc.get_session, sid) or {}
+        path = s.get("path") or ""
+        saved: list[str] = []
+        failed: list[str] = []
+        error = ""
+        heard = False
+        for f in inc.files:
+            try:
+                p = await self._download(ch, f, path, inc)
+            except Exception as e:  # noqa: BLE001 - one file that cannot be saved never drops the others
+                failed.append(f.name or "file")
+                error = str(e)[:200]
+                continue
+            if f.voice:
+                said = await self._transcribe(ch, inc, p, sid)
+                if said is None:
+                    continue
+                heard = True
+                text = f"{text}\n\n{said}".strip()
+            saved.append(str(p))
+        if failed:
+            await self.say(ch, inc.chat, w("save_failed", lang, names=", ".join(failed), error=error),
+                           thread=inc.thread, incoming=inc)
+        if not text and not saved:
+            return
+        if not text:
+            text = w("files", "en", app=ch.name, names=", ".join(os.path.basename(a) for a in saved))
+        if inc.quote and not inc.thread:
+            q = inc.quote.strip()
+            text = f"> {q[:500]}{'…' if len(q) > 500 else ''}\n\n{text}"
+        await asyncio.to_thread(store.set_last, ch.id, inc.chat, sid)
+        if inc.msg_id:
+            await asyncio.to_thread(store.bind, ch.id, inc.chat, [inc.msg_id], sid)
+        ref = secrets.token_hex(6)
+        thread = inc.thread
+        t = await asyncio.to_thread(store.thread_of, ch.id, sid)
+        if t and t.get("chat") == inc.chat and ch.caps.threads:
+            thread = t.get("thread")
+        p = self._pending.get(sid)
+        if p is None or p.cid != ch.id or p.chat != inc.chat:
+            offset = 0
+            with contextlib.suppress(Exception):
+                offset = await asyncio.to_thread(svc.end_offset, sid)
+            p = self._pending[sid] = Pending(ch.id, inc.chat, thread, None if thread else inc.msg_id, offset=offset)
+        p.refs.append(ref)
+        p.incoming, p.heard, p.thread = inc, heard, thread
+        p.reply_to = None if thread else inc.msg_id
+        p.by_ref[ref] = (inc, p.reply_to, heard)
+        try:
+            res = await asyncio.to_thread(svc.send_message, sid, text, saved or None, source=ch.id, ref=ref)
+        except Exception as e:  # noqa: BLE001 - budget reached, session gone...
+            p.refs.remove(ref)
+            p.by_ref.pop(ref, None)
+            if not p.refs:
+                self._pending.pop(sid, None)
+            await self.say(ch, inc.chat, w("error", lang, error=getattr(e, "message", None) or str(e)),
+                           thread=thread, reply_to=inc.msg_id, incoming=inc)
+            return
+        if isinstance(res, dict) and res.get("queued"):
+            await self.say(ch, inc.chat, w("queued", lang), thread=thread, silent=True, bind=sid, incoming=inc)
+        if p.task is None or p.task.done():
+            p.task = self.spawn(self._watch(sid), f"msg-watch-{ch.id}")
+
+    async def _download(self, ch: Channel, f: Any, path: str, inc: Incoming) -> Path:
+        sub = "voice" if f.voice else ch.id
+        folder = _topic_dir(path) / "attachments" / sub / time.strftime("%Y-%m")
+        default = f"{'voice' if f.voice else 'file'}-{inc.msg_id or secrets.token_hex(3)}"
+        dest = _unique(folder / _safe_name(f.name, _safe_name(default, "file")))
+        try:
+            return await ch.download(f, dest)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+
+    async def _transcribe(self, ch: Channel, inc: Incoming, audio: Path, sid: str) -> str | None:
+        from .. import voice
+        lang = _lang()
+        ready, reason = await asyncio.to_thread(voice.readiness)
+        if not ready:
+            await self.say(ch, inc.chat, w("voice_off", lang) if reason == "off" else w("voice_failed", lang, error=reason),
+                           thread=inc.thread, incoming=inc)
+            return None
+        with contextlib.suppress(Exception):
+            await ch.typing(inc.chat, inc.thread)
+        try:
+            res = await asyncio.to_thread(voice.transcribe_file, audio)
+        except Exception as e:  # noqa: BLE001
+            await self.say(ch, inc.chat, w("voice_failed", lang, error=getattr(e, "message", None) or e),
+                           thread=inc.thread, incoming=inc)
+            return None
+        heard = (res.get("text") or "").strip()
+        if not heard:
+            await self.say(ch, inc.chat, w("voice_empty", lang), thread=inc.thread, incoming=inc)
+            return None
+        await self.say(ch, inc.chat, w("heard", lang, text=heard.replace("_", " ")), thread=inc.thread, silent=True,
+                       bind=sid, incoming=inc)
+        return heard
+
+    # ---- while a turn runs -------------------------------------------------------------------
+    async def _watch(self, sid: str) -> None:
+        """'typing…' and the live status (apps that edit) or a rare 'still working' (apps that do not)."""
+        started = time.monotonic()
+        typed = still = 0.0
+        svc = _service()
+        while sid in self._pending and time.monotonic() - started < TURN_MAX:
+            p = self._pending[sid]
+            ch = self.channels.get(p.cid)
+            if ch is None:
+                return
+            now = time.monotonic()
+            if ch.caps.typing and now - typed >= TYPING_EVERY:
+                typed = now
+                with contextlib.suppress(Exception):
+                    await ch.typing(p.chat, p.thread)
+            try:
+                events, p.offset = await asyncio.to_thread(svc.read_events, sid, p.offset)
+            except Exception:  # noqa: BLE001
+                events = []
+            for ev in events or []:
+                if ev.get("type") == "tool_use" and ev.get("kind") != "todo":
+                    p.steps += 1
+                    p.last_step = str(ev.get("summary") or ev.get("name") or "")[:80]
+            elapsed = now - p.started
+            if ch.caps.edit and p.steps and elapsed >= STATUS_DELAY:
+                text = f"{w('working', _lang())} · {w('steps', _lang(), n=p.steps)}"
+                if p.last_step:
+                    text += f"\n`{p.last_step.replace('`', '')}`"
+                if text != p.shown and (p.status is None or now - getattr(p, '_edited', 0.0) >= STATUS_EVERY):
+                    p.shown = text
+                    p._edited = now                             # type: ignore[attr-defined]
+                    md = mfmt.render(text, ch.caps.markdown, ch.caps.max_chars)[0]
+                    try:
+                        if p.status is None:
+                            p.status = await ch.send(p.chat, md, thread=p.thread, reply_to=p.reply_to, silent=True,
+                                                     incoming=p.incoming)
+                        else:
+                            await ch.edit(p.status, md)
+                    except Exception:  # noqa: BLE001
+                        log.info("messaging %s: status not shown", ch.id)
+            elif not ch.caps.edit and elapsed >= STILL_EVERY and now - still >= STILL_EVERY:
+                still = now
+                await self.say(ch, p.chat, w("still", _lang(), min=int(elapsed // 60)), thread=p.thread, silent=True,
+                               incoming=p.incoming)
+            await asyncio.sleep(1.5)
+
+    def _on_turn_end(self, session: dict, result: dict | None = None) -> None:
+        """sessions.service callback (on the loop): answer the turns started from an app."""
+        sid = (session or {}).get("id", "")
+        if sid in self._pending:
+            self.submit(self.on_turn_end(dict(session), result))
+
+    async def on_turn_end(self, session: dict, result: dict | None) -> None:
+        sid = session.get("id", "")
+        p = self._pending.get(sid)
+        if p is None:
+            return
+        last = session.get("last_turn") if isinstance(session.get("last_turn"), dict) else {}
+        kind = last.get("kind") or "user"
+        done = [r for r in p.refs if r in set(last.get("refs") or [])] if last else p.refs[:1]
+        failed = session.get("state") == "error" or (isinstance(result, dict) and result.get("ok") is False)
+        if not done and not failed:
+            return
+        if kind in ("compact", "handoff", "seed") and not failed:
+            return
+        if failed and not done and session.get("state") != "running":
+            done = list(p.refs)                        # died unrecorded (last_turn = the turn before): nothing runs
+        p.refs = [r for r in p.refs if r not in done]
+        info = [p.by_ref.pop(r) for r in done if r in p.by_ref]
+        if info:                                       # the answer replies to its own message (the last of the turn)
+            p.incoming, p.reply_to, p.heard = info[-1]
+        status, steps = p.status, p.steps
+        if not p.refs:
+            self._pending.pop(sid, None)
+            if p.task is not None and not p.task.done() and p.task is not asyncio.current_task():
+                p.task.cancel()
+        else:                                          # the next turn gets a status of its own
+            p.status, p.steps, p.shown, p.last_step, p.started = None, 0, "", "", time.monotonic()
+        ch = self.channels.get(p.cid)
+        if ch is None:
+            return
+        if status is not None and ch.caps.edit:
+            mark = "⚠️" if failed else "✅"
+            with contextlib.suppress(Exception):
+                await ch.edit(status, mfmt.render(f"{mark} {w('steps', _lang(), n=steps)}", ch.caps.markdown,
+                                                  ch.caps.max_chars)[0])
+        await self._answer(ch, p, session, result)
+
+    async def _answer(self, ch: Channel, p: Pending, session: dict, result: dict | None) -> None:
+        sid = session.get("id", "")
+        text = ""
+        with contextlib.suppress(Exception):
+            text = await asyncio.to_thread(_service().last_assistant_text, sid, True) or ""   # never the turn before
+        err = session.get("error") if session.get("state") == "error" else None
+        if not err and isinstance(result, dict) and result.get("ok") is False:
+            err = result.get("error") or "the turn failed"
+        lang = _lang()
+        if text:
+            await self.say(ch, p.chat, text, thread=p.thread, reply_to=p.reply_to, bind=sid, incoming=p.incoming)
+            if not err:
+                await self._speak(ch, p, text)
+        if err:
+            await self.say(ch, p.chat, w("error", lang, error=str(err)[:1500]), thread=p.thread,
+                           reply_to=None if text else p.reply_to, bind=sid, incoming=p.incoming)
+        elif not text:
+            await self.say(ch, p.chat, w("done_no_text", lang), thread=p.thread, reply_to=p.reply_to, silent=True,
+                           bind=sid, incoming=p.incoming)
+
+    async def _speak(self, ch: Channel, p: Pending, text: str) -> None:
+        """An audio note of the answer: option `voice_reply` of the app ("voice": after a voice note, "all")."""
+        mode = (store.settings(ch.id)["options"] or {}).get("voice_reply") or "off"
+        if not ch.caps.voice_out or mode == "off" or (mode == "voice" and not p.heard):
+            return
+        from .. import tts, voicecall
+        note = None
+        try:
+            chosen = await asyncio.to_thread(voicecall.settings)
+            note = await asyncio.to_thread(tts.voice_note, text, None if chosen["local_voice"] == "auto"
+                                           else chosen["local_voice"], chosen["local_speed"], _lang())
+            await ch.send_file(p.chat, tts.out_dir() / note["file"], thread=p.thread, voice=True)
+        except Exception as e:  # noqa: BLE001 - the text is there anyway
+            log.info("messaging %s: voice answer not sent: %s", ch.id, e)
+        finally:
+            if note:
+                (tts.out_dir() / note["file"]).unlink(missing_ok=True)
+
+    # ---- commands ----------------------------------------------------------------------------
+    async def _command(self, ch: Channel, inc: Incoming, cmd: str, arg: str, sid_thread: str | None) -> None:
+        svc = _service()
+        lang = _lang()
+        say = lambda md, **kw: self.say(ch, inc.chat, md, thread=inc.thread, incoming=inc, **kw)  # noqa: E731
+        if cmd in ("help", "start"):
+            await say(w("help", lang))
+            return
+        if cmd == "new":
+            s = await self._new_session(ch, inc, title=arg[:80] if arg and len(arg) <= 80 and "\n" not in arg else "")
+            await say(w("new", lang, title=s.get("title") or ch.name, where=topic_label(s.get("path") or "")),
+                      bind=s["id"])
+            if arg:
+                await self._converse(ch, inc, s["id"], arg)
+            return
+        if cmd == "sessions":
+            items = [s for s in await asyncio.to_thread(svc.list_sessions, None, False) or []
+                     if not s.get("archived") and not s.get("cron") and not s.get("agent")][:RECENT_SHOWN]
+            if not items:
+                await say(w("sessions_none", lang))
+                return
+            self._recent[(ch.id, inc.chat)] = [s["id"] for s in items]
+            lines = [w("sessions", lang)] + [f"{k + 1}. **{(s.get('title') or '…')[:60]}** · {topic_label(s.get('path') or '')}"
+                                             for k, s in enumerate(items)]
+            buttons = [[Button(f"{k + 1}. {(s.get('title') or '…')[:ch.caps.button_chars - 4]}", f"open:{s['id']}")]
+                       for k, s in enumerate(items)] if ch.caps.buttons else None
+            if buttons:
+                await say("\n".join(lines), buttons=buttons[:5])
+            else:
+                await say("\n".join(lines))
+            return
+        if cmd == "open":
+            ids = self._recent.get((ch.id, inc.chat)) or []
+            try:
+                n = int(arg)
+                if n < 1:                              # ids[-1] would open the last one of the list
+                    raise IndexError
+                sid = ids[n - 1]
+            except (ValueError, IndexError):
+                await say(w("bad_number", lang, n=arg or "?"))
+                return
+            await self._open(ch, inc.chat, sid, inc)
+            return
+        sid = sid_thread or await asyncio.to_thread(store.bound, ch.id, inc.chat, inc.reply_to) \
+            or (await asyncio.to_thread(store.last, ch.id, inc.chat)).get("sid")
+        s = await asyncio.to_thread(svc.get_session, sid) if sid else None
+        if not s:
+            await say(w("no_session", lang))
+            return
+        if cmd == "stop":
+            if s.get("state") != "running":
+                await say(w("nothing_running", lang))
+                return
+            await asyncio.to_thread(svc.stop, sid)
+            p = self._pending.pop(sid, None)
+            if p is not None and p.task is not None:
+                p.task.cancel()
+            await say(w("stopped", lang), bind=sid)
+        elif cmd == "status":
+            await say(w("status", lang, title=s.get("title") or "…", where=topic_label(s.get("path") or ""),
+                        state=s.get("state") or "idle"), bind=sid)
+
+    async def _open(self, ch: Channel, chat: str, sid: str, inc: Incoming | None = None,
+                    thread: str | None = None) -> None:
+        s = await asyncio.to_thread(_service().get_session, sid)
+        if not s:
+            return
+        await asyncio.to_thread(store.set_last, ch.id, chat, sid)
+        await self.say(ch, chat, w("opened", _lang(), title=s.get("title") or "…"), bind=sid, incoming=inc,
+                       thread=inc.thread if inc else thread)
+
+    # ---- buttons -----------------------------------------------------------------------------
+    async def button(self, ch: Channel, chat: str, user: str, data: str, sent: Sent | None = None,
+                     incoming: Incoming | None = None) -> str:
+        """A tap on a button (or a numbered answer). Returns a short text some apps show as a toast."""
+        if not self._owner(ch.id, user):
+            return "⛔"
+        kind, _, rest = data.partition(":")
+        if kind == "open":
+            await self._open(ch, chat, rest, incoming, thread=sent.thread if sent else None)
+            return "↩"
+        if kind == "al":
+            ev_id, _, action = rest.partition(":")
+            from .. import feed
+            try:
+                ev = await asyncio.to_thread(feed.act, int(ev_id), action, ch.id)
+            except Exception as e:  # noqa: BLE001
+                err = str(getattr(e, "message", None) or e)[:180]
+                if sent is None:                       # a numbered answer, or an app without toasts: say it
+                    await self.say(ch, chat, w("error", _lang(), error=err), incoming=incoming,
+                                   thread=incoming.thread if incoming else None)
+                return err
+            label = next((a.get("label") for a in (ev.get("actions") or []) if a.get("id") == action), action)
+            if ch.caps.edit and sent is not None:
+                await self.alert_update(ch.id, ev)
+            elif not ch.caps.buttons or not ch.caps.edit:
+                await self.say(ch, chat, w("choice_done", _lang(), label=ev.get("resolution") or label),
+                               incoming=incoming, thread=incoming.thread if incoming else None)
+            return "✓"
+        if kind == "2fa":
+            from .. import twofactor
+            rid, _, answer = rest.partition(":")
+            fn = getattr(twofactor, "answer_from_app", None)
+            ok = await asyncio.to_thread(fn, rid, answer == "ok", ch.id) if fn else False   # config + feed: off the loop
+            text = ("✅" if answer == "ok" else "⛔") if ok else "⌛"
+            if ch.caps.edit and sent is not None:
+                with contextlib.suppress(Exception):
+                    await ch.edit(sent, text)
+            else:
+                await self.say(ch, chat, text, incoming=incoming)
+            return text
+        return ""
+
+    # ---- notifications -----------------------------------------------------------------------
+    def _targets(self, kind: str) -> list[Channel]:
+        out = []
+        for cid in CHANNELS:
+            st = store.settings(cid)
+            if st["enabled"] and st["home"] and st["notify"].get(kind):
+                with contextlib.suppress(Exception):
+                    out.append(self.channel(cid))
+        return out
+
+    async def report(self, kind: str, md: str, silent: bool = False) -> int:
+        """A plain message into the home conversation of every app that takes `kind` (alerts | crons | system |
+        agents). Returns how many apps got it."""
+        n = 0
+        for ch in self._targets(kind):
+            if await self.say(ch, store.settings(ch.id)["home"], md, silent=silent):
+                n += 1
+        return n
+
+    def _alert_md(self, ev: dict) -> str:
+        icon = {"error": "🚨", "warning": "⚠️", "success": "✅", "info": "ℹ️"}.get(ev.get("level") or "info", "ℹ️")
+        title = str(ev.get("title") or "")
+        body = str(ev.get("body") or "")
+        md = f"{icon} **{title}**" + (f"\n{body[:1500]}{'…' if len(body) > 1500 else ''}" if body else "")
+        if ev.get("resolved") and ev.get("resolution"):
+            md += f"\n✓ {ev['resolution']}"
+        return md
+
+    def _alert_buttons(self, ev: dict, ch: Channel) -> list[list[Button]] | None:
+        if ev.get("resolved"):
+            return None
+        row: list[Button] = []
+        for act in (ev.get("actions") or [])[:4]:
+            if not isinstance(act, dict) or not act.get("id") or act["id"] in ("open", "seen") or act.get("style") == "link":
+                continue
+            row.append(Button(str(act.get("label") or act["id"])[: ch.caps.button_chars], f"al:{ev['id']}:{act['id']}",
+                              style=act.get("style") or "default"))
+        return [row] if row else None
+
+    async def alert(self, ev: dict) -> None:
+        """A new event of the feed with its buttons (asks always go out; others follow the feed's rule)."""
+        asks = str(ev.get("ref") or "").startswith(("approval:", "review:"))
+        rule = ev.get("telegram") or "silent"
+        if rule == "off" and not asks:
+            return
+        for ch in self._targets("alerts"):
+            home = store.settings(ch.id)["home"]
+            sent = await self.say(ch, home, self._alert_md(ev), buttons=self._alert_buttons(ev, ch),
+                                  silent=not (asks or rule == "loud"))
+            if sent and ch.caps.edit:
+                last = sent[-1]
+                await asyncio.to_thread(store.note_alert, ch.id, ev.get("id"),
+                                        {"chat": last.chat, "msg_id": last.msg_id, "thread": last.thread})
+
+    async def alert_update(self, cid: str | None, ev: dict) -> None:
+        """An event changed (answered here or anywhere): its messages are edited (apps that edit)."""
+        for ch in [self.channel(cid)] if cid else self._targets("alerts"):
+            if not ch.caps.edit:
+                continue
+            info = await asyncio.to_thread(store.alert_msg, ch.id, ev.get("id"))
+            if not info:
+                continue
+            sent = Sent(str(info.get("msg_id")), str(info.get("chat")), info.get("thread"))
+            md = mfmt.render(self._alert_md(ev), ch.caps.markdown, ch.caps.max_chars)[0]
+            with contextlib.suppress(Exception):
+                await ch.edit(sent, md, self._alert_buttons(ev, ch))
+            if ev.get("resolved"):
+                await asyncio.to_thread(store.note_alert, ch.id, ev.get("id"), None)
+
+
+_core: Core | None = None
+
+
+def core() -> Core:
+    global _core
+    if _core is None:
+        _core = Core()
+    return _core
+
+
+def running() -> Core | None:
+    """The core of this process when it runs (the server), else None (a CLI process, a cron run)."""
+    c = _core
+    return c if c is not None and c.loop is not None and not c.loop.is_closed() else None
+
+
+def public_url(path: str = "") -> str:
+    """https://<this server><path>, or "" when the server has no public HTTPS address (config `public_url`)."""
+    base = (config.load_config().get("public_url") or "").rstrip("/")
+    return base + path if base.startswith("https://") else ""
+
+
+def hook_url(cid: str) -> str:
+    """The webhook address a platform calls (WhatsApp Cloud API, LINE, Teams); "" without a public HTTPS address."""
+    return public_url(f"/api/messaging/hook/{cid}")

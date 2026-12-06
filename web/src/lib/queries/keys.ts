@@ -41,6 +41,10 @@ export const qk = {
     status: ['telegram', 'status'] as const,
     link: ['telegram', 'link'] as const,
   },
+  messaging: {
+    all: ['messaging'] as const,
+    list: ['messaging', 'list'] as const,
+  },
   backup: {
     all: ['backup'] as const,
     status: ['backup', 'status'] as const,
@@ -98,6 +102,8 @@ export const BUS_KEYS: Record<BusTopic, readonly (readonly unknown[])[]> = {
   // an agent's page lists its cron jobs
   crons: [qk.crons.all, ['agents', 'one']],
   telegram: [qk.telegram.all, qk.onboarding],
+  // an app other than Telegram was set up, linked, changed or removed (Settings -> Messaging, onboarding)
+  messaging: [qk.messaging.all, qk.onboarding],
   backup: [qk.backup.all, qk.onboarding],
   health: [qk.health, qk.system.services],
   extensions: [qk.extensions, qk.dashboard.all],

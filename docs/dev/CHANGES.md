@@ -22,6 +22,16 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   Help menu closing) end first. Mock: `screenshot_button` in settings. Bench: /root/work/tmp/pw/shot.mjs.
 - `zoneShot.shootZone` (Feedback -> Capture a zone) passes `features.restoreScrollPosition`: modern-screenshot drew every
   scrolled list from its top (a conversation showed its first messages instead of the ones on screen).
+- Messaging apps besides Telegram: `server/maxxing/messaging/` (core.py = owners, link codes, session routing, commands,
+  files, voice, answers, alerts; one adapter per app in `channels/`, contract in base.py; store.py = config
+  `messaging.<id>` + secrets `msg_<id>_<key>` + state `<state>/messaging/<id>.json`). Telegram's bridge is untouched
+  except notification hooks (`gateway._mx`, `feed._alert_out` / `_to_telegram` call `messaging.notify`); other
+  processes relay to `POST /api/messaging/relay` (127.0.0.1 + `<state>/messaging/relay.key`). Routes in API.md
+  "Messaging"; SSE topic `messaging`. No new Python dependency (httpx, websockets, stdlib; Teams JWT and WeChat AES in
+  pure Python); external parts in deps.toml: `signal-cli` (x86_64 only, new `machines` key) and `whatsapp-web`
+  (Baileys, npm lockfile, QR mode only). 2FA: `twofactor.apps()`; forgetting Telegram keeps two-step on when another
+  app answers. Onboarding step `telegram` is done when any app is linked. CLI `cmd_messaging.py`, doctor
+  `check_messaging`.
 
 - Touch shell pinned to the visual viewport: `lib/mobile-viewport.ts` also sets `--vv-top` (visual viewport offsetTop);
   `globals.css` makes `html[data-compact] .mx-shell` (pointer: coarse) `position: fixed`, `top: var(--vv-top)`,

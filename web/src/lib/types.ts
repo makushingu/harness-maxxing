@@ -550,7 +550,7 @@ export type SessionEventsBackPage = {
 export type SessionStreamEvents = { events: SessionEvent[]; next: number }
 
 /* ---------------------------------------------------------------- Global bus */
-export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines'
+export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines' | 'messaging'
 
 /* ---------------------------------------------------------------- MCP servers (Settings -> MCP) */
 export type McpState = 'connected' | 'needs_auth' | 'failed' | 'pending' | 'unknown'
@@ -928,6 +928,38 @@ export type DeviceInvite = {
   downloads: Record<string, string>
 }
 export type SessionDevices = { using: { id: string; name: string; os: DeviceOs; online: boolean; human: boolean; at: number }[]; asks: DeviceAsk[] }
+
+/* ---------------------------------------------------------------- Messaging (apps besides Telegram) */
+export type MessagingId = 'whatsapp' | 'discord' | 'slack' | 'signal' | 'teams' | 'matrix' | 'line' | 'wechat' | (string & {})
+export type MessagingNotifyKind = 'alerts' | 'crons' | 'system' | 'agents'
+/** One field of an app's setup form (server: maxxing/messaging/base.py Field). `set`: a value is stored (secrets
+ *  are never sent back: an empty field keeps it). */
+export type MessagingField = { key: string; label: string; secret: boolean; required: boolean; placeholder: string; help: string; kind: 'text' | 'password' | 'select' | 'textarea' | 'bool' | string; options: string[]; set: boolean }
+export type MessagingLink = { code: string; expires: number }
+export type MessagingApp = {
+  id: MessagingId
+  name: string
+  enabled: boolean
+  linked: boolean
+  home_name: string
+  mode: 'simple' | 'threads'
+  notify: Partial<Record<MessagingNotifyKind, boolean>>
+  two_factor: boolean
+  options: Record<string, unknown>
+  link: MessagingLink | null
+  fields: MessagingField[]
+  configured: boolean
+  running?: boolean
+  health?: { ok: boolean; error: string; seen: number } | null
+  webhook?: boolean
+  docs?: string
+  /** What the setup screen shows (keys vary per app: webhook_url, steps, qr, state, manifest...). */
+  setup?: Record<string, unknown>
+  caps: Partial<{ threads: boolean; buttons: boolean; edit: boolean; voice_out: boolean }>
+  error?: string
+}
+export type MessagingSettingsBody = { mode?: 'simple' | 'threads'; notify?: Partial<Record<MessagingNotifyKind, boolean>>; options?: Record<string, unknown>; two_factor?: boolean; enabled?: boolean }
+export type MessagingSetupResult = { ok: boolean; info: Record<string, unknown>; app: MessagingApp }
 
 export type TelegramStatus = {
   configured: boolean

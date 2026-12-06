@@ -3313,13 +3313,17 @@ async def forget() -> None:
     await stop()
     config.set_secret("telegram_token", None)
 
+    from .. import twofactor
+    other = bool(twofactor.apps())                     # another messaging app still answers sign-in requests
+
     def fn(tg: dict) -> None:
         tg.update(chat_id=None, chat_title="", user_ids=[], bot_username="", threads={}, session_threads={},
                   agent_threads={})
-        tg.pop("two_factor", None)                     # no bridge, no second step
+        if not other:
+            tg.pop("two_factor", None)                 # no bridge, no second step
     mutate_tg(fn)
-    from .. import twofactor
-    twofactor.forget_devices()      # as `2fa off`: a browser trusted before is asked again if two-step comes back
+    if not other:
+        twofactor.forget_devices()  # as `2fa off`: a browser trusted before is asked again if two-step comes back
     for p in (_state_path(), _offset_path(), _inflight_path(), _replies_path(), _msgs_path(),
               Path(f"{_msgs_path()}-wal"), Path(f"{_msgs_path()}-shm"), _msgs_path().with_name("messages.json"),
               _new_path(), config.state_dir("telegram") / "notes.json"):
@@ -3526,8 +3530,20 @@ def _off_loop(fn: Callable[..., Any], *args: Any) -> None:
     threading.Thread(target=fn, args=args, daemon=True).start()
 
 
+def _mx(kind: str, md: str, silent: bool, login: bool = False) -> None:
+    """The same notification into the other messaging apps (maxxing/messaging) that take `kind`. Never raises."""
+    if login and not tg_config().get("login_alerts", True):
+        return
+    try:
+        from ..messaging import notify
+        notify.report(kind, md, silent=silent)
+    except Exception:  # noqa: BLE001 - the other apps are a nicety
+        log.exception("messaging %s notification failed", kind)
+
+
 def alert(text: str, loud: bool = False) -> None:
     """Sign-in alert into the "Alerts" thread (no-op when not configured / disabled)."""
+    _mx("system", text, not loud, login=True)
     try:
         if tg_config().get("login_alerts", True):
             _post(ALERTS, fmt.plain(text), silent=not loud)
@@ -3538,6 +3554,7 @@ def alert(text: str, loud: bool = False) -> None:
 def system_alert(text: str, loud: bool = True) -> bool:
     """A problem of the server itself (an update that failed or was rolled back, a known vulnerability, Claude Code
     that could not update…) into the "Alerts" thread, unless `notify_system` is off. True when it was handed over."""
+    _mx("system", text, not loud)
     try:
         tg = tg_config()
         if not tg.get("notify_system", True) or not token() or not tg.get("chat_id"):
@@ -3743,6 +3760,7 @@ def approval_done(rid: str, status: str) -> None:
 def notify_agent(path: str, text: str, ok: bool = True, thread_msg: str | None = None, silent: bool = False) -> None:
     """The result of an agent's turn into the agent's own thread (created on first use). Any process, never blocks
     an event loop, never raises. silent: without a sound (a silent agent answering the owner's own message)."""
+    _mx("agents", f"{'✅' if ok else '⚠️'} **{_agent_display(path)}**\n\n{(text or '').strip()[:6000]}", silent)
     try:
         if not token() or not tg_config().get("chat_id"):
             return
@@ -3967,6 +3985,7 @@ REPORT_MAX = 12000             # a cron report longer than this (3 messages) is 
 def notify_cron_report(header: str, body: str = "", markdown: bool = True, loud: bool = True) -> None:
     """Cron report into the "Crons" thread (if notify_crons): a plain header, then the job's output -
     a Claude answer rendered from markdown (whole, from its start), or command output as code."""
+    _mx("crons", f"**{header}**\n\n" + ((body or "").strip()[:REPORT_MAX] if markdown else f"```\n{(body or '').strip()[-3000:]}\n```"), not loud)
     try:
         if not tg_config().get("notify_crons", True):
             return

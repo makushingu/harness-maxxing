@@ -12,6 +12,8 @@ from .. import bus, config, register, security, workspace
 from ..security import require_auth
 from .claude import auth_status
 
+from ..messaging import CHANNEL_IDS as _MSG_APPS
+
 router = APIRouter(prefix="/api/onboarding", tags=["onboarding"], dependencies=[Depends(require_auth)])
 
 
@@ -24,7 +26,8 @@ def steps(cfg: dict | None = None) -> dict:
     return {"password": security.password_is_set(),
             "claude": bool(auth_status()["ok"]),
             "workspace": has_topic,
-            "telegram": bool((cfg.get("telegram") or {}).get("chat_id")),
+            "telegram": bool((cfg.get("telegram") or {}).get("chat_id"))
+            or any(((cfg.get("messaging") or {}).get(c) or {}).get("owners") for c in _MSG_APPS),   # any messaging app
             "backup": bool((cfg.get("backup") or {}).get("repo")),
             "profile": bool(register.settings()["asked"])}
 

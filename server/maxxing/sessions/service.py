@@ -548,7 +548,9 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     return {"queued": queued, "session": get_session(sid)}
 
 
-OWNER_SOURCES = ("web", "telegram")                  # a message typed by the owner (not a session, agent, cron)
+from ..messaging import CHANNEL_IDS as _MSG_APPS   # noqa: E402 - plain constants, no import cycle
+# a message typed by the owner (not a session, agent, cron): the web UI, Telegram, the other messaging apps
+OWNER_SOURCES = ("web", "telegram", *_MSG_APPS)
 
 
 def _owner_budget(source: str) -> None:

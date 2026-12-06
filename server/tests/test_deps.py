@@ -52,7 +52,7 @@ def test_manifest_pins_every_download_for_both_machines():
         assert c.get("remove"), name
         if "url" in c and name != "garage":
             assert c["url"].startswith("https://"), name
-            for m in ("x86_64", "aarch64"):
+            for m in c.get("machines") or ("x86_64", "aarch64"):    # signal-cli: no aarch64 build is published
                 assert re.fullmatch(r"[0-9a-f]{64}", deps.sha_of(c, m)), (name, m)
                 assert deps.url_of(c, m).startswith("https://") and "{" not in deps.url_of(c, m)
         if "lock" in c:

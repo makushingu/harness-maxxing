@@ -1,13 +1,13 @@
 // Settings sub-navigation (route /settings/:section). Lightweight on purpose: also used by the palette.
 // Sections are grouped under headings in the left column (and in the phone tabs, in the same order).
 // Old ids keep working: SECTION_MOVED sends them to the section that took their content.
-import { UserRound, BarChart3, Cpu, Wallet, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Users, Webhook, Zap, type LucideIcon } from 'lucide-react'
+import { UserRound, MessageCircle, BarChart3, Cpu, Wallet, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Users, Webhook, Zap, type LucideIcon } from 'lucide-react'
 import type { TKey } from '@/i18n'
 
 export type SettingsSectionId =
   | 'general' | 'appearance' | 'profile' | 'security' | 'features'
   | 'engine' | 'providers' | 'memory' | 'skills' | 'mcp' | 'keys' | 'browser' | 'devices' | 'usage'
-  | 'crons' | 'webhooks' | 'events' | 'alerts' | 'feed' | 'telegram' | 'voice'
+  | 'crons' | 'webhooks' | 'events' | 'alerts' | 'feed' | 'telegram' | 'messaging' | 'voice'
   | 'widgets' | 'pages' | 'views' | 'themes' | 'community'
   | 'templates' | 'import' | 'backup' | 'trash'
   | 'system' | 'updates' | 'about'
@@ -46,6 +46,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSectionId; group: SettingsGroupId;
   { id: 'alerts', group: 'notify', label: 'settings.alerts', description: 'settings.alerts.desc', icon: Bell, keywords: 'notifications alert sound badge pulse finished done browser phone push mobile team' },
   { id: 'feed', group: 'notify', label: 'settings.feed', description: 'settings.feed.desc', icon: Rss, keywords: 'notifications feed sources rules telegram silent loud muted server health problems stripe shopify github' },
   { id: 'telegram', group: 'notify', label: 'settings.telegram', description: 'settings.telegram.desc', icon: Send, keywords: 'bot threads phone notifications' },
+  { id: 'messaging', group: 'notify', label: 'settings.messaging', description: 'settings.messaging.desc', icon: MessageCircle, keywords: 'messaging apps chat bot phone whatsapp discord slack signal teams microsoft matrix element line wechat weixin notifications' },
   { id: 'widgets', group: 'extensions', label: 'settings.widgets', description: 'settings.widgets.desc', icon: LayoutGrid, keywords: 'widgets dashboard cards extensions game' },
   { id: 'pages', group: 'extensions', label: 'settings.pages', description: 'settings.pages.desc', icon: PanelsTopLeft, keywords: 'pages extensions sidebar pin plugins' },
   { id: 'views', group: 'extensions', label: 'settings.views', description: 'settings.views.desc', icon: Radar, keywords: 'agents views overview office display mission control extensions' },

@@ -1243,6 +1243,35 @@ def check_timezone(cfg: dict) -> Check:
               f"{change} (or: maxxing init --timezone {sys_tz})")
 
 
+def check_messaging(cfg: dict) -> Check:
+    """The messaging apps besides Telegram (Settings -> Messaging): on, linked, connected."""
+    mx = _optional("messaging")
+    if mx is None:
+        return _c("messaging", INFO, "Messaging apps not available in this version", "")
+    from .messaging import notify, store
+    on = [cid for cid in mx.CHANNELS if store.settings(cid)["enabled"]]
+    if not on:
+        return _c("messaging", INFO, "No messaging app besides Telegram (optional)", "", "Settings -> Messaging")
+    live = (notify.ask("health", "", timeout=5) or {})
+    apps = live.get("apps")
+    problems = []
+    for cid in on:
+        name = mx.CHANNELS[cid][0]
+        if not store.settings(cid)["owners"]:
+            problems.append(f"{name}: not linked")
+        elif apps is not None and cid not in apps:
+            problems.append(f"{name}: not running")
+        elif apps is not None and (apps.get(cid) or {}).get("error"):
+            problems.append(f"{name}: {apps[cid]['error']}")
+    names = ", ".join(mx.CHANNELS[c][0] for c in on)
+    if problems:
+        return _c("messaging", WARN, f"Messaging apps: {len(problems)} of {len(on)} need attention", "; ".join(problems),
+                  "Settings -> Messaging ; maxxing messaging status")
+    if apps is None:
+        return _c("messaging", INFO, f"Messaging apps on: {names} (server not reached)", str(live.get("error") or ""))
+    return _c("messaging", OK, f"Messaging apps connected: {names}", "")
+
+
 def check_telegram(cfg: dict) -> Check:
     st = None
     gw = _optional("telegram.gateway")
@@ -1734,7 +1763,7 @@ def collect_checks(live: bool = False, fetch: bool = True, deps: bool = False) -
         check_python, check_uv,
         lambda: check_skill_listing(cfg), check_setup,
         check_service, check_wsl, check_hardening, lambda: check_caddy_site(cfg), check_infra_paths, lambda: check_bind(cfg), lambda: check_http(cfg), lambda: check_public_url(cfg),
-        lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
+        lambda: check_caddy(cfg), check_crontab, lambda: check_timezone(cfg), lambda: check_telegram(cfg), lambda: check_messaging(cfg), lambda: check_backup(cfg), check_voice, check_tools, check_stale_units, check_cpu_priorities, check_agent_sandbox, check_permissions, check_browser, check_devices, check_managed_deps, check_security, check_state_files, check_secrets_store,
         lambda: check_disk(cfg), check_memory, lambda: check_workspace(cfg), check_skills, check_web,
         check_license, lambda: check_git(fetch), check_update_signature,
     ] + ([check_deps] if deps else [])

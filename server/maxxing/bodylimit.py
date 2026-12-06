@@ -44,9 +44,10 @@ def _public(path: str) -> bool:
     # /api/browser/mcp/<session>, /api/devices/mcp/<session> (loopback + the turn's token: api/browser.py, api/devices.py)
     # /api/local-models/v1/* (the local models gateway: its API key, api/local_models.py)
     # /api/devices/render (loopback + the local token of `maxxing` commands: api/devices.py, devices/render.py)
+    # /api/messaging/hook/<app> (the platform's signature), /api/messaging/relay (loopback + key: api/messaging.py)
     return path.startswith(("/api/auth/", "/api/hooks/", "/api/team-peer/", "/api/browser/mcp/", "/api/devices/mcp/",
-                            "/api/local-models/v1/")) \
-        or path in ("/api/devices/pair", "/api/devices/render")
+                            "/api/local-models/v1/", "/api/messaging/hook/")) \
+        or path in ("/api/devices/pair", "/api/devices/render", "/api/messaging/relay")
 
 
 def cap_for(method: str, path: str, authed: bool) -> int:
@@ -60,8 +61,10 @@ def cap_for(method: str, path: str, authed: bool) -> int:
         return own or MAX_BODY
     if path.startswith("/api/local-models/v1/"):     # a conversation with its images
         return GATEWAY_MAX
-    if path.startswith(("/api/browser/mcp/", "/api/devices/mcp/")):   # tool arguments (a form's text, a script)
-        return DEFAULT_MAX
+    if path.startswith("/api/messaging/hook/"):     # a platform's event (api/messaging.py WEBHOOK_MAX)
+        return 2 * MB
+    if path.startswith(("/api/browser/mcp/", "/api/devices/mcp/")) or path == "/api/messaging/relay":
+        return DEFAULT_MAX                         # tool arguments (a form's text, a script), a relayed notification
     if not authed:
         return PUBLIC_MAX
     for m, pat, cap in ROUTES:

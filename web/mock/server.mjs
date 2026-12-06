@@ -74,9 +74,9 @@ function rng(seed) { // mulberry32, deterministic fake data
 }
 
 class HttpError extends Error {
-  constructor(status, error, message) { super(message || error); this.status = status; this.error = error }
+  constructor(status, error, message, extra) { super(message || error); this.status = status; this.error = error; this.extra = extra }
 }
-const fail = (status, error, message) => { throw new HttpError(status, error, message || error.replace(/_/g, ' ')) }
+const fail = (status, error, message, extra) => { throw new HttpError(status, error, message || error.replace(/_/g, ' '), extra) }
 const RAW = Symbol('raw') // handler wrote the response itself
 
 const MIME = {
@@ -651,7 +651,7 @@ const findSession = (id) => S.sessions.find((s) => s.id === id) || fail(404, 'no
 
 function onboardingObj() {
   return { completed: S.onboarding_completed, steps: { password: !S.setup_required && !!S.password, claude: S.claude.auth.ok,
-    workspace: S.projects.length > 0, telegram: !!S.telegram.chat, backup: S.backup.configured } }
+    workspace: S.projects.length > 0, telegram: !!S.telegram.chat || Object.values(MSG).some((m) => m.owners.length > 0), backup: S.backup.configured } }
 }
 
 /* =================================================================== SSE buses */
@@ -2013,6 +2013,88 @@ R('DELETE', '/api/telegram', () => {
   return { ok: true }
 })
 
+/* ---- messaging (apps besides Telegram: server/maxxing/api/messaging.py) */
+const F = (key, label, o = {}) => ({ key, label, secret: false, required: true, placeholder: '', help: '', kind: 'text', options: [], ...o })
+const MSG_DEFS = { // fields and caps as the real adapters (server/maxxing/messaging/channels/*.py)
+  whatsapp: { name: 'WhatsApp', caps: { threads: false, buttons: true, edit: false, voice_out: true }, webhook: true,
+    fields: [F('mode', 'Connection', { kind: 'select', options: ['cloud', 'web'], placeholder: 'cloud', help: 'cloud = official WhatsApp Cloud API of Meta (recommended). web = your own number as a linked device by QR code (unofficial).' }), F('phone_id', 'Phone number ID', { required: false, placeholder: '123456789012345' }),
+      F('token', 'Access token', { secret: true, kind: 'password', required: false }), F('app_secret', 'App secret', { secret: true, kind: 'password', required: false }), F('verify_token', 'Webhook verify token', { secret: true, kind: 'password', required: false, help: 'Cloud API: leave empty, Harness makes one and shows it below.' })] },
+  discord: { name: 'Discord', caps: { threads: true, buttons: true, edit: true, voice_out: false }, fields: [F('token', 'Bot token', { secret: true, kind: 'password', placeholder: 'MTEx…', help: 'Developer Portal -> Bot -> Reset Token' })] },
+  slack: { name: 'Slack', caps: { threads: true, buttons: true, edit: true, voice_out: false }, fields: [F('bot_token', 'Bot token', { secret: true, kind: 'password', placeholder: 'xoxb-…' }), F('app_token', 'App-level token', { secret: true, kind: 'password', placeholder: 'xapp-…' })] },
+  signal: { name: 'Signal', caps: { threads: false, buttons: false, edit: false, voice_out: true }, fields: [F('mode', 'Connection', { kind: 'select', options: ['link', 'register'], placeholder: 'link', required: false }), F('number', 'Phone number', { required: false, placeholder: '+33612345678' }),
+    F('captcha', 'Captcha', { secret: true, kind: 'password', required: false }), F('code', 'Verification code', { secret: true, required: false, placeholder: '123456' }), F('pin', 'Registration lock PIN', { secret: true, kind: 'password', required: false })] },
+  teams: { name: 'Microsoft Teams', caps: { threads: true, buttons: true, edit: true, voice_out: false }, webhook: true, fields: [F('app_id', 'Microsoft App ID', { placeholder: '00000000-0000-0000-0000-000000000000' }), F('app_password', 'Client secret', { secret: true, kind: 'password' }), F('tenant_id', 'Tenant ID', { placeholder: '00000000-0000-0000-0000-000000000000' })] },
+  matrix: { name: 'Matrix', caps: { threads: true, buttons: false, edit: true, voice_out: true }, fields: [F('homeserver', 'Homeserver', { placeholder: 'https://matrix.org' }), F('user_id', 'Bot user id', { placeholder: '@harness-bot:matrix.org' }), F('token', 'Access token', { secret: true, kind: 'password', required: false, placeholder: 'syt_…' }), F('password', 'Password', { secret: true, kind: 'password', required: false })] },
+  line: { name: 'LINE', caps: { threads: false, buttons: true, edit: false, voice_out: false }, webhook: true, fields: [F('token', 'Channel access token', { secret: true, kind: 'password' }), F('channel_secret', 'Channel secret', { secret: true, kind: 'password' })] },
+  wechat: { name: 'WeChat', caps: { threads: false, buttons: false, edit: false, voice_out: false }, fields: [F('verify_code', 'Number shown in WeChat', { required: false, placeholder: '123456', help: 'Only when WeChat shows a number after the scan: type it here and save again.' })] },
+}
+const MSG = Object.fromEntries(Object.keys(MSG_DEFS).map((id) => [id, { enabled: false, owners: [], home_name: '', mode: 'simple', notify: { alerts: true, crons: false, system: true, agents: false }, two_factor: false, options: {}, secrets: {}, link: null }]))
+Object.assign(MSG.discord, { enabled: true, owners: ['42'], home_name: 'alex (DM)', options: {}, secrets: { token: 'x' } })
+Object.assign(MSG.slack, { enabled: true, secrets: { bot_token: 'x', app_token: 'y' } })
+function msgSetup(id) {
+  const st = MSG[id]
+  const hook = `https://harness.example.com/api/messaging/hook/${id}`
+  if (id === 'discord') return { app_id: '1234567890', invite_url: 'https://discord.com/oauth2/authorize?client_id=1234567890&scope=bot', intent: 'Turn on "Message Content Intent" (Developer Portal -> your application -> Bot -> Privileged Gateway Intents): without it Discord refuses the connection.', steps: ['https://discord.com/developers/applications -> New Application', 'Bot -> Reset Token -> paste it here', 'Bot -> Privileged Gateway Intents -> Message Content Intent: on', 'Open the invite link to add the bot to your server (or DM the bot)'] }
+  if (id === 'slack') return { manifest: 'display_information:\n  name: Harness Maxxing\nsettings:\n  socket_mode_enabled: true\n', manifest_json: '{\n  "display_information": {"name": "Harness Maxxing"},\n  "settings": {"socket_mode_enabled": true}\n}', steps: ['Open api.slack.com/apps -> Create New App -> From a manifest, pick your workspace.', 'Paste the manifest below, then Create.', 'Install App -> Install to Workspace. Copy the Bot User OAuth Token (xoxb-…).'] }
+  if (id === 'whatsapp') return st.options.mode === 'web' ? { mode: 'web', state: 'waiting_qr', qr: '2@mockQrPayloadForWhatsAppLinkedDevice,abc,def', me: '', warning: 'Unofficial connection: WhatsApp may ban the number. Use a number you can afford to lose, or the official Cloud API mode.', error: '', steps: ['On your phone: WhatsApp -> Settings -> Linked devices -> Link a device.', 'Scan this QR code.'] } : { mode: 'cloud', webhook_url: hook, verify_token: 'vt_8f2c1d', subscribe: ['messages'] }
+  if (id === 'signal') return { mode: 'link', state: 'not_installed', error: '', number: '', version: '0.14.10', steps: ['On the phone of the account Harness should use: Signal -> Settings -> Linked devices -> Link new device.', 'Scan the QR code shown here.'], captcha_url: 'https://signalcaptchas.org/registration/generate.html', qr: '' }
+  if (id === 'teams') return { webhook_url: hook, steps: ['Azure portal -> Create a resource -> Azure Bot.', 'Fill the form here and save.'], manifest_file: 'harness-maxxing-teams.zip',
+    ...(st.options.app_id ? { manifest: JSON.stringify({ manifestVersion: '1.17', id: st.options.app_id, bots: [{ botId: st.options.app_id, scopes: ['personal', 'team', 'groupChat'] }] }, null, 2) } : {}) }
+  if (id === 'line') return { ...(st.enabled ? { bot: 'Harness', basic_id: '@123abcde', add_friend_url: 'https://line.me/R/ti/p/@123abcde', qr: 'https://line.me/R/ti/p/@123abcde' } : {}), webhook_url: '', webhook_note: 'This server has no public HTTPS address (Settings -> public URL): LINE only calls an https:// webhook reachable from the internet.', steps: ['LINE Official Account Manager: create an account.', 'Fill the form here and save.'], quota_note: 'The first answer to each of your messages is a free reply; the rest counts against your monthly limit.' }
+  if (id === 'matrix') return { steps: ['Create a separate Matrix account for the bot.', 'Give its homeserver, user id and password, then save.'] }
+  if (id === 'wechat') return { state: st.enabled ? 'waiting_scan' : 'not_connected', qr: st.enabled ? 'https://liteapp.weixin.qq.com/q/mock' : '', error: '', steps: ['On your phone, open WeChat and scan this QR code.', 'Confirm in WeChat.'], account: '' }
+  return {}
+}
+function msgView(id) {
+  const d = MSG_DEFS[id], st = MSG[id]
+  const fields = d.fields.map((f) => ({ ...f, set: f.secret ? !!st.secrets[f.key] : st.options[f.key] != null && st.options[f.key] !== '' }))
+  // as api/messaging.py _configured: an app with nothing required (Signal, WeChat) is set up once turned on
+  const configured = d.fields.some((f) => f.required) ? d.fields.every((f) => !f.required || (f.secret ? !!st.secrets[f.key] : !!st.options[f.key])) : st.enabled || st.owners.length > 0
+  const link = st.link && st.link.expires * 1000 > Date.now() ? st.link : null
+  return { id, name: d.name, enabled: st.enabled, linked: st.owners.length > 0, home_name: st.home_name, mode: st.mode, notify: st.notify, two_factor: st.two_factor, options: st.options, link,
+    fields, configured, running: st.enabled && configured, health: st.enabled && configured ? { ok: id !== 'slack', error: id === 'slack' ? 'invalid_auth: the bot token was revoked' : '', seen: Date.now() / 1000 - 40 } : null,
+    webhook: !!d.webhook, docs: `messaging.md#${id}`, setup: msgSetup(id), caps: d.caps }
+}
+const msgId = (cid) => { if (!MSG_DEFS[cid]) fail(404, 'not_found', `No messaging app '${cid}'`); return cid }
+R('GET', '/api/messaging', () => ({ apps: Object.keys(MSG_DEFS).map(msgView) }))
+R('GET', '/api/messaging/teams/manifest', () => fail(409, 'not_configured', 'Set Microsoft Teams up first'))
+R('GET', '/api/messaging/:cid', ({ params }) => msgView(msgId(params.cid)))
+R('PUT', '/api/messaging/:cid/setup', async ({ params, body }) => {
+  const id = msgId(params.cid), d = MSG_DEFS[id], st = MSG[id]
+  await sleep(500)
+  for (const f of d.fields) {
+    let v = (body.values || {})[f.key]
+    if (typeof v === 'boolean') v = v ? '1' : ''
+    v = v == null ? '' : String(v).trim()
+    if (!v && (f.secret || !(f.key in (body.values || {})))) v = f.secret ? st.secrets[f.key] || '' : String(st.options[f.key] || '') // an option sent empty clears it
+    if (f.required && !v) fail(400, 'missing', `${f.label} is required`, { field: f.key })
+    if (f.secret) { if (v) st.secrets[f.key] = v } else st.options[f.key] = v
+  }
+  if (id === 'discord' && st.secrets.token === 'bad') { st.secrets.token = ''; fail(400, 'bad_token', 'Discord refused the token (401): copy it again from the Developer Portal') }
+  st.enabled = true
+  bus('messaging')
+  return { ok: true, info: { name: 'Harness bot' }, app: msgView(id) }
+})
+R('PUT', '/api/messaging/:cid/settings', ({ params, body }) => {
+  const id = msgId(params.cid), st = MSG[id]
+  if (body.mode) st.mode = body.mode
+  if (body.notify) Object.assign(st.notify, body.notify)
+  if (body.options) Object.assign(st.options, body.options)
+  if (body.two_factor != null) { if (body.two_factor && !st.owners.length) fail(409, 'not_linked', 'Link the app first'); st.two_factor = body.two_factor }
+  if (body.enabled != null) st.enabled = body.enabled
+  bus('messaging')
+  return msgView(id)
+})
+R('POST', '/api/messaging/:cid/link', ({ params }) => {
+  const id = msgId(params.cid)
+  if (!msgView(id).configured) fail(409, 'not_configured', 'Set the app up first')
+  MSG[id].link = { code: `HM-${100000 + crypto.randomInt(900000)}`, expires: Date.now() / 1000 + 900 }
+  return MSG[id].link
+})
+R('POST', '/api/messaging/:cid/test', ({ params }) => { const id = msgId(params.cid); if (!MSG[id].owners.length) fail(409, 'not_linked', 'Link the app first'); return { ok: true } })
+R('POST', '/api/messaging/:cid/restart', ({ params }) => ({ ok: msgView(msgId(params.cid)).configured }))
+R('DELETE', '/api/messaging/:cid', ({ params }) => { const id = msgId(params.cid); Object.assign(MSG[id], { enabled: false, owners: [], home_name: '', options: {}, secrets: {}, link: null, two_factor: false }); bus('messaging'); return { ok: true } })
+
 /* ---- backup */
 function backupStatus() {
   const b = S.backup
@@ -2604,6 +2686,14 @@ const server = http.createServer(async (req, res) => {
       resetScenario(name)
       return sendJson(res, 200, { ok: true, name })
     }
+    if (url.pathname === '/__mock/messaging-linked' && req.method === 'POST') { // the link code reached the bot, e.g. {"app":"matrix"}
+      let b
+      try { b = JSON.parse((await readBody(req)).toString() || '{}') } catch { b = {} }
+      const st = MSG[b.app]
+      if (!st) return sendJson(res, 404, { error: 'not_found' })
+      Object.assign(st, { owners: ['owner-1'], home_name: b.home || 'alex (DM)', link: null }); bus('messaging')
+      return sendJson(res, 200, { ok: true })
+    }
     if (url.pathname === '/__mock/bus' && req.method === 'POST') { // emit a bus event, e.g. {"topics":["sessions","workspace"]}
       let topics
       try { topics = JSON.parse((await readBody(req)).toString() || '{}').topics } catch { topics = null }
@@ -2627,7 +2717,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed', message: 'Static files are read-only' })
     return serveStatic(req, res, url)
   } catch (e) {
-    if (e instanceof HttpError) return sendJson(res, e.status, { error: e.error, message: e.message })
+    if (e instanceof HttpError) return sendJson(res, e.status, { error: e.error, message: e.message, ...e.extra })
     console.error(e)
     return sendJson(res, 500, { error: 'internal', message: String(e && e.message || e) })
   }

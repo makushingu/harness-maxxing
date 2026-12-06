@@ -1,7 +1,8 @@
 """Two-step sign-in: Telegram (Settings -> Telegram, `maxxing 2fa`) and / or an authenticator app (TOTP).
 
 - On: config `telegram.two_factor` = true, and only effective while a bot and a chat with its owner are linked
-  (`enabled()`); forgetting Telegram turns it off.
+  (`enabled()`): Telegram, and / or another messaging app with "two-step sign-in" on (Settings -> Messaging, `apps()`);
+  forgetting the last of them turns it off.
 - After a right password, a browser that is not trusted gets a challenge instead of the cookie: a message in the
   "Alerts" thread with the IP, the browser, a 6-digit code and Allow / Deny buttons. The sign-in page polls
   `POST /api/auth/two-factor {challenge}` until the owner presses a button, or sends the code typed by hand
@@ -167,10 +168,31 @@ def _tg() -> dict:
     return config.load_config().get("telegram") or {}
 
 
-def available() -> bool:
-    """A bot, a chat and its owner are linked: a request can be sent and answered."""
+def _telegram_ready() -> bool:
     tg = _tg()
     return bool(config.get_secret("telegram_token") and tg.get("chat_id") and tg.get("user_ids"))
+
+
+def apps() -> list[str]:
+    """The other messaging apps (Settings -> Messaging) linked to their owner with "two-step sign-in" on."""
+    try:
+        from .messaging import CHANNELS, store
+        return [cid for cid in CHANNELS
+                if (st := store.settings(cid))["enabled"] and st["two_factor"] and st["owners"] and st["home"]]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def available() -> bool:
+    """A bot, a chat and its owner are linked (Telegram, or another messaging app with two-step sign-in on): a request
+    can be sent and answered."""
+    return _telegram_ready() or bool(apps())
+
+
+def app_removed(cid: str) -> None:
+    """A messaging app was removed: two-step sign-in goes off when no way to answer is left."""
+    if is_on() and not (_telegram_ready() or [a for a in apps() if a != cid]):   # called before its settings go
+        set_on(False)
 
 
 def is_on() -> bool:
@@ -525,7 +547,60 @@ def short_ua(ua: str) -> str:
 
 
 def _send(c: Challenge) -> bool:
-    """The request with its Allow / Deny buttons, in Alerts (the main chat in the simple mode), loud."""
+    """The request with its Allow / Deny buttons: Telegram and / or the other messaging apps that have it on."""
+    sent = _send_telegram(c) if _telegram_ready() else False
+    return _send_apps(c) or sent
+
+
+def _send_apps(c: Challenge) -> bool:
+    """The request into the home conversation of each messaging app with two-step sign-in on (blocking, from a
+    worker thread of the server)."""
+    ids = apps()
+    if not ids:
+        return False
+    try:
+        import asyncio
+
+        from .messaging import store
+        from .messaging.base import Button
+        from .messaging.core import running
+    except Exception:  # noqa: BLE001
+        return False
+    core = running()
+    if core is None or core.loop is None:
+        return False
+    lines = [_w(c.purpose)]
+    if c.purpose == "login":
+        lines += [f"{_w('ip')}: {c.ip}", f"{_w('browser')}: {short_ua(c.ua)}"]
+    lines += [f"{_w('code')}: `{c.code}`", _w("expires", m=TTL // 60), "", f"_{_w('hint_' + c.purpose)}_"]
+    md = "\n".join(lines)
+    ok = False
+    for cid in ids:
+        try:
+            ch = core.channel(cid)
+            fut = asyncio.run_coroutine_threadsafe(
+                core.say(ch, store.settings(cid)["home"], md,
+                         buttons=[[Button(_w("allow"), f"2fa:{c.id}:ok", style="primary"),
+                                   Button(_w("deny"), f"2fa:{c.id}:no", style="danger")]]), core.loop)
+            ok = bool(fut.result(timeout=30)) or ok
+        except Exception:  # noqa: BLE001
+            log.warning("two-step sign-in request not sent to %s", cid, exc_info=True)
+    return ok
+
+
+def answer_from_app(cid: str, allow: bool, app: str) -> bool:
+    """Allow / Deny tapped (or answered by number) in a messaging app: True when it decided a waiting request."""
+    if app not in apps():                              # two-step sign-in off for this app (or the app gone) since
+        return False
+    with _lock:
+        c = _ch.get(cid)
+        waiting = c is not None and c.status == "pending" and time.time() <= c.expires
+    if not waiting:
+        return False
+    return decide(cid, allow) != _w("gone")            # answered elsewhere meanwhile: not decided here
+
+
+def _send_telegram(c: Challenge) -> bool:
     from .telegram import client, gateway
     from .telegram.format import escape
     chat, _ = gateway._target(gateway.ALERTS)                    # noqa: SLF001

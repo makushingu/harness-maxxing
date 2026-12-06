@@ -5,7 +5,8 @@ import { ENGINE_UI } from '@/engines'
 import { store as lsStore } from '@/lib/utils'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
-import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings } from '@/lib/queries'
+import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useMessaging, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings, qk } from '@/lib/queries'
+import { useQueryClient } from '@tanstack/react-query'
 import { browserTimezone } from '@/lib/timezones'
 import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
@@ -421,12 +422,59 @@ function FeaturesStep({ onNext, onBack }: { onNext: () => void; onBack: () => vo
   )
 }
 
+// The generic setup of the other messaging apps: its own chunk, loaded when one of them is picked.
+const AppSetupLazy = React.lazy(() => import('@/features/messaging/AppSetup').then((m) => ({ default: m.AppSetup })))
+
+/** Telegram (recommended) or one of the other messaging apps: any app linked marks the step done (server). */
 function TelegramStep({ onNext, onBack, done }: { onNext: () => void; onBack: () => void; done: boolean }) {
   const t = useT()
+  const [pick, setPick] = React.useState('telegram')
+  const { data } = useMessaging()
+  const apps = data?.apps ?? []
+  const app = apps.find((a) => a.id === pick)
+  // the welcome page has no bus: an app linked (seen by the list's poll) marks the step done here
+  const qc = useQueryClient()
+  const linked = apps.filter((a) => a.linked).length
+  React.useEffect(() => {
+    if (linked) void qc.invalidateQueries({ queryKey: qk.onboarding })
+  }, [linked, qc])
+  const chip = (id: string, label: React.ReactNode, on: boolean) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={pick === id}
+      onClick={() => setPick(id)}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors pointer-coarse:min-h-10',
+        pick === id ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent',
+      )}
+    >
+      {label}
+      {on && <Check className="size-3.5" strokeWidth={3} />}
+    </button>
+  )
   return (
     <>
       <StepHeader step="telegram" title={t('onb.telegram.title')} description={t('onb.telegram.desc')} />
-      <TelegramSetup />
+      <div className="mb-6 grid gap-2">
+        <span className="text-[13px] text-muted-foreground">{t('msg.onbPick')}</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('msg.onbPick')}>
+          {chip('telegram', <>Telegram <span className={cn('text-xs', pick === 'telegram' ? 'opacity-80' : 'text-muted-foreground')}>{t('msg.recommended')}</span></>, false)}
+          {apps.map((a) => chip(a.id, a.name, a.linked))}
+        </div>
+      </div>
+      {pick === 'telegram' ? (
+        <TelegramSetup />
+      ) : app ? (
+        <React.Suspense fallback={<Skeleton className="h-64 rounded-xl" />}>
+          <div className="rounded-xl border p-4 sm:p-5">
+            <h3 className="mb-4 text-[15px] font-semibold tracking-tight">{app.name}</h3>
+            <AppSetupLazy key={app.id} app={app} />
+          </div>
+        </React.Suspense>
+      ) : (
+        <Skeleton className="h-64 rounded-xl" />
+      )}
       <div className="mt-6">
         <VoiceQuickSetup />
       </div>

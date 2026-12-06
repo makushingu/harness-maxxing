@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link } from 'react-router'
 import { LogOut } from 'lucide-react'
-import { useChangePassword, useLogout, useSaveSettings, useSettings, useTelegram } from '@/lib/queries'
+import { useChangePassword, useLogout, useMessaging, useSaveSettings, useSettings, useTelegram } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import { useT } from '@/i18n'
 import { Button, FormField, SecretInput, Switch, toast } from '@/components/ui'
@@ -20,6 +20,9 @@ export function SecuritySection() {
   const change = useChangePassword()
   const logout = useLogout()
   const { data: tg } = useTelegram()
+  // another messaging app linked with its two-step requests on can answer them too (Settings -> Messaging)
+  const { data: msg } = useMessaging()
+  const otherApp = !!msg?.apps.some((a) => a.enabled && a.linked && a.two_factor)
   const { data: s } = useSettings()
   const save = useSaveSettings()
   const [current, setCurrent] = React.useState('')
@@ -68,13 +71,17 @@ export function SecuritySection() {
         </form>
       </SettingsCard>
       <SettingsCard title={t('twofa.setting')}>
-        {tg?.chat ? (
-          <TwoFactorRow on={!!tg.settings.two_factor} id="sec-2fa" />
+        {tg?.chat || otherApp ? (
+          <TwoFactorRow on={!!tg?.settings.two_factor} id="sec-2fa" />
         ) : (
           <p className="text-sm text-muted-foreground">
             {t('twofa.needTelegram')}{' '}
             <Link to="/settings/telegram" className="font-medium text-primary hover:underline">
               {t('twofa.linkTelegram')}
+            </Link>
+            {' · '}
+            <Link to="/settings/messaging" className="font-medium text-primary hover:underline">
+              {t('twofa.linkMessaging')}
             </Link>
           </p>
         )}

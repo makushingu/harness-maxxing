@@ -1,0 +1,13 @@
+{
+  "name": "maxxing-whatsapp-web-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Harness Maxxing: WhatsApp linked-device bridge (JSON lines on stdin/stdout)",
+  "type": "module",
+  "main": "bridge.mjs",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "6.7.24",
+    "pino": "9.6.0"
+  }
+}

@@ -446,7 +446,12 @@ def act(event_id: int, action: str, by: str = "web") -> dict:
 
 def _alert_out(ev: dict, new: bool) -> bool:
     """Hand an alert to Telegram's `post_alert` / `update_alert` when that bridge has them (in a thread: never blocks
-    the caller). False when it does not: the caller keeps the older way."""
+    the caller). False when it does not: the caller keeps the older way. The other messaging apps get it too."""
+    try:
+        from .messaging import notify as mx
+        mx.feed_alert({**ev, "telegram": _alert_rule(ev)}, new)
+    except Exception:  # noqa: BLE001 - the other apps are optional
+        log.exception("feed: messaging alert failed")
     try:
         from .telegram import gateway
     except Exception:  # noqa: BLE001 - Telegram is optional
@@ -785,6 +790,12 @@ def _to_telegram(ev: dict) -> None:
         r = rule_for(ev["source"], ev["level"], s)
         if r == "off":
             return
+        try:
+            from .messaging import notify as mx
+            body = (ev.get("body") or "").strip()
+            mx.report("alerts", f"**{ev.get('title') or ''}**" + (f"\n{body[:700]}" if body else ""), silent=(r != "loud"))
+        except Exception:  # noqa: BLE001
+            log.exception("feed: messaging post failed")
         from .telegram import gateway
         gateway.feed_notify(ev, loud=(r == "loud"))
     except Exception:  # noqa: BLE001 - Telegram is optional
