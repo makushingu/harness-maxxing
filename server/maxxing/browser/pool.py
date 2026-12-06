@@ -326,7 +326,6 @@ class Pool:
             await asyncio.to_thread(t.save)
 
     async def _tidy(self, b: Browser) -> None:
-        from . import asks
         if b.state != "running":
             return
         s = browser.settings()
@@ -355,13 +354,20 @@ class Pool:
         for nav, c in list(b.control.items()):
             if now - c["at"] > CONTROL_IDLE:
                 self._release(b, nav)
-        busy_turns = bool(b.turns) or asks.pending_for_profile(b.pid)
-        viewers = bool(b.watcher and b.watcher.watched())
-        if not busy_turns and not viewers and not b.control and now - b.last_use > s["idle_min"] * 60:
-            return await self.stop(b.pid, "unused")
+        if self._unused(b, s, now):
+            async with self._start_lock:                # another profile's start may hold it: a turn may take it meanwhile
+                if self.browsers.get(b.pid) is not b or not self._unused(b, s, time.time()):
+                    return
+                await self._stop_locked(b.pid, "unused")
+            return self._changed()
         b.mem = await asyncio.to_thread(unit.memory_current, b.pid, b.proc)
         await self._level(b)
         await self._sleep_tabs(b, s, now)
+
+    @staticmethod
+    def _unused(b: Browser, s: dict, now: float) -> bool:
+        from . import asks
+        return not b.busy() and not asks.pending_for_profile(b.pid) and now - b.last_use > s["idle_min"] * 60
 
     async def _sleep_turn_tabs(self, b: Browser, nav: str) -> bool:
         """A session's turn ended TURN_END_SLEEP ago: its tabs sleep (a page left running - a 3D render, a video -

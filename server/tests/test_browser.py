@@ -2677,3 +2677,35 @@ def test_a_browser_found_dead_never_stops_the_one_started_again_meanwhile(mx, mo
     assert fresh and fresh[0] is not old
     assert p.browsers.get("main") is fresh[0] and fresh[0].state == "running"
     assert stopped == ["main"]                          # only the dead one
+
+
+def test_an_idle_browser_taken_again_while_its_stop_waits_for_the_lock_stays(mx, monkeypatch):
+    """The watcher finds a profile unused, but another profile's start holds the lock (up to READY_TIMEOUT): a turn
+    takes the profile again by ensure's fast path meanwhile; once the lock is free, it is not stopped under it."""
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, unit
+    p, b = _browser()
+    b.state, b.watcher, b.last_use = "running", _FakeWatcher(), time.time() - 86400
+    stopped = []
+
+    async def unit_stop(slug, proc):
+        stopped.append(slug)
+
+    async def unit_active(slug):
+        return True
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+
+    async def go():
+        await p._start_lock.acquire()                   # another profile is starting
+        tidy = asyncio.create_task(p._tidy(b))
+        await asyncio.sleep(0.05)
+        got = await p.ensure("main")                    # a turn takes it again (pool.call: ensure, then _turn)
+        got.turns["s1"] = pool_mod.Turn("s1", f"topic:{T}")
+        got.last_use = time.time()
+        p._start_lock.release()
+        await tidy
+        return got
+    assert asyncio.run(go()) is b
+    assert b.state == "running" and p.browsers.get("main") is b and stopped == []
