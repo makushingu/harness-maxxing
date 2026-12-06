@@ -720,8 +720,17 @@ async def live(ws: WebSocket):
                 await send_json(st)
             await asyncio.sleep(0.5 if b and b.state == "starting" else 1.0)
 
+    async def fields(b, nav: str, ev: dict) -> None:
+        with contextlib.suppress(Exception):            # a page that went away: no fields this time
+            r = await b.watcher.input(nav, ev)
+            if isinstance(r, dict):
+                await send_json(r)
+
     task = asyncio.create_task(follow())
     pumping = asyncio.create_task(pump())
+    # A touch screen asks where the text fields are every 1.5 s: answered on the side, one at a time (the next asks
+    # while one runs are dropped), so a page that does not answer (a dialog open) never holds what the person sends.
+    fielding: asyncio.Task | None = None
     guard = hold_socket(ws, 4403)                 # signed out, password changed, browser disconnected: closed
     try:
         while True:
@@ -761,6 +770,10 @@ async def live(ws: WebSocket):
                         with contextlib.suppress(asks.AskError):
                             await _decide(d["id"], action, str(ev.get("note") or "")[:500])
                 await p.release(pid, vid)
+            elif t == "fields":
+                if b and b.watcher and (fielding is None or fielding.done()):
+                    fielding = asyncio.create_task(fields(b, nav, ev))
+                    b.last_use = time.time()
             elif b and b.watcher:
                 c = b.control.get(nav)
                 if t in ("mouse", "wheel", "key", "text", "nav", "back", "forward", "reload") and \
@@ -778,7 +791,9 @@ async def live(ws: WebSocket):
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
-        for tk in (task, pumping, guard):
+        for tk in (task, pumping, guard, fielding):
+            if tk is None:
+                continue
             tk.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await tk
