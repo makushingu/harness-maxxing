@@ -125,6 +125,7 @@ class Pending:
 class Core:
     def __init__(self) -> None:
         self.channels: dict[str, Channel] = {}
+        self._spare: dict[str, Channel] = {}      # sends-only adapters of apps not running: one each, kept (their client)
         self.loop: asyncio.AbstractEventLoop | None = None
         self._pending: dict[str, Pending] = {}
         self._lanes: dict[str, asyncio.Lock] = {}
@@ -188,6 +189,10 @@ class Core:
         return ch
 
     async def stop_channel(self, cid: str) -> None:
+        spare = self._spare.pop(cid, None)              # its settings may change: the next one reads them again
+        if spare is not None:
+            with contextlib.suppress(Exception):
+                await spare.stop()
         ch = self.channels.pop(cid, None)
         if ch is not None:
             with contextlib.suppress(Exception):
@@ -214,8 +219,10 @@ class Core:
 
     def channel(self, cid: str) -> Channel:
         """The running adapter, or a fresh one (sends only) when the app is configured but not started."""
-        ch = self.channels.get(cid)
-        return ch if ch is not None else adapter_class(cid)(self)
+        ch = self.channels.get(cid) or self._spare.get(cid)
+        if ch is None:
+            ch = self._spare[cid] = adapter_class(cid)(self)
+        return ch
 
     # ---- sending helpers ---------------------------------------------------------------------
     async def say(self, ch: Channel, chat: str, md: str, *, thread: str | None = None, reply_to: str | None = None,

@@ -201,7 +201,6 @@ class WhatsAppChannel(Channel):
         opts = store.settings(CID)["options"] or {}
         mode = str(opts.get("mode") or "cloud")
         self.mode = mode if mode in MODES else "cloud"
-        self._pid = str(opts.get("phone_id") or "")       # read once: a new setup starts a new instance
         self.transport: httpx.AsyncBaseTransport | None = None     # tests: httpx.MockTransport
         self._http: httpx.AsyncClient | None = None
         self._http_for: Any = None
@@ -329,10 +328,16 @@ class WhatsAppChannel(Channel):
             raise ChannelError("WhatsApp is not set up (no access token)", "not_configured")
         return tok
 
+    @staticmethod
+    def _pid() -> str:
+        """Read each time (a cached config read): Settings can change the number without restarting the app."""
+        return str((store.settings(CID)["options"] or {}).get("phone_id") or "")
+
     def _phone_id(self) -> str:
-        if not self._pid:
+        pid = self._pid()
+        if not pid:
             raise ChannelError("WhatsApp is not set up (no phone number ID)", "not_configured")
-        return self._pid
+        return pid
 
     def _client(self) -> httpx.AsyncClient:
         """One client (its connections kept) per transport."""
@@ -479,7 +484,7 @@ class WhatsAppChannel(Channel):
         out: list[tuple[Incoming, str | None]] = []
         if not isinstance(payload, dict) or payload.get("object") not in (None, "whatsapp_business_account"):
             return out
-        own_pid = self._pid
+        own_pid = self._pid()
         for entry in payload.get("entry") or []:
             for change in (entry or {}).get("changes") or []:
                 value = (change or {}).get("value") or {}

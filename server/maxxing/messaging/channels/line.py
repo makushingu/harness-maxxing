@@ -341,19 +341,21 @@ class LineChannel(Channel):
         # "Verify" in the console sends no events: just the 200
         for e in (payload.get("events") if isinstance(payload, dict) else None) or []:
             if isinstance(e, dict) and self._events.first(str(e.get("webhookEventId") or "")):
-                self._serial.run(_source(e)[2], self._handle(e), "line-webhook")
+                self._serial.run(_source(e)[2], self._handle(e, time.time()), "line-webhook")
         return 200, {"ok": True}
 
-    async def _handle(self, ev: dict) -> None:
+    async def _handle(self, ev: dict, at: float = 0.0) -> None:
+        """`at`: when the webhook came (a reply token's age counts from then, not from the end of the wait for the
+        chat's earlier events)."""
         try:
             kind = ev.get("type")
             if kind == "message":
-                inc = self._map(ev)
+                inc = self._map(ev, at)
                 if inc is not None:
                     await self._who(inc)
                     await self.core.receive(self, inc)
             elif kind == "postback":
-                inc = self._base(ev)
+                inc = self._base(ev, at)
                 data = str((ev.get("postback") or {}).get("data") or "")
                 if inc is not None and data:
                     await self.core.button(self, inc.chat, inc.user, data, incoming=inc)
@@ -361,7 +363,7 @@ class LineChannel(Channel):
         except Exception:                      # one event never drops the others
             log.exception("line: event %s not handled", ev.get("type"))
 
-    def _base(self, ev: dict) -> Incoming | None:
+    def _base(self, ev: dict, at: float = 0.0) -> Incoming | None:
         """The conversation, the sender and the reply token of an event."""
         kind, user, chat = _source(ev)
         if not chat:
@@ -369,12 +371,12 @@ class LineChannel(Channel):
         inc = Incoming(chat=chat, user=user, private=kind == "user", mentioned=kind == "user")
         tok = str(ev.get("replyToken") or "")
         if tok:
-            inc.extra.update(reply_token=tok, reply_at=time.time())
+            inc.extra.update(reply_token=tok, reply_at=at or time.time())
         return inc
 
-    def _map(self, ev: dict) -> Incoming | None:
+    def _map(self, ev: dict, at: float = 0.0) -> Incoming | None:
         m = ev.get("message") if isinstance(ev.get("message"), dict) else {}
-        inc = self._base(ev)
+        inc = self._base(ev, at)
         kind = m.get("type")
         if inc is None or kind not in ("text", "image", "video", "audio", "file", "location"):
             return None                                    # stickers and the rest: nothing to act on

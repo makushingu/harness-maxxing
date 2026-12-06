@@ -55,10 +55,11 @@ async def request(client: httpx.AsyncClient, method: str, url: str, *, who: str,
     A network error -> ChannelError("<who> <unreachable[0]> (<exception type>)", unreachable[1]): only the type,
     never the exception's text (httpx quotes the URL or a header: a token can be in either).
     `sleep`: the adapter's module-level `_sleep` (tests replace it), read at call time."""
-    for attempt in range(max(1, tries)):
+    tries = max(1, tries)
+    for attempt in range(tries):
         try:
             resp = await client.request(method, url, **kw)
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, httpx.InvalidURL) as e:
             raise ChannelError(f"{who} {unreachable[0]} ({type(e).__name__})", unreachable[1]) from None
         wait = limited(resp)
         if wait is None or attempt == tries - 1 or wait > max_wait:
@@ -67,8 +68,11 @@ async def request(client: httpx.AsyncClient, method: str, url: str, *, who: str,
     return resp                                         # pragma: no cover - the loop always returns
 
 
-def same_host(a: str, b: str) -> bool:
-    return httpx.URL(a).host.lower() == httpx.URL(b).host.lower()
+def same_origin(a: str, b: str) -> bool:
+    """Same scheme, host and port: the headers (a token) may follow a redirect (as httpx's own redirects: never to
+    plain http, never to another port)."""
+    x, y = httpx.URL(a), httpx.URL(b)
+    return (x.scheme, x.host.lower(), x.port) == (y.scheme, y.host.lower(), y.port)
 
 
 @contextlib.asynccontextmanager
@@ -77,16 +81,19 @@ async def stream(client: httpx.AsyncClient, url: str, *, headers: dict | None = 
                  timeout: Any = DOWNLOAD_TIMEOUT, who: str = "", redirects: int = REDIRECTS):
     """GET `url` as a stream, following redirects here. `allowed`: the first address must pass it (the host the
     token is meant for); `hops`: each redirect must pass it (None: any host). The headers (the token) are dropped
-    as soon as a redirect leaves the first host. Yields the final response (any status)."""
+    as soon as a redirect leaves the first origin (host, scheme or port). Yields the final response (any status).
+    Redirects are always followed here, never by the client (a client made with follow_redirects=True would skip
+    `hops` and keep the token)."""
     hdrs = dict(headers or {})
     first = url
     for hop in range(redirects + 1):
         check = allowed if hop == 0 else hops
         if check is not None and not check(url):
             raise ChannelError(f"{who or 'The app'}: refused a file address outside the platform", "bad_url")
-        if not same_host(url, first):
+        if not same_origin(url, first):
             hdrs = {}
-        resp = await client.send(client.build_request("GET", url, headers=hdrs, timeout=timeout), stream=True)
+        resp = await client.send(client.build_request("GET", url, headers=hdrs, timeout=timeout), stream=True,
+                                 follow_redirects=False)
         if not (resp.is_redirect and resp.headers.get("location")):
             try:
                 yield resp
@@ -142,7 +149,7 @@ async def download(client: httpx.AsyncClient, url: str, dest: Path, *, who: str,
             if check is not None:
                 check(r)
             return await save(r, dest, max_bytes, too_big)
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
         raise ChannelError(f"{who} {unreachable[0]} ({type(e).__name__})", unreachable[1]) from None
 
 
@@ -242,7 +249,13 @@ class Serial:
             return await coro
         t = self._spawn(after(), name) if self._spawn else asyncio.ensure_future(after())
         self._last[key] = t
-        t.add_done_callback(lambda done: self._last.pop(key) if self._last.get(key) is done else None)
+
+        def done(f: asyncio.Future) -> None:
+            if self._last.get(key) is f:
+                self._last.pop(key)
+            if f.cancelled() and asyncio.iscoroutine(coro):
+                coro.close()                            # cancelled before its turn (stop): never "never awaited"
+        t.add_done_callback(done)
         return t
 
 

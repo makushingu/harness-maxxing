@@ -300,6 +300,16 @@ def update_state(**changes: Any) -> dict:
         return st
 
 
+def _note_last(sid: str, at: float) -> None:
+    """state.last = the session last written to from Telegram. Written in a worker thread: a write that lands after
+    a newer one (another message, /new, a button handled on the loop meanwhile) must not bring an older session back."""
+    with _state_lock:
+        last = load_state().get("last")
+        prev = last.get("at") if isinstance(last, dict) else None
+        if not (isinstance(prev, (int, float)) and prev > at):
+            update_state(last={"sid": sid, "at": at})
+
+
 def _set_poll_error(msg: str | None, code: str | None = None) -> None:
     """Error of the poller (getUpdates). Only the poller sets / clears it; the thread sync has `sync_error`."""
     st = load_state()
@@ -2107,7 +2117,7 @@ class Gateway:
         chat = first["chat"]["id"]
         thread = _msg_thread(first)
         await asyncio.to_thread(bind_messages, chat, [m.get("message_id") for m in msgs], {"sid": sid})
-        await asyncio.to_thread(update_state, last={"sid": sid, "at": time.time()})
+        await asyncio.to_thread(_note_last, sid, time.time())
         ref = secrets.token_hex(6)                        # found again in the meta of the turn that runs this message
         # outside the session's own thread (main chat) the status and the answer are replies to the message
         p = await self._track(sid, chat, thread, ref, reply_to=first.get("message_id") if thread_of(sid) is None else None,
@@ -2258,12 +2268,21 @@ class Gateway:
         now = time.monotonic()
         if final is None and (now - p["edited"] < PROGRESS_EVERY if p["msg_id"] else now - p["started"] < PROGRESS_DELAY):
             return                                      # nothing can be shown yet: the events are read when it can
-        try:
-            events, nxt = await _svc(svc.read_events, sid, p.get("offset", 0))
-        except Exception:
-            events, nxt = [], p.get("offset", 0)
-        p["offset"] = nxt
-        for ev in events or []:
+        # read_events stops after READ_CHUNK (4 MB): the log is read less often now, so a big backlog (screenshots,
+        # long tool outputs) is read in several calls - else the final status misses the last steps
+        chunk = getattr(svc, "READ_CHUNK", 4 * 1024 * 1024)
+        events = []
+        for _ in range(16):
+            off = p.get("offset", 0)
+            try:
+                got, nxt = await _svc(svc.read_events, sid, off)
+            except Exception:
+                break
+            p["offset"] = nxt
+            events += got or []
+            if not isinstance(nxt, int) or nxt - off <= chunk // 2:
+                break
+        for ev in events:
             if ev.get("type") == "tool_use":
                 inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
                 if ev.get("kind") == "todo" and isinstance(inp.get("todos"), list):
