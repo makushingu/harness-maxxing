@@ -129,6 +129,17 @@ def label(s: dict) -> str:
     return session_label(s)
 
 
+def group_label(path: str) -> str:
+    """The group of a session's place (apps with Channel.groups): its project, with the project's emoji
+    ("🛒 acme"); "" outside a project (the place stays with the report places)."""
+    from ..telegram.gateway import _TOPIC_RE, _emoji
+    m = _TOPIC_RE.match((path or "").strip("/"))
+    if not m:
+        return ""
+    e = _emoji(m.group(1))
+    return ((f"{e} " if e else "") + m.group(1))[:100]
+
+
 def topic_label(path: str) -> str:
     from .core import topic_label as tl
     return tl(path)
@@ -270,7 +281,7 @@ class Sync:
         return self._batch
 
     async def _sync(self, ch: Channel, batch: bool = False) -> dict:
-        res: dict[str, Any] = {"created": 0, "renamed": 0, "closed": 0, "error": ""}
+        res: dict[str, Any] = {"created": 0, "renamed": 0, "closed": 0, "moved": 0, "error": ""}
         cid = ch.id
         st = await asyncio.to_thread(store.settings, cid)
         state = await asyncio.to_thread(store.load, cid)
@@ -351,8 +362,21 @@ class Sync:
                 if res["created"] > 3:
                     await asyncio.sleep(CREATE_PAUSE)
                 continue
+            stale = False                              # its name must change though the title did not
+            if ch.groups and t.get("own"):           # its project's group (a place of an older version, a renamed
+                try:                                   # project: moved, never made again) - then named without it
+                    if await ch.regroup(t["chat"], t["thread"], group_label(s.get("path") or "")):
+                        res["moved"] += 1
+                        stale = True
+                    stale = stale or not ch.named(t["thread"], name)
+                except ChannelError as e:
+                    if e.code in SLOW:
+                        self.schedule(cid, RETRY_SLOW)
+                        res["error"] = str(e)
+                        break
+                    log.info("messaging %s: place not moved to its project: %s", cid, e)
             old = t.get("title") or ""
-            if old == name or (old and _name_text(old) == _name_text(name)):
+            if not stale and (old == name or (old and _name_text(old) == _name_text(name))):
                 continue
             wait = RENAME_EVERY - (time.time() - float(t.get("renamed") or 0))
             if wait > 0:
@@ -373,6 +397,11 @@ class Sync:
                     break
                 log.info("messaging %s: place not renamed: %s", cid, e)   # not retried until the name changes again
             await asyncio.to_thread(store.set_thread, cid, sid, t["chat"], t["thread"], name, time.time())
+        if ch.groups and not res["error"]:            # the groups left empty go (an archived session's project)
+            try:
+                await ch.tidy_groups(space, {group_label(s.get("path") or "") for s in wanted})
+            except ChannelError as e:
+                log.info("messaging %s: groups not tidied: %s", cid, e)
         if later != float("inf"):
             self.schedule(cid, later + 0.5)
         if res["error"]:
@@ -410,8 +439,9 @@ class Sync:
             if not sent:
                 return None
             first = sent[0]
+        group = {"group": group_label(s.get("path") or "")} if ch.groups else {}
         thread = await ch.new_thread(space, name, first, about=f"{topic_label(s.get('path') or '')}"
-                                                              + (f" · {url}" if url else ""))
+                                                              + (f" · {url}" if url else ""), **group)
         if not thread:
             return None
         self._refused.pop((ch.id, sid), None)
@@ -469,7 +499,8 @@ class Sync:
                     if not sent:
                         return None
                     first = sent[0]
-                thread = await ch.new_thread(space, name, first, about="Harness Maxxing")
+                thread = await ch.new_thread(space, name, first, about="Harness Maxxing",
+                                             **({"group": ""} if ch.groups else {}))
             except ChannelError as e:
                 log.info("messaging %s: no %s place: %s", cid, kind, e)
                 return None

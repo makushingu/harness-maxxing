@@ -55,20 +55,27 @@ session has Notify on. A turn that came from the app itself, or from a scheduled
 
 | App | Option *Session places* | A session is | Closing it | At most |
 |---|---|---|---|---|
-| [Discord](#discord) | `channels` (default) | a private text channel in a "Harness Maxxing" category of your server | the channel is deleted | 45 |
+| [Discord](#discord) | `channels` (default) | a private text channel in the category of its project (the reports in a "Harness Maxxing" category) | the channel is deleted | 45 |
 | | `forum` | a post in a private forum "harness-maxxing" of that category | the post is archived and locked | 50 |
 | | `threads` | a thread in a server text channel | the thread is archived and locked | 50 |
 | [Slack](#slack) | `channels` (default) | a private channel (`hm-…`), you invited | the channel is archived | 50 |
 | | `threads` | a thread in your conversation with the bot | its first message is marked archived | 50 |
 | [Signal](#signal) | `groups` (default) | a Signal group (in your chat list) | you are removed, the bot leaves the group | 30 |
 | | `none` | no places: Simple or Mirror only | | |
-| [Matrix](#matrix) | `rooms` (default) | a room in a private space "Harness Maxxing" | the room leaves the space, you are removed, the bot leaves | 50 |
+| [Matrix](#matrix) | `rooms` (default) | a room in the space of its project, inside a private space "Harness Maxxing" | the room leaves the space, you are removed, the bot leaves | 50 |
 | | `threads` | a thread in your room with the bot | its first message is marked archived | 50 |
 | [Teams](#teams) | `posts` (default) | a post in one channel of a team | its first message is marked archived (a bot cannot delete posts) | 50 |
 | | `channels` | a standard channel of that team | the channel is deleted | 50 |
 | [WhatsApp](#whatsapp), [LINE](#line), [WeChat](#wechat) | | no places: Simple or Mirror only | | |
 
 The places are private: only the linked owners and the bot are in them (Teams: a channel is as private as its team).
+
+Grouped by project: on Discord (`channels`) each project gets its own category, and on Matrix (`rooms`) its own space
+inside "Harness Maxxing"; the report places (jobs, alerts, notifications, Jarvis) stay in "Harness Maxxing". A place
+made before, or one whose project was renamed, is moved there (the same channel or room, its history kept), and a
+project category or space that no open session uses any more is removed. The other apps have nothing a bot can group
+places in: Slack sections, Signal folders and Telegram have no API for it, Teams channels have no folders, and
+WhatsApp, LINE and WeChat have no places at all.
 
 **WhatsApp, LINE and WeChat** have no threads, and a bot cannot create private groups there, so they keep one
 conversation: the **Threads** mode is not offered. **Mirror** works: each turn made elsewhere is copied into that
@@ -91,9 +98,12 @@ have it: open the invite link of Settings -> Messaging -> Discord again and acce
 - **Server id**: only when the bot is in several servers, the one where the session channels go (Discord: right click
   the server -> Copy Server ID, with Developer Mode on).
 - **Session places**: `channels` (one private channel per session, like Telegram's threads), `forum` or `threads`.
-  @everyone cannot see the category nor its channels; the bot and you can. A channel you create yourself in the
-  category becomes the place of a new session. Discord allows 50 channels per category: 45 sessions, the rest for
-  the report channels.
+  Each project gets a private category (named like the project, with its emoji), its sessions' channels inside
+  without the project in their name (`blog-plan-the-launch`); the report channels are in the "Harness Maxxing"
+  category. @everyone cannot see these categories nor their channels; the bot and you can. A channel you create
+  yourself in the "Harness Maxxing" category becomes the place of a new session; a session channel you move out of
+  these categories stays where you put it. At most 45 sessions get a channel (the most recent), so no category goes
+  over Discord's 50 channels.
 - **Thread channel id**: `threads` only, the server text channel the session threads open in (empty: the home
   conversation, which must then be a server channel: Discord has no threads in direct messages).
 
@@ -147,8 +157,8 @@ own account, start a direct message with the bot, **end-to-end encryption off**,
 Harness cannot read end-to-end encrypted rooms: in one, the bot posts one notice and ignores the room.
 
 - **Places** `rooms` (default): the bot creates a private space **Harness Maxxing** and invites you once: **accept
-  the invitation of the space**. Each session gets a room of that space, without encryption; join it from the space
-  (Element lists it there) or accept its invitation. Closing a session takes its room out of the space and removes
+  the invitation of the space**. Each project gets a space inside it (you are invited too), each session a room of
+  its project's space (named without the project), without encryption; join it from the space (Element lists it there) or accept its invitation. Closing a session takes its room out of the space and removes
   you (Element keeps it greyed with **Forget**, its history readable).
 - When your homeserver turns encryption on in every new private room, one room per session is not possible: the
   error says so; choose `threads` (or, on your own Synapse, change `encryption_enabled_by_default_for_room_type`).

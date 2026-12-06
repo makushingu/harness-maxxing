@@ -29,6 +29,11 @@ Session places (modes threads / mirror), option "places":
   with "Forget", its history readable), then the bot leaves and forgets it - no archived room lingers in the space.
   An owner leaving the room (after joining it), the bot kicked or the room deleted -> place_gone (a new room while
   the session is open). The space deleted / the bot out of it -> a new space, the places move there.
+  Grouped by project (Channel.groups): a session room sits in a sub-space of the project ("🛒 acme", an m.space made
+  on first use, child of "Harness Maxxing", owners invited), the report rooms in "Harness Maxxing" itself; the
+  rooms stay restricted to the members of "Harness Maxxing". A room of an older version, or of a renamed project,
+  moves (m.space.child / m.space.parent changed, never made again); an empty sub-space no session uses is left
+  like a closed room. State: space.groups {project: sub-space}, space.parents {room: its space when not the main}.
 - "threads" (caps.rooms off): one m.thread per session in the home room, hung from the intro message (place id = its
   event id "$..."). Rename / close = an edit (m.replace) of that root (title / "📦 ... (archived)"); the root redacted
   by the user (seen in /sync) -> place_gone.
@@ -54,7 +59,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .. import net, store
-from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
+from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent, without_project
 
 log = logging.getLogger("maxxing.messaging")
 
@@ -998,9 +1003,55 @@ class MatrixChannel(Channel):
                                 f"Matrix -> Places.", "forbidden")
         return e
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+    @property
+    def groups(self) -> bool:                             # type: ignore[override]
+        """Places "rooms": a sub-space per project (threads of the home room have no groups)."""
+        return self.place_kind == "rooms"
+
+    def _space_state(self) -> dict:
+        sp = store.load(CID).get("space")
+        return sp if isinstance(sp, dict) else {}
+
+    async def _set_space_state(self, key: str, fn: Any) -> None:
+        def change(d: dict) -> None:
+            sp = d.get("space")
+            if isinstance(sp, dict):
+                fn(sp.setdefault(key, {}))
+        await asyncio.to_thread(store.change, CID, change)
+
+    async def _subspace(self, chat: str, group: str) -> str:
+        """The sub-space of project `group` in the space `chat`: the one kept, else made (owners invited) and listed
+        in `chat`."""
+        sub = str((self._space_state().get("groups") or {}).get(group) or "")
+        if sub:
+            return sub
+        via = await self._server()
+        try:
+            got = await self._call("POST", "/_matrix/client/v3/createRoom", body={
+                "name": group[:255], "topic": "Harness Maxxing sessions of this project",
+                "preset": "private_chat", "visibility": "private", "invite": store.settings(CID)["owners"],
+                "creation_content": {"type": "m.space"},
+                "initial_state": [{"type": "m.space.parent", "state_key": chat,
+                                   "content": {"via": [via], "canonical": True}}],
+                "power_level_content_override": {"events_default": 100, "invite": 100}})
+        except ChannelError as e:
+            raise self._forbidden(self._slow(e), "a space") from None
+        sub = str(got.get("room_id") or "")
+        if not sub:
+            raise ChannelError("Matrix: the homeserver made no space", "no_space")
+        await self._set_space_state("groups", lambda g: g.__setitem__(group, sub))
+        try:
+            await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(chat)}/state/m.space.child/{_q(sub)}",
+                             body={"via": [via], "suggested": True})
+        except ChannelError as e:
+            log.info("messaging matrix: project space not listed (%s)", e.code)
+        return sub
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "",
+                         group: str = "") -> str | None:
         """Mode threads: a Matrix thread hangs from an event, the session's first message. Mode rooms (no `first`):
-        a private room in the space `chat`, restricted to its members, the owners invited."""
+        a private room in the space `chat` - in its project's sub-space `group` when given -, restricted to the
+        members of `chat`, the owners invited."""
         if first is not None:
             return first.msg_id or None
         if not chat.startswith("!"):
@@ -1010,9 +1061,11 @@ class MatrixChannel(Channel):
         via = await self._server()
         owners = store.settings(CID)["owners"]
         version, restricted = await self._room_version()
+        parent = await self._subspace(chat, group) if group else chat
         body: dict[str, Any] = {
-            "preset": "private_chat", "visibility": "private", "name": title[:255], "invite": owners,
-            "initial_state": [{"type": "m.space.parent", "state_key": chat,
+            "preset": "private_chat", "visibility": "private",
+            "name": (without_project(title) if group else title)[:255], "invite": owners,
+            "initial_state": [{"type": "m.space.parent", "state_key": parent,
                                "content": {"via": [via], "canonical": True}}]}
         if about:
             body["topic"] = about[:1000]
@@ -1041,8 +1094,10 @@ class MatrixChannel(Channel):
         if await self._encrypted(room):
             raise await self._refuse_e2ee(room)
         self._place_rooms[room] = chat
+        if parent != chat:
+            await self._set_space_state("parents", lambda p: p.__setitem__(room, parent))
         try:                                               # listed in the space (suggested: shown in its room list)
-            await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(chat)}/state/m.space.child/{_q(room)}",
+            await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(parent)}/state/m.space.child/{_q(room)}",
                              body={"via": [via], "suggested": True})
         except ChannelError as e:
             if e.code in GONE:                             # the space is gone: a new one, this room is dropped
@@ -1053,6 +1108,53 @@ class MatrixChannel(Channel):
                 raise ChannelError("Matrix: the space was deleted, a new one is made", "network") from None
             log.info("messaging matrix: room not listed in the space (%s)", e.code)   # still reachable by invite
         return room
+
+    async def regroup(self, chat: str, thread: str, group: str) -> bool:
+        """A session room goes to its project's sub-space (a room of an older version, a renamed project): listed
+        there, its canonical parent changed, out of the old space. The same room: its history stays."""
+        if not self.groups or not _is_room(thread) or not chat.startswith("!"):
+            return False
+        old = str((self._space_state().get("parents") or {}).get(thread) or chat)
+        new = await self._subspace(chat, group) if group else chat
+        if old == new:
+            return False
+        via = await self._server()
+        base = "/_matrix/client/v3/rooms/"
+        for i, (method, path, body) in enumerate((
+                ("PUT", f"{base}{_q(new)}/state/m.space.child/{_q(thread)}", {"via": [via], "suggested": True}),
+                ("PUT", f"{base}{_q(thread)}/state/m.space.parent/{_q(new)}", {"via": [via], "canonical": True}),
+                ("PUT", f"{base}{_q(thread)}/state/m.space.parent/{_q(old)}", {}),
+                ("PUT", f"{base}{_q(old)}/state/m.space.child/{_q(thread)}", {}))):
+            try:
+                await self._call(method, path, body=body)
+            except ChannelError as e:
+                e = self._slow(e)
+                if e.code in GONE:
+                    raise ChannelError("Matrix: this session's room is gone", "thread_gone") from None
+                if e.code in ("rate_limited", "network") or i == 0:   # not listed in its new space: not moved
+                    raise e from None
+                log.info("messaging matrix: room move step refused (%s)", e.code)
+
+        def setp(p: dict) -> None:
+            if new == chat:
+                p.pop(thread, None)
+            else:
+                p[thread] = new
+        await self._set_space_state("parents", setp)
+        return True
+
+    async def tidy_groups(self, chat: str, used: set[str]) -> None:
+        """Project sub-spaces no room and no open session uses: left like a closed room (out of "Harness Maxxing",
+        the owners removed, the bot leaves and forgets)."""
+        if not self.groups:
+            return
+        st = self._space_state()
+        inner = set((st.get("parents") or {}).values())
+        for group, sub in list((st.get("groups") or {}).items()):
+            if group in used or sub in inner:
+                continue
+            await self._drop_room(chat, sub, kick=store.settings(CID)["owners"])
+            await self._set_space_state("groups", lambda g, k=group: g.pop(k, None))
 
     async def _drop_room(self, space: str, room: str, kick: list[str]) -> None:
         """Out of the space, `kick` removed, the bot leaves and forgets. Limits stop it (tried again); a room
@@ -1115,6 +1217,8 @@ class MatrixChannel(Channel):
     async def rename_thread(self, chat: str, thread: str, title: str) -> None:
         """Rooms: the room's name. Threads: the root's first line becomes the new title."""
         if _is_room(thread):
+            if thread in (self._space_state().get("parents") or {}):   # in its project's space: no project
+                title = without_project(title)
             try:
                 await self._call("PUT", f"/_matrix/client/v3/rooms/{_q(thread)}/state/m.room.name/",
                                  body={"name": title[:255]})
@@ -1130,7 +1234,11 @@ class MatrixChannel(Channel):
         Threads: the root marked "📦 ... (archived)". A place already gone is not an error."""
         if _is_room(thread):
             self._place_rooms.pop(thread, None)
-            await self._drop_room(chat if chat.startswith("!") else "", thread, kick=store.settings(CID)["owners"])
+            parent = str((self._space_state().get("parents") or {}).get(thread) or chat)
+            await self._drop_room(parent if parent.startswith("!") else "", thread,
+                                  kick=store.settings(CID)["owners"])
+            if parent != chat:
+                await self._set_space_state("parents", lambda p: p.pop(thread, None))
             return
         try:
             await self._edit_root(chat, thread, lambda old: "📦 " + re.sub(r"^\s*🧵\s*", "", old)

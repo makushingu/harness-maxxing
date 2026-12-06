@@ -407,3 +407,50 @@ def test_switching_rooms_to_threads_closes_and_reopens(hs, monkeypatch):
     run(core.sync.sync_app("matrix"))
     t = store.thread_of("matrix", "s1")
     assert (t["chat"], t["thread"], t["kind"]) == (DM, "$intro", "threads")
+
+
+def test_rooms_grouped_in_a_sub_space_per_project(hs):
+    setup_places(hs, rooms=(SPACE, "!acme:hs.test", "!r1:hs.test", "!zeta:hs.test"))
+    ch = chan()
+    assert ch.groups
+    space = run(ch.space(DM))
+    rid = run(ch.new_thread(space, "🛒 acme/blog · Plan", None, group="🛒 acme"))
+    made = calls(hs, "POST", "/createRoom")
+    sub = made[1][1]
+    assert sub["creation_content"] == {"type": "m.space"} and sub["name"] == "🛒 acme" and sub["invite"] == [OWNER]
+    assert {"type": "m.space.parent", "state_key": SPACE, "content": {"via": ["hs.test"], "canonical": True}} \
+        in sub["initial_state"]
+    body = made[2][1]
+    assert body["name"] == "blog · Plan"                                         # no project inside its space
+    assert {"type": "m.space.parent", "state_key": "!acme:hs.test",
+            "content": {"via": ["hs.test"], "canonical": True}} in body["initial_state"]
+    rules = [e for e in body["initial_state"] if e["type"] == "m.room.join_rules"][0]["content"]
+    assert rules["allow"] == [{"type": "m.room_membership", "room_id": SPACE}]     # members of Harness Maxxing
+    child = [p for p, _ in calls(hs, "PUT", "/state/m.space.child/")]
+    assert child == [f"/_matrix/client/v3/rooms/{SPACE}/state/m.space.child/!acme:hs.test",
+                     f"/_matrix/client/v3/rooms/!acme:hs.test/state/m.space.child/{rid}"]
+    st = store.load("matrix")["space"]
+    assert st["groups"] == {"🛒 acme": "!acme:hs.test"} and st["parents"] == {rid: "!acme:hs.test"}
+    # the same project again: no new sub-space; already there: not moved
+    assert not run(ch.regroup(space, rid, "🛒 acme"))
+    # the project renamed: the room moves to a new sub-space, the old one is left once empty
+    n = len(hs.calls)
+    assert run(ch.regroup(space, rid, "zeta"))
+    moves = [(m, unquote(p), b) for m, p, b, _ in hs.calls[n:] if m == "PUT"]
+    assert (f"/_matrix/client/v3/rooms/!zeta:hs.test/state/m.space.child/{rid}") in [p for _, p, _ in moves]
+    assert (f"/_matrix/client/v3/rooms/{rid}/state/m.space.parent/!acme:hs.test", {}) in [(p, b) for _, p, b in moves]
+    assert store.load("matrix")["space"]["parents"] == {rid: "!zeta:hs.test"}
+    run(ch.rename_thread(space, rid, "zeta/blog · Plan B"))
+    assert calls(hs, "PUT", "/m.room.name/")[-1][1] == {"name": "blog · Plan B"}
+    run(ch.tidy_groups(space, {"zeta"}))
+    assert any(p.endswith("/rooms/!acme:hs.test/leave") for p, _ in calls(hs, "POST", "/leave"))
+    assert store.load("matrix")["space"]["groups"] == {"zeta": "!zeta:hs.test"}
+    # closed: out of its sub-space, the sub-space then goes
+    run(ch.close_thread(space, rid))
+    assert (f"/_matrix/client/v3/rooms/!zeta:hs.test/state/m.space.child/{rid}", {}) in calls(hs, "PUT", "/m.space.child/")
+    assert store.load("matrix")["space"]["parents"] == {}
+    run(ch.tidy_groups(space, set()))
+    assert store.load("matrix")["space"]["groups"] == {}
+    # threads mode: no groups
+    store.update("matrix", options={"places": "threads"})
+    assert not ch.groups

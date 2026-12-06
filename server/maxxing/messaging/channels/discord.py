@@ -52,7 +52,7 @@ from urllib.parse import quote
 import httpx
 
 from .. import net, store
-from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
+from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent, without_project
 
 log = logging.getLogger("maxxing.messaging")
 
@@ -177,9 +177,12 @@ def _name(user: dict) -> str:
     return str(user.get("global_name") or user.get("username") or "")
 
 
-def channel_name(title: str) -> str:
+def channel_name(title: str, grouped: bool = False) -> str:
     """A text channel name from a place title: Discord lowercases and refuses spaces, so "🛒 acme/blog · Plan" ->
-    "acme-blog-plan" (letters of every script kept, the rest one dash, 100 characters at most)."""
+    "acme-blog-plan" (letters of every script kept, the rest one dash, 100 characters at most). `grouped`: the channel
+    sits in its project's category, the project is not repeated ("blog-plan")."""
+    if grouped:
+        title = without_project(title)
     s = re.sub(r"[\W_]+", "-", unicodedata.normalize("NFKC", title or "").lower())
     return s.strip("-")[:100].strip("-") or "session"
 
@@ -204,6 +207,11 @@ class DiscordChannel(Channel):
     docs = "messaging.md#discord"
     caps = _PlacesCaps()                                   # type: ignore[assignment]
 
+    @property
+    def groups(self) -> bool:                             # type: ignore[override]
+        """Places "channels": a category per project (forum posts and threads have no categories)."""
+        return self.places == "channels"
+
     def __init__(self, core: Any):
         super().__init__(core)
         self._http: httpx.AsyncClient | None = None
@@ -226,6 +234,8 @@ class DiscordChannel(Channel):
         self._order = net.Serial(self.spawn)            # messages of one channel reach the core in order
         self._parents: dict[str, str] = {}              # guild channel id -> its category / forum (places)
         self._spaces: set[str] | None = None            # ids of our category and forum (None: not read from the state)
+        self._names: dict[str, str] = {}                # channel id -> its name (gateway, our creates / renames)
+        self._groups: dict[str, str] | None = None      # project -> its category id (places["groups"]; None: unread)
         self._space: tuple[str, str, str, float] | None = None   # (places, server option, space id, checked at)
         self._ctx: dict[str, Any] = {}                  # guild + overwrites of the last space(): new channels get them
         self._closing: set[str] = set()                 # places deleted by us: their CHANNEL_DELETE is no news
@@ -530,6 +540,8 @@ class DiscordChannel(Channel):
             return
         cid = str(c["id"])
         self._kinds[cid] = kind
+        if c.get("name") is not None:
+            self._names[cid] = str(c["name"])
         if c.get("parent_id"):
             self._parents[cid] = str(c["parent_id"])
         else:
@@ -551,9 +563,34 @@ class DiscordChannel(Channel):
             self._spaces.discard(channel_id)            # type: ignore[union-attr]
             self._space = None
             return
+        if channel_id in self._group_ids():             # a project's category: made again when a place needs it
+            self._forget_group(channel_id)
+            return
         sync = getattr(self.core, "sync", None)
         if sync is not None:
             self.spawn(sync.place_gone(CID, channel_id), "discord-place-gone")
+
+    def _group_map(self) -> dict[str, str]:
+        if self._groups is None:
+            g = (store.load(CID).get("places") or {}).get("groups")
+            self._groups = {str(k): str(v) for k, v in g.items() if v} if isinstance(g, dict) else {}
+        return self._groups
+
+    def _group_ids(self) -> set[str]:
+        return set(self._group_map().values())
+
+    def _forget_group(self, cat: str) -> None:
+        names = [k for k, v in self._group_map().items() if v == cat]
+        for k in names:
+            self._group_map().pop(k, None)
+
+        def fn(d: dict) -> None:
+            g = (d.get("places") or {}).get("groups")
+            if isinstance(g, dict):
+                for k in names:
+                    g.pop(k, None)
+        if names:
+            store.change(CID, fn)
 
     def _space_ids(self) -> set[str]:
         """Our category and forum (read once from the state: messages in their channels are places)."""
@@ -582,6 +619,10 @@ class DiscordChannel(Channel):
         parent = self._parents.get(channel_id)
         if parent and parent in self._space_ids():
             return parent, channel_id
+        if parent and parent in self._group_ids():      # a session channel in its project's category
+            cat = str((store.load(CID).get("places") or {}).get("category") or "")
+            if cat:
+                return cat, channel_id
         return channel_id, None
 
     async def to_incoming(self, d: dict) -> Incoming | None:
@@ -889,7 +930,9 @@ class DiscordChannel(Channel):
             key = forum
         new = {"guild": guild, "category": cat, "forum": forum}
         if new != {k: saved.get(k, "") for k in new}:
-            await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("places", new))
+            groups = saved.get("groups") if isinstance(saved.get("groups"), dict) else {}   # {} for another server
+            await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("places", {**new, "groups": groups}))
+            self._groups = None
         self._spaces = {v for v in (cat, forum) if v}
         if forum:
             self._kinds[forum], self._parents[forum] = FORUM, cat
@@ -897,20 +940,23 @@ class DiscordChannel(Channel):
         self._space = (places, server, key, time.monotonic())
         return key
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
-        """Open a session's place in `chat` (= space()): a private channel of the category, a post of the forum, or
-        a public thread hung from the session's first message (server text / announcement channels only)."""
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "",
+                         group: str = "") -> str | None:
+        """Open a session's place in `chat` (= space()): a private channel - in the category of its project `group`
+        (the "Harness Maxxing" category for the report places) -, a post of the forum, or a public thread hung from
+        the session's first message (server text / announcement channels only)."""
         places = self.places
         if places == "channels":
             if self._ctx.get("category") != chat:
                 await self.space("")
-            body = {"name": channel_name(title), "type": TEXT, "parent_id": chat, "topic": (about or "")[:1024],
-                    "permission_overwrites": self._ctx["overwrites"]}
+            parent = await self._group_category(group) if group else chat
+            body = {"name": channel_name(title, bool(group)), "type": TEXT, "parent_id": parent,
+                    "topic": (about or "")[:1024], "permission_overwrites": self._ctx["overwrites"]}
             c = await self._call("create a session channel", "POST", f"/guilds/{self._ctx['guild']}/channels",
                                  json=body)
             cid = str(c.get("id") or "")
             if cid:
-                self._kinds[cid], self._parents[cid] = TEXT, chat
+                self._kinds[cid], self._parents[cid], self._names[cid] = TEXT, parent, body["name"]
             return cid or None
         if places == "forum":
             # a forum post is created with its first message: the title and the topic (the intro follows inside)
@@ -936,6 +982,83 @@ class DiscordChannel(Channel):
             self._threads[tid], self._kinds[tid] = chat, 11
         return tid or None
 
+    async def _group_category(self, group: str) -> str:
+        """The private category of project `group`: the one kept (still there), else made, with the overwrites of
+        the "Harness Maxxing" category (never one of the server's found by name: it is ours to delete when empty)."""
+        cat = self._group_map().get(group, "")
+        if cat:
+            if cat in self._kinds:                      # known from the gateway (deleted -> _gone forgot it)
+                if self._kinds[cat] == CATEGORY:
+                    return cat
+            else:
+                try:
+                    if await self._kind(cat) == CATEGORY:
+                        return cat
+                except ChannelError as e:
+                    if e.code != "not_found":
+                        raise
+            self._forget_group(cat)
+        if not self._ctx:
+            await self.space("")
+        c = await self._call(f"create the category \"{group[:40]}\"", "POST", f"/guilds/{self._ctx['guild']}/channels",
+                             json={"name": group[:100], "type": CATEGORY,
+                                   "permission_overwrites": self._ctx["overwrites"]})
+        cat = str(c.get("id") or "")
+        if not cat:
+            raise ChannelError("Discord did not create the project category.", "error")
+        self._kinds[cat] = CATEGORY
+        self._group_map()[group] = cat
+
+        def fn(d: dict) -> None:
+            d.setdefault("places", {}).setdefault("groups", {})[group] = cat
+        await asyncio.to_thread(store.change, CID, fn)
+        return cat
+
+    async def regroup(self, chat: str, thread: str, group: str) -> bool:
+        """A session channel goes to its project's category (a channel of an older version, in "Harness Maxxing"; a
+        renamed project). Moved, never made again: its history stays; it keeps its own overwrites."""
+        if self.places != "channels":
+            return False
+        try:
+            if await self._kind(thread) != TEXT:
+                return False
+        except ChannelError as e:
+            if e.code == "not_found":
+                return False
+            raise
+        mine = self._parents.get(thread, "")
+        target = await self._group_category(group) if group else chat
+        if mine == target or (mine and mine != chat and mine not in self._group_ids()):
+            return False                                # there, or moved by hand out of our categories: left there
+        await self._call("move a session channel to its project", "PATCH", f"/channels/{thread}",
+                         json={"parent_id": target})
+        self._parents[thread] = target
+        return True
+
+    def named(self, thread: str, title: str) -> bool:
+        """A session channel in a project category is named without the project; unknown name -> True."""
+        cur = self._names.get(thread)
+        if cur is None or self._kinds.get(thread) != TEXT:
+            return True
+        return cur == channel_name(title, self._parents.get(thread, "") in self._group_ids())
+
+    async def tidy_groups(self, chat: str, used: set[str]) -> None:
+        """The project categories we made that no longer hold a session channel and no open session uses: deleted
+        (a category only - never a channel)."""
+        if self.places != "channels":
+            return
+        for group, cat in list(self._group_map().items()):
+            if group in used or any(p == cat for p in self._parents.values()):
+                continue
+            try:
+                await self._call("delete an empty project category", "DELETE", f"/channels/{cat}")
+            except ChannelError as e:
+                if e.code != "not_found":
+                    raise
+            self._closing.add(cat)                      # its deletion event is ours
+            self._forget_group(cat)
+            self._kinds.pop(cat, None)
+
     async def rename_thread(self, chat: str, thread: str, title: str) -> None:
         """A channel takes a channel name, a thread / post the title as is. Discord allows 2 renames of a channel per
         10 minutes: a longer wait is refused at once ("rate_limited": the pass goes on, the next one retries)."""
@@ -943,10 +1066,12 @@ class DiscordChannel(Channel):
         if kind is None:
             cat = self._ctx.get("category") or str((store.load(CID).get("places") or {}).get("category") or "")
             kind = TEXT if cat and chat == cat else 11
-        name = channel_name(title) if kind == TEXT else (title or "Harness")[:100]
+        grouped = self._parents.get(thread, "") in self._group_ids()
+        name = channel_name(title, grouped) if kind == TEXT else (title or "Harness")[:100]
         try:
             await self._call("rename a session place", "PATCH", f"/channels/{thread}", json={"name": name},
                              max_wait=RENAME_WAIT)
+            self._names[thread] = name
         except ChannelError as e:
             if e.code == "not_found":
                 raise ChannelError("Discord: this session's place was deleted.", "thread_gone") from None
@@ -973,7 +1098,7 @@ class DiscordChannel(Channel):
                 # locking needs Manage Threads; archiving a thread of its own does not
                 await self._api("PATCH", f"/channels/{thread}", json={"archived": True})
             return
-        if kind != TEXT or self._parents.get(thread) != chat:
+        if kind != TEXT or (self._parents.get(thread) != chat and self._parents.get(thread) not in self._group_ids()):
             log.info("discord: %s is not a session channel of %s, left as is", thread, chat)
             return
         self._closing.add(thread)

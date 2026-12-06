@@ -10,6 +10,8 @@ What a platform cannot do is declared in `caps` (no threads, no edits, no button
 """
 from __future__ import annotations
 
+import re
+
 import abc
 import asyncio
 import dataclasses
@@ -201,9 +203,34 @@ class Channel(abc.ABC):
         """The session was archived or deleted (or the mode went back to "simple"): delete / archive its place.
         A place already gone is not an error."""
 
+    def named(self, thread: str, title: str) -> bool:
+        """Does place `thread` already carry the name made from `title`? (groups: a place moved into its project's
+        group loses the project from its name). True when unknown: renamed only when the title changes."""
+        return True
+
+    # Places grouped by project (Discord: a category per project). `groups` = the adapter does it: new_thread is then
+    # given `group=` (the project, "" for the report places), regroup() moves an open place, tidy_groups() removes
+    # the groups left empty.
+    groups = False
+
+    async def regroup(self, chat: str, thread: str, group: str) -> bool:
+        """Put place `thread` in `group` (created when missing); True when it moved. Not an error when it is there."""
+        return False
+
+    async def tidy_groups(self, chat: str, used: set[str]) -> None:
+        """Remove the groups the sync made that are empty and no longer used."""
+
     def place_link(self, chat: str, thread: str) -> str:
         """How to point at a session place in a message ("<#id>" on Discord...); "" when the app has none."""
         return ""
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
         """A reaction on a message (status of a turn on platforms without edits)."""
+
+
+_PROJECT_PART = re.compile(r"^[^/·]*/(?=[^/]* · )")
+
+
+def without_project(title: str) -> str:
+    """A place title inside its project's group: "🛒 acme/blog · Plan" -> "blog · Plan" (other titles as they are)."""
+    return _PROJECT_PART.sub("", title or "", count=1)
