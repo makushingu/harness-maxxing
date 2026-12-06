@@ -63,8 +63,7 @@ def match(phrase: str, heard: str) -> tuple[bool, str]:
             break
         if all(difflib.SequenceMatcher(None, w, g).ratio() >= WORD_RATIO for w, g in zip(want, got)):
             end = start + len(want)
-            rest = " ".join(raw[end:]) if len(raw) == len(words) else " ".join(words[end:])
-            return True, rest.strip(" ,.;:!?-")
+            return True, _after(raw, words, end).strip(" ,.;:!?-")
     # Whisper may glue two words ("heyharness") or split one ("har ness"): the phrase without spaces against the
     # first one to len(want) + 1 words heard, without spaces
     want_flat = "".join(want)
@@ -73,6 +72,22 @@ def match(phrase: str, heard: str) -> tuple[bool, str]:
                 difflib.SequenceMatcher(None, want_flat, "".join(words[:n])).ratio() >= 0.88:
             return True, " ".join(words[n:])
     return False, ""
+
+
+def _after(raw: list[str], words: list[str], n: int) -> str:
+    """The words heard after the first n normalized ones, as written (a lone dash or a "what's" counts as zero or two
+    normalized words, so the raw words are counted one by one); the normalized words when n falls inside one."""
+    count = 0
+    for i, w in enumerate(raw):
+        k = len(norm(w).split())
+        if not k:
+            continue
+        if count == n:
+            return " ".join(raw[i:])
+        count += k
+        if count > n:
+            return " ".join(words[n:])
+    return ""
 
 
 def ready() -> tuple[bool, str | None]:
