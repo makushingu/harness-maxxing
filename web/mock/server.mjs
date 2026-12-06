@@ -2019,17 +2019,28 @@ const MSG_DEFS = { // fields and caps as the real adapters (server/maxxing/messa
   whatsapp: { name: 'WhatsApp', caps: { threads: false, buttons: true, edit: false, voice_out: true }, webhook: true,
     fields: [F('mode', 'Connection', { kind: 'select', options: ['cloud', 'web'], placeholder: 'cloud', help: 'cloud = official WhatsApp Cloud API of Meta (recommended). web = your own number as a linked device by QR code (unofficial).' }), F('phone_id', 'Phone number ID', { required: false, placeholder: '123456789012345' }),
       F('token', 'Access token', { secret: true, kind: 'password', required: false }), F('app_secret', 'App secret', { secret: true, kind: 'password', required: false }), F('verify_token', 'Webhook verify token', { secret: true, kind: 'password', required: false, help: 'Cloud API: leave empty, Harness makes one and shows it below.' })] },
-  discord: { name: 'Discord', caps: { threads: true, buttons: true, edit: true, voice_out: false }, fields: [F('token', 'Bot token', { secret: true, kind: 'password', placeholder: 'MTEx…', help: 'Developer Portal -> Bot -> Reset Token' })] },
-  slack: { name: 'Slack', caps: { threads: true, buttons: true, edit: true, voice_out: false }, fields: [F('bot_token', 'Bot token', { secret: true, kind: 'password', placeholder: 'xoxb-…' }), F('app_token', 'App-level token', { secret: true, kind: 'password', placeholder: 'xapp-…' })] },
+  discord: { name: 'Discord', caps: { threads: true, buttons: true, edit: true, voice_out: false }, places: ['channels', 'forum', 'threads'], fields: [F('token', 'Bot token', { secret: true, kind: 'password', placeholder: 'MTEx…', help: 'Developer Portal -> Bot -> Reset Token' }),
+    F('places', 'Session places', { kind: 'select', options: ['channels', 'forum', 'threads'], required: false, help: 'Modes threads / mirror: channels = one private channel per session in a "Harness Maxxing" category of your server; forum = one post per session in a private forum; threads = one thread per session in a server channel.' }),
+    F('server', 'Server id', { required: false, placeholder: '123456789012345678', help: 'Only when the bot is in several servers: the one where the session channels go (Discord: right-click the server -> Copy Server ID, with Developer Mode on).' }),
+    F('channel', 'Thread channel id', { required: false, placeholder: '123456789012345678', help: 'Places "threads" only: the server text channel the session threads open in.' })] },
+  slack: { name: 'Slack', caps: { threads: true, buttons: true, edit: true, voice_out: false }, places: ['channels', 'threads'], fields: [F('bot_token', 'Bot token', { secret: true, kind: 'password', placeholder: 'xoxb-…' }), F('app_token', 'App-level token', { secret: true, kind: 'password', placeholder: 'xapp-…' }),
+    F('places', 'Session places', { kind: 'select', options: ['channels', 'threads'], required: false, help: 'Modes Threads and Mirror: a private channel per session (channels, the default) or a thread per session in your conversation with the bot (threads).' })] },
   signal: { name: 'Signal', caps: { threads: false, buttons: false, edit: false, voice_out: true }, fields: [F('mode', 'Connection', { kind: 'select', options: ['link', 'register'], placeholder: 'link', required: false }), F('number', 'Phone number', { required: false, placeholder: '+33612345678' }),
-    F('captcha', 'Captcha', { secret: true, kind: 'password', required: false }), F('code', 'Verification code', { secret: true, required: false, placeholder: '123456' }), F('pin', 'Registration lock PIN', { secret: true, kind: 'password', required: false })] },
-  teams: { name: 'Microsoft Teams', caps: { threads: true, buttons: true, edit: true, voice_out: false }, webhook: true, fields: [F('app_id', 'Microsoft App ID', { placeholder: '00000000-0000-0000-0000-000000000000' }), F('app_password', 'Client secret', { secret: true, kind: 'password' }), F('tenant_id', 'Tenant ID', { placeholder: '00000000-0000-0000-0000-000000000000' })] },
-  matrix: { name: 'Matrix', caps: { threads: true, buttons: false, edit: true, voice_out: true }, fields: [F('homeserver', 'Homeserver', { placeholder: 'https://matrix.org' }), F('user_id', 'Bot user id', { placeholder: '@harness-bot:matrix.org' }), F('token', 'Access token', { secret: true, kind: 'password', required: false, placeholder: 'syt_…' }), F('password', 'Password', { secret: true, kind: 'password', required: false })] },
+    F('captcha', 'Captcha', { secret: true, kind: 'password', required: false }), F('code', 'Verification code', { secret: true, required: false, placeholder: '123456' }), F('pin', 'Registration lock PIN', { secret: true, kind: 'password', required: false }),
+    F('places', 'Session places', { kind: 'select', options: ['groups', 'none'], placeholder: 'groups', required: false, help: 'groups = in the threads / mirror modes, a Signal group per open session (at most 40, each one in your chat list). none = one conversation only.' })], places: ['groups', 'none'] },
+  teams: { name: 'Microsoft Teams', caps: { threads: true, buttons: true, edit: true, voice_out: false }, webhook: true, fields: [F('app_id', 'Microsoft App ID', { placeholder: '00000000-0000-0000-0000-000000000000' }), F('app_password', 'Client secret', { secret: true, kind: 'password' }), F('tenant_id', 'Tenant ID', { placeholder: '00000000-0000-0000-0000-000000000000' }),
+    F('places', 'Session places', { kind: 'select', options: ['posts', 'channels'], required: false, help: 'Modes threads / mirror. posts: a post per session in one team channel. channels: a channel per session in that team.' }),
+    F('channel', 'Channel for the sessions', { required: false, placeholder: 'https://teams.microsoft.com/l/channel/…', help: "Optional: the channel's link (... next to the channel -> Get link to channel)." })], places: ['posts', 'channels'] },
+  matrix: { name: 'Matrix', caps: { threads: true, buttons: false, edit: true, voice_out: true }, fields: [F('homeserver', 'Homeserver', { placeholder: 'https://matrix.org' }), F('user_id', 'Bot user id', { placeholder: '@harness-bot:matrix.org' }), F('token', 'Access token', { secret: true, kind: 'password', required: false, placeholder: 'syt_…' }), F('password', 'Password', { secret: true, kind: 'password', required: false }),
+    F('places', 'Places', { kind: 'select', options: ['rooms', 'threads'], required: false, help: 'Modes threads / mirror: "rooms" = one room per session in a private space "Harness Maxxing"; "threads" = one thread per session in your conversation with the bot.' })], places: ['rooms', 'threads'] },
   line: { name: 'LINE', caps: { threads: false, buttons: true, edit: false, voice_out: false }, webhook: true, fields: [F('token', 'Channel access token', { secret: true, kind: 'password' }), F('channel_secret', 'Channel secret', { secret: true, kind: 'password' })] },
   wechat: { name: 'WeChat', caps: { threads: false, buttons: false, edit: false, voice_out: false }, fields: [F('verify_code', 'Number shown in WeChat', { required: false, placeholder: '123456', help: 'Only when WeChat shows a number after the scan: type it here and save again.' })] },
 }
 const MSG = Object.fromEntries(Object.keys(MSG_DEFS).map((id) => [id, { enabled: false, owners: [], home_name: '', mode: 'simple', notify: { alerts: true, crons: false, system: true, agents: false }, two_factor: false, options: {}, secrets: {}, link: null }]))
-Object.assign(MSG.discord, { enabled: true, owners: ['42'], home_name: 'alex (DM)', options: {}, secrets: { token: 'x' } })
+Object.assign(MSG.discord, { enabled: true, owners: ['42'], home_name: 'alex (DM)', mode: 'threads', options: { places: 'channels' }, secrets: { token: 'x' },
+  sync_error: 'Discord refused to create a channel (403 Missing Permissions): give the bot the Manage Channels permission in your server, or pick the places "threads".' })
+Object.assign(MSG.signal, { enabled: true, owners: ['+33600000000'], home_name: 'Alex (+33 6 00 00 00 00)', mode: 'threads', options: { mode: 'link', places: 'groups' } })
+Object.assign(MSG.whatsapp, { enabled: true, owners: ['33600000000'], home_name: 'Alex', mode: 'mirror', options: { mode: 'cloud', phone_id: '123456789012345' }, secrets: { token: 'x', app_secret: 'y', verify_token: 'z' } })
 Object.assign(MSG.slack, { enabled: true, secrets: { bot_token: 'x', app_token: 'y' } })
 function msgSetup(id) {
   const st = MSG[id]
@@ -2045,6 +2056,15 @@ function msgSetup(id) {
   if (id === 'wechat') return { state: st.enabled ? 'waiting_scan' : 'not_connected', qr: st.enabled ? 'https://liteapp.weixin.qq.com/q/mock' : '', error: '', steps: ['On your phone, open WeChat and scan this QR code.', 'Confirm in WeChat.'], account: '' }
   return {}
 }
+function msgCaps(id) {
+  const d = MSG_DEFS[id], p = MSG[id].options.places || (d.places || [])[0]
+  if (id === 'discord') return { ...d.caps, rooms: p !== 'threads' }
+  if (id === 'slack') return { ...d.caps, rooms: p === 'channels' }
+  if (id === 'matrix') return { ...d.caps, rooms: p === 'rooms' }
+  if (id === 'teams') return { ...d.caps, rooms: p === 'channels' }
+  if (id === 'signal') return { ...d.caps, threads: p === 'groups', rooms: true }
+  return { ...d.caps, rooms: false }
+}
 function msgView(id) {
   const d = MSG_DEFS[id], st = MSG[id]
   const fields = d.fields.map((f) => ({ ...f, set: f.secret ? !!st.secrets[f.key] : st.options[f.key] != null && st.options[f.key] !== '' }))
@@ -2053,7 +2073,7 @@ function msgView(id) {
   const link = st.link && st.link.expires * 1000 > Date.now() ? st.link : null
   return { id, name: d.name, enabled: st.enabled, linked: st.owners.length > 0, home_name: st.home_name, mode: st.mode, notify: st.notify, two_factor: st.two_factor, options: st.options, link,
     fields, configured, running: st.enabled && configured, health: st.enabled && configured ? { ok: id !== 'slack', error: id === 'slack' ? 'invalid_auth: the bot token was revoked' : '', seen: Date.now() / 1000 - 40 } : null,
-    webhook: !!d.webhook, docs: `messaging.md#${id}`, setup: msgSetup(id), caps: d.caps }
+    webhook: !!d.webhook, docs: `messaging.md#${id}`, setup: msgSetup(id), caps: msgCaps(id), sync_error: st.sync_error || '' }
 }
 const msgId = (cid) => { if (!MSG_DEFS[cid]) fail(404, 'not_found', `No messaging app '${cid}'`); return cid }
 R('GET', '/api/messaging', () => ({ apps: Object.keys(MSG_DEFS).map(msgView) }))
@@ -2077,6 +2097,7 @@ R('PUT', '/api/messaging/:cid/setup', async ({ params, body }) => {
 })
 R('PUT', '/api/messaging/:cid/settings', ({ params, body }) => {
   const id = msgId(params.cid), st = MSG[id]
+  if (body.mode === 'threads' && !msgCaps(id).threads) fail(409, 'no_threads', 'This app has no threads: use mirror')
   if (body.mode) st.mode = body.mode
   if (body.notify) Object.assign(st.notify, body.notify)
   if (body.options) Object.assign(st.options, body.options)
@@ -2093,7 +2114,7 @@ R('POST', '/api/messaging/:cid/link', ({ params }) => {
 })
 R('POST', '/api/messaging/:cid/test', ({ params }) => { const id = msgId(params.cid); if (!MSG[id].owners.length) fail(409, 'not_linked', 'Link the app first'); return { ok: true } })
 R('POST', '/api/messaging/:cid/restart', ({ params }) => ({ ok: msgView(msgId(params.cid)).configured }))
-R('DELETE', '/api/messaging/:cid', ({ params }) => { const id = msgId(params.cid); Object.assign(MSG[id], { enabled: false, owners: [], home_name: '', options: {}, secrets: {}, link: null, two_factor: false }); bus('messaging'); return { ok: true } })
+R('DELETE', '/api/messaging/:cid', ({ params }) => { const id = msgId(params.cid); Object.assign(MSG[id], { enabled: false, owners: [], home_name: '', options: {}, secrets: {}, link: null, two_factor: false, mode: 'simple', sync_error: '' }); bus('messaging'); return { ok: true } })
 
 /* ---- backup */
 function backupStatus() {

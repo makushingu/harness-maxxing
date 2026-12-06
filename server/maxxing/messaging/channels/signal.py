@@ -19,6 +19,20 @@ Two setup modes (field "mode"):
 - "register": a dedicated number registered by signal-cli itself (number -> captcha when Signal asks for one ->
   the SMS code -> verify).
 
+Session places (modes "threads" / "mirror", option "places"): Signal has no threads, so each open session gets a
+Signal GROUP of its own (caps.rooms; at most MAX_GROUPS, each one shows in the phone's chat list):
+- "groups" (default): `updateGroup` creates it (name = the session title cut to Signal's 32 characters, description =
+  where it lives and its web link, only admins may add members), `updateGroup` renames it, closing removes the owner
+  then `quitGroup` (delete). Members: the bot's account and the owner when they are two accounts (a second number, or
+  "register"); with the owner's own account (link + Note to Self) the group has no other member, and what the owner
+  writes there reaches signal-cli as SYNC messages (sentMessage + groupInfo): accepted for our groups only - the
+  owner's other groups are never read nor answered.
+- "none": one conversation only (caps.threads off: no thread mode; the mirror copies into that conversation).
+The places' space is the fixed key SPACE (no real conversation); a place id is "group:<groupId>". A send / rename to a
+group the bot is no longer in raises "thread_gone" (the core opens a new one); a group update in one of our groups
+(the owner left, the group was deleted) is checked with `listGroups` and reported to the sync (`place_gone`).
+The JSON-RPC parameter names are signal-cli's CLI options in camelCase, gathered in the RPC_* constants.
+
 Privacy: people who are not the owner never get an answer (no "how to link" reply to the contacts of a linked personal
 account): only a message carrying the pending link code reaches the core. Attachments signal-cli downloads are moved
 into the topic when used and the others deleted after ATTACH_KEEP. Phone numbers are never logged in full.
@@ -75,6 +89,24 @@ _ATTACH_ID = re.compile(r"^[A-Za-z0-9._-]{1,200}$")
 _TS = re.compile(r"\d{1,20}")
 _LINK_CODE = re.compile(r"HM-\d{6}", re.I)
 NOT_CONNECTED = "Signal is not connected"
+# session places (Signal groups)
+SPACE = "signal:sessions"          # the key of the places' space: no real conversation behind it
+PLACES = ("groups", "none")
+MAX_GROUPS = 30                    # every group shows in the phone's chat list: fewer than Discord channels
+GROUP_NAME_MAX = 32                # Signal's limit on a group name
+GROUP_ABOUT_MAX = 480              # ... and on its description
+GROUP_CHECK_EVERY = 5.0            # one listGroups per group update burst
+# signal-cli JSON-RPC parameter names (its CLI options in camelCase): the one place to fix them
+RPC_GROUP_ID = "groupId"           # updateGroup / quitGroup / send / listGroups: -g, --group-id
+RPC_NAME = "name"                  # updateGroup -n, --name
+RPC_ABOUT = "description"          # updateGroup -d, --description
+RPC_MEMBERS = "member"             # updateGroup -m, --member (a list)
+RPC_REMOVE = "removeMember"        # updateGroup -r, --remove-member (a list)
+RPC_ADD_PERM = "setPermissionAddMember"   # updateGroup --set-permission-add-member every-member|only-admins
+RPC_DELETE = "delete"              # quitGroup --delete: its local data too
+# signal-cli's refusals for a group the account left / never had (NotAGroupMemberException, GroupNotFoundException)
+_GONE = ("not a member", "notagroupmember", "group not found", "groupnotfound", "unknown group", "invalid group id",
+         "group does not exist")
 _EXT = {"audio/aac": ".aac", "audio/mp4": ".m4a", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "image/jpeg": ".jpg",
         "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "video/mp4": ".mp4",
         "application/pdf": ".pdf", "text/plain": ".txt"}
@@ -215,11 +247,39 @@ def _ext(mime: str) -> str:
     return _EXT.get(m) or mimetypes.guess_extension(m) or ""
 
 
+def _caps(places: str) -> Caps:
+    return Caps(threads=places == "groups", rooms=True, max_threads=MAX_GROUPS, edit=False, buttons=0, reply=True,
+                typing=True, max_chars=4000, max_file_mb=FILE_MAX_MB, voice_out=True, markdown="plain")
+
+
+class _PlacesCaps:
+    """`caps` follow the "places" option (no thread mode with "none"). Read on the class (api/messaging.py does
+    `cls.caps`), it gives the default ("groups"). A plain descriptor without __set__: tests may still assign `ch.caps`."""
+
+    def __get__(self, obj: Any, owner: Any = None) -> Caps:
+        return _caps(obj.places if obj is not None else PLACES[0])
+
+
+def _group_name(title: str) -> str:
+    """A place title within Signal's 32 characters: "[emoji ]project/topic · session" keeps the emoji and the session
+    title when the whole does not fit (the description says where it lives)."""
+    title = " ".join(str(title or "").split()) or "Harness"
+    if len(title) > GROUP_NAME_MAX and " · " in title:
+        head, tail = title.split(" · ", 1)
+        icon = head.split(" ", 1)[0] if " " in head and not head[0].isalnum() else ""
+        title = f"{icon} {tail}".strip()
+    return title if len(title) <= GROUP_NAME_MAX else title[: GROUP_NAME_MAX - 1].rstrip() + "…"
+
+
+def _gone(e: ChannelError) -> bool:
+    low = str(e).lower().replace("'", "")
+    return e.code == "refused" and any(g in low or g in low.replace(" ", "") for g in _GONE)
+
+
 class SignalChannel(Channel):
     id = CID
     name = "Signal"
-    caps = Caps(threads=False, edit=False, buttons=0, reply=True, typing=True, max_chars=4000,
-                max_file_mb=FILE_MAX_MB, voice_out=True, markdown="plain")
+    caps = _PlacesCaps()                                   # type: ignore[assignment]
     docs = "messaging.md#signal"
 
     def __init__(self, core: Any):
@@ -241,6 +301,18 @@ class SignalChannel(Channel):
         self._backoff = net.Backoff(cap=BACKOFF_MAX, jitter=0.0, healthy=120.0)
         self._pruned = 0.0
         self._acct: dict | None = None                # the store's account, read once (this adapter writes it)
+        self._places: set[str] = set()                # "group:<id>" known to be session places (store.place_of)
+        self._where = net.Lru(OWN_KEEP)               # timestamp -> group, for messages of the places
+        self._checked = net.Throttle(GROUP_CHECK_EVERY)
+
+    @property
+    def places(self) -> str:
+        p = str((store.settings(CID)["options"] or {}).get("places") or PLACES[0])
+        return p if p in PLACES else PLACES[0]
+
+    @property
+    def place_kind(self) -> str:                           # type: ignore[override]
+        return "groups" if self.places == "groups" else ""
 
     # ---- account ----------------------------------------------------------------------------
     def _account(self) -> dict:
@@ -282,6 +354,10 @@ class SignalChannel(Channel):
                   help="register only: the code Signal sent by SMS, after the first save."),
             Field("pin", "Registration lock PIN", secret=True, required=False, kind="password",
                   help="register only: when the number had a Signal PIN (registration lock)."),
+            Field("places", "Session places", kind="select", options=list(PLACES), placeholder=PLACES[0],
+                  required=False,
+                  help=f"groups = in the threads / mirror modes, a Signal group per open session (at most "
+                       f"{MAX_GROUPS}, each one in your chat list). none = one conversation only."),
         ]
 
     async def check(self, values: dict[str, str]) -> dict:
@@ -634,6 +710,8 @@ class SignalChannel(Channel):
             low = msg.lower()
             if "timed out" in low:
                 raise ChannelError(f"Signal: {msg[:300]}", "timeout")
+            if "rate limit" in low or "ratelimit" in low:     # the sync stops its pass and goes on later
+                raise ChannelError(f"Signal: {msg[:300]}", "rate_limited")
             if "authorizationfailed" in low or "not registered" in low or "unregistered user" in low.replace(" ", ""):
                 self._set_state("logged_out", "Signal signed Harness out (device unlinked or number re-registered): "
                                               "set Signal up again.")
@@ -672,6 +750,10 @@ class SignalChannel(Channel):
         if got is None:
             return
         inc, vote = got
+        if inc is None:                                    # an update of one of our groups: still ours?
+            if vote and self._checked.ready(vote):
+                self.spawn(self._check_group(vote), "signal-group")
+            return
         if vote is not None:
             await self._vote(inc, vote)
             return
@@ -698,31 +780,61 @@ class SignalChannel(Channel):
         inc.files = []
         self.spawn(self.core.receive(self, inc), "signal-vote")
 
-    def _map(self, env: dict) -> tuple[Incoming, str | None] | None:
-        """An envelope -> (Incoming, the vote emoji of a reaction or None), or None: not for Harness."""
+    @staticmethod
+    def _group_of(data: dict) -> str:
+        g = data.get("groupInfo")
+        return str(g.get("groupId") or "") if isinstance(g, dict) else ""
+
+    def _ours(self, gid: str) -> bool:
+        """A group is one of our session places (store.place_of, positives cached)."""
+        place = f"group:{gid}"
+        if not gid:
+            return False
+        if place in self._places:
+            return True
+        if store.place_of(CID, place) is not None:
+            self._places.add(place)
+            return True
+        return False
+
+    def _map(self, env: dict) -> tuple[Incoming | None, str | None] | None:
+        """An envelope -> (Incoming, the vote emoji of a reaction or None), or None: not for Harness.
+        (None, "group:<id>"): an update without text in one of our groups (someone left, it was deleted...)."""
         me = self._me()
         srcs = (str(env.get("sourceUuid") or ""), str(env.get("sourceNumber") or ""), str(env.get("source") or ""))
         src_uuid, src_num, src_legacy = srcs
         from_me = bool(set(srcs) & me)
         sync = (env.get("syncMessage") or {}).get("sentMessage") if isinstance(env.get("syncMessage"), dict) else None
+        thread: str | None = None
         if isinstance(sync, dict):
-            # the owner wrote from another device of the account: only "Note to Self" is a message to Harness
+            # the owner wrote from another device of the account: only "Note to Self" and our session groups (the
+            # owner's own account: they are its groups) are messages to Harness - never the owner's other groups
             dest = {str(sync.get(k) or "") for k in ("destination", "destinationNumber", "destinationUuid")} - {""}
-            if not from_me or not (dest & me) or sync.get("groupInfo"):
+            group = self._group_of(sync)
+            if not from_me:
+                return None
+            if group:
+                if not self._ours(group):
+                    return None
+                chat, thread, private = SPACE, f"group:{group}", False
+            elif dest & me and not sync.get("groupInfo"):
+                chat, private = self._acct_id(), True
+            else:
                 return None
             data = sync
-            chat, user, name = self._acct_id(), self._user(*srcs), "Note to Self"
-            private, mentioned = True, True
+            user, name, mentioned = self._user(*srcs), "Note to Self", True
         elif isinstance(env.get("dataMessage"), dict):
             data = env["dataMessage"]
-            group = (data.get("groupInfo") or {}).get("groupId") if isinstance(data.get("groupInfo"), dict) else None
+            group = self._group_of(data)
             if from_me:
                 return None                                # our own sends coming back
             user = self._user(*srcs)
             if not user:
                 return None
             name = str(env.get("sourceName") or "")
-            if group:
+            if group and self._ours(group):                # a session place: every message is for Harness
+                chat, thread, private, mentioned = SPACE, f"group:{group}", False, True
+            elif group:
                 chat, private = f"group:{group}", False
                 mentioned = any(isinstance(m, dict) and ({str(m.get("number") or ""), str(m.get("uuid") or "")} & me)
                                 for m in data.get("mentions") or [])
@@ -730,6 +842,7 @@ class SignalChannel(Channel):
                 chat, private, mentioned = src_num or src_uuid or src_legacy, True, True
         else:
             return None
+        conv = thread or chat
         ts = str(data.get("timestamp") or env.get("timestamp") or "")
         if ts in self._own:
             return None                                    # a message the bot sent (loops)
@@ -739,10 +852,10 @@ class SignalChannel(Channel):
             target = str(reaction.get("targetSentTimestamp") or "")
             if reaction.get("isRemove") or _VARIANTS.sub("", emoji) not in VOTE or target not in self._own:
                 return None
-            return Incoming(chat=chat, user=user, msg_id=ts, user_name=name, private=private,
+            return Incoming(chat=chat, user=user, msg_id=ts, user_name=name, thread=thread, private=private,
                             mentioned=True), emoji
         text = self._text(data, me)
-        inc = Incoming(chat=chat, user=user, text=text, msg_id=ts, user_name=name, private=private,
+        inc = Incoming(chat=chat, user=user, text=text, msg_id=ts, user_name=name, thread=thread, private=private,
                        mentioned=mentioned)
         quote = data.get("quote")
         if isinstance(quote, dict) and quote.get("id"):
@@ -756,9 +869,13 @@ class SignalChannel(Channel):
             inc.files.append(FileIn(ref=str(a["id"]), name=str(a.get("filename") or ""), mime=mime,
                                     size=int(a.get("size") or 0), voice=voice))
         if not inc.text and not inc.files:
+            if thread and not data.get("reaction") and str((data.get("groupInfo") or {}).get("type") or "") != "DELIVER":
+                return None, thread                        # a group change (UPDATE / QUIT): checked by _check_group
             return None                                    # receipts, typing, profile keys, deletions...
         if ts:
-            self._remember(chat, ts, src_uuid or src_num or src_legacy)
+            self._remember(conv, ts, src_uuid or src_num or src_legacy)
+            if thread:
+                self._where.put(ts, thread)
         return inc, None
 
     @staticmethod
@@ -790,17 +907,30 @@ class SignalChannel(Channel):
         if author:
             self._authors.put(f"{chat}|{ts}", author)
 
-    def _sent_by_me(self, chat: str, res: Any) -> Sent:
+    def _sent_by_me(self, chat: str, res: Any, thread: str | None = None) -> Sent:
+        """What a send returned -> Sent (a place's messages: chat = SPACE, thread = the group)."""
+        conv = thread or chat
         ts = str(res.get("timestamp") or "") if isinstance(res, dict) else ""
         if ts:
             self._own.put(ts)
-            self._remember(chat, ts, self._acct_id())
-        return Sent(ts, chat)
+            self._remember(conv, ts, self._acct_id())
+            if thread:
+                self._where.put(ts, thread)
+        return Sent(ts, chat, thread)
 
     # ---- sending -----------------------------------------------------------------------------
+    def _target(self, chat: str, thread: str | None) -> tuple[str, str | None]:
+        """(the conversation to send to, the place when it is one): a place of the SPACE is its group; the SPACE
+        without a place falls back on the home conversation."""
+        if chat == SPACE:
+            if thread and str(thread).startswith("group:"):
+                return str(thread), str(thread)
+            return str(store.settings(CID)["home"] or ""), None
+        return chat, None
+
     def _to(self, chat: str) -> dict:
         if chat.startswith("group:"):
-            return {"groupId": chat[len("group:"):]}
+            return {RPC_GROUP_ID: chat[len("group:"):]}
         if chat and chat in self._me():
             return {"noteToSelf": True}
         return {"recipient": [chat]}
@@ -813,14 +943,27 @@ class SignalChannel(Channel):
         if self._proc is None or not self._account():
             raise ChannelError(NOT_CONNECTED, "not_connected")
 
+    async def _in_place(self, place: str | None, method: str, params: dict, **kw: Any) -> Any:
+        """A call about a session place: a group the account is no longer in -> "thread_gone"."""
+        try:
+            return await self._call(method, params, **kw)
+        except ChannelError as e:
+            if place and _gone(e):
+                self._places.discard(place)
+                raise ChannelError("This Signal group is gone (left or deleted)", "thread_gone") from None
+            raise
+
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
                    incoming: Incoming | None = None) -> Sent | None:
         self._connected()
-        params = {**self._to(chat), "message": (text or "…")[: self.caps.max_chars], **self._quote(chat, reply_to)}
-        res = await self._call("send", params)
+        conv, place = self._target(chat, thread)
+        if not conv:
+            raise ChannelError(NOT_CONNECTED, "not_connected")
+        params = {**self._to(conv), "message": (text or "…")[: self.caps.max_chars], **self._quote(conv, reply_to)}
+        res = await self._in_place(place, "send", params)
         self._error = ""
-        return self._sent_by_me(chat, res)
+        return self._sent_by_me(chat, res, place)
 
     async def send_file(self, chat: str, path: Path, caption: str = "", *, thread: str | None = None,
                         voice: bool = False, reply_to: str | None = None) -> Sent | None:
@@ -828,10 +971,97 @@ class SignalChannel(Channel):
         size = path.stat().st_size
         if size > FILE_MAX_MB * 1024 * 1024:
             raise ChannelError(f"{path.name} is too big for Signal ({size // 1048576} MB)", "too_big")
-        params = {**self._to(chat), "attachments": [str(path.resolve())], **self._quote(chat, reply_to)}
+        conv, place = self._target(chat, thread)
+        if not conv:
+            raise ChannelError(NOT_CONNECTED, "not_connected")
+        params = {**self._to(conv), "attachments": [str(path.resolve())], **self._quote(conv, reply_to)}
         if caption:
             params["message"] = caption[: self.caps.max_chars]
-        return self._sent_by_me(chat, await self._call("send", params, timeout=300))
+        return self._sent_by_me(chat, await self._in_place(place, "send", params, timeout=300), place)
+
+    # ---- session places (Signal groups) ------------------------------------------------------
+    def _members(self) -> list[str]:
+        """The owners who are other accounts than the bot's (none with the owner's own account: Note to Self)."""
+        me = self._me()
+        return [o for o in store.settings(CID)["owners"] if o not in me]
+
+    def _place_ready(self) -> None:
+        # "network": the sync stops its pass and tries again later (a place is never forgotten while signal-cli
+        # restarts)
+        if self._proc is None or not self._account():
+            raise ChannelError(NOT_CONNECTED, "network")
+
+    async def space(self, home: str) -> str:
+        return SPACE
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+        """A new private group: the bot (admin) and the owner, only admins may add members."""
+        self._place_ready()
+        params: dict[str, Any] = {RPC_NAME: _group_name(title), RPC_ADD_PERM: "only-admins"}
+        if members := self._members():
+            params[RPC_MEMBERS] = members
+        if about:
+            params[RPC_ABOUT] = about[:GROUP_ABOUT_MAX]
+        res = await self._call("updateGroup", params, timeout=120)
+        gid = str((res or {}).get("groupId") or "") if isinstance(res, dict) else ""
+        if not gid:
+            raise ChannelError("Signal did not create the group", "refused")
+        place = f"group:{gid}"
+        self._places.add(place)
+        return place
+
+    async def rename_thread(self, chat: str, thread: str, title: str) -> None:
+        self._place_ready()
+        if not str(thread).startswith("group:"):
+            raise ChannelError("Not a Signal group", "thread_gone")
+        await self._in_place(thread, "updateGroup", {RPC_GROUP_ID: thread[len("group:"):], RPC_NAME: _group_name(title)})
+
+    async def close_thread(self, chat: str, thread: str) -> None:
+        """The owner is removed (the group stops in their phone: "you were removed"), then the bot leaves and
+        forgets it. Signal cannot delete a group from the owner's phone: they can delete the chat."""
+        thread = str(thread)
+        if not thread.startswith("group:"):
+            return
+        self._place_ready()
+        gid = thread[len("group:"):]
+        try:
+            if members := self._members():
+                await self._in_place(thread, "updateGroup", {RPC_GROUP_ID: gid, RPC_REMOVE: members})
+            await self._in_place(thread, "quitGroup", {RPC_GROUP_ID: gid, RPC_DELETE: True})
+        except ChannelError as e:
+            if e.code != "thread_gone":                    # already gone: closed
+                raise
+        self._places.discard(thread)
+
+    def place_link(self, chat: str, thread: str) -> str:
+        return ""                                          # Signal has no link to a group: the core names the session
+
+    async def _check_group(self, place: str) -> None:
+        """An update of one of our groups: the bot no longer in it, or the owner gone from it (they left / deleted
+        it) -> the sync forgets it and opens a new one for the open session."""
+        gid = place[len("group:"):]
+        try:
+            got = await self._call("listGroups", {RPC_GROUP_ID: [gid]}, timeout=30)
+        except ChannelError:
+            return
+        g = next((x for x in got or [] if isinstance(x, dict) and str(x.get("id") or "") == gid), None) \
+            if isinstance(got, list) else None
+        gone = g is None or g.get("isMember") is False
+        members = self._members()
+        if not gone and members:
+            ids = {str(m.get(k)) for key in ("members", "pendingMembers", "requestingMembers")
+                   for m in g.get(key) or [] if isinstance(m, dict) for k in ("number", "uuid") if m.get(k)}
+            if not ids & set(members):                     # the owner left: nobody reads it any more
+                gone = True
+                with contextlib.suppress(ChannelError):
+                    await self._call("quitGroup", {RPC_GROUP_ID: gid, RPC_DELETE: True})
+        if not gone:
+            return
+        self._places.discard(place)
+        log.info("signal: a session group was left or deleted")
+        sync = getattr(self.core, "sync", None)
+        if sync is not None:
+            self.spawn(sync.place_gone(CID, place), "signal-gone")
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         ref = str(f.ref or "")
@@ -852,12 +1082,17 @@ class SignalChannel(Channel):
         return dest
 
     async def typing(self, chat: str, thread: str | None = None) -> None:
+        chat, place = self._target(chat, thread)
+        if place and not self._members():
+            return                                         # a group of the owner's own account: nobody to show it to
         if not chat or chat in self._me() or self._proc is None or not self._typed.ready(chat):
             return                                         # no "typing…" in Note to Self
         with contextlib.suppress(ChannelError):
             await self._call("sendTyping", self._to(chat), timeout=15)
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
+        if chat == SPACE:                                  # a place's message: its group
+            chat = self._where.get(str(msg_id)) or ""
         author = self._authors.get(f"{chat}|{msg_id}")
         if not author or self._proc is None or not _TS.fullmatch(str(msg_id or "")):
             return

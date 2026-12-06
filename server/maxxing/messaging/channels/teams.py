@@ -12,6 +12,26 @@ to a conversation that wrote to it first (or where the bot was added).
 
 Threads: in a Teams channel each post is a thread; the conversation id of a reply ends with ";messageid=<root>". The
 root is the session's thread, the bare channel id the chat. Personal chats and group chats have no threads.
+
+Session places (modes threads / mirror of sync.py), setup option "places":
+- "posts" (default, nothing more to allow): one post per session in ONE team channel (caps.rooms False). The link is
+  made in the personal chat, which has no threads, so `space()` is the option "channel" (a channel link or id) or the
+  last team channel where an owner wrote to the bot (kept by `_remember`). The post is the thread: renaming / closing
+  the session edits its first message (PUT activity), the bot cannot delete posts. Replies in a post arrive without a
+  mention thanks to the RSC permission ChannelMessage.Read.Group of the app package.
+- "channels": a standard channel per session in that team (caps.rooms True), with the chat layout (a flat
+  conversation, no posts). The Bot Framework token cannot create channels: Microsoft Graph does, with an application
+  token of the SAME app registration (client credentials, scope graph .default) and the resource-specific consent
+  (RSC) permissions Channel.Create.Group, ChannelSettings.ReadWrite.Group and Channel.Delete.Group declared in the app
+  package - granted by the team owner when the app is added / updated in the team, no tenant-wide admin consent.
+  Graph wants the team's Microsoft 365 group id: channelData.team.aadGroupId, else GET {serviceUrl}/v3/teams/{id}.
+  The bot, installed in the team, is a member of every standard channel: it writes with POST
+  {serviceUrl}/v3/conversations/{channel id}/activities. `space()` = "team:<group id>"; a place is a channel id.
+  Private channels are not used: bots get no message activities there (still in preview), so a standard channel is
+  only as private as its team - use a team of your own. A team holds 1000 channels, deleted ones included for 30
+  days (closing a session deletes its channel): caps.max_threads stays at 50. Deleting a channel by hand sends a
+  conversationUpdate "channelDeleted" -> sync.place_gone.
+
 Buttons are one Adaptive Card with Action.Submit buttons (data {"hm": <core data>}), which Teams sends back as a
 message activity with a `value`. Sending files needs the file consent flow (personal chats) or Graph (channels): not
 in this version (caps.max_file_mb = 0).
@@ -77,6 +97,24 @@ _AADSTS = [("AADSTS7000215", "Wrong client secret: copy the secret's Value (not 
            ("AADSTS90013", "Wrong tenant id", "bad_tenant"),
            ("AADSTS700023", "The app is multi-tenant: use the tenant id of the app registration (single tenant)", "bad_tenant"),
            ("AADSTS50034", "Wrong tenant id", "bad_tenant")]
+GRAPH = "https://graph.microsoft.com/v1.0"
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+PLACES = ("posts", "channels")     # setup option "places": a post per session in one channel / a channel per session
+TEAM = "team:"                     # space key of the "channels" kind: "team:<Microsoft 365 group id>"
+MAX_CHANNELS = 50                  # session channels kept (a team holds 1000 channels, deleted ones count 30 days)
+CHANNEL_NAME = 50                  # longest channel name (Graph)
+ROOMS_REFRESH = 30.0               # the channel places are read again from the state at most this often on a miss
+# RSC permissions of the app package (granted by the team owner when the app is added or updated in a team)
+RSC_MESSAGES = ["ChannelMessage.Read.Group"]
+RSC_CHANNELS = ["Channel.Create.Group", "ChannelSettings.ReadWrite.Group", "Channel.Delete.Group"]
+NO_SPACE = "Teams: add the bot to a team and mention it once in the channel where sessions should go."
+FORBIDDEN = ("Teams: this app may not manage the channels of this team. Download the Teams app package again "
+             "(Settings -> Messaging), update the app in Teams (Apps -> Manage your apps) and, as an owner of the team, "
+             "accept its permissions (Channel.Create.Group, ChannelSettings.ReadWrite.Group, Channel.Delete.Group); "
+             "your admin may have to allow resource-specific consent for apps.")
+_BAD_NAME = re.compile(r"""[~#%&*{}+/\\:<>?|'",\x00-\x1f\x80-\x9f]""")
+_CHANNEL_ID = re.compile(r"19:[\w.-]+@thread\.[a-z0-9]+", re.IGNORECASE)
+_GROUP_ID = re.compile(r"groupId=([0-9a-fA-F-]{36})")
 _WORDS = {c for c, _ in COMMANDS}
 _AT = re.compile(r"<at[^>]*>(.*?)</at>", re.S | re.I)
 
@@ -91,6 +129,46 @@ def _login_base() -> str:
 
 def _openid_url() -> str:
     return os.environ.get("MAXXING_TEAMS_OPENID") or OPENID
+
+
+def _graph_base() -> str:
+    return (os.environ.get("MAXXING_TEAMS_GRAPH") or GRAPH).rstrip("/")
+
+
+def _places(options: dict | None = None) -> str:
+    """The setup option "places" (posts by default: no permission beyond the app package)."""
+    opts = store.settings(CID)["options"] if options is None else options
+    v = str((opts or {}).get("places") or "").strip().lower()
+    return v if v in PLACES else PLACES[0]
+
+
+def parse_channel(value: str) -> tuple[str, str]:
+    """A channel link ("Get link to channel": .../l/channel/19%3a...%40thread.tacv2/Name?groupId=<guid>&...) or a bare
+    channel id -> (channel id, team group id or "")."""
+    from urllib.parse import unquote
+    v = unquote(str(value or "").strip())
+    m = _CHANNEL_ID.search(v)
+    g = _GROUP_ID.search(v)
+    return (m.group(0) if m else ""), (g.group(1).lower() if g else "")
+
+
+def channel_name(title: str, suffix: str = "") -> str:
+    """A session title as a Teams channel name: no ~ # % & * { } + / \\ : < > ? | ' " , nor "..", not starting with
+    "_" / "." nor ending with ".", at most 50 characters ("project/topic · title" -> "project - topic · title")."""
+    t = _BAD_NAME.sub(" ", str(title or "").replace("/", " - ").replace("..", "."))
+    t = " ".join(t.split()).lstrip("_.").rstrip(".").strip()
+    t = (t or "session")[: CHANNEL_NAME - len(suffix)].rstrip(" .") + suffix
+    return t
+
+
+class _ModeCaps:
+    """`caps` follow the option "places" (caps.rooms in "channels"). Read on the class (api/messaging.py does
+    `cls.caps`), it gives the default (posts). A plain descriptor without __set__: tests may still assign `ch.caps`."""
+
+    def __get__(self, obj: Any, owner: Any = None) -> Caps:
+        rooms = obj is not None and _places() == "channels"
+        return Caps(threads=True, rooms=rooms, max_threads=MAX_CHANNELS, edit=True, buttons=5, button_chars=60,
+                    reply=True, typing=True, max_chars=12000, max_file_mb=0, voice_out=False, markdown="markdown")
 
 
 # ---- JWT / RSA ------------------------------------------------------------------------------------
@@ -204,10 +282,14 @@ def icons() -> tuple[bytes, bytes]:
     return color, outline
 
 
-def manifest(app_id: str, site: str = "") -> dict:
-    """The Teams app manifest (schema 1.17) of the bot: personal, team and group chat scopes, files accepted."""
+def manifest(app_id: str, site: str = "", channels: bool = False) -> dict:
+    """The Teams app manifest (schema 1.17) of the bot: personal, team and group chat scopes, files accepted.
+    Resource-specific consent (RSC, granted by the team owner on install): every message of the team's channels
+    (a reply in a session's post or channel needs no mention) and, with `channels` (option places = channels), the
+    management of the team's channels through Graph."""
     site = site if site.startswith("https://") else "https://harness-maxxing.com"
     scopes = ["personal", "team", "groupChat"]
+    rsc = RSC_MESSAGES + (RSC_CHANNELS if channels else [])
     return {
         "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
         "manifestVersion": "1.17",
@@ -230,17 +312,20 @@ def manifest(app_id: str, site: str = "") -> dict:
         }],
         "permissions": ["identity", "messageTeamMembers"],
         "validDomains": [urlparse(site).hostname] if urlparse(site).hostname else [],
+        # RSC needs the app registration here; the resource is a free string (Microsoft's own samples use this one)
+        "webApplicationInfo": {"id": app_id, "resource": "https://RscBasedStoreApp"},
+        "authorization": {"permissions": {"resourceSpecific": [{"name": n, "type": "Application"} for n in rsc]}},
     }
 
 
-def manifest_zip(app_id: str, site: str = "") -> bytes:
+def manifest_zip(app_id: str, site: str = "", channels: bool = False) -> bytes:
     """The app package to upload in Teams (Apps -> Manage your apps -> Upload an app): manifest.json + 2 icons."""
     if not app_id:
         raise ChannelError("Set the Microsoft App ID first", "missing")
     color, outline = icons()
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(manifest(app_id, site), indent=2))
+        z.writestr("manifest.json", json.dumps(manifest(app_id, site, channels), indent=2))
         z.writestr("color.png", color)
         z.writestr("outline.png", outline)
     return buf.getvalue()
@@ -252,8 +337,7 @@ class TeamsChannel(Channel):
     name = "Microsoft Teams"
     docs = "messaging.md#teams"
     webhook = True
-    caps = Caps(threads=True, edit=True, buttons=5, button_chars=60, reply=True, typing=True, max_chars=12000,
-                max_file_mb=0, voice_out=False, markdown="markdown")
+    caps = _ModeCaps()                                     # type: ignore[assignment]
     transport: httpx.AsyncBaseTransport | None = None     # tests: an httpx.MockTransport (never the real network)
 
     def __init__(self, core):
@@ -264,6 +348,14 @@ class TeamsChannel(Channel):
         self._ids = net.Lru(SEEN_KEEP)                     # redelivered activities
         self._conv = net.Lru(SERVICE_KEEP)                 # chat -> {url, type, tenant}, as stored
         self._bot = ""
+        self._space: dict = {}                             # the last team channel an owner wrote in (as stored)
+        self._rooms: dict[str, str] = {}                   # channel id -> space key, of the "channels" places
+        self._rooms_at = 0.0
+        self._teams: dict[str, dict] = {}                  # group id -> {url, chat}, as stored
+
+    @property
+    def place_kind(self) -> str:                           # type: ignore[override]
+        return _places()
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod
@@ -275,6 +367,14 @@ class TeamsChannel(Channel):
                   help="App registration -> Certificates & secrets -> New client secret: copy its Value"),
             Field("tenant_id", "Tenant ID", placeholder="00000000-0000-0000-0000-000000000000",
                   help="App registration -> Overview -> Directory (tenant) ID"),
+            Field("places", "Session places", kind="select", options=list(PLACES), required=False,
+                  help=("Modes threads / mirror. posts: a post per session in one team channel (nothing more to "
+                        "allow). channels: a channel per session in that team (the team owner accepts the channel "
+                        "permissions of the app package; best in a team of your own: its members see the channels)")),
+            Field("channel", "Channel for the sessions", required=False,
+                  placeholder="https://teams.microsoft.com/l/channel/19%3a...%40thread.tacv2/...?groupId=...",
+                  help=("Optional: the channel's link (... next to the channel -> Get link to channel). Empty: the "
+                        "last team channel where you mentioned the bot")),
         ]
 
     def _creds(self, values: dict[str, str] | None = None) -> tuple[str, str, str]:
@@ -320,19 +420,22 @@ class TeamsChannel(Channel):
              "Upload an app -> Upload a custom app (your admin may have to allow custom apps, or publish it in the "
              "Teams admin center)."),
             "Open the bot in Teams (personal chat) and send it the link code of Settings -> Messaging.",
+            ("Modes threads / mirror: add the app to a team (best: a team of your own) and mention the bot once in "
+             "the channel where the sessions should go. Option places = channels: download the package again after "
+             "choosing it and update the app in Teams, accepting its channel permissions as the team owner."),
         ]
         info: dict[str, Any] = {"webhook_url": url, "steps": steps, "manifest_file": "harness-maxxing-teams.zip"}
         if not url:
             info["webhook_error"] = ("This server has no public HTTPS address (Settings -> public URL): Teams only "
                                      "calls an https:// messaging endpoint reachable from the internet.")
         if app_id:
-            info["manifest"] = json.dumps(manifest(app_id, public_url()), indent=2)
+            info["manifest"] = json.dumps(manifest(app_id, public_url(), _places() == "channels"), indent=2)
         return info
 
     def manifest_zip(self) -> bytes:
         """The app package for this bot (a route of api/messaging.py can offer it as a download)."""
         from ..core import public_url
-        return manifest_zip(self._app_id(), public_url())
+        return manifest_zip(self._app_id(), public_url(), _places() == "channels")
 
     # ---- lifecycle ---------------------------------------------------------------------------
     async def start(self) -> None:
@@ -356,20 +459,21 @@ class TeamsChannel(Channel):
         return self._client
 
     # ---- outgoing auth -----------------------------------------------------------------------
-    async def _token(self, app_id: str = "", password: str = "", tenant: str = "", fresh: bool = False) -> str:
-        """An access token of the app for the Bot Connector (client credentials), cached until TOKEN_MARGIN before
-        it expires. The key holds a hash of the secret: a new secret never reuses the old token."""
+    async def _token(self, app_id: str = "", password: str = "", tenant: str = "", fresh: bool = False,
+                     scope: str = SCOPE) -> str:
+        """An access token of the app for the Bot Connector (or Graph: `scope`) by client credentials, cached until
+        TOKEN_MARGIN before it expires. The key holds a hash of the secret: a new secret never reuses the old token."""
         if not app_id:
             app_id, password, tenant = self._creds()
         if not (app_id and password and tenant):
             raise ChannelError("Microsoft Teams is not set up (App ID, secret, tenant)", "not_configured")
-        key = (tenant, app_id, hashlib.sha256(password.encode()).hexdigest())
+        key = (tenant, app_id, hashlib.sha256(password.encode()).hexdigest()) + ((scope,) if scope != SCOPE else ())
         got = _tokens.get(key)
         if got and not fresh and time.time() < got[1] - TOKEN_MARGIN:
             return got[0]
         r = await net.request(self._http(), "POST", f"{_login_base()}/{quote(tenant, safe='')}/oauth2/v2.0/token",
                               who="Microsoft sign-in", unreachable=("did not answer", "unreachable"), data={
-                "grant_type": "client_credentials", "client_id": app_id, "client_secret": password, "scope": SCOPE})
+                "grant_type": "client_credentials", "client_id": app_id, "client_secret": password, "scope": scope})
         data = net.json_of(r)
         data = data if isinstance(data, dict) else {}
         if r.status_code != 200 or not data.get("access_token"):
@@ -448,8 +552,47 @@ class TeamsChannel(Channel):
                 return 200, {"statusCode": 200, "type": "application/vnd.microsoft.activity.message", "value": "✓"}
             return 200, {}
         if kind == "message":
+            await self._note_space(activity)
             self.core.spawn(self._handle(activity), "teams-message")
+        elif kind == "conversationUpdate":
+            await self._channel_event(activity)
         return 200, {}
+
+    async def _note_space(self, activity: dict) -> None:
+        """An owner wrote in a team channel (not a session's channel): that channel is where the session places go
+        (posts), its team where their channels are made (channels). Kept in the state when it changes."""
+        conv = activity.get("conversation") or {}
+        url = str(activity.get("serviceUrl") or "")
+        if conv.get("conversationType") != "channel" or not url.startswith("https://"):
+            return
+        chat, _, user = _who(activity)
+        if not chat or not user or user not in store.settings(CID)["owners"] or await self._room_of(chat):
+            return
+        team = (activity.get("channelData") or {}).get("team") or {}
+        entry = {"chat": chat, "url": url, "team": str(team.get("id") or ""),
+                 "group": str(team.get("aadGroupId") or "").lower()}
+        if not entry["group"] and self._space.get("team") == entry["team"]:
+            entry["group"] = self._space.get("group") or ""   # resolved earlier for that team (message activities
+            #                                                    usually come without aadGroupId)
+        if not self._space:
+            self._space = (await asyncio.to_thread(store.load, CID)).get("space") or {}
+        if self._space == entry:
+            return
+        self._space = entry
+        await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("space", dict(entry)))
+
+    async def _channel_event(self, activity: dict) -> None:
+        """A channel of a session deleted by hand: forgotten, and a new one opened for the open session."""
+        data = activity.get("channelData") or {}
+        if data.get("eventType") != "channelDeleted":
+            return
+        cid = str((data.get("channel") or {}).get("id") or "")
+        if not cid or not await self._room_of(cid):
+            return
+        self._rooms.pop(cid, None)
+        sync = getattr(self.core, "sync", None)
+        if sync is not None:
+            self.spawn(sync.place_gone(CID, cid), "teams-place-gone")
 
     async def _remember(self, activity: dict) -> None:
         """Keep the serviceUrl, the kind of the conversation and the bot's own id: sends need them later."""
@@ -477,8 +620,28 @@ class TeamsChannel(Channel):
                 d["bot"] = bot
         await asyncio.to_thread(store.change, CID, fn)
 
-    async def _handle(self, activity: dict) -> None:
+    async def _room_of(self, chat: str) -> str:
+        """The space key ("team:<group>") when `chat` is the channel of a session place ("channels"), else ""."""
+        if not chat.startswith("19:"):
+            return ""
+        if chat not in self._rooms and time.monotonic() - self._rooms_at > ROOMS_REFRESH:
+            self._rooms_at = time.monotonic()
+            d = await asyncio.to_thread(store.load, CID)
+            places = list(store.threads(CID, d).values()) + [t for t in (d.get("specials") or {}).values()
+                                                               if isinstance(t, dict)]
+            self._rooms = {str(t["thread"]): str(t["chat"]) for t in places
+                           if str(t.get("chat") or "").startswith(TEAM) and t.get("thread")}
+        return self._rooms.get(chat, "")
+
+    async def _where(self, activity: dict) -> tuple[str, str | None, str, bool]:
+        """(chat, thread, user, in a place of the "channels" kind) of an activity: a session's channel is the place
+        itself (chat = its space, thread = the channel), whatever post / message of it the activity is in."""
         chat, thread, user = _who(activity)
+        space = await self._room_of(chat)
+        return (space, chat, user, True) if space else (chat, thread, user, False)
+
+    async def _handle(self, activity: dict) -> None:
+        chat, thread, user, _ = await self._where(activity)
         value = activity.get("value")
         if activity.get("type") == "invoke":
             value = ((value or {}).get("action") or {}).get("data") if isinstance(value, dict) else None
@@ -489,6 +652,9 @@ class TeamsChannel(Channel):
             return
         inc = self.incoming(activity)
         if inc is not None:
+            space = await self._room_of(inc.chat)
+            if space:                                       # a session's own channel: no mention needed there
+                inc.chat, inc.thread, inc.mentioned, inc.private = space, inc.chat, True, False
             await self.core.receive(self, inc)
 
     def incoming(self, activity: dict) -> Incoming | None:
@@ -545,7 +711,24 @@ class TeamsChannel(Channel):
             self._conv.put(chat, got)
         return self._conv[chat]
 
+    async def _keep_conv(self, chat: str, entry: dict) -> None:
+        """Remember the serviceUrl of a conversation Teams never wrote from (a channel made here, the option
+        "channel"): the same as the team's, the address of the tenant's region."""
+        if self._conv.get(chat) == entry:
+            return
+        self._conv.put(chat, entry)
+
+        def fn(d: dict) -> None:
+            c = d.setdefault("conv", {})
+            c.pop(chat, None)
+            c[chat] = entry
+        await asyncio.to_thread(store.change, CID, fn)
+
     async def _conv_url(self, chat: str, thread: str | None) -> str:
+        if chat.startswith(TEAM):                           # a session's channel: the channel is the conversation
+            if not thread:
+                raise ChannelError("Teams: no channel given", "thread_gone")
+            chat, thread = thread, None
         url = str((await self._conv_of(chat)).get("url") or "")
         if not url:
             raise ChannelError("Teams has not written from this conversation yet (its service address is unknown): "
@@ -553,12 +736,13 @@ class TeamsChannel(Channel):
         conv = f"{chat};messageid={thread}" if thread else chat
         return f"{url.rstrip('/')}/v3/conversations/{quote(conv, safe='')}/activities"
 
-    async def _call(self, method: str, url: str, payload: dict) -> dict:
+    async def _call(self, method: str, url: str, payload: dict | None) -> dict:
         """One Bot Connector call (a 429 waits Retry-After); a refusal is kept for health()."""
         token = await self._token()
+        body = {"json": payload} if payload is not None else {}
         try:
             r = await net.request(self._http(), method, url, who="Teams", unreachable=("did not answer", "unreachable"),
-                                  json=payload, headers={"Authorization": f"Bearer {token}"})
+                                  headers={"Authorization": f"Bearer {token}"}, **body)
         except ChannelError as e:
             self._error = str(e)
             raise
@@ -566,11 +750,16 @@ class TeamsChannel(Channel):
         out = out if isinstance(out, dict) else {}
         if r.status_code >= 400:
             err = out.get("error")
+            code = str(err.get("code") or "") if isinstance(err, dict) else ""
             err = (err.get("message") or "") if isinstance(err, dict) else ""
             self._error = f"Teams refused ({r.status_code}): {str(err)[:200]}".rstrip(": ")
-            if r.status_code in (401, 403):
+            if r.status_code == 401:
                 _tokens.clear()                             # a revoked secret / app: sign in again next time
-            raise ChannelError(self._error, "refused")
+            # the conversation (a deleted channel) or the post is gone, or the bot left it: kept apart for send()
+            gone = r.status_code == 404 or code in ("ConversationNotFound", "BotNotInConversationRoster")
+            if r.status_code == 403 and not gone:
+                _tokens.clear()
+            raise ChannelError(self._error, "not_found" if gone else "refused")
         self._error, self._seen = "", time.time()
         return out
 
@@ -601,11 +790,17 @@ class TeamsChannel(Channel):
                    incoming: Incoming | None = None) -> Sent | None:
         url = await self._conv_url(chat, thread)
         payload = self._activity(text, buttons)
-        target = reply_to or thread
+        # a session's channel (chat layout): a plain message of the channel, never a reply under one post
+        target = None if chat.startswith(TEAM) else (reply_to or thread)
         if target:
             url += f"/{quote(str(target), safe='')}"
             payload["replyToId"] = str(target)
-        out = await self._call("POST", url, payload)
+        try:
+            out = await self._call("POST", url, payload)
+        except ChannelError as e:
+            if thread and e.code == "not_found":            # the session's post / channel was deleted: reopened
+                raise ChannelError(str(e), "thread_gone") from None
+            raise
         return Sent(str(out.get("id") or ""), chat, thread)
 
     async def edit(self, sent: Sent, text: str, buttons: list[list[Button]] | None = None) -> bool:
@@ -628,11 +823,173 @@ class TeamsChannel(Channel):
         """Not in this version: Teams needs a file consent card (personal chats) or Graph + SharePoint (channels)."""
         return None
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
-        """In a channel the post itself is the thread; personal and group chats have none."""
+    # ---- session places ----------------------------------------------------------------------
+    async def space(self, home: str) -> str:
+        """posts: the channel of the option "channel", else the last team channel where an owner wrote to the bot.
+        channels: "team:<Microsoft 365 group id>" of that channel's team."""
+        opt_chat, opt_group = parse_channel(str((store.settings(CID)["options"] or {}).get("channel") or ""))
+        if not self._space:
+            self._space = (await asyncio.to_thread(store.load, CID)).get("space") or {}
+        sp = self._space
+        chat = opt_chat or str(sp.get("chat") or "")
+        if not chat:
+            raise ChannelError(NO_SPACE, "no_space")
+        conv = await self._conv_of(chat)
+        url = str(conv.get("url") or sp.get("url") or (await self._conv_of(home)).get("url") or "")
+        if not url:
+            raise ChannelError(NO_SPACE, "no_space")
+        if not conv.get("url"):                              # the option's channel never wrote: same region address
+            await self._keep_conv(chat, {"url": url, "type": "channel", "tenant": str(conv.get("tenant") or "")})
+        if _places() != "channels":
+            return chat
+        group = opt_group or (str(sp.get("group") or "") if not opt_chat or sp.get("chat") == opt_chat else "")
+        if not group:
+            team = str(sp.get("team") or "") if not opt_chat or sp.get("chat") == opt_chat else ""
+            if not team:
+                raise ChannelError("Teams: use the channel's link (with its groupId) in the option \"Channel for the "
+                                   "sessions\", or mention the bot once in that channel.", "no_space")
+            # message activities seldom carry the team's group id: the Bot Connector gives it (TeamDetails)
+            out = await self._call("GET", f"{url.rstrip('/')}/v3/teams/{quote(team, safe='')}", None)
+            group = str(out.get("aadGroupId") or "").lower()
+            if not group:
+                raise ChannelError(NO_SPACE, "no_space")
+            if sp.get("team") == team:
+                entry = {**sp, "group": group}
+                self._space = entry
+                await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("space", dict(entry)))
+        team_entry = {"url": url, "chat": chat}
+        if self._teams.get(group) != team_entry:            # where the team's channels get their serviceUrl from
+            self._teams[group] = team_entry
+            await asyncio.to_thread(store.change, CID,
+                                    lambda d: d.setdefault("teams", {}).__setitem__(group, dict(team_entry)))
+        return TEAM + group
+
+    async def _graph(self, method: str, path: str, payload: dict | None = None) -> dict:
+        """One Microsoft Graph call with the app's own token (client credentials, RSC permissions of the team).
+        403 -> "forbidden" (the channel permissions were not accepted), 404 -> "not_found"."""
+        token = await self._token(scope=GRAPH_SCOPE)
+        kw: dict[str, Any] = {"headers": {"Authorization": f"Bearer {token}"}}
+        if payload is not None:
+            kw["json"] = payload
+        r = await net.request(self._http(), method, f"{_graph_base()}{path}", who="Microsoft Graph",
+                              unreachable=("did not answer", "unreachable"), **kw)
+        out = net.json_of(r, {})
+        out = out if isinstance(out, dict) else {}
+        if r.status_code < 400:
+            return out
+        err = out.get("error") if isinstance(out.get("error"), dict) else {}
+        msg = str(err.get("message") or f"HTTP {r.status_code}")[:200]
+        if r.status_code == 401:
+            _tokens.clear()
+        if r.status_code in (401, 403):
+            raise ChannelError(FORBIDDEN, "forbidden")
+        if r.status_code == 404:
+            raise ChannelError(f"Teams: channel not found ({msg})", "not_found")
+        if r.status_code == 429:
+            raise ChannelError("Microsoft Graph: too many requests, later", "rate_limited")
+        if r.status_code in (400, 409) and ("exist" in msg.lower() or "duplicate" in msg.lower()):
+            raise ChannelError(f"Teams: {msg}", "name_taken")
+        raise ChannelError(f"Microsoft Graph refused ({r.status_code}): {msg}", "refused")
+
+    @staticmethod
+    def _group(space: str) -> str:
+        return quote(space[len(TEAM):], safe="")
+
+    async def _remember_post(self, root: str, **meta: str) -> None:
+        """The title / description of a session's post (posts): its first message is rewritten on rename / close."""
+        def fn(d: dict) -> None:
+            posts = d.setdefault("posts", {})
+            posts[root] = {**(posts.get(root) or {}), **meta}
+            for k in list(posts)[: max(0, len(posts) - 4 * MAX_CHANNELS)]:
+                del posts[k]
+        await asyncio.to_thread(store.change, CID, fn)
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+        """channels: a standard channel with the chat layout in the space's team. posts: the first message of the
+        place (posted in the channel by the sync) is its thread; personal and group chats have none."""
+        if chat.startswith(TEAM):
+            body = {"displayName": channel_name(title), "description": about[:1024], "membershipType": "standard",
+                    "layoutType": "chat"}
+            for k in range(4):                              # a name is unique in a team, deleted channels included
+                try:
+                    out = await self._graph("POST", f"/teams/{self._group(chat)}/channels", body)
+                    break
+                except ChannelError as e:
+                    if e.code != "name_taken" or k == 3:
+                        raise
+                    body["displayName"] = channel_name(title, f" ({k + 2})")
+            channel = str(out.get("id") or "")
+            if not channel:
+                return None
+            team = ((await asyncio.to_thread(store.load, CID)).get("teams") or {}).get(chat[len(TEAM):]) or {}
+            if team.get("url"):
+                await self._keep_conv(channel, {"url": team["url"], "type": "channel", "tenant": ""})
+            self._rooms[channel] = chat
+            return channel
         if first is None or not first.msg_id:
             return None
-        return first.msg_id if (await self._conv_of(chat)).get("type") == "channel" else None
+        if (await self._conv_of(chat)).get("type") != "channel":
+            return None
+        await self._remember_post(first.msg_id, title=title, about=about)
+        return first.msg_id
+
+    async def _post_text(self, root: str, title: str, closed: bool = False) -> str | None:
+        """The new text of a session's first message; None when the post was not started by the bot (a user's post
+        that became a session: Teams refuses to edit it)."""
+        meta = ((await asyncio.to_thread(store.load, CID)).get("posts") or {}).get(root)
+        if not isinstance(meta, dict):
+            return None
+        if closed:
+            return f"📦 **{meta.get('title') or title or '…'}** (archived)"
+        about = str(meta.get("about") or "")
+        return f"**{title}**" + (f"\n\n{about}" if about else "")
+
+    async def rename_thread(self, chat: str, thread: str, title: str) -> None:
+        if chat.startswith(TEAM):
+            name = channel_name(title)
+            for k in range(3):
+                try:
+                    await self._graph("PATCH", f"/teams/{self._group(chat)}/channels/{quote(thread, safe='')}",
+                                      {"displayName": name})
+                    return
+                except ChannelError as e:
+                    if e.code == "not_found":
+                        raise ChannelError(str(e), "thread_gone") from None
+                    if e.code != "name_taken" or k == 2:
+                        raise
+                    name = channel_name(title, f" ({k + 2})")
+            return
+        text = await self._post_text(thread, title)
+        if text is None:
+            return
+        url = f"{await self._conv_url(chat, thread)}/{quote(thread, safe='')}"
+        try:
+            await self._call("PUT", url, {**self._activity(text, None), "id": thread})
+        except ChannelError as e:
+            raise ChannelError(str(e), "thread_gone" if e.code == "not_found" else e.code) from None
+        await self._remember_post(thread, title=title)
+
+    async def close_thread(self, chat: str, thread: str) -> None:
+        """channels: the channel is deleted (restorable 30 days in Teams). posts: the bot cannot delete a post, its
+        first message becomes "📦 title (archived)". A place already gone is not an error."""
+        if chat.startswith(TEAM):
+            self._rooms.pop(thread, None)
+            try:
+                await self._graph("DELETE", f"/teams/{self._group(chat)}/channels/{quote(thread, safe='')}")
+            except ChannelError as e:
+                if e.code != "not_found":
+                    raise
+            return
+        text = await self._post_text(thread, "", True)
+        if text is None:
+            return
+        try:
+            url = f"{await self._conv_url(chat, thread)}/{quote(thread, safe='')}"
+            await self._call("PUT", url, {**self._activity(text, None), "id": thread})
+        except ChannelError as e:
+            if e.code not in ("not_found", "unknown_conversation"):
+                raise
+        await asyncio.to_thread(store.change, CID, lambda d: (d.get("posts") or {}).pop(thread, None))
 
     async def download(self, f: FileIn, dest: Path) -> Path:
         """downloadUrl (a pre-signed SharePoint address) is fetched as is; an inline image (contentUrl) needs the bot

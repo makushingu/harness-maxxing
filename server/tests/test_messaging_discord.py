@@ -93,8 +93,10 @@ def test_check_returns_the_bot_and_stores_the_app(api):
     info = ch.setup_info()
     assert "client_id=4242" in info["invite_url"] and f"permissions={dc.PERMISSIONS}" in info["invite_url"]
     assert "Message Content" in info["intent"]
-    # view channels, send, send in threads, create public threads, manage threads, history, files, reactions, commands
-    assert dc.PERMISSIONS == 1024 + 2048 + 2**38 + 2**35 + 2**34 + 65536 + 32768 + 64 + 2**31
+    # view channels, send, send in threads, create public threads, manage threads, history, files, reactions, commands,
+    # manage channels (the session channels); never Manage Roles nor Administrator
+    assert dc.PERMISSIONS == 1024 + 2048 + 2**38 + 2**35 + 2**34 + 65536 + 32768 + 64 + 2**31 + 16
+    assert not dc.PERMISSIONS & (1 << 28) and not dc.PERMISSIONS & (1 << 3)
 
 
 def test_check_warns_without_the_content_intent_and_refuses_a_bad_token(api):
@@ -159,6 +161,7 @@ def test_send_file_typing_thread_and_react(ch, api, tmp_path):
     assert b"payload_json" in raw and b"the report" in raw and b'name="files[0]"; filename="r.pdf"' in raw
     run(ch.typing("c1", "t1"))
     assert api.calls[-1][:2] == ("POST", "/channels/t1/typing")
+    store.update("discord", options={"places": "threads"})
     api.on("GET", "/channels/c1", (200, {"id": "c1", "type": 0}))
     api.on("POST", "/channels/c1/messages/m7/threads", (201, {"id": "th9", "parent_id": "c1", "type": 11}))
     assert run(ch.new_thread("c1", "A" * 150, Sent("m7", "c1"))) == "th9"
@@ -275,7 +278,7 @@ def test_ready_registers_commands_once(ch, api):
     run(go())
     puts = [c for c in api.calls if c[0] == "PUT"]
     assert len(puts) == 1 and puts[0][1] == "/applications/4242/commands"
-    assert {c["name"] for c in puts[0][2]} == {"new", "sessions", "open", "stop", "status", "help"}
+    assert {c["name"] for c in puts[0][2]} == {"new", "sessions", "open", "stop", "status", "close", "help"}
     assert ch.health()["ok"]
 
 

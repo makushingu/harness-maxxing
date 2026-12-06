@@ -4,10 +4,14 @@ Incoming message (adapter -> `receive`):
   1. who: the owner(s) linked in Settings -> Messaging only; anyone else gets one "how to link" answer in private,
      nothing in a group. Linking = sending the code of Settings (store.new_link) to the bot in private.
   2. groups: only messages that mention the bot, or written in a session's thread.
-  3. commands: /new /sessions /open N /stop /status /help (also typed as plain text by apps without commands), and
-     a bare number answering a numbered choice (apps without buttons).
-  4. which session: the thread it was written in (threads mode) > the message it replies to / quotes > the last session
-     of this conversation if written to in the last LAST_WAIT > a new session in the default topic.
+  3. commands: /new /sessions /open N /stop /status /close /help (also typed as plain text by apps without commands),
+     and a bare number answering a numbered choice (apps without buttons). With places on (sync.py), as Telegram's
+     threads: /new in a session's place opens a sibling session (same topic) in a place of its own, /open points at the
+     session's place, /close of a running session asks to /stop first.
+  4. which session: the thread / place it was written in > the message it replies to / quotes > the last session
+     of this conversation if written to in the last LAST_WAIT (not in a thread / channel of no session with places
+     on: a new session there) > a new session in the default topic. With places on, a message written outside its
+     session's place is copied there with a pointer left behind, and the answer comes in the place.
   5. files are saved under <topic>/attachments/<app>/YYYY-MM/, voice notes transcribed (Settings -> Voice) and echoed.
   6. the message goes to the session (sessions.service.send_message, source = the app id, a `ref` found again at the
      turn's end); "typing…" and, on apps that edit messages, a live status while it runs.
@@ -34,6 +38,7 @@ from .. import bus, config
 from . import CHANNELS, adapter_class, store
 from . import format as mfmt
 from .base import Button, Channel, ChannelError, Incoming, Sent
+from .sync import Sync, places_on
 from .texts import w
 
 log = logging.getLogger("maxxing.messaging")
@@ -48,7 +53,7 @@ CHOICE_TTL = 30 * 60          # a numbered choice can be answered this long
 RECENT_SHOWN = 8
 REFUSE_KEEP = 300
 LINK_MISSES = 5               # wrong link codes before the pending one is burnt (a new one in Settings)
-COMMANDS = ("new", "sessions", "open", "stop", "status", "help", "start")
+COMMANDS = ("new", "sessions", "open", "stop", "status", "close", "help", "start")
 _CMD = re.compile(r"^[/!]([a-zA-Z]{2,10})(?:@\S+)?(?:\s+(.*))?$", re.S)
 
 
@@ -100,6 +105,47 @@ def _unique(p: Path) -> Path:
     return p.with_name(f"{p.stem}-{secrets.token_hex(3)}{p.suffix}")
 
 
+STATUS_STEPS = 3               # last steps shown while running (as on Telegram: telegram/gateway.render_status)
+STATUS_STEPS_FINAL = 12        # in the final summary
+STEP_CHARS = 42
+
+
+def _clock(secs: float) -> str:
+    s = int(secs)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def render_status(steps: list[dict], todos: list[dict], elapsed: float, final: str | None = None,
+                  lang: str = "en") -> str:
+    """Markdown of the live status message, Telegram's (telegram/gateway.render_status) in each app's format: one header
+    line, then a quote with the current task and the last steps. final: None | "ok" | "error"."""
+    from ..telegram.texts import STATUS_WORDS
+    words = STATUS_WORDS.get(lang) or STATUS_WORDS["en"]
+    n = len(steps)
+
+    def short(text: str) -> str:
+        text = " ".join(str(text).replace("`", "'").split())
+        return text if len(text) <= STEP_CHARS else text[:STEP_CHARS - 1].rstrip() + "…"
+
+    if final is None:
+        head = f"⏳ **{words['working']}** · {_clock(elapsed)}"
+    else:
+        head = f"{'✅' if final == 'ok' else '⚠️'} **{words['done'] if final == 'ok' else words['failed']}** · " \
+               f"{_clock(elapsed)}" + (f" · {n} {words['steps'] if n > 1 else words['step']}" if n else "")
+    lines: list[str] = []
+    if todos and final is None:
+        done = sum(1 for t in todos if t.get("status") == "completed")
+        cur = next((t for t in todos if t.get("status") == "in_progress"), None)
+        label = (cur.get("activeForm") or cur.get("content")) if cur else ""
+        lines.append(f"◐ {done}/{len(todos)}" + (f" {short(label)}" if label else ""))
+    shown = steps[-(STATUS_STEPS if final is None else STATUS_STEPS_FINAL):]
+    if n > len(shown) and final is not None:
+        lines.append(f"… +{n - len(shown)}")
+    for st in shown:
+        lines.append(f"{ {'ok': '✓', 'error': '✗'}.get(st.get('state'), '⋯') } {short(st.get('text', ''))}")
+    return head + "".join(f"\n> {x}" for x in lines)
+
+
 @dataclass
 class Pending:
     """A conversation waiting for the answer of a turn of `sid`."""
@@ -114,6 +160,8 @@ class Pending:
     shown: str = ""
     steps: int = 0
     last_step: str = ""
+    trail: list[dict] = field(default_factory=list)   # the turn's steps {id, state: run|ok|error, text}
+    todos: list[dict] = field(default_factory=list)   # its to-do list (TodoWrite)
     offset: int = 0
     edited: float = 0.0
     started: float = field(default_factory=time.monotonic)
@@ -136,6 +184,8 @@ class Core:
         self._tasks: set[asyncio.Task] = set()
         self._refused: list[tuple[str, str]] = []
         self._hooked = False
+        self.sync = Sync(self)                    # session places (modes threads / mirror): sync.py
+        self._sync_task: asyncio.Task | None = None
 
     # ---- lifecycle ---------------------------------------------------------------------------
     def spawn(self, coro: Any, name: str = "messaging") -> asyncio.Task:
@@ -172,6 +222,8 @@ class Core:
         if not self._hooked:
             _service().on_turn_end(self._on_turn_end)
             self._hooked = True
+        if self._sync_task is None or self._sync_task.done():
+            self._sync_task = self.spawn(self.sync.run(), "msg-sync")
         for cid in CHANNELS:
             if self.configured(cid):
                 await self.start_channel(cid)
@@ -186,6 +238,7 @@ class Core:
             return None
         self.channels[cid] = ch
         bus.invalidate("messaging")
+        self.sync.schedule(cid, 2.0)
         return ch
 
     async def stop_channel(self, cid: str) -> None:
@@ -227,8 +280,10 @@ class Core:
     # ---- sending helpers ---------------------------------------------------------------------
     async def say(self, ch: Channel, chat: str, md: str, *, thread: str | None = None, reply_to: str | None = None,
                   buttons: list[list[Button]] | None = None, silent: bool = False, bind: str | None = None,
-                  incoming: Incoming | None = None) -> list[Sent]:
-        """Markdown -> the app's format, cut, sent; the last part carries the buttons (or a numbered choice)."""
+                  incoming: Incoming | None = None, regone: bool = True) -> list[Sent]:
+        """Markdown -> the app's format, cut, sent; the last part carries the buttons (or a numbered choice).
+        A session place deleted on the platform ("thread_gone") is opened again and the rest goes there (`regone`:
+        False inside the sync itself)."""
         parts = mfmt.render(md, ch.caps.markdown, ch.caps.max_chars) or ["…"]
         choice: list[tuple[str, str]] = []
         flat_all = [b for row in buttons or [] for b in row]
@@ -244,12 +299,20 @@ class Core:
                     parts += mfmt.split(extra, ch.caps.max_chars)
             buttons = None
         out: list[Sent] = []
-        for k, p in enumerate(parts):
-            last = k == len(parts) - 1
+        k = 0
+        while k < len(parts):
+            p, last = parts[k], k == len(parts) - 1
             try:
                 s = await ch.send(chat, p, thread=thread, reply_to=reply_to if k == 0 else None,
                                   buttons=buttons if last else None, silent=silent, incoming=incoming)
             except ChannelError as e:
+                if e.code == "thread_gone" and thread and regone:
+                    regone = False                     # once: a place refused again is not chased in a loop
+                    new = await self.sync.place_gone(ch.id, str(thread))
+                    if new:                            # the parts already sent went with the deleted place: all
+                        chat, thread, reply_to = new[0], new[1], None   # of them again, in the new one
+                        out, k = [], 0
+                        continue
                 log.warning("messaging %s send refused: %s", ch.id, e)
                 break
             except Exception:  # noqa: BLE001
@@ -257,6 +320,7 @@ class Core:
                 break
             if s is not None:
                 out.append(s)
+            k += 1
         if bind and out:
             await asyncio.to_thread(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
         if choice:
@@ -321,12 +385,17 @@ class Core:
             await self._command(ch, inc, m.group(1).lower(), (m.group(2) or "").strip(), sid_thread)
             return
         sid = sid_thread or store.bound(cid, inc.chat, inc.reply_to, state)
+        if not sid and inc.thread and (store.place_of(cid, inc.thread, state) or ("", ""))[1] == "jarvis":
+            sid = await self._jarvis_session(inc)      # the Jarvis place: its conversation of today
+        elif sid:
+            sid = await self._jarvis_current(sid)      # a reply to yesterday's Jarvis goes on today (as on Telegram)
         gone = bool(sid) and not await self._exists(sid)
         if gone:                                         # deleted since: a new session (in that thread)
             if sid_thread:
                 await asyncio.to_thread(store.drop_thread, cid, sid_thread)
             sid = None
-        if not sid and not (gone and sid_thread):
+        if not sid and not (gone and sid_thread) and not (inc.thread and ch.caps.threads and places_on(ch)):
+            # (a thread / channel of no session, places on: a new session there, not the last one written to)
             last = await asyncio.to_thread(store.last, cid, inc.chat)
             if last.get("sid") and time.time() - float(last.get("at") or 0) < LAST_WAIT \
                     and await self._usable(last["sid"]):
@@ -335,10 +404,26 @@ class Core:
             await self.say(ch, inc.chat, w("unsupported", lang), thread=inc.thread, incoming=inc)
             return
         if not sid:
-            s = await self._new_session(ch, inc, title="")
+            in_jarvis = bool(inc.thread) and (store.place_of(cid, inc.thread, state) or ("", ""))[1] == "jarvis"
+            from .. import jarvis
+            s = await self._new_session(ch, inc, title="", path=jarvis.PATH if in_jarvis else None)
             sid = s["id"]
         async with self._lanes.setdefault(sid, asyncio.Lock()):
             await self._converse(ch, inc, sid, text)
+
+    async def _jarvis_current(self, sid: str) -> str:
+        from .. import jarvis
+        with contextlib.suppress(Exception):
+            return await asyncio.to_thread(jarvis.current_for, sid)
+        return sid
+
+    async def _jarvis_session(self, inc: Incoming) -> str | None:
+        """The current conversation of Jarvis; None: Jarvis is off or has none today (a new session there)."""
+        from .. import jarvis
+        with contextlib.suppress(Exception):
+            if await asyncio.to_thread(jarvis.feature_on):
+                return await asyncio.to_thread(jarvis.current_session)
+        return None
 
     async def _exists(self, sid: str) -> bool:
         try:
@@ -377,32 +462,29 @@ class Core:
         bus.invalidate("messaging")
         lang = inc.lang if inc.lang in config.LANGUAGES else _lang()
         await self.say(ch, inc.chat, w("linked", lang, help=w("help", lang)), incoming=inc)
+        self.sync.schedule(ch.id, 1.0)
         with contextlib.suppress(Exception):
             from .. import feed
             await asyncio.to_thread(feed.system, f"{ch.name} linked", inc.user_name or inc.user, "success", "security")
         return True
 
     # ---- sessions ----------------------------------------------------------------------------
-    async def _new_session(self, ch: Channel, inc: Incoming, title: str, path: str | None = None) -> dict:
+    async def _new_session(self, ch: Channel, inc: Incoming, title: str, path: str | None = None,
+                           take: bool = True) -> dict:
         svc = _service()
         path = default_path() if path is None else path
         s = await asyncio.to_thread(svc.create_session, path, source=ch.id, title=title or None,
                                     auto_title=not title)
         await asyncio.to_thread(store.set_last, ch.id, inc.chat, s["id"])
-        thread = None
-        if store.settings(ch.id)["mode"] == "threads" and ch.caps.threads and not inc.thread:
-            intro = await self.say(ch, inc.chat, w("new", _lang(), title=s.get("title") or ch.name,
-                                                   where=topic_label(path)), bind=s["id"], incoming=inc)
-            try:
-                thread = await ch.new_thread(inc.chat, s.get("title") or ch.name, intro[0] if intro else None)
-            except Exception:  # noqa: BLE001 - the session stays in the main conversation
-                log.exception("messaging %s: thread not created", ch.id)
-            if thread:
-                await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, thread, s.get("title") or "")
-                inc.thread = thread
-                inc.reply_to = None
-        elif inc.thread and ch.caps.threads:
-            await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, inc.thread, s.get("title") or "")
+        if take and inc.thread and ch.caps.threads:
+            # written in a thread / channel: it becomes the session's (simple mode: a thread = a session; places on:
+            # a channel the user made becomes the session's place). The places of the reports stay theirs; /new in
+            # a session's place with places on opens a place of its own (take=False). Not marked as the sync's own:
+            # going back to simple mode never closes a thread the user made.
+            got = await asyncio.to_thread(store.place_of, ch.id, inc.thread)
+            if got is None or got[0] == "session":
+                await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, inc.thread, s.get("title") or "",
+                                        None, ch.place_kind or "")
         return s
 
     async def _converse(self, ch: Channel, inc: Incoming, sid: str, text: str) -> None:
@@ -440,19 +522,30 @@ class Core:
             text = f"> {q[:500]}{'…' if len(q) > 500 else ''}\n\n{text}"
         t = await asyncio.to_thread(store.wrote, ch.id, inc.chat, inc.msg_id, sid)
         ref = secrets.token_hex(6)
-        thread = inc.thread
-        if t and t.get("chat") == inc.chat and ch.caps.threads:
-            thread = t.get("thread")
+        chat, thread = inc.chat, inc.thread
+        places = ch.caps.threads and places_on(ch)
+        if places and not t:
+            got = await self.sync.ensure_place(ch.id, sid)
+            t = {"chat": got[0], "thread": got[1]} if got else None
+        if t and ch.caps.threads and (t.get("chat") == inc.chat or places):
+            chat, thread = t.get("chat") or inc.chat, t.get("thread")
+        if (chat, str(thread or "")) != (inc.chat, str(inc.thread or "")):
+            # written outside the session's place (the home conversation): the conversation goes on in the place
+            quoted = text[:1500] + ("…" if len(text) > 1500 else "")
+            await self.say(ch, chat, w("mirrored", lang, icon="💬", text=quoted), thread=thread, silent=True, bind=sid)
+            where = ch.place_link(chat, str(thread)) or f"**{s.get('title') or '…'}**"
+            await self.say(ch, inc.chat, w("moved", lang, title=s.get("title") or "…", place=where), thread=inc.thread,
+                           silent=True, bind=sid, incoming=inc)
         p = self._pending.get(sid)
-        if p is None or p.cid != ch.id or p.chat != inc.chat:
+        if p is None or p.cid != ch.id or p.chat != chat:
             offset = 0
             with contextlib.suppress(Exception):
                 offset = await asyncio.to_thread(svc.end_offset, sid)
-            p = self._pending[sid] = Pending(ch.id, inc.chat, thread, None if thread else inc.msg_id, offset=offset)
+            p = self._pending[sid] = Pending(ch.id, chat, thread, None if thread else inc.msg_id, offset=offset)
         p.refs.append(ref)
-        p.incoming, p.heard, p.thread = inc, heard, thread
+        p.incoming, p.heard, p.thread = (inc if chat == inc.chat else None), heard, thread
         p.reply_to = None if thread else inc.msg_id
-        p.by_ref[ref] = (inc, p.reply_to, heard)
+        p.by_ref[ref] = (p.incoming, p.reply_to, heard)
         try:
             res = await asyncio.to_thread(svc.send_message, sid, text, saved or None, source=ch.id, ref=ref)
         except Exception as e:  # noqa: BLE001 - budget reached, session gone...
@@ -460,11 +553,11 @@ class Core:
             p.by_ref.pop(ref, None)
             if not p.refs:
                 self._pending.pop(sid, None)
-            await self.say(ch, inc.chat, w("error", lang, error=getattr(e, "message", None) or str(e)),
-                           thread=thread, reply_to=inc.msg_id, incoming=inc)
+            await self.say(ch, chat, w("error", lang, error=getattr(e, "message", None) or str(e)),
+                           thread=thread, reply_to=None if thread else inc.msg_id, incoming=p.incoming)
             return
         if isinstance(res, dict) and res.get("queued"):
-            await self.say(ch, inc.chat, w("queued", lang), thread=thread, silent=True, bind=sid, incoming=inc)
+            await self.say(ch, chat, w("queued", lang), thread=thread, silent=True, bind=sid, incoming=p.incoming)
         if p.task is None or p.task.done():
             p.task = self.spawn(self._watch(sid), f"msg-watch-{ch.id}")
 
@@ -523,16 +616,10 @@ class Core:
                 events, p.offset = await asyncio.to_thread(svc.read_events, sid, p.offset)
             except Exception:  # noqa: BLE001
                 events = []
-            for ev in events or []:
-                if ev.get("type") == "tool_use" and ev.get("kind") != "todo":
-                    p.steps += 1
-                    p.last_step = str(ev.get("summary") or ev.get("name") or "")[:80]
+            self._note_events(p, events or [])
             elapsed = now - p.started
-            if ch.caps.edit and p.steps and elapsed >= STATUS_DELAY:
-                lang = _lang()
-                text = f"{w('working', lang)} · {w('steps', lang, n=p.steps)}"
-                if p.last_step:
-                    text += f"\n`{p.last_step.replace('`', '')}`"
+            if ch.caps.edit and (p.trail or p.todos) and elapsed >= STATUS_DELAY:
+                text = render_status(p.trail, p.todos, elapsed, None, _lang())
                 if text != p.shown and (p.status is None or now - p.edited >= STATUS_EVERY):
                     p.shown, p.edited = text, now
                     md = mfmt.render(text, ch.caps.markdown, ch.caps.max_chars)[0]
@@ -550,11 +637,38 @@ class Core:
                                incoming=p.incoming)
             await asyncio.sleep(1.5)
 
+    @staticmethod
+    def _note_events(p: Pending, events: list[dict]) -> None:
+        """Steps and to-do list of the turn from its new events (as Telegram's _progress)."""
+        for ev in events:
+            if ev.get("type") == "tool_use":
+                inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
+                if ev.get("kind") == "todo":
+                    if isinstance(inp.get("todos"), list):
+                        p.todos = [t for t in inp["todos"] if isinstance(t, dict)]
+                    continue
+                p.steps += 1
+                p.last_step = str(ev.get("summary") or ev.get("name") or "")[:80]
+                p.trail.append({"id": ev.get("id"), "state": "run", "text": p.last_step or "tool"})
+            elif ev.get("type") == "tool_result":
+                for st in reversed(p.trail):
+                    if st.get("id") and st["id"] == ev.get("tool_use_id"):
+                        st["state"] = "error" if ev.get("is_error") else "ok"
+                        break
+
     def _on_turn_end(self, session: dict, result: dict | None = None) -> None:
         """sessions.service callback (on the loop): answer the turns started from an app."""
         sid = (session or {}).get("id", "")
-        if sid in self._pending:
+        p = self._pending.get(sid)
+        if p is not None:
             self.submit(self.on_turn_end(dict(session), result))
+        if sid and self.channels:                       # the copies (mirror) and the bell in the other apps
+            # the app waiting on this session answers THIS turn only when it sent it (a turn of the web UI ending
+            # while its message waits in the queue is copied there like anywhere else)
+            last = (session or {}).get("last_turn")
+            answers = p is not None and (not isinstance(last, dict) or not last.get("refs")
+                                         or bool(set(p.refs) & set(last.get("refs") or [])))
+            self.submit(self.sync.after_turn(dict(session), result, p.cid if answers else None))
 
     async def on_turn_end(self, session: dict, result: dict | None) -> None:
         sid = session.get("id", "")
@@ -575,24 +689,41 @@ class Core:
         info = [p.by_ref.pop(r) for r in done if r in p.by_ref]
         if info:                                       # the answer replies to its own message (the last of the turn)
             p.incoming, p.reply_to, p.heard = info[-1]
-        status, steps = p.status, p.steps
+        status, trail, todos, started = p.status, list(p.trail), list(p.todos), p.started
+        if status is not None:                         # the last events of the turn (read before the summary)
+            with contextlib.suppress(Exception):
+                events, p.offset = await asyncio.to_thread(_service().read_events, sid, p.offset)
+                self._note_events(p, events or [])
+                trail = list(p.trail)
         if not p.refs:
             self._pending.pop(sid, None)
             if p.task is not None and not p.task.done() and p.task is not asyncio.current_task():
                 p.task.cancel()
         else:                                          # the next turn gets a status of its own
             p.status, p.steps, p.shown, p.last_step, p.started = None, 0, "", "", time.monotonic()
+            p.trail, p.todos = [], []
         ch = self.channels.get(p.cid)
         if ch is None:
             return
         if status is not None and ch.caps.edit:
-            mark = "⚠️" if failed else "✅"
+            for st in trail:
+                if st["state"] == "run":
+                    st["state"] = "error" if failed else "ok"
+            md = render_status(trail, todos, time.monotonic() - started, "error" if failed else "ok", _lang())
             with contextlib.suppress(Exception):
-                await ch.edit(status, mfmt.render(f"{mark} {w('steps', _lang(), n=steps)}", ch.caps.markdown,
-                                                  ch.caps.max_chars)[0])
+                await ch.edit(status, mfmt.render(md, ch.caps.markdown, ch.caps.max_chars)[0])
         await self._answer(ch, p, session, result)
 
     async def _answer(self, ch: Channel, p: Pending, session: dict, result: dict | None) -> None:
+        text, err = await self.send_answer(ch, p.chat, p.thread, session, result, reply_to=p.reply_to,
+                                           incoming=p.incoming)
+        if text and not err:
+            await self._speak(ch, p, text)
+
+    async def send_answer(self, ch: Channel, chat: str, thread: str | None, session: dict, result: dict | None, *,
+                          reply_to: str | None = None, incoming: Incoming | None = None, silent: bool = False,
+                          head: str = "") -> tuple[str, str]:
+        """The answer of the turn that just ended (its error, or "done" without text) -> (text, error)."""
         sid = session.get("id", "")
         text = ""
         with contextlib.suppress(Exception):
@@ -602,15 +733,16 @@ class Core:
             err = result.get("error") or "the turn failed"
         lang = _lang()
         if text:
-            await self.say(ch, p.chat, text, thread=p.thread, reply_to=p.reply_to, bind=sid, incoming=p.incoming)
-            if not err:
-                await self._speak(ch, p, text)
+            await self.say(ch, chat, head + text, thread=thread, reply_to=reply_to, bind=sid, incoming=incoming,
+                           silent=silent)
         if err:
-            await self.say(ch, p.chat, w("error", lang, error=str(err)[:1500]), thread=p.thread,
-                           reply_to=None if text else p.reply_to, bind=sid, incoming=p.incoming)
+            await self.say(ch, chat, (head if not text else "") + w("error", lang, error=str(err)[:1500]),
+                           thread=thread, reply_to=None if text else reply_to, bind=sid, incoming=incoming,
+                           silent=silent)
         elif not text:
-            await self.say(ch, p.chat, w("done_no_text", lang), thread=p.thread, reply_to=p.reply_to, silent=True,
-                           bind=sid, incoming=p.incoming)
+            await self.say(ch, chat, head + w("done_no_text", lang), thread=thread, reply_to=reply_to, silent=True,
+                           bind=sid, incoming=incoming)
+        return text, str(err or "")
 
     async def _speak(self, ch: Channel, p: Pending, text: str) -> None:
         """An audio note of the answer: option `voice_reply` of the app ("voice": after a voice note, "all")."""
@@ -639,7 +771,23 @@ class Core:
             await say(w("help", lang))
             return
         if cmd == "new":
-            s = await self._new_session(ch, inc, title=arg[:80] if arg and len(arg) <= 80 and "\n" not in arg else "")
+            title = arg[:80] if arg and len(arg) <= 80 and "\n" not in arg else ""
+            if sid_thread and places_on(ch):
+                # in a session's place (Telegram: /new in a session thread): a sibling session in the same topic, in
+                # a place of its own - this place stays its session's
+                cur = await asyncio.to_thread(svc.get_session, sid_thread)
+                s = await self._new_session(ch, inc, title=title, path=(cur or {}).get("path") if cur else None,
+                                            take=False)
+                got = await self.sync.ensure_place(ch.id, s["id"])
+                if got:
+                    if arg:                            # _converse copies it there and points at it from here
+                        await self._converse(ch, inc, s["id"], arg)
+                    else:
+                        where = ch.place_link(*got) or f"**{s.get('title') or '…'}**"
+                        await say(w("moved", lang, title=s.get("title") or "…", place=where), bind=s["id"])
+                    return
+            else:
+                s = await self._new_session(ch, inc, title=title)
             await say(w("new", lang, title=s.get("title") or ch.name, where=topic_label(s.get("path") or "")),
                       bind=s["id"])
             if arg:
@@ -688,6 +836,14 @@ class Core:
         elif cmd == "status":
             await say(w("status", lang, title=s.get("title") or "…", where=topic_label(s.get("path") or ""),
                         state=s.get("state") or "idle"), bind=sid)
+        elif cmd == "close":
+            if s.get("state") == "running":            # its answer would land in a closed place (Telegram: the same)
+                await say(w("stop_first", lang), bind=sid)
+                return
+            await asyncio.to_thread(svc.update_session, sid, archived=True)
+            if not (sid_thread and places_on(ch)):     # in its place, the sync says it while closing it
+                await say(w("archived", lang))
+            self.sync.schedule(ch.id, 0.5)
 
     async def _open(self, ch: Channel, chat: str, sid: str, inc: Incoming | None = None,
                     thread: str | None = None) -> None:
@@ -695,8 +851,12 @@ class Core:
         if not s:
             return
         await asyncio.to_thread(store.set_last, ch.id, chat, sid)
-        await self.say(ch, chat, w("opened", _lang(), title=s.get("title") or "…"), bind=sid, incoming=inc,
-                       thread=inc.thread if inc else thread)
+        md = w("opened", _lang(), title=s.get("title") or "…")
+        got = await self.sync.ensure_place(ch.id, sid) if ch.caps.threads and places_on(ch) else None
+        if got:                                        # places on: the session goes on in its own place
+            md = w("moved", _lang(), title=s.get("title") or "…",
+                   place=ch.place_link(*got) or f"**{s.get('title') or '…'}**")
+        await self.say(ch, chat, md, bind=sid, incoming=inc, thread=inc.thread if inc else thread)
 
     # ---- buttons -----------------------------------------------------------------------------
     async def button(self, ch: Channel, chat: str, user: str, data: str, sent: Sent | None = None,
@@ -751,9 +911,13 @@ class Core:
         return out
 
     async def report(self, kind: str, md: str, silent: bool = False) -> int:
-        """A plain message into the home conversation of every app that takes `kind` (alerts | crons | system |
-        agents). Returns how many apps got it."""
-        return sum([bool(await self.say(ch, home, md, silent=silent)) for ch, home in self._targets(kind)])
+        """A plain message into every app that takes `kind` (alerts | crons | system | agents): its place for that kind
+        (places on: sync.REPORT_PLACE), else the home conversation. Returns how many apps got it."""
+        n = 0
+        for ch, home in self._targets(kind):
+            chat, thread = await self.sync.report_place(ch, kind, home)
+            n += bool(await self.say(ch, chat, md, thread=thread, silent=silent))
+        return n
 
     def _alert_md(self, ev: dict) -> str:
         icon = {"error": "🚨", "warning": "⚠️", "success": "✅", "info": "ℹ️"}.get(ev.get("level") or "info", "ℹ️")
@@ -761,7 +925,24 @@ class Core:
         md = f"{icon} **{ev.get('title') or ''}**" + (f"\n{body[:1500]}{'…' if len(body) > 1500 else ''}" if body else "")
         if ev.get("resolved") and ev.get("resolution"):
             md += f"\n✓ {ev['resolution']}"
+        url = self._alert_url(ev)
+        if url:
+            md += f"\n[🌐 {w('web', _lang())}]({url})"
         return md
+
+    @staticmethod
+    def _alert_url(ev: dict) -> str:
+        """A link to the page of the event, only where it is worth it: a question waiting for the owner (approval,
+        review) or a problem (error, warning) that has a page, while it is not settled. Never for plain news."""
+        url = str(ev.get("url") or "")
+        if not url or ev.get("resolved"):
+            return ""
+        asks = str(ev.get("ref") or "").startswith(("approval:", "review:"))
+        if not asks and (ev.get("level") or "info") not in ("error", "warning"):
+            return ""
+        if url.startswith("/") and not url.startswith("//"):
+            return public_url(url)
+        return url if url.startswith("https://") else ""
 
     def _alert_buttons(self, ev: dict, ch: Channel) -> list[list[Button]] | None:
         if ev.get("resolved"):
@@ -781,7 +962,8 @@ class Core:
         if rule == "off" and not asks:
             return
         for ch, home in self._targets("alerts"):
-            sent = await self.say(ch, home, self._alert_md(ev), buttons=self._alert_buttons(ev, ch),
+            chat, thread = await self.sync.report_place(ch, "notifications", home)
+            sent = await self.say(ch, chat, self._alert_md(ev), buttons=self._alert_buttons(ev, ch), thread=thread,
                                   silent=not (asks or rule == "loud"))
             if sent and ch.caps.edit:
                 last = sent[-1]

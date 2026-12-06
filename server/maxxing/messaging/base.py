@@ -23,7 +23,11 @@ if TYPE_CHECKING:
 
 @dataclass
 class Caps:
-    threads: bool = False          # a thread per session (Discord threads, Slack thread_ts, Matrix m.thread, Teams replies)
+    threads: bool = False          # a place per session (modes "threads" / "mirror"): see `rooms`
+    rooms: bool = False            # that place is a channel / room / group of its own (Discord channels in a category,
+    #                                Slack private channels, Matrix rooms, Signal groups) - else a thread of the home
+    #                                conversation (Teams replies)
+    max_threads: int = 50          # session places kept at most (most recent sessions first)
     edit: bool = False             # a sent message can be edited (live status, buttons removed once answered)
     buttons: int = 0               # buttons per message (0 = none: numbered answers / reactions instead)
     button_chars: int = 40         # longest button label
@@ -96,7 +100,8 @@ class Field:
 
 
 class ChannelError(Exception):
-    """A refusal of the platform the user can act on (bad token, missing permission...): shown as is."""
+    """A refusal of the platform the user can act on (bad token, missing permission...): shown as is.
+    code "thread_gone": the session place written to was deleted on the platform (the core opens a new one)."""
 
     def __init__(self, message: str, code: str = "error"):
         super().__init__(message)
@@ -107,6 +112,9 @@ class Channel(abc.ABC):
     id: str = ""                   # "discord", "slack"... (config key, secrets prefix, URL part)
     name: str = ""                 # shown in the UI
     caps: Caps = Caps()
+    place_kind: str = ""           # the kind of place opened now when the app offers several (its setup option
+    #                                "places": "channels" / "forum" / "threads"...): a place of another kind is closed
+    #                                and opened again by the sync. A property reading the options when it depends on them.
     webhook: bool = False          # receives through a public URL (/api/messaging/hook/<id>) instead of a connection
     docs: str = ""                 # the user doc page (docs/user/messaging.md#<anchor>)
 
@@ -173,13 +181,29 @@ class Channel(abc.ABC):
     async def typing(self, chat: str, thread: str | None = None) -> None:
         """Show "typing…" for a few seconds (caps.typing)."""
 
-    async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
-        """Open a thread for a session (caps.threads): its id, or None (the session stays in the main chat).
-        `first`: the message the thread hangs from, when the platform needs one (Slack, Teams)."""
+    async def space(self, home: str) -> str:
+        """Where the session places of the sync live (modes "threads" / "mirror"): the `chat` given to new_thread and
+        carried by the Incoming written in a place. Default: the home conversation (threads hung in it). Apps with
+        caps.rooms return their own key (Discord: the id of the "Harness Maxxing" category, created when missing).
+        Raises ChannelError when it cannot (no server to create channels in, a missing permission...)."""
+        return home
+
+    async def new_thread(self, chat: str, title: str, first: Sent | None = None, *, about: str = "") -> str | None:
+        """Open a session's place (caps.threads): its id, or None (the session stays in the main chat).
+        `title`: "[<emoji> ]<project>/<topic> · <session title>"; `about`: one line on the session (a channel topic).
+        `first`: the message the thread hangs from, when the platform needs one (Slack threads, Teams)."""
         return None
 
     async def rename_thread(self, chat: str, thread: str, title: str) -> None:
         """A session was renamed (caps.threads)."""
+
+    async def close_thread(self, chat: str, thread: str) -> None:
+        """The session was archived or deleted (or the mode went back to "simple"): delete / archive its place.
+        A place already gone is not an error."""
+
+    def place_link(self, chat: str, thread: str) -> str:
+        """How to point at a session place in a message ("<#id>" on Discord...); "" when the app has none."""
+        return ""
 
     async def react(self, chat: str, msg_id: str, emoji: str) -> None:
         """A reaction on a message (status of a turn on platforms without edits)."""

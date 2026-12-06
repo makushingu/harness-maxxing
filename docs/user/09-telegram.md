@@ -4,7 +4,8 @@ section: Connectivity
 # Telegram
 
 Talk to your sessions from your phone. Harness Maxxing includes its own Telegram gateway: no extra
-program to install. One bot, linked to **your** private chat only.
+program to install. One bot, linked to **your** private chat only. Other apps (Discord, Slack, Signal, Matrix,
+Teams, WhatsApp, LINE, WeChat): [Messaging apps](messaging).
 
 ## Modes (Settings -> Telegram -> Mode)
 

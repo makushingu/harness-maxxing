@@ -72,7 +72,9 @@ def _view(cid: str) -> dict:
     caps = inst.caps                                   # an instance: some apps' caps depend on their mode (WhatsApp)
     return {**out, "fields": fields, "configured": _configured(cid, cls), "running": ch is not None,
             "health": ch.health() if ch else None, "webhook": cls.webhook, "docs": cls.docs, "setup": info,
-            "caps": {"threads": caps.threads, "buttons": caps.buttons > 0, "edit": caps.edit, "voice_out": caps.voice_out}}
+            "caps": {"threads": caps.threads, "rooms": caps.rooms, "buttons": caps.buttons > 0, "edit": caps.edit,
+                     "voice_out": caps.voice_out},
+            "sync_error": (c.sync.errors.get(cid) or "") if c else ""}
 
 
 @router.get("", dependencies=AUTH)
@@ -135,7 +137,7 @@ def _hide(text: str, values: dict[str, str], fields: dict) -> str:
 
 
 class SettingsIn(BaseModel):
-    mode: Literal["simple", "threads"] | None = None
+    mode: Literal["simple", "threads", "mirror"] | None = None
     notify: dict[str, bool] | None = None
     options: dict[str, Any] | None = None
     two_factor: bool | None = None
@@ -147,6 +149,8 @@ async def put_settings(cid: str, body: SettingsIn):
     cls = _cls(cid)
     changes: dict[str, Any] = {}
     if body.mode is not None:
+        if body.mode == "threads" and not core().channel(cid).caps.threads:
+            raise HTTPException(409, detail={"error": "no_threads", "message": "This app has no threads: use mirror"})
         changes["mode"] = body.mode
     if body.notify is not None:
         changes["notify"] = {k: bool(v) for k, v in body.notify.items() if k in notify.KINDS}
@@ -171,6 +175,9 @@ async def put_settings(cid: str, body: SettingsIn):
             await core().start_channel(cid)
         else:
             await core().stop_channel(cid)
+    if (body.mode is not None or (body.options and {"places", "server", "channel"} & body.options.keys())) \
+            and (c := running()) is not None:
+        c.sync.schedule(cid, 0.5)                      # places opened / closed for the new mode
     bus.invalidate("messaging")
     return await asyncio.to_thread(_view, cid)
 

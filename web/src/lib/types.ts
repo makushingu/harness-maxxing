@@ -942,7 +942,9 @@ export type MessagingApp = {
   enabled: boolean
   linked: boolean
   home_name: string
-  mode: 'simple' | 'threads'
+  /** simple = one conversation; threads = a place (channel, room, group or thread) per session, kept in sync with the
+   *  web UI; mirror = threads + the turns made elsewhere copied there (apps without places: into the conversation). */
+  mode: MessagingMode
   notify: Partial<Record<MessagingNotifyKind, boolean>>
   two_factor: boolean
   options: Record<string, unknown>
@@ -955,10 +957,14 @@ export type MessagingApp = {
   docs?: string
   /** What the setup screen shows (keys vary per app: webhook_url, steps, qr, state, manifest...). */
   setup?: Record<string, unknown>
-  caps: Partial<{ threads: boolean; buttons: boolean; edit: boolean; voice_out: boolean }>
+  /** rooms: a place is a channel / room / group of its own, else a thread of the home conversation. */
+  caps: Partial<{ threads: boolean; rooms: boolean; buttons: boolean; edit: boolean; voice_out: boolean }>
+  /** The last pass of the session sync failed (missing permission, server not found...): empty when it went well. */
+  sync_error?: string
   error?: string
 }
-export type MessagingSettingsBody = { mode?: 'simple' | 'threads'; notify?: Partial<Record<MessagingNotifyKind, boolean>>; options?: Record<string, unknown>; two_factor?: boolean; enabled?: boolean }
+export type MessagingMode = 'simple' | 'threads' | 'mirror'
+export type MessagingSettingsBody = { mode?: MessagingMode; notify?: Partial<Record<MessagingNotifyKind, boolean>>; options?: Record<string, unknown>; two_factor?: boolean; enabled?: boolean }
 export type MessagingSetupResult = { ok: boolean; info: Record<string, unknown>; app: MessagingApp }
 
 export type TelegramStatus = {

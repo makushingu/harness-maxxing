@@ -132,7 +132,7 @@ def test_long_retry_after_is_not_slept(api):
                                                                  json={"ok": False, "error": "ratelimited"})
     with pytest.raises(ChannelError) as e:
         run(chan().send("C1", "hi"))
-    assert e.value.code == "ratelimited" and len([m for m, _, _ in api.calls if m == "chat.postMessage"]) == 1
+    assert e.value.code == "rate_limited" and len([m for m, _, _ in api.calls if m == "chat.postMessage"]) == 1
 
 
 def test_download_redirect_to_another_host_drops_the_token(api, monkeypatch, tmp_path):

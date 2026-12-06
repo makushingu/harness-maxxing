@@ -272,7 +272,7 @@ def test_slack_long_429_is_not_waited_and_network_error_is_a_channel_error(sl):
     use(lambda req: httpx.Response(429, json={"ok": False, "error": "ratelimited"}, headers={"Retry-After": "45"}))
     with pytest.raises(ChannelError) as e:
         run(slack.SlackChannel(Core()).call("chat.postMessage", channel="C1", text="x"))
-    assert e.value.code == "ratelimited" and len(seen) == 1 and not SLEPT
+    assert e.value.code == "rate_limited" and len(seen) == 1 and not SLEPT
 
     def down(req):
         raise httpx.ReadTimeout("xoxb-1")
