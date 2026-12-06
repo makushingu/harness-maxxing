@@ -96,3 +96,11 @@ def test_remove_of_a_file_deleted_meanwhile_is_unknown_not_a_crash(mx, monkeypat
     monkeypatch.setattr(type(f), "is_file", is_file_then_gone)
     with pytest.raises(avatars.SpecialError, match="unknown special character"):
         avatars.remove("robot")
+
+
+def test_files_beyond_the_maximum_are_left_out_with_a_warning(mx):
+    for i in range(avatars.MAX_SPECIALS + 1):
+        _put(mx, f"robot-{i:03}", ROBOT)
+    items, warnings = avatars.list_specials()
+    assert len(items) == avatars.MAX_SPECIALS
+    assert warnings == [f"robot-{avatars.MAX_SPECIALS:03}.json: too many characters (max {avatars.MAX_SPECIALS})"]

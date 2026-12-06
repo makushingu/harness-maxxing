@@ -134,11 +134,13 @@ def list_specials() -> tuple[list[dict], list[str]]:
     d = avatars_dir()
     out, warnings = [], []
     if d.is_dir():
-        for f in sorted(d.glob("*.json"))[:MAX_SPECIALS]:
+        files = sorted(d.glob("*.json"))
+        for f in files[:MAX_SPECIALS]:
             try:
                 out.append(load(f))
             except (SpecialError, OSError) as e:
                 warnings.append(f"{f.name}: {e}")
+        warnings += [f"{f.name}: too many characters (max {MAX_SPECIALS})" for f in files[MAX_SPECIALS:]]
     return sorted(out, key=lambda s: s["name"].lower()), warnings
 
 
