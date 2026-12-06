@@ -417,9 +417,13 @@ def locked_paths(path: str) -> list[str]:
 # what an agent never writes in its topic, even with `writable: "."`: the other agents (and new ones), the topic's
 # own role and memory (read by every session of the topic), its Claude Code settings, the owner's uploads
 # (attachments/: a file swapped there would be read by the owner's sessions, a link would send the next upload away),
-# its .maxxing.json (the permission mode and "Always allow" rules of the owner's sessions there)
+# its .maxxing.json (the permission mode and "Always allow" rules of the owner's sessions there), and the files and
+# folders the other engines read their instructions and settings from in the topic (AGENTS.md, GEMINI.md, QWEN.md,
+# .qwen/, .gemini/, .codex/): rewritten by an agent, they would steer the owner's next session there
+ENGINE_FILES = ("AGENTS.md", "GEMINI.md", "QWEN.md")
+ENGINE_DIRS = (".qwen", ".gemini", ".codex")
 TOPIC_LOCKED = ("agents", "CLAUDE.md", "CLAUDE.local.md", "memory.md", ".claude", ".mcp.json", "attachments",
-                ".maxxing.json")
+                ".maxxing.json", *ENGINE_FILES, *ENGINE_DIRS)
 
 
 def writable_dirs(path: str, a: dict) -> list[str]:
@@ -472,8 +476,8 @@ def topic_edit_denied(path: str) -> list[str]:
         pass
     # the topic's .mcp.json even while missing: unlike the sandbox mount (locked_paths), a deny rule needs no
     # placeholder, and a new one would bring its servers into every session of the topic
-    return out + [rules.edit(str(topic / f)) for f in (*TOPIC_LOCKED[1:6], ".maxxing.json")] + \
-        [rules.edit(f"{topic / d}/**") for d in (".claude", "attachments")]
+    return out + [rules.edit(str(topic / f)) for f in (*TOPIC_LOCKED[1:6], ".maxxing.json", *ENGINE_FILES)] + \
+        [rules.edit(f"{topic / d}/**") for d in (".claude", "attachments", *ENGINE_DIRS)]
 
 
 def _overlaps(p: Path, q: Path) -> bool:

@@ -432,8 +432,9 @@ the sandbox) or in bypass.
 **Protected** runs it in **Claude Code's sandbox**:
 
 - its commands can **write only in its own folder**, plus the **folders of the topic** you list (`.` = the topic's
-  existing files and folders; never the other agents, the topic's `CLAUDE.md` / `memory.md` / `.claude/`, nor a new
-  file at the topic's root);
+  existing files and folders; never the other agents, the topic's `CLAUDE.md` / `memory.md` / `.claude/`, the files
+  other engines read there (`AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.qwen/`, `.gemini/`, `.codex/`), nor a new file at
+  the topic's root);
 - they **cannot read the server's secrets**: the Harness state (Keys vault, settings), SSH keys, the Claude sign-in
   and the transcripts of your sessions, other command-line logins (`~/.config`, `~/.local/share`, cloud tools), the
   server's own secrets (password hashes, SSH host keys, TLS certificates, the web server's files, databases, logs,
