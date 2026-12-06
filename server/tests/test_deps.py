@@ -742,3 +742,17 @@ def test_node_update_replaces_a_version_folder_left_without_node(st, monkeypatch
     assert r[0]["result"] in ("installed", "updated", "ok"), r
     assert (final / "bin" / "node").exists() and not (final / "lib").exists()
     assert not (deps.node_dir() / f".{c['version']}.new").exists()
+
+
+def test_scrapling_wrappers_work_with_a_space_in_the_state_path(tmp_path, monkeypatch):
+    state = tmp_path / "my state"
+    (state / "tools").mkdir(parents=True)
+    monkeypatch.setattr(config, "STATE", state)
+    deps.LINK_DIR.mkdir(parents=True, exist_ok=True)
+    cur = deps.scrapling_dir() / "current" / "bin"
+    cur.mkdir(parents=True)
+    (cur / "python").write_text("#!/bin/sh\necho RAN \"$PLAYWRIGHT_BROWSERS_PATH\"\n")
+    (cur / "python").chmod(0o755)
+    deps._scrapling_wrappers(cur.parent)
+    r = subprocess.run([str(deps.LINK_DIR / "scrapling-python")], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0 and r.stdout.strip() == f"RAN {deps.browsers_dir()}"

@@ -18,6 +18,7 @@ import sys
 import platform
 import pwd
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -912,7 +913,7 @@ def _scrapling_wrappers(venv: Path) -> None:
     for name, (what, target) in texts.items():
         dest = LINK_DIR / name
         body = (f"#!/bin/bash\n# Harness Maxxing wrapper: {what} (written by `maxxing deps update`)\n"
-                f"export PLAYWRIGHT_BROWSERS_PATH={browsers_dir()}\nexec {target} \"$@\"\n")
+                f"export PLAYWRIGHT_BROWSERS_PATH={shlex.quote(str(browsers_dir()))}\nexec {shlex.quote(str(target))} \"$@\"\n")
         tmp = dest.with_name(f".{name}.new")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(body)
