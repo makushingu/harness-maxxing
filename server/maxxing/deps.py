@@ -137,7 +137,15 @@ def read_record() -> dict:
         rec = json.loads(record_path().read_text())
     except (OSError, ValueError, RecursionError):        # RecursionError: 100000 "["
         return {}
-    return rec if isinstance(rec, dict) else {}
+    if not isinstance(rec, dict):
+        return {}
+    # A damaged entry (written by hand, by an old version) is kept as empty, so readers can use .get() and .items()
+    for name, entry in rec.items():
+        if not isinstance(entry, dict):
+            rec[name] = {}
+        elif not isinstance(entry.get("files", {}), dict):
+            entry["files"] = {}
+    return rec
 
 
 def write_record(name: str, entry: dict | None) -> None:
