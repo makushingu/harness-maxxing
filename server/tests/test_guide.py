@@ -152,3 +152,25 @@ def test_a_damaged_guide_file_sends_only_known_values(client):
     assert st["index"] == 1                                                 # within the steps, as update() keeps it
     guide._save({"steps": ["welcome"], "index": -3})
     assert client.get("/api/guide").json()["index"] == 0
+
+
+def test_one_card_lists_topics_and_sessions_once(client, topic, monkeypatch):
+    from maxxing import workspace
+    from maxxing.sessions import service
+    calls = {"topics": 0, "sessions": 0}
+    real_topics, real_sessions = workspace.list_topics, service.list_sessions
+
+    def topics(*a, **k):
+        calls["topics"] += 1
+        return real_topics(*a, **k)
+
+    def sessions(*a, **k):
+        calls["sessions"] += 1
+        return real_sessions(*a, **k)
+    monkeypatch.setattr(workspace, "list_topics", topics)
+    monkeypatch.setattr(service, "list_sessions", sessions)
+    monkeypatch.setattr(guide, "ask_opus", lambda step, facts: {"intro": "x", "prompts": []})
+    guide._save({"status": "running", "steps": ["welcome"], "cards": {"welcome": {"status": "pending", "at": 1}}})
+    guide._write_card("welcome")
+    assert calls == {"topics": 1, "sessions": 1}
+    assert guide.load()["cards"]["welcome"]["status"] == "ready"

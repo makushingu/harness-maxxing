@@ -157,20 +157,31 @@ def _imports(root: Path) -> list[Path]:
 SYSTEM_PROJECTS = {"system", "tutorial"}
 
 
-def context() -> dict:
-    """The facts the UI needs to pick the case and the recommended uses (cheap: no Claude call)."""
-    from . import agents, crons, workspace
+def _topics() -> list[dict]:
+    from . import workspace
+    try:
+        return workspace.list_topics()
+    except OSError:
+        return []
+
+
+def _sessions() -> list[dict]:
     from .sessions import service
+    try:
+        return service.list_sessions(archived=False)
+    except OSError:
+        return []
+
+
+def context(topics: list[dict] | None = None, sessions: list[dict] | None = None) -> dict:
+    """The facts the UI needs to pick the case and the recommended uses (cheap: no Claude call). `topics`,
+    `sessions`: the lists the caller already read (each one reads the metadata of the whole workspace)."""
+    from . import agents, crons, workspace
     cfg = config.load_config()
-    try:
-        topics = workspace.list_topics()
-    except OSError:
-        topics = []
+    topics = _topics() if topics is None else topics
     own = [t for t in topics if t["project"] not in SYSTEM_PROJECTS and t["path"] != "projects/general/topics/inbox"]
-    try:
-        sessions = [s for s in service.list_sessions(archived=False) if not str(s.get("path") or "").startswith("projects/system/")]
-    except OSError:
-        sessions = []
+    sessions = [s for s in (_sessions() if sessions is None else sessions)
+                if not str(s.get("path") or "").startswith("projects/system/")]
     try:
         n_agents = len(agents.list_agents(counts=False))
     except Exception:  # noqa: BLE001 - a broken agent folder never breaks the guide
@@ -202,20 +213,15 @@ def _default_topic(topics: list[dict]) -> str | None:
     return (own or paths or [None])[0]
 
 
-def _facts(d: dict) -> dict:
-    """What Opus reads to write a card: the workspace as it is now and the guide so far."""
+def _facts(d: dict, topics: list[dict] | None = None) -> dict:
+    """What Opus reads to write a card: the workspace as it is now and the guide so far. Topics and sessions are
+    listed once (`topics`: already listed by the caller)."""
     from . import agents, workspace
-    from .sessions import service
     root = workspace.root()
-    ctx = context()
-    try:
-        topics = workspace.list_topics()
-    except OSError:
-        topics = []
-    try:
-        sessions = service.list_sessions(archived=False)[:12]
-    except OSError:
-        sessions = []
+    topics = _topics() if topics is None else topics
+    all_sessions = _sessions()
+    ctx = context(topics, all_sessions)
+    sessions = all_sessions[:12]
     try:
         ags = [{"name": a.get("name") or a.get("path"), "path": a.get("path")} for a in agents.list_agents(counts=False)][:12]
     except Exception:  # noqa: BLE001
@@ -288,14 +294,11 @@ def ask_opus(step: str, facts: dict) -> Any:
 
 
 def _write_card(step: str) -> None:
-    from . import workspace
     d = load()
-    facts = _facts(d)
+    listed = _topics()
+    facts = _facts(d, listed)
     raw = ask_opus(step, facts)
-    try:
-        topics = {t["path"] for t in workspace.list_topics()}
-    except OSError:
-        topics = set()
+    topics = {t["path"] for t in listed}
     card = _clean_card(raw, step, d, topics, facts["default_topic"]) or {"status": "failed", "at": int(time.time())}
     with _lock:
         d = load()                                   # the user moved on meanwhile: merge, never overwrite
