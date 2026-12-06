@@ -158,15 +158,27 @@ def _is_extra(p: Path) -> bool:
 def _deleted_at(p: Path, side: dict) -> float:
     """When it went to the trash. Without a valid date in the sidecar: the newer of the item and its sidecar (the
     item keeps the date of the original file, so an old file would be purged at once). A date more than a day ahead
-    (a damaged sidecar, a clock that was ahead) is not valid: it would never be purged and stay first in the list."""
+    (a damaged sidecar, a clock that was ahead) is not valid: it would never be purged and stay first in the list. Dates on disk that are also ahead are
+    reset to now."""
     at = side.get("at")
     if at and float(at) <= time.time() + 86400:
         return float(at)
     t = p.lstat().st_mtime
+    side_p = p.with_name(p.name + ".json")
     try:
-        t = max(t, p.with_name(p.name + ".json").lstat().st_mtime)
+        t = max(t, side_p.lstat().st_mtime)
     except OSError:
         pass
+    now = time.time()
+    if t > now + 86400:
+        # Written while the clock was ahead: the dates on disk are in the future too. Date it from now (on disk, so
+        # the next pass sees the same date) and it is purged KEEP_DAYS later instead of never.
+        for f in (p, side_p):
+            try:
+                os.utime(f, (now, now), follow_symlinks=False)
+            except (OSError, NotImplementedError):
+                pass
+        t = now
     return t
 
 

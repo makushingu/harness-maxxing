@@ -717,7 +717,8 @@ def test_drop_other_libc_reads_the_string_form_like_npm(tmp_path):
     assert deps.drop_other_libc(nm, "glibc") == ["@rspack/binding-linux-x64-musl"]
 
 
-@pytest.mark.parametrize("rec", [{"uv": "x"}, {"uv": {"files": ["a"]}}, {"uv": {"files": None}}, {"remotion": [1]}])
+@pytest.mark.parametrize("rec", [{"uv": "x"}, {"uv": {"files": ["a"]}}, {"uv": {"files": None}}, {"remotion": [1]},
+                                 {"uv": {"files": {"/x\u0000y": "a"}}}])
 def test_verify_reports_on_a_damaged_record_instead_of_crashing(st, rec):
     deps.record_path().write_text(json.dumps(rec))
     out = deps.verify(["uv"], versions={"uv": "0.1.0"})

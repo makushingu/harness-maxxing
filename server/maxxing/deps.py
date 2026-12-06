@@ -638,7 +638,7 @@ def verify(names: list[str] | None = None, versions: dict[str, str | None] | Non
             try:
                 if _known_sha(Path(path), shas) != want:
                     problems.append(f"{path} changed since it was installed (sha256)")
-            except OSError:
+            except (OSError, ValueError):              # ValueError: a damaged record (a NUL in the path)
                 problems.append(f"{path} is missing")
         if name == "garage" and c.get("sha256"):
             try:

@@ -41,7 +41,9 @@ const Page = React.memo(function Page({
   // the address that failed, not a flag: a zoom or a new version of the file is another address, tried again
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null)
   const want = pdfPageUrl(path, n, w, version)
-  const failed = failedUrl === want
+  // the error replaces the picture only when the picture shown failed: a sharper one that failed to load (after a
+  // zoom) leaves the page as it was
+  const failed = src !== null && failedUrl === src
 
   React.useEffect(() => {
     const el = ref.current

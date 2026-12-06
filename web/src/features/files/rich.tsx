@@ -52,11 +52,15 @@ function parseCsv(text: string, delim: string): string[][] {
   return rows
 }
 
-/** `,` `;` or tab: the one found most often on the first line (outside quotes is close enough). */
+/** `,` `;` or tab: the one found most often in the first record (outside quotes is close enough). */
 function guessDelimiter(text: string, name: string): string {
   if (extOf(name) === 'tsv') return '\t'
-  const nl = text.indexOf('\n')
-  const first = text.slice(0, nl < 0 ? 2000 : nl).replace(/"[^"]*"/g, '') // a delimiter inside quotes is text
+  let nl = 0 // the first record ends at the first line break outside quotes (Excel's Alt+Enter in a header cell)
+  for (let quoted = false; nl < text.length; nl++) {
+    if (text[nl] === '"') quoted = !quoted
+    else if (text[nl] === '\n' && !quoted) break
+  }
+  const first = text.slice(0, nl < text.length ? nl : 2000).replace(/"[^"]*"/g, '') // a delimiter inside quotes is text
   const count = (d: string) => first.split(d).length - 1
   return [',', ';', '\t', '|'].reduce((best, d) => (count(d) > count(best) ? d : best), ',')
 }

@@ -931,3 +931,20 @@ def test_an_item_dated_in_the_far_future_is_still_purged(client, mx, monkeypatch
     monkeypatch.setattr(trash.time, "time", lambda: now + 3650 * 86400)   # ten years later
     assert trash.purge_old() == 1
     assert trash.list_items(purge=False) == []
+
+
+def test_an_item_trashed_while_the_clock_was_ahead_is_purged(client, mx, monkeypatch):
+    t = trash.trash_dir()
+    t.mkdir(parents=True, exist_ok=True)
+    item, side = t / "20270101-000000-b.txt", t / "20270101-000000-b.txt.json"
+    ahead = time.time() + 400 * 86400                                    # clock a year ahead when it was deleted
+    item.write_text("b")
+    side.write_text(json.dumps({"original": str(mx["ws"] / "b.txt"), "at": ahead}))
+    for f in (item, side):
+        os.utime(f, (ahead, ahead))
+    assert trash.purge_old() == 0                                        # clock fixed: dated from now, not purged yet
+    assert trash.list_items(purge=False)[0]["at"] <= time.time() + 1
+    now = time.time()
+    monkeypatch.setattr(trash.time, "time", lambda: now + (trash.KEEP_DAYS + 1) * 86400)
+    assert trash.purge_old() == 1
+    assert trash.list_items(purge=False) == []
