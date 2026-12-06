@@ -529,3 +529,25 @@ def test_patch_reads_the_extension_in_a_thread(client, org, monkeypatch):
     monkeypatch.setattr(extensions, "get", get)
     assert client.patch("/api/extensions/nope", json={"enabled": True}).status_code == 404
     assert not on_loop
+
+
+def test_a_manifest_that_is_a_fifo_or_huge_never_blocks_the_scan(org):
+    import os
+    import threading
+    fifo = org.ws / "extensions" / "pipe" / "manifest.json"
+    fifo.parent.mkdir(parents=True)
+    os.mkfifo(fifo)
+    _ext(org, "huge", {"type": "widget", "pad": "x" * 1_000_000}, "def card(ctx): return {}\n")
+    _ext(org, "fine", {"type": "widget"}, "def card(ctx): return {}\n")
+    out = []
+    t = threading.Thread(target=lambda: out.append({e.id: e for e in extensions.scan()}), daemon=True)
+    t.start()
+    t.join(5)
+    if t.is_alive():                                   # unblock the reader stuck on the pipe before failing
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        t.join(5)
+    assert out and not t.is_alive(), "scan() waited on a FIFO manifest"
+    lst = out[0]
+    assert "not a regular file" in lst["pipe"].error
+    assert "too large" in lst["huge"].error
+    assert lst["fine"].error is None
