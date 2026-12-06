@@ -10,6 +10,7 @@ import { tDyn, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { AgentAvatar } from '@/lib/types'
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from '@/components/ui'
+import { confirm } from '@/components/ui/alert-dialog'
 import { useDeleteSpecial } from '@/lib/queries'
 import { useHarnessTopic } from '@/pages/settings/sections/harnessTopic'
 import { draftUrl } from './EditWithClaude'
@@ -43,7 +44,7 @@ export function AvatarEditor({ value, onChange, project, className, preview = tr
   return (
     <div className={cn('@container', className)} data-testid="avatar-editor">
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className={cn('grid gap-4', preview ? '@lg:grid-cols-[9.5rem_minmax(0,1fr)] @lg:gap-x-5 @2xl:grid-cols-[9.5rem_8.5rem_minmax(0,1fr)]' : '@2xl:grid-cols-[8.5rem_minmax(0,1fr)] @2xl:gap-x-5')}>
-        <div className={cn('flex items-center gap-4 self-start rounded-xl border bg-muted/40 p-3 @lg:row-span-2 @lg:flex-col @lg:justify-center @lg:p-4 @2xl:row-span-1', !preview && 'hidden')}>
+        <div className={cn('flex items-center gap-4 self-start rounded-xl border bg-fill-1 p-3 @lg:row-span-2 @lg:flex-col @lg:justify-center @lg:p-4 @2xl:row-span-1', !preview && 'hidden')}>
           <span className="grid place-items-center">
             <AgentAvatarIcon avatar={value} size={128} animate className="@max-lg:size-20" />
           </span>
@@ -121,7 +122,7 @@ function TileGrid({ part, value, onChange }: { part: Drawn; value: AgentAvatar; 
           const tile = (
             <button key={opt} type="button" role="radio" aria-checked={selected} aria-label={name} title={name} onClick={() => onChange({ ...value, [part]: opt })}
               className={cn(
-                'grid aspect-square w-full place-items-center rounded-lg border bg-muted/30 text-foreground transition-colors hover:border-foreground/25 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'grid aspect-square w-full place-items-center rounded-lg border bg-fill-1 text-foreground transition-colors hover:border-foreground/25 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 selected && 'border-primary bg-primary/10 ring-1 ring-primary hover:border-primary hover:bg-primary/15',
               )}
               data-testid={`avatar-${part}-${opt}`}
@@ -135,7 +136,7 @@ function TileGrid({ part, value, onChange }: { part: Drawn; value: AgentAvatar; 
             <div key={opt} className="group/tile relative">
               {tile}
               <button type="button" aria-label={t('agents.avatar.special.remove', { name })} title={t('agents.avatar.special.remove', { name })}
-                onClick={() => window.confirm(t('agents.avatar.special.removeConfirm', { name })) && (del.mutate(opt), selected && onChange({ ...value, special: 'none' }))}
+                onClick={async () => { if (await confirm({ title: t('agents.avatar.special.removeConfirm', { name }), destructive: true, confirmText: t('common.remove') })) { del.mutate(opt); if (selected) onChange({ ...value, special: 'none' }) } }}
                 className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border bg-popover text-muted-foreground opacity-0 pointer-coarse:-top-3 pointer-coarse:-right-3 pointer-coarse:size-8 shadow-xs transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 pointer-coarse:opacity-100"
                 data-testid={`avatar-special-remove-${opt}`}
               >
@@ -166,7 +167,7 @@ function AskSpecial() {
   const [text, setText] = React.useState('')
   const go = () => text.trim() && navigate(draftUrl(topic, t('agents.avatar.special.prompt', { text: text.trim() })))
   return (
-    <div className="grid gap-2 rounded-lg border bg-muted/30 p-3" data-testid="avatar-special-ask">
+    <div className="grid gap-2 rounded-lg border bg-fill-1 p-3" data-testid="avatar-special-ask">
       <span className="text-xs font-medium">{t('agents.avatar.special.askTitle')}</span>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={400} placeholder={t('agents.avatar.special.askPlaceholder')}
         onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && (e.preventDefault(), go())} data-testid="avatar-special-text" />
