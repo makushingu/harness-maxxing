@@ -7,6 +7,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Web build (`vite.config.ts`): advancedChunks group `vendor-icons` (lucide-react, `minShareCount: 2`, priority 15):
+  the icons shared by two chunks or more go in one chunk. Since the touch tab bar (AppsPanel / TouchTabBar import nav
+  icons eagerly) rolldown made one chunk per shared icon: 121 files preloaded by index.html (~90 icons of a few hundred
+  bytes) -> 37, 394 -> 379 kB gzip. Cold load of /login over HTTP/2 with CPU x4 throttling: ~4.6 s -> ~4.0 s.
+  `test_web_first_load.py::test_first_load_fetches_few_files` caps the up-front files at 60.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
