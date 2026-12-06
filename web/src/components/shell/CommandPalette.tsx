@@ -63,20 +63,30 @@ export function CommandPalette() {
   // it finds by their content, under them.
   const { data: sessionList } = useSessions(undefined, false, open)
   const sessionsG = t('palette.sessions')
+  // the sessions as commands, most recent first, their titles folded: once per list, not on every key
+  const sessionCmds = React.useMemo(
+    () =>
+      [...(sessionList || [])]
+        .sort((a, b) => b.updated - a.updated)
+        .map((x) => ({
+          folded: fold(x.title),
+          c: {
+            id: `session:${x.id}`,
+            title: x.title,
+            hint: placeLabel(x.path),
+            group: sessionsG,
+            icon: MessagesSquare,
+            sensitive: true,
+            perform: ({ navigate }) => navigate(`/sessions?path=${encodeURIComponent(x.path)}&session=${x.id}`),
+          } as Command,
+        })),
+    [sessionList, sessionsG],
+  )
   const byTitle = React.useMemo<Command[]>(() => {
     const words = fold(q).trim().split(/\s+/).filter(Boolean)
-    const list = [...(sessionList || [])].sort((a, b) => b.updated - a.updated)
-    const hits = words.length ? list.filter((x) => words.every((w) => fold(x.title).includes(w))) : list.slice(0, RECENT)
-    return hits.map<Command>((x) => ({
-      id: `session:${x.id}`,
-      title: x.title,
-      hint: placeLabel(x.path),
-      group: sessionsG,
-      icon: MessagesSquare,
-      sensitive: true,
-      perform: ({ navigate }) => navigate(`/sessions?path=${encodeURIComponent(x.path)}&session=${x.id}`),
-    }))
-  }, [sessionList, q, sessionsG])
+    const hits = words.length ? sessionCmds.filter((x) => words.every((w) => x.folded.includes(w))) : sessionCmds.slice(0, RECENT)
+    return hits.map((x) => x.c)
+  }, [sessionCmds, q])
   const titleIds = React.useMemo(() => new Set(byTitle.map((c) => c.id)), [byTitle])
 
   React.useEffect(() => {
@@ -172,12 +182,15 @@ export function CommandPalette() {
     return () => ctrl.abort()
   }, [dq, open, search, chip])
 
-  const close = () => setOpen(false)
-  const run = (c: Command) => {
-    close()
-    // Let the dialog close before navigating (focus restoration, no flash).
-    requestAnimationFrame(() => c.perform({ navigate, close }))
-  }
+  const close = React.useCallback(() => setOpen(false), [setOpen])
+  const run = React.useCallback(
+    (c: Command) => {
+      close()
+      // Let the dialog close before navigating (focus restoration, no flash).
+      requestAnimationFrame(() => c.perform({ navigate, close }))
+    },
+    [close, navigate],
+  )
 
   const navItems = useNav()
   const staticCmds = React.useMemo<Command[]>(() => {
@@ -289,12 +302,11 @@ export function CommandPalette() {
     return list
   }, [t, theme, forcedMode, presentation, ws, docs, setTheme, setPresentation, openShortcuts, logout, install, tutorialPath, navItems, agentsOn, agentList, groupList, open, browserOn])
 
-  const pageCmds = Object.values(sources).flat()
-  const all = [...pageCmds, ...staticCmds]
+  const all = React.useMemo(() => [...Object.values(sources).flat(), ...staticCmds], [sources, staticCmds])
   const found = asyncResults.q === dq ? asyncResults.cmds : []
   // Results per chip: the commands the typed text matches (cmdk's own test) + what the search found. A chip's count
   // stays the one of the search over every type while that chip shows its own longer list.
-  const matched = q.trim() ? all.filter((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords?.filter(Boolean) as string[] | undefined) > 0) : []
+  const matched = React.useMemo(() => (q.trim() ? all.filter((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords) > 0) : []), [all, q])
   const [counts, setCounts] = React.useState<{ q: string; n: Partial<Record<Chip, number>>; sess: string[] }>({ q: '', n: {}, sess: [] })
   React.useEffect(() => {
     if (asyncResults.q === dq && (asyncResults.chip ?? 'all') === 'all') setCounts({ q: dq, n: countChips(asyncResults.cmds), sess: sessionIds(asyncResults.cmds) })
@@ -320,7 +332,7 @@ export function CommandPalette() {
   const keep = (c: Command) => chip === 'all' || chipOf(c) === chip
   // cmdk sorts the items of a group by score but not the groups themselves (its group sort looks them up by a value
   // they do not carry): the group holding the best match goes first, the others keep their order
-  const groups = byBestMatch(groupBy(all.filter(keep)), q)
+  const groups = React.useMemo(() => byBestMatch(groupBy(all.filter((c) => chip === 'all' || chipOf(c) === chip)), q), [all, chip, q])
   const isSession = (c: Command) => c.id.startsWith('session:')
   const asyncGroups = groupBy(found.filter((c) => keep(c) && !isSession(c)))
   // Every type at once: a few lines of each, then "See the N…" opens its chip
@@ -500,22 +512,41 @@ function countChips(cmds: Command[]) {
   return n
 }
 
-function paletteFilter(value: string, search: string, keywords?: string[]): number {
-  const s = fold(search).trim()
+/** fold() of the texts the palette compares, kept: each key used to fold every command's text three times. */
+const folded = new Map<string, string>()
+function folds(s: string): string {
+  let f = folded.get(s)
+  if (f === undefined) {
+    if (folded.size > 20000) folded.clear()
+    f = fold(s)
+    folded.set(s, f)
+  }
+  return f
+}
+
+function paletteFilter(value: string, search: string, keywords?: (string | undefined | null | false)[]): number {
+  const s = folds(search).trim()
   if (!s) return 1
-  const hay = fold([value, ...(keywords ?? [])].join(' '))
+  const kw = keywords?.filter(Boolean) as string[] | undefined
+  const hay = folds(kw?.length ? value + ' ' + kw.join(' ') : value)
   let i = hay.indexOf(s)
   while (i > 0 && /[\p{L}\p{N}]/u.test(hay[i - 1])) i = hay.indexOf(s, i + 1)
   if (i >= 0) return 2
-  return defaultFilter(fold(value), s, keywords?.map(fold))
+  // Fuzzy (cmdk's command-score) only over a short text: the title and the short keywords, FUZZY_MAX characters at
+  // most. Its cost grows much faster than the length: over the long keywords some commands carry (a topic's or an
+  // agent's description, the words of a settings section) one key took seconds per command on a big workspace and froze
+  // the browser. The long texts are still searched above, as typed.
+  const fuzzy = [folds(value), ...(kw ?? []).filter((k) => k.length <= 40).map(folds)].join(' ').slice(0, FUZZY_MAX)
+  return defaultFilter(fuzzy, s)
 }
+const FUZZY_MAX = 160
 
 const moreCls =
   'flex h-9 cursor-default items-center gap-3 rounded-md px-2 text-xs text-muted-foreground outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground max-md:h-11'
 const groupCls =
   '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground'
 
-function Item({ c, onRun, masked, force }: { c: Command; onRun: (c: Command) => void; masked?: boolean; force?: boolean }) {
+const Item = React.memo(function Item({ c, onRun, masked, force }: { c: Command; onRun: (c: Command) => void; masked?: boolean; force?: boolean }) {
   const Icon = c.icon
   return (
     <Cmdk.Item
@@ -547,7 +578,7 @@ function Item({ c, onRun, masked, force }: { c: Command; onRun: (c: Command) => 
       )}
     </Cmdk.Item>
   )
-}
+})
 
 /** Search excerpt: the words between \u0002 and \u0003 are the matches. */
 function Highlighted({ text }: { text: string }) {
@@ -570,7 +601,7 @@ function Highlighted({ text }: { text: string }) {
 function byBestMatch(groups: Record<string, Command[]>, q: string): [string, Command[]][] {
   const entries = Object.entries(groups)
   if (!q.trim()) return entries
-  const best = new Map(entries.map(([g, cmds]) => [g, Math.max(0, ...cmds.map((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords?.filter(Boolean) as string[] | undefined)))]))
+  const best = new Map(entries.map(([g, cmds]) => [g, Math.max(0, ...cmds.map((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords)))]))
   return entries.sort((a, b) => best.get(b[0])! - best.get(a[0])!)
 }
 

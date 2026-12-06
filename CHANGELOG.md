@@ -17,6 +17,7 @@ Improved:
 
 Fixed:
 - **Mail server: the right certificate right after the install.** When the real certificate of the mail name arrived during the install, the IMAP server kept showing the temporary one (or the one of a previous mail name) until the next daily check, so mail apps refused to connect. It now switches at once.
+- **The search no longer freezes the computer.** On a big workspace (many topics, agents and sessions), typing in the search (Ctrl+K) could block the browser for several seconds at every key once the results came in, and freeze a modest computer. Every key now answers at once.
 
 ## 2.1.0 - 2026-12-06
 

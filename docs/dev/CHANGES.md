@@ -7,6 +7,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Palette (`components/shell/CommandPalette.tsx`): `paletteFilter` runs cmdk's `defaultFilter` (command-score) only over
+  the folded title + keywords of 40 characters at most, cut at `FUZZY_MAX` (160); the long keywords (topic and agent
+  descriptions, `skw.*` words) are only matched as typed (substring). command-score is superlinear in the text length
+  (recursion + `slice().match()` per step): on a real workspace (1,700 sessions, many topics / agents) one key cost
+  11 s of main thread once the full-text results arrived (measured with real data).
+  Also: folded texts cached (`folds`, Map cleared past 20,000), sessions folded and sorted once per list
+  (`sessionCmds`), `all` / `matched` / `groups` memoized, `run` stable and `Item` memoized.
+
 - Mail server: `install()` reloads postfix + dovecot when any `link_cert` after `start()` changed the links (new
   `_await_certificate`; the waiting loop's `changed` was dropped). `system.link_cert` keeps existing links only when they
   are of the same mail name (`_linked_name`: Caddy file name, `certs/selfsigned.host`, else the self-signed CN), else
