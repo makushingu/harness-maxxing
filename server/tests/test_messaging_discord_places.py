@@ -191,7 +191,7 @@ def test_space_creates_a_private_category_once_and_checks_it_again(env, monkeypa
     assert ow[G]["type"] == 0 and int(ow[G]["deny"]) & dc.VIEW_CHANNEL                    # @everyone: no view
     for uid in (ME, OWNER):
         assert ow[uid]["type"] == 1 and int(ow[uid]["allow"]) & (dc.VIEW_CHANNEL | dc.SEND_MESSAGES)
-    assert store.load("discord")["places"] == {"guild": G, "category": cat, "forum": ""}
+    assert store.load("discord")["places"] == {"guild": G, "category": cat, "forum": "", "groups": {}}
     n = len(guild.calls)
     assert run(ch.space("dm1")) == cat and len(guild.calls) == n          # cached
     ch._space = None                                                      # time to check again: the saved id, no new
@@ -410,6 +410,84 @@ def test_category_deleted_is_made_again_and_places_move(env):
         cat2 = store.load("discord")["places"]["category"]
         t = store.thread_of("discord", s1["id"])
         assert cat2 != cat and t["chat"] == cat2 and t["thread"] != old
+        _stop(c)
+    run(go())
+
+
+def test_a_category_per_project_moved_renamed_and_removed_when_empty(env):
+    c, ch, svc, guild = env
+    a1 = svc.create_session("projects/acme/topics/blog", title="Plan the launch")
+    a2 = svc.create_session("projects/acme/topics/shop", title="Prices")
+    b1 = svc.create_session("projects/zeta/topics/inbox", title="Hello")
+    assert dc.channel_name("🛒 acme/blog · Plan", True) == "blog-plan" and dc.channel_name("Crons", True) == "crons"
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        res = await c.sync.sync_app("discord")
+        assert res["created"] == 3 and not res["error"]
+        cat = store.load("discord")["places"]["category"]
+        groups = store.load("discord")["places"]["groups"]
+        assert set(groups) == {"acme", "zeta"}
+        for g, cid in groups.items():                       # private like the main category
+            made = guild.channels[cid]
+            assert made["type"] == dc.CATEGORY and made["name"] == g
+            assert int({o["id"]: o for o in made["permission_overwrites"]}[G]["deny"]) & dc.VIEW_CHANNEL
+        t1 = store.thread_of("discord", a1["id"])
+        assert t1["chat"] == cat                            # the key stays the main category
+        assert guild.channels[t1["thread"]]["parent_id"] == groups["acme"]
+        assert guild.channels[t1["thread"]]["name"] == "blog-plan-the-launch"
+        assert guild.channels[store.thread_of("discord", b1["id"])["thread"]]["parent_id"] == groups["zeta"]
+        # reports stay in the "Harness Maxxing" category
+        sp = await c.sync.ensure_special("discord", "crons")
+        assert guild.channels[sp[1]]["parent_id"] == cat
+        # a message in a project channel goes to its session, no mention needed (after a restart too)
+        ch2 = dc.DiscordChannel(c)
+        ch2._me = ME
+        inc = await ch2.to_incoming(_msg(channel_id=t1["thread"]))
+        assert (inc.chat, inc.thread, inc.mentioned) == (cat, t1["thread"], True)
+        # the project renamed: the channel moves (same channel), the old category goes once empty
+        n = len(guild.channels)
+        svc.sessions[b1["id"]]["path"] = "projects/omega/topics/inbox"
+        tb = store.thread_of("discord", b1["id"])["thread"]
+        res = await c.sync.sync_app("discord")
+        assert res["moved"] == 1 and store.thread_of("discord", b1["id"])["thread"] == tb
+        groups = store.load("discord")["places"]["groups"]
+        assert set(groups) == {"acme", "omega"} and guild.channels[tb]["parent_id"] == groups["omega"]
+        assert len(guild.channels) == n                    # one category made, one deleted
+        # its last session archived: channel and category deleted
+        svc.sessions[b1["id"]]["archived"] = True
+        await c.sync.sync_app("discord")
+        assert tb not in guild.channels and groups["omega"] not in guild.channels
+        assert set(store.load("discord")["places"]["groups"]) == {"acme"}
+        _stop(c)
+    run(go())
+
+
+def test_channels_of_an_older_version_move_to_their_project(env):
+    c, ch, svc, guild = env
+    s1 = svc.create_session("projects/acme/topics/blog", title="One")
+    cat = run(ch.space("dm1"))
+    guild.channels["C77"] = {"id": "C77", "type": 0, "parent_id": cat, "guild_id": G, "name": "acme-blog-one"}
+    store.set_thread("discord", s1["id"], cat, "C77", msync.label(svc.sessions[s1["id"]]), None, "channels", True)
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        res = await c.sync.sync_app("discord")
+        assert res["moved"] == 1 and res["created"] == 0
+        g = store.load("discord")["places"]["groups"]["acme"]
+        assert guild.channels["C77"]["parent_id"] == g
+        assert guild.channels["C77"]["name"] == "blog-one"          # named without its project once moved
+        # already moved by an earlier pass but still named with the project: renamed, title unchanged
+        guild.channels["C77"]["name"] = "acme-blog-one"
+        ch.dispatch("CHANNEL_UPDATE", guild.channels["C77"])
+        store.set_thread("discord", s1["id"], cat, "C77", msync.label(svc.sessions[s1["id"]]), 1.0)
+        res = await c.sync.sync_app("discord")
+        assert res["renamed"] == 1 and guild.channels["C77"]["name"] == "blog-one"
+        assert (await c.sync.sync_app("discord"))["renamed"] == 0
+        # moved by hand out of our categories: left there
+        guild.channels["C77"]["parent_id"] = "elsewhere"
+        ch.dispatch("CHANNEL_UPDATE", guild.channels["C77"])
+        assert (await c.sync.sync_app("discord"))["moved"] == 0
         _stop(c)
     run(go())
 
