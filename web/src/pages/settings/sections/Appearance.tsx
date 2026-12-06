@@ -11,7 +11,9 @@ import { ACCENTS, resolveTheme, useUI, type Accent, type Density, type Layout, t
 import { cn } from '@/lib/utils'
 import { FONT_GROUPS, loadFontPreview, MONO_FONTS, SANS_FONTS, type FontGroup } from '@/lib/fonts'
 import { useT, type TKey } from '@/i18n'
-import { Button, Segmented, Switch, Tooltip } from '@/components/ui'
+import { Button, Segmented, Select, Switch, Tooltip } from '@/components/ui'
+import { useShallow } from 'zustand/react/shallow'
+import { FLAT_SORTS, RECENT_COUNTS, TREE_MODES, useSessionsUI, type FlatSort, type ListBy, type TreeMode } from '@/pages/sessions/store'
 import { SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
 import { ProjectColorsRows } from '@/features/pcolor'
@@ -419,6 +421,64 @@ export function AppearanceSection() {
           </SettingRow>
         </div>
       </SettingsCard>
+
+      <SessionListCard />
     </SectionStack>
+  )
+}
+
+/** The sessions sidebar's view (was its Display menu): grouping, how projects show, the sort, the blocks on top. */
+function SessionListCard() {
+  const t = useT()
+  const v = useSessionsUI(
+    useShallow((s) => ({
+      listBy: s.listBy,
+      setListBy: s.setListBy,
+      mode: s.treeMode,
+      setMode: s.setTreeMode,
+      flatSort: s.flatSort,
+      setFlatSort: s.setFlatSort,
+      showFavorites: s.showFavorites,
+      showRecent: s.showRecent,
+      recentCount: s.recentCount,
+      setBlocks: s.setBlocks,
+    })),
+  )
+  return (
+    <SettingsCard title={t('appearance.sessionList')} description={t('appearance.sessionListDesc')}>
+      <div className="divide-y">
+        <SettingRow label={t('sessions.view.groupBy')}>
+          <Segmented<ListBy>
+            value={v.listBy}
+            onChange={v.setListBy}
+            aria-label={t('sessions.view.groupBy')}
+            options={[
+              { value: 'project', label: t('sessions.view.projects') },
+              { value: 'session', label: t('sessions.view.sessions') },
+            ]}
+          />
+        </SettingRow>
+        {v.listBy === 'project' ? (
+          <SettingRow label={t('sessions.view.layout')}>
+            <Segmented<TreeMode> value={v.mode} onChange={v.setMode} aria-label={t('sessions.view.layout')} options={TREE_MODES.map((m) => ({ value: m, label: t(`sessions.mode.${m}` as const) }))} />
+          </SettingRow>
+        ) : (
+          <SettingRow label={t('sessions.view.sort')}>
+            <Select value={v.flatSort} onValueChange={(x) => v.setFlatSort(x as FlatSort)} options={FLAT_SORTS.map((f) => ({ value: f, label: t(`sessions.sort.${f}` as const) }))} className="h-8 w-44" aria-label={t('sessions.view.sort')} />
+          </SettingRow>
+        )}
+        <SettingRow label={t('sessions.fav.title')} description={t('appearance.favDesc')}>
+          <Switch checked={v.showFavorites} onCheckedChange={(on) => v.setBlocks({ showFavorites: on })} aria-label={t('sessions.fav.title')} />
+        </SettingRow>
+        <SettingRow label={t('sessions.recent.title')} description={t('appearance.recentDesc')}>
+          <Switch checked={v.showRecent} onCheckedChange={(on) => v.setBlocks({ showRecent: on })} aria-label={t('sessions.recent.title')} />
+        </SettingRow>
+        {v.showRecent && (
+          <SettingRow label={t('sessions.recent.count')}>
+            <Segmented<string> value={String(v.recentCount)} onChange={(n) => v.setBlocks({ recentCount: Number(n) })} aria-label={t('sessions.recent.count')} options={RECENT_COUNTS.map((n) => ({ value: String(n), label: String(n) }))} />
+          </SettingRow>
+        )}
+      </div>
+    </SettingsCard>
   )
 }

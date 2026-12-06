@@ -12,25 +12,19 @@ import {
   Archive,
   CopyX,
   PanelsTopLeft,
-  ArrowDownAZ,
   Bot,
-  CalendarClock,
-  Flame,
   ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   Clock,
-  Columns3,
   FolderOpen,
   FolderPlus,
   Globe,
   Hash,
   Layers,
-  List,
   Mail,
   MailOpen,
-  ListTree,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -95,12 +89,9 @@ import {
   DialogHeader,
   DialogTitle,
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -125,7 +116,7 @@ import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, wit
 // the browser settings of a project or a topic (Settings -> Features -> browser on): loaded when its dialog opens
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
 const RemotePanel = React.lazy(() => import('@/features/infra/RemotePanel').then((m) => ({ default: m.RemotePanel })))
-import { FLAT_SORTS, RECENT_COUNTS, saveDraft, saveQuotes, TREE_MODES, useSessionsUI, type FlatSort, type ListBy, type TreeMode } from './store'
+import { saveDraft, saveQuotes, useSessionsUI } from './store'
 import { absTopicDir, modelLabel, topicLabel } from './util'
 
 const SESSIONS_SHOWN = 8
@@ -265,12 +256,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
       sessions={liveData || []}
       onNew={touch ? (newHere === null ? undefined : () => onNewSession(newHere)) : undefined}
       menu={
-        projects.length > 0 && (
-          <ViewMenu
-            fold={!narrowing && listBy === 'project' && mode === 'tree' ? { anyFolded, onFold: () => foldAll(anyFolded) } : null}
-            onNewProject={() => setDialog({ kind: 'project' })}
-          />
-        )
+        projects.length > 0 && !narrowing && listBy === 'project' && mode === 'tree' && <FoldButton anyFolded={anyFolded} onFold={() => foldAll(anyFolded)} />
       }
     />
   )
@@ -1638,6 +1624,9 @@ function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; o
       <DropdownMenuItem onSelect={() => onDialog({ kind: 'topic', project: project.name })}>
         <Plus /> {t('sessions.tree.newTopic')}
       </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onDialog({ kind: 'project' })} data-testid="project-new">
+        <FolderPlus /> {t('sessions.tree.newProject')}
+      </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => (onRename ? onRename() : onDialog({ kind: 'rename-project', project }))} data-testid="project-rename">
         <Pencil /> {t('sessions.tree.rename')}
       </DropdownMenuItem>
@@ -2013,113 +2002,17 @@ function DrillRow({
   )
 }
 
-/* ---------------------------------------------------------------- footer controls */
-const SORT_ICON: Record<FlatSort, React.ComponentType<{ className?: string }>> = { used: Flame, recent: Clock, name: ArrowDownAZ, created: CalendarClock }
-
-/** The one view menu of the list: group by projects or sessions, how projects show (tree or one level at a time),
- *  the session sort, fold / unfold all, the Favorites / Recent blocks, and New project. */
-function ViewMenu({ fold, onNewProject }: { fold: { anyFolded: boolean; onFold: () => void } | null; onNewProject: () => void }) {
+/* ---------------------------------------------------------------- header control */
+/** Fold / unfold every folder of the tree in one click (the rest of the view lives in Settings -> Appearance). */
+function FoldButton({ anyFolded, onFold }: { anyFolded: boolean; onFold: () => void }) {
   const t = useT()
-  const ui = useSessionsUI(
-    useShallow((s) => ({
-      listBy: s.listBy,
-      setListBy: s.setListBy,
-      mode: s.treeMode,
-      setMode: s.setTreeMode,
-      flatSort: s.flatSort,
-      setFlatSort: s.setFlatSort,
-      showFavorites: s.showFavorites,
-      showRecent: s.showRecent,
-      recentCount: s.recentCount,
-      setBlocks: s.setBlocks,
-    })),
-  )
-  const keep = (e: Event) => e.preventDefault()
+  const label = anyFolded ? t('sessions.tree.expandAll') : t('sessions.tree.collapseAll')
   return (
-    <DropdownMenu>
-      <Tooltip content={t('sessions.options')}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground max-md:size-10" aria-label={t('sessions.options')} data-testid="tree-options">
-            <SlidersHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="max-h-[min(80vh,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto">
-        <DropdownMenuItem onSelect={onNewProject} className="pl-8" data-testid="options-new-project">
-          <FolderPlus /> {t('sessions.tree.newProject')}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{t('sessions.view.groupBy')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={ui.listBy} onValueChange={(v) => ui.setListBy(v as ListBy)}>
-          <DropdownMenuRadioItem value="project" onSelect={keep} data-testid="list-by-project">
-            <ListTree /> {t('sessions.view.projects')}
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="session" onSelect={keep} data-testid="list-by-session">
-            <List /> {t('sessions.view.sessions')}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        {ui.listBy === 'project' ? (
-          <>
-            <DropdownMenuLabel>{t('sessions.view.layout')}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={ui.mode} onValueChange={(v) => ui.setMode(v as TreeMode)}>
-              {TREE_MODES.map((m) => {
-                const Icon = m === 'tree' ? ListTree : Columns3
-                return (
-                  <DropdownMenuRadioItem key={m} value={m} onSelect={keep} data-testid={`tree-mode-${m}`}>
-                    <Icon /> {t(`sessions.mode.${m}` as const)}
-                  </DropdownMenuRadioItem>
-                )
-              })}
-            </DropdownMenuRadioGroup>
-            {fold && (
-              <DropdownMenuItem onSelect={fold.onFold} data-testid="tree-fold">
-                {fold.anyFolded ? <ChevronsUpDown /> : <ChevronsDownUp />}
-                {fold.anyFolded ? t('sessions.tree.expandAll') : t('sessions.tree.collapseAll')}
-              </DropdownMenuItem>
-            )}
-          </>
-        ) : (
-          <>
-            <DropdownMenuLabel>{t('sessions.view.sort')}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={ui.flatSort} onValueChange={(v) => ui.setFlatSort(v as FlatSort)}>
-              {FLAT_SORTS.map((f) => {
-                const Icon = SORT_ICON[f]
-                return (
-                  <DropdownMenuRadioItem key={f} value={f} onSelect={keep}>
-                    <Icon /> {t(`sessions.sort.${f}` as const)}
-                  </DropdownMenuRadioItem>
-                )
-              })}
-            </DropdownMenuRadioGroup>
-          </>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{t('sessions.options.blocks')}</DropdownMenuLabel>
-        <DropdownMenuCheckboxItem checked={ui.showFavorites} onCheckedChange={(v) => ui.setBlocks({ showFavorites: !!v })} onSelect={keep} data-testid="opt-favorites">
-          {t('sessions.fav.title')}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem checked={ui.showRecent} onCheckedChange={(v) => ui.setBlocks({ showRecent: !!v })} onSelect={keep} data-testid="opt-recent">
-          {t('sessions.recent.title')}
-        </DropdownMenuCheckboxItem>
-        {ui.showRecent && (
-          <div className="flex items-center gap-1 px-2 py-1.5 text-xs text-muted-foreground">
-            <span className="mr-auto pl-6">{t('sessions.recent.count')}</span>
-            {RECENT_COUNTS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => ui.setBlocks({ recentCount: n })}
-                aria-pressed={ui.recentCount === n}
-                className={cn('h-6 min-w-6 rounded-md px-1.5 tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring', ui.recentCount === n ? 'bg-foreground text-background' : 'hover:bg-accent hover:text-foreground')}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Tooltip content={label}>
+      <Button variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground max-md:size-10" aria-label={label} onClick={onFold} data-testid="tree-fold">
+        {anyFolded ? <ChevronsUpDown /> : <ChevronsDownUp />}
+      </Button>
+    </Tooltip>
   )
 }
 
