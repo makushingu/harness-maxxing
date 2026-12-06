@@ -3,7 +3,7 @@
 A task started from the Tasks page keeps the id of its session (`session`). While that session has a separate copy
 (worktrees.py), `work` says where the code is: {branch, github, pr, checks, merged}. Read on GitHub by the round of
 the pull request watch (api/code.py, every prwatch.INTERVAL) and right after Harness opens the pull request or
-merges the copy. Once the pull request is merged (or the copy merged here), the task is done and the copy is
+merges the copy (a task closed by hand without a pull request is no longer read). Once the pull request is merged (or the copy merged here), the task is done and the copy is
 removed - only when worktrees.remove loses nothing, else it stays for the user.
 
 tasks.json is written only when something changed; a task whose session was deleted keeps what it had.
@@ -233,7 +233,7 @@ def _read(meta: dict) -> dict | None:
     if not wt:
         return None
     folder = Path(wt["path"])
-    head = codediff.repo_head(folder)
+    head = codediff.repo_head(folder, counts=False)     # branch and remote: ahead / behind are not read here
     branch = head.get("branch") or wt.get("branch")
     full = gitview.github_name(head.get("remote") or "") if head.get("remote") else None
     out = {"branch": branch, "github": full, "pr": None, "checks": None, "merged": None}
@@ -326,6 +326,8 @@ def scan(only: str | None = None) -> None:
     for t in tasks:
         if not t.get("session") or (only and t["session"] != only):
             continue
+        if t.get("status") == "done" and not _delivered(t) and not (t.get("work") or {}).get("pr"):
+            continue                                 # closed without a pull request: nothing on GitHub to wait for
         sid = t["session"]                           # before GitHub is read: the task may be linked again meanwhile
         try:
             got = _follow(t, seen)

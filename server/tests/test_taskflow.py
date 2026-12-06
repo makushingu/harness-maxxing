@@ -32,8 +32,8 @@ def _github(monkeypatch, status):
 
 
 def _head(real):
-    def head(folder):
-        return {**real(folder), "remote": "git@github.com:acme/app.git"}
+    def head(folder, **kw):
+        return {**real(folder, **kw), "remote": "git@github.com:acme/app.git"}
     return head
 
 
@@ -460,3 +460,20 @@ def test_a_second_task_of_a_delivered_session_keeps_its_copy(mx, monkeypatch):
     taskflow.scan()
     t = next(x for x in board.load()["tasks"] if x["id"] == "tB")
     assert tidied == [] and t["work"] and t["work"]["pr"] == {"number": 2}, (tidied, t)
+
+
+def test_a_task_closed_without_a_pull_request_is_not_read_on_github_each_round(client, code, monkeypatch):
+    from maxxing import codediff
+    tid, s, clone = _started(client, code)
+    asked = []
+    _github(monkeypatch, lambda branch, sha: asked.append(branch) or {"pr": None, "merged_pr": None})
+    taskflow.scan()
+    assert len(asked) == 1                                                  # a task being worked on is read
+    assert client.patch(f"/api/tasks/{tid}", json={"status": "done"}).json()["status"] == "done"
+    taskflow.scan()
+    taskflow.scan()
+    assert len(asked) == 1                                                  # closed by hand, no pull request: not again
+    calls, real = [], codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda repo, *a, **k: calls.append(a) or real(repo, *a, **k))
+    taskflow._read(store.read(s["id"]))
+    assert not [a for a in calls if "rev-list" in a or "@{u}" in a], calls  # branch and remote only
