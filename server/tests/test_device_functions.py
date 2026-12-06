@@ -445,7 +445,18 @@ def test_a_terminal_without_the_browser_never_becomes_control(dv):
     migrated to Control. It becomes View only, and the feed says how to get the terminal back."""
     from maxxing import feed
     dev = {"id": "dev_0123abcd", "name": "Laptop", "mode": "control", "functions": ["screen", "terminal"]}
-    assert store._mode_of_functions(dev) == "view"
-    assert store._mode_of_functions(dev) == "view"
+    assert store._mode_of_functions(dict(dev)) == "view"
+    config.write_json(store._path(), {"devices": [dev], "invites": []}, mode=0o600)
+    posts = []
+    real = feed.post
+    feed.post = lambda *a, **k: posts.append(a) or real(*a, **k)
+    try:
+        for _ in range(5):                         # migrated and saved at the first read, told once
+            assert next(x for x in store.load()["devices"] if x["id"] == dev["id"])["mode"] == "view"
+    finally:
+        feed.post = real
+    assert len(posts) == 1
+    saved = json.loads(store._path().read_text())["devices"][0]
+    assert saved["mode"] == "view" and "functions" not in saved
     told = [e for e in feed.list_events()["events"] if "Laptop is now View only" in e["title"]]
     assert len(told) == 1
