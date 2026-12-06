@@ -280,3 +280,24 @@ export function weekStart(iso: string): string {
   const day = new Date(`${iso}T12:00:00Z`).getUTCDay()
   return addDays(iso, -((day + 6) % 7))
 }
+
+/** At most this many tasks in "After" (AFTER_MAX of server/maxxing/api/tasks.py). */
+export const AFTER_MAX = 20
+
+/** The tasks `task` may wait for: not itself, not those already chosen, not those that already wait for it directly
+ * or not (the server refuses the loop, api/tasks.py _cycle); none once AFTER_MAX are chosen. */
+export function afterOptions(task: Pick<Task, 'id' | 'after'>, tasks: Pick<Task, 'id' | 'after'>[]): string[] {
+  const chosen = (task.after || []).filter((id) => tasks.some((x) => x.id === id))
+  if (chosen.length >= AFTER_MAX) return []
+  const waiting = new Set([task.id])
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const x of tasks) {
+      if (!waiting.has(x.id) && (x.after || []).some((a) => waiting.has(a))) {
+        waiting.add(x.id)
+        grew = true
+      }
+    }
+  }
+  return tasks.filter((x) => !waiting.has(x.id) && !chosen.includes(x.id)).map((x) => x.id)
+}
