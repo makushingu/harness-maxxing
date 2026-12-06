@@ -3,8 +3,9 @@
 A task started from the Tasks page keeps the id of its session (`session`). While that session has a separate copy
 (worktrees.py), `work` says where the code is: {branch, github, pr, checks, merged}. Read on GitHub by the round of
 the pull request watch (api/code.py, every prwatch.INTERVAL) and right after Harness opens the pull request or
-merges the copy (a task closed by hand without a pull request is no longer read). Once the pull request is merged (or the copy merged here), the task is done and the copy is
-removed - only when worktrees.remove loses nothing, else it stays for the user.
+merges the copy; a task closed by hand without a pull request is no longer read. Once the pull request is merged
+(or the copy merged here), the task is done and the copy is removed - only when worktrees.remove loses nothing,
+else it stays for the user. One round at a time: a round asked while one runs is done right after it.
 
 tasks.json is written only when something changed; a task whose session was deleted keeps what it had.
 
@@ -313,8 +314,34 @@ def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
     _edit(change)
 
 
+_scanning = threading.Lock()
+_again: set = set()                                  # rounds asked while one runs (None: all), done right after it
+_again_lock = threading.Lock()
+
+
 def scan(only: str | None = None) -> None:
-    """One round over the tasks that have a session (`only`: the tasks of that session)."""
+    """One round over the tasks that have a session (`only`: the tasks of that session). One round at a time (the
+    watch loop and `soon` both scan: a copy is never removed twice, GitHub never read twice at once); a round asked
+    while one runs is kept and done right after it."""
+    with _again_lock:
+        _again.add(only)
+    while True:
+        if not _scanning.acquire(blocking=False):
+            return                                   # the running round takes this request when it ends
+        try:
+            with _again_lock:
+                todo = set(_again)
+                _again.clear()
+            for one in ([None] if None in todo else sorted(todo)):
+                _scan(one)
+        finally:
+            _scanning.release()
+        with _again_lock:
+            if not _again:
+                return
+
+
+def _scan(only: str | None) -> None:
     from .api import tasks as board
     try:
         tasks = board.load(copy_=False)["tasks"]

@@ -477,3 +477,35 @@ def test_a_task_closed_without_a_pull_request_is_not_read_on_github_each_round(c
     monkeypatch.setattr(codediff, "_run", lambda repo, *a, **k: calls.append(a) or real(repo, *a, **k))
     taskflow._read(store.read(s["id"]))
     assert not [a for a in calls if "rev-list" in a or "@{u}" in a], calls  # branch and remote only
+
+
+def test_two_rounds_at_once_remove_the_copy_once(mx, monkeypatch):
+    import threading
+    import time
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "advance", lambda: [])
+    monkeypatch.setattr(taskflow, "split_settle", lambda: None)
+    together, state, tidied = threading.Barrier(2, timeout=2), {"copy": True}, []
+
+    def read(meta):                                  # the watch loop and soon() read GitHub at the same time
+        try:
+            together.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return {"branch": "b", "github": "acme/app", "pr": None, "checks": None,
+                "merged": {"number": 7, "url": "u", "sha": "abc"}}
+
+    def tidy(meta, sha):
+        if state["copy"]:                            # as worktrees.live: a copy already removed is not removed again
+            time.sleep(0.2)
+            tidied.append(sha)
+            state["copy"] = False
+    monkeypatch.setattr(taskflow, "_read", read)
+    monkeypatch.setattr(taskflow, "_tidy", tidy)
+    first = threading.Thread(target=taskflow.scan)
+    first.start()
+    taskflow.scan()
+    first.join(10)
+    assert tidied == ["abc"], tidied
+    assert next(t for t in board.load()["tasks"] if t["id"] == "t1")["status"] == "done"
