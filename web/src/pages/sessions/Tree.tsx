@@ -449,11 +449,12 @@ function ListHeader({
               </button>
             )}
           </div>
+          {!lifted && <div className="ml-auto shrink-0">{menu}</div>}
           {unread > 0 && (
             <Button
               variant="ghost"
               size={touch ? 'icon' : 'icon-sm'}
-              className={cn('shrink-0', !lifted && 'ml-auto', touch ? 'size-8' : 'size-6')}
+              className={cn('shrink-0', touch ? 'size-8' : 'size-6')}
               onClick={() => markAll.mutate(sessions.filter((s) => s.unread))}
               disabled={markAll.isPending}
               aria-label={t('sessions.markAllRead')}
@@ -463,7 +464,6 @@ function ListHeader({
               <CheckCheck />
             </Button>
           )}
-          {!lifted && <div className={cn('shrink-0', !unread && 'ml-auto')}>{menu}</div>}
           {!lifted && newButton}
         </div>
       </div>
