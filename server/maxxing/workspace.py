@@ -890,14 +890,32 @@ def move_to_trash(src: Path, label: str | None = None, kind: str | None = None) 
     # under a readable name.
     side: dict = {"original": os.fsencode(str(src)).decode("utf-8", "replace"), "at": time.time()}
     side["kind"] = kind or ("folder" if src.is_dir() else "file")
+    copied = False
     try:
         config.write_json(sidecar, side)
-        shutil.move(str(src), str(dest))
+        if src.is_dir() and not src.is_symlink():
+            # What shutil.move does for a folder, in two steps so a failure tells which one stopped
+            try:
+                os.rename(src, dest)
+            except OSError:
+                if Path(os.path.realpath(dest)).is_relative_to(os.path.realpath(src)):
+                    raise                                # the trash inside the folder: never copy it into itself
+                shutil.copytree(src, dest, symlinks=True)
+                copied = True
+                shutil.rmtree(src)
+        else:
+            shutil.move(str(src), str(dest))
     except BaseException:
-        # A file that is still where it was is whole: the copy that stopped half way must not stay in the trash as a
-        # duplicate. A folder may be half removed by now (its copy is then the only complete one): left alone.
-        if os.path.lexists(src) and not src.is_dir() and os.path.lexists(dest):
-            dest.unlink(missing_ok=True)
+        if copied:
+            # The folder is complete in the trash and may be half removed where it was: its copy is the only whole
+            # one, it keeps its sidecar so it can be restored (and is not purged as an orphan).
+            raise
+        # The original is still whole: a copy that stopped half way must not stay in the trash as a duplicate.
+        if os.path.lexists(src) and os.path.lexists(dest):
+            if src.is_dir() and not src.is_symlink():
+                shutil.rmtree(dest, ignore_errors=True)
+            else:
+                dest.unlink(missing_ok=True)
         sidecar.unlink(missing_ok=True)
         raise
     bus.invalidate("trash")
