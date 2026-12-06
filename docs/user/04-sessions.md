@@ -104,7 +104,9 @@ top right of its head closes it (see [Layout](#layout)). To find a session by it
 
 The top of the list is the same on a computer and on a phone:
 
-- **Filters**: the first button (a stack of layers) shows every session; then two counters, the same as on the
+- **Filters**: the first button (a stack of layers) shows every session; the second (a list) shows **Sessions
+  only**: every session in one list, whatever its project, instead of the tree (click it again for the tree); then
+  two counters, the same as on the
   **Sessions** entry of the sidebar: the sessions working right now, and the answers you have not read yet (green,
   red when one of them ended in error). Click a counter to show only those sessions (unfolded), click it again for
   all of them; a counter at 0 is hidden. On a computer, **Open all** opens them next to the columns already open.
@@ -115,10 +117,9 @@ below another session of its own topic to choose its place (see [below](#the-ord
 **New project** is in the menu of any project.
 
 **How the list looks** is chosen once, in Settings -> Appearance -> **Sessions list** (saved in this browser):
-- **Sessions only**: every session in one list, whatever its project, sorted as you choose (**most used** first by
-  default: the sessions you talk to the most lately come first; then recent activity, A → Z, creation date). One line
-  each: the title and its `# topic` on the right; hover it for `project › topic`. Off (the default): the tree of
-  projects, topics and sessions.
+- **Sort of Sessions only**: the order of that list (**most used** first by default: the sessions you talk to the
+  most lately come first; then recent activity, A → Z, creation date). One line each: the title and its `# topic` on
+  the right; hover it for `project › topic`.
 - **Favorites** and **Recent**: blocks at the top of the list, and how many recent sessions to show (3, 5, 10 or
   20). The Favorites block only shows once you have a favorite.
 

@@ -432,8 +432,6 @@ function SessionListCard() {
   const t = useT()
   const v = useSessionsUI(
     useShallow((s) => ({
-      listBy: s.listBy,
-      setListBy: s.setListBy,
       flatSort: s.flatSort,
       setFlatSort: s.setFlatSort,
       showFavorites: s.showFavorites,
@@ -445,14 +443,9 @@ function SessionListCard() {
   return (
     <SettingsCard title={t('appearance.sessionList')} description={t('appearance.sessionListDesc')}>
       <div className="divide-y">
-        <SettingRow label={t('sessions.view.sessions')} description={t('appearance.sessionsOnlyDesc')}>
-          <Switch checked={v.listBy === 'session'} onCheckedChange={(on) => v.setListBy(on ? 'session' : 'project')} aria-label={t('sessions.view.sessions')} />
+        <SettingRow label={t('appearance.sessionsSort')} description={t('appearance.sessionsSortDesc')}>
+            <Select value={v.flatSort} onValueChange={(x) => v.setFlatSort(x as FlatSort)} options={FLAT_SORTS.map((f) => ({ value: f, label: t(`sessions.sort.${f}` as const) }))} className="h-8 w-44" aria-label={t('appearance.sessionsSort')} />
         </SettingRow>
-        {v.listBy === 'session' && (
-          <SettingRow label={t('sessions.view.sort')}>
-            <Select value={v.flatSort} onValueChange={(x) => v.setFlatSort(x as FlatSort)} options={FLAT_SORTS.map((f) => ({ value: f, label: t(`sessions.sort.${f}` as const) }))} className="h-8 w-44" aria-label={t('sessions.view.sort')} />
-          </SettingRow>
-        )}
         <SettingRow label={t('sessions.fav.title')} description={t('appearance.favDesc')}>
           <Switch checked={v.showFavorites} onCheckedChange={(on) => v.setBlocks({ showFavorites: on })} aria-label={t('sessions.fav.title')} />
         </SettingRow>

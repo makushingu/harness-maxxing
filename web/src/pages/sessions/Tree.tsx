@@ -22,6 +22,7 @@ import {
   Globe,
   Hash,
   Layers,
+  List,
   Mail,
   MailOpen,
   MoreHorizontal,
@@ -396,6 +397,8 @@ function ListHeader({
   const running = sessions.filter((s) => s.state === 'running').length
   const unread = sessions.filter((s) => s.unread).length
   const markAll = useMarkAllRead()
+  const flat = useSessionsUI((s) => s.listBy === 'session')
+  const setListBy = useSessionsUI((s) => s.setListBy)
   const chip = (on: boolean) =>
     cn(
       'flex items-center font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
@@ -436,6 +439,10 @@ function ListHeader({
           >
             <button type="button" className={cn(chip(!show), 'px-2.5')} aria-pressed={!show} onClick={() => onShow(null)} aria-label={t('sessions.filter.all')} title={t('sessions.filter.all')} data-testid="chip-all">
               <Layers className="size-3.5" />
+            </button>
+            {/* the list as one list of sessions (no projects or topics), on or off; its sort is in Settings -> Appearance */}
+            <button type="button" className={cn(chip(flat), 'px-2.5')} aria-pressed={flat} onClick={() => setListBy(flat ? 'project' : 'session')} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
+              <List className="size-3.5" />
             </button>
             {/* The counters of the sidebar's Sessions entry (CountBadge colours): a click shows only those, again shows all */}
             {(running > 0 || show === 'running') && (

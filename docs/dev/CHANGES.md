@@ -9,7 +9,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
 
-- Sessions list: `ViewMenu` (Tree.tsx) removed; its choices moved to `SessionListCard` (settings/sections/Appearance.tsx),
+- Sessions list: `ViewMenu` (Tree.tsx) removed; `listBy` is the `chip-sessions-only` chip of `ListHeader` (after *All*); its other choices moved to `SessionListCard` (settings/sections/Appearance.tsx),
   the header keeps `FoldButton` (tree only), "New project" joins `ProjectMenuItems`. The `drill` layout is removed
   (`DrillView`, `DrillHeader`, `DrillRow`, store `treeMode` / `drill` / `TREE_MODES`, dropped from the persisted
   `mx-sessions` by `merge`; texts `sessions.mode.*`, `sessions.drill.*`, `sessions.view.{groupBy,projects,layout}`,
