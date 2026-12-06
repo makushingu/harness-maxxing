@@ -173,3 +173,11 @@ def test_pages_opened_together_share_a_failed_download_of_the_catalogue(mx, monk
     with pytest.raises(community.PackageError):     # a page opened afterwards tries again
         community.catalogue()
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("body", [b"[" * 200000, b"not json", b"[1, 2]"])
+def test_an_unreadable_catalogue_is_a_clear_error(mx, monkeypatch, body):
+    monkeypatch.setattr(community, "_get", lambda url, cap: body)
+    community._cache.update(at=0.0, items=[])
+    with pytest.raises(community.PackageError, match="unreadable"):
+        community.catalogue()

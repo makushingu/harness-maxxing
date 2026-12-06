@@ -813,7 +813,7 @@ def catalogue(fresh: bool = False) -> list[dict]:
         try:
             try:
                 raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, RecursionError):     # RecursionError: JSON nested too deep
                 raise PackageError("the catalogue answered something unreadable") from None
         except PackageError as e:
             _cache.update(err=str(e), err_at=time.time())
