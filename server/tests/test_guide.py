@@ -129,3 +129,48 @@ def test_values_of_the_wrong_type_are_dropped_not_a_500(client):
         assert client.put("/api/guide", json=body).status_code == 200, body
     st = client.get("/api/guide").json()
     assert st["steps"] == ["welcome"] and st["done"] == ["welcome"] and st["uses"] == ["mail"] and st["tried"] == {}
+
+
+def test_a_card_that_crashes_after_a_reset_does_not_come_back(client, topic, monkeypatch):
+    def crash(step, facts):
+        guide.reset()                                                       # started again while Opus writes
+        raise RuntimeError("engine crashed")
+    monkeypatch.setattr(guide, "ask_opus", crash)
+    client.put("/api/guide", json={"status": "running", "steps": ["welcome", "first-prompt"]})
+    client.post("/api/guide/cards", json={"steps": ["first-prompt"]})
+    wait_for(lambda: not guide._ACTIVE and guide._worker is None)
+    assert guide.load().get("cards", {}) == {}
+    assert client.get("/api/guide").json()["cards"] == {}
+
+
+def test_a_damaged_guide_file_sends_only_known_values(client):
+    guide._save({"status": ["running"], "level": {"x": 1}, "mode": "bogus", "steps": ["zzz", "welcome"],
+                 "done": ["zzz"], "uses": ["mail", "nope"], "index": 7})
+    st = client.get("/api/guide").json()
+    assert st["status"] is None and st["level"] is None and st["mode"] is None
+    assert st["steps"] == ["welcome"] and st["done"] == [] and st["uses"] == ["mail"]
+    assert st["index"] == 1                                                 # within the steps, as update() keeps it
+    guide._save({"steps": ["welcome"], "index": -3})
+    assert client.get("/api/guide").json()["index"] == 0
+
+
+def test_one_card_lists_topics_and_sessions_once(client, topic, monkeypatch):
+    from maxxing import workspace
+    from maxxing.sessions import service
+    calls = {"topics": 0, "sessions": 0}
+    real_topics, real_sessions = workspace.list_topics, service.list_sessions
+
+    def topics(*a, **k):
+        calls["topics"] += 1
+        return real_topics(*a, **k)
+
+    def sessions(*a, **k):
+        calls["sessions"] += 1
+        return real_sessions(*a, **k)
+    monkeypatch.setattr(workspace, "list_topics", topics)
+    monkeypatch.setattr(service, "list_sessions", sessions)
+    monkeypatch.setattr(guide, "ask_opus", lambda step, facts: {"intro": "x", "prompts": []})
+    guide._save({"status": "running", "steps": ["welcome"], "cards": {"welcome": {"status": "pending", "at": 1}}})
+    guide._write_card("welcome")
+    assert calls == {"topics": 1, "sessions": 1}
+    assert guide.load()["cards"]["welcome"]["status"] == "ready"

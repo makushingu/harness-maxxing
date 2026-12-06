@@ -379,9 +379,11 @@ def parse_patch(raw: str, full: bool = False) -> dict:
     return {"hunks": hunks, "binary": binary, "cut": cut, "lines": total}
 
 
-def repo_head(repo: Path) -> dict:
+def repo_head(repo: Path, counts: bool = True) -> dict:
+    """Branch, upstream, ahead / behind and remote of a clone (`counts=False`: branch and remote only, 2 git calls)."""
     branch = _run(repo, "symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
-    up = _run(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False).stdout.strip()
+    up = _run(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False).stdout.strip() \
+        if counts else ""
     ahead = behind = 0
     if up:
         lr = _run(repo, "rev-list", "--left-right", "--count", f"{up}...HEAD", check=False).stdout.split()

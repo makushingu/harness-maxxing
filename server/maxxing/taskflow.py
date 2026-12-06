@@ -3,8 +3,9 @@
 A task started from the Tasks page keeps the id of its session (`session`). While that session has a separate copy
 (worktrees.py), `work` says where the code is: {branch, github, pr, checks, merged}. Read on GitHub by the round of
 the pull request watch (api/code.py, every prwatch.INTERVAL) and right after Harness opens the pull request or
-merges the copy. Once the pull request is merged (or the copy merged here), the task is done and the copy is
-removed - only when worktrees.remove loses nothing, else it stays for the user.
+merges the copy; a task closed by hand without a pull request is no longer read. Once the pull request is merged
+(or the copy merged here), the task is done and the copy is removed - only when worktrees.remove loses nothing,
+else it stays for the user. One round at a time: a round asked while one runs is done right after it.
 
 tasks.json is written only when something changed; a task whose session was deleted keeps what it had.
 
@@ -60,17 +61,23 @@ def _edit(change, strict: bool = False) -> bool:
     return False
 
 
-def link(tid: str, sid: str) -> dict:
-    """The session that does the task. A task not started yet, or done and started again, moves to "doing"."""
+def link(tid: str, sid: str, chained: bool = False) -> dict:
+    """The session that does the task. A task not started yet, or done and started again, moves to "doing".
+    `chained` (advance): only a task still waiting in its chain, never one the owner started meanwhile."""
     from .sessions import store
     if not store.read(sid):
         raise GitError(404, "no_session", "no such session")
     found: dict = {}
+    taken: list = []
 
     def change(tasks: list[dict]) -> bool:
         found.clear()                                # a retry after an outside edit: only the last try counts
+        taken.clear()
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
+            return False
+        if chained and (not t.get("chain") or t.get("session") or t.get("status") != "todo"):
+            taken.append(t.get("session"))
             return False
         t.update(session=sid, work=None, updated=time.time(), chain=False)
         t.pop("waiting_since", None)
@@ -86,6 +93,8 @@ def link(tid: str, sid: str) -> dict:
         _edit(change, strict=True)
     except board.CorruptFile as e:
         raise GitError(409, "corrupt_file", str(e)) from None
+    if taken:
+        raise GitError(409, "already_started", f"task {tid} was started meanwhile")
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     return found
@@ -185,7 +194,13 @@ def _advance(now: float | None) -> list[str]:
             feed.system(f"Task not started: {t['title'][:80]}", f"Its chain could not start its session: {e}",
                         "error", "tasks", f"/tasks?task={t['id']}")
             continue
-        link(t["id"], sid)
+        try:
+            link(t["id"], sid, chained=True)
+        except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
+            log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
+            feed.system(f"Task not linked: {t['title'][:80]}", f"Its session started but the task could not be "
+                        f"linked to it: {e.message}", "error", "tasks", f"/sessions?session={sid}")
+            continue
         started.append(t["id"])
         feed.system(f"Task started: {t['title'][:80]}", "The tasks it waited for are done: its session started.",
                     "info", "tasks", f"/sessions?session={sid}")
@@ -219,7 +234,7 @@ def _read(meta: dict) -> dict | None:
     if not wt:
         return None
     folder = Path(wt["path"])
-    head = codediff.repo_head(folder)
+    head = codediff.repo_head(folder, counts=False)     # branch and remote: ahead / behind are not read here
     branch = head.get("branch") or wt.get("branch")
     full = gitview.github_name(head.get("remote") or "") if head.get("remote") else None
     out = {"branch": branch, "github": full, "pr": None, "checks": None, "merged": None}
@@ -246,9 +261,14 @@ def _tidy(meta: dict, sha: str | None) -> None:
         log.info("copy of %s kept: %s", meta["id"], e.message)
 
 
+def _delivered(t: dict) -> bool:
+    return isinstance(t.get("work"), dict) and bool(t["work"].get("merged"))
+
+
 def _follow(task: dict, seen: dict | None = None) -> tuple[dict, bool] | None:
     """(work, delivered) of a task to write back, or None when nothing is to be read. `seen`: what one round
-    already read, by session (many tasks may share one session: its file, copy and pull request are read once)."""
+    already read, by session (many tasks may share one session: its file, copy and pull request are read once);
+    its key "busy" holds the sessions a task not delivered yet still works in: their copy is never removed."""
     from .sessions import store
     seen = {} if seen is None else seen
     sid = task["session"]
@@ -259,7 +279,7 @@ def _follow(task: dict, seen: dict | None = None) -> tuple[dict, bool] | None:
         return None
     old = task.get("work") if isinstance(task.get("work"), dict) else None
     if old and old.get("merged"):                    # delivered: only the copy may still be there
-        if ("tidy", sid) not in seen:
+        if ("tidy", sid) not in seen and sid not in seen.get("busy", ()):
             seen[("tidy", sid)] = True
             merged = old["merged"]                   # an object, unless tasks.json was edited by hand
             _tidy(meta, merged.get("sha") if isinstance(merged, dict) else None)
@@ -294,17 +314,47 @@ def _write(found: dict[str, tuple[dict, bool, str]]) -> None:
     _edit(change)
 
 
+_scanning = threading.Lock()
+_again: set = set()                                  # rounds asked while one runs (None: all), done right after it
+_again_lock = threading.Lock()
+
+
 def scan(only: str | None = None) -> None:
-    """One round over the tasks that have a session (`only`: the tasks of that session)."""
+    """One round over the tasks that have a session (`only`: the tasks of that session). One round at a time (the
+    watch loop and `soon` both scan: a copy is never removed twice, GitHub never read twice at once); a round asked
+    while one runs is kept and done right after it."""
+    with _again_lock:
+        _again.add(only)
+    while True:
+        if not _scanning.acquire(blocking=False):
+            return                                   # the running round takes this request when it ends
+        try:
+            with _again_lock:
+                todo = set(_again)
+                _again.clear()
+            for one in ([None] if None in todo else sorted(todo)):
+                _scan(one)
+        finally:
+            _scanning.release()
+        with _again_lock:
+            if not _again:
+                return
+
+
+def _scan(only: str | None) -> None:
     from .api import tasks as board
     try:
         tasks = board.load(copy_=False)["tasks"]
     except board.CorruptFile:
         return
-    found, seen = {}, {}
+    found: dict = {}
+    seen: dict = {"busy": {t["session"] for t in tasks if t.get("session") and t.get("status") != "done"
+                           and not _delivered(t)}}
     for t in tasks:
         if not t.get("session") or (only and t["session"] != only):
             continue
+        if t.get("status") == "done" and not _delivered(t) and not (t.get("work") or {}).get("pr"):
+            continue                                 # closed without a pull request: nothing on GitHub to wait for
         sid = t["session"]                           # before GitHub is read: the task may be linked again meanwhile
         try:
             got = _follow(t, seen)

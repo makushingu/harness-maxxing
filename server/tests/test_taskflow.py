@@ -32,8 +32,8 @@ def _github(monkeypatch, status):
 
 
 def _head(real):
-    def head(folder):
-        return {**real(folder), "remote": "git@github.com:acme/app.git"}
+    def head(folder, **kw):
+        return {**real(folder, **kw), "remote": "git@github.com:acme/app.git"}
     return head
 
 
@@ -376,3 +376,136 @@ def test_a_hand_edited_split_reads_in_the_shape_the_sheet_uses():
     assert board._norm_task({"id": "t1", "split": "oops"})["split"] is None
     assert board._norm_task({"id": "t1", "split": {"state": "running"}})["split"] == {"state": "running"}
 
+
+
+def test_a_task_deleted_during_its_start_does_not_stop_the_round(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    for tid in ("b", "c"):
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "topic_path": "projects/p/topics/t",
+                                               "chain": True, "created": 1, "updated": 1}))
+    board.save(data)
+    said = []
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):
+        if task["id"] == "b":                        # the owner deletes b while its session starts
+            taskflow._edit(lambda tasks: tasks.remove(next(x for x in tasks if x["id"] == "b")) or True)
+        return f"s-{task['id']}"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == ["c"]
+    assert "Task not linked: b" in said
+    assert next(t for t in board.load()["tasks"] if t["id"] == "c")["session"] == "s-c"
+
+
+def test_an_owner_click_during_a_chain_start_keeps_one_session(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "b", "title": "b", "status": "todo", "topic_path": "projects/p/topics/t",
+                                           "chain": True, "created": 1, "updated": 1}))
+    board.save(data)
+    said = []
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):                             # the owner clicks Start on b while its chain session starts
+        taskflow.link("b", "owner-sid")
+        return "chain-sid"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == []
+    t = next(x for x in board.load()["tasks"] if x["id"] == "b")
+    assert t["session"] == "owner-sid" and t["status"] == "doing", t
+    assert said == ["Task not linked: b"]
+
+
+def test_a_hand_edited_waiting_since_does_not_block_every_chain(mx, monkeypatch):
+    import json
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    for t in ({"id": "w", "title": "w", "status": "todo", "chain": True, "after": ["d2"], "waiting_since": "yesterday",
+               "topic_path": "projects/p/topics/t"},
+              {"id": "d2", "title": "d2", "status": "doing"},
+              {"id": "d", "title": "d", "status": "done"},
+              {"id": "r", "title": "r", "status": "todo", "chain": True, "after": ["d"], "topic_path": "projects/p/topics/t"}):
+        data["tasks"].append(board._norm_task({"created": 1, "updated": 1, **t}))
+    board.save(data)
+    raw = json.loads(board.tasks_path().read_text())          # written by hand: the text stays in the file
+    next(t for t in raw["tasks"] if t["id"] == "w")["waiting_since"] = "yesterday"
+    board.tasks_path().write_text(json.dumps(raw))
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: f"s-{task['id']}")
+    assert taskflow.advance() == ["r"]
+
+
+def test_a_second_task_of_a_delivered_session_keeps_its_copy(mx, monkeypatch):
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"] += [board._norm_task({"id": "tA", "title": "a", "status": "done", "session": "s1", "created": 1,
+                                        "updated": 1, "work": {"branch": "b", "merged": {"number": 1, "sha": "abc"}}}),
+                      board._norm_task({"id": "tB", "title": "b", "status": "doing", "session": "s1", "created": 1,
+                                        "updated": 1})]
+    board.save(data)
+    tidied = []
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_tidy", lambda meta, sha: tidied.append(sha))
+    monkeypatch.setattr(taskflow, "_read", lambda meta: {"branch": "b", "github": "acme/app", "pr": {"number": 2},
+                                                         "checks": None, "merged": None})
+    monkeypatch.setattr(taskflow, "advance", lambda: [])
+    monkeypatch.setattr(taskflow, "split_settle", lambda: None)
+    taskflow.scan()
+    t = next(x for x in board.load()["tasks"] if x["id"] == "tB")
+    assert tidied == [] and t["work"] and t["work"]["pr"] == {"number": 2}, (tidied, t)
+
+
+def test_a_task_closed_without_a_pull_request_is_not_read_on_github_each_round(client, code, monkeypatch):
+    from maxxing import codediff
+    tid, s, clone = _started(client, code)
+    asked = []
+    _github(monkeypatch, lambda branch, sha: asked.append(branch) or {"pr": None, "merged_pr": None})
+    taskflow.scan()
+    assert len(asked) == 1                                                  # a task being worked on is read
+    assert client.patch(f"/api/tasks/{tid}", json={"status": "done"}).json()["status"] == "done"
+    taskflow.scan()
+    taskflow.scan()
+    assert len(asked) == 1                                                  # closed by hand, no pull request: not again
+    calls, real = [], codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda repo, *a, **k: calls.append(a) or real(repo, *a, **k))
+    taskflow._read(store.read(s["id"]))
+    assert not [a for a in calls if "rev-list" in a or "@{u}" in a], calls  # branch and remote only
+
+
+def test_two_rounds_at_once_remove_the_copy_once(mx, monkeypatch):
+    import threading
+    import time
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "advance", lambda: [])
+    monkeypatch.setattr(taskflow, "split_settle", lambda: None)
+    together, state, tidied = threading.Barrier(2, timeout=2), {"copy": True}, []
+
+    def read(meta):                                  # the watch loop and soon() read GitHub at the same time
+        try:
+            together.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return {"branch": "b", "github": "acme/app", "pr": None, "checks": None,
+                "merged": {"number": 7, "url": "u", "sha": "abc"}}
+
+    def tidy(meta, sha):
+        if state["copy"]:                            # as worktrees.live: a copy already removed is not removed again
+            time.sleep(0.2)
+            tidied.append(sha)
+            state["copy"] = False
+    monkeypatch.setattr(taskflow, "_read", read)
+    monkeypatch.setattr(taskflow, "_tidy", tidy)
+    first = threading.Thread(target=taskflow.scan)
+    first.start()
+    taskflow.scan()
+    first.join(10)
+    assert tidied == ["abc"], tidied
+    assert next(t for t in board.load()["tasks"] if t["id"] == "t1")["status"] == "done"

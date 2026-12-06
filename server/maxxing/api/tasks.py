@@ -162,6 +162,8 @@ def _norm_task(t: dict) -> dict:
     out["created"] = _num(out.get("created"), now)
     out["updated"] = _num(out.get("updated"), out["created"])
     out["done_at"] = _num(out.get("done_at"), None)
+    if "waiting_since" in out:                         # read as a number by taskflow.advance: never text by hand
+        out["waiting_since"] = _num(out.get("waiting_since"), None)
     # the session that does the task and where its code is (taskflow.py); a hand-written value of another shape is dropped
     out["session"] = out.get("session") if isinstance(out.get("session"), str) and out["session"] else None
     out["work"] = out.get("work") if isinstance(out.get("work"), dict) and out["session"] else None
