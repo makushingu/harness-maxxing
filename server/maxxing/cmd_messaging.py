@@ -21,15 +21,10 @@ def _configure(p) -> None:
         x.add_argument("app", help="whatsapp, discord, slack, signal, teams, matrix, line, wechat")
 
 
-def _ask(what: str, app: str) -> dict:
-    from .messaging import notify
-    return notify.ask(what, app)
-
-
 def _handler(a) -> int:
-    from .messaging import CHANNELS, store
+    from .messaging import CHANNELS, adapter_class, notify, store
     if a.mx_cmd == "status":
-        live = _ask("health", "") or {}
+        live = notify.ask("health", "") or {}
         rows = []
         for cid, (name, _) in CHANNELS.items():
             st = store.settings(cid)
@@ -50,25 +45,20 @@ def _handler(a) -> int:
     if a.app not in CHANNELS:
         print(f"Unknown app {a.app!r}: {', '.join(CHANNELS)}")
         return 2
-    if a.mx_cmd == "link":
-        from .api.messaging import _configured
-        from .messaging import adapter_class
-        if not _configured(a.app, adapter_class(a.app)):
-            print(f"{CHANNELS[a.app][0]} is not set up: Settings -> Messaging first.")
+    name = CHANNELS[a.app][0]
+    if a.mx_cmd in ("link", "on"):
+        from .api.messaging import _can_turn_on, _configured
+        if not (_configured if a.mx_cmd == "link" else _can_turn_on)(a.app, adapter_class(a.app)):
+            print(f"{name} is not set up: Settings -> Messaging first.")
             return 1
+    if a.mx_cmd == "link":
         link = store.new_link(a.app)
         left = int(link["expires"] - time.time()) // 60
-        print(f"Send this code to the {CHANNELS[a.app][0]} bot in a private conversation (valid {left} min): {link['code']}")
+        print(f"Send this code to the {name} bot in a private conversation (valid {left} min): {link['code']}")
         return 0
-    if a.mx_cmd == "on":
-        from .api.messaging import _can_turn_on
-        from .messaging import adapter_class
-        if not _can_turn_on(a.app, adapter_class(a.app)):
-            print(f"{CHANNELS[a.app][0]} is not set up: Settings -> Messaging first.")
-            return 1
     if a.mx_cmd in ("off", "on"):
         store.update(a.app, enabled=a.mx_cmd == "on")
-    res = _ask("test" if a.mx_cmd == "test" else "restart", a.app)
+    res = notify.ask("test" if a.mx_cmd == "test" else "restart", a.app)
     ok = bool(res.get("ok"))
     print({"test": "Test message sent." if ok else f"Not sent: {res.get('error') or 'see the server log'}",
            "restart": "Restarted." if ok else f"Not restarted: {res.get('error') or 'see the server log'}",

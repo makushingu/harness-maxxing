@@ -24,14 +24,13 @@ import os
 import random
 import re
 import time
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from .. import store
+from .. import net, store
 from ..base import Button, Caps, Channel, ChannelError, Field, FileIn, Incoming, Sent
 
 log = logging.getLogger("maxxing.messaging")
@@ -170,7 +169,7 @@ class SlackChannel(Channel):
         self._connected = False
         self._error = ""
         self._seen_at = 0.0
-        self._seen: OrderedDict[str, float] = OrderedDict()
+        self._seen = net.Lru(SEEN_KEEP)
         self._names: dict[str, str] = {}
         self.bot_user = ""
         self.bot_id = ""
@@ -248,41 +247,27 @@ class SlackChannel(Channel):
         token = token or self._token()
         params = {k: v for k, v in params.items() if v is not None}
         headers = {"Authorization": f"Bearer {token}"}
-        for attempt in range(3):
-            try:
-                if form:
-                    data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else
-                                ("true" if v is True else "false" if v is False else str(v))) for k, v in params.items()}
-                    resp = await self._client().post(f"{api_base()}/{method}", data=data, headers=headers)
-                else:
-                    resp = await self._client().post(f"{api_base()}/{method}", json=params,
-                                                     headers={**headers, "Content-Type": "application/json; charset=utf-8"})
-            except httpx.HTTPError as e:
-                raise ChannelError(f"Slack unreachable ({type(e).__name__})", "network") from None
-            if resp.status_code == 429 and attempt < 2:
-                try:
-                    wait = float(resp.headers.get("Retry-After") or 1)
-                except ValueError:
-                    wait = 1.0
-                if wait <= 30:
-                    await _sleep(wait)
-                    continue
-            try:
-                data = resp.json()
-            except ValueError:
-                raise ChannelError(f"Slack: HTTP {resp.status_code} (not JSON)", f"http_{resp.status_code}") from None
-            if not isinstance(data, dict) or not data.get("ok"):
-                err = str((data or {}).get("error") if isinstance(data, dict) else "") or f"http_{resp.status_code}"
-                raise ChannelError(f"Slack: {err}", err)
-            self._seen_at = time.time()
-            return data
-        raise ChannelError("Slack: ratelimited", "ratelimited")                        # pragma: no cover
+        if form:
+            kw: dict[str, Any] = {"data": {k: (json.dumps(v) if isinstance(v, (dict, list)) else
+                                               ("true" if v is True else "false" if v is False else str(v)))
+                                           for k, v in params.items()}, "headers": headers}
+        else:
+            kw = {"json": params, "headers": {**headers, "Content-Type": "application/json; charset=utf-8"}}
+        resp = await net.request(self._client(), "POST", f"{api_base()}/{method}", who="Slack", sleep=_sleep, **kw)
+        try:
+            data = resp.json()
+        except ValueError:
+            raise ChannelError(f"Slack: HTTP {resp.status_code} (not JSON)", f"http_{resp.status_code}") from None
+        if not isinstance(data, dict) or not data.get("ok"):
+            err = str((data or {}).get("error") if isinstance(data, dict) else "") or f"http_{resp.status_code}"
+            raise ChannelError(f"Slack: {err}", err)
+        self._seen_at = time.time()
+        return data
 
     # ---- lifecycle ---------------------------------------------------------------------------
     async def start(self) -> None:
         self._stopping = False
-        spawn = getattr(self.core, "spawn", None)
-        self._task = spawn(self._run(), "msg-slack") if spawn else asyncio.ensure_future(self._run())
+        self._task = self.spawn(self._run(), "msg-slack")
 
     async def stop(self) -> None:
         self._stopping = True
@@ -364,23 +349,10 @@ class SlackChannel(Channel):
             return "reconnect"
         if env.get("envelope_id"):
             await ws.send(json.dumps({"envelope_id": env["envelope_id"]}))
-        spawn = getattr(self.core, "spawn", None)
-        coro = self.dispatch(env)
-        if spawn:
-            spawn(coro, "msg-slack-in")
-        else:
-            asyncio.ensure_future(coro)
+        self.spawn(self.dispatch(env), "msg-slack-in")
         return ""
 
     # ---- incoming ----------------------------------------------------------------------------
-    def _first_time(self, key: str) -> bool:
-        if key in self._seen:
-            return False
-        self._seen[key] = time.time()
-        while len(self._seen) > SEEN_KEEP:
-            self._seen.popitem(last=False)
-        return True
-
     async def dispatch(self, env: dict) -> None:
         """One acknowledged envelope -> the core (never raises)."""
         try:
@@ -427,7 +399,7 @@ class SlackChannel(Channel):
         if not user or ev.get("bot_id") or (self.bot_user and user == self.bot_user):
             return None
         chat, ts = str(ev.get("channel") or ""), str(ev.get("ts") or "")
-        if not chat or not ts or not self._first_time(f"{chat}|{ts}"):
+        if not chat or not ts or not self._seen.first(f"{chat}|{ts}"):
             return None
         private = ev.get("channel_type") == "im" or (etype == "message" and chat.startswith("D")
                                                      and not ev.get("channel_type"))
@@ -540,30 +512,14 @@ class SlackChannel(Channel):
         url = str(f.ref or "")
         if not url.startswith(("https://", api_base())) or not _allowed_host(url):
             raise ChannelError("not a Slack file address", "bad_url")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
-        try:
-            async with self._client().stream("GET", url, headers={"Authorization": f"Bearer {self._token()}"},
-                                             follow_redirects=True,
-                                             timeout=httpx.Timeout(300.0, connect=10.0)) as r:
-                if r.status_code != 200:
-                    raise ChannelError(f"Slack download failed (HTTP {r.status_code})", f"http_{r.status_code}")
-                if "text/html" in (r.headers.get("content-type") or "").lower():
-                    raise ChannelError("Slack answered with a sign-in page: the app needs the files:read scope "
-                                       "(reinstall it from the manifest)", "html")
-                size = 0
-                with open(tmp, "wb") as out:
-                    async for chunk in r.aiter_bytes():
-                        size += len(chunk)
-                        if size > DOWNLOAD_MAX:
-                            raise ChannelError("file is too big", "too_big")
-                        out.write(chunk)
-            os.replace(tmp, dest)
-        except httpx.HTTPError as e:
-            raise ChannelError(f"Slack download failed ({type(e).__name__})", "network") from None
-        finally:
-            tmp.unlink(missing_ok=True)
-        return dest
+
+        def sign_in_page(r: httpx.Response) -> None:
+            if "text/html" in (r.headers.get("content-type") or "").lower():
+                raise ChannelError("Slack answered with a sign-in page: the app needs the files:read scope "
+                                   "(reinstall it from the manifest)", "html")
+        return await net.download(self._client(), url, dest, who="Slack", max_bytes=DOWNLOAD_MAX,
+                                  headers={"Authorization": f"Bearer {self._token()}"}, allowed=_allowed_host,
+                                  check=sign_in_page)
 
     async def new_thread(self, chat: str, title: str, first: Sent | None = None) -> str | None:
         """A Slack thread is the reply chain of a message: the session's first message."""

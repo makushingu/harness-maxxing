@@ -10,16 +10,18 @@ import re
 
 from ..telegram import format as tgfmt
 
+# the block patterns of the Telegram renderer when they are the same; ours where the text formats need others
+_BULLET, _TABLE_SEP, _QUOTE, _RULE = tgfmt._BULLET, tgfmt._TABLE_SEP, tgfmt._QUOTE, tgfmt._RULE   # noqa: SLF001
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
-_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
-_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _TASK = re.compile(r"^\[([ xX])\]\s+")
 _LINK = re.compile(r"\[([^\]\n]{1,300})\]\((\S{1,2000}?)\)")
 _BOLD = re.compile(r"\*\*(?=\S)([^*\n]{1,2000}?)(?<=\S)\*\*|__(?=\S)([^_\n]{1,2000}?)(?<=\S)__")
 _ITALIC = re.compile(r"(?<![*\w])\*(?=\S)([^*\n]{1,2000}?)(?<=\S)\*(?![*\w])|(?<![_\w])_(?=\S)([^_\n]{1,2000}?)(?<=\S)_(?![_\w])")
 _STRIKE = re.compile(r"~~(?=\S)([^~\n]{1,2000}?)(?<=\S)~~")
 _CODE = re.compile(r"`([^`\n]{1,2000})`")
+_SLOT = re.compile(r"\x00(\d+)\x00")
+_MARKS = {"slack": ("*", "_", "~"), "whatsapp": ("*", "_", "~"), "plain": ("", "", "")}   # bold, italic, strike
 LINE_MAX = 4000                    # longer lines are not parsed for inline markup (regex cost)
 
 
@@ -52,16 +54,13 @@ def _inline(line: str, flavour: str) -> str:
             return keep(url)
         return keep(f"{text} ({url})")
     line = _LINK.sub(link, line)
-    b = {"slack": "*", "whatsapp": "*", "plain": ""}[flavour]
-    i = {"slack": "_", "whatsapp": "_", "plain": ""}[flavour]
-    s = {"slack": "~", "whatsapp": "~", "plain": ""}[flavour]
-    e = _esc
-    line = _BOLD.sub(lambda m: keep(f"{b}{e(m.group(1) or m.group(2), flavour)}{b}"), line)
-    line = _ITALIC.sub(lambda m: keep(f"{i}{e(m.group(1) or m.group(2), flavour)}{i}"), line)
-    line = _STRIKE.sub(lambda m: keep(f"{s}{e(m.group(1), flavour)}{s}"), line)
+    for rx, mark in zip((_BOLD, _ITALIC, _STRIKE), _MARKS[flavour]):
+        line = rx.sub(lambda m, mark=mark: keep(f"{mark}{_esc(m.group(m.lastindex), flavour)}{mark}"), line)
     line = _esc(line, flavour)                          # mrkdwn control characters (outside our own markup)
     for _ in range(3):                                  # nested slots (a link inside bold)
-        line = re.sub(r"\x00(\d+)\x00", lambda m: slots[int(m.group(1))], line)
+        if "\x00" not in line:
+            break
+        line = _SLOT.sub(lambda m: slots[int(m.group(1))], line)
     return line
 
 
@@ -117,15 +116,15 @@ def convert(md: str, flavour: str) -> str:
         if h:
             title = _inline(h.group(1), flavour)
             out.append(title if flavour == "plain" else f"*{title.strip('*')}*")
-        elif _BULLET.match(ln):
-            ind, item = _BULLET.match(ln).groups()   # type: ignore[union-attr]
+        elif bm := _BULLET.match(ln):
+            ind, item = bm.groups()
             t = _TASK.match(item)
             mark = ("☑ " if t.group(1) in "xX" else "☐ ") if t else "• "
             item = item[t.end():] if t else item
             out.append(f"{' ' * min(len(ind), 6)}{mark}{_inline(item, flavour)}")
-        elif re.match(r"^\s{0,3}>\s?", ln):
-            out.append(("> " if flavour in ("slack", "whatsapp") else "│ ") + _inline(re.sub(r"^\s{0,3}>\s?", "", ln), flavour))
-        elif re.match(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$", ln):
+        elif q := _QUOTE.match(ln):
+            out.append(("> " if flavour in ("slack", "whatsapp") else "│ ") + _inline(q.group(1), flavour))
+        elif _RULE.match(ln):
             out.append("──────")
         else:
             out.append(_inline(ln, flavour))
@@ -177,11 +176,3 @@ def render(md: str, flavour: str, limit: int) -> list[str]:
         return tgfmt.render(md or "", limit)
     return split(convert(md, flavour), limit)
 
-
-def plain(md: str) -> str:
-    """No markup at all (the text body that goes with an HTML message, notifications)."""
-    return convert(md, "plain")
-
-
-def escape_html(text: str) -> str:
-    return tgfmt.escape(text)

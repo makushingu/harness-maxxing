@@ -8,6 +8,7 @@ relay of notifications from other processes of this server (127.0.0.1 + a key on
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,9 +19,9 @@ from .. import bus, config, twofactor
 from ..messaging import CHANNELS, adapter_class, notify, store
 from ..messaging.base import ChannelError
 from ..messaging.core import core, running
-from ..messaging.texts import w
 from ..security import loopback, require_auth
 
+log = logging.getLogger("maxxing.messaging")
 router = APIRouter(prefix="/api/messaging", tags=["messaging"])
 AUTH = [Depends(require_auth)]
 WEBHOOK_MAX = 2 * 1024 * 1024
@@ -38,10 +39,10 @@ def _cls(cid: str):
 
 def _configured(cid: str, cls: Any) -> bool:
     st = store.settings(cid)
-    if not any(f.required for f in cls.fields()):      # nothing to type (QR code apps): set up once turned on
+    required = [f for f in cls.fields() if f.required]
+    if not required:                                   # nothing to type (QR code apps): set up once turned on
         return bool(st["enabled"] or st["owners"])
-    return all(store.secret(cid, f.key) if f.secret else (store.settings(cid)["options"].get(f.key) not in (None, ""))
-               for f in cls.fields() if f.required)
+    return all(store.secret(cid, f.key) if f.secret else st["options"].get(f.key) not in (None, "") for f in required)
 
 
 def _can_turn_on(cid: str, cls: Any) -> bool:
@@ -61,12 +62,8 @@ def _view(cid: str) -> dict:
         return {**out, "error": f"unavailable: {e}", "fields": [], "configured": False, "caps": {}}
     c = running()
     ch = c.channels.get(cid) if c else None
-    fields = []
-    for f in cls.fields():
-        d = f.public()
-        d["set"] = bool(store.secret(cid, f.key)) if f.secret else st["options"].get(f.key) not in (None, "")
-        fields.append(d)
-    info: dict = {}
+    fields = [{**f.public(), "set": bool(store.secret(cid, f.key)) if f.secret else st["options"].get(f.key) not in (None, "")}
+              for f in cls.fields()]
     inst = ch or cls(core())
     try:
         info = inst.setup_info()
@@ -192,39 +189,33 @@ async def new_link(cid: str):
 @router.post("/{cid}/test", dependencies=AUTH)
 async def test(cid: str):
     _cls(cid)
-    st = store.settings(cid)
-    if not st["home"]:
+    sent = await core().test(cid)
+    if sent is None:
         raise HTTPException(409, detail={"error": "not_linked", "message": "Link the app first"})
-    ch = core().channel(cid)
-    sent = await core().say(ch, st["home"], w("test", config.load_config().get("language") or "en"))
     if not sent:
-        raise HTTPException(502, detail={"error": "not_sent", "message": f"{ch.name} did not accept the message - see the server log"})
+        raise HTTPException(502, detail={"error": "not_sent",
+                                         "message": f"{core().channel(cid).name} did not accept the message - see the server log"})
     return {"ok": True}
 
 
 @router.post("/{cid}/restart", dependencies=AUTH)
 async def restart(cid: str):
     _cls(cid)
-    if not store.settings(cid)["enabled"]:             # an app turned off stays off (as `maxxing messaging restart`)
-        await core().stop_channel(cid)
-        return {"ok": False}
-    ch = await core().start_channel(cid)
-    return {"ok": ch is not None}
+    return {"ok": bool(await core().restart(cid))}     # an app turned off stays off (as `maxxing messaging restart`)
 
 
 @router.delete("/{cid}", dependencies=AUTH)
 async def forget(cid: str):
-    _cls(cid)
+    cls = _cls(cid)
     await core().stop_channel(cid)
     try:                                               # the app's own files (Signal's account keys, WhatsApp's login)
-        fn = getattr(_cls(cid)(core()), "forget", None)   # (an adapter that fails: its settings still go)
+        fn = getattr(cls(core()), "forget", None)      # (an adapter that fails: its settings still go)
         res = fn() if fn is not None else None
         if asyncio.iscoroutine(res):
             await res
     except Exception:  # noqa: BLE001
-        import logging
-        logging.getLogger("maxxing.messaging").exception("messaging %s: forget failed", cid)
-    if store.settings(cid)["two_factor"] and hasattr(twofactor, "app_removed"):
+        log.exception("messaging %s: forget failed", cid)
+    if store.settings(cid)["two_factor"]:
         await asyncio.to_thread(twofactor.app_removed, cid)
     await asyncio.to_thread(store.forget, cid)
     bus.invalidate("messaging")
@@ -264,8 +255,7 @@ async def hook(cid: str, request: Request):
         status, out = await ch.on_webhook(request.method, {k.lower(): v for k, v in request.headers.items()},
                                           dict(request.query_params), body)
     except Exception:  # noqa: BLE001
-        import logging
-        logging.getLogger("maxxing.messaging").exception("messaging %s webhook failed", cid)
+        log.exception("messaging %s webhook failed", cid)
         return JSONResponse({"error": "failed"}, status_code=500)
     if isinstance(out, Response):
         return out
@@ -282,10 +272,11 @@ async def relay(request: Request):
         payload = await request.json()
     except Exception:  # noqa: BLE001
         return JSONResponse({"error": "bad_json"}, status_code=400)
-    if isinstance(payload, dict) and payload.get("what") in ("health", "test", "restart"):
+    if not isinstance(payload, dict):
+        return {"ok": True}
+    if payload.get("what") in ("health", "test", "restart"):
         return await notify.answer(payload)
-    if isinstance(payload, dict):
-        notify.handle(payload)
+    notify.handle(payload)
     return {"ok": True}
 
 

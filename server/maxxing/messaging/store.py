@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import copy
+import secrets as _secrets
 import threading
 import time
 from pathlib import Path
@@ -36,7 +37,9 @@ _lock = threading.RLock()
 
 
 def settings(cid: str) -> dict:
-    raw = (config.load_config().get("messaging") or {}).get(cid) or {}
+    """A fresh copy of `messaging.<cid>` over DEFAULTS. Read on every message and alert: from the config's shared
+    cache (only this app's section is copied), not a whole unpickled config per call."""
+    raw = (config._config_cached()[1].get("messaging") or {}).get(cid) or {}   # noqa: SLF001 - read only
     out = copy.deepcopy(DEFAULTS)
     for k, v in raw.items():
         if k == "notify" and isinstance(v, dict):
@@ -116,9 +119,7 @@ def change(cid: str, fn: Callable[[dict], Any]) -> Any:
 
 def new_link(cid: str) -> dict:
     """A code the owner sends to the bot to link this app (15 min)."""
-    import secrets as _s
-    code = f"HM-{_s.randbelow(900000) + 100000}"
-    link = {"code": code, "expires": time.time() + LINK_TTL}
+    link = {"code": f"HM-{_secrets.randbelow(900000) + 100000}", "expires": time.time() + LINK_TTL}
     change(cid, lambda d: d.__setitem__("link", link))
     return link
 
@@ -128,46 +129,67 @@ def pending_link(cid: str) -> dict | None:
     return link if link.get("code") and time.time() < float(link.get("expires") or 0) else None
 
 
+def _trim(d: dict, keep: int) -> None:
+    """Oldest keys first (insertion order)."""
+    for k in list(d)[: max(0, len(d) - keep)]:
+        del d[k]
+
+
+def _bind(d: dict, chat: str, msg_ids: list, sid: str) -> None:
+    b = d.setdefault("binds", {})
+    for m in msg_ids:
+        if m:
+            b.pop(f"{chat}|{m}", None)
+            b[f"{chat}|{m}"] = sid
+    _trim(b, BINDS_KEEP)
+
+
 def bind(cid: str, chat: str, msg_ids: list[str], sid: str) -> None:
     """These messages belong to `sid`: a reply to one of them continues that session."""
     ids = [str(m) for m in msg_ids if m]
-    if not ids or not sid:
-        return
-
-    def fn(d: dict) -> None:
-        b = d.setdefault("binds", {})
-        for m in ids:
-            b.pop(f"{chat}|{m}", None)
-            b[f"{chat}|{m}"] = sid
-        if len(b) > BINDS_KEEP:
-            for k in list(b)[: len(b) - BINDS_KEEP]:
-                del b[k]
-    change(cid, fn)
+    if ids and sid:
+        change(cid, lambda d: _bind(d, chat, ids, sid))
 
 
-def bound(cid: str, chat: str, msg_id: str | None) -> str | None:
+def bound(cid: str, chat: str, msg_id: str | None, d: dict | None = None) -> str | None:
+    """`d`: the state already loaded (one read for several questions)."""
     if not msg_id:
         return None
-    return (load(cid).get("binds") or {}).get(f"{chat}|{msg_id}")
+    return ((load(cid) if d is None else d).get("binds") or {}).get(f"{chat}|{msg_id}")
+
+
+def _set_last(d: dict, chat: str, sid: str) -> None:
+    d.setdefault("last", {})[chat] = {"sid": sid, "at": time.time()}
 
 
 def set_last(cid: str, chat: str, sid: str) -> None:
-    change(cid, lambda d: d.setdefault("last", {}).__setitem__(chat, {"sid": sid, "at": time.time()}))
+    change(cid, lambda d: _set_last(d, chat, sid))
 
 
-def last(cid: str, chat: str) -> dict:
-    return (load(cid).get("last") or {}).get(chat) or {}
+def last(cid: str, chat: str, d: dict | None = None) -> dict:
+    return ((load(cid) if d is None else d).get("last") or {}).get(chat) or {}
 
 
-def thread_of(cid: str, sid: str) -> dict | None:
-    t = (load(cid).get("threads") or {}).get(sid)
+def thread_of(cid: str, sid: str, d: dict | None = None) -> dict | None:
+    t = ((load(cid) if d is None else d).get("threads") or {}).get(sid)
     return t if isinstance(t, dict) else None
 
 
-def sid_of_thread(cid: str, chat: str, thread: str | None) -> str | None:
+def wrote(cid: str, chat: str, msg_id: str, sid: str) -> dict | None:
+    """A message of `chat` goes to `sid`: it becomes the chat's last session, a reply to the message continues it.
+    One write; returns the thread of `sid` (thread_of)."""
+    def fn(d: dict) -> dict | None:
+        _set_last(d, chat, sid)
+        if msg_id:
+            _bind(d, chat, [str(msg_id)], sid)
+        return thread_of(cid, sid, d)
+    return change(cid, fn)
+
+
+def sid_of_thread(cid: str, chat: str, thread: str | None, d: dict | None = None) -> str | None:
     if not thread:
         return None
-    for sid, t in (load(cid).get("threads") or {}).items():
+    for sid, t in ((load(cid) if d is None else d).get("threads") or {}).items():
         if isinstance(t, dict) and t.get("chat") == chat and str(t.get("thread")) == str(thread):
             return sid
     return None
@@ -195,9 +217,7 @@ def note_alert(cid: str, ev_id: Any, sent: dict | None) -> None:
             a.pop(str(ev_id), None)
             return
         a[str(ev_id)] = sent
-        if len(a) > ALERTS_KEEP:
-            for k in list(a)[: len(a) - ALERTS_KEEP]:
-                del a[k]
+        _trim(a, ALERTS_KEEP)
     change(cid, fn)
 
 

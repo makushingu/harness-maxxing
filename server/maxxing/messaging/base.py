@@ -11,6 +11,7 @@ What a platform cannot do is declared in `caps` (no threads, no edits, no button
 from __future__ import annotations
 
 import abc
+import asyncio
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,6 +112,11 @@ class Channel(abc.ABC):
 
     def __init__(self, core: Core):
         self.core = core
+
+    def spawn(self, coro: Any, name: str = "") -> asyncio.Future:
+        """A background task of the core (kept, logged when it fails); a bare task when the core is a test double."""
+        spawn = getattr(self.core, "spawn", None)
+        return spawn(coro, name or f"msg-{self.id}") if spawn else asyncio.ensure_future(coro)
 
     # ---- setup -------------------------------------------------------------------------------
     @classmethod

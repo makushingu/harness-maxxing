@@ -60,22 +60,23 @@ def relay_ok(key: str) -> bool:
     return bool(key) and hmac.compare_digest(key.encode(), relay_key().encode())
 
 
-def _relay(payload: dict) -> None:
+def _post(payload: dict, timeout: float) -> Any:
     import httpx
+    return httpx.post(f"http://127.0.0.1:{config.local_port()}/api/messaging/relay", json=payload,
+                      headers={"X-Maxxing-Relay": relay_key(), "X-Maxxing": "1"}, timeout=timeout)
+
+
+def _relay(payload: dict) -> None:
     try:
-        httpx.post(f"http://127.0.0.1:{config.local_port()}/api/messaging/relay", json=payload,
-                   headers={"X-Maxxing-Relay": relay_key(), "X-Maxxing": "1"}, timeout=15)
+        _post(payload, 15)
     except Exception as e:  # noqa: BLE001 - the server is down: nothing to do
         log.info("messaging relay failed: %s", e)
 
 
 def ask(what: str, app: str, timeout: float = 60) -> dict:
     """From another process (the CLI): ask the server about its apps (health) or to act (test, restart)."""
-    import httpx
     try:
-        r = httpx.post(f"http://127.0.0.1:{config.local_port()}/api/messaging/relay",
-                       json={"what": what, "app": app}, headers={"X-Maxxing-Relay": relay_key(), "X-Maxxing": "1"},
-                       timeout=timeout)
+        r = _post({"what": what, "app": app}, timeout)
         return r.json() if r.status_code == 200 else {"error": f"HTTP {r.status_code}"}
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
@@ -91,17 +92,10 @@ async def answer(payload: dict) -> dict:
     if app not in CHANNELS:
         return {"ok": False, "error": "unknown app"}
     if what == "restart":
-        if not store.settings(app)["enabled"]:
-            await core().stop_channel(app)
-            return {"ok": True}
-        return {"ok": await core().start_channel(app) is not None}
+        return {"ok": await core().restart(app) is not False}       # turned off: stopped, which is what was asked
     if what == "test":
-        from .texts import w
-        st = store.settings(app)
-        if not st["home"]:
-            return {"ok": False, "error": "not linked"}
-        sent = await core().say(core().channel(app), st["home"], w("test", config.load_config().get("language") or "en"))
-        return {"ok": bool(sent)}
+        sent = await core().test(app)
+        return {"ok": bool(sent)} if sent is not None else {"ok": False, "error": "not linked"}
     return {"ok": False, "error": "unknown question"}
 
 
@@ -147,8 +141,4 @@ def report(kind: str, md: str, silent: bool = False) -> None:
 
 
 def _plain(ev: dict) -> dict:
-    out: dict[str, Any] = {}
-    for k, v in ev.items():
-        if isinstance(v, (str, int, float, bool, type(None), list, dict)):
-            out[k] = v
-    return out
+    return {k: v for k, v in ev.items() if isinstance(v, (str, int, float, bool, type(None), list, dict))}
