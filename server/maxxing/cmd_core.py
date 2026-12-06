@@ -1430,6 +1430,10 @@ def check_browser() -> Check | None:
         return None
     from .browser import unit
     st = unit.available(fresh=True)
+    if st["ok"] and unit._direct():
+        return _c("browser", WARN, "Harness Browser runs without its sandbox and Chromium policy (installed without root)",
+                  "file:, chrome: and devtools: pages are refused by the relay only; Chromium can read this user's files",
+                  "install Harness Maxxing as root for the sandboxed browser")
     if st["ok"]:
         return _c("browser", OK, "Harness Browser ready", "")
     return _c("browser", FAIL, f"Harness Browser not set up: {', '.join(st['missing'])} - its tools fail", "",
