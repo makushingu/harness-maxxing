@@ -358,3 +358,38 @@ def test_nothing_learned_is_asked_again_later(dv, echo, local_ok, monkeypatch): 
         c = hub().conns[p["device_id"]]
         assert c.egress is None and c.egress_retry > time.monotonic()
         assert not hub().seen.get(p["device_id"])
+
+
+@pytest.mark.parametrize("ip", ["64:ff9b::c0a8:101", "64:ff9b::7f00:1", "64:ff9b::a00:1", "::ffff:192.168.1.1"])
+def test_the_device_relay_refuses_a_private_address_written_as_nat64(ip):
+    assert relay.public_ip(ip) is False
+    assert relay.public_ip("64:ff9b::5db8:d822") is True                     # 93.184.216.34
+
+
+def test_the_device_socks_handshake_refuses_a_nat64_private_address():
+    import asyncio
+    s = relay.Socks()
+
+    async def go():
+        r = asyncio.StreamReader()
+        pkt = b"\x05\x01\x02" + b"\x01\x02ab" + bytes([len(s.token)]) + s.token.encode()
+        pkt += b"\x05\x01\x00\x04" + socket.inet_pton(socket.AF_INET6, "64:ff9b::c0a8:101") + struct.pack(">H", 80)
+        r.feed_data(pkt)
+        r.feed_eof()
+
+        class W:
+            buf = b""
+
+            def write(self, b):
+                self.buf += b
+
+            async def drain(self):
+                pass
+        return await s._handshake(r, W())
+    assert asyncio.run(go()) is None
+
+
+def test_same_network_knows_the_device_address_written_as_nat64():
+    assert relay.same_network("64:ff9b::5db8:d822", "93.184.216.34") is True
+    assert relay.same_network("93.184.216.34", "64:ff9b::5db8:d822") is True
+    assert relay.same_network("64:ff9b::5db8:d823", "93.184.216.34") is False

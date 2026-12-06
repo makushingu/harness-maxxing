@@ -29,6 +29,8 @@ import logging
 import secrets
 import struct
 
+from ..browser import rules
+
 log = logging.getLogger("maxxing.devices")
 
 CHUNK = 32 * 1024
@@ -44,13 +46,22 @@ BLOCKED_PORTS = {0, 25}
 
 
 def public_ip(ip: str) -> bool:
+    """The browser proxy's own rule: an IPv4 address written as IPv6 (mapped, 6to4, NAT64 64:ff9b::/96) is judged as
+    the IPv4 address it reaches (64:ff9b::c0a8:101 is 192.168.1.1)."""
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
-        a = a.ipv4_mapped
-    return a.is_global and not a.is_multicast
+    return rules.ip_public(a)
+
+
+def _v4(a: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if isinstance(a, ipaddress.IPv6Address):
+        if a.ipv4_mapped:
+            return a.ipv4_mapped
+        if a in rules.NAT64:
+            return ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
+    return a
 
 
 EGRESS_PROBES = ["1.1.1.1", "2606:4700:4700::1111"]   # answer /cdn-cgi/trace with "ip=<the caller's address>"
@@ -97,10 +108,7 @@ def same_network(ip: str, peer: str) -> bool:
         a, b = ipaddress.ip_address(ip), ipaddress.ip_address(peer)
     except ValueError:
         return False
-    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
-        a = a.ipv4_mapped
-    if isinstance(b, ipaddress.IPv6Address) and b.ipv4_mapped:
-        b = b.ipv4_mapped
+    a, b = _v4(a), _v4(b)                               # NAT64 too: a 4G network with IPv6 only writes them so
     if a.version != b.version:
         return False
     if a.version == 4:
