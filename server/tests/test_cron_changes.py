@@ -186,3 +186,31 @@ def test_check_ignores_known_items(client, topic, capsys):
     assert cli.main(["agents", "check", A, "--unignore", "role_long"]) == 1
     assert "role_long" in _codes(agent_check.check(A))
     assert agent_check.ignored(A) == ["schedule_mismatch:21:00"]
+
+
+def _racing_get(monkeypatch):
+    real = crons.get_job
+
+    def racing(cid):                     # another session removes it between the check and the write
+        j = real(cid)
+        crons.delete_job(cid)
+        return j
+    monkeypatch.setattr(crons, "get_job", racing)
+
+
+def test_cron_edit_of_a_job_removed_meanwhile_fails(client, topic, capsys, monkeypatch):
+    _on(client)
+    _create(client)
+    j = _job(client)
+    _racing_get(monkeypatch)
+    assert cli.main(["agents", "cron", "writer", "--job", j["id"], "--schedule", "0 10 * * *"]) != 0
+    assert "no longer exists" in capsys.readouterr().err
+
+
+def test_cron_remove_of_a_job_removed_meanwhile_fails(client, topic, capsys, monkeypatch):
+    _on(client)
+    _create(client)
+    j = _job(client)
+    _racing_get(monkeypatch)
+    assert cli.main(["agents", "cron", "writer", "--job", j["id"], "--remove"]) != 0
+    assert "no longer exists" in capsys.readouterr().err
