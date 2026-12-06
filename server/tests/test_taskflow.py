@@ -419,3 +419,24 @@ def test_an_owner_click_during_a_chain_start_keeps_one_session(mx, monkeypatch):
     t = next(x for x in board.load()["tasks"] if x["id"] == "b")
     assert t["session"] == "owner-sid" and t["status"] == "doing", t
     assert said == ["Task not linked: b"]
+
+
+def test_a_hand_edited_waiting_since_does_not_block_every_chain(mx, monkeypatch):
+    import json
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    for t in ({"id": "w", "title": "w", "status": "todo", "chain": True, "after": ["d2"], "waiting_since": "yesterday",
+               "topic_path": "projects/p/topics/t"},
+              {"id": "d2", "title": "d2", "status": "doing"},
+              {"id": "d", "title": "d", "status": "done"},
+              {"id": "r", "title": "r", "status": "todo", "chain": True, "after": ["d"], "topic_path": "projects/p/topics/t"}):
+        data["tasks"].append(board._norm_task({"created": 1, "updated": 1, **t}))
+    board.save(data)
+    raw = json.loads(board.tasks_path().read_text())          # written by hand: the text stays in the file
+    next(t for t in raw["tasks"] if t["id"] == "w")["waiting_since"] = "yesterday"
+    board.tasks_path().write_text(json.dumps(raw))
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: f"s-{task['id']}")
+    assert taskflow.advance() == ["r"]
