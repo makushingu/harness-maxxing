@@ -60,17 +60,23 @@ def _edit(change, strict: bool = False) -> bool:
     return False
 
 
-def link(tid: str, sid: str) -> dict:
-    """The session that does the task. A task not started yet, or done and started again, moves to "doing"."""
+def link(tid: str, sid: str, chained: bool = False) -> dict:
+    """The session that does the task. A task not started yet, or done and started again, moves to "doing".
+    `chained` (advance): only a task still waiting in its chain, never one the owner started meanwhile."""
     from .sessions import store
     if not store.read(sid):
         raise GitError(404, "no_session", "no such session")
     found: dict = {}
+    taken: list = []
 
     def change(tasks: list[dict]) -> bool:
         found.clear()                                # a retry after an outside edit: only the last try counts
+        taken.clear()
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
+            return False
+        if chained and (not t.get("chain") or t.get("session") or t.get("status") != "todo"):
+            taken.append(t.get("session"))
             return False
         t.update(session=sid, work=None, updated=time.time(), chain=False)
         t.pop("waiting_since", None)
@@ -86,6 +92,8 @@ def link(tid: str, sid: str) -> dict:
         _edit(change, strict=True)
     except board.CorruptFile as e:
         raise GitError(409, "corrupt_file", str(e)) from None
+    if taken:
+        raise GitError(409, "already_started", f"task {tid} was started meanwhile")
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     return found
@@ -186,7 +194,7 @@ def _advance(now: float | None) -> list[str]:
                         "error", "tasks", f"/tasks?task={t['id']}")
             continue
         try:
-            link(t["id"], sid)
+            link(t["id"], sid, chained=True)
         except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
             log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
             feed.system(f"Task not linked: {t['title'][:80]}", f"Its session started but the task could not be "

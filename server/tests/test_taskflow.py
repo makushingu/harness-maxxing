@@ -398,3 +398,24 @@ def test_a_task_deleted_during_its_start_does_not_stop_the_round(mx, monkeypatch
     assert taskflow.advance() == ["c"]
     assert "Task not linked: b" in said
     assert next(t for t in board.load()["tasks"] if t["id"] == "c")["session"] == "s-c"
+
+
+def test_an_owner_click_during_a_chain_start_keeps_one_session(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "b", "title": "b", "status": "todo", "topic_path": "projects/p/topics/t",
+                                           "chain": True, "created": 1, "updated": 1}))
+    board.save(data)
+    said = []
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):                             # the owner clicks Start on b while its chain session starts
+        taskflow.link("b", "owner-sid")
+        return "chain-sid"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == []
+    t = next(x for x in board.load()["tasks"] if x["id"] == "b")
+    assert t["session"] == "owner-sid" and t["status"] == "doing", t
+    assert said == ["Task not linked: b"]
