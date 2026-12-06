@@ -57,7 +57,7 @@ MAX_PER_TOPIC = 20
 # `color` = its outfit, one of the UI accent colours; a new agent wears its project's (project_color).
 AVATAR = {
     "color": ("blue", "clay", "violet", "green", "amber", "rose", "mint", "sky", "indigo", "pink", "graphite", "cream"),
-    "skin": ("light", "tan", "brown", "dark", "olive", "pale", "deep"),
+    "skin": ("light", "tan", "brown", "dark", "olive", "pale", "deep", "green", "blue", "purple", "grey"),
     "hair": ("none", "short", "spiky", "long", "curly", "bun", "afro", "ponytail", "mohawk", "buzz", "bobcut", "braids", "pigtails", "spacebuns", "swept", "wavy", "undercut", "topknot", "frog", "bigbrain", "chad"),
     "hair_color": ("black", "brown", "blond", "red", "white", "grey", "pink", "blue", "green", "purple"),
     "face": ("smile", "happy", "focused", "sleepy", "wink", "surprised", "grin", "cheeky", "calm", "angry", "cool"),
@@ -76,6 +76,8 @@ MATTE_SHARE = 0.8
 
 # Hair colours a random character never gets (still free to pick): = FANCY_HAIR in pixels.ts.
 FANCY_HAIR = ("pink", "blue", "green", "purple")
+# Alien and robot skins: never given at random (= FANCY_SKINS in pixels.ts).
+FANCY_SKINS = ("green", "blue", "purple", "grey")
 
 
 def random_avatar(project: str) -> dict:
@@ -93,7 +95,7 @@ def random_skin() -> str:
     import random
     if random.random() < MATTE_SHARE:
         return random.choice(MATTE_SKINS)
-    return random.choice([s for s in AVATAR["skin"] if s not in MATTE_SKINS])
+    return random.choice([s for s in AVATAR["skin"] if s not in MATTE_SKINS and s not in FANCY_SKINS])
 
 
 DEFAULT_AVATAR = {"color": "blue", "skin": "light", "hair": "short", "hair_color": "brown", "face": "smile",

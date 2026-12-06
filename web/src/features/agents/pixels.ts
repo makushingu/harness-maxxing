@@ -13,7 +13,7 @@ export const GRID = 16
 /** = agents.AVATAR on the server (same names, same order). */
 export const AVATAR_OPTIONS = {
   color: ['blue', 'clay', 'violet', 'green', 'amber', 'rose', 'mint', 'sky', 'indigo', 'pink', 'graphite', 'cream'],
-  skin: ['light', 'tan', 'brown', 'dark', 'olive', 'pale', 'deep'],
+  skin: ['light', 'tan', 'brown', 'dark', 'olive', 'pale', 'deep', 'green', 'blue', 'purple', 'grey'],
   hair: ['none', 'short', 'spiky', 'long', 'curly', 'bun', 'afro', 'ponytail', 'mohawk', 'buzz', 'bobcut', 'braids', 'pigtails', 'spacebuns', 'swept', 'wavy', 'undercut', 'topknot', 'frog', 'bigbrain', 'chad'],
   hair_color: ['black', 'brown', 'blond', 'red', 'white', 'grey', 'pink', 'blue', 'green', 'purple'],
   face: ['smile', 'happy', 'focused', 'sleepy', 'wink', 'surprised', 'grin', 'cheeky', 'calm', 'angry', 'cool'],
@@ -30,7 +30,9 @@ export const DEFAULT_AVATAR: AgentAvatar = { color: 'blue', skin: 'light', hair:
 
 /** Outfit = the UI accent colours (lib/accent.ts, bright step), its collar a darker shade of it. */
 export const OUTFIT: Record<string, string> = { ...ACCENT_HEX.dark, mint: '#2fc4a2', sky: '#3cb8f0', indigo: '#7274f6', pink: '#f068b2', graphite: '#5b6070', cream: '#e6dcc4' }
-export const SKIN: Record<string, string> = { light: '#ffdcc2', tan: '#e8ad7e', brown: '#b0744a', dark: '#7a4b2e', olive: '#f2c196', pale: '#fff0e6', deep: '#5a3622' }
+export const SKIN: Record<string, string> = { light: '#ffdcc2', tan: '#e8ad7e', brown: '#b0744a', dark: '#7a4b2e', olive: '#f2c196', pale: '#fff0e6', deep: '#5a3622', green: '#8fd46e', blue: '#86b4f4', purple: '#b99cf0', grey: '#b3b7c2' }
+/** Alien and robot skins: shown apart in the editor, never given at random. */
+export const FANCY_SKINS = ['green', 'blue', 'purple', 'grey']
 /** Random characters: 4 in 5 have a matte or lightly matte skin, the others any of the rest. */
 export const MATTE_SKINS = ['olive', 'tan'] as const
 export const MATTE_SHARE = 0.8
@@ -171,7 +173,8 @@ const ACCESSORY: Record<string, Layer> = {
   halo: L(0, '....yyyy'),
   flower: L(2, '............m...', '...........mym..', '............m...'),
   mustache: L(9, '......jj', '.....j..'),
-  beard: L(9, '...h....', '...hh...', '....hh..', '.....hhh'),
+  // above the neck: it nods with the head
+  beard: L(9, '...h....', '...hh...', '....hhh.'),
 }
 /** accessories that hide the hair above this row */
 const COVER: Record<string, number> = { cap: 6, tophat: 4 }
@@ -200,7 +203,8 @@ function palette(a: AgentAvatar): Record<string, string> {
   const s = SKIN[a.skin]
   return {
     o: INK, k: INK, w: '#ffffff', r: '#e5484d', g: '#3f3a4a', G: '#6f6a7c',
-    s, b: a.skin === 'dark' || a.skin === 'brown' || a.skin === 'deep' ? '#d97b7b' : '#f7a7a7',
+    // the cheeks: pink on human skins, a deeper shade of the skin on alien ones
+    s, b: FANCY_SKINS.includes(a.skin) ? darken(s, 0.16) : a.skin === 'dark' || a.skin === 'brown' || a.skin === 'deep' ? '#d97b7b' : '#f7a7a7',
     h: HAIR[a.hair_color], j: darken(HAIR[a.hair_color], 0.25),
     c, C: darken(c, 0.28), a: c, A: darken(c, 0.28),
     y: '#f5c518', Y: '#c99a06',
@@ -329,7 +333,7 @@ export function randomAvatar(color?: string): AgentAvatar {
   for (const k of AVATAR_PARTS) out[k] = r(k)
   while (SPECIALS[out.hair]) out.hair = r('hair')
   while (FANCY_HAIR.includes(out.hair_color)) out.hair_color = r('hair_color')
-  const others = AVATAR_OPTIONS.skin.filter((s) => !(MATTE_SKINS as readonly string[]).includes(s))
+  const others = AVATAR_OPTIONS.skin.filter((s) => !(MATTE_SKINS as readonly string[]).includes(s) && !FANCY_SKINS.includes(s))
   const pool: readonly string[] = Math.random() < MATTE_SHARE ? MATTE_SKINS : others
   out.skin = pool[Math.floor(Math.random() * pool.length)]
   if (Math.random() < 0.5) out.accessory = 'none'

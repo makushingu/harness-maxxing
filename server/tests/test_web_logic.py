@@ -995,6 +995,22 @@ def test_closed_eyes_behind_glasses_stay_visible(tmp_path):
     assert out == []
 
 
+def test_faces_and_accessories_stay_above_the_neck(tmp_path):
+    # The head nods on its own (mx-px-nod): a face or an accessory drawn into the bust would be cut in two.
+    (tmp_path / "accent.ts").write_text((WEB / "lib" / "accent.ts").read_text(encoding="utf-8"), encoding="utf-8")
+    src = (WEB / "features" / "agents" / "pixels.ts").read_text(encoding="utf-8").replace("'@/lib/accent'", "'./accent.ts'")
+    (tmp_path / "pixels.ts").write_text(src, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "pixels.ts", """const bad = []
+        const key = (rs) => rs.map((r) => `${r.x},${r.y},${r.w},${r.fill}`).join(' ')
+        for (const hair of m.AVATAR_OPTIONS.hair) for (const skin of m.AVATAR_OPTIONS.skin) {
+          const ref = key(m.pixelsOf({ ...m.DEFAULT_AVATAR, hair, skin }).bust)
+          for (const face of m.AVATAR_OPTIONS.face) for (const accessory of m.AVATAR_OPTIONS.accessory)
+            if (key(m.pixelsOf({ ...m.DEFAULT_AVATAR, hair, skin, face, accessory }).bust) !== ref) bad.push(`${hair}/${face}/${accessory}`)
+        }
+        return bad.slice(0, 5)""")
+    assert out == []
+
+
 def test_older_agent_messages_keep_what_the_live_page_pushed_out_during_the_request():
     src = (WEB / "features" / "agents" / "AgentPage.tsx").read_text(encoding="utf-8")
     load = src[src.index("  const loadOlder = React.useCallback(() => {"):]

@@ -8,16 +8,21 @@ import { tDyn, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { AgentAvatar } from '@/lib/types'
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui'
-import { AVATAR_OPTIONS, AgentAvatarIcon, HAIR, OUTFIT, SKIN, partPixels, randomAvatar, type AvatarPart } from './Avatar'
+import { AVATAR_OPTIONS, AgentAvatarIcon, FANCY_SKINS, HAIR, OUTFIT, SKIN, partPixels, randomAvatar, type AvatarPart } from './Avatar'
 import { useProjectColorOf } from './layout'
 
 type Tab = 'hair' | 'face' | 'skin' | 'color' | 'accessory'
 /** Each tab: its icon, then its colour rows and its grid of parts (in that order). */
-const TABS: { id: Tab; icon: React.ComponentType<{ className?: string }>; swatches: AvatarPart[]; tiles?: 'hair' | 'face' | 'accessory' }[] = [
-  { id: 'hair', icon: Scissors, swatches: ['hair_color'], tiles: 'hair' },
+/** A row of swatches: a colour part, or a share of it with its own label (`only`). */
+type Swatches = { part: AvatarPart; only?: (o: string) => boolean; label?: string }
+const TABS: { id: Tab; icon: React.ComponentType<{ className?: string }>; swatches: Swatches[]; tiles?: 'hair' | 'face' | 'accessory' }[] = [
+  { id: 'hair', icon: Scissors, swatches: [{ part: 'hair_color' }], tiles: 'hair' },
   { id: 'face', icon: Smile, swatches: [], tiles: 'face' },
-  { id: 'skin', icon: Hand, swatches: ['skin'] },
-  { id: 'color', icon: Shirt, swatches: ['color'] },
+  { id: 'skin', icon: Hand, swatches: [
+    { part: 'skin', only: (o) => !FANCY_SKINS.includes(o), label: 'agents.avatar.skin.human' },
+    { part: 'skin', only: (o) => FANCY_SKINS.includes(o), label: 'agents.avatar.skin.fancy' },
+  ] },
+  { id: 'color', icon: Shirt, swatches: [{ part: 'color' }] },
   { id: 'accessory', icon: Glasses, swatches: [], tiles: 'accessory' },
 ]
 const SWATCHES: Partial<Record<AvatarPart, Record<string, string>>> = { color: OUTFIT, skin: SKIN, hair_color: HAIR }
@@ -48,7 +53,7 @@ export function AvatarEditor({ value, onChange, project, className, preview = tr
           </TabsList>
           {TABS.map(({ id, swatches, tiles }) => (
             <TabsContent key={id} value={id} className="mt-3 grid min-h-[16rem] content-start gap-3 @lg:h-[17rem] @lg:overflow-y-auto @lg:pr-1">
-              {swatches.map((part) => <SwatchRow key={part} part={part} value={value} onChange={onChange} project={project} labelled={!!tiles} />)}
+              {swatches.map((sw) => <SwatchRow key={sw.label || sw.part} {...sw} value={value} onChange={onChange} project={project} labelled={!!tiles || !!sw.label} />)}
               {tiles && <TileGrid part={tiles} value={value} onChange={onChange} />}
             </TabsContent>
           ))}
@@ -59,17 +64,17 @@ export function AvatarEditor({ value, onChange, project, className, preview = tr
 }
 
 /** A colour part: round swatches (the project's outfit colour marked by a dot). */
-function SwatchRow({ part, value, onChange, project, labelled }: { part: AvatarPart; value: AgentAvatar; onChange: (a: AgentAvatar) => void; project?: string; labelled: boolean }) {
+function SwatchRow({ part, only, label: own, value, onChange, project, labelled }: Swatches & { value: AgentAvatar; onChange: (a: AgentAvatar) => void; project?: string; labelled: boolean }) {
   const t = useT()
   const colorOf = useProjectColorOf()
-  const label = t(`agents.avatar.${part}` as 'agents.avatar.color')
+  const label = t((own || `agents.avatar.${part}`) as 'agents.avatar.color')
   const mine = part === 'color' && project ? colorOf(project) : null
   const hex = SWATCHES[part]!
   return (
     <div className="grid gap-1.5">
       {labelled && <span className="text-xs font-medium text-muted-foreground">{label}</span>}
       <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={label}>
-        {AVATAR_OPTIONS[part].map((opt) => {
+        {AVATAR_OPTIONS[part].filter((o) => !only || only(o)).map((opt) => {
           const selected = value[part] === opt
           const base = tDyn(t, `agents.avatar.${part}.${opt}`, opt)
           const name = opt === mine ? `${base} (${t('agents.avatar.projectColor')})` : base

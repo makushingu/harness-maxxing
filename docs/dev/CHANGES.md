@@ -22,13 +22,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   an explicit false in config.json is kept.
 
 - Agent avatars: new values in `agents.AVATAR` = `AVATAR_OPTIONS` (`pixels.ts`), appended after the old ones:
-  color `mint sky indigo pink graphite cream`, skin `pale deep`, hair `wavy undercut topknot` (before the specials),
+  color `mint sky indigo pink graphite cream`, skin `pale deep` + `FANCY_SKINS` `green blue purple grey` (alien/robot,
+  never random, cheeks = a darker shade of the skin), hair `wavy undercut topknot` (before the specials),
   hair_color `grey pink blue green purple`, face `angry cool`, accessory `tophat bow halo flower mustache beard`.
   Default picks stay on the old values: `project_color` hashes over `PROJECT_COLORS` (first 6 = UI accents) and the
   seeded pick of `_clean_avatar` over the first `_SEED[k]` options, so no project or agent changes colour or face.
   Random characters (`agents.random_avatar`, used by `maxxing agents create`; `randomAvatar` in the UI) never get a
   special head or a `FANCY_HAIR` colour. `AvatarEditor.tsx`: tabs, tiles drawn by `partPixels(part, opt, avatar)`
   (the part alone on a faint head, fixed frame for hair and accessories, cropped face).
+  Faces and accessories stay above `NECK` (the head nods alone): `test_faces_and_accessories_stay_above_the_neck`.
 
 ## 2.1.0 - 2026-12-06
 
