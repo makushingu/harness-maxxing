@@ -683,7 +683,8 @@ def _cron_job(path: str, a) -> int:
     if not job or job.get("topic_path") != path:
         return _fail(f"{a.job}: not a cron job of this agent (see `maxxing agents show`)")
     if a.remove:
-        crons.delete_job(a.job)
+        if not crons.delete_job(a.job):
+            return _fail(f"{a.job}: no longer exists (removed meanwhile)")
         bus.invalidate("crons", "agents")
         print(f"schedule removed: {a.job}")
         return 0
@@ -693,7 +694,8 @@ def _cron_job(path: str, a) -> int:
     if not fields:
         return _fail("Nothing to change: --schedule, --prompt, --name, --on / --off or --remove")
     try:
-        crons.update_job(a.job, fields)
+        if crons.update_job(a.job, fields) is None:
+            return _fail(f"{a.job}: no longer exists (removed meanwhile)")
     except crons.CronError as e:
         return _fail(str(e))
     bus.invalidate("crons", "agents")

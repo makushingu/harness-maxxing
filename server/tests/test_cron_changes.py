@@ -75,6 +75,22 @@ def test_undo_leaves_a_job_changed_again_since(client, topic, monkeypatch):
     assert "changed again since" in feed.get(ev2["id"])["resolution"]
 
 
+def test_undo_keeps_the_owner_s_later_edits_of_other_settings(client, topic, monkeypatch):
+    """Undo puts back only what was reported: settings the owner changed since (timeout, notify, retries...) stay."""
+    _on(client)
+    _create(client)
+    j = _job(client)
+    monkeypatch.setenv(crons.SESSION_ENV, "a1")
+    crons.update_job(j["id"], {"schedule": "30 20 * * *"})
+    [ev] = _all()
+    monkeypatch.delenv(crons.SESSION_ENV)
+    crons.update_job(j["id"], {"timeout_s": 3600, "notify": "always", "retries": 3})   # the owner, later
+    feed.act(ev["id"], "undo")
+    back = crons.get_job(j["id"])
+    assert back["schedule"] == "30 8 * * *"
+    assert (back["timeout_s"], back["notify"], back["retries"]) == (3600, "always", 3)
+
+
 def test_the_agent_s_own_run_is_not_reported(client, topic, monkeypatch):
     _on(client)
     _create(client)
@@ -170,3 +186,56 @@ def test_check_ignores_known_items(client, topic, capsys):
     assert cli.main(["agents", "check", A, "--unignore", "role_long"]) == 1
     assert "role_long" in _codes(agent_check.check(A))
     assert agent_check.ignored(A) == ["schedule_mismatch:21:00"]
+
+
+def _racing_get(monkeypatch):
+    real = crons.get_job
+
+    def racing(cid):                     # another session removes it between the check and the write
+        j = real(cid)
+        crons.delete_job(cid)
+        return j
+    monkeypatch.setattr(crons, "get_job", racing)
+
+
+def test_cron_edit_of_a_job_removed_meanwhile_fails(client, topic, capsys, monkeypatch):
+    _on(client)
+    _create(client)
+    j = _job(client)
+    _racing_get(monkeypatch)
+    assert cli.main(["agents", "cron", "writer", "--job", j["id"], "--schedule", "0 10 * * *"]) != 0
+    assert "no longer exists" in capsys.readouterr().err
+
+
+def test_cron_remove_of_a_job_removed_meanwhile_fails(client, topic, capsys, monkeypatch):
+    _on(client)
+    _create(client)
+    j = _job(client)
+    _racing_get(monkeypatch)
+    assert cli.main(["agents", "cron", "writer", "--job", j["id"], "--remove"]) != 0
+    assert "no longer exists" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("role,schedule", [
+    ("Runs at 6:30 PM every day.", "30 18 * * *"),
+    ("The daily run at 7:00pm sends the digest.", "0 19 * * *"),
+    ("The run at 12:15 a.m. cleans up.", "15 0 * * *"),
+    ("Passage à 9 h 15 chaque matin.", "15 9 * * *"),
+])
+def test_check_reads_am_pm_times(role, schedule):
+    assert agent_check._mismatch(role, [{"id": "c1", "schedule": schedule, "enabled": True}]) == []
+
+
+def test_check_sees_an_am_pm_time_no_schedule_has():
+    [x] = agent_check._mismatch("Runs at 6:30 PM every day.", [{"id": "c1", "schedule": "30 6 * * *"}])
+    assert x["subject"] == "18:30"
+
+
+def test_ignore_list_shows_what_is_kept_and_unignore_trims(client, topic):
+    _on(client)
+    _create(client)
+    now = agent_check.set_ignored(A, [f"code{i}" for i in range(120)])
+    assert now == agent_check.ignored(A) and len(now) == 100
+    agent_check.set_ignored(A, [], [f"code{i}" for i in range(100)])
+    agent_check.set_ignored(A, ["schedule_mismatch:09:00"])
+    assert agent_check.set_ignored(A, [], [" schedule_mismatch:09:00 "]) == []

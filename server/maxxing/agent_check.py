@@ -53,12 +53,14 @@ def set_ignored(path: str, add: list[str] = (), remove: list[str] = ()) -> list[
     agents._must_exist(path)       # noqa: SLF001
     with agents._lock:              # noqa: SLF001
         st = agents._read_state(path)       # noqa: SLF001
-        cur = [x for x in ignored(path) if x not in set(remove)]
+        gone = {str(x).strip() for x in remove}
+        cur = [x for x in ignored(path) if x not in gone]
         for x in add:
             x = str(x).strip()[:300]
             if x and x not in cur:
                 cur.append(x)
-        st["check_ignore"] = cur[:100]
+        cur = cur[:100]                                    # what is kept is what is shown
+        st["check_ignore"] = cur
         agents._write_state(path, st)       # noqa: SLF001
     return cur
 
@@ -239,7 +241,7 @@ HOURLY_RE = re.compile(r"(?i)(?<!\w)(?:toutes les heures|chaque heure|passage ho
                        r"st\u00fcndlich|cada hora|ogni ora)(?!\w)")
 RUN_RE = re.compile(r"(?i)(?<!\w)(?:passages?|runs?|lancements?|crons?|schedules?|routines?|scheduled|planifi\w*|"
                     r"daily|quotidien\w*|tours?)(?!\w)")
-TIME_RE = re.compile(r"(?<![\d:.,/])([01]?\d|2[0-3])\s?(?:h|:)\s?([0-5]\d)(?![\d:])")
+TIME_RE = re.compile(r"(?<![\d:.,/])([01]?\d|2[0-3])\s?(?:h|:)\s?([0-5]\d)(?![\d:])(?:\s?([aApP])\.?[mM]\.?(?!\w))?")
 BEFORE_TIME_RE = re.compile(r"(?i)(?:(?<!\w)(?:\u00e0|a|at|vers|d\u00e8s|from|um|las|alle)|[(,\-\u2013])\s*$")
 DATE_RE = re.compile(r"\d{1,2}[/.-]\d{1,2}|\d{4}-\d{2}-\d{2}")    # "le 03/12 à 15 h 30": a moment, not a run time
 HOURLY_MIN = 12             # fires a day from which a schedule is "hourly"
@@ -289,6 +291,8 @@ def _mismatch(role: str, jobs: list[dict]) -> list[dict]:
             if DATE_RE.search(line[max(0, m.start() - 20):m.start()]):
                 continue
             h, mi = int(m.group(1)), int(m.group(2))
+            if m.group(3) and h <= 12:                     # "6:30 PM" is 18:30, "12:15 AM" is 00:15
+                h = h % 12 + (12 if m.group(3) in "pP" else 0)
             key = f"{h:02d}:{mi:02d}"
             if (h, mi) in times or key in seen:
                 continue

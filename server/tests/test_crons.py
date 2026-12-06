@@ -238,6 +238,25 @@ def test_another_state_dir_keeps_the_lines_of_the_main_install(org):
     assert org.crontab.read_text() == f"{EXTERNAL}\n{crons.BLOCK_BEGIN}\n{live}\n{other}\n{crons.BLOCK_END}\n"
 
 
+def test_a_percent_in_the_paths_is_escaped_for_cron(org, monkeypatch):
+    """cron(8) ends the command at an unescaped % (the rest goes to stdin): a state dir or a binary path with one
+    must be written as \\% (cron turns it back into %), and the line must still be recognised as this install's."""
+    def cmd(line: str) -> str:
+        return line.split(" ", 5)[5]
+    job = {"id": "c_abc123", "schedule": "0 5 * * *", "enabled": True}
+    monkeypatch.setattr(crons, "maxxing_bin", lambda: "/opt/hm%2/bin/maxxing")
+    [line] = crons.managed_lines([job])
+    assert "%" not in cmd(line).replace("\\%", "") and "hm\\%2" in line
+    st = "/srv/hm%2/state"
+    monkeypatch.setattr(crons, "_env_prefix", lambda: f"MAXXING_STATE={crons._shq(st)} ")
+    [line] = crons.managed_lines([job])
+    assert "%" not in cmd(line).replace("\\%", "")
+    monkeypatch.setenv("MAXXING_STATE", st)
+    assert crons._ours(line)
+    monkeypatch.setenv("MAXXING_STATE", "/srv/other")
+    assert not crons._ours(line)
+
+
 def test_kept_server_clock_guards_lines(org, monkeypatch):
     """system_clock = keep: the system zone is never touched, lines fire hourly and check the schedule."""
     monkeypatch.setattr(crons, "maxxing_bin", lambda: "/usr/local/bin/maxxing")

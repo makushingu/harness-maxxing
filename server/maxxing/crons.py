@@ -573,7 +573,9 @@ def _report(path: str, changed: dict[str, tuple], who: dict, sid: str, hand: boo
 
 
 def undo_change(cid: str) -> str:
-    """Put the jobs of a reported change back as they were -> what was done (a job changed again since is left)."""
+    """Put the jobs of a reported change back as they were -> what was done (a job changed again since is left). Only
+    the watched fields come back on a job that still exists: its other settings changed since (timeout, notify,
+    retries, budget, permission mode...) are kept."""
     with _lock:
         recs = config.read_json(changes_path(), [])
         rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == cid), None) if isinstance(recs, list) else None
@@ -588,11 +590,10 @@ def undo_change(cid: str) -> str:
             if not _same(cur, after):
                 left.append(jid)
                 continue
-            back = {**before, "updated": time.time()}
-            if i is None:
-                new.append(back)
-            else:
-                new[i] = back
+            if i is None:                                  # removed: put it back whole
+                new.append({**before, "updated": time.time()})
+            else:                                          # only what was reported: the owner's later edits stay
+                new[i] = {**cur, **{k: before.get(k, DEFAULTS.get(k)) for k in WATCHED}, "updated": time.time()}
             done.append(jid)
         if done:
             _commit(jobs, new)
@@ -1097,6 +1098,7 @@ def _ours(line: str) -> bool:
             st = shlex.split(m.group(1))[0]
         except (ValueError, IndexError):
             st = m.group(1)
+        st = st.replace("\\%", "%")                            # escaped for cron (managed_lines)
     mine = os.environ.get("MAXXING_STATE") or ""
     norm = lambda x: "" if not x or Path(x) == Path("/var/lib/claude-maxxing") else str(Path(x))  # noqa: E731
     return norm(st) == norm(mine)
@@ -1219,7 +1221,9 @@ def managed_lines(jobs: list[dict]) -> list[str]:
     for j in jobs:
         if not j.get("enabled", True) or not SAFE_ID.fullmatch(str(j.get("id"))):
             continue
-        run = f"{env}{DETACH_ENV}=1 {exe} cron run {j['id']}"
+        # cron(8) ends the command at an unescaped % (the rest goes to its stdin): a state dir or a binary path with
+        # one (allowed by install.sh) would cut every line; cron turns \% back into %
+        run = f"{env}{DETACH_ENV}=1 {exe} cron run {j['id']}".replace("%", "\\%")
         if is_once(j):
             fields = _once_fields(j)
             if fields is None:
