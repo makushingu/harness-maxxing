@@ -28,6 +28,8 @@
   maxxing agents role-history <agent>        the kept versions of its role
   maxxing agents role-restore <agent> N      put version N back (owner only)
   maxxing agents sandbox-setup               install what the sandbox needs (root): bubblewrap, socat, AppArmor
+  maxxing agents special list|check FILE|remove ID   special characters made on this server (<workspace>/avatars,
+                                             skill maxxing-avatar): data only, checked
   maxxing agents group list|show|create|update|say  agent groups (agent_rooms.py): a conversation of the owner with
                                              2-6 agents of one project (owner only: refused in agent turns)
 
@@ -123,6 +125,14 @@ def _configure(p) -> None:
     s.add_argument("--topic", required=True, help="<project>/<topic> where it lives")
     s.add_argument("--name", default="", help="folder name (default: from the file)")
     sub.add_parser("sandbox-setup", help="install what the agents' sandbox needs (root): bubblewrap, socat, AppArmor")
+    s = sub.add_parser("special", help="special characters made on this server (<workspace>/avatars/<id>.json)")
+    ss = s.add_subparsers(dest="special_cmd", required=True)
+    ss.add_parser("list", help="the characters, and the files left out with why")
+    g = ss.add_parser("check", help="check a character file (or an id of <workspace>/avatars): what is wrong, or OK")
+    g.add_argument("file")
+    g.add_argument("--show", action="store_true", help="print it as letters (head and eyes over the shirt)")
+    g = ss.add_parser("remove", help="delete a character (agents wearing it get their own head back)")
+    g.add_argument("id")
     s = sub.add_parser("group", help="agent groups: the owner talks to 2-6 agents of one project")
     gs = s.add_subparsers(dest="group_cmd", required=True)
     g = gs.add_parser("list", help="list the groups")
@@ -738,10 +748,38 @@ def _check(a) -> int:
     return 0 if all(r["ready"] for r in reports) else 1
 
 
+def _special(a) -> int:
+    from pathlib import Path
+    from . import avatars
+    if a.special_cmd == "list":
+        items, warnings = avatars.list_specials()
+        for it in items:
+            print(f"{it['id']}\t{it['name']}")
+        for w in warnings:
+            print(f"left out: {w}", file=sys.stderr)
+        return 0
+    try:
+        if a.special_cmd == "remove":
+            avatars.remove(a.id)
+            print(f"removed {a.id}")
+            return 0
+        f = Path(a.file)
+        if not f.suffix and not f.exists():
+            f = avatars.avatars_dir() / f"{a.file}.json"
+        it = avatars.load(f)
+    except (avatars.SpecialError, OSError) as e:
+        return _fail(str(e))
+    where = "" if f.resolve().parent == avatars.avatars_dir().resolve() else f" (copy it to {avatars.avatars_dir()}/{f.name})"
+    print(f"OK: {it['name']}{where}")
+    if a.show:
+        print(avatars.ascii(it))
+    return 0
+
+
 def _handler(a) -> int:
     from . import agent_guard, agents
     whole = {"list": _list, "check": _check, "create": _create, "templates": _templates, "import": _import, "group": _group,
-             "sandbox-setup": lambda _: _sandbox_setup()}
+             "special": _special, "sandbox-setup": lambda _: _sandbox_setup()}
     if a.agents_cmd in whole:
         return whole[a.agents_cmd](a)
     try:

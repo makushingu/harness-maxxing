@@ -1,0 +1,67 @@
+"""Special characters made on this server (<workspace>/avatars, maxxing/avatars.py) and the avatar field `special`."""
+import json
+
+import pytest
+
+from maxxing import agents, avatars, cli
+
+ROBOT = {"schema": 1, "name": "Robot", "colors": {"p": "#a9b3c6", "P": "#6b7489", "l": "#ff5a4f"},
+         "body": {"y": 1, "rows": ["......PP", "...ppppp", "...pkkkk", "...ppppp", "...ppPPP", "....pppp"]},
+         "eyes": {"y": 3, "rows": ["......l."]}, "blink": {"y": 3, "rows": [".....ll."]}}
+
+
+def _put(mx, sid, data):
+    d = mx["ws"] / "avatars"
+    d.mkdir(exist_ok=True)
+    (d / f"{sid}.json").write_text(json.dumps(data) if not isinstance(data, str) else data, encoding="utf-8")
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"colors": {"m": "#ffffff"}}, "built-in role"),                       # a letter of the built-in palette
+    ({"body": {"y": 6, "rows": ["...ppppp"] * 7}}, "above the neck"),       # the head must nod as one
+    ({"body": {"y": 1, "rows": ["...pppp"]}}, "8 \\(left half"),             # a row of 7
+    ({"eyes": {"y": 3, "rows": ["......z."]}}, "not in colors"),            # an unknown letter
+    ({"bust": {"y": 10, "rows": ["..cccppp"]}}, "row 12"),
+    ({"name": ""}, "name"),
+    ({"eyes": None}, "eyes: missing"),
+])
+def test_a_wrong_character_is_refused_with_why(mx, change, why):
+    with pytest.raises(avatars.SpecialError, match=why):
+        avatars.clean({**ROBOT, **change}, "robot")
+
+
+def test_the_list_keeps_good_files_and_says_why_the_others_are_left_out(mx):
+    _put(mx, "robot", ROBOT)
+    _put(mx, "broken", "{not json")
+    _put(mx, "frog", ROBOT)                                                   # a built-in name
+    items, warnings = avatars.list_specials()
+    assert [i["id"] for i in items] == ["robot"] and items[0]["body"]["rows"][0] == "......PP"
+    assert len(warnings) == 2 and any(w.startswith("broken.json") for w in warnings)
+
+
+def test_api_lists_and_deletes_and_avatars_wear_them(client, mx):
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    _put(mx, "robot", ROBOT)
+    assert [s["id"] for s in client.get("/api/agents/specials").json()["specials"]] == ["robot"]
+    # an avatar keeps the id of a character of this server, even once its file is gone
+    assert agents._clean_avatar({"special": "robot"}, "w")["special"] == "robot"
+    assert client.delete("/api/agents/specials/robot").json() == {"ok": True}
+    assert client.get("/api/agents/specials").json()["specials"] == []
+    assert client.delete("/api/agents/specials/robot").status_code == 404
+    assert agents._clean_avatar({"special": "robot"}, "w")["special"] == "robot"
+    assert agents._clean_avatar({"special": "../x"}, "w")["special"] == "none"
+
+
+def test_special_hair_saved_before_becomes_special():
+    a = agents._clean_avatar({"hair": "frog", "face": "smile"}, "Writer")
+    assert a["special"] == "frog" and a["hair"] in agents.AVATAR["hair"]
+    assert agents.random_avatar("acme")["special"] == "none"
+
+
+def test_cli_check_shows_the_character(mx, capsys):
+    _put(mx, "robot", ROBOT)
+    assert cli.main(["agents", "special", "check", "robot", "--show"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("OK: Robot") and " 1 ......PPPP......" in out and "12 ...cccCssCccc..." in out
+    _put(mx, "bad", {**ROBOT, "colors": {"k": "#000000"}})
+    assert cli.main(["agents", "special", "check", "bad"]) == 2

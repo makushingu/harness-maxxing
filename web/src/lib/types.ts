@@ -104,8 +104,14 @@ export type WorkspaceTree = { root: string; projects: Project[] }
 
 /* ---------------------------------------------------------------- Agents (Settings -> Features -> agents_page) */
 /** The pixel character of an agent: `color` = outfit (one of the accent colours, tells projects apart). */
-export type AgentAvatar = { color: string; skin: string; hair: string; hair_color: string; face: string; accessory: string }
-type AgentAvatarOptions = Record<keyof AgentAvatar, string[]>
+/** `special` = a character that replaces the whole head: 'none', a built-in one (frog...) or the id of one made on
+ *  this server (<workspace>/avatars, GET /api/agents/specials). Optional: older servers do not send it. */
+export type AgentAvatar = { color: string; skin: string; hair: string; hair_color: string; face: string; accessory: string; special?: string }
+/** A pixel layer of a special character: rows of 16 (or 8, mirrored) letters from `y`. */
+export type SpecialLayer = { y: number; rows: string[] }
+/** A special character made on this server (avatars.py). */
+export type CustomSpecial = { id: string; name: string; colors: Record<string, string>; body: SpecialLayer; bust?: SpecialLayer; eyes: SpecialLayer; blink?: SpecialLayer; asleep?: SpecialLayer }
+type AgentAvatarOptions = Partial<Record<keyof AgentAvatar, string[]>>
 export type AgentLimits = { usd_per_day: number; runs_per_hour: number; timeout_s: number; debounce_s: number; /** `chat`: hours of silence after which a new conversation starts (0 = never) */ chat_idle_h?: number }
 /** kind feed: events of a feed source; kind agent: the end of an automatic run of another agent (`agent` = its path). */
 export type AgentTrigger = { id: string; kind: 'feed' | 'agent'; enabled: boolean; source: string; levels: FeedLevel[]; match: string; prompt: string; hook_id?: string; agent?: string; on?: AgentChainOn }

@@ -55,6 +55,7 @@ class Avatar(BaseModel):
     hair_color: Optional[str] = None
     face: Optional[str] = None
     accessory: Optional[str] = None
+    special: Optional[str] = None
 
 
 class Limits(BaseModel):
@@ -189,6 +190,24 @@ def sandbox_status():
     """What the sandbox of agents needs on this server: {ok, missing: [bwrap|socat|apparmor|linux]}."""
     from .. import agent_guard
     return agent_guard.available(fresh=True)
+
+
+@router.get("/specials")
+def specials() -> dict:
+    """The special characters made on this server (<workspace>/avatars), checked; `warnings` = files left out."""
+    from .. import avatars
+    items, warnings = avatars.list_specials()
+    return {"specials": items, "warnings": warnings}
+
+
+@router.delete("/specials/{sid}")
+def delete_special(sid: str) -> dict:
+    from .. import avatars
+    try:
+        avatars.remove(sid)
+    except avatars.SpecialError as e:
+        raise HTTPException(404, detail={"error": "not_found", "message": str(e)}) from None
+    return {"ok": True}
 
 
 @router.get("/layout")

@@ -198,7 +198,13 @@ answers you, and the message of a run you reply to shows as a card on top of it.
 On the right (**Profile** on a phone; on a computer **Profile** folds and unfolds it, remembered in the browser, and
 it starts folded on screens narrower than 1600 px so the conversation keeps its room):
 
-- **Its character and name** at the top: click them to change its **name and look** (a pencil shows on hover).
+- **Its character and name** at the top: click them to change its **name and look** (a pencil shows on hover). The
+  character is large on the left (**Random** draws another), its parts in tabs: **Hair** (colour and cut), **Face**,
+  **Skin** (human, or alien and robot), **Outfit**, **Accessory** and **Special**, a character that replaces the
+  whole head (frog, big brain, giga chad). Each choice shows the part alone. The **+** of Special describes a
+  character of your own (a robot, a cat, a pumpkin head...): it opens a session where Harness draws it (skill
+  `maxxing-avatar`). It is saved on your server, in `avatars/<id>.json` of the workspace, kept by updates and backups,
+  and shows in Special for every agent; the x of its tile removes it (agents wearing it get their own head back).
 - **Its role**: click it to edit (its `CLAUDE.md`). **History** lists its earlier versions, each with **Restore**.
 - **When it works**: its triggers as sentences. A webhook shows its address (copy it), what came in ("3 received · the
   last 10 min ago") and **Send a test**, which posts a test event so you see it start. A schedule shows its time zone

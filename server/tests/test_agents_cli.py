@@ -123,7 +123,7 @@ def test_templates_are_valid_and_create_an_agent(client, topic, capsys):
             assert t["name"] and t["summary"] and t["role"] and t["needs"], t["id"]
             d = agents.clean(agent_templates.fields(t), strict=True)        # every field valid as is
             assert d["permission_mode"] == "default" and "Edit(./memory.md)" in d["allowed_tools"]
-            assert all(t["avatar"][k] in v for k, v in agents.AVATAR.items())
+            assert all(t["avatar"].get(k, agents.DEFAULT_AVATAR[k]) in v for k, v in agents.AVATAR.items())
             assert (t.get("cron") or t.get("webhook") or t.get("mail")) and not (t.get("cron") and t.get("webhook"))
             if t.get("cron"):
                 crons.validate(t["cron"]["schedule"])

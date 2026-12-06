@@ -43,7 +43,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from . import agent_cost, config
+from . import agent_cost, avatars, config
 
 log = logging.getLogger("maxxing.agents")
 
@@ -58,16 +58,19 @@ MAX_PER_TOPIC = 20
 AVATAR = {
     "color": ("blue", "clay", "violet", "green", "amber", "rose", "mint", "sky", "indigo", "pink", "graphite", "cream"),
     "skin": ("light", "tan", "brown", "dark", "olive", "pale", "deep", "green", "blue", "purple", "grey"),
-    "hair": ("none", "short", "spiky", "long", "curly", "bun", "afro", "ponytail", "mohawk", "buzz", "bobcut", "braids", "pigtails", "spacebuns", "swept", "wavy", "undercut", "topknot", "frog", "bigbrain", "chad"),
+    "hair": ("none", "short", "spiky", "long", "curly", "bun", "afro", "ponytail", "mohawk", "buzz", "bobcut", "braids", "pigtails", "spacebuns", "swept", "wavy", "undercut", "topknot"),
     "hair_color": ("black", "brown", "blond", "red", "white", "grey", "pink", "blue", "green", "purple"),
     "face": ("smile", "happy", "focused", "sleepy", "wink", "surprised", "grin", "cheeky", "calm", "angry", "cool"),
     "accessory": ("none", "glasses", "headphones", "cap", "crown", "antenna", "tophat", "bow", "halo", "flower", "mustache", "beard"),
+    # a special character replaces the whole head: a built-in one, or one made on this server (avatars.py: any id of
+    # <workspace>/avatars kept as is, drawn as the agent's own head while the file is missing)
+    "special": ("none", "frog", "bigbrain", "chad"),
 }
 # What a project or an agent without a saved look gets by default: the first choices only (the UI accents for the
 # colour), so adding choices never changes the colour of a project or the face of an existing agent.
-_SEED = {"color": 6, "skin": 5, "hair": 15, "hair_color": 5, "face": 9, "accessory": 6}
+_SEED = {"color": 6, "skin": 5, "hair": 15, "hair_color": 5, "face": 9, "accessory": 6, "special": 1}
 PROJECT_COLORS = AVATAR["color"][:_SEED["color"]]
-# Special characters, chosen as a hair style (they replace the whole head): never picked at random.
+# The special characters were hair styles until 2.1.0: such a hair becomes `special` (see _clean_avatar).
 SPECIAL_HAIR = ("frog", "bigbrain", "chad")
 # Random characters (cmd_agents, the UI's randomAvatar): 4 in 5 have a matte or lightly matte skin.
 MATTE_SKINS = ("olive", "tan")
@@ -84,8 +87,8 @@ def random_avatar(project: str) -> dict:
     """A random character in the project's outfit colour (= randomAvatar() in pixels.ts): no special head, no fancy
     hair colour, one in two without an accessory."""
     import random
-    out = {k: random.choice([o for o in v if o not in SPECIAL_HAIR and o not in FANCY_HAIR or k not in ("hair", "hair_color")])
-           for k, v in AVATAR.items()}
+    out = {k: random.choice([o for o in v if k != "hair_color" or o not in FANCY_HAIR]) for k, v in AVATAR.items()}
+    out["special"] = "none"
     if random.random() < 0.5:
         out["accessory"] = "none"
     return {**out, "skin": random_skin(), "color": project_color(project)}
@@ -99,7 +102,7 @@ def random_skin() -> str:
 
 
 DEFAULT_AVATAR = {"color": "blue", "skin": "light", "hair": "short", "hair_color": "brown", "face": "smile",
-                  "accessory": "none"}
+                  "accessory": "none", "special": "none"}
 # Characters saved by the first drawings (before 04/11, never released): what each old value becomes.
 _OLD_AVATAR = {
     "color": {"teal": "green", "orange": "clay", "slate": "blue"},
@@ -346,11 +349,16 @@ def _clean_avatar(a: Any, seed: str = "") -> dict:
     a = a if isinstance(a, dict) else {}
     old = {"face": a.get("eyes"), "accessory": "glasses" if a.get("eyes") == "glasses" else a.get("hat")}
     out = {}
+    if a.get("hair") in SPECIAL_HAIR and a.get("special") in (None, "none"):     # saved before 2.1.0
+        a = {**a, "special": a["hair"], "hair": None}
     for k, opts in AVATAR.items():
         v = a.get(k) if k in a else old.get(k)
+        if k == "special" and isinstance(v, str) and v not in opts and avatars.ID_RE.match(v):
+            out[k] = v                                  # a character of <workspace>/avatars (present or not)
+            continue
         v = v if v in opts else (_OLD_AVATAR.get(k, {}).get(v) if isinstance(v, str) else None)
         if v is None and seed:
-            opts = tuple(o for o in opts[:_SEED[k]] if o not in SPECIAL_HAIR)
+            opts = opts[:_SEED[k]]
             v = opts[int(hashlib.sha1(f"{seed}:{k}".encode()).hexdigest(), 16) % len(opts)]
         out[k] = v or DEFAULT_AVATAR[k]
     return out

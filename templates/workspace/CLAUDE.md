@@ -190,6 +190,7 @@ under the answer: diff, Undo a file, commit, push, pull request); a branch and a
 | `maxxing-mail` | the user's inbox (read, sort, draft replies with `maxxing mail`), or an agent that handles a mailbox |
 | `maxxing-mcp` | add, connect or remove an MCP server (a service's tools for Claude), for every session or one topic |
 | `maxxing-theme` | a theme (other colours, a brand's look, a wallpaper behind the glass), install one from Community, a theme that looks wrong |
+| `maxxing-avatar` | a special character for the agents (a robot, an animal, a mascot... instead of the head), asked from the + of Name and look -> Special |
 | `maxxing-devices` | Claude does something on the user's computer or phone (Harness Link), adds a device, a device is offline, view only or on the wrong screen |
 | `maxxing-local-models` | a local, free or private model (Ollama, LocalAI images), an API key for the models of this server, a script or job that uses one |
 | `maxxing-browser` | Claude opens a site, signs in or fills in a form (Harness Browser), its tools are missing, a page is refused or a connection is down |

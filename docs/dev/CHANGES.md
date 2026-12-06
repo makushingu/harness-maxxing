@@ -31,6 +31,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   special head or a `FANCY_HAIR` colour. `AvatarEditor.tsx`: tabs, tiles drawn by `partPixels(part, opt, avatar)`
   (the part alone on a faint head, fixed frame for hair and accessories, cropped face).
   Faces and accessories stay above `NECK` (the head nods alone): `test_faces_and_accessories_stay_above_the_neck`.
+- Special characters: new avatar field `special` (`agents.AVATAR["special"]` = `none frog bigbrain chad`, or the id of
+  a file of `<workspace>/avatars/<id>.json`, kept as is while the file is missing). frog / bigbrain / chad left
+  `hair`: an avatar saved with one of them as hair reads as `special` (`_clean_avatar`, `normalize` in pixels.ts).
+  `maxxing/avatars.py` checks the files (layers `{y, rows}` like `SPECIALS`, `body` above `NECK`, own letters not in
+  the built-in palette); `GET /api/agents/specials`, `DELETE /api/agents/specials/{id}`, `maxxing agents special
+  list|check [--show]|remove`; skill `maxxing-avatar` (row added to `templates/workspace/CLAUDE.md`: the 2.1.0
+  upgrade note must tell existing workspaces to add it). Web: `registerSpecials` / `specialOf` in pixels.ts (cache
+  keyed on the registry version), `useCustomSpecials` in Avatar.tsx (fetched only by a face wearing one, and the
+  editor), tab Special + `AskSpecial` (session draft in the Harness topic) in AvatarEditor.tsx.
 
 ## 2.1.0 - 2026-12-06
 

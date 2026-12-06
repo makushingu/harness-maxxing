@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type {
-  Agent, AgentCheck, AgentDetail, AgentReview, AgentRoleVersion, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind,
+  Agent, AgentCheck, AgentDetail, AgentReview, AgentRoleVersion, AgentsLayout, AgentImportResult, AgentInput, AgentMessage, AgentRunResult, AgentSandboxStatus, AgentsPayload, AgentTemplate, AgentWebhookKind, CustomSpecial,
   AgentWebhookResult, Cron, FeedLevel, Ok, Session,
 } from '../types'
 import { qk } from './keys'
@@ -19,6 +19,7 @@ export const agentKeys = {
   templates: (lang: string) => ['agents', 'templates', lang] as const,
   sandbox: ['agents', 'sandbox'] as const,
   layout: ['agents', 'layout'] as const,
+  specials: ['agents', 'specials'] as const,
 }
 
 /** "projects/acme/topics/blog/agents/writer" -> "/api/agents/acme/blog/writer" */
@@ -98,6 +99,13 @@ export function useRestoreAgentRole() {
 /** The order of projects and agents and the project colours of the Agents page (shared by every device). */
 export function useAgentsLayoutData(enabled = true) {
   return useQuery({ queryKey: agentKeys.layout, queryFn: () => api.get<AgentsLayout>('/api/agents/layout'), enabled, staleTime: 30_000 })
+}
+/** The special characters made on this server (<workspace>/avatars): asked by a face wearing one, and the editor. */
+export function useAgentSpecials(enabled = true) {
+  return useQuery({ queryKey: agentKeys.specials, queryFn: () => api.get<{ specials: CustomSpecial[]; warnings: string[] }>('/api/agents/specials'), enabled, staleTime: 60_000 })
+}
+export function useDeleteSpecial() {
+  return useMut((id: string) => api.del<Ok>(`/api/agents/specials/${seg(id)}`), { invalidate: [agentKeys.specials] })
 }
 /** Saves the whole layout; the screen follows at once (put back if refused). */
 export function useSaveAgentsLayout() {

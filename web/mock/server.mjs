@@ -2446,6 +2446,10 @@ R('POST', '/api/agents/:project/:topic/:name/seen', ({ params, body }) => {
   agentSeen[path] = { ...(agentSeen[path] || {}), thread_unread: 0, ...(body?.errors ? { failed_seen: true } : {}) }
   return { ok: true }
 })
+// special characters made on the server (<workspace>/avatars): one sample robot
+let SPECIALS = [{"id": "robot", "name": "Robot", "colors": {"p": "#a9b3c6", "P": "#6b7489", "l": "#ff5a4f", "q": "#ffd23f"}, "body": {"y": 0, "rows": ["........", ".......q", ".......P", "....PPPP", "...ppppp", "...ppppp", "...pkkkk", "...pkkkk", "...ppppp", "...ppppp", "...ppPPP", "....pppp"]}, "eyes": {"y": 6, "rows": ["......l.", "......l."]}, "blink": {"y": 7, "rows": [".....ll."]}}]
+R('GET', '/api/agents/specials', () => ({ specials: SPECIALS, warnings: [] }))
+R('DELETE', '/api/agents/specials/:id', ({ params }) => ((SPECIALS = SPECIALS.filter((x) => x.id !== params.id)), { ok: true }))
 R('GET', '/api/agents/layout', () => ({ projects: [], colors: {}, agents: {} }))
 // MOCK_FEATURES=all: three chats (a DM with unread messages, a quiet DM, a group) for the Team bubbles.
 const TEAM = (() => {
