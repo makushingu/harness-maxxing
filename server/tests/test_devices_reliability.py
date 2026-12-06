@@ -327,6 +327,9 @@ def test_paths_through_a_link_in_the_workspace(tmp_path, monkeypatch):
     assert tools.server_path("projects/p/topics/t", "big/v.mp4") == other / "v.mp4"
     with pytest.raises(tools.Refused):
         tools.server_path("projects/p/topics/t", str(other / "v.mp4"))
+    # written inside the workspace, but realpath follows the link before climbing: anywhere on the server
+    with pytest.raises(tools.Refused):
+        tools.server_path("projects/p/topics/t", "big/../../../../../secret.txt")
     monkeypatch.setattr(agents, "is_agent_path", lambda p: True)
     with pytest.raises(tools.Refused):
         tools.server_path("projects/p/topics/t", "big/v.mp4")

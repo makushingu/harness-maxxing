@@ -585,6 +585,7 @@ def server_path(turn_path: str, raw: str) -> Path:
     if not p.is_absolute():
         p = root / (turn_path or "") / p
     seen = Path(os.path.normpath(p))
+    climbs = ".." in p.parts                           # normpath drops "link/.." that realpath follows out of the link
     p = Path(os.path.realpath(p))
     allowed = root
     agent = agents.is_agent_path((turn_path or "").strip("/"))
@@ -592,7 +593,7 @@ def server_path(turn_path: str, raw: str) -> Path:
         allowed = (root / turn_path.strip("/")).resolve()
     # a session (not an agent, kept in its folder) may go through a link the person put in the workspace (a big
     # folder moved to another disk and linked back): the path as written is inside it
-    through_link = not agent and (seen == root or root in seen.parents or seen == config.workspace()
+    through_link = not agent and not climbs and (seen == root or root in seen.parents or seen == config.workspace()
                                   or config.workspace() in seen.parents)
     if p != allowed and allowed not in p.parents and not through_link:
         raise Refused(f"{raw[:120]!r} is outside " + ("this agent's folder" if allowed != root else "the workspace") + ".")
