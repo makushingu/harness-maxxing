@@ -159,6 +159,17 @@ class Child:
         self._reader.cancel()
 
 
+def _valid(t: object) -> bool:
+    """A tool `offered` can read: a name, and an input schema (if any) whose properties / required are a dict / list."""
+    if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+        return False
+    schema = t.get("inputSchema")
+    if schema is None:
+        return True
+    return isinstance(schema, dict) and isinstance(schema.get("properties", {}), (dict, type(None))) \
+        and isinstance(schema.get("required", []), list)
+
+
 _loaded: dict[str, tuple[tuple, list[dict]]] = {}     # file -> (its stat and the CDM version, its tools)
 
 
@@ -176,7 +187,7 @@ def _load(f: Path) -> list[dict]:
     try:
         d = json.loads(f.read_text())
         if isinstance(d, dict) and d.get("version") == unit.CDM_VERSION and isinstance(d.get("tools"), list):
-            tools = [t for t in d["tools"] if isinstance(t, dict) and isinstance(t.get("name"), str)]
+            tools = [t for t in d["tools"] if _valid(t)]
     except (OSError, ValueError, RecursionError):    # RecursionError: a file nested too deep
         pass
     _loaded[str(f)] = (key, tools)

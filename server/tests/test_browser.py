@@ -2736,3 +2736,16 @@ def test_an_error_on_one_profile_never_stops_the_tidy_of_the_others(mx, monkeypa
     monkeypatch.setattr(unit, "stop", unit_stop)
     asyncio.run(p.tidy())
     assert "b" not in p.browsers and "a" in p.browsers
+
+
+@pytest.mark.parametrize("schema", ["abc", 5, {"properties": [1, 2]}, {"required": 3}, {"properties": "x"}])
+def test_a_tool_with_a_damaged_input_schema_never_breaks_the_tools_list(schema):
+    from maxxing import browser
+    from maxxing.browser import cdm
+    browser.home().mkdir(parents=True, exist_ok=True)
+    (browser.home() / "tools.json").write_text(json.dumps({"version": cdm.unit.CDM_VERSION, "tools": [
+        {"name": "click", "inputSchema": schema}, {"name": "hover", "inputSchema": {"properties": {"uid": {}}}}]}))
+    try:
+        assert [t["name"] for t in cdm.offered(cdm.shipped_tools())] == ["hover"]
+    finally:
+        (browser.home() / "tools.json").unlink()
