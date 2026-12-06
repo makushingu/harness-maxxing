@@ -723,3 +723,22 @@ def test_verify_reports_on_a_damaged_record_instead_of_crashing(st, rec):
     out = deps.verify(["uv"], versions={"uv": "0.1.0"})
     assert out and out[0]["name"] == "uv"
     assert isinstance(deps.read_record().get("remotion", {}).get("lock", ""), str | type(None))
+
+
+def test_node_update_replaces_a_version_folder_left_without_node(st, monkeypatch, tmp_path):
+    c = deps.get("node")
+    tb = tmp_path / "node.tar.xz"
+    with tarfile.open(tb, "w:xz") as tf:
+        data = f"#!/bin/sh\necho v{c['version']}\n".encode()
+        ti = tarfile.TarInfo(f"node-v{c['version']}/bin/node")
+        ti.size, ti.mode = len(data), 0o755
+        tf.addfile(ti, io.BytesIO(data))
+    monkeypatch.setattr(deps, "fetch_verified", lambda url, sha, dest, timeout=600: (Path(dest).write_bytes(tb.read_bytes()), dest)[1])
+    monkeypatch.setattr(deps, "node_required", lambda: (0, 0, 0))
+    final = deps.node_dir() / c["version"]
+    (final / "lib").mkdir(parents=True)                 # a removal that stopped half way
+    (final / "lib" / "junk").write_text("x")
+    r = deps._update(["node"], log=lambda s: None, explicit=True)
+    assert r[0]["result"] in ("installed", "updated", "ok"), r
+    assert (final / "bin" / "node").exists() and not (final / "lib").exists()
+    assert not (deps.node_dir() / f".{c['version']}.new").exists()

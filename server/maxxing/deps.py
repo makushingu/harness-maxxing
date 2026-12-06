@@ -829,6 +829,13 @@ def _up_node(c: dict, explicit: bool = False) -> tuple[str, str]:
             if code != 0 or out.strip() != f"v{c['version']}":
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise DepError(f"the downloaded Node.js does not run ({out.strip()[:100]})")
+            # a folder of this version without bin/node (a removal that stopped half way): os.replace cannot
+            # replace a folder that is not empty, every update would fail on it
+            if os.path.lexists(final):
+                if final.is_dir() and not final.is_symlink():
+                    shutil.rmtree(final)
+                else:
+                    final.unlink()
             os.replace(tmp, final)
     if vtuple(c["version"]) < node_required():
         raise DepError(f"Node.js {c['version']} is older than the {'.'.join(map(str, node_required()))} the lockfiles need")
