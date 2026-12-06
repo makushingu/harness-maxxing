@@ -75,6 +75,22 @@ def test_undo_leaves_a_job_changed_again_since(client, topic, monkeypatch):
     assert "changed again since" in feed.get(ev2["id"])["resolution"]
 
 
+def test_undo_keeps_the_owner_s_later_edits_of_other_settings(client, topic, monkeypatch):
+    """Undo puts back only what was reported: settings the owner changed since (timeout, notify, retries...) stay."""
+    _on(client)
+    _create(client)
+    j = _job(client)
+    monkeypatch.setenv(crons.SESSION_ENV, "a1")
+    crons.update_job(j["id"], {"schedule": "30 20 * * *"})
+    [ev] = _all()
+    monkeypatch.delenv(crons.SESSION_ENV)
+    crons.update_job(j["id"], {"timeout_s": 3600, "notify": "always", "retries": 3})   # the owner, later
+    feed.act(ev["id"], "undo")
+    back = crons.get_job(j["id"])
+    assert back["schedule"] == "30 8 * * *"
+    assert (back["timeout_s"], back["notify"], back["retries"]) == (3600, "always", 3)
+
+
 def test_the_agent_s_own_run_is_not_reported(client, topic, monkeypatch):
     _on(client)
     _create(client)

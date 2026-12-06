@@ -573,7 +573,9 @@ def _report(path: str, changed: dict[str, tuple], who: dict, sid: str, hand: boo
 
 
 def undo_change(cid: str) -> str:
-    """Put the jobs of a reported change back as they were -> what was done (a job changed again since is left)."""
+    """Put the jobs of a reported change back as they were -> what was done (a job changed again since is left). Only
+    the watched fields come back on a job that still exists: its other settings changed since (timeout, notify,
+    retries, budget, permission mode...) are kept."""
     with _lock:
         recs = config.read_json(changes_path(), [])
         rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == cid), None) if isinstance(recs, list) else None
@@ -588,11 +590,10 @@ def undo_change(cid: str) -> str:
             if not _same(cur, after):
                 left.append(jid)
                 continue
-            back = {**before, "updated": time.time()}
-            if i is None:
-                new.append(back)
-            else:
-                new[i] = back
+            if i is None:                                  # removed: put it back whole
+                new.append({**before, "updated": time.time()})
+            else:                                          # only what was reported: the owner's later edits stay
+                new[i] = {**cur, **{k: before.get(k, DEFAULTS.get(k)) for k in WATCHED}, "updated": time.time()}
             done.append(jid)
         if done:
             _commit(jobs, new)
