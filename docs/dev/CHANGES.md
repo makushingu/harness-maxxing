@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Zones: `sideBySide` (`pages/sessions/store.ts`), called by `close` and `showOnly`: when the strip goes from more than
+  two sessions to a stack of two, both lose `below` / `wide` / `half` and their set widths (even shares, top one on the
+  left). A pair of two made on purpose (layout `pair`) is left alone.
 - Screenshot tool: config `screenshot_button` (bool, default false, `config.DEFAULTS`, `api/settings.py` KEYS / FLAGS /
   `SettingsIn`, restorable by `backup.RESTORABLE_CONFIG`; test `test_settings::test_screenshot_button_is_off_by_default`).
   an entry of the Help menu (`HelpMenu.tsx`: sidebar, Apps panel, desktop top bar) opens

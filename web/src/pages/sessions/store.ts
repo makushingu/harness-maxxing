@@ -76,6 +76,15 @@ function detach(cols: Col[], key: string): Col[] {
   return out
 }
 
+/** When the other sessions leave and only a stack of two is left, the two go side by side, each on half of the
+ *  strip (left = the top one): a stack is there to fit more sessions, not to keep two of them small. */
+export function sideBySide(before: Col[], after: Col[], widths: Record<string, number>): { cols: Col[]; widths: Record<string, number> } {
+  if (before.length <= 2 || after.length !== 2 || !after[1].below) return { cols: after, widths }
+  const cols = after.map(({ below: _b, wide: _w, half: _h, ...c }) => c as Col)
+  const { [cols[0].key]: _a, [cols[1].key]: _b2, ...rest } = widths
+  return { cols, widths: rest }
+}
+
 /** Whether `key` can move one strip column to the left (-1) or right (+1): a session of a pair always can (it leaves
  *  the pair on that side). */
 function canShift(cols: Col[], key: string, dir: -1 | 1): boolean {
@@ -243,8 +252,8 @@ export const useSessionsUI = create<State>()(
         set((s) => {
           const i = s.cols.findIndex((c) => c.key === key)
           if (i < 0) return s
-          const cols = normalizeCols(detach(s.cols, key))
-          const { [key]: _w, ...widths } = s.widths
+          const { [key]: _w, ...left } = s.widths
+          const { cols, widths } = sideBySide(s.cols, normalizeCols(detach(s.cols, key)), left)
           let focused = s.focused
           if (focused === key) focused = cols[Math.min(i, cols.length - 1)]?.key ?? null
           return { cols, widths, focused }
@@ -424,9 +433,11 @@ export const useSessionsUI = create<State>()(
           // back where they were: among the sessions that were open then; the ones opened since stay after them
           const at = (c: Col) => rank.get(c.key) ?? hiddenOrder.length
           cols = normalizeCols([...cols, ...back].map((c, i) => ({ c, i })).sort((a, b) => at(a.c) - at(b.c) || a.i - b.i).map((x) => x.c))
+          const split = sideBySide(s.cols, cols, s.widths)
+          cols = split.cols
           const hidden = [...s.hidden.filter((c) => !back.includes(c)), ...out]
           const focused = cols.some((c) => c.key === s.focused) ? s.focused : (cols[0]?.key ?? null)
-          return { cols, hidden, hiddenOrder: hidden.length ? hiddenOrder : [], focused }
+          return { cols, widths: split.widths, hidden, hiddenOrder: hidden.length ? hiddenOrder : [], focused }
         }),
       dropStack: null,
       setDropStack: (dropStack) => {
