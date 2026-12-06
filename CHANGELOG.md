@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+## 2.1.1 - 2026-12-06
+
 New:
 - **Special characters of your own.** The frog, the big brain and the giga chad move to their own tab, **Special**, of an agent's Name and look. Its **+** asks Harness for a new one: describe it (a robot, a cat, a pumpkin head...), a session draws it as pixel art. It stays on your server, kept by updates and backups, for every agent; the x of its tile removes it.
 

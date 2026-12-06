@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+## 2.1.1 - 2026-12-06
+
 - Palette (`components/shell/CommandPalette.tsx`): `paletteFilter` runs cmdk's `defaultFilter` (command-score) only over
   the folded title + keywords of 40 characters at most, cut at `FUZZY_MAX` (160); the long keywords (topic and agent
   descriptions, `skw.*` words) are only matched as typed (substring). command-score is superlinear in the text length
