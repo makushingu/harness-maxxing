@@ -31,6 +31,7 @@ class V3Device:
         self.store: dict[str, bytes] = {}                          # bundles: files kept by SHA-256
         self.socks: dict[int, socket.socket] = {}
         self.local_port = 0                                        # a model server "of the computer"
+        self.lie = False                                           # announce a size of 0 for every file read
         self.lock = threading.Lock()
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -112,7 +113,8 @@ class V3Device:
                     continue
                 b = self.files[key]
                 part = b[msg["offset"]:msg["offset"] + 5]           # small chunks: several requests
-                self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(), "size": len(b),
+                self.send({"t": "ok", "id": rid, "data": base64.b64encode(part).decode(),
+                           "size": 0 if self.lie else len(b),
                            "eof": msg["offset"] + len(part) >= len(b)})
             elif t == "stream" and msg.get("kind") == "local":
                 if msg.get("port") != 11434:
@@ -147,6 +149,23 @@ class V3Device:
 
 def _dev(c, did) -> dict:
     return next(d for d in c.get("/api/devices").json()["devices"] if d["id"] == did)
+
+
+def test_get_file_stops_at_the_limit_even_when_the_app_announces_less(dv, monkeypatch):
+    """The size a device announces is not trusted: the bytes written count too."""
+    from maxxing.devices import tools
+    monkeypatch.setattr(tools, "FILE_MAX", 20)
+    p = _pair(dv, "linux", "laptop", CAPS_V3)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "terminal"])
+        _online(dv, did)
+        tok = turns.write_turn("sess01", T)
+        d.files["~/big.bin"] = b"y" * 50
+        d.lie = True
+        r = _call(dv, "sess01", "get_file", {"device": did, "src": "~/big.bin", "dest": "got/big.bin"}, tok)
+        assert r.get("isError") and "too large" in _text(r), r
+        assert not (config.workspace() / T / "got" / "big.bin").exists()
 
 
 def test_modes_and_older_apps():
