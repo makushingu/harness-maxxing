@@ -1217,6 +1217,32 @@ def test_an_http_proxy_exit_gets_a_connect_with_its_password():
     asyncio.run(go())
 
 
+def test_an_http_proxy_with_endless_headers_marks_its_exit_down(monkeypatch):
+    from maxxing.browser import exits
+
+    async def go():
+        async def handle(r, w):
+            await r.readuntil(b"\r\n\r\n")
+            w.write(b"HTTP/1.1 200 OK\r\nX: " + b"a" * 100_000)
+            await w.drain()
+            await asyncio.sleep(1)
+            w.close()
+        srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        up = exits.Upstream("http", "127.0.0.1", port)
+        with pytest.raises(ConnectionError):
+            await exits.open_via(up, "93.184.215.14", 443)
+        e = {"id": "px", "type": "proxy", "url": f"http://127.0.0.1:{port}", "user": ""}
+        monkeypatch.setattr(exits, "get", lambda eid, s=None: e)
+        rt = exits.Runtime()
+        monkeypatch.setattr(rt, "upstream", lambda e: up)
+        monkeypatch.setattr(exits, "CHECK_HOST", ("127.0.0.1", 9))
+        assert await rt.check("px") is False
+        assert rt.state["px"]["ok"] is False
+        srv.close()
+    asyncio.run(go())
+
+
 def test_a_tool_waits_for_its_exit_then_says_it_is_offline(client, topic, mx, monkeypatch):
     """Down exit: the tool waits `exit_wait_s`, answers that the exit is offline, the session keeps a card and the user
     gets one notification; when it comes back, a session that asked to go on gets a message."""

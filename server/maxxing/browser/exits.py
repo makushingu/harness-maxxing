@@ -220,7 +220,10 @@ async def open_via(up: Upstream | None, ip: str, port: int, timeout: float = CON
             target = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
             w.write(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n".encode())
             await w.drain()
-            head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), timeout)
+            try:
+                head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), timeout)
+            except asyncio.LimitOverrunError:   # endless headers: a broken proxy, like one that does not answer
+                raise ConnectionError("the proxy sent an answer too long") from None
             status = head.split(b" ", 2)[1:2]
             if status != [b"200"]:
                 raise ConnectionError("the proxy refused: " + head.split(b"\r\n", 1)[0].decode("latin-1")[:80])
