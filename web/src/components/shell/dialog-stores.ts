@@ -9,3 +9,5 @@ export const useFeedbackDialog = openStore()
 export const useShortcutsDialog = openStore()
 /** The Apps panel (the Apps row of the sidebar). */
 export const useAppsPanel = openStore()
+/** The Screenshot tool (sidebar button, Settings -> Features -> Screenshot): its overlay is a lazy chunk. */
+export const useScreenshotTool = openStore()

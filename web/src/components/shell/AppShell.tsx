@@ -24,7 +24,7 @@ import { TouchDrawers } from './TouchNav'
 import { TouchTabBar } from './TouchTabBar'
 import { useCompact } from '@/stores/media'
 import { useMobileViewport } from '@/lib/mobile-viewport'
-import { useAppsPanel, useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
+import { useAppsPanel, useFeedbackDialog, useScreenshotTool, useShortcutsDialog } from './dialog-stores'
 import { useNav } from './nav'
 import { RouteProgress } from './RouteProgress'
 import { useBootReadyWhenIdle } from '@/lib/bootLoader'
@@ -68,6 +68,7 @@ const TeamLive = React.lazy(() => import('@/features/team/Live').then((m) => ({ 
 const TeamBubbles = React.lazy(withGroups(['team'], () => import('@/features/team/TeamBubbles').then((m) => ({ default: m.TeamBubbles }))))
 /** The desktop of the Windows layout (Settings -> Appearance -> Layout): loaded only by who picked it. */
 const Desktop = React.lazy(withGroups(['desktop'], () => import('@/features/desktop/Desktop').then((m) => ({ default: m.Desktop }))))
+const ScreenshotTool = React.lazy(withGroups(['shot'], () => import('./ScreenshotTool').then((m) => ({ default: m.ScreenshotTool }))))
 const FeedbackDialog = React.lazy(withGroups(['feedback'], () => import('./FeedbackDialog').then((m) => ({ default: m.FeedbackDialog }))))
 
 const AppsPanel = React.lazy(withGroups(['apps'], () => import('./AppsPanel').then((m) => ({ default: m.AppsPanel }))))
@@ -107,6 +108,16 @@ function FeedbackHost() {
   return ever ? (
     <React.Suspense fallback={null}>
       <FeedbackDialog />
+    </React.Suspense>
+  ) : null
+}
+
+/** The Screenshot tool: its code (modern-screenshot is loaded by it on the first capture) only while it is on screen. */
+function ScreenshotHost() {
+  const open = useScreenshotTool((s) => s.open)
+  return open ? (
+    <React.Suspense fallback={null}>
+      <ScreenshotTool />
     </React.Suspense>
   ) : null
 }
@@ -340,6 +351,7 @@ export function AppShell() {
         <CommandPalette />
         <ShortcutsDialog />
         <FeedbackHost />
+        <ScreenshotHost />
         <AppsHost />
         <InstallDialog />
         <WhatsNew />

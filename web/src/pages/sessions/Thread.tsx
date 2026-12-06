@@ -343,7 +343,7 @@ export const Thread = React.forwardRef<ThreadHandle, {
           {ready && (
             <>
               {(from > 0 || moreOnServer) && (
-                <div ref={sentinel} className="flex justify-center">
+                <div ref={sentinel} data-capture-earlier data-capture-skip className="flex justify-center">
                   <Button size="sm" variant="ghost" onClick={loadEarlier} loading={from <= 0 && log.loadingEarlier} className="text-muted-foreground">
                     {from > 0 ? t('sessions.showEarlier', { count: from }) : t('sessions.showEarlierMessages')}
                   </Button>

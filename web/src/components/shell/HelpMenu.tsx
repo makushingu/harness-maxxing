@@ -1,13 +1,14 @@
 // The sidebar's Help row (and the touch menu's Help entry): the docs, the keyboard shortcuts, the guided tour and
-// Feedback, gathered behind one entry.
+// Feedback, gathered behind one entry; the Screenshot tool too while Settings -> Features -> Screenshot is on.
 import { useNavigate } from 'react-router'
-import { BookOpen, CircleHelp, Compass, Keyboard, MessageSquareText, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, CircleHelp, Compass, Keyboard, MessageSquareText, type LucideIcon } from 'lucide-react'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { startGuide } from '@/tour/store'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tooltip } from '@/components/ui'
 import { iconBtn, navRow } from './nav'
-import { useFeedbackDialog, useShortcutsDialog } from './dialog-stores'
+import { useSettings } from '@/lib/queries'
+import { useFeedbackDialog, useScreenshotTool, useShortcutsDialog } from './dialog-stores'
 
 type HelpAction = { id: string; label: string; icon: LucideIcon; run: () => void }
 
@@ -15,12 +16,14 @@ type HelpAction = { id: string; label: string; icon: LucideIcon; run: () => void
 function useHelpActions(): HelpAction[] {
   const t = useT()
   const navigate = useNavigate()
+  const { data: s } = useSettings()
   const keyboard = typeof window !== 'undefined' && window.matchMedia('(any-pointer: fine)').matches
   return [
     { id: 'docs', label: t('nav.docs'), icon: BookOpen, run: () => navigate('/docs') },
     ...(keyboard ? [{ id: 'shortcuts', label: t('shortcuts.title'), icon: Keyboard, run: () => useShortcutsDialog.getState().setOpen(true) }] : []),
     { id: 'tour', label: t('help.tour'), icon: Compass, run: startGuide },
     { id: 'feedback', label: t('shell.feedback'), icon: MessageSquareText, run: () => useFeedbackDialog.getState().setOpen(true) },
+    ...(s?.screenshot_button ? [{ id: 'screenshot', label: t('shell.screenshot'), icon: Camera, run: () => useScreenshotTool.getState().setOpen(true) }] : []),
   ]
 }
 

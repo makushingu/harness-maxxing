@@ -7,6 +7,22 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Screenshot tool: config `screenshot_button` (bool, default false, `config.DEFAULTS`, `api/settings.py` KEYS / FLAGS /
+  `SettingsIn`, restorable by `backup.RESTORABLE_CONFIG`; test `test_settings::test_screenshot_button_is_off_by_default`).
+  an entry of the Help menu (`HelpMenu.tsx`: sidebar, Apps panel, desktop top bar) opens
+  `ScreenshotTool.tsx` (lazy, `useScreenshotTool` in `dialog-stores.ts`, i18n group `shot`): an overlay layer
+  (`data-capture-skip`) hit-tests with `elementsFromPoint` (a style forces `pointer-events: auto` on the page while it is
+  open, so it works under a Radix dialog), wheel / Up / Down walk the ancestors of a different box, click = that element
+  drawn alone (an element a live session replaced meanwhile is taken again at the same spot). One `render()` for the
+  three cases: `domToForeignObjectSvg` once, then one canvas per slice of at most 16 000 px / 16 M pixels (same SVG,
+  another viewBox), PNG via `<a download>` (iOS home-screen app: share sheet from a toast). Its filter leaves out what
+  is not displayed and empties what lies wholly outside the capture (the node keeps its computed size): a whole screen
+  of a session page 16 s -> 3 s, 240 messages 9 s. "Whole session" clicks the thread's `[data-capture-earlier]` row
+  (Thread.tsx sentinel) until it is gone. Toasts, tooltips and the tool's layer are left out; running animations (the
+  Help menu closing) end first. Mock: `screenshot_button` in settings. Bench: /root/work/tmp/pw/shot.mjs.
+- `zoneShot.shootZone` (Feedback -> Capture a zone) passes `features.restoreScrollPosition`: modern-screenshot drew every
+  scrolled list from its top (a conversation showed its first messages instead of the ones on screen).
+
 - Touch shell pinned to the visual viewport: `lib/mobile-viewport.ts` also sets `--vv-top` (visual viewport offsetTop);
   `globals.css` makes `html[data-compact] .mx-shell` (pointer: coarse) `position: fixed`, `top: var(--vv-top)`,
   `height: var(--vvh)`, as `MobileOverlay` does for a session (`top`, not a transform, so the session layer inside

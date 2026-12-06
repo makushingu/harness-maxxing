@@ -1062,6 +1062,8 @@ export type Settings = {
   local_models_feature?: boolean
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
+  /** Settings -> Features: the sidebar Screenshot button (a PNG of a part of the page, downloaded) */
+  screenshot_button?: boolean
   /** memory-compaction line limit per memory.md (0 = none). */
   memory_max_lines: number
   /** Archived sessions untouched for this many days go to the trash on the nightly pass (0 = never, default 90). */

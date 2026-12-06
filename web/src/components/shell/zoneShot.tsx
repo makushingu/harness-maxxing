@@ -86,6 +86,7 @@ export async function shootZone(z: Zone, hide = false): Promise<Shot> {
     scale: dpr,
     backgroundColor: bg,
     filter: (n) => !(n instanceof Element && (n.hasAttribute('data-capture-skip') || (hide && n.hasAttribute('data-capture-private')))),
+    features: { restoreScrollPosition: true },   // what is on screen, not the top of every scrolled list
   })
   let scale = Math.min(1, MAX_SIDE / (Math.max(z.w, z.h) * dpr))
   for (let i = 0; ; i++) {

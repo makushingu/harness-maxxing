@@ -86,6 +86,16 @@ export function FeaturesSection() {
         <FeaturePages core sub={{ '/sessions': sessionOptions, '/agents': agentsOptions, '/team': teamOptions }} />
       </SettingsCard>
 
+      <SettingsCard title={t('features.screenshot')} description={t('features.screenshotDesc')}>
+        {!s ? (
+          <Skeleton className="h-9" />
+        ) : (
+          <SettingRow label={t('features.screenshotSwitch')} htmlFor="ft-screenshot">
+            <Switch id="ft-screenshot" checked={!!s.screenshot_button} onCheckedChange={(v) => save.mutate({ screenshot_button: v })} />
+          </SettingRow>
+        )}
+      </SettingsCard>
+
       <SettingsCard title={t('features.badges')} description={t('features.badgesDesc')}>
         <BadgesPicker />
       </SettingsCard>

@@ -110,7 +110,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "infra_page": False,               # Settings -> Features: the Infra page (sites, databases, buckets, domains, servers)
     "infra_refresh_min": 15,           # Infra: background refresh period (minutes) while the page is on
     "result_line_hidden": [],          # Sessions: parts of the line under each answer that are hidden (cost, tokens...)
-    "donation_hidden": False,          # Settings -> About: hide the donation links shown elsewhere in the app
+    "donation_hidden": False,
+    "screenshot_button": False,        # Settings -> Features: the sidebar button that downloads a PNG of a part of the page          # Settings -> About: hide the donation links shown elsewhere in the app
     "mail_page": False,                # Settings -> Features: the E-mail page (IMAP/SMTP mailboxes)
     "sidebar_order": [],               # sidebar: the pages in the order the user dragged them (routes; empty = default)
     "app_icons": {},                   # Apps panel: an app's own icon (route -> icon name or emoji), shown everywhere
