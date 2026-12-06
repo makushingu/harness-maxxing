@@ -431,24 +431,27 @@ def _signature() -> tuple:
 
 
 def scan(only_if_stale: bool = False) -> list[Extension]:
-    """(Re)load every extension folder. Blocking (imports user code). `only_if_stale`: requests that saw the same
-    change and waited behind the first one's rescan get its registry instead of importing everything again."""
+    """(Re)load every extension folder. Blocking (imports user code). `only_if_stale` (the hot reload): requests that
+    saw the same change and waited behind the first one's rescan get its registry instead of importing everything
+    again, and only the folders whose files changed are reloaded (the others keep their module and cached card)."""
     global _scanned, _last_sig
     exts: dict[str, Extension] = {}
     r = root()
     with publishing():
         sig = _signature()
-        if only_if_stale:
-            with _lock:
-                if _scanned and sig == _last_sig:
-                    return list(_registry.values())
+        with _lock:
+            if only_if_stale and _scanned and sig == _last_sig:
+                return list(_registry.values())
+            same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
+            keep = {e[0]: _registry[e[0]] for e in same}
         if r.is_dir():
             for d in _folders(r):
-                exts[d.name] = _load_one(d)
+                exts[d.name] = keep.get(d.name) or _load_one(d)
     with _lock:
         _registry.clear()
         _registry.update(exts)
-        _cards.clear()
+        for eid in [k for k in _cards if k not in exts or exts[k] is not keep.get(k)]:   # reloaded or gone
+            del _cards[eid]
         _scanned = True
         _last_sig = sig
     return list(exts.values())

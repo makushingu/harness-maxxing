@@ -551,3 +551,28 @@ def test_a_manifest_that_is_a_fifo_or_huge_never_blocks_the_scan(org):
     assert "not a regular file" in lst["pipe"].error
     assert "too large" in lst["huge"].error
     assert lst["fine"].error is None
+
+
+def test_editing_one_extension_reloads_only_that_one(client, org):
+    import os
+    count = org.ws / "loads.txt"
+    api = ("open(%r, 'a').write(__name__ + '\\n')\ndef card(ctx):\n    return {'blocks': []}\n" % str(count))
+    for eid in ("one", "two", "three"):
+        _ext(org, eid, {"type": "widget"}, api)
+    assert client.get("/api/extensions").status_code == 200
+    for eid in ("one", "two"):
+        assert client.get(f"/api/dashboard/widgets/{eid}").status_code == 200
+    cached = dict(extensions._cards)
+    count.write_text("")
+    w = org.ws / "extensions" / "two" / "widget.html"
+    w.write_text("<p>hi</p>")
+    os.utime(w, ns=(1, 1))
+    lst = {e["id"]: e for e in client.get("/api/extensions").json()}
+    assert count.read_text().split() == ["mx_ext_two"]           # one and three were not imported again
+    assert lst["two"]["has_html"] and lst["one"]["error"] is None
+    assert extensions._cards.get("one") == cached["one"] and "two" not in extensions._cards
+    shutil.rmtree(org.ws / "extensions" / "three")
+    assert "three" not in {e["id"] for e in client.get("/api/extensions").json()}
+    assert count.read_text().split() == ["mx_ext_two"]
+    client.post("/api/extensions/reload")                       # the Reload button still reloads everything
+    assert sorted(count.read_text().split()) == ["mx_ext_one", "mx_ext_two", "mx_ext_two"]
