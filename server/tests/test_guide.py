@@ -129,3 +129,15 @@ def test_values_of_the_wrong_type_are_dropped_not_a_500(client):
         assert client.put("/api/guide", json=body).status_code == 200, body
     st = client.get("/api/guide").json()
     assert st["steps"] == ["welcome"] and st["done"] == ["welcome"] and st["uses"] == ["mail"] and st["tried"] == {}
+
+
+def test_a_card_that_crashes_after_a_reset_does_not_come_back(client, topic, monkeypatch):
+    def crash(step, facts):
+        guide.reset()                                                       # started again while Opus writes
+        raise RuntimeError("engine crashed")
+    monkeypatch.setattr(guide, "ask_opus", crash)
+    client.put("/api/guide", json={"status": "running", "steps": ["welcome", "first-prompt"]})
+    client.post("/api/guide/cards", json={"steps": ["first-prompt"]})
+    wait_for(lambda: not guide._ACTIVE and guide._worker is None)
+    assert guide.load().get("cards", {}) == {}
+    assert client.get("/api/guide").json()["cards"] == {}

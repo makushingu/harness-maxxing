@@ -315,8 +315,9 @@ def _run() -> None:
             log.exception("guide card %s", step)
             with _lock:
                 d = load()
-                d.setdefault("cards", {})[step] = {"status": "failed", "at": int(time.time())}
-                _save(d)
+                if step in _pending(d):              # as _write_card: a guide started again no longer wants it
+                    d.setdefault("cards", {})[step] = {"status": "failed", "at": int(time.time())}
+                    _save(d)
         finally:
             _ACTIVE.discard(step)
 
