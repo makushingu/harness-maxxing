@@ -399,6 +399,7 @@ function ListHeader({
   const markAll = useMarkAllRead()
   const flat = useSessionsUI((s) => s.listBy === 'session')
   const setListBy = useSessionsUI((s) => s.setListBy)
+  const blocks = useSessionsUI(useShallow((s) => ({ showFavorites: s.showFavorites, showRecent: s.showRecent, setBlocks: s.setBlocks })))
   const chip = (on: boolean) =>
     cn(
       'flex items-center font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
@@ -443,6 +444,13 @@ function ListHeader({
             {/* the list as one list of sessions (no projects or topics), on or off; its sort is in Settings -> Appearance */}
             <button type="button" className={cn(chip(flat), 'px-2.5')} aria-pressed={flat} onClick={() => setListBy(flat ? 'project' : 'session')} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
               <List className="size-3.5" />
+            </button>
+            {/* the Favorites and Recent blocks at the top of the list, on or off (how many recent: Settings -> Appearance) */}
+            <button type="button" className={cn(chip(blocks.showFavorites), 'px-2.5')} aria-pressed={blocks.showFavorites} onClick={() => blocks.setBlocks({ showFavorites: !blocks.showFavorites })} aria-label={t('sessions.fav.title')} title={t('sessions.fav.title')} data-testid="chip-favorites">
+              <Star className="size-3.5" />
+            </button>
+            <button type="button" className={cn(chip(blocks.showRecent), 'px-2.5')} aria-pressed={blocks.showRecent} onClick={() => blocks.setBlocks({ showRecent: !blocks.showRecent })} aria-label={t('sessions.recent.title')} title={t('sessions.recent.title')} data-testid="chip-recent">
+              <Clock className="size-3.5" />
             </button>
             {/* The counters of the sidebar's Sessions entry (CountBadge colours): a click shows only those, again shows all */}
             {(running > 0 || show === 'running') && (
