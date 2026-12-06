@@ -1379,3 +1379,9 @@ def test_the_csv_delimiter_is_guessed_on_the_first_record_even_with_a_line_break
         m.guessDelimiter('a;b;c\\n1,2;3;4', 'a.csv'), m.guessDelimiter('a,b', 'a.csv'), m.guessDelimiter('x', 'a.tsv')]""")
     assert out == [";", ";", ";", ",", "\t"]
 
+
+def test_a_pdf_page_keeps_its_picture_when_the_sharper_one_fails_after_a_zoom():
+    src = (WEB / "features" / "files" / "pdfPages.tsx").read_text(encoding="utf-8")
+    assert "const failed = src !== null && failedUrl === src" in src     # not the address wanted after the zoom
+    assert "img.onerror = () => live && setFailedUrl(want)" in src        # a failed preload is not tried again
+    assert "onError={() => setFailedUrl(src)}" in src                     # the picture shown failed: the error
