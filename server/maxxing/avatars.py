@@ -22,7 +22,9 @@ follow the skin, hair colour and outfit picked for the agent.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -98,11 +100,30 @@ def clean(data: Any, sid: str) -> dict:
     return out
 
 
-def load(path: Path) -> dict:
-    if path.stat().st_size > MAX_BYTES:
-        raise SpecialError(f"larger than {MAX_BYTES} bytes")
+def _read(path: Path) -> bytes:
+    """At most MAX_BYTES of a regular file: a FIFO, a device or a symlink is refused, never read (it could block)."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise SpecialError(f"not a regular file: {e.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise SpecialError("not a regular file")
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            raw = fh.read(MAX_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(raw) > MAX_BYTES:
+        raise SpecialError(f"larger than {MAX_BYTES} bytes")
+    return raw
+
+
+def load(path: Path) -> dict:
+    raw = _read(path)
+    try:
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError) as e:
         raise SpecialError(f"not readable JSON: {e}") from None
     return clean(data, path.stem)

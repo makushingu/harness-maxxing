@@ -1,5 +1,7 @@
 """Special characters made on this server (<workspace>/avatars, maxxing/avatars.py) and the avatar field `special`."""
 import json
+import os
+import threading
 
 import pytest
 
@@ -65,3 +67,16 @@ def test_cli_check_shows_the_character(mx, capsys):
     assert out.startswith("OK: Robot") and " 1 ......PPPP......" in out and "12 ...cccCssCccc..." in out
     _put(mx, "bad", {**ROBOT, "colors": {"k": "#000000"}})
     assert cli.main(["agents", "special", "check", "bad"]) == 2
+
+
+def test_a_fifo_is_left_out_without_blocking_the_list(mx):
+    _put(mx, "robot", ROBOT)
+    os.mkfifo(mx["ws"] / "avatars" / "pipe.json")
+    res = []
+    th = threading.Thread(target=lambda: res.append(avatars.list_specials()), daemon=True)
+    th.start()
+    th.join(3)
+    assert not th.is_alive(), "list_specials() blocked on a FIFO"
+    items, warnings = res[0]
+    assert [i["id"] for i in items] == ["robot"]
+    assert len(warnings) == 1 and warnings[0].startswith("pipe.json")
