@@ -53,12 +53,14 @@ def set_ignored(path: str, add: list[str] = (), remove: list[str] = ()) -> list[
     agents._must_exist(path)       # noqa: SLF001
     with agents._lock:              # noqa: SLF001
         st = agents._read_state(path)       # noqa: SLF001
-        cur = [x for x in ignored(path) if x not in set(remove)]
+        gone = {str(x).strip() for x in remove}
+        cur = [x for x in ignored(path) if x not in gone]
         for x in add:
             x = str(x).strip()[:300]
             if x and x not in cur:
                 cur.append(x)
-        st["check_ignore"] = cur[:100]
+        cur = cur[:100]                                    # what is kept is what is shown
+        st["check_ignore"] = cur
         agents._write_state(path, st)       # noqa: SLF001
     return cur
 

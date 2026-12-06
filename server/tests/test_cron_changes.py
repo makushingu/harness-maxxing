@@ -229,3 +229,13 @@ def test_check_reads_am_pm_times(role, schedule):
 def test_check_sees_an_am_pm_time_no_schedule_has():
     [x] = agent_check._mismatch("Runs at 6:30 PM every day.", [{"id": "c1", "schedule": "30 6 * * *"}])
     assert x["subject"] == "18:30"
+
+
+def test_ignore_list_shows_what_is_kept_and_unignore_trims(client, topic):
+    _on(client)
+    _create(client)
+    now = agent_check.set_ignored(A, [f"code{i}" for i in range(120)])
+    assert now == agent_check.ignored(A) and len(now) == 100
+    agent_check.set_ignored(A, [], [f"code{i}" for i in range(100)])
+    agent_check.set_ignored(A, ["schedule_mismatch:09:00"])
+    assert agent_check.set_ignored(A, [], [" schedule_mismatch:09:00 "]) == []
