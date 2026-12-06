@@ -5,9 +5,7 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## 2.1.0 - 2026-12-06
-
-- Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
+## Unreleased
 
 - Tabs: `useTabDrag` (pages/sessions/Tabs.tsx): pointer drag of a chip (mouse after 5 px, touch after a 350 ms press,
   `touchmove` held so the bar does not scroll), drop = `moveBeside` the chip under the pointer (first / last past the ends).
@@ -22,6 +20,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   chip shows only once on, `NewCopy` only once wanted; the push toggle is gone from the new session (session menu).
 - Config `short_titles_model` defaults to true (`config.DEFAULT_CONFIG`, `titles.model_enabled`, `/api/claude/status`);
   an explicit false in config.json is kept.
+
+## 2.1.0 - 2026-12-06
+
+- Release: everything that was on `beta` since 2.0.1 (main fast-forwarded to it). Upgrade notes of the entries below are gathered in `docs/upgrade/2.1.0.md`.
+
 
 - Zones: `sideBySide` (`pages/sessions/store.ts`), called by `close` and `showOnly`: when the strip goes from more than
   two sessions to a stack of two, both lose `below` / `wide` / `half` and their set widths (even shares, top one on the

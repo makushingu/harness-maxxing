@@ -3,6 +3,14 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
+## Unreleased
+
+Improved:
+- **Reorder the tabs.** In Tabs mode, drag a session's tab (on a phone: press it, then move) to put it elsewhere in the bar; the columns of Zones follow the same order.
+- **A lighter sessions list.** The display menu (the sliders icon) is gone: **Sessions only**, **Favorites** and **Recent** are now chips next to *All* above the list: one list of sessions instead of the tree, only your favorites, or only the latest sessions (20 at a time, **See more** under them); the *running* and *unread* counters also show one plain list of those sessions instead of the tree; the sort of Sessions only moved to Settings -> Appearance -> **Sessions list**, and the list keeps one button to fold or unfold every folder, before *Mark all as read*. **New project** is in the menu of any project. The *One level at a time* layout is retired: the list is the tree, or one list of sessions.
+- **New session like every session.** The model sits under the message box, as in any session; the rest is a command (`/plan`, and the new `/worktree` for a separate copy, whose options show once it is on), so the page is just the topic, an optional title and the message box. The topic picker shows the projects as the list does, with their emoji and color, and searches as you type.
+- **Titles written by Claude by default.** A new session gets a short title naming its subject a few seconds after its first message (one quick call to the smallest model, counted in your Claude plan; Settings -> Engine -> Claude Code turns it off). If you had turned it off yourself, it stays off.
+
 ## 2.1.0 - 2026-12-06
 
 New:
@@ -14,10 +22,6 @@ New:
 - **A tab bar on phones and tablets.** The bar at the bottom opens Jarvis, Sessions and Agents in one tap, with their counters; **Apps** opens every other page, the search of everything, the updates and the server's status (health, CPU, memory, disk, your Claude plan, theme, help). ☰ at the top left now opens only the list of the page you are on; tapping the tab of the page open does the same. The bar sits low like an app's, just above the iPhone's home indicator, and steps aside while the keyboard is up. On a computer nothing changes. [Show me](#show:tab-bar)
 
 Improved:
-- **Reorder the tabs.** In Tabs mode, drag a session's tab (on a phone: press it, then move) to put it elsewhere in the bar; the columns of Zones follow the same order.
-- **A lighter sessions list.** The display menu (the sliders icon) is gone: **Sessions only**, **Favorites** and **Recent** are now chips next to *All* above the list: one list of sessions instead of the tree, only your favorites, or only the latest sessions (20 at a time, **See more** under them); the *running* and *unread* counters also show one plain list of those sessions instead of the tree; the sort of Sessions only moved to Settings -> Appearance -> **Sessions list**, and the list keeps one button to fold or unfold every folder, before *Mark all as read*. **New project** is in the menu of any project. The *One level at a time* layout is retired: the list is the tree, or one list of sessions.
-- **New session like every session.** The model sits under the message box, as in any session; the rest is a command (`/plan`, and the new `/worktree` for a separate copy, whose options show once it is on), so the page is just the topic, an optional title and the message box. The topic picker shows the projects as the list does, with their emoji and color, and searches as you type.
-- **Titles written by Claude by default.** A new session gets a short title naming its subject a few seconds after its first message (one quick call to the smallest model, counted in your Claude plan; Settings -> Engine -> Claude Code turns it off). If you had turned it off yourself, it stays off.
 - **Zones: two stacked sessions left alone go side by side.** When the other sessions close and only two sessions stacked one above the other remain, they move side by side, each on half of the screen (the top one on the left).
 - **Shorter status messages.** The line at the bottom of the sidebar is a few words now ("Weekly quota out by Monday", "Disk at 90%") instead of a sentence cut in the middle. The button that loads a new version of the interface just says **New version** (a click reloads, as before). Server problems are one short sentence; the rest (the exact error, what to do) is folded under **Details** in the problems window, and is the body of the notification.
 - **Search in Settings.** A search field at the top of Settings (of the list on a phone) finds a section by its name, its description or a word of what it holds ("password", "telegram", "timezone"); Enter opens the first one. Settings -> Keys gets a filter too: by name, note or topic.
