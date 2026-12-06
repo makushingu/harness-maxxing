@@ -306,7 +306,7 @@ export function CommandPalette() {
   const found = asyncResults.q === dq ? asyncResults.cmds : []
   // Results per chip: the commands the typed text matches (cmdk's own test) + what the search found. A chip's count
   // stays the one of the search over every type while that chip shows its own longer list.
-  const matched = React.useMemo(() => (q.trim() ? all.filter((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords) > 0) : []), [all, q])
+  const staticN = React.useMemo(() => countChips(q.trim() ? all.filter((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords) > 0) : []), [all, q])
   const [counts, setCounts] = React.useState<{ q: string; n: Partial<Record<Chip, number>>; sess: string[] }>({ q: '', n: {}, sess: [] })
   React.useEffect(() => {
     if (asyncResults.q === dq && (asyncResults.chip ?? 'all') === 'all') setCounts({ q: dq, n: countChips(asyncResults.cmds), sess: sessionIds(asyncResults.cmds) })
@@ -321,7 +321,6 @@ export function CommandPalette() {
     })
     return () => ctrl.abort()
   }, [dq, open, chip, countsQ, search])
-  const staticN = countChips(matched)
   // a session found by its title and by its content counts (and shows) once
   const byContent = (ids: string[]) => ids.filter((id) => !titleIds.has(id)).length
   const asyncN: Partial<Record<Chip, number>> = counts.q === dq ? { ...counts.n, sessions: byContent(counts.sess) } : chip === 'all' ? {} : { ...countChips(found), sessions: byContent(sessionIds(found)) }
@@ -329,10 +328,15 @@ export function CommandPalette() {
   const ownN = asyncResults.q === dq && asyncResults.chip === chip && chip !== 'all' ? (chip === 'sessions' ? byContent(sessionIds(found)) : countChips(found)[chip]) : undefined
   const chipN = (k: Chip) => (staticN[k] ?? 0) + (k === 'sessions' && q.trim() ? byTitle.length : 0) + ((k === chip ? ownN : undefined) ?? asyncN[k] ?? 0)
   const chips = q.trim() ? CHIPS.filter((c) => c.key === 'all' || c.key === chip || chipN(c.key) > 0) : []
-  const keep = (c: Command) => chip === 'all' || chipOf(c) === chip
   // cmdk sorts the items of a group by score but not the groups themselves (its group sort looks them up by a value
   // they do not carry): the group holding the best match goes first, the others keep their order
-  const groups = React.useMemo(() => byBestMatch(groupBy(all.filter((c) => chip === 'all' || chipOf(c) === chip)), q), [all, chip, q])
+  const keep = (c: Command) => chip === 'all' || chipOf(c) === chip
+  // nothing typed: the pages and actions only (settings, topics, agents and docs come with the first letter: drawing
+  // their hundreds of lines made the palette slow to open)
+  const groups = React.useMemo(
+    () => byBestMatch(groupBy(all.filter((c) => (q.trim() ? chip === 'all' || chipOf(c) === chip : (chipOf(c) ?? 'commands') === 'commands'))), q),
+    [all, chip, q],
+  )
   const isSession = (c: Command) => c.id.startsWith('session:')
   const asyncGroups = groupBy(found.filter((c) => keep(c) && !isSession(c)))
   // Every type at once: a few lines of each, then "See the N…" opens its chip
@@ -466,9 +470,6 @@ export function CommandPalette() {
   )
 }
 
-/** cmdk's fuzzy score on accent-folded text ("securite" finds "Sécurité"), and a whole-word match (the search found
- *  at the start of a word of the title or keywords: "mot de passe", "crons") above any fuzzy one, so the section the
- *  words name comes before actions that only contain the letters in order. */
 /** The chips above the results: a type each (`kinds`: the types of the full-text index it narrows the search to).
  *  Commands of no chip (pages, actions, the providers of a page) only show under "All". */
 type Chip = 'all' | 'sessions' | 'agents' | 'tasks' | 'files' | 'memory' | 'settings' | 'docs' | 'commands'
@@ -512,34 +513,34 @@ function countChips(cmds: Command[]) {
   return n
 }
 
-/** fold() of the texts the palette compares, kept: each key used to fold every command's text three times. */
-const folded = new Map<string, string>()
-function folds(s: string): string {
-  let f = folded.get(s)
-  if (f === undefined) {
-    if (folded.size > 20000) folded.clear()
-    f = fold(s)
-    folded.set(s, f)
-  }
-  return f
-}
-
+/** The score of a command for the typed text: a whole-word match (the text found at the start of a word of the title
+ *  or keywords: "mot de passe", "crons") above any fuzzy one, so the section the words name comes before actions that
+ *  only hold the letters in order; then cmdk's fuzzy score, on accent-folded text ("securite" finds "Sécurité"), over
+ *  the title and the short keywords only (160 characters): its cost explodes with the length, and the long keywords (a
+ *  topic's or an agent's description) froze the browser on a big workspace. Computed once per command and typed text:
+ *  cmdk, the chip counts and the group order all ask for it. */
+const scores = new Map<string, number>()
+let scoredFor = ''
+let typed = ''
 function paletteFilter(value: string, search: string, keywords?: (string | undefined | null | false)[]): number {
-  const s = folds(search).trim()
-  if (!s) return 1
-  const kw = keywords?.filter(Boolean) as string[] | undefined
-  const hay = folds(kw?.length ? value + ' ' + kw.join(' ') : value)
-  let i = hay.indexOf(s)
-  while (i > 0 && /[\p{L}\p{N}]/u.test(hay[i - 1])) i = hay.indexOf(s, i + 1)
-  if (i >= 0) return 2
-  // Fuzzy (cmdk's command-score) only over a short text: the title and the short keywords, FUZZY_MAX characters at
-  // most. Its cost grows much faster than the length: over the long keywords some commands carry (a topic's or an
-  // agent's description, the words of a settings section) one key took seconds per command on a big workspace and froze
-  // the browser. The long texts are still searched above, as typed.
-  const fuzzy = [folds(value), ...(kw ?? []).filter((k) => k.length <= 40).map(folds)].join(' ').slice(0, FUZZY_MAX)
-  return defaultFilter(fuzzy, s)
+  if (search !== scoredFor) {
+    scores.clear()
+    scoredFor = search
+    typed = fold(search).trim()
+  }
+  if (!typed) return 1
+  const kw = (keywords?.filter(Boolean) ?? []) as string[]
+  const key = [value, ...kw].join('\u0001')
+  let n = scores.get(key)
+  if (n === undefined) {
+    const hay = fold(key.replaceAll('\u0001', ' '))
+    let i = hay.indexOf(typed)
+    while (i > 0 && /[\p{L}\p{N}]/u.test(hay[i - 1])) i = hay.indexOf(typed, i + 1)
+    n = i >= 0 ? 2 : defaultFilter(fold([value, ...kw.filter((k) => k.length <= 40)].join(' ')).slice(0, 160), typed)
+    scores.set(key, n)
+  }
+  return n
 }
-const FUZZY_MAX = 160
 
 const moreCls =
   'flex h-9 cursor-default items-center gap-3 rounded-md px-2 text-xs text-muted-foreground outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground max-md:h-11'

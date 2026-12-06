@@ -12,8 +12,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   descriptions, `skw.*` words) are only matched as typed (substring). command-score is superlinear in the text length
   (recursion + `slice().match()` per step): on a real workspace (1,700 sessions, many topics / agents) one key cost
   11 s of main thread once the full-text results arrived (measured with real data).
-  Also: folded texts cached (`folds`, Map cleared past 20,000), sessions folded and sorted once per list
-  (`sessionCmds`), `all` / `matched` / `groups` memoized, `run` stable and `Item` memoized.
+  One score per command and typed text (`scores`, cleared when the text changes), shared by cmdk, the chip counts
+  (`staticN`) and `byBestMatch`. Sessions folded and sorted once per list (`sessionCmds`), `run` stable, `Item` memoized.
+  Nothing typed: only the commands of no chip / *commands* are drawn (settings, topics, agents, docs come with the first
+  letter): 159 lines at opening on a real workspace, the forced layouts of `focus` / `scrollIntoView` grew with them.
 
 - Mail server: `install()` reloads postfix + dovecot when any `link_cert` after `start()` changed the links (new
   `_await_certificate`; the waiting loop's `changed` was dropped). `system.link_cert` keeps existing links only when they
