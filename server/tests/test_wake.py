@@ -1,6 +1,8 @@
 """Wake word (wake.py): off by default, a phrase of the owner's choice, heard by the local Whisper only."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from maxxing import voice, voicecall, wake
@@ -50,7 +52,7 @@ def test_the_endpoint_refuses_while_off_and_uses_the_local_whisper_only(client, 
     client.put("/api/voice/call/settings", json={"wake": True, "wake_phrase": "Hey Harness"})
     seen = {}
 
-    def fake(src, language=None, engine=None, among=(), model=None):
+    def fake(src, language=None, engine=None, among=(), model=None, max_seconds=None):
         seen["engine"], seen["exists"] = engine, src.exists()
         return {"text": "Hey Harness, open the blog", "duration_s": 2.0}
     monkeypatch.setattr(voice, "transcribe_file", fake)
@@ -63,3 +65,17 @@ def test_the_endpoint_refuses_while_off_and_uses_the_local_whisper_only(client, 
     big = {"audio": ("a.webm", b"0" * (wake.MAX_BYTES + 1), "audio/webm")}
     assert client.post("/api/voice/wake", files=big).status_code == 413
     assert voicecall.settings()["wake"] is True
+
+
+def test_a_long_burst_is_cut_before_whisper(monkeypatch):
+    """/api/voice/wake takes up to MAX_BYTES: ten minutes of Opus were converted and transcribed before the 6 s check."""
+    seen, heard = {}, []
+
+    def fake_normalise(src, dest, max_seconds=voice.MAX_SECONDS):
+        seen["max"] = max_seconds
+        raise voice.VoiceError(413, "too_long", "too long")
+    monkeypatch.setattr(voice, "readiness", lambda s: (True, None))
+    monkeypatch.setattr(voice, "normalise", fake_normalise)
+    monkeypatch.setitem(voice._ENGINES, "local", lambda *a: heard.append(a) or {"text": "Hey Harness"})
+    assert wake.hear(Path("/nonexistent.webm"), "Hey Harness") == {"heard": False, "rest": ""}
+    assert seen["max"] <= wake.MAX_SECONDS + 1 and not heard

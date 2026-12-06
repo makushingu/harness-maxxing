@@ -475,8 +475,9 @@ _ENGINES: dict[str, Callable[[Path, str, dict], dict]] = {
 
 # ---- public entry point ---------------------------------------------------------------------
 def transcribe_file(src: Path, language: str | None = None, engine: str | None = None,
-                    among: tuple[str, ...] = (), model: str | None = None) -> dict:
-    """Blocking. -> {text, language, duration_s, engine, model, ms}. Raises VoiceError.
+                    among: tuple[str, ...] = (), model: str | None = None, max_seconds: int = MAX_SECONDS) -> dict:
+    """Blocking. -> {text, language, duration_s, engine, model, ms}. Raises VoiceError (413 too_long past
+    `max_seconds`: the audio is cut there and nothing is transcribed).
     `among`: other likely languages; the local engine tries them when the transcript in `language` is doubtful.
     `model`: a downloaded local model other than the chosen one (the Local models gateway)."""
     s = settings()
@@ -499,7 +500,7 @@ def transcribe_file(src: Path, language: str | None = None, engine: str | None =
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="mx-voice-", dir=config.state_dir("voice", "tmp")) as td:
         wav = Path(td) / "audio.wav"
-        duration = normalise(Path(src), wav)
+        duration = normalise(Path(src), wav, max_seconds)
         with _transcribe_lock:
             out = _ENGINES[s["engine"]](wav, lang, s)
     return {"text": out.get("text") or "", "language": out.get("language"), "duration_s": duration,

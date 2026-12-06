@@ -102,7 +102,12 @@ def hear(src: Path, phrase: str, language: str | None = None) -> dict:
     from . import voice
     if not phrase:
         return {"heard": False, "rest": ""}
-    out = voice.transcribe_file(src, language or None, engine="local")
+    try:                                               # a long upload is cut before Whisper, not transcribed whole
+        out = voice.transcribe_file(src, language or None, engine="local", max_seconds=MAX_SECONDS + 1)
+    except voice.VoiceError as e:
+        if e.code == "too_long":
+            return {"heard": False, "rest": ""}
+        raise
     if float(out.get("duration_s") or 0) > MAX_SECONDS + 1:
         return {"heard": False, "rest": ""}
     ok, rest = match(phrase, out.get("text") or "")
