@@ -92,6 +92,22 @@ def test_the_policy_blocks_local_pages_and_downloads():
     assert p["DownloadRestrictions"] == 3 and rules.policy(downloads=True)["DownloadRestrictions"] == 0
 
 
+
+def test_without_a_unit_downloads_are_set_over_devtools_and_doctor_warns(tmp_path, monkeypatch):
+    """Direct mode (installs without root): Chromium never sees the managed policy, so the server sets downloads
+    itself and `maxxing doctor` says the browser runs without its sandbox and policy."""
+    from maxxing import browser, cmd_core
+    from maxxing.browser import unit
+    assert unit.download_behavior(None) == {"behavior": "deny"}
+    assert unit.download_behavior(tmp_path / "dl") == {"behavior": "allow", "downloadPath": str(tmp_path / "dl")}
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(unit, "available", lambda fresh=False: {"ok": True, "missing": []})
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    c = cmd_core.check_browser()
+    assert c["level"] == cmd_core.WARN and "without its sandbox and Chromium policy" in c["title"]
+    monkeypatch.delenv("MAXXING_BROWSER_LAUNCH")
+    assert cmd_core.check_browser()["level"] == cmd_core.OK
+
 # ---- proxy ---------------------------------------------------------------------------------------------------------
 def test_the_proxy_refuses_local_answers_and_raw_addresses(tmp_path, monkeypatch):
     from maxxing.browser.proxy import Proxy
