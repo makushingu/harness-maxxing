@@ -56,18 +56,37 @@ MAX_PER_TOPIC = 20
 # The pixel-art character drawn by the UI (web/src/features/agents/Avatar.tsx): every part is one of these names.
 # `color` = its outfit, one of the UI accent colours; a new agent wears its project's (project_color).
 AVATAR = {
-    "color": ("blue", "clay", "violet", "green", "amber", "rose"),
-    "skin": ("light", "tan", "brown", "dark", "olive"),
-    "hair": ("none", "short", "spiky", "long", "curly", "bun", "afro", "ponytail", "mohawk", "buzz", "bobcut", "braids", "pigtails", "spacebuns", "swept", "frog", "bigbrain", "chad"),
-    "hair_color": ("black", "brown", "blond", "red", "white"),
-    "face": ("smile", "happy", "focused", "sleepy", "wink", "surprised", "grin", "cheeky", "calm"),
-    "accessory": ("none", "glasses", "headphones", "cap", "crown", "antenna"),
+    "color": ("blue", "clay", "violet", "green", "amber", "rose", "mint", "sky", "indigo", "pink", "graphite", "cream"),
+    "skin": ("light", "tan", "brown", "dark", "olive", "pale", "deep"),
+    "hair": ("none", "short", "spiky", "long", "curly", "bun", "afro", "ponytail", "mohawk", "buzz", "bobcut", "braids", "pigtails", "spacebuns", "swept", "wavy", "undercut", "topknot", "frog", "bigbrain", "chad"),
+    "hair_color": ("black", "brown", "blond", "red", "white", "grey", "pink", "blue", "green", "purple"),
+    "face": ("smile", "happy", "focused", "sleepy", "wink", "surprised", "grin", "cheeky", "calm", "angry", "cool"),
+    "accessory": ("none", "glasses", "headphones", "cap", "crown", "antenna", "tophat", "bow", "halo", "flower", "mustache", "beard"),
 }
+# What a project or an agent without a saved look gets by default: the first choices only (the UI accents for the
+# colour), so adding choices never changes the colour of a project or the face of an existing agent.
+_SEED = {"color": 6, "skin": 5, "hair": 15, "hair_color": 5, "face": 9, "accessory": 6}
+PROJECT_COLORS = AVATAR["color"][:_SEED["color"]]
 # Special characters, chosen as a hair style (they replace the whole head): never picked at random.
 SPECIAL_HAIR = ("frog", "bigbrain", "chad")
 # Random characters (cmd_agents, the UI's randomAvatar): 4 in 5 have a matte or lightly matte skin.
 MATTE_SKINS = ("olive", "tan")
 MATTE_SHARE = 0.8
+
+
+# Hair colours a random character never gets (still free to pick): = FANCY_HAIR in pixels.ts.
+FANCY_HAIR = ("pink", "blue", "green", "purple")
+
+
+def random_avatar(project: str) -> dict:
+    """A random character in the project's outfit colour (= randomAvatar() in pixels.ts): no special head, no fancy
+    hair colour, one in two without an accessory."""
+    import random
+    out = {k: random.choice([o for o in v if o not in SPECIAL_HAIR and o not in FANCY_HAIR or k not in ("hair", "hair_color")])
+           for k, v in AVATAR.items()}
+    if random.random() < 0.5:
+        out["accessory"] = "none"
+    return {**out, "skin": random_skin(), "color": project_color(project)}
 
 
 def random_skin() -> str:
@@ -205,7 +224,7 @@ def project_color(project: str) -> str:
     h = 0x811C9DC5
     for ch in project:
         h = ((h ^ ord(ch)) * 0x01000193) & 0xFFFFFFFF
-    return AVATAR["color"][h % len(AVATAR["color"])]
+    return PROJECT_COLORS[h % len(PROJECT_COLORS)]
 
 
 # ---- the layout of the Agents page (<state>/agents/layout.json) -----------------------------------
@@ -329,7 +348,7 @@ def _clean_avatar(a: Any, seed: str = "") -> dict:
         v = a.get(k) if k in a else old.get(k)
         v = v if v in opts else (_OLD_AVATAR.get(k, {}).get(v) if isinstance(v, str) else None)
         if v is None and seed:
-            opts = tuple(o for o in opts if o not in SPECIAL_HAIR)
+            opts = tuple(o for o in opts[:_SEED[k]] if o not in SPECIAL_HAIR)
             v = opts[int(hashlib.sha1(f"{seed}:{k}".encode()).hexdigest(), 16) % len(opts)]
         out[k] = v or DEFAULT_AVATAR[k]
     return out

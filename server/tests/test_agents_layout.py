@@ -18,7 +18,7 @@ def test_store_tolerant_read_and_unknown_fields(mx):
     assert agents.load_layout() == {"projects": [], "colors": {}, "agents": {}}
     f.write_text("{nope")                                               # damaged = empty
     assert agents.load_layout()["projects"] == []
-    f.write_text(json.dumps({"projects": ["acme", "Bad Name", "acme", 3, "zeta"], "colors": {"acme": "rose", "zeta": "pink"},
+    f.write_text(json.dumps({"projects": ["acme", "Bad Name", "acme", 3, "zeta"], "colors": {"acme": "rose", "zeta": "neon"},
                              "agents": {"acme": [A, "projects/other/topics/x/agents/y", A, B], "zeta": "x"}, "future": 1}))
     lay = agents.load_layout()
     assert lay["projects"] == ["acme", "zeta"] and lay["colors"] == {"acme": "rose"}

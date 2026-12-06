@@ -331,7 +331,6 @@ def _templates(a) -> int:
 
 
 def _create(a) -> int:
-    import random
     from . import agents
     where = a.where.strip("/")
     parts = list(agents.parse(where) or ()) if where.startswith("projects/") else where.split("/")
@@ -354,8 +353,7 @@ def _create(a) -> int:
     elif not role:
         return _fail("Give its role: --role TEXT, --role-file FILE or --template ID")
     limits = {k: v for k, v in (("usd_per_day", a.usd_per_day), ("runs_per_hour", a.runs_per_hour)) if v is not None}
-    fields = {"avatar": {**{k: random.choice(list(v)) for k, v in agents.AVATAR.items()},
-                         "skin": agents.random_skin(), "color": agents.project_color(project)}, "permission_mode": "",
+    fields = {"avatar": agents.random_avatar(project), "permission_mode": "",
               **(agent_templates.fields(tpl, [x["name"] for x in vault.list_secrets()]) if tpl else {})}
     if a.mail:
         from . import mail

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { AgentAvatar } from '@/lib/types'
 import { AVATAR_PARTS, GRID, normalize, pixelsOf, type Run } from './pixels'
 
-export { AVATAR_OPTIONS, AVATAR_PARTS, DEFAULT_AVATAR, HAIR, OUTFIT, SKIN, projectColor, randomAvatar, type AvatarPart } from './pixels'
+export { AVATAR_OPTIONS, AVATAR_PARTS, DEFAULT_AVATAR, HAIR, OUTFIT, PROJECT_COLORS, SKIN, partPixels, projectColor, randomAvatar, type AvatarPart } from './pixels'
 
 /** `sleep` = eyes closed and greyed (agent off); animated, it breathes slowly and "z z" float above it. */
 type AvatarMood = 'idle' | 'sleep'
