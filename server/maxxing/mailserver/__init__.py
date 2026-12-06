@@ -112,6 +112,8 @@ def install(domain: str, host: str | None = None, replace: bool = False) -> dict
                                   "(another mail server?): stop it first", 409)
     ip = checks.public_ipv4()
     pointed = providers.cf_point(host, ip) if ip else {"done": False, "message": "no public IPv4 found"}
+    if foreign:
+        system.remember_services()
     system.claim()
     system.install_packages()
     if not system.restore_data() and not store.installed():   # installed before: domains, mailboxes and keys are back
@@ -158,14 +160,14 @@ def uninstall(purge: bool = False) -> None:
     from ..infra import caddy
     if not store.installed():
         raise MailServerError("not_installed", "the mail server is not installed", 404)
-    mine = {b["address"] for b in store.list_mailboxes()}
+    mine, host = {b["address"] for b in store.list_mailboxes()}, store.host()
     try:
         caddy.remove_site(system.SITE)
     except caddy.CaddyError:
         pass
     system.uninstall(purge)
     for a in mail.list_accounts():
-        if a.get("address") in mine:
+        if a.get("address") in mine and (a.get("imap_host") or "").lower() == host:   # the same address read elsewhere stays
             mail.delete_account(a["id"])
 
 
@@ -182,7 +184,8 @@ def check(domain: str | None = None) -> dict:
     if domain and not doms:
         raise MailServerError("not_found", f"{domain} is not a domain of this server", 404)
     with ThreadPoolExecutor(max_workers=6) as ex:
-        f_dns = {d["name"]: ex.submit(checks.dns, d["name"], host, ip, d["selector"]) for d in doms}
+        f_dns = {d["name"]: ex.submit(checks.dns, d["name"], host, ip, d["selector"],
+                                      store.dkim_public(d["name"], d["selector"])) for d in doms}
         f_zone = ex.submit(providers.cf_zones_of, [d["name"] for d in doms])
         f_send = None if domain else (ex.submit(checks.outbound25), ex.submit(checks.ptr, ip, host))
         now = int(time.time())
@@ -230,16 +233,23 @@ def remove_domain(name: str) -> None:
 # ---- mailboxes: here and on the E-mail page -----------------------------------------------------------------------
 
 def _account_of(address: str) -> dict | None:
+    """The E-mail page account of a mailbox of this server (the same address read elsewhere is another account)."""
     from .. import mail
-    return next((a for a in mail.list_accounts() if a.get("address") == address), None)
+    h = store.host()
+    return next((a for a in mail.list_accounts() if a.get("address") == address
+                 and (a.get("imap_host") or "").lower() == h), None)
 
 
 def create_mailbox(address: str, name: str = "", password: str | None = None, add_to_page: bool = True) -> dict:
     """Create the mailbox and (by default) add it to the E-mail page. The password comes back once."""
-    from .. import mail
+    from .. import mail, vault
     _need()
     box = store.add_mailbox(address, password, name)
-    if add_to_page and not _account_of(box["address"]):
+    acc = _account_of(box["address"])
+    if acc:                                               # already on the E-mail page: it signs in with the new password
+        vault.put(mail.password_key(acc["id"]), box["password"], expose=False)
+        box["account"] = acc["id"]
+    elif add_to_page and not any(a.get("address") == box["address"] for a in mail.list_accounts()):
         h = store.host()
         data = {"address": box["address"], "name": name or "", "username": box["address"], "label": box["address"],
                 "imap_host": h, "imap_port": 993, "imap_tls": "ssl", "smtp_host": h, "smtp_port": 587,
@@ -261,7 +271,7 @@ def set_password(address: str, password: str | None = None) -> dict:
     acc = _account_of(box["address"])
     if acc:
         vault.put(mail.password_key(acc["id"]), pw, expose=False)
-    return {**box, "password": pw}
+    return {**box, "password": pw, "kept": bool(acc)}
 
 
 def mailbox_password(address: str) -> str | None:

@@ -130,7 +130,7 @@ def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
     mailserver.install("example.com")
     calls = []
 
-    def dns(domain, host, ip, selector):
+    def dns(domain, host, ip, selector, dkim_key=""):
         calls.append(domain)
         return {k: {"ok": k != "dmarc", "found": "v=spf1 mx ~all" if k == "spf" else ""} for k in ("a", "mx", "spf", "dkim", "dmarc")}
     monkeypatch.setattr(checks, "dns", dns)
@@ -343,3 +343,92 @@ def test_a_machine_without_a_public_address_is_told_so(ms, monkeypatch):
     r = mailserver.check()["receiving"]
     assert r["public"] is False and r["ports"]["587"] is False and r["last"]["from"] == "bob@example.net"
     assert mailserver.status()["receiving"] == r                             # kept: looking at the page checks nothing
+
+
+def test_a_catch_all_never_takes_the_mail_of_a_mailbox(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    assert "ann@example.com ann@example.com" not in _etc("aliases")     # no catch-all: nothing more
+    store.set_alias("@example.com", ["ann@example.com"])
+    lines = _etc("aliases").splitlines()
+    # Postfix looks the alias map up first: each mailbox needs its own line, or the catch-all gets its mail
+    assert "bob@example.com bob@example.com" in lines and "ann@example.com ann@example.com" in lines
+    assert lines.index("bob@example.com bob@example.com") < lines.index("@example.com ann@example.com")
+
+
+def test_postmaster_and_abuse_stay_when_their_mailbox_goes(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.remove_mailbox("ann@example.com")
+    lines = _etc("aliases").splitlines()
+    assert "postmaster@example.com bob@example.com" in lines and "abuse@example.com bob@example.com" in lines
+    store.remove_mailbox("bob@example.com")
+    assert "postmaster@" not in _etc("aliases")                         # no mailbox left: nowhere to send it
+
+
+def test_the_dkim_check_compares_the_key(ms, monkeypatch):
+    rec = {"v=DKIM1; k=rsa; p=AAAB CCC": True, "v=DKIM1; k=rsa; p=OTHER": False}
+    for txt, ok in rec.items():
+        monkeypatch.setattr(checks, "_q", lambda c, name, rtype: [])
+        monkeypatch.setattr(checks, "_txt", lambda c, name, txt=txt: [txt] if "_domainkey" in name else [])
+        assert checks.dns("example.com", "mail.example.com", None, "mx1", "AAABCCC")["dkim"]["ok"] is ok
+
+
+def test_the_zone_file_cuts_long_txt_records(ms):
+    from maxxing import cmd_mailserver
+    mailserver.install("example.com")
+    lines = cmd_mailserver.zone(store.dns("example.com", "203.0.113.7")).splitlines()
+    dkim = next(x for x in lines if "_domainkey" in x)
+    parts = dkim.split("\t")[-1].split('" "')
+    assert len(parts) > 1 and all(len(p.strip('"')) <= 255 for p in parts)
+
+
+def test_a_password_not_on_the_email_page_is_printed_once(ms, capsys, monkeypatch):
+    from maxxing import cli, cmd_mailserver  # noqa: F401
+    mailserver.install("example.com")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert cli.main(["mailserver", "box", "add", "zoe@example.com", "--no-page"]) == 0
+    assert "password: " in capsys.readouterr().out                      # else nobody would ever know it
+    assert cli.main(["mailserver", "box", "password", "zoe@example.com"]) == 0
+    assert "new password for zoe@example.com: " in capsys.readouterr().out
+
+
+def test_a_page_account_of_the_same_address_elsewhere_is_left_alone(ms):
+    mailserver.install("example.com")
+    other = {"address": "ann@example.com", "username": "ann@example.com", "imap_host": "imap.gmail.com",
+             "imap_port": 993, "imap_tls": "ssl", "smtp_host": "smtp.gmail.com", "smtp_port": 587, "smtp_tls": "starttls"}
+    acc = mail.add_account(other, "gmail-password", skip_test=True)[0]
+    mailserver.create_mailbox("ann@example.com", password="a-long-password")
+    assert vault.get(mail.password_key(acc["id"])) == "gmail-password"
+    mailserver.set_password("ann@example.com", "another-long-password")
+    mailserver.delete_mailbox("ann@example.com")
+    mailserver.uninstall()
+    assert vault.get(mail.password_key(acc["id"])) == "gmail-password"
+    assert [a["id"] for a in mail.list_accounts()] == [acc["id"]]
+
+
+def test_uninstall_closes_the_ports_it_opened_and_starts_the_old_server_again(ms, monkeypatch):
+    mailserver.install("example.com")
+    calls = []
+
+    def sh(*cmd, **kw):
+        calls.append(" ".join(cmd))
+        if cmd[:2] == ("ufw", "status"):
+            return 0, "Status: active\n\nTo   Action  From\n25/tcp   ALLOW   Anywhere\n"   # 25 was the owner's
+        if cmd[:2] == ("systemctl", "is-enabled"):
+            return 0, "enabled" if cmd[2] == "postfix" else "disabled"
+        return 0, ""
+    monkeypatch.setattr(system, "_sh", sh)
+    monkeypatch.setattr(system, "dry", lambda: False)
+    monkeypatch.setattr(system.shutil, "which", lambda *a, **k: "/usr/sbin/ufw")
+    assert system.open_firewall()
+    assert "ufw allow 587/tcp comment Harness Maxxing mail server" in calls and not any("allow 25/" in c for c in calls)
+    system.remember_services()                       # --replace: postfix was someone else's, and enabled
+    calls.clear()
+    monkeypatch.setattr(system, "config_files", dict)
+    monkeypatch.setattr(system, "dry", lambda: True)  # the units of /etc/systemd stay out of reach
+    system.uninstall()
+    assert "ufw delete allow 587/tcp" in calls and "ufw delete allow 993/tcp" in calls
+    assert not any("delete allow 25/" in c for c in calls) and "systemctl enable --now postfix" in calls

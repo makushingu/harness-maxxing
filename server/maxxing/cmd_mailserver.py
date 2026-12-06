@@ -59,8 +59,10 @@ def zone(records: list[dict]) -> str:
     """The records as zone file lines (what DNS providers import)."""
     out = []
     for r in records:
-        v = f"{r['priority']} {r['value']}." if r["type"] == "MX" else f'"{r["value"]}"' if r["type"] == "TXT" else \
-            r["value"] + ("." if r["type"] == "SRV" else "")
+        # a TXT string holds 255 characters at most: a DKIM key is cut in several strings of one record
+        v = f"{r['priority']} {r['value']}." if r["type"] == "MX" else \
+            " ".join(f'"{r["value"][i:i + 250]}"' for i in range(0, max(len(r["value"]), 1), 250)) \
+            if r["type"] == "TXT" else r["value"] + ("." if r["type"] == "SRV" else "")
         out.append(f"{r['name']}.\t3600\tIN\t{r['type']}\t{v}")
     return "\n".join(out)
 
@@ -171,6 +173,8 @@ def _handler(a) -> int:
             if a.verb == "add":
                 b = mailserver.create_mailbox(a.address, a.name, _stdin(), not a.no_page)
                 shown = b.pop("password", None)
+                if not b.get("account"):                  # not on the E-mail page: the vault does not keep it
+                    a.show_password = True
                 if a.show_password:
                     b["password"] = shown
                 if a.json:
@@ -188,6 +192,8 @@ def _handler(a) -> int:
                 print(f"{a.address} removed" + (" with its mail" if a.purge else " (its mail stays on disk)"))
                 return 0
             b = mailserver.set_password(a.address, _stdin())
+            if not b.get("kept"):                         # not on the E-mail page: printed, or it is lost
+                a.show_password = True
             print(f"new password for {b['address']}" + (f": {b['password']}" if a.show_password else
                                                          " (kept in the vault)"))
             return 0

@@ -249,6 +249,19 @@ def list_mailboxes() -> list[dict]:
         return [_public_box(r) for r in c.execute("SELECT * FROM mailboxes ORDER BY address")]
 
 
+def _reserved(c: sqlite3.Connection, dom: str) -> None:
+    """postmaster@ and abuse@ must exist (RFC 2142): when missing, they go to the first mailbox of the domain."""
+    first = c.execute("SELECT address FROM mailboxes WHERE domain=? ORDER BY created, address", (dom,)).fetchone()
+    if not first:
+        return
+    for r in RESERVED:
+        src = f"{r}@{dom}"
+        if not c.execute("SELECT 1 FROM mailboxes WHERE address=? UNION SELECT 1 FROM aliases WHERE source=?",
+                         (src, src)).fetchone():
+            c.execute("INSERT INTO aliases(source,domain,targets,created) VALUES(?,?,?,?)",
+                      (src, dom, first["address"], now()))
+
+
 def add_mailbox(address: str, password: str | None = None, name: str = "") -> dict:
     """A new mailbox. The password (generated when none is given) comes back once, in `password`."""
     address, _local, dom = clean_address(address)
@@ -262,13 +275,7 @@ def add_mailbox(address: str, password: str | None = None, name: str = "") -> di
             raise MailServerError("exists", f"{address} is an alias: remove the alias first", 409)
         c.execute("INSERT INTO mailboxes(address,domain,name,hash,created) VALUES(?,?,?,?,?)",
                   (address, dom, (name or "").strip()[:100], h, now()))
-        # postmaster@ and abuse@ must exist (RFC 2142): they go to the first mailbox of the domain
-        for r in RESERVED:
-            src = f"{r}@{dom}"
-            if not c.execute("SELECT 1 FROM mailboxes WHERE address=? UNION SELECT 1 FROM aliases WHERE source=?",
-                             (src, src)).fetchone():
-                c.execute("INSERT INTO aliases(source,domain,targets,created) VALUES(?,?,?,?)",
-                          (src, dom, address, now()))
+        _reserved(c, dom)
         row = c.execute("SELECT * FROM mailboxes WHERE address=?", (address,)).fetchone()
     apply()
     return {**_public_box(row), "password": password}
@@ -298,6 +305,7 @@ def remove_mailbox(address: str, purge: bool = False) -> None:
                 c.execute("DELETE FROM aliases WHERE source=?", (r["source"],))
             elif len(left) != len(targets):
                 c.execute("UPDATE aliases SET targets=? WHERE source=?", (",".join(left), r["source"]))
+        _reserved(c, dom)                                 # postmaster@ / abuse@ led to it: they go to another mailbox
     if purge:
         shutil.rmtree(mail_dir() / dom / local, ignore_errors=True)
     apply()
@@ -396,7 +404,11 @@ def apply(reload: bool = True) -> dict:
     changed |= _write(e / "domains", "".join(f"{d['name']} OK\n" for d in domains))
     changed |= _write(e / "mailboxes", "".join(f"{b['address']} {b['domain']}/{b['address'].split('@')[0]}/\n"
                                                for b in boxes))
-    changed |= _write(e / "aliases", "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
+    # a catch-all (@example.com) is looked up before the mailboxes: without a line of its own, each mailbox of that
+    # domain would get nothing and the catch-all everything
+    catch = {a["source"][1:] for a in aliases if a["source"].startswith("@")}
+    own = [f"{b['address']} {b['address']}\n" for b in boxes if b["domain"] in catch]
+    changed |= _write(e / "aliases", "".join(own) + "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
     changed |= _write(e / "senders", "".join(f"{k} {','.join(v)}\n" for k, v in sorted(senders.items())))
     _write(e / "passwd", "".join(x + "\n" for x in passwd), 0o640, "dovecot")
     undo = _drop_relay()

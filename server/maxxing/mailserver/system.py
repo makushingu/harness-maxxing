@@ -93,6 +93,20 @@ def _ours() -> Path:
     return store.root() / "installed-by-harness"
 
 
+def _was_on() -> Path:
+    """The mail services that were enabled before an install took over the mail packages (--replace)."""
+    return store.root() / "backup" / "services-before.json"
+
+
+def remember_services() -> None:
+    """Before taking over a mail server already there: which of its services ran, to start them again on uninstall."""
+    if dry() or _was_on().exists():
+        return
+    on = [s for s in SERVICES if _sh("systemctl", "is-enabled", s, timeout=30)[1].strip() == "enabled"]
+    _was_on().parent.mkdir(parents=True, exist_ok=True)
+    _was_on().write_text(json.dumps(on))
+
+
 def claim() -> None:
     """From here the mail packages are ours: written before they are installed, so that an install cut in the middle
     (a restart of Harness) is simply run again."""
@@ -286,13 +300,42 @@ def listening() -> dict[str, bool]:
     return out
 
 
+def _opened() -> Path:
+    """The firewall rules this install added (uninstall removes them, and only them)."""
+    return store.root() / "backup" / "ufw-opened.json"
+
+
 def open_firewall() -> bool:
     """With ufw on, let the mail ports in. True when rules were added."""
-    if dry() or not shutil.which("ufw", path=_path()) or "Status: active" not in _sh("ufw", "status", timeout=30)[1]:
+    if dry() or not shutil.which("ufw", path=_path()):
         return False
+    have = _sh("ufw", "status", timeout=30)[1]
+    if "Status: active" not in have:
+        return False
+    try:
+        added = set(json.loads(_opened().read_text()))
+    except (OSError, ValueError):
+        added = set()
     for p in PORTS:
-        _sh("ufw", "allow", f"{p}/tcp", "comment", UFW_COMMENT, timeout=30)
+        rule = re.search(rf"^{p}/tcp\s+ALLOW.*$", have, re.MULTILINE)
+        if rule and UFW_COMMENT in rule.group(0):          # ours, from an earlier install
+            added.add(p)
+        elif not rule and _sh("ufw", "allow", f"{p}/tcp", "comment", UFW_COMMENT, timeout=30)[0] == 0:
+            added.add(p)                                   # (a rule of the owner's is left as it is)
+    _opened().parent.mkdir(parents=True, exist_ok=True)
+    _opened().write_text(json.dumps(sorted(added)))
     return True
+
+
+def close_firewall() -> None:
+    """Remove the rules open_firewall added: once the mail server is gone, nothing should keep its ports open."""
+    try:
+        added = json.loads(_opened().read_text())
+    except (OSError, ValueError):
+        return
+    for p in added:
+        _sh("ufw", "delete", "allow", f"{p}/tcp", timeout=30)
+    _opened().unlink(missing_ok=True)
 
 
 def queue() -> list[dict]:
@@ -342,6 +385,14 @@ def uninstall(purge: bool = False) -> None:
             shutil.copy2(backup / dst.name, dst)
         elif (backup / (dst.name + ".absent")).exists():   # nothing was there before us
             dst.unlink(missing_ok=True)
+    close_firewall()
+    try:                                                   # the mail server that was there before runs again
+        before = json.loads(_was_on().read_text())
+    except (OSError, ValueError):
+        before = []
+    if before:
+        _sh("systemctl", "enable", "--now", *before, timeout=120)
+    _was_on().unlink(missing_ok=True)
     if purge:
         ours = _ours().exists()
         shutil.rmtree(store.root(), ignore_errors=True)

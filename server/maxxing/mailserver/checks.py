@@ -34,9 +34,18 @@ def public_ipv4() -> str | None:
         return None
 
 
-def dns(domain: str, host: str, ip: str | None, selector: str) -> dict[str, dict]:
+def _dkim_p(record: str) -> str:
+    """The public key (p=) of a DKIM record, without the spaces DNS providers may add."""
+    for part in record.split(";"):
+        k, _, v = part.strip().partition("=")
+        if k.strip() == "p":
+            return "".join(v.split())
+    return ""
+
+
+def dns(domain: str, host: str, ip: str | None, selector: str, dkim_key: str = "") -> dict[str, dict]:
     """{a, mx, spf, dkim, dmarc: {ok, found}}: is each record of the domain published as the server needs it?
-    ok None = DNS could not be read."""
+    dkim_key: the public key the server signs with (a record with another key fails). ok None = DNS could not be read."""
     out: dict[str, dict] = {}
     try:
         with httpx.Client(timeout=8) as c:
@@ -48,7 +57,8 @@ def dns(domain: str, host: str, ip: str | None, selector: str) -> dict[str, dict
             ok = len(spf) == 1 and any(k in spf[0].split() for k in ("mx", f"a:{host}", f"ip4:{ip}"))
             out["spf"] = {"ok": ok, "found": " | ".join(spf)}
             dk = [t for t in _txt(c, f"{selector}._domainkey.{domain}") if "p=" in t]
-            out["dkim"] = {"ok": bool(dk), "found": (dk[0][:60] + "...") if dk else ""}
+            out["dkim"] = {"ok": bool(dk) and (not dkim_key or any(_dkim_p(t) == dkim_key for t in dk)),
+                           "found": (dk[0][:60] + "...") if dk else ""}
             dm = [t for t in _txt(c, f"_dmarc.{domain}") if t.upper().startswith("V=DMARC1")]
             out["dmarc"] = {"ok": bool(dm), "found": dm[0] if dm else ""}
     except (httpx.HTTPError, ValueError) as e:
