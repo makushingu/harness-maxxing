@@ -808,10 +808,16 @@ def catalogue(fresh: bool = False) -> list[dict]:
     with _cache_lock:            # pages opened together download it once: the others wait, then read the cache
         if (fresh and _cache["at"] >= asked) or (not fresh and time.time() - _cache["at"] <= CATALOGUE_TTL):
             return _cache["items"]
+        if _cache.get("err_at", 0.0) >= asked:      # failed while this page waited: the same answer, not one more try
+            raise PackageError(_cache["err"])
         try:
-            raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
-        except (ValueError, AttributeError):
-            raise PackageError("the catalogue answered something unreadable") from None
+            try:
+                raw = json.loads(_get(f"{SITE}/api/items", 4 * 1024 * 1024)).get("items")
+            except (ValueError, AttributeError):
+                raise PackageError("the catalogue answered something unreadable") from None
+        except PackageError as e:
+            _cache.update(err=str(e), err_at=time.time())
+            raise
         _cache.update(at=time.time(), items=[x for x in map(_listing, raw if isinstance(raw, list) else []) if x])
         return _cache["items"]
 

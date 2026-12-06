@@ -145,3 +145,31 @@ def test_pages_opened_together_download_the_catalogue_once(mx, monkeypatch):
     assert len(calls) == 1
     community.catalogue(fresh=True)
     assert len(calls) == 2
+
+
+def test_pages_opened_together_share_a_failed_download_of_the_catalogue(mx, monkeypatch):
+    import threading
+    import time
+    calls, failed = [], []
+
+    def get(url, cap):
+        calls.append(url)
+        time.sleep(0.2)
+        raise community.PackageError("cannot reach harness-maxxing.com: timed out")
+    monkeypatch.setattr(community, "_get", get)
+    community._cache.update(at=0.0, items=[])
+
+    def page():
+        try:
+            community.catalogue()
+        except community.PackageError as e:
+            failed.append(str(e))
+    threads = [threading.Thread(target=page) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1 and failed == ["cannot reach harness-maxxing.com: timed out"] * 5
+    with pytest.raises(community.PackageError):     # a page opened afterwards tries again
+        community.catalogue()
+    assert len(calls) == 2
