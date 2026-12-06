@@ -209,3 +209,34 @@ def test_the_trash_part_does_not_count_what_emptying_keeps(client, monkeypatch):
     cleanup.run(["trash"])
     assert (t / "skills" / "old" / "SKILL.md").exists()
     assert cleanup.scan(force=True)[0]["bytes"] == 0
+
+
+def test_a_scan_under_way_while_the_trash_is_emptied_does_not_cache_its_old_size(client, mx, monkeypatch):
+    import json
+    import threading
+    import time
+    from maxxing import trash
+    t = trash.trash_dir()
+    t.mkdir(parents=True, exist_ok=True)
+    (t / "20260101-000000-big.bin").write_bytes(b"x" * 5_000_000)
+    (t / "20260101-000000-big.bin.json").write_text(json.dumps({"original": str(mx["ws"] / "big.bin"), "at": time.time()}))
+    real = cleanup._trash_bytes
+    measured, go = threading.Event(), threading.Event()
+
+    def slow():
+        n = real()
+        measured.set()
+        go.wait(10)
+        return n
+    monkeypatch.setattr(cleanup, "_trash_bytes", slow)
+    monkeypatch.setattr(cleanup, "_sh", lambda *a, **k: "")
+    th = threading.Thread(target=cleanup.scan, kwargs={"force": True})
+    th.start()
+    assert measured.wait(30)
+    assert client.delete("/api/trash").json()["deleted"] == 1      # the Trash page's Empty: forget()
+    go.set()
+    th.join()
+    monkeypatch.setattr(cleanup, "_trash_bytes", real)
+    parts = {p["id"]: p["bytes"] for p in client.get("/api/system/cleanup").json()["parts"]}
+    assert parts["trash"] == 0
+    assert client.post("/api/system/cleanup", json={"parts": ["trash"]}).json()["freed"] == 0
