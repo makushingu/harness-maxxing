@@ -320,7 +320,10 @@ class Pool:
         for pid in list(self.browsers):
             b = self.browsers.get(pid)
             if b:
-                await self._tidy(b)
+                try:
+                    await self._tidy(b)
+                except Exception:  # noqa: BLE001 - one profile's error never leaves the others running
+                    log.exception("browser watcher: profile %s", pid)
         await self._close_sessions()
         for t in self._tabs.values():
             await asyncio.to_thread(t.save)

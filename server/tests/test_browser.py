@@ -2709,3 +2709,30 @@ def test_an_idle_browser_taken_again_while_its_stop_waits_for_the_lock_stays(mx,
         return got
     assert asyncio.run(go()) is b
     assert b.state == "running" and p.browsers.get("main") is b and stopped == []
+
+
+def test_an_error_on_one_profile_never_stops_the_tidy_of_the_others(mx, monkeypatch):
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, unit
+    for n in ("A", "B"):
+        browser.set_profile({"name": n})
+    p = pool_mod.Pool()
+    for pid in ("a", "b"):
+        b = p.browsers[pid] = pool_mod.Browser(browser.profile(pid), p.tabs(pid))
+        b.state, b.watcher, b.last_use = "running", _FakeWatcher(), time.time() - 86400
+    p.browsers["a"].turns["s1"] = pool_mod.Turn("s1", f"topic:{T}")
+
+    def turn_alive(sid):
+        raise ValueError("turn file unreadable")
+
+    async def unit_active(slug):
+        return True
+
+    async def unit_stop(slug, proc):
+        pass
+    monkeypatch.setattr(pool_mod, "turn_alive", turn_alive)
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit, "stop", unit_stop)
+    asyncio.run(p.tidy())
+    assert "b" not in p.browsers and "a" in p.browsers
