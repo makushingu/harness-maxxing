@@ -17,6 +17,7 @@ Improved:
 
 Fixed:
 - **Mail server: the right certificate right after the install.** When the real certificate of the mail name arrived during the install, the IMAP server kept showing the temporary one (or the one of a previous mail name) until the next daily check, so mail apps refused to connect. It now switches at once.
+- **No more dot on every app of the phone.** On a phone, the Apps panel showed a pink dot on each app, read as unread notifications: it marked the apps that are in the sidebar, which a phone does not have. It is now shown on a computer only.
 - **The search no longer freezes the computer.** On a big workspace (many topics, agents and sessions), typing in the search (Ctrl+K) could block the browser for several seconds at every key once the results came in, and freeze a modest computer. Every key now answers at once, and the search opens faster (with nothing typed it lists the pages and actions; settings, topics, agents and docs come with the first letter).
 
 ## 2.1.0 - 2026-12-06

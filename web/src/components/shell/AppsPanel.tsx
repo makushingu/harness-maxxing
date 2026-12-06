@@ -570,8 +570,8 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
             </span>
             {/* touch (no sidebar): the counters of its rows - unread notifications on Home, chats, agents */}
             {touch && TILE_COUNT[tile.key] && <span className="pointer-events-none absolute -top-1.5 -right-2 flex">{TILE_COUNT[tile.key]}</span>}
-            {/* in the sidebar */}
-            {tile.pinned && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-primary" title={t('apps.inSidebar')} data-testid="apps-pinned-dot" />}
+            {/* in the sidebar (touch has none: the dot read as an unread badge on every app) */}
+            {!touch && tile.pinned && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-primary" title={t('apps.inSidebar')} data-testid="apps-pinned-dot" />}
           </span>
           <span className="w-full truncate text-center text-sm font-medium text-foreground">{tile.name}</span>
         </button>
