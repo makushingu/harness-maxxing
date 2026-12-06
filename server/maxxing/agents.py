@@ -353,7 +353,7 @@ def _clean_avatar(a: Any, seed: str = "") -> dict:
         a = {**a, "special": a["hair"], "hair": None}
     for k, opts in AVATAR.items():
         v = a.get(k) if k in a else old.get(k)
-        if k == "special" and isinstance(v, str) and v not in opts and avatars.ID_RE.match(v):
+        if k == "special" and isinstance(v, str) and v not in opts and avatars.is_id(v):
             out[k] = v                                  # a character of <workspace>/avatars (present or not)
             continue
         v = v if v in opts else (_OLD_AVATAR.get(k, {}).get(v) if isinstance(v, str) else None)

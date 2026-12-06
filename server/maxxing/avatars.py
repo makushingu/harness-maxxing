@@ -37,6 +37,10 @@ MAX_BYTES = 16_000
 MAX_SPECIALS = 60
 MAX_COLORS = 12
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# names of Object.prototype: pixels.ts looks the built-in characters up in an object literal, where these resolve
+JS_RESERVED = frozenset({"constructor", "__proto__", "__definegetter__", "__definesetter__", "__lookupgetter__",
+                         "__lookupsetter__", "hasownproperty", "isprototypeof", "propertyisenumerable",
+                         "tolocalestring", "tostring", "valueof"})
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 # the letters palette() of pixels.ts resolves (the character's own colours may not take them, nor 'o': the outline)
 ROLES = set("kwrgGsbhjcCaAyYfFemMdn")
@@ -46,6 +50,11 @@ LAYERS = ("body", "bust", "eyes", "blink", "asleep")
 
 class SpecialError(ValueError):
     pass
+
+
+def is_id(sid: Any) -> bool:
+    """A name a special character may take (its file name), built-in or not."""
+    return isinstance(sid, str) and bool(ID_RE.match(sid)) and sid not in JS_RESERVED
 
 
 def avatars_dir() -> Path:
@@ -75,7 +84,7 @@ def _layer(name: str, v: Any, letters: set[str]) -> dict:
 
 def clean(data: Any, sid: str) -> dict:
     """The character as the UI gets it, or SpecialError saying what is wrong."""
-    if not ID_RE.match(sid) or sid in BUILT_IN or sid == "none":
+    if not is_id(sid) or sid in BUILT_IN or sid == "none":
         raise SpecialError(f"{sid!r}: the file name must be lowercase letters, digits and dashes (not a built-in name)")
     if not isinstance(data, dict) or data.get("schema", SCHEMA) != SCHEMA:
         raise SpecialError(f"not a special character of schema {SCHEMA}")

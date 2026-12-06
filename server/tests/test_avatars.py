@@ -105,3 +105,13 @@ def test_files_beyond_the_maximum_are_left_out_with_a_warning(mx):
     items, warnings = avatars.list_specials()
     assert len(items) == avatars.MAX_SPECIALS
     assert warnings == [f"robot-{avatars.MAX_SPECIALS:03}.json: too many characters (max {avatars.MAX_SPECIALS})"]
+
+
+def test_a_name_of_object_prototype_is_not_a_character(mx):
+    # pixels.ts finds the built-in characters in an object literal: SPECIALS['constructor'] is a function there
+    with pytest.raises(avatars.SpecialError, match="file name"):
+        avatars.clean(ROBOT, "constructor")
+    _put(mx, "constructor", ROBOT)
+    items, warnings = avatars.list_specials()
+    assert items == [] and warnings[0].startswith("constructor.json")
+    assert agents._clean_avatar({"special": "constructor"}, "w")["special"] != "constructor"

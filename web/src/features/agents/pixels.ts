@@ -141,10 +141,12 @@ export function registerSpecials(list: CustomSpecial[]) {
 }
 export const subscribeSpecials = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 export const specialsVersion = () => customVersion
+/** A built-in character (own keys only: SPECIALS['constructor'] would be Object). */
+const builtIn = (id: string): Special | undefined => (Object.hasOwn(SPECIALS, id) ? SPECIALS[id] : undefined)
 /** The special character of a face: built in, made on this server, or none (also for an id whose file is gone). */
-export const specialOf = (id: string | undefined): Special | undefined => (!id || id === 'none' ? undefined : SPECIALS[id] || CUSTOM.get(id))
+export const specialOf = (id: string | undefined): Special | undefined => (!id || id === 'none' ? undefined : builtIn(id) || CUSTOM.get(id))
 /** A face wearing a character made on this server (not built in). */
-export const isCustomSpecial = (id: string | undefined) => !!id && id !== 'none' && !SPECIALS[id]
+export const isCustomSpecial = (id: string | undefined) => !!id && id !== 'none' && !builtIn(id)
 export const customSpecials = () => [...CUSTOM.keys()]
 
 // ---- faces: eyes (rows 6-8, hidden by the blink) and mouth (rows 9-11): a free row between them, and between
@@ -355,7 +357,7 @@ const pick = (part: AvatarPart, v: string | undefined): string =>
 export function normalize(a?: Partial<AgentAvatar> | null): AgentAvatar {
   const out = {} as AgentAvatar
   // saved before 2.1.0: the special characters were hair styles
-  const old = a?.hair && SPECIALS[a.hair] && (!a.special || a.special === 'none') ? { ...a, special: a.hair, hair: undefined } : a
+  const old = a?.hair && builtIn(a.hair) && (!a.special || a.special === 'none') ? { ...a, special: a.hair, hair: undefined } : a
   for (const k of AVATAR_PARTS) out[k] = pick(k, old?.[k])
   return out
 }
