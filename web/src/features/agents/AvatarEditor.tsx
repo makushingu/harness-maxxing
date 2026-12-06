@@ -136,7 +136,7 @@ function TileGrid({ part, value, onChange }: { part: Drawn; value: AgentAvatar; 
               {tile}
               <button type="button" aria-label={t('agents.avatar.special.remove', { name })} title={t('agents.avatar.special.remove', { name })}
                 onClick={() => window.confirm(t('agents.avatar.special.removeConfirm', { name })) && (del.mutate(opt), selected && onChange({ ...value, special: 'none' }))}
-                className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border bg-popover text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 pointer-coarse:opacity-100"
+                className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border bg-popover text-muted-foreground opacity-0 pointer-coarse:-top-3 pointer-coarse:-right-3 pointer-coarse:size-8 shadow-xs transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 pointer-coarse:opacity-100"
                 data-testid={`avatar-special-remove-${opt}`}
               >
                 <X className="size-3" />

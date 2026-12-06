@@ -399,7 +399,8 @@ def j_session_phone(r: Run) -> None:
 
 
 def j_agent_phone(r: Run) -> None:
-    """On a small phone the agent's name fits in its header, and a tap on the avatar opens the profile."""
+    """On a small phone the agent's name fits in its header, a tap on the avatar opens the profile, and the x of a
+    special character is big enough for a finger."""
     r.mock.scenario("ready")
     pg = r.page(SMALL_PHONE)
     r.go(pg, "/agents/acme/blog/proofreader")
@@ -411,6 +412,15 @@ def j_agent_phone(r: Run) -> None:
     pg.get_by_role("button", name=text_of("en", "agents.panel.open") or "Profile").first.click()
     pg.get_by_test_id("agent-profile").wait_for()
     r.healthy(pg, phone=True)
+    # the x that deletes a character made on this server (the mock's robot) is big enough for a finger
+    r.go(pg, "/agents/acme/blog/proofreader?settings=1")
+    pg.get_by_test_id("agent-settings-look").click()
+    pg.get_by_test_id("avatar-tab-special").click()
+    x = pg.get_by_test_id("avatar-special-remove-robot")
+    x.wait_for()
+    box = x.evaluate("e => { const b = e.getBoundingClientRect(); return [b.width, b.height] }")
+    if min(box) < 32:
+        raise Failure(f"the x deleting a special character is {box[0]:.0f}x{box[1]:.0f} px on a phone (32 at least)")
 
 
 def j_palette(r: Run) -> None:
