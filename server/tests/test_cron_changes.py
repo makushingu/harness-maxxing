@@ -214,3 +214,18 @@ def test_cron_remove_of_a_job_removed_meanwhile_fails(client, topic, capsys, mon
     _racing_get(monkeypatch)
     assert cli.main(["agents", "cron", "writer", "--job", j["id"], "--remove"]) != 0
     assert "no longer exists" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("role,schedule", [
+    ("Runs at 6:30 PM every day.", "30 18 * * *"),
+    ("The daily run at 7:00pm sends the digest.", "0 19 * * *"),
+    ("The run at 12:15 a.m. cleans up.", "15 0 * * *"),
+    ("Passage à 9 h 15 chaque matin.", "15 9 * * *"),
+])
+def test_check_reads_am_pm_times(role, schedule):
+    assert agent_check._mismatch(role, [{"id": "c1", "schedule": schedule, "enabled": True}]) == []
+
+
+def test_check_sees_an_am_pm_time_no_schedule_has():
+    [x] = agent_check._mismatch("Runs at 6:30 PM every day.", [{"id": "c1", "schedule": "30 6 * * *"}])
+    assert x["subject"] == "18:30"
