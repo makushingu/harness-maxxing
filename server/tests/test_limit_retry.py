@@ -35,6 +35,19 @@ def test_text_reset_reads_the_hour_of_claude_code_message(text, now, want):
     assert claude_code.text_reset(text, now) == want
 
 
+@pytest.mark.parametrize("text", [
+    LIMIT,
+    "You've hit your limit · resets 4pm (UTC)",
+    "You've hit your 5-hour limit · resets 11pm (UTC)",    # a hyphen in the plan's window
+    "You’ve hit your weekly limit · resets Mon 9am",
+    "5-hour limit reached ∙ resets 4pm",
+    "Claude AI usage limit reached|1763395200",
+])
+def test_claude_code_usage_limit_messages_are_read_as_the_limit(text):
+    assert claude_code.failure_kind(text, "") == "limit"
+    assert claude_code.failure_kind("", text) == "limit"
+
+
 @pytest.mark.parametrize("text", ["You've hit your limit", "resets 13pm", "resets 4:75pm", "", "the cache resets daily"])
 def test_text_reset_without_a_valid_hour_is_unknown(text):
     assert claude_code.text_reset(text, ts(17, 15)) is None
