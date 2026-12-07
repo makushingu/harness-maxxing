@@ -220,7 +220,8 @@ FM_DESCRIPTION = ("description: Make a video with Frame Maxxing (`fm`): one HTML
 def _skill_text(name: str, text: str) -> str:
     if name != FM_SKILL:
         return text
-    return re.sub(r"(?m)^description:.*$", lambda _m: FM_DESCRIPTION, text, count=1)
+    # the whole value: a folded or multi-line one goes on with indented lines
+    return re.sub(r"(?m)^description:.*(?:\n[ \t]+.*)*$", lambda _m: FM_DESCRIPTION, text, count=1)
 
 
 def skill_source(name: str) -> Path:

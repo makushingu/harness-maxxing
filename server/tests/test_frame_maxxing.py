@@ -203,6 +203,13 @@ def test_the_frame_maxxing_skill_is_narrowed_so_remotion_stays_the_default():
     assert cmd_core._skill_text("image-edit", src) == src
 
 
+@pytest.mark.parametrize("desc", [">\n  Make any video\n  with fm.", "|-\n  Make any video\n\twith fm.", "Make any\n  video with fm."])
+def test_a_multi_line_description_of_the_frame_maxxing_skill_is_replaced_whole(desc):
+    src = f"---\nname: frame-maxxing\ndescription: {desc}\nlicense: MIT\n---\nbody\n"
+    out = cmd_core._skill_text("frame-maxxing", src)
+    assert out == f"---\nname: frame-maxxing\n{cmd_core.FM_DESCRIPTION}\nlicense: MIT\n---\nbody\n"
+
+
 def test_a_changed_file_of_the_clone_is_reported_and_undone_by_the_update(mx, monkeypatch, tmp_path):
     def g(*a):
         return subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=a", *a], check=True,
