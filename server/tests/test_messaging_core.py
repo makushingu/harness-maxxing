@@ -250,6 +250,16 @@ def test_split_keeps_code_blocks_closed():
     assert all(p.count("```") % 2 == 0 for p in parts)
 
 
+@pytest.mark.parametrize("fence", ["~~~", "````"])
+def test_a_tilde_or_long_fence_is_opened_as_it_is_closed_and_reopened_when_cut(fence):
+    """Markdown apps (Discord, Teams): a ~~~ block was opened as ~~~ but closed as ```, and split() only knows ```:
+    the closing ``` opened a block that swallowed the rest, and a cut block was neither closed nor reopened."""
+    assert mfmt.convert(f"{fence}py\ncode\n{fence}\nafter", "markdown") == "```py\ncode\n```\nafter"
+    parts = mfmt.render(f"intro\n{fence}\n" + "\n".join(f"line {k}" for k in range(150)) + f"\n{fence}\nend", "markdown", 400)
+    assert len(parts) > 2 and all(p.count("```") % 2 == 0 for p in parts)
+    assert parts[-1].endswith("end") and not any(fence in p for p in parts)
+
+
 def test_api_lists_the_apps(client):
     r = client.get("/api/messaging")
     assert r.status_code == 200

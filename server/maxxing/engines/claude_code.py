@@ -1067,17 +1067,26 @@ class Driver(C.Engine):
 
     def _oneshot(self, cmd: list[str], prompt: str, cwd: str, env: dict, timeout: float) -> dict:
         """`claude -p --output-format json` -> {ok, text, cost (the total it reports), duration_ms, error, rc}."""
+        import signal
         import subprocess
         out = {"ok": False, "text": "", "cost": 0.0, "duration_ms": 0, "error": ""}
-        try:
-            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env,
-                               start_new_session=True)
-        except subprocess.TimeoutExpired:
-            out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
-            return out
+        try:                                             # its own process group: a timeout stops its children too
+            p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, cwd=cwd, env=env, start_new_session=True)
         except (OSError, ValueError) as e:
             out.update(error=f"{self.label} could not start: {e}"[:300], spawn_failed=True)
             return out
+        try:
+            stdout, stderr = p.communicate(input=prompt, timeout=timeout)
+        except subprocess.TimeoutExpired:                # MCP servers and shells it started must not outlive it
+            try:
+                _os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.communicate()
+            out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
+            return out
+        r = subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
         try:
             data = _json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
         except ValueError:

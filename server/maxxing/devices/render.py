@@ -23,6 +23,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import tarfile
 import tempfile
 from pathlib import Path
@@ -34,7 +35,11 @@ from .hub import DeviceError, Offline, hub
 CHUNK = 1024 * 1024     # small frames: the device's pings get through between them
 WINDOW = 4              # chunks in flight
 BUNDLE_MAX = 2 * 1024 ** 3
+VIDEO_MAX = 32 * 1024 ** 3   # the rendered video copied back
+DISK_RESERVE = 1024 ** 3      # left free on the server's disk
 RENDER_TIMEOUT_S = 4 * 3600
+BUNDLE_TIMEOUT_S = 15 * 60
+NO_DEVICE = "no online computer whose mode allows renders"   # `auto`: the CLI then renders here
 ENTRIES = ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js")
 
 
@@ -86,8 +91,16 @@ async def _bundle(project: Path, entry: str, out: Path) -> None:
     npx = render_cmd(entry, "x", "x")[0]
     p = await asyncio.create_subprocess_exec("nice", "-n", "10", npx, "remotion", "bundle", entry, "--out-dir", str(out),
                                              cwd=project, stdout=asyncio.subprocess.PIPE,
-                                             stderr=asyncio.subprocess.STDOUT)
-    data, _ = await p.communicate()
+                                             stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+    try:
+        data, _ = await asyncio.wait_for(p.communicate(), BUNDLE_TIMEOUT_S)
+    except BaseException as e:                  # cancelled (Ctrl+C of the CLI) or too long: stop npx and its children
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        await p.wait()
+        if isinstance(e, asyncio.TimeoutError):
+            raise RuntimeError(f"bundling took more than {BUNDLE_TIMEOUT_S // 60} minutes") from None
+        raise
     if p.returncode != 0 or not (out / "index.html").is_file():
         raise RuntimeError("bundling failed: " + data.decode(errors="replace").strip()[-600:])
 
@@ -128,20 +141,31 @@ async def _send(h, did: str, job: str, rel: str, path: Path, sem: asyncio.Semaph
 
 
 async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
-    """Copy a file of the job folder back, WINDOW chunks at a time."""
+    """Copy a file of the job folder back, WINDOW chunks at a time: never more than the size the device announced,
+    VIDEO_MAX or the free disk space (a device must not fill the server)."""
     async def get(off: int) -> dict:
         return await h.request(did, {"t": "file_read", "job": job, "path": rel, "offset": off, "len": CHUNK})
+
+    def chunk(r: dict, off: int) -> bytes:
+        data = base64.b64decode(str(r.get("data") or ""))
+        if len(data) > CHUNK or off + len(data) > size:
+            raise RuntimeError("the device sent more than the size of the video it announced")
+        return data
     first = await get(0)
     size = int(first.get("size") or 0)
+    room = min(VIDEO_MAX, shutil.disk_usage(dest.parent).free - DISK_RESERVE)
+    if size > room:
+        raise RuntimeError(f"the video is too large to copy back ({size / 1e9:.1f} GB, at most "
+                           f"{max(room, 0) / 1e9:.1f} GB here)")
     with dest.open("wb") as f:
-        data = base64.b64decode(str(first.get("data") or ""))
+        data = chunk(first, 0)
         await asyncio.to_thread(f.write, data)
         off = len(data)
         while off < size and data:
-            offs = list(range(off, size, len(data)))[:WINDOW]
+            offs = range(off, size, len(data))[:WINDOW]
             parts = await asyncio.gather(*(get(o) for o in offs))
             for p in parts:
-                data = base64.b64decode(str(p.get("data") or ""))
+                data = chunk(p, off)
                 await asyncio.to_thread(f.write, data)
                 off += len(data)
                 if not data:
@@ -153,7 +177,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
     h = hub()
     dev = await asyncio.to_thread(pick, ref)
     if dev is None:
-        yield ("error no online computer whose mode allows renders (Power or Control in Settings -> Devices)"
+        yield (f"error {NO_DEVICE} (Power or Control in Settings -> Devices)"
                if ref in ("", "auto") else f"error no device {ref!r}")
         return
     did = dev["id"]
@@ -229,6 +253,8 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         yield f"error {dev['name']}: {e.message}"
     except RuntimeError as e:
         yield f"error {e}"
+    except Exception as e:                      # a malformed answer of the device, a full disk...: say it, never cut
+        yield f"error {type(e).__name__}: {e}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         with contextlib.suppress(OSError):

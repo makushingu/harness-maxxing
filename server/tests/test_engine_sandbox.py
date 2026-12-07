@@ -402,3 +402,183 @@ def test_walls_without_the_maxxing_command_outside_run_nothing_through_the_relay
         assert r.cli is None and not r.outside                        # `maxxing` is not on the list: no command runs
     finally:
         r.close()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+@pytest.mark.parametrize("writable", [True, False])        # a folder wall around the links, and none
+def test_a_hidden_symlink_does_not_break_the_walls_and_its_target_stays_hidden(tmp_path, writable):
+    """bwrap cannot mount over a symbolic link: a hidden link (a cache folder of the home on another volume) hides
+    what it points to instead, and a broken one is left alone, rather than failing every walled turn."""
+    topic, vol, home = tmp_path / "topic", tmp_path / "vol", tmp_path / "home"
+    for d in (topic, vol, home):
+        d.mkdir()
+    (vol / "d").mkdir()
+    (vol / "d" / "k").write_text("TOP-SECRET")
+    (vol / "f").write_text("TOP-SECRET")
+    (home / "dir").symlink_to(vol / "d")
+    (home / "file").symlink_to(vol / "f")
+    (home / "broken").symlink_to(vol / "nowhere")
+    w = _w(write=[str(tmp_path)] if writable else None,
+           deny_read=[str(home / "dir"), str(home / "file"), str(home / "broken")])
+    sh = f"cat {home}/dir/k {vol}/d/k {home}/file {vol}/f 2>/dev/null; echo RAN"
+    assert _box(w, sh, topic) == ["RAN"]
+    if writable:                                            # a link outside a writable folder, into it
+        (topic / "k").write_text("TOP-SECRET")
+        out = tmp_path.parent / f"{tmp_path.name}-out"
+        out.mkdir()
+        (out / "link").symlink_to(topic / "k")
+        w = _w(write=[str(topic)], deny_read=[str(out / "link")])
+        assert _box(w, f"cat {topic}/k 2>/dev/null; echo RAN", topic) == ["RAN"]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_hidden_file_stays_hidden_under_a_read_only_folder(tmp_path):
+    """A folder kept read only (attachments) is mounted again after the hidden paths: what was hidden in it (a .env
+    dropped there) must not come back, nor a hidden path that is itself kept read only."""
+    topic = tmp_path / "topic"
+    att = topic / "attachments" / "2026-12"
+    att.mkdir(parents=True)
+    (att / ".env").write_text("TOP-SECRET")
+    (topic / "settings.json").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_write=[str(topic / "attachments"), str(topic / "settings.json")],
+           deny_read=[str(att / ".env"), str(topic / "settings.json")])
+    sh = f"cat {att}/.env {topic}/settings.json 2>/dev/null; touch {att}/x 2>/dev/null || echo ro; echo END"
+    assert _box(w, sh, topic) == ["ro", "END"]
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+def test_the_proxy_socket_cannot_be_swapped_from_inside(tmp_path):
+    """socat opens the proxy's socket again for each connection: if the engine could replace it (a link to another
+    unix socket), 127.0.0.1:3128 would take it past the filter of local sockets and the list of domains."""
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    w = _w(write=[str(topic)], domains=["example.com"], outside=[])
+    sh = ('ln -s /run/x "$MX_PROXY_SOCK.new" 2>/dev/null && echo linked; rm -f "$MX_PROXY_SOCK" 2>/dev/null '
+          '&& echo removed; [ -S "$MX_PROXY_SOCK" ] && echo kept')
+    assert _box(w, sh, topic) == ["kept"]
+
+
+def _relay_ask(r, header: bytes) -> bytes:
+    c = socket.socket(socket.AF_UNIX)
+    c.connect(r.path)
+    c.sendall(header + sandbox._frame(b"E", b""))
+    got = b""
+    try:
+        while (chunk := c.recv(65536)):
+            got += chunk
+    except ConnectionResetError:                            # closed before reading all it was sent: refused
+        pass
+    c.close()
+    return got
+
+
+def test_a_malformed_relay_frame_is_refused_without_a_traceback(tmp_path, monkeypatch):
+    import sys
+    import threading
+    crashed = []
+    monkeypatch.setattr(threading, "excepthook", lambda a: crashed.append(a.exc_type))
+    bin_dir, outside = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for body in (json.dumps({"token": "é", "argv": ["x"]}).encode(), b"[" * 200000):
+            assert _relay_ask(r, sandbox._frame(b"H", body)) == b""
+        time.sleep(0.3)
+    finally:
+        r.close()
+    assert crashed == [] and not (outside / "ran").exists()
+
+
+def test_the_relay_never_runs_a_command_in_the_servers_tmp(tmp_path):
+    import sys
+    bin_dir, _ = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for cwd in ("/tmp", "/tmp/", "//tmp"):
+            got = _relay_ask(r, sandbox._frame(b"H", json.dumps({"token": r.token, "argv": ["ok"], "cwd": cwd})
+                                               .encode()))
+            assert f"cwd={tmp_path}".encode() in got, cwd             # inside, /tmp is the sandbox's own
+    finally:
+        r.close()
+
+
+def test_mute_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, monkeypatch):
+    import sys
+    import threading
+    monkeypatch.setattr(sandbox, "HELLO_TIMEOUT", 0.3, raising=False)
+
+    def serving():                                          # the threads of proxies and relays (of any test)
+        return sum(t.name.endswith(("(_one)", "(_serve)")) for t in threading.enumerate())
+
+    before = serving()
+    p = sandbox.Proxy(["example.com"])
+    r = sandbox.CliRelay(None, {}, str(tmp_path), sys.executable)
+    mute = []
+    try:
+        for path in (p.path, r.path):
+            for _ in range(10):
+                c = socket.socket(socket.AF_UNIX)
+                c.connect(path)
+                mute.append(c)
+        time.sleep(0.2)
+        assert serving() >= before + 20
+    finally:
+        p.close()
+        r.close()
+    deadline = time.time() + 10
+    while serving() > before and time.time() < deadline:
+        time.sleep(0.1)
+    assert serving() <= before
+    for c in mute:
+        c.close()
+
+
+@pytest.mark.parametrize("method", ["GET", "CONNECT"])
+def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
+    """An allowed name (a remote MCP server at 127.0.0.1, a name that resolves there) must not open the services the
+    server keeps on its loopback."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    srv.settimeout(1)
+    port = srv.getsockname()[1]
+    monkeypatch.setattr(sandbox, "PROXY_PORTS", {"CONNECT": {port}, "HTTP": {port}})
+    p = sandbox.Proxy(["127.0.0.1", "localhost"])
+    try:
+        for host in ("127.0.0.1", "localhost"):
+            c = socket.socket(socket.AF_UNIX)
+            c.settimeout(10)
+            c.connect(p.path)
+            target = f"{host}:{port}" if method == "CONNECT" else f"http://{host}:{port}/"
+            c.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            assert c.recv(100).startswith(b"HTTP/1.1 403"), host
+            c.close()
+    finally:
+        p.close()
+        srv.close()
+    box = sandbox.Box(walls={}, mcp={"a": {"type": "remote", "url": "http://127.0.0.1:8080/mcp"},
+                                     "b": {"type": "remote", "url": "http://localhost/mcp"},
+                                     "c": {"type": "remote", "url": "http://[::1]/mcp"},
+                                     "d": {"type": "remote", "url": "https://mcp.example.com/mcp"}})
+    assert sandbox.mcp_hosts(box) == ["mcp.example.com"]
+
+
+def test_the_sweep_never_follows_a_link_the_turn_made(tmp_path):
+    """A file created where the turn may not write is removed after it, but never through a folder the turn replaced
+    with a link (a missing `.claude` of a separate copy pointing at the real ~/.claude)."""
+    c, victim = tmp_path / "c", tmp_path / "victim"
+    c.mkdir()
+    victim.mkdir()
+    (victim / "settings.json").write_text("{}")
+    made = sandbox.Created({"deny_write": [str(c / ".claude" / "settings.json")]})
+    (c / ".claude").symlink_to(victim)
+    assert made.sweep() == [] and (victim / "settings.json").exists()
+    (c / ".claude").unlink()
+    (c / ".claude").mkdir()
+    (c / ".claude" / "settings.json").write_text("{}")
+    assert made.sweep() == [str(c / ".claude" / "settings.json")]
+    real = tmp_path / "real"                                # a link that was already there is followed
+    real.mkdir()
+    (tmp_path / "ws").symlink_to(real)
+    made = sandbox.Created({"deny_write": [str(tmp_path / "ws" / "s.json")]})
+    (real / "s.json").write_text("{}")
+    assert made.sweep() == [str(tmp_path / "ws" / "s.json")] and not (real / "s.json").exists()

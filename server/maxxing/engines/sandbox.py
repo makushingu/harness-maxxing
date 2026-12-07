@@ -57,6 +57,7 @@ HARMLESS = ("subagent", "todo", "skill", "plan", "ask_user", "other")    # nothi
 PROXY_PORT = 3128
 PROXY_PORTS = {"CONNECT": {443}, "HTTP": {80}}   # what the proxy opens: HTTPS tunnels and plain HTTP, nothing else
 DENIED_MAX = 200                                 # host names kept for the error message
+HELLO_TIMEOUT = 30                               # seconds a client of the proxy or the relay has to send its request
 
 # Where a write outlives the turn and runs outside the sandbox (persistence): read only in EVERY walled sandbox, even
 # where writing is allowed (an agent with the web forbidden could else leave a cron, a unit or a shell start file that
@@ -209,6 +210,18 @@ def host_allowed(host: str, domains: list[str]) -> bool:
     return False
 
 
+def _local_ip(addr: str) -> bool:
+    """An address of the server itself (loopback, link-local, unspecified): the proxy runs in the server's network,
+    where it would open the services kept there."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_loopback or ip.is_link_local or ip.is_unspecified
+
+
 class Proxy:
     """A CONNECT (and plain HTTP) proxy on a unix socket that lets only allowed host names through."""
 
@@ -224,6 +237,10 @@ class Proxy:
 
     def close(self) -> None:
         try:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)        # wakes its accept(): close() alone does not
+            except OSError:
+                pass
             self.sock.close()
         finally:
             shutil.rmtree(self.dir, ignore_errors=True)
@@ -239,11 +256,13 @@ class Proxy:
     def _one(self, c: socket.socket) -> None:
         try:
             head = b""
+            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
             while b"\r\n\r\n" not in head and len(head) < 65536:
                 chunk = c.recv(4096)
                 if not chunk:
                     return
                 head += chunk
+            c.settimeout(None)
             line = head.split(b"\r\n", 1)[0].decode("latin-1")
             method, target = (line.split(" ") + ["", ""])[:2]
             if method.upper() == "CONNECT":
@@ -260,6 +279,12 @@ class Proxy:
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
             up = socket.create_connection((host, int(port)), timeout=30)
+            if _local_ip(up.getpeername()[0]):              # an allowed name that leads to the server itself
+                up.close()
+                if len(self.denied) < DENIED_MAX and host not in self.denied:
+                    self.denied.append(host)
+                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
             up.settimeout(None)
             if rest:
                 up.sendall(rest)
@@ -432,6 +457,10 @@ class CliRelay:
 
     def close(self) -> None:
         try:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)        # wakes its accept(): close() alone does not
+            except OSError:
+                pass
             self.sock.close()
         finally:
             for p in list(self.procs):
@@ -451,16 +480,19 @@ class CliRelay:
         import subprocess
         p = None
         try:
+            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
             first = _read_frame(c)
+            c.settimeout(None)
             if first is None or first[0] != b"H":
                 return
             h = json.loads(first[1])
             argv = h.get("argv") if isinstance(h, dict) else None
             if (not isinstance(argv, list) or len(argv) > CLI_ARGS_MAX or not all(isinstance(a, str) for a in argv)
-                    or not hmac.compare_digest(str(h.get("token") or ""), self.token)):
+                    or not hmac.compare_digest(str(h.get("token") or "").encode(), self.token.encode())):
                 return
             cwd = h.get("cwd") if isinstance(h.get("cwd"), str) and os.path.isdir(h["cwd"]) else self.cwd
-            if cwd.startswith("/tmp/") and not cwd.startswith(self.cwd.rstrip("/") + "/") and cwd != self.cwd:
+            real, own = os.path.realpath(cwd), os.path.realpath(self.cwd)
+            if _under(real, ["/tmp"]) and not _under(real, [own]):
                 cwd = self.cwd                               # inside, /tmp is the sandbox's own
             name = h.get("mcp") or ""
             if name:                                         # one of the turn's MCP servers, nothing else
@@ -515,7 +547,7 @@ class CliRelay:
                 t.join(timeout=5)
             with lock:
                 c.sendall(_frame(b"X", str(code if code >= 0 else 128 - code).encode()))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):          # a malformed frame (too deep a JSON): refused
             if p is not None:
                 _kill(p)
         finally:
@@ -770,7 +802,11 @@ def make_relay(box: Box, cwd: str) -> CliRelay | None:
 def _hide(hidden: list[str]) -> list[str]:
     out: list[str] = []
     for p in hidden:
-        out += ["--tmpfs", p] if os.path.isdir(p) and not os.path.islink(p) else ["--ro-bind", "/dev/null", p]
+        if os.path.islink(p):                                # bwrap cannot mount over a link: hide what it points to
+            p = os.path.realpath(p)
+            if not os.path.exists(p):                        # a broken link: nothing behind it to read
+                continue
+        out += ["--tmpfs", p] if os.path.isdir(p) else ["--ro-bind", "/dev/null", p]
     return out
 
 
@@ -810,7 +846,8 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if write is not None:
         for p in write:                                      # a writable folder under a denied one comes back
             b += ["--bind", p, p]
-        b += _hide([h for h in hidden if any(_under(h, [p]) and h != p for p in write)])   # ...its hidden parts do not
+        b += _hide([h for h in hidden if any(_under(x, [p]) and x != p for p in write    # ...its hidden parts do not
+                                             for x in (h, os.path.realpath(h)))])
         for p in persist:                                    # what would run outside later, even in a writable one
             if _under(p, write) and not _under(p, hidden) and not any(_under(h, [p]) for h in hidden):
                 b += ["--ro-bind", p, p]
@@ -821,8 +858,11 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     else:
         for p in _writable_env():
             b += ["--bind", p, p]
-    for p in _expand(w.get("deny_write") or []):
+    ro = _expand(w.get("deny_write") or [])
+    for p in ro:
         b += ["--ro-bind", p, p]
+    b += _hide([h for h in hidden if any(_under(x, [p]) for p in ro         # what was hidden there stays hidden
+                                         for x in (h, os.path.realpath(h)))])
     for p in own:
         if os.path.exists(p):
             b += ["--bind", p, p]
@@ -841,7 +881,7 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if w.get("domains") is not None:
         proxy = Proxy(list(dict.fromkeys(list(api) + list(w["domains"]))))
         closers.append(proxy)
-        b += ["--unshare-net", "--bind", proxy.dir, proxy.dir, "--setenv", "MX_PROXY_SOCK", proxy.path]
+        b += ["--unshare-net", "--ro-bind", proxy.dir, proxy.dir, "--setenv", "MX_PROXY_SOCK", proxy.path]
         url = f"http://127.0.0.1:{PROXY_PORT}"
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
             env[k] = url
@@ -944,11 +984,21 @@ class Created:
     def __init__(self, walls: dict | None):
         self.patterns = list((walls or {}).get("deny_write") or [])
         self.before = set(_expand(self.patterns))
+        self.links: set[tuple[str, str]] = set()             # the links already on the way to them (a workspace)
+        for pat in self.patterns:
+            fixed = []
+            for part in os.path.dirname(pat).split("/"):
+                if any(ch in part for ch in "*?["):
+                    break
+                fixed.append(part)
+            self.links |= _links_on("/".join(fixed))
 
     def sweep(self) -> list[str]:
         made = [p for p in _expand(self.patterns) if p not in self.before]
         gone = []
         for p in made:
+            if not _links_on(os.path.dirname(p)) <= self.links:
+                continue                                     # a link the turn made: removing would act outside
             try:
                 if os.path.isdir(p) and not os.path.islink(p):
                     shutil.rmtree(p)
@@ -958,6 +1008,22 @@ class Created:
             except OSError:
                 pass
         return gone
+
+
+def _links_on(path: str) -> set[tuple[str, str]]:
+    """The symbolic links among `path` and its parents, with where they point."""
+    out: set[tuple[str, str]] = set()
+    cur = "/"
+    for part in path.strip("/").split("/"):
+        if not part:
+            continue
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            try:
+                out.add((cur, os.readlink(cur)))
+            except OSError:
+                pass
+    return out
 
 
 def unreadable(path: str, policy) -> bool:
@@ -1000,7 +1066,9 @@ def mcp_hosts(box: Box) -> list[str]:
             host = urlsplit(str(s.get("url") or "")).hostname
         except ValueError:
             host = None
-        if host and host not in out:
+        local = host and (host.lower().rstrip(".") == "localhost" or host.lower().endswith(".localhost")
+                          or _local_ip(host))
+        if host and not local and host not in out:          # the server's own loopback: never let through
             out.append(host)
     return out
 

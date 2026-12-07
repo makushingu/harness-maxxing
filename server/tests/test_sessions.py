@@ -654,6 +654,52 @@ def test_side_question_with_an_odd_answer_line(client, tmp_path, monkeypatch, ou
         assert status == 200 and r["answer"] == "hi" and r["cost_usd"] == 0 and r["duration_ms"] >= 0
 
 
+def test_a_side_question_over_the_limit_is_refused_not_cut(client, monkeypatch):
+    """Over QUESTION_MAX characters the question is refused with a message (shown in the side panel): the end of
+    the queued messages sent as a side question was silently dropped."""
+    from maxxing.sessions import aside
+    asked = []
+    monkeypatch.setattr(aside, "_require", lambda sid: {"id": sid, "csid": "c", "fresh": False, "state": "idle"})
+    monkeypatch.setattr(aside, "_run", lambda m, csid, cwd, cfg, q, first=False: asked.append(q) or {"answer": "a"})
+    r = client.post("/api/sessions/s1/ask", json={"question": "x" * aside.QUESTION_MAX + "END"})
+    assert r.status_code == 413 and r.json()["error"] == "too_long" and str(aside.QUESTION_MAX) in r.json()["message"]
+    assert asked == []
+    r = client.post("/api/sessions/s1/ask", json={"question": "x" * (aside.QUESTION_MAX - 3) + "END"})
+    assert r.status_code == 200 and asked == ["x" * (aside.QUESTION_MAX - 3) + "END"]
+
+
+def test_side_question_timeout_stops_the_children_of_claude_too(client, tmp_path, monkeypatch):
+    """On a timeout the whole process group goes: MCP servers and shells Claude started are not left orphaned."""
+    import os
+    from maxxing import config
+    from maxxing.sessions import aside
+    pids = tmp_path / "pids"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nsleep 61 & echo $! >> {pids}\nsleep 62 & echo $! >> {pids}\nwait\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
+    monkeypatch.setattr(aside, "ASK_TIMEOUT_S", 2)
+    with pytest.raises(service.SessionError) as e:
+        aside._run({"id": "s", "model": ""}, "c", str(tmp_path), config.load_config(), "q")
+    assert e.value.status == 504
+
+    def running(pid: str) -> bool:                       # a zombie waiting for its new parent to reap it is gone
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+    left = pids.read_text().split()
+    for _ in range(30):
+        if not any(running(p) for p in left):
+            break
+        time.sleep(0.1)
+    alive = [p for p in left if running(p)]
+    for p in alive:
+        os.kill(int(p), 9)                               # (the test leaves nothing behind either way)
+    assert alive == []
+
+
 def test_move_session_to_another_topic(client, topic, mx):
     from pathlib import Path
     from maxxing import workspace

@@ -460,3 +460,142 @@ def test_a_terminal_without_the_browser_never_becomes_control(dv):
     assert saved["mode"] == "view" and "functions" not in saved
     told = [e for e in feed.list_events()["events"] if "Laptop is now View only" in e["title"]]
     assert len(told) == 1
+
+
+# The device render pipeline alone (maxxing.devices.render): a fake hub that answers as told.
+def _video_proj(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "index.jsx").write_text("x")
+    (proj / "node_modules" / "remotion").mkdir(parents=True)
+    (proj / "node_modules" / "remotion" / "package.json").write_text('{"version": "4.0.547"}')
+    return proj
+
+
+class _RenderHub:
+    def __init__(self, reader):
+        self.reader, self.calls = reader, []
+
+    def online(self, did): return True
+    def paused(self, did): return False
+    def conn(self, did): return None
+
+    async def need(self, did, fn): return {}
+
+    async def request(self, did, msg, timeout=None):
+        self.calls.append(msg["t"])
+        if msg["t"] == "job":
+            return {"code": 0}
+        if msg["t"] == "file_read":
+            return self.reader(msg)
+        return {}
+
+
+def _render_lines(monkeypatch, proj, reader):
+    import asyncio
+    from maxxing.devices import render as dr
+
+    async def fake_bundle(project, entry, out):
+        out.mkdir(parents=True)
+        (out / "index.html").write_text("<html>")
+    h = _RenderHub(reader)
+    monkeypatch.setattr(dr, "_bundle", fake_bundle)
+    monkeypatch.setattr(dr, "hub", lambda: h)
+    monkeypatch.setattr(dr, "pick", lambda ref: {"id": "d1", "name": "laptop"})
+
+    async def run():
+        return [line async for line in dr.render("laptop", proj, "Intro", "out/video.mp4")]
+    return asyncio.run(run()), h
+
+
+def test_a_malformed_device_answer_ends_the_render_with_an_error_line(monkeypatch, tmp_path):
+    proj = _video_proj(tmp_path)
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": "lots", "data": ""})
+    assert lines[-1].startswith("error ValueError"), lines
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": "!!not base64"})
+    assert lines[-1].startswith("error "), lines
+    assert not (proj / "out" / "video.mp4").exists()
+
+
+def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
+    import asyncio
+    import os
+    import signal
+    import time
+    import pytest
+    from maxxing import cmd_video
+    from maxxing.devices import render as dr
+    proj = _video_proj(tmp_path)
+    pidf = tmp_path / "pid"
+    npx = tmp_path / "npx"
+    npx.write_text(f"#!/bin/sh\necho $$ > {pidf}\nexec sleep 30\n")
+    npx.chmod(0o755)
+    monkeypatch.setattr(cmd_video, "render_cmd", lambda *a: [str(npx)])
+    h = _RenderHub(lambda msg: {})
+    monkeypatch.setattr(dr, "hub", lambda: h)
+    monkeypatch.setattr(dr, "pick", lambda ref: {"id": "d1", "name": "laptop"})
+
+    async def main():
+        async def lines():
+            return [line async for line in dr.render("laptop", proj, "Intro", "out/video.mp4")]
+        t = asyncio.create_task(lines())
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if pidf.exists() and pidf.read_text().strip():
+                break
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+    asyncio.run(main())
+    pid = int(pidf.read_text())
+    for _ in range(20):
+        alive = os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z"
+        if not alive:
+            break
+        time.sleep(0.05)
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert not alive
+
+
+def test_the_cli_renders_here_when_no_computer_can_render(monkeypatch, tmp_path, capsys):
+    import asyncio
+    import io
+    import urllib.request
+    from maxxing import cmd_video
+    from maxxing.devices import render as dr
+    monkeypatch.setattr(dr, "pick", lambda ref: None)
+    monkeypatch.setattr(dr, "hub", lambda: _RenderHub(lambda msg: {}))
+
+    async def first():
+        return [line async for line in dr.render("auto", tmp_path, "Intro", "out/v.mp4")]
+    said = "\n".join(asyncio.run(first())).encode() + b"\n"     # what the server streams
+
+    class Answer(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Answer(said))
+    monkeypatch.setattr(dr, "local_token", lambda: "t" * 40)
+    assert cmd_video.render_on_device(tmp_path, "Intro", "out/v.mp4", "auto") is None
+    assert "failed" not in capsys.readouterr().out
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Answer(said))
+    assert cmd_video.render_on_device(tmp_path, "Intro", "out/v.mp4", "laptop") == 1    # a named one: say it
+
+
+def test_a_device_cannot_fill_the_disk_with_the_video(monkeypatch, tmp_path):
+    import base64
+    from maxxing.devices import render as dr
+    proj = _video_proj(tmp_path)
+    full = base64.b64encode(b"x" * dr.CHUNK).decode()
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 10 ** 13, "data": full})
+    assert lines[-1].startswith("error the video is too large"), lines
+    assert h.calls.count("file_read") == 1                      # refused before writing anything
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": full})
+    assert lines[-1].startswith("error the device sent more"), lines        # more than it announced
+    big = base64.b64encode(b"x" * (dr.CHUNK + 1)).decode()
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 10 ** 7, "data": big})
+    assert lines[-1].startswith("error the device sent more"), lines        # a chunk larger than asked
+    assert not (proj / "out" / "video.mp4").exists() and not list((proj / "out").iterdir())
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 7, "data": base64.b64encode(
+        b"MP4data"[msg["offset"]:msg["offset"] + 2]).decode()})
+    assert lines[-1].startswith("done ") and (proj / "out" / "video.mp4").read_bytes() == b"MP4data", lines

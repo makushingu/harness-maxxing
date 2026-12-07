@@ -23,7 +23,7 @@ import os
 import re
 import secrets
 import shutil
-import subprocess  # noqa: F401 - the tests patch subprocess.run (engines.quick runs it)
+import subprocess  # noqa: F401 - the tests patch subprocess.Popen (engines.quick runs it)
 import threading
 import time
 import unicodedata

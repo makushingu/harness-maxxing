@@ -81,10 +81,15 @@ def test_quick_calls_of_claude_code_on_openrouter_go_through_openrouter(mx, monk
     config.update_config(default_model="openrouter/z-ai/glm-4.6")
     seen: list = []
 
-    def run(cmd, **kw):
-        seen.append((cmd, kw["env"]))
-        return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ok", "total_cost_usd": 0}), "")
-    monkeypatch.setattr(subprocess, "run", run)
+    class Popen:
+        pid, returncode = 0, 0
+
+        def __init__(self, cmd, **kw):
+            seen.append((cmd, kw["env"]))
+
+        def communicate(self, input=None, timeout=None):
+            return json.dumps({"result": "ok", "total_cost_usd": 0}), ""
+    monkeypatch.setattr(subprocess, "Popen", Popen)
     for model in ("", "haiku", "sonnet", "claude-haiku-5-5"):            # titles, Team, memory review...
         r = engines.quick("hi", model=model)
         assert r["ok"] and r["model"] == "openrouter/z-ai/glm-4.6", (model, r)

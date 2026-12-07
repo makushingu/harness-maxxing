@@ -34,15 +34,18 @@ _busy: set[str] = set()
 
 
 def ask(sid: str, question: str) -> dict:
-    """-> {answer, cost_usd, duration_ms}. 409 when the session has no Claude thread yet or is already
+    """-> {answer, cost_usd, duration_ms}. 413 over QUESTION_MAX characters (never cut), 409 when the session has no Claude thread yet or is already
     answering a side question or its thread is on an engine without side questions (engines.CAPS `aside`), 429 when two side questions are running.
 
     `fresh` is only cleared when a turn ends: while the first turn of a thread runs (a new session, or the thread
     that follows a compaction) the thread is already on disk and can be asked about."""
     m = _require(sid)
-    question = (question or "").strip()[:QUESTION_MAX]
+    question = (question or "").strip()
     if not question:
         raise SessionError(400, "empty", "Empty question")
+    if len(question) > QUESTION_MAX:                    # never cut: the end would be lost without a word
+        raise SessionError(413, "too_long", f"Side question too long ({len(question)} characters, at most "
+                                            f"{QUESTION_MAX}): shorten it.")
     from .. import engines
     eng = engines.active(config.load_config())
     if not engines.caps(eng)["aside"]:
