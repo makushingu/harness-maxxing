@@ -457,7 +457,7 @@ class CliRelay:
             h = json.loads(first[1])
             argv = h.get("argv") if isinstance(h, dict) else None
             if (not isinstance(argv, list) or len(argv) > CLI_ARGS_MAX or not all(isinstance(a, str) for a in argv)
-                    or not hmac.compare_digest(str(h.get("token") or ""), self.token)):
+                    or not hmac.compare_digest(str(h.get("token") or "").encode(), self.token.encode())):
                 return
             cwd = h.get("cwd") if isinstance(h.get("cwd"), str) and os.path.isdir(h["cwd"]) else self.cwd
             if cwd.startswith("/tmp/") and not cwd.startswith(self.cwd.rstrip("/") + "/") and cwd != self.cwd:
@@ -515,7 +515,7 @@ class CliRelay:
                 t.join(timeout=5)
             with lock:
                 c.sendall(_frame(b"X", str(code if code >= 0 else 128 - code).encode()))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):          # a malformed frame (too deep a JSON): refused
             if p is not None:
                 _kill(p)
         finally:

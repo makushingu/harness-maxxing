@@ -456,3 +456,33 @@ def test_the_proxy_socket_cannot_be_swapped_from_inside(tmp_path):
     sh = ('ln -s /run/x "$MX_PROXY_SOCK.new" 2>/dev/null && echo linked; rm -f "$MX_PROXY_SOCK" 2>/dev/null '
           '&& echo removed; [ -S "$MX_PROXY_SOCK" ] && echo kept')
     assert _box(w, sh, topic) == ["kept"]
+
+
+def _relay_ask(r, header: bytes) -> bytes:
+    c = socket.socket(socket.AF_UNIX)
+    c.connect(r.path)
+    c.sendall(header + sandbox._frame(b"E", b""))
+    got = b""
+    try:
+        while (chunk := c.recv(65536)):
+            got += chunk
+    except ConnectionResetError:                            # closed before reading all it was sent: refused
+        pass
+    c.close()
+    return got
+
+
+def test_a_malformed_relay_frame_is_refused_without_a_traceback(tmp_path, monkeypatch):
+    import sys
+    import threading
+    crashed = []
+    monkeypatch.setattr(threading, "excepthook", lambda a: crashed.append(a.exc_type))
+    bin_dir, outside = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for body in (json.dumps({"token": "é", "argv": ["x"]}).encode(), b"[" * 200000):
+            assert _relay_ask(r, sandbox._frame(b"H", body)) == b""
+        time.sleep(0.3)
+    finally:
+        r.close()
+    assert crashed == [] and not (outside / "ran").exists()
