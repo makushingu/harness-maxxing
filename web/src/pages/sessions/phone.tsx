@@ -1,8 +1,8 @@
 // Phone: how the open sessions are reached, one session on screen in both modes.
 // The mode is picked by the Tabs / Zones switch of the header (ViewSwitch); each mode has its own way, never both:
 // - Tabs: a tap on the tabs button (top right, the number of open sessions in a square, as in a mobile browser) drops
-//   a menu of the open sessions under it: tap one to show it, its cross closes it, New session. A swipe made while
-//   reading changes nothing.
+//   a menu of the open sessions under it: tap one to show it, its cross closes it, New session; a long press on one opens
+//   its menu (Close, Close other tabs, Close the tabs above / below). A swipe made while reading changes nothing.
 // - Zones: no tabs button; the open sessions lie side by side and a sideways swipe drags the session under the finger
 //   and brings the next one in, while the app bar and the dots (where you are) stay still. Not from the edges of the
 //   screen: they belong to the system's back gesture (Android, iOS).
@@ -12,9 +12,10 @@ import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Session } from '@/lib/types'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
-import { Popover, PopoverAnchor, PopoverContent, Sensitive, StatusDot } from '@/components/ui'
+import { DropdownMenuItem, DropdownMenuSeparator, Popover, PopoverAnchor, PopoverContent, Sensitive, StatusDot, useContextMenu } from '@/components/ui'
 import { useSessionsUI, type Col } from './store'
 import { topicLabel } from './util'
+import { tabsToClose, type TabCloseCommand } from './tabClose'
 
 /** What the tabs button needs: given by the session layer (MobileOverlay). */
 export const PhoneTabs = React.createContext<{ sessions: Session[] | undefined; onPick: (c: Col) => void; onNew: () => void; openList: (from: HTMLElement) => void } | null>(null)
@@ -98,6 +99,18 @@ export function PhoneTabsMenu({ open, onOpenChange, anchor }: { open: boolean; o
     const h = el.offsetHeight
     el.animate([{ opacity: 1, height: `${h}px` }, { opacity: 0, height: '0px', marginTop: '-0.375rem' }], { duration: 180, easing: EASE_OUT, fill: 'forwards' }).onfinish = go
   }
+  // a long press on a row (a right click with a mouse): its menu; "right" / "left" of the bar are below / above here
+  const menu = useContextMenu()
+  const [menuKey, setMenuKey] = React.useState<string | null>(null)
+  const menuAt = cols.findIndex((c) => c.key === menuKey)
+  const menuCol = menuAt >= 0 ? cols[menuAt] : null
+  const closeMany = (keep: Col, cmd: TabCloseCommand) => {
+    const st = useSessionsUI.getState()
+    const keys = tabsToClose(st.cols.map((c) => c.key), keep.key, cmd)
+    const wasShown = !!st.focused && keys.includes(st.focused)
+    for (const k of keys) st.close(k)
+    if (wasShown) ctx.onPick(keep)
+  }
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverAnchor virtualRef={anchor as React.RefObject<{ getBoundingClientRect: () => DOMRect }>} />
@@ -106,6 +119,8 @@ export function PhoneTabsMenu({ open, onOpenChange, anchor }: { open: boolean; o
         sideOffset={4}
         aria-label={t('tabs.phone.title', { n: cols.length })}
         onOpenAutoFocus={(e) => e.preventDefault()}
+        // a tap in the row's menu (portaled outside the list) keeps the list open
+        onInteractOutside={(e) => e.target instanceof Element && e.target.closest('[data-testid="context-menu"]') && e.preventDefault()}
         className="flex max-h-[min(70dvh,32rem)] w-[min(21rem,calc(100vw-16px))] flex-col rounded-xl p-1.5"
         data-testid="phone-tabs-sheet"
       >
@@ -120,6 +135,17 @@ export function PhoneTabsMenu({ open, onOpenChange, anchor }: { open: boolean; o
                 key={c.key}
                 data-tab={c.key}
                 aria-current={on}
+                onContextMenu={(e) => {
+                  setMenuKey(c.key)
+                  menu.props.onContextMenu?.(e)
+                }}
+                onTouchStart={(e) => {
+                  setMenuKey(c.key)
+                  menu.props.onTouchStart?.(e)
+                }}
+                onTouchMove={menu.props.onTouchMove}
+                onTouchEnd={menu.props.onTouchEnd}
+                onTouchCancel={menu.props.onTouchCancel}
                 className={cn('flex min-h-12 items-center overflow-hidden rounded-lg transition-colors', on ? 'bg-primary/15' : 'active:bg-accent')}
               >
                 <button type="button" onClick={() => pick(c)} className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-1.5 pl-2.5 text-left outline-none focus-visible:underline">
@@ -160,6 +186,26 @@ export function PhoneTabsMenu({ open, onOpenChange, anchor }: { open: boolean; o
           </button>
         </div>
       </PopoverContent>
+      {open &&
+        menuCol &&
+        menu.menu(
+          <>
+            <DropdownMenuItem onSelect={() => close(menuCol)} data-testid="tab-menu-close">
+              {t('tabs.menu.close')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={cols.length < 2} onSelect={() => closeMany(menuCol, 'others')} data-testid="tab-menu-others">
+              {t('tabs.menu.closeOthers')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={menuAt <= 0} onSelect={() => closeMany(menuCol, 'left')} data-testid="tab-menu-left">
+              {t('tabs.menu.closeAbove')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={menuAt >= cols.length - 1} onSelect={() => closeMany(menuCol, 'right')} data-testid="tab-menu-right">
+              {t('tabs.menu.closeBelow')}
+            </DropdownMenuItem>
+          </>,
+          { className: 'min-w-52' },
+        )}
     </Popover>
   )
 }

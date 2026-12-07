@@ -1,6 +1,7 @@
 // Tabs mode (Sessions page, per browser; the default): one session on screen, the open sessions as chips above it.
 // A chip shows its session (and whether it works, waits for you or failed); click it, Alt+←/→ or swipe on a phone to
-// change (a phone: the tabs button, phone.tsx); its cross closes the session; drag a chip (a phone: press, then move) to change the order of the open
+// change (a phone: the tabs button, phone.tsx); its cross closes the session; a right click on a chip (a phone: press, then lift without
+// moving) opens its menu: Close, Close other tabs, Close tabs to the right / left; drag a chip (a phone: press, then move) to change the order of the open
 // sessions (Zones follows it: a session moved out of a stack gets its own column). The other mode, Zones, shows the
 // sessions side by side.
 import * as React from 'react'
@@ -8,10 +9,11 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Session } from '@/lib/types'
-import { Button, Sensitive, StatusDot, Tooltip } from '@/components/ui'
+import { Button, DropdownMenuItem, DropdownMenuSeparator, Sensitive, StatusDot, Tooltip, useContextMenu } from '@/components/ui'
 import { useSessionsUI, type Col } from './store'
 import { topicLabel } from './util'
 import { useTabIndicator } from './tabMotion'
+import { tabsToClose, type TabCloseCommand } from './tabClose'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
 
 /** Shown first by "Next waiting": a session that finished and was not read, or stopped on an error. */
@@ -119,8 +121,24 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
       bar.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(c.key)}"]`)?.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE_OUT })
     }
   }, [cols])
+  // Close several at once (the chip's menu): no fold animation; the session on screen, if it goes, gives way to `keep`.
+  const closeMany = (keep: Col, cmd: TabCloseCommand) => {
+    const st = useSessionsUI.getState()
+    const keys = tabsToClose(st.cols.map((c) => c.key), keep.key, cmd)
+    const wasShown = !!st.focused && keys.includes(st.focused)
+    for (const k of keys) st.close(k)
+    if (wasShown) onPick(keep)
+  }
+  // One menu for the bar (right click on a chip; a phone: press, then lift without moving - a press that moves drags)
+  const ctx = useContextMenu({ touch: false })
+  const [menuKey, setMenuKey] = React.useState<string | null>(null)
+  const menuAt = cols.findIndex((c) => c.key === menuKey)
+  const menuCol = menuAt >= 0 ? cols[menuAt] : null
   const waiting = cols.filter((c) => c.key !== focused && c.kind === 'session' && waits(byId.get(c.id)))
-  const { drag, startDrag, dragged } = useTabDrag(bar)
+  const { drag, startDrag, dragged } = useTabDrag(bar, (key, x, y) => {
+    setMenuKey(key)
+    ctx.openAt(x, y)
+  })
 
   if (!cols.length) return null
   return (
@@ -152,7 +170,11 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               )}
               data-tab={c.key}
               onPointerDown={(e) => startDrag(e, c.key)}
-              onContextMenu={(e) => drag && e.preventDefault()}
+              onContextMenu={(e) => {
+                if (drag) return e.preventDefault()
+                setMenuKey(c.key)
+                ctx.props.onContextMenu?.(e)
+              }}
               style={drag?.key === c.key ? { transform: `translateX(${drag.dx}px)`, zIndex: 30 } : undefined}
             >
               {drag?.over?.key === c.key && <span aria-hidden className={cn('pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary', drag.over.side === 'left' ? '-left-[3px]' : '-right-[3px]')} />}
@@ -183,6 +205,25 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
           )
         })}
       </div>
+      {menuCol &&
+        ctx.menu(
+          <>
+            <DropdownMenuItem onSelect={() => close(menuCol)} data-testid="tab-menu-close">
+              {t('tabs.menu.close')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={cols.length < 2} onSelect={() => closeMany(menuCol, 'others')} data-testid="tab-menu-others">
+              {t('tabs.menu.closeOthers')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={menuAt >= cols.length - 1} onSelect={() => closeMany(menuCol, 'right')} data-testid="tab-menu-right">
+              {t('tabs.menu.closeRight')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={menuAt <= 0} onSelect={() => closeMany(menuCol, 'left')} data-testid="tab-menu-left">
+              {t('tabs.menu.closeLeft')}
+            </DropdownMenuItem>
+          </>,
+          { className: 'min-w-52' },
+        )}
       {waiting.length > 0 && (
         <Tooltip content={t('tabs.nextWaitingTip')}>
           <Button variant="ghost" size="sm" onClick={() => onPick(waiting[0])} className="shrink-0 gap-1.5 tabular-nums" data-testid="tabs-next-waiting">
@@ -198,8 +239,9 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
 type TabDrag = { key: string; dx: number; over: { key: string; side: 'left' | 'right' } | null }
 
 /** Drag a chip to another place in the bar: with a mouse once it moved 5 px, with a finger after a press of 350 ms
- *  without moving (a quick swipe still scrolls the bar). The drop puts the session beside the chip under the pointer. */
-function useTabDrag(bar: React.RefObject<HTMLDivElement | null>) {
+ *  without moving (a quick swipe still scrolls the bar). The drop puts the session beside the chip under the pointer.
+ *  A finger that presses and lifts without moving calls `onHold` (the chip's menu) instead. */
+function useTabDrag(bar: React.RefObject<HTMLDivElement | null>, onHold: (key: string, x: number, y: number) => void) {
   const [drag, setDrag] = React.useState<TabDrag | null>(null)
   const justDragged = React.useRef(false)
   const startDrag = (e: React.PointerEvent, key: string) => {
@@ -247,8 +289,11 @@ function useTabDrag(bar: React.RefObject<HTMLDivElement | null>) {
       window.removeEventListener('pointercancel', end)
       window.removeEventListener('touchmove', hold)
       if (active && ev?.type === 'pointerup') {
-        const o = over(ev.clientX)
-        if (o) useSessionsUI.getState().moveBeside(key, o.key, o.side)
+        if (!mouse && Math.hypot(ev.clientX - x0, ev.clientY - y0) <= 8) onHold(key, ev.clientX, ev.clientY)
+        else {
+          const o = over(ev.clientX)
+          if (o) useSessionsUI.getState().moveBeside(key, o.key, o.side)
+        }
       }
       setDrag(null)
       if (active) window.setTimeout(() => (justDragged.current = false), 0)
