@@ -3216,42 +3216,78 @@ def _drain_safe(path: str) -> int:
 # day); a run of the agent's own schedule is left to its cron job (retry_plan), never retried twice. The retry goes on
 # in the same session (its context, its outside mark) with LIMIT_RETRY_TEXT, when the agent's guards let it
 # (retry_limits, server loop): held budget = it waits; switched off, budget, rate = dropped (said in the thread).
+# One entry per stopped session (a list; an older state held one dict): a message sent to the agent while it waits
+# (a run in a new session, stopped too) gets its own retry instead of replacing the first one.
 LIMIT_RETRY_TRIGGER = "limit-retry"
 LIMIT_RETRY_TEXT = ("Claude's usage limit stopped your previous turn before it ended. The limit has reset: carry on "
                     "with the task above where you stopped.")
+LIMIT_RETRY_KEEP = 20             # stopped sessions kept per agent (the oldest dropped past it)
 _limit_waiting: set[str] = set()   # agents with a planned retry (seeded from their state at the first retry_limits)
 _limit_seeded = False
 
 
+def _limit_entries(st: dict) -> list[dict]:
+    """The planned retries of an agent's state, one per stopped session (an older state kept one dict)."""
+    e = st.get("limit_retry")
+    if isinstance(e, dict):
+        return [e]
+    return [x for x in e if isinstance(x, dict)] if isinstance(e, list) else []
+
+
+def _put_limit_entries(st: dict, entries: list[dict]) -> None:
+    over = len(entries) - LIMIT_RETRY_KEEP
+    if over > 0:                        # the oldest started ones go first, then the oldest waiting ones
+        drop = {id(e) for e in [e for e in entries if e.get("fired")][:over]}
+        entries = [e for e in entries if id(e) not in drop][-LIMIT_RETRY_KEEP:]
+    if entries:
+        st["limit_retry"] = entries
+    else:
+        st.pop("limit_retry", None)
+
+
 def _plan_limit_retry(path: str, sid: str, ok: bool, text: str, error: str, env: dict) -> None:
+    """Plans the retry of the session `sid` stopped by the usage limit. Each stopped session has its own entry: a
+    message the owner sent to the agent while it waited for the reset (a run in a new session) does not replace the
+    retry of the first one."""
     from . import crons
     with _lock:
         st = _read_state(path)
-        prev = st.get("limit_retry") if isinstance(st.get("limit_retry"), dict) else None
-        same = bool(prev and prev.get("session") == sid)
+        entries = _limit_entries(st)
+        prev = next((e for e in entries if e.get("session") == sid), None)
+        others = [e for e in entries if e.get("session") != sid]
+        same = prev is not None
         why = None if ok else crons.classify_failure(text, error)
         if why != "limit" or env.get("MAXXING_CRON_ID"):
             if same and prev.get("fired"):            # the retry ended (done, or failed another way): over
-                st.pop("limit_retry", None)
+                _put_limit_entries(st, others)
                 _write_state(path, st)
             return
         attempt = int(prev.get("attempt") or 1) + 1 if same and prev.get("fired") else 1
         now = time.time()
         at = crons.limit_retry_at(text, now) if attempt <= crons.MAX_RETRIES else None
         if not at:
-            if prev is not None and (same or prev.get("fired")):
-                st.pop("limit_retry", None)
+            if same:
+                _put_limit_entries(st, others)
                 _write_state(path, st)
             return
-        st["limit_retry"] = {"at": at, "session": sid, "attempt": attempt}
+        _put_limit_entries(st, others + [{"at": at, "session": sid, "attempt": attempt}])
         _write_state(path, st)
         _limit_waiting.add(path)
     post(path, "note", f"Claude's usage limit stopped this run: it starts again by itself at {_local(at)}.",
          status="limit_retry", session=sid, at_retry=at)
 
 
+def _due_at(e: dict) -> float:
+    try:
+        return float(e.get("at") or 0)
+    except (TypeError, ValueError):
+        return 0.0                                      # a damaged entry: dropped, not raised on every pass
+
+
 def retry_limits(now: float | None = None) -> int:
-    """Server loop: start the runs whose usage limit has reset (see _plan_limit_retry). Returns the runs started."""
+    """Server loop: start the runs whose usage limit has reset (see _plan_limit_retry). Returns the runs started.
+    An agent with several stopped sessions starts them one at a time (oldest reset first): the one started holds the
+    agent's budget, the next one starts at a later pass, once it is given back."""
     global _limit_seeded
     from . import crons
     from .sessions import service
@@ -3264,40 +3300,42 @@ def retry_limits(now: float | None = None) -> int:
             with _lock:
                 now_ = time.time() if now is None else now
                 st = _read_state(path)
-                e = st.get("limit_retry")
-                if not isinstance(e, dict) or e.get("fired"):
+                entries = _limit_entries(st)
+                waiting = sorted((e for e in entries if not e.get("fired")), key=_due_at)
+                if not waiting:
                     _limit_waiting.discard(path)
                     continue
-                try:
-                    at = float(e.get("at") or 0)
-                except (TypeError, ValueError):
-                    at = 0.0                            # a damaged entry: dropped below, not raised on every pass
-                if at > now_:
-                    continue
-                sid = str(e.get("session") or "")
-                reason = "gone" if not at or not crons.limit_retry_on() or now_ - at > crons.CATCH_UP_WINDOW_S \
-                    or not exists(path) or not service.session_exists(sid) else gate(path)
-                if reason == "busy":
-                    continue                            # a run holds the budget: tried again at the next pass
-                if reason:
-                    st.pop("limit_retry", None)
-                    _write_state(path, st)
+                for e in waiting:
+                    at = _due_at(e)
+                    if at > now_:
+                        break                           # sorted: the others are later
+                    sid = str(e.get("session") or "")
+                    reason = "gone" if not at or not crons.limit_retry_on() or now_ - at > crons.CATCH_UP_WINDOW_S \
+                        or not exists(path) or not service.session_exists(sid) else gate(path)
+                    if reason == "busy":
+                        break                           # a run holds the budget: tried again at the next pass
+                    if reason:
+                        entries = [x for x in entries if x is not e]
+                        _put_limit_entries(st, entries)
+                        _write_state(path, st)
+                        if reason not in ("gone", "missing"):
+                            post(path, "skip", SKIP_TEXT.get(reason, reason), trigger=LIMIT_RETRY_TRIGGER,
+                                 reason=reason, source="usage limit", session=sid)
+                        continue
+                    mid = _secrets.token_hex(6)
+                    service.send_message(sid, LIMIT_RETRY_TEXT, source="agent", ref=f"agent-run:{mid}",
+                                         sender={"kind": "system"})
+                    with _edit_state(path) as st2:      # marked first: a failure below never sends it twice (paid)
+                        _put_limit_entries(st2, [{**x, "fired": True} if x.get("session") == sid else x
+                                                 for x in _limit_entries(st2)])
+                    _hold_left(path, load(path), sid)
+                    _snapshot(path, sid)
+                    post(path, "run", "Started again after the usage limit.", id=mid, trigger=LIMIT_RETRY_TRIGGER,
+                         source="usage limit", session=sid, attempt=int(e.get("attempt") or 1) + 1)
+                    n += 1
+                    break                               # one run at a time: it holds the agent's budget
+                if not any(not x.get("fired") for x in _limit_entries(_read_state(path))):
                     _limit_waiting.discard(path)
-                    if reason not in ("gone", "missing"):
-                        post(path, "skip", SKIP_TEXT.get(reason, reason), trigger=LIMIT_RETRY_TRIGGER,
-                             reason=reason, source="usage limit", session=sid)
-                    continue
-                mid = _secrets.token_hex(6)
-                service.send_message(sid, LIMIT_RETRY_TEXT, source="agent", ref=f"agent-run:{mid}",
-                                     sender={"kind": "system"})
-                with _edit_state(path) as st:           # marked first: a failure below never sends it twice (paid)
-                    st["limit_retry"] = {**e, "fired": True}
-                _limit_waiting.discard(path)
-                _hold_left(path, load(path), sid)
-                _snapshot(path, sid)
-                post(path, "run", "Started again after the usage limit.", id=mid, trigger=LIMIT_RETRY_TRIGGER,
-                     source="usage limit", session=sid, attempt=int(e.get("attempt") or 1) + 1)
-                n += 1
         except Exception:  # noqa: BLE001
             log.exception("agent %s: usage limit retry", path)
     return n
