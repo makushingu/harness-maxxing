@@ -486,3 +486,16 @@ def test_a_malformed_relay_frame_is_refused_without_a_traceback(tmp_path, monkey
     finally:
         r.close()
     assert crashed == [] and not (outside / "ran").exists()
+
+
+def test_the_relay_never_runs_a_command_in_the_servers_tmp(tmp_path):
+    import sys
+    bin_dir, _ = _fake_cli(tmp_path)
+    r = sandbox.CliRelay(str(bin_dir / "maxxing"), {"PATH": "/usr/bin:/bin"}, str(tmp_path), sys.executable)
+    try:
+        for cwd in ("/tmp", "/tmp/", "//tmp"):
+            got = _relay_ask(r, sandbox._frame(b"H", json.dumps({"token": r.token, "argv": ["ok"], "cwd": cwd})
+                                               .encode()))
+            assert f"cwd={tmp_path}".encode() in got, cwd             # inside, /tmp is the sandbox's own
+    finally:
+        r.close()

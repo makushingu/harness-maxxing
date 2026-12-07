@@ -460,7 +460,8 @@ class CliRelay:
                     or not hmac.compare_digest(str(h.get("token") or "").encode(), self.token.encode())):
                 return
             cwd = h.get("cwd") if isinstance(h.get("cwd"), str) and os.path.isdir(h["cwd"]) else self.cwd
-            if cwd.startswith("/tmp/") and not cwd.startswith(self.cwd.rstrip("/") + "/") and cwd != self.cwd:
+            real, own = os.path.realpath(cwd), os.path.realpath(self.cwd)
+            if _under(real, ["/tmp"]) and not _under(real, [own]):
                 cwd = self.cwd                               # inside, /tmp is the sandbox's own
             name = h.get("mcp") or ""
             if name:                                         # one of the turn's MCP servers, nothing else
