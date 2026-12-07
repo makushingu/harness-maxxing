@@ -1,12 +1,13 @@
 """`maxxing video new DIR` / `maxxing video render DIR` / `maxxing video status` / `maxxing pdf IN.html OUT.pdf`.
 
-Videos are made with Frame Maxxing (`fm`, a git clone in <state>/tools/frame-maxxing, deps.py): one HTML page per
-film, rendered with the server's Chromium; each finished render is posted to the feed (`maxxing video rendered`,
-fm's FM_ON_RENDER). Remotion stays for `--remotion` projects: prepared once in <state>/tools/remotion (node_modules,
-~700 MB), every Remotion project links its node_modules there. The same Chromium prints HTML to PDF.
+Videos are made with Remotion by default: prepared once in <state>/tools/remotion (node_modules, ~700 MB), every
+Remotion project links its node_modules there. Frame Maxxing on request (`--fm`; `fm`, a git clone in
+<state>/tools/frame-maxxing, deps.py): one HTML page per film, rendered with the server's Chromium; each finished
+render is posted to the feed (`maxxing video rendered`, fm's FM_ON_RENDER). The same Chromium prints HTML to PDF.
 """
 from __future__ import annotations
 
+import argparse
 import os
 import shlex
 import shutil
@@ -234,9 +235,10 @@ def rendered() -> int:
 
 def _configure_video(p) -> None:
     sub = p.add_subparsers(dest="video_cmd", required=True)
-    n = sub.add_parser("new", help="create a video project: Frame Maxxing (`fm new`), or Remotion with --remotion")
+    n = sub.add_parser("new", help="create a video project: Remotion (default), or Frame Maxxing with --fm")
     n.add_argument("dir", help="folder to create, e.g. projects/acme/topics/blog/videos/launch")
-    n.add_argument("--remotion", action="store_true", help="a Remotion (React) project linked to the shared install")
+    n.add_argument("--fm", action="store_true", help="a Frame Maxxing project (`fm new`) instead of Remotion")
+    n.add_argument("--remotion", action="store_true", help=argparse.SUPPRESS)   # Remotion is the default now: kept for old scripts
     sub.add_parser("status", help="Node.js / Frame Maxxing / Remotion / headless browser on this server")
     sub.add_parser("rendered", help="post the render fm just finished to the feed (fm's FM_ON_RENDER)")
     r = sub.add_parser("render", help="render a video project with the background priority (`maxxing heavy`)")
@@ -276,7 +278,7 @@ def _video(a) -> int:
             elif a.device != "auto":
                 print("Devices are off (Settings -> Features): rendering on this server")
         return render(project, a.id, a.out)
-    if not a.remotion:
+    if a.fm and not a.remotion:
         d = new_fm_project(Path(a.dir).expanduser())
         q = shlex.quote(str(d))
         print(f"Video project ready: {d} (Frame Maxxing: edit index.html, skill frame-maxxing)")

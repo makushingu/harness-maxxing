@@ -6,7 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
-- **Frame Maxxing makes your videos.** Ask for a video, an animation, a short, a trailer, music or sound effects: Claude now uses [Frame Maxxing](https://github.com/makushingu/frame-maxxing) (the `fm` command, installed with the other tools): the film is one HTML page with its own score, sound effects, voice and captions, checked and measured (loudness, flashes, black frames, cuts) before you see it, and it also edits your own footage. Each finished render lands in the Notifications feed with a link that opens it in Files. `maxxing video new DIR` makes a Frame Maxxing project; Remotion is still there when you ask for it (`maxxing video new --remotion DIR`), and your Remotion projects render as before.
+- **Frame Maxxing for videos, music and sound.** [Frame Maxxing](https://github.com/makushingu/frame-maxxing) (the `fm` command) is installed with the other tools: a film written as one HTML page with its own score, sound effects, voice and captions, checked and measured (loudness, flashes, black frames, cuts) before you see it; it also edits your own footage. Each finished render lands in the Notifications feed with a link that opens it in Files. Videos are still made with Remotion by default (`maxxing video new DIR`); Claude uses Frame Maxxing when you ask for it by name, for music, sound effects, captions or an edit of your footage (`maxxing video new --fm DIR`).
 
 Changed:
 - **The anonymous count sees an update right away.** After an update, the server sends its new version within a minute instead of at the next daily signal, so the version counts of the installations stay current.

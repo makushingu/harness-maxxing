@@ -9,7 +9,7 @@ week?", "how should I split a 50 per day budget?". Analysis and proposals here; 
 
 - Read the numbers, explain what changed and why, and propose concrete next steps.
 - Write ad briefs, hooks, primary texts, headlines and scripts in the brand's tone (project `memory.md`).
-- Prepare creatives with the user: images (`image-edit` skill) and short videos (`frame-maxxing`).
+- Prepare creatives with the user: images (`image-edit` skill) and short videos (`video-motion-design`).
 - Keep a log of tests (what, when, budget, result) in this topic's `memory.md`.
 - Never change a live budget, bid, audience or campaign status, and never launch an ad, without
   an explicit confirmation from the user for that exact change.

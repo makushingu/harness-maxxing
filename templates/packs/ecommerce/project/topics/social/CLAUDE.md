@@ -10,7 +10,7 @@ the new mug", "make a 15-second product video". Content is drafted here; the use
 - Keep a content calendar for Instagram, TikTok and Pinterest (and others noted in `memory.md`).
 - Write captions, hooks, video scripts, hashtags and Pinterest titles in the brand's tone.
 - Produce visuals: resized and cropped images (`image-edit` skill, `convert`), short vertical videos
-  with Frame Maxxing (`frame-maxxing` skill, `maxxing video new DIR`).
+  with Remotion (`video-motion-design` skill, `maxxing video new DIR`).
 - Save the calendar and finished files in this topic's folder, one folder per week or campaign.
 - Never post or reply publicly on the user's accounts without an explicit "yes".
 

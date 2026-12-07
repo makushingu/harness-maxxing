@@ -154,9 +154,11 @@ def test_video_new_makes_a_frame_maxxing_project_and_remotion_on_request(mx, tmp
     assert (d / "index.html").is_file() and not cmd_video.is_remotion(d)
     with pytest.raises(SystemExit, match="not empty"):
         cmd_video.new_fm_project(d)
-    with pytest.raises(SystemExit, match="Remotion is not prepared"):  # --remotion: the old path, unchanged
-        from maxxing import cli
-        cli.main(["video", "new", "--remotion", str(tmp_path / "r")])
+    from maxxing import cli
+    for args in ([], ["--remotion"]):  # Remotion is the default; --remotion kept for old scripts
+        with pytest.raises(SystemExit, match="Remotion is not prepared"):
+            cli.main(["video", "new", *args, str(tmp_path / "r")])
+    assert cli.main(["video", "new", "--fm", str(tmp_path / "film2")]) == 0 and (tmp_path / "film2" / "index.html").is_file()
 
 
 def test_video_render_picks_fm_or_remotion(mx, monkeypatch, tmp_path):
@@ -191,3 +193,11 @@ def test_rendered_posts_the_film_to_the_feed_with_a_files_link(mx, monkeypatch, 
     assert ev["title"] == "Video rendered: launch-v2.mp4" and ev["source"] == "video"
     assert ev["body"] == "4.2 MB, 20.0 s, -14.1 LUFS"
     assert ev["url"] == "/files?path=%2Froot%2Fmaxxing%2Fprojects%2Facme%2Ftopics%2Fblog%2Fvideos%2Flaunch%20%26%20co%2Fout%2Flaunch-v2.mp4"
+
+
+def test_the_frame_maxxing_skill_is_narrowed_so_remotion_stays_the_default():
+    from maxxing import cmd_core
+    src = "---\nname: frame-maxxing\ndescription: Use when asked for any motion graphics video.\n---\nbody\n"
+    out = cmd_core._skill_text("frame-maxxing", src)
+    assert cmd_core.FM_DESCRIPTION in out and "any motion graphics" not in out and out.endswith("---\nbody\n")
+    assert cmd_core._skill_text("image-edit", src) == src

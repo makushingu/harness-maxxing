@@ -49,7 +49,7 @@ the same name is never replaced. See [Memory](memory#learning-by-itself-what-age
 | `maxxing-devices` | you want Claude to do something on your computer or phone, add a device, or a device is offline, view only or on the wrong screen |
 | `maxxing-extension` | you want a dashboard widget (Card, or HTML: a game, a canvas) or a custom page |
 | `maxxing-customize` | you want to change the product itself, or an update reports that your customizations need adapting |
-| `frame-maxxing` | you ask for a video, an animation, a short / reel, a trailer, music, sound effects, captions or an edit of your footage (see [Videos, PDFs and images](tools)) |
+| `frame-maxxing` | you ask for Frame Maxxing by name, music, sound effects, captions or an edit of your footage (videos are made with Remotion by default, see [Videos, PDFs and images](tools)) |
 | `video-motion-design` | you ask for a Remotion (React) video by name |
 | `pdf-document` | you ask for a PDF: a quote, an invoice, a report, a guide |
 | `image-edit` | you want images resized, converted, compressed or batch-processed |

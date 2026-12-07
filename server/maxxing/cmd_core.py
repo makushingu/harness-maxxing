@@ -210,6 +210,19 @@ def _fm_skill_dir() -> Path | None:
     return d if (d / "SKILL.md").is_file() else None
 
 
+# Remotion is the default video tool: the skill of the Frame Maxxing clone says "any video", Harness narrows it
+FM_DESCRIPTION = ("description: Make a video with Frame Maxxing (`fm`): one HTML page rendered to MP4 with music, "
+                  "sound effects, voice and captions, or an edit of footage (`fm cut`). Use ONLY when the user asks "
+                  "for Frame Maxxing / fm or works in an existing Frame Maxxing project (index.html made by `fm new`); "
+                  "every other video is made with Remotion (skill video-motion-design).")
+
+
+def _skill_text(name: str, text: str) -> str:
+    if name != FM_SKILL:
+        return text
+    return re.sub(r"(?m)^description:.*$", lambda _m: FM_DESCRIPTION, text, count=1)
+
+
 def skill_source(name: str) -> Path:
     return (_fm_skill_dir() or config.SKILLS_DIR / name) if name == FM_SKILL else config.SKILLS_DIR / name
 
@@ -254,6 +267,8 @@ def install_skills() -> dict:
             shutil.rmtree(dst)
         shutil.copytree(skill_source(n), dst, ignore=shutil.ignore_patterns(".git"))
         _render_skill_tree(dst, variables)
+        if n == FM_SKILL and (dst / "SKILL.md").is_file():
+            (dst / "SKILL.md").write_text(_skill_text(n, (dst / "SKILL.md").read_text(encoding="utf-8")), encoding="utf-8")
         installed.append(n)
     for n in sorted(previous - set(names)):
         dst = dst_root / n
@@ -271,7 +286,8 @@ def skills_status() -> list[dict]:
         src, dst = skill_source(n) / "SKILL.md", skills_target() / n / "SKILL.md"
         state = "missing" if not dst.is_file() else (
             "ok" if dst.read_text(encoding="utf-8", errors="replace")
-            == render_template(src.read_text(encoding="utf-8", errors="replace"), variables) else "outdated")
+            == _skill_text(n, render_template(src.read_text(encoding="utf-8", errors="replace"), variables))
+            else "outdated")
         out.append({"name": n, "state": state})
     return out
 
