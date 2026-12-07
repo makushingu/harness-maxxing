@@ -1014,8 +1014,9 @@ class Created:
         return gone
 
 
-def _links_on(path: str) -> set[tuple[str, str]]:
-    """The symbolic links among `path` and its parents, with where they point."""
+def _links_on(path: str, depth: int = 0) -> set[tuple[str, str]]:
+    """The symbolic links among `path` and its parents, with where they point, and those on the way of their targets
+    (a link that was already there whose target folder the turn replaced with a link of its own)."""
     out: set[tuple[str, str]] = set()
     cur = "/"
     for part in path.strip("/").split("/"):
@@ -1024,9 +1025,12 @@ def _links_on(path: str) -> set[tuple[str, str]]:
         cur = os.path.join(cur, part)
         if os.path.islink(cur):
             try:
-                out.add((cur, os.readlink(cur)))
+                to = os.readlink(cur)
             except OSError:
-                pass
+                continue
+            out.add((cur, to))
+            if depth < 40:                                   # a loop of links: the kernel stops at 40 too
+                out |= _links_on(os.path.join(os.path.dirname(cur), to), depth + 1)
     return out
 
 

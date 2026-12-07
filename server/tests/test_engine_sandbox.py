@@ -599,3 +599,17 @@ def test_the_sweep_never_follows_a_link_the_turn_made(tmp_path):
     made = sandbox.Created({"deny_write": [str(tmp_path / "ws" / "s.json")]})
     (real / "s.json").write_text("{}")
     assert made.sweep() == [str(tmp_path / "ws" / "s.json")] and not (real / "s.json").exists()
+
+
+def test_the_sweep_never_follows_a_swapped_target_of_a_link_already_there(tmp_path):
+    """A link that was there before the turn (ws/a -> ws/real) is followed, but not once the turn replaced the folder
+    it points to with a link of its own (ws/real -> a folder outside): the sweep would remove files there."""
+    ws, outside = tmp_path / "ws", tmp_path / "outside"
+    (ws / "real").mkdir(parents=True)
+    outside.mkdir()
+    (ws / "a").symlink_to(ws / "real")
+    (outside / "victim.json").write_text("{}")
+    made = sandbox.Created({"deny_write": [str(ws / "a" / "*.json")]})
+    (ws / "real").rmdir()
+    (ws / "real").symlink_to(outside)
+    assert made.sweep() == [] and (outside / "victim.json").exists()
