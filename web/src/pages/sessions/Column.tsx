@@ -499,7 +499,10 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
       return // already shown as a toast; the messages stay in the queue
     }
     usePending.getState().clearQueued(sid)
-    aside.start(r.messages.map((m) => [m.text, ...m.attachments.map((a) => `- ${a}`)].filter(Boolean).join('\n')).join('\n\n'))
+    // the queue is already emptied: a question refused or failed puts its messages back in the composer, not lost
+    const back = () =>
+      composer.current?.bringBack({ text: r.messages.map((m) => m.text).filter(Boolean).join('\n\n'), quotes: [], attachments: r.messages.flatMap((m) => m.attachments) })
+    aside.start(r.messages.map((m) => [m.text, ...m.attachments.map((a) => `- ${a}`)].filter(Boolean).join('\n')).join('\n\n'), back)
   }
   const compact = useCompactSession()
   const handoff = useHandoffSession()

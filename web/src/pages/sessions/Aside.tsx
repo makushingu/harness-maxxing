@@ -60,7 +60,8 @@ const patch = (sid: string, id: number, p: Partial<Aside>) => {
 export function useAside(sid: string) {
   const aside = useAsides((s) => s.bySid[sid] ?? null)
   const start = React.useCallback(
-    (question: string) => {
+    // `onFail`: the question was refused or failed (413 too long, 409, 429, 504...) - its text is given back.
+    (question: string, onFail?: () => void) => {
       const q = question.trim()
       if (!q) return
       const id = ++seq
@@ -69,7 +70,10 @@ export function useAside(sid: string) {
       api
         .post<{ answer: string; cost_usd: number; duration_ms: number }>(`/api/sessions/${seg(sid)}/ask`, { question: q })
         .then((d) => patch(sid, id, { answer: d.answer, ms: d.duration_ms }))
-        .catch((e) => patch(sid, id, { error: errorMessage(e) }))
+        .catch((e) => {
+          patch(sid, id, { error: errorMessage(e) })
+          onFail?.()
+        })
         .finally(() =>
           useAsides.setState((s) => {
             const asking = { ...s.asking }

@@ -668,6 +668,23 @@ def test_a_side_question_over_the_limit_is_refused_not_cut(client, monkeypatch):
     assert r.status_code == 200 and asked == ["x" * (aside.QUESTION_MAX - 3) + "END"]
 
 
+def test_queued_messages_asked_as_a_side_question_come_back_when_it_fails():
+    """The side question takes the queue (server and client) before /ask: a 413 / 409 / 429 / 504 lost the messages.
+    A failed /ask now puts them back in the composer (web sources, no browser here)."""
+    import re
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "web" / "src" / "pages" / "sessions"
+    side = (web / "Aside.tsx").read_text(encoding="utf-8")
+    start = side[side.index("const start = React.useCallback"):side.index("const close = React.useCallback")]
+    assert re.search(r"\(question: string, onFail\?: \(\) => void\)", start)
+    assert re.search(r"\.catch\(\(e\) => \{[^}]*error: errorMessage\(e\)[^}]*\}\)\s*onFail\?\.\(\)", start)
+    col = (web / "Column.tsx").read_text(encoding="utf-8")
+    on_ask = col[col.index("const onAsk = async"):col.index("const compact = useCompactSession")]
+    back = re.search(r"const back = \(\) =>\s*composer\.current\?\.bringBack\(\{ text: r\.messages[^\n]*"
+                     r"attachments: r\.messages\.flatMap\(\(m\) => m\.attachments\)", on_ask)
+    assert back and re.search(r"aside\.start\([\s\S]*, back\)\n", on_ask)
+
+
 def test_side_question_timeout_stops_the_children_of_claude_too(client, tmp_path, monkeypatch):
     """On a timeout the whole process group goes: MCP servers and shells Claude started are not left orphaned."""
     import os
