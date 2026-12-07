@@ -444,7 +444,8 @@ def _signature() -> tuple:
 def scan(only_if_stale: bool = False) -> list[Extension]:
     """(Re)load every extension folder. Blocking (imports user code). `only_if_stale` (the hot reload): requests that
     saw the same change and waited behind the first one's rescan get its registry instead of importing everything
-    again, and only the folders whose files changed are reloaded (the others keep their module and cached card)."""
+    again, and only the folders whose files changed or in error are reloaded (the others keep their module and cached
+    card)."""
     global _scanned, _last_sig
     exts: dict[str, Extension] = {}
     r = root()
@@ -454,7 +455,8 @@ def scan(only_if_stale: bool = False) -> list[Extension]:
             if only_if_stale and _scanned and sig == _last_sig:
                 return list(_registry.values())
             same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
-            keep = {e[0]: _registry[e[0]] for e in same}
+            # one in error is loaded again: a failure may have passed (an import over the deadline, a missing file)
+            keep = {e[0]: _registry[e[0]] for e in same if not _registry[e[0]].error}
         if r.is_dir():
             for d in _folders(r):
                 exts[d.name] = keep.get(d.name) or _load_one(d)

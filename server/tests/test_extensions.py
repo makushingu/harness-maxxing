@@ -381,6 +381,22 @@ def test_api_rewritten_with_the_same_size_in_the_same_second_is_reloaded(client,
     assert extensions.get("same").module.card(None)["title"] == "v2"
 
 
+def test_an_extension_in_error_is_retried_by_the_next_hot_reload(client, org, monkeypatch):
+    """An import over the deadline once is loaded again when any extension changes, not kept in error."""
+    import os
+    monkeypatch.setattr(extensions, "IMPORT_TIMEOUT_S", 0.3)
+    gate = org.ws / "slow.flag"
+    gate.write_text("1")
+    _ext(org, "slow", {"type": "widget"},
+         f"import os, time\nif os.path.exists({str(gate)!r}):\n    time.sleep(1)\ndef card(ctx):\n    return {{}}\n")
+    other = _ext(org, "other", {"type": "widget"}, "def card(ctx):\n    return {'title': 'v1'}\n")
+    assert "to load" in (extensions.get("slow").error or "")
+    gate.unlink()
+    st = (other / "manifest.json").stat()
+    os.utime(other / "manifest.json", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert extensions.get("slow").error is None
+
+
 def test_a_folder_name_ending_with_a_newline_is_refused(client, org):
     _ext(org, "abc\n", {"type": "widget"}, "def card(ctx):\n    return {}\n")
     ext = next(e for e in extensions.all_extensions() if e.id == "abc\n")
