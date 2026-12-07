@@ -72,7 +72,7 @@ export const qk = {
   },
   memory: ['memory'] as const,
   memoryReview: ['memory', 'review'] as const,
-  stats: { tokens: ['stats', 'tokens'] as const, budget: ['stats', 'budget'] as const },
+  stats: { tokens: ['stats', 'tokens'] as const, budget: ['stats', 'budget'] as const, day: (date: string) => ['stats', 'day', date] as const },
   docs: {
     list: ['docs', 'list'] as const,
     full: ['docs', 'full'] as const,

@@ -1157,6 +1157,17 @@ export type TokenStats = {
   latency?: { start_s: number | null; first_answer_s: number | null; turns: number }
   at: number
 }
+/** Who used the tokens of one day (`GET /api/stats/day`): only tokens and cost are kept per day. */
+export type DayCounts = { total: number; cost_usd: number; sessions: number }
+export type TokenDayStats = {
+  date: string
+  totals: DayCounts
+  projects: (DayCounts & { name: string })[]
+  topics: (DayCounts & { path: string; label: string; agent: string | null })[]
+  agents: (DayCounts & { path: string; name: string; label: string })[]
+  sessions: { id: string; title: string; path: string; archived: boolean; total: number; cost_usd: number }[]
+  at: number
+}
 export type ChangelogEntry = { version: string; label: string; current: boolean; body: string }
 export type Changelog = { version: string; entries: ChangelogEntry[] }
 /** A key's health check (keychecks.py): a command run with the key as $NAME, once a day by the server. */

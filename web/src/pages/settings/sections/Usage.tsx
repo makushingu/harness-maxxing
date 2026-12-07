@@ -1,10 +1,10 @@
 import * as React from 'react'
 import { Link } from 'react-router'
-import { BarChart3, Download, RotateCw } from 'lucide-react'
+import { BarChart3, Download, RotateCw, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
-import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
+import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useTokenDay, useTokenStats, useUsage } from '@/lib/queries'
+import type { TokenCounts, TokenDayStats, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
@@ -332,6 +332,41 @@ function rowsOf(data: TokenStats, group: Group, root: string) {
   return data.sessions.map((s) => ({ key: s.id, label: s.title, href: `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`, c: s }))
 }
 
+/** The rows of one day (only tokens and cost are kept per day). */
+function dayRowsOf(day: TokenDayStats, group: Group, root: string) {
+  if (group === 'projects') return day.projects.map((p) => ({ key: p.name || '~', label: p.name || root, href: null as string | null, c: p }))
+  if (group === 'topics') return day.topics.map((tp) => ({ key: tp.path || '~', label: tp.path ? tp.label : root, href: `/sessions?path=${encodeURIComponent(tp.path)}`, c: tp }))
+  if (group === 'agents') return day.agents.map((a) => ({ key: a.path, label: a.label, href: `/sessions?path=${encodeURIComponent(a.path)}`, c: a }))
+  return day.sessions.map((s) => ({ key: s.id, label: s.title, href: `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`, c: { ...s, sessions: 1 } }))
+}
+
+/** "2026-12-05" as the user reads a day ("Fri, Dec 5"); the date is a calendar day, never shifted by a time zone. */
+export function dayLabel(date: string, lang: string) {
+  const d = new Date(`${date}T00:00:00Z`)
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+}
+
+/** The tiles of the day picked in the chart: what it used, its cost, the sessions that worked, against the 30 days. */
+function DayTiles({ day, days, n }: { day: TokenDayStats; days: TokenStats['days']; n: (v: number) => string }) {
+  const t = useT()
+  const sum = days.reduce((a, d) => a + d.tokens, 0)
+  const active = days.filter((d) => d.tokens > 0).length
+  const avg = active ? sum / active : 0
+  const top = day.projects[0]
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="usage-day-tiles">
+      <Tile label={t('stats.dayTokens')} value={n(day.totals.total)} hint={avg ? t('stats.dayVsAvg', { x: (day.totals.total / avg).toFixed(1) }) : undefined} />
+      <Tile label={t('stats.dayCost')} value={cost(day.totals.cost_usd)} />
+      <Tile label={t('stats.daySessions')} value={String(day.totals.sessions)} />
+      <Tile
+        label={t('stats.dayShare')}
+        value={sum ? `${Math.round((day.totals.total / sum) * 100)} %` : '–'}
+        hint={top && day.totals.total ? t('stats.dayTop', { name: top.name || t('sessions.root'), pct: Math.round((top.total / day.totals.total) * 100) }) : undefined}
+      />
+    </div>
+  )
+}
+
 function TokensCard() {
   const t = useT()
   const defaultEngine = useEngines().data?.default
@@ -339,11 +374,16 @@ function TokensCard() {
   const qc = useQueryClient()
   const q = useTokenStats()
   const [group, setGroup] = React.useState<Group>('projects')
+  // a day picked in the chart (or the list): the table and the tiles show who used that day
+  const [pickedDay, setPickedDay] = React.useState<string | null>(null)
+  const dayQ = useTokenDay(pickedDay)
+  const day = pickedDay ? dayQ.data : undefined
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async () => {
     setRefreshing(true)
     try {
       qc.setQueryData(qk.stats.tokens, await api.get<TokenStats>('/api/stats/tokens', { force: true }))
+      if (pickedDay) await qc.invalidateQueries({ queryKey: qk.stats.day(pickedDay) })
     } finally {
       setRefreshing(false)
     }
@@ -351,6 +391,11 @@ function TokensCard() {
   const n = (v: number) => compact(v, lang)
   const data = q.data
   const days = data?.days.slice(-30) || []
+  const pickedAt = pickedDay ? days.findIndex((d) => d.date === pickedDay) : -1
+  const hasAgents = pickedDay ? !!day?.agents.length : !!data?.agents?.length
+  const g: Group = group === 'agents' && !hasAgents ? 'projects' : group     // a day without agents: by project
+  const rows = data ? (pickedDay ? (day ? dayRowsOf(day, g, t('sessions.root')) : []) : rowsOf(data, g, t('sessions.root'))) : []
+  const whole = pickedDay ? (day?.totals.total ?? 0) : (data?.totals.total ?? 0)
   return (
     <SettingsCard
       title={t('stats.tokens')}
@@ -413,21 +458,52 @@ function TokensCard() {
             </div>
           )}
           {days.length > 1 && (
-            <div className="grid gap-1.5">
-              <h4 className="text-[13px] font-medium">{t('stats.perDay')}</h4>
-              <Chart kind="bar" series={[{ name: t('stats.total'), points: days.map((d) => [d.date.slice(5), d.tokens]) }]} height={150} />
+            <div className="grid gap-1.5" data-testid="usage-days">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <h4 className="text-[13px] font-medium">{t('stats.perDay')}</h4>
+                <span className="text-xs text-muted-foreground max-sm:hidden">{t('stats.dayHint')}</span>
+                <Select
+                  className="ml-auto h-8 w-44 max-sm:w-full"
+                  aria-label={t('stats.dayPick')}
+                  data-testid="usage-day-pick"
+                  value={pickedDay ?? 'all'}
+                  onValueChange={(v) => setPickedDay(v === 'all' ? null : v)}
+                  options={[
+                    { value: 'all', label: t('stats.allDays') },
+                    ...[...days].reverse().map((d) => ({ value: d.date, label: `${dayLabel(d.date, lang)} · ${n(d.tokens)}` })),
+                  ]}
+                />
+              </div>
+              <Chart
+                kind="bar"
+                series={[{ name: t('stats.total'), points: days.map((d) => [d.date.slice(5), d.tokens]) }]}
+                height={150}
+                picked={pickedAt >= 0 ? pickedAt : null}
+                onPick={(i) => setPickedDay((cur) => (cur === days[i].date ? null : days[i].date))}
+              />
+            </div>
+          )}
+          {pickedDay && (
+            <div className="grid gap-2" data-testid="usage-day">
+              <div className="flex items-center gap-2">
+                <h4 className="text-[13px] font-medium">{t('stats.dayShowing', { date: dayLabel(pickedDay, lang) })}</h4>
+                <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setPickedDay(null)} data-testid="usage-day-clear">
+                  <X /> {t('stats.allDays')}
+                </Button>
+              </div>
+              {day ? <DayTiles day={day} days={days} n={n} /> : <Skeleton className="h-16" />}
             </div>
           )}
           <div className="grid gap-2">
             <Segmented<Group>
-              value={group}
+              value={g}
               onChange={setGroup}
               size="sm"
               aria-label={t('stats.groupBy')}
               options={[
                 { value: 'projects', label: t('stats.byProject') },
                 { value: 'topics', label: t('stats.byTopic') },
-                ...(data.agents?.length ? [{ value: 'agents' as const, label: t('stats.byAgent') }] : []),
+                ...(hasAgents ? [{ value: 'agents' as const, label: t('stats.byAgent') }] : []),
                 { value: 'sessions', label: t('stats.bySession') },
               ]}
             />
@@ -435,19 +511,32 @@ function TokensCard() {
               <table className="w-full text-sm" data-testid="usage-table">
                 <thead>
                   <tr className="text-left text-xs text-muted-foreground">
-                    <th className="w-2/5 px-2 py-1.5 font-medium">{t(GROUP_KEY[group])}</th>
+                    <th className="w-2/5 px-2 py-1.5 font-medium">{t(GROUP_KEY[g])}</th>
                     <th className="px-2 py-1.5 text-right font-medium">{t('stats.total')}</th>
                     <th className="px-2 py-1.5 text-right font-medium">{t('stats.costCol')}</th>
-                    <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.inOut')}</th>
-                    <th className="px-2 py-1.5 text-right font-medium max-md:hidden">{t('stats.cache')}</th>
-                    <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.turnsCol')}</th>
+                    {pickedDay ? (
+                      <th className="px-2 py-1.5 text-right font-medium">{t('stats.shareCol')}</th>
+                    ) : (
+                      <>
+                        <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.inOut')}</th>
+                        <th className="px-2 py-1.5 text-right font-medium max-md:hidden">{t('stats.cache')}</th>
+                        <th className="px-2 py-1.5 text-right font-medium max-sm:hidden">{t('stats.turnsCol')}</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {rowsOf(data, group, t('sessions.root'))
+                  {pickedDay && day && !rows.length && (
+                    <tr>
+                      <td colSpan={3} className="px-2 py-3 text-center text-xs text-muted-foreground">
+                        {t('stats.dayNone')}
+                      </td>
+                    </tr>
+                  )}
+                  {rows
                     .slice(0, 50)
                     .map((r) => {
-                      const share = data.totals.total ? r.c.total / data.totals.total : 0
+                      const share = whole ? r.c.total / whole : 0
                       return (
                         <tr key={r.key}>
                           <td className="max-w-0 px-2 py-1.5">
@@ -468,11 +557,17 @@ function TokensCard() {
                           <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
                             <Sensitive length={4}>{cost(r.c.cost_usd)}</Sensitive>
                           </td>
-                          <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums max-sm:hidden">
-                            {n(r.c.input)} / {n(r.c.output)}
-                          </td>
-                          <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums max-md:hidden">{n(r.c.cache_read + r.c.cache_write)}</td>
-                          <td className={cn('px-2 py-1.5 text-right text-muted-foreground tabular-nums max-sm:hidden')}>{fmtNumber(r.c.turns, lang)}</td>
+                          {'input' in r.c ? (
+                            <>
+                              <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums max-sm:hidden">
+                                {n(r.c.input)} / {n(r.c.output)}
+                              </td>
+                              <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums max-md:hidden">{n(r.c.cache_read + r.c.cache_write)}</td>
+                              <td className={cn('px-2 py-1.5 text-right text-muted-foreground tabular-nums max-sm:hidden')}>{fmtNumber(r.c.turns, lang)}</td>
+                            </>
+                          ) : (
+                            <td className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">{Math.round(share * 100)} %</td>
+                          )}
                         </tr>
                       )
                     })}
@@ -480,11 +575,11 @@ function TokensCard() {
               </table>
             </div>
             {/* the same grouping as a file, every row (the table stops at 50); "days" = the chart above */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
+            <div hidden={!!pickedDay} className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
               <span>{t('stats.export')}</span>
               {(['csv', 'json'] as const).map((f) => (
                 <Button key={f} asChild variant="outline" size="sm">
-                  <a href={`/api/stats/export?group=${group}&format=${f}`} download={`harness-usage-${group}.${f}`} data-testid={`usage-export-${f}`}>
+                  <a href={`/api/stats/export?group=${g}&format=${f}`} download={`harness-usage-${g}.${f}`} data-testid={`usage-export-${f}`}>
                     <Download /> {f.toUpperCase()}
                   </a>
                 </Button>

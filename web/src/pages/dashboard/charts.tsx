@@ -34,7 +34,15 @@ function fmtX(x: number | string, lang: string) {
 
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)']
 
-export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' | 'line'; series: Series[]; unit?: string; height?: number }) {
+export function Chart({ kind, series: raw, unit, height = 140, onPick, picked }: {
+  kind: 'bar' | 'line'
+  series: Series[]
+  unit?: string
+  height?: number
+  /** Bars that can be picked: a click (or Enter on the focused one) gives its index; `picked` stands out, the others fade. */
+  onPick?: (i: number) => void
+  picked?: number | null
+}) {
   // values sent as text ("40") are drawn like numbers; the others are points without a value
   const series = React.useMemo(() => raw.map((s) => ({ ...s, points: s.points.map((p) => [p[0], chartValue(p[1])] as [number | string, number]) })), [raw])
   const lang = useLang()
@@ -76,16 +84,28 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
           <svg
             width={W}
             height={H}
-            className="block overflow-visible outline-none"
+            className={cn('block overflow-visible outline-none', onPick && 'cursor-pointer')}
             role="img"
             aria-label={series.map((s) => `${s.name}: ${s.points.map((p) => `${fmtX(p[0], lang)} ${p[1]}`).join(', ')}`).join('; ')}
             tabIndex={0}
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
+            onClick={
+              onPick &&
+              ((e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                const i = Math.floor((e.clientX - r.left - padL) / band)
+                if (i >= 0 && i < n) onPick(i)
+              })
+            }
             onBlur={() => setHover(null)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowRight') setHover((h) => Math.min(n - 1, (h ?? -1) + 1))
               if (e.key === 'ArrowLeft') setHover((h) => Math.max(0, (h ?? n) - 1))
+              if ((e.key === 'Enter' || e.key === ' ') && onPick && hover != null) {
+                e.preventDefault()
+                onPick(hover)
+              }
             }}
           >
             <defs>
@@ -126,7 +146,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
                         key={`${si}-${i}`}
                         d={`M${x0},${y(0)} v${up * (h - r)} q0,${up * r} ${r},${up * r} h${bw - 2 * r} q${r},0 ${r},${-up * r} v${-up * (h - r)} z`}
                         fill={color(si)}
-                        opacity={hover == null || hover === i ? 1 : 0.45}
+                        opacity={hover === i || (hover == null && (picked == null || picked === i)) ? 1 : 0.45}
                         className="mx-grow-y transition-opacity"
                         style={{ '--i': Math.min(i, 16) } as React.CSSProperties}
                       />

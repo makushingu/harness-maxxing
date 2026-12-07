@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, seg } from '../api'
-import type { Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
+import type { Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, TokenDayStats, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -82,6 +82,10 @@ export function useAllUpdates() {
 export const tokenStatsQuery = () => ({ queryKey: qk.stats.tokens, queryFn: () => api.get<TokenStats>('/api/stats/tokens'), staleTime: 30_000 })
 export function useTokenStats(enabled = true) {
   return useQuery({ ...tokenStatsQuery(), enabled })
+}
+/** Who used the tokens of one day (Settings -> Usage, a bar of "Tokens per day"); `null`: nothing asked. */
+export function useTokenDay(date: string | null) {
+  return useQuery({ queryKey: qk.stats.day(date || ''), queryFn: () => api.get<TokenDayStats>('/api/stats/day', { date: date! }), enabled: !!date, staleTime: 30_000 })
 }
 /** The server's daily budget and what today cost so far (Settings -> Usage). */
 export function useBudget() {
