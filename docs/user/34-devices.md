@@ -163,7 +163,7 @@ function that is off on the device, Settings -> Devices says what to type there.
   once.
 - **Compute**: Harness bundles the video on the server, sends the bundle to the computer, which renders it with
   Remotion (installed the first time, about a minute; Node.js 18 or newer must be installed), then copies the video
-  back. It needs no shell: only the render runs, in a folder of its own. `maxxing video render DIR --device NAME`
+  back (32 GB at most, and never more than the server's free disk space minus 1 GB). It needs no shell: only the render runs, in a folder of its own. `maxxing video render DIR --device NAME`
   picks a device, `--device server` renders on the server; without the option, an online computer with Compute on is
   used, else the server.
 - **Models**: Harness Link looks for model servers on the computer itself (only there: never another machine of your

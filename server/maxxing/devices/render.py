@@ -35,6 +35,8 @@ from .hub import DeviceError, Offline, hub
 CHUNK = 1024 * 1024     # small frames: the device's pings get through between them
 WINDOW = 4              # chunks in flight
 BUNDLE_MAX = 2 * 1024 ** 3
+VIDEO_MAX = 32 * 1024 ** 3   # the rendered video copied back
+DISK_RESERVE = 1024 ** 3      # left free on the server's disk
 RENDER_TIMEOUT_S = 4 * 3600
 BUNDLE_TIMEOUT_S = 15 * 60
 NO_DEVICE = "no online computer whose mode allows renders"   # `auto`: the CLI then renders here
@@ -139,20 +141,31 @@ async def _send(h, did: str, job: str, rel: str, path: Path, sem: asyncio.Semaph
 
 
 async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
-    """Copy a file of the job folder back, WINDOW chunks at a time."""
+    """Copy a file of the job folder back, WINDOW chunks at a time: never more than the size the device announced,
+    VIDEO_MAX or the free disk space (a device must not fill the server)."""
     async def get(off: int) -> dict:
         return await h.request(did, {"t": "file_read", "job": job, "path": rel, "offset": off, "len": CHUNK})
+
+    def chunk(r: dict, off: int) -> bytes:
+        data = base64.b64decode(str(r.get("data") or ""))
+        if len(data) > CHUNK or off + len(data) > size:
+            raise RuntimeError("the device sent more than the size of the video it announced")
+        return data
     first = await get(0)
     size = int(first.get("size") or 0)
+    room = min(VIDEO_MAX, shutil.disk_usage(dest.parent).free - DISK_RESERVE)
+    if size > room:
+        raise RuntimeError(f"the video is too large to copy back ({size / 1e9:.1f} GB, at most "
+                           f"{max(room, 0) / 1e9:.1f} GB here)")
     with dest.open("wb") as f:
-        data = base64.b64decode(str(first.get("data") or ""))
+        data = chunk(first, 0)
         await asyncio.to_thread(f.write, data)
         off = len(data)
         while off < size and data:
-            offs = list(range(off, size, len(data)))[:WINDOW]
+            offs = range(off, size, len(data))[:WINDOW]
             parts = await asyncio.gather(*(get(o) for o in offs))
             for p in parts:
-                data = base64.b64decode(str(p.get("data") or ""))
+                data = chunk(p, off)
                 await asyncio.to_thread(f.write, data)
                 off += len(data)
                 if not data:

@@ -580,3 +580,22 @@ def test_the_cli_renders_here_when_no_computer_can_render(monkeypatch, tmp_path,
     assert "failed" not in capsys.readouterr().out
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Answer(said))
     assert cmd_video.render_on_device(tmp_path, "Intro", "out/v.mp4", "laptop") == 1    # a named one: say it
+
+
+def test_a_device_cannot_fill_the_disk_with_the_video(monkeypatch, tmp_path):
+    import base64
+    from maxxing.devices import render as dr
+    proj = _video_proj(tmp_path)
+    full = base64.b64encode(b"x" * dr.CHUNK).decode()
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 10 ** 13, "data": full})
+    assert lines[-1].startswith("error the video is too large"), lines
+    assert h.calls.count("file_read") == 1                      # refused before writing anything
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": full})
+    assert lines[-1].startswith("error the device sent more"), lines        # more than it announced
+    big = base64.b64encode(b"x" * (dr.CHUNK + 1)).decode()
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 10 ** 7, "data": big})
+    assert lines[-1].startswith("error the device sent more"), lines        # a chunk larger than asked
+    assert not (proj / "out" / "video.mp4").exists() and not list((proj / "out").iterdir())
+    lines, h = _render_lines(monkeypatch, proj, lambda msg: {"size": 7, "data": base64.b64encode(
+        b"MP4data"[msg["offset"]:msg["offset"] + 2]).decode()})
+    assert lines[-1].startswith("done ") and (proj / "out" / "video.mp4").read_bytes() == b"MP4data", lines
