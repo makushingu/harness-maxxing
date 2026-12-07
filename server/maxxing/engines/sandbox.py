@@ -57,6 +57,7 @@ HARMLESS = ("subagent", "todo", "skill", "plan", "ask_user", "other")    # nothi
 PROXY_PORT = 3128
 PROXY_PORTS = {"CONNECT": {443}, "HTTP": {80}}   # what the proxy opens: HTTPS tunnels and plain HTTP, nothing else
 DENIED_MAX = 200                                 # host names kept for the error message
+HELLO_TIMEOUT = 30                               # seconds a client of the proxy or the relay has to send its request
 
 # Where a write outlives the turn and runs outside the sandbox (persistence): read only in EVERY walled sandbox, even
 # where writing is allowed (an agent with the web forbidden could else leave a cron, a unit or a shell start file that
@@ -224,6 +225,10 @@ class Proxy:
 
     def close(self) -> None:
         try:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)        # wakes its accept(): close() alone does not
+            except OSError:
+                pass
             self.sock.close()
         finally:
             shutil.rmtree(self.dir, ignore_errors=True)
@@ -239,11 +244,13 @@ class Proxy:
     def _one(self, c: socket.socket) -> None:
         try:
             head = b""
+            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
             while b"\r\n\r\n" not in head and len(head) < 65536:
                 chunk = c.recv(4096)
                 if not chunk:
                     return
                 head += chunk
+            c.settimeout(None)
             line = head.split(b"\r\n", 1)[0].decode("latin-1")
             method, target = (line.split(" ") + ["", ""])[:2]
             if method.upper() == "CONNECT":
@@ -432,6 +439,10 @@ class CliRelay:
 
     def close(self) -> None:
         try:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)        # wakes its accept(): close() alone does not
+            except OSError:
+                pass
             self.sock.close()
         finally:
             for p in list(self.procs):
@@ -451,7 +462,9 @@ class CliRelay:
         import subprocess
         p = None
         try:
+            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
             first = _read_frame(c)
+            c.settimeout(None)
             if first is None or first[0] != b"H":
                 return
             h = json.loads(first[1])

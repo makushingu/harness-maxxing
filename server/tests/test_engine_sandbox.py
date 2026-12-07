@@ -499,3 +499,34 @@ def test_the_relay_never_runs_a_command_in_the_servers_tmp(tmp_path):
             assert f"cwd={tmp_path}".encode() in got, cwd             # inside, /tmp is the sandbox's own
     finally:
         r.close()
+
+
+def test_mute_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, monkeypatch):
+    import sys
+    import threading
+    monkeypatch.setattr(sandbox, "HELLO_TIMEOUT", 0.3, raising=False)
+
+    def serving():                                          # the threads of proxies and relays (of any test)
+        return sum(t.name.endswith(("(_one)", "(_serve)")) for t in threading.enumerate())
+
+    before = serving()
+    p = sandbox.Proxy(["example.com"])
+    r = sandbox.CliRelay(None, {}, str(tmp_path), sys.executable)
+    mute = []
+    try:
+        for path in (p.path, r.path):
+            for _ in range(10):
+                c = socket.socket(socket.AF_UNIX)
+                c.connect(path)
+                mute.append(c)
+        time.sleep(0.2)
+        assert serving() >= before + 20
+    finally:
+        p.close()
+        r.close()
+    deadline = time.time() + 10
+    while serving() > before and time.time() < deadline:
+        time.sleep(0.1)
+    assert serving() <= before
+    for c in mute:
+        c.close()
