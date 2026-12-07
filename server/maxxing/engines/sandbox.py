@@ -45,6 +45,7 @@ import shutil
 import socket
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -256,8 +257,9 @@ class Proxy:
     def _one(self, c: socket.socket) -> None:
         try:
             head = b""
-            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
+            end = time.monotonic() + HELLO_TIMEOUT          # a mute or slow client does not keep its thread
             while b"\r\n\r\n" not in head and len(head) < 65536:
+                _until(c, end)
                 chunk = c.recv(4096)
                 if not chunk:
                     return
@@ -390,21 +392,32 @@ def _frame(kind: bytes, data: bytes) -> bytes:
     return kind + struct.pack(">I", len(data)) + data
 
 
-def _read_frame(c: socket.socket) -> tuple[bytes, bytes] | None:
+def _until(c: socket.socket, end: float) -> None:
+    """The time left before `end` (time.monotonic) as the socket's timeout: a client sending a byte now and then
+    cannot stretch it."""
+    left = end - time.monotonic()
+    if left <= 0:
+        raise socket.timeout("too slow")
+    c.settimeout(left)
+
+
+def _read_frame(c: socket.socket, end: float | None = None) -> tuple[bytes, bytes] | None:
     import struct
-    head = _recv_exact(c, 5)
+    head = _recv_exact(c, 5, end)
     if head is None:
         return None
     n = struct.unpack(">I", head[1:])[0]
     if n > CLI_FRAME_MAX:
         return None
-    data = _recv_exact(c, n) if n else b""
+    data = _recv_exact(c, n, end) if n else b""
     return None if data is None else (head[:1], data)
 
 
-def _recv_exact(c: socket.socket, n: int) -> bytes | None:
+def _recv_exact(c: socket.socket, n: int, end: float | None = None) -> bytes | None:
     b = b""
     while len(b) < n:
+        if end is not None:
+            _until(c, end)
         chunk = c.recv(n - len(b))
         if not chunk:
             return None
@@ -480,8 +493,7 @@ class CliRelay:
         import subprocess
         p = None
         try:
-            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
-            first = _read_frame(c)
+            first = _read_frame(c, time.monotonic() + HELLO_TIMEOUT)    # a mute or slow client does not keep its thread
             c.settimeout(None)
             if first is None or first[0] != b"H":
                 return

@@ -549,6 +549,41 @@ def test_mute_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, 
         c.close()
 
 
+def test_slow_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, monkeypatch):
+    """HELLO_TIMEOUT bounds the whole request, not each read: a client sending one byte now and then is cut off."""
+    import select
+    import struct
+    import sys
+    monkeypatch.setattr(sandbox, "HELLO_TIMEOUT", 0.5, raising=False)
+
+    def kept(path, data):                                   # seconds the server listens to a byte every 0.1 s
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(path)
+        t0 = time.monotonic()
+        try:
+            for i in range(len(data) - 1):
+                if time.monotonic() - t0 > 3:
+                    break
+                c.sendall(data[i:i + 1])
+                if select.select([c], [], [], 0.1)[0] and c.recv(100) == b"":
+                    break
+        except OSError:
+            pass
+        finally:
+            c.close()
+        return time.monotonic() - t0
+
+    p = sandbox.Proxy(["example.com"])
+    r = sandbox.CliRelay(None, {}, str(tmp_path), sys.executable)
+    try:
+        assert kept(p.path, b"CONNECT example.com:443 HTTP/1.1\r\nX-Pad: " + b"a" * 100 + b"\r\n\r\n") < 1.5
+        body = b'{"token": "x", "argv": []' + b" " * 100 + b"}"
+        assert kept(r.path, b"H" + struct.pack(">I", len(body)) + body) < 1.5
+    finally:
+        p.close()
+        r.close()
+
+
 @pytest.mark.parametrize("method", ["GET", "CONNECT"])
 def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
     """An allowed name (a remote MCP server at 127.0.0.1, a name that resolves there) must not open the services the
