@@ -444,3 +444,15 @@ def test_a_hidden_file_stays_hidden_under_a_read_only_folder(tmp_path):
            deny_read=[str(att / ".env"), str(topic / "settings.json")])
     sh = f"cat {att}/.env {topic}/settings.json 2>/dev/null; touch {att}/x 2>/dev/null || echo ro; echo END"
     assert _box(w, sh, topic) == ["ro", "END"]
+
+
+@pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
+def test_the_proxy_socket_cannot_be_swapped_from_inside(tmp_path):
+    """socat opens the proxy's socket again for each connection: if the engine could replace it (a link to another
+    unix socket), 127.0.0.1:3128 would take it past the filter of local sockets and the list of domains."""
+    topic = tmp_path / "topic"
+    topic.mkdir()
+    w = _w(write=[str(topic)], domains=["example.com"], outside=[])
+    sh = ('ln -s /run/x "$MX_PROXY_SOCK.new" 2>/dev/null && echo linked; rm -f "$MX_PROXY_SOCK" 2>/dev/null '
+          '&& echo removed; [ -S "$MX_PROXY_SOCK" ] && echo kept')
+    assert _box(w, sh, topic) == ["kept"]

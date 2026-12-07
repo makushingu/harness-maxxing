@@ -849,7 +849,7 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if w.get("domains") is not None:
         proxy = Proxy(list(dict.fromkeys(list(api) + list(w["domains"]))))
         closers.append(proxy)
-        b += ["--unshare-net", "--bind", proxy.dir, proxy.dir, "--setenv", "MX_PROXY_SOCK", proxy.path]
+        b += ["--unshare-net", "--ro-bind", proxy.dir, proxy.dir, "--setenv", "MX_PROXY_SOCK", proxy.path]
         url = f"http://127.0.0.1:{PROXY_PORT}"
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
             env[k] = url
