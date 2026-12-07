@@ -124,6 +124,7 @@ class Attempt:
     stderr: str = ""
     saw_init: bool = False
     result: dict | None = None
+    usage: dict | None = None                          # every result of the turn added (a steered turn has several)
     final_text: str = ""
     real_model: str | None = None
     context_tokens: int | None = None
@@ -1408,6 +1409,10 @@ class Runner:
                 self.driver.record_limits(ev.get("info"))
         elif t == "result":
             a.result = ev
+            u = ev.get("usage")
+            if isinstance(u, dict):                    # a turn steered by a new message ends more than once:
+                a.usage = {k: int((a.usage or {}).get(k) or 0) + int(u.get(k) or 0)   # each result counts its part
+                           for k, _ in store.TOKEN_KEYS}
             if ev.get("thread_cost_total") is not None:
                 a.thread_total = float(ev["thread_cost_total"] or 0)
                 a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, a.prev_est)
@@ -1460,7 +1465,7 @@ class Runner:
             m["turns"] = int(m.get("turns") or 0) + 1
             m["cost_usd"] = round(float(m.get("cost_usd") or 0) + float(cost or 0), 6)
             if a.result is not None:
-                store.add_usage(m, res.get("usage"), float(cost or 0), time.time(), self.engine,
+                store.add_usage(m, a.usage or res.get("usage"), float(cost or 0), time.time(), self.engine,
                                 getattr(self, "_via", ""))
             if a.real_model:
                 m["real_model"] = a.real_model

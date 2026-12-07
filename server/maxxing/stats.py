@@ -57,8 +57,10 @@ def _text(v) -> str:
 
 
 def _tokens(sid: str, m: dict) -> dict:
-    if isinstance(m.get("tokens"), dict):
+    if isinstance(m.get("tokens"), dict) and (_int(m.get("tokens_v")) >= store.TOKENS_V or m.get("state") == "running"):
         return {k: _int(m["tokens"].get(k)) for k, _ in store.TOKEN_KEYS}
+    if isinstance(m.get("tokens"), dict):              # counted before every result of a turn was: its log once
+        return _recount(sid, m)
     turns = _int(m.get("turns"))
     tk = _scan_log(sid)
     if m.get("state") != "running":
@@ -67,9 +69,25 @@ def _tokens(sid: str, m: dict) -> dict:
                 # A turn that ran during the scan may be missing from `tk`: keep it unsaved, rescan next time.
                 if (not isinstance(cur.get("tokens"), dict) and cur.get("state") != "running"
                         and _int(cur.get("turns")) == turns):
-                    cur["tokens"] = tk
+                    cur["tokens"], cur["tokens_v"] = tk, store.TOKENS_V
         except (KeyError, OSError):
             pass
+    return tk
+
+
+def _recount(sid: str, m: dict) -> dict:
+    """The counters of a session from before TOKENS_V, taken again from its log (each key: the larger of the two,
+    a log cut by the maintenance never lowers them). Saved with `tokens_v` unless a turn ran meanwhile."""
+    old = {k: _int(m["tokens"].get(k)) for k, _ in store.TOKEN_KEYS}
+    log = _scan_log(sid)
+    tk = {k: max(old[k], log[k]) for k in old}
+    turns = _int(m.get("turns"))
+    try:
+        with store.edit(sid) as cur:
+            if cur.get("state") != "running" and _int(cur.get("turns")) == turns:
+                cur["tokens"], cur["tokens_v"] = tk, store.TOKENS_V
+    except Exception:  # noqa: BLE001 - a meta that cannot be written again (hand edit): counted again next time
+        pass
     return tk
 
 

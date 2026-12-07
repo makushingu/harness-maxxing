@@ -208,6 +208,9 @@ def create(meta: dict) -> dict:
 TOKEN_KEYS = (("input", "input_tokens"), ("output", "output_tokens"),
               ("cache_read", "cache_read_input_tokens"), ("cache_write", "cache_creation_input_tokens"))
 DAYS_KEPT = 90
+# 2: every result of a turn counted (a turn steered by a new message has several; before, only its last one):
+# the counters of an older session are taken again from its log once (stats._tokens)
+TOKENS_V = 2
 
 
 def empty_tokens() -> dict:
@@ -343,7 +346,7 @@ def new_meta(path: str, title: str, *, model: str = "", source: str = "web", not
     now = time.time()
     sid = new_id()
     return {"id": sid, "title": title, "path": path, "state": "idle", "queue": [],
-            "created": now, "updated": now, "turns": 0, "cost_usd": 0.0, "cost_v": 2, "tokens": empty_tokens(), "days": {},
+            "created": now, "updated": now, "turns": 0, "cost_usd": 0.0, "cost_v": 2, "tokens": empty_tokens(), "tokens_v": TOKENS_V, "days": {},
             "model": model or "",
             "real_model": None, "context_tokens": None, "archived": False, "notify": bool(notify),
             "source": source, "cron": bool(cron), "last_text": "", "error": None,

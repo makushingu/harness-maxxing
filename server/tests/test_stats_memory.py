@@ -60,6 +60,25 @@ def test_usage_split_between_subscriptions_and_api_keys(client, mx):
     assert abs(rows["openrouter"]["cost_usd"] - 0.35) < 1e-9 and rows["openrouter"]["sessions"] == 2
 
 
+def test_every_result_of_a_steered_turn_counts_and_older_sessions_are_counted_again(client, mx):
+    """A turn steered by a new message ends more than once: each result counts its part (only the last one did);
+    a session counted before that takes its counters again from its log, once."""
+    from maxxing.sessions import runner
+    a = runner.Attempt()
+    r = runner.Runner.__new__(runner.Runner)
+    for u in ({"input": 1, "output": 10, "cache_read": 100, "cache_write": 5}, {"input": 2, "output": 20, "cache_read": 200}):
+        r._observe({"type": "result", "usage": u}, a)
+    assert a.usage == {"input": 3, "output": 30, "cache_read": 300, "cache_write": 5}
+    old = _session("projects/acme/topics/blog", "Old",
+                   results=[{"input_tokens": 1, "output_tokens": 10}, {"input_tokens": 2, "output_tokens": 20}])
+    with store.edit(old) as m:                       # what the counters said: the last result only
+        m["tokens"], m["turns"] = {"input": 2, "output": 20, "cache_read": 0, "cache_write": 0}, 1
+        m.pop("tokens_v", None)
+    r = client.get("/api/stats/tokens?force=1").json()
+    assert r["totals"]["input"] == 3 and r["totals"]["output"] == 30
+    assert store.read(old)["tokens_v"] == store.TOKENS_V and store.read(old)["tokens"]["output"] == 30
+
+
 def test_a_surrogate_in_updated_does_not_break_the_usage_page(client, mx):
     a = _session("projects/acme/topics/blog", "A")
     f = store._path(a, ".json")  # noqa: SLF001 - a hand edit, escaped as \\ud800 in the file
