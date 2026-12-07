@@ -99,7 +99,9 @@ def convert(md: str, flavour: str) -> str:
         if m:
             fence = m.group(1)
             if flavour != "plain":
-                out.append("```" if flavour in ("whatsapp", "slack") else ln.strip())
+                # always opened as ``` (+ its language in markdown): closed as ``` and reopened as ``` by split()
+                lang = ln.strip()[len(fence):].strip().replace("`", "")
+                out.append("```" + ("" if flavour in ("whatsapp", "slack") else lang))
             k += 1
             continue
         if "|" in ln and k + 1 < len(lines) and _TABLE_SEP.match(lines[k + 1]):
