@@ -113,6 +113,8 @@ export const LANGUAGES: { id: Language; label: string }[] = [
   { id: 'fr', label: 'Français' },
   { id: 'es', label: 'Español' },
   { id: 'de', label: 'Deutsch' },
+  { id: 'it', label: 'Italiano' },
+  { id: 'pt', label: 'Português' },
   { id: 'zh', label: '简体中文' },
   { id: 'ja', label: '日本語' },
 ]

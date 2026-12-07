@@ -54,6 +54,24 @@ LANGS = {
             "scheduled job / cron": "tarea programada", "Notifications (the feed)": "Notificaciones", "Team": "Equipo",
             "skill": "skill", "widget": "widget", "extension": "extensión", "backup": "copia de seguridad",
             "turn (of Claude)": "turno", "worktree / separate copy": "copia separada", "webhook": "webhook"}),
+    "it": ("Italian", "Italiano",
+           "Informal address (tu, tuo), as on the product's website. Short labels for buttons; no English word when a "
+           "common Italian one exists.",
+           {"session": "sessione", "topic": "argomento", "project": "progetto", "agent": "agente",
+            "Settings": "Impostazioni", "Keys": "Chiavi", "Dashboard": "Dashboard", "Tasks": "Attività",
+            "Files": "File", "memory": "memoria", "scheduled job / cron": "job pianificato",
+            "Notifications (the feed)": "Notifiche", "Team": "Team", "skill": "skill", "widget": "widget",
+            "extension": "estensione", "backup": "backup", "turn (of Claude)": "turno",
+            "worktree / separate copy": "copia separata", "webhook": "webhook"}),
+    "pt": ("Brazilian Portuguese (pt-BR)", "Português",
+           "Brazilian Portuguese, informal address (você), as on the product's website: \"arquivo\", \"tela\", "
+           "\"usuário\", never European forms (ficheiro, ecrã, utilizador). Short labels for buttons.",
+           {"session": "sessão", "topic": "tópico", "project": "projeto", "agent": "agente",
+            "Settings": "Configurações", "Keys": "Chaves", "Dashboard": "Painel", "Tasks": "Tarefas",
+            "Files": "Arquivos", "memory": "memória", "scheduled job / cron": "tarefa agendada",
+            "Notifications (the feed)": "Notificações", "Team": "Equipe", "skill": "skill", "widget": "widget",
+            "extension": "extensão", "backup": "backup", "turn (of Claude)": "turno",
+            "worktree / separate copy": "cópia separada", "webhook": "webhook"}),
 }
 
 PROMPT = """You translate the interface texts of Harness Maxxing (a web control room for Claude Code that runs on the

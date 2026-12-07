@@ -55,7 +55,8 @@ def _read(pid: str) -> dict | None:
 BASICS = "basics"
 BASICS_TEXT = {
     "title": {"en": "Default projects", "fr": "Projets de base", "es": "Proyectos por defecto",
-              "de": "Standardprojekte", "zh": "默认项目", "ja": "既定のプロジェクト"},
+              "de": "Standardprojekte", "it": "Progetti predefiniti",
+              "pt": "Projetos padrão", "zh": "默认项目", "ja": "既定のプロジェクト"},
     "description": {"en": "general/inbox and system (tutorial, help, Harness): puts back the ones you deleted, "
                           "never overwrites.",
                     "fr": "general/inbox et system (tutoriel, aide, Harness) : remet ceux que vous avez supprimés, "
@@ -64,6 +65,10 @@ BASICS_TEXT = {
                           "sin sobrescribir nada.",
                     "de": "general/inbox und system (Tutorial, Hilfe, Harness): stellt die gelöschten wieder her, "
                           "überschreibt nie etwas.",
+                    "it": "general/inbox e system (tutorial, aiuto, Harness): rimette quelli che hai eliminato, "
+                          "senza mai sovrascrivere nulla.",
+                    "pt": "general/inbox e system (tutorial, ajuda, Harness): restaura os que você excluiu, "
+                          "sem nunca sobrescrever nada.",
                     "zh": "general/inbox 和 system（教程、帮助、Harness）：恢复你删除的项目，绝不覆盖任何内容。",
                     "ja": "general/inbox と system（チュートリアル、ヘルプ、Harness）：削除したものを元に戻します。"
                           "上書きはしません。"},

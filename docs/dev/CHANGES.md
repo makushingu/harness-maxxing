@@ -7,6 +7,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
+  `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
+  entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
+  `LOCALES` (`pt-BR`). Server: every per-language table has `it` and `pt` (agent templates and briefs, widgets,
+  Telegram, messaging apps, two-step sign-in, push, pairing page, packs, team, `smartupdate.REPLY_LANGUAGES`,
+  guide rules); `browser/unit.LOCALES["pt"]` = `pt-BR`; a Telegram sender in `it` or `pt-br` now gets its language.
+  Tests: `test_i18n_server.py` (unknown language examples are now `ko`).
 - Tokens of a steered turn: `Attempt.usage` adds the `usage` of every `result` event of the turn (Claude Code ends a turn
   steered by stream input once per part; `a.result` kept only the last), `store.add_usage` gets it. `store.TOKENS_V` = 2
   (meta `tokens_v`, set by `new_meta`): `stats._recount` takes the counters of an older session again from its log

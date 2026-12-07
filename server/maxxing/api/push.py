@@ -23,6 +23,8 @@ _TEXT = {
     "fr": {"done": "Harness a terminé", "failed": "Un tour de Harness a échoué", "test": "Les notifications mobiles fonctionnent sur cet appareil.", "allow": "Autoriser", "deny": "Refuser"},
     "es": {"done": "Harness ha terminado", "failed": "Un turno de Harness ha fallado", "test": "Las notificaciones móviles funcionan en este dispositivo.", "allow": "Permitir", "deny": "Denegar"},
     "de": {"done": "Harness ist fertig", "failed": "Ein Durchlauf von Harness ist fehlgeschlagen", "test": "Mobile Benachrichtigungen funktionieren auf diesem Gerät.", "allow": "Erlauben", "deny": "Ablehnen"},
+    "it": {"done": "Harness ha finito", "failed": "Un turno di Harness non è riuscito", "test": "Le notifiche mobili funzionano su questo dispositivo.", "allow": "Consenti", "deny": "Rifiuta"},
+    "pt": {"done": "O Harness terminou", "failed": "Um turno do Harness falhou", "test": "As notificações móveis funcionam neste dispositivo.", "allow": "Permitir", "deny": "Negar"},
     "zh": {"done": "Harness 已完成", "failed": "Harness 的一个回合失败了", "test": "移动通知在此设备上可用。", "allow": "允许", "deny": "拒绝"},
     "ja": {"done": "Harness が完了しました", "failed": "Harness のターンが失敗しました", "test": "このデバイスでモバイル通知が使えます。", "allow": "許可", "deny": "拒否"},
 }

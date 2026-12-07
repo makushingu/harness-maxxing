@@ -405,7 +405,7 @@ def notes_prompt(old: str, new: str, notes: list[dict]) -> str:
 
 
 # The interface languages other than English, as named in the request sent to Claude.
-REPLY_LANGUAGES = {"fr": "French", "es": "Spanish", "de": "German", "zh": "Simplified Chinese", "ja": "Japanese"}
+REPLY_LANGUAGES = {"fr": "French", "es": "Spanish", "de": "German", "it": "Italian", "pt": "Brazilian Portuguese", "zh": "Simplified Chinese", "ja": "Japanese"}
 
 
 def _reply_in() -> str:

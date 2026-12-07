@@ -35,14 +35,14 @@ def _same_shape(en: str, out: str) -> bool:
 
 
 def test_the_helper_falls_back_to_english(mx):
-    assert config.LANGUAGES == ("en", "fr", "es", "de", "zh", "ja")
+    assert config.LANGUAGES == ("en", "fr", "es", "de", "it", "pt", "zh", "ja")
     assert config.language() == "en"
     for lang in LANGS:
         config.update_config(language=lang)
         assert config.language() == lang
     config.update_config(language="xx")                      # a hand-edited config
     assert config.language() == "en"
-    assert [config.language(v) for v in ("de", "pt", "", None, 3, "DE")] == ["de", "en", "en", "en", "en", "en"]
+    assert [config.language(v) for v in ("de", "pt", "ko", "", None, 3, "DE")] == ["de", "pt", "en", "en", "en", "en", "en"]
 
 
 @pytest.mark.parametrize("name", sorted(BY_KEY))
@@ -107,14 +107,16 @@ def test_agent_templates_in_every_language():
     assert es["cron"]["prompt"] and es["mail"]["trigger"]["prompt"] and es["brief"].startswith("Mi trabajo: ")
     assert agent_templates.brief("watch", "fr").startswith("Mon travail : ")
     assert agent_templates.brief("watch", "ja").startswith("私の仕事：")
-    assert agent_templates.get("watch", "pt") == agent_templates.get("watch", "en")       # unknown: English
+    assert agent_templates.brief("watch", "it").startswith("Il mio lavoro: ")
+    assert agent_templates.brief("watch", "pt").startswith("Meu trabalho: ")
+    assert agent_templates.get("watch", "ko") == agent_templates.get("watch", "en")       # unknown: English
 
 
-def test_settings_accept_the_six_languages_only(client: TestClient):
+def test_settings_accept_the_interface_languages_only(client: TestClient):
     for lang in LANGS:
         assert client.put("/api/settings", json={"language": lang}).status_code == 200, lang
         assert client.get("/api/settings").json()["language"] == lang
-    assert client.put("/api/settings", json={"language": "pt"}).status_code == 422
+    assert client.put("/api/settings", json={"language": "ko"}).status_code == 422
     assert client.put("/api/settings", json={"language": "EN"}).status_code == 422
     assert client.get("/api/settings").json()["language"] == LANGS[-1]
 
@@ -139,14 +141,14 @@ def test_the_configured_language_is_used(mx):
 
 def test_telegram_sender_language(mx):
     sender = lambda code: gateway._sender_lang({"from": {"language_code": code}})      # noqa: E731
-    assert [sender(c) for c in ("fr", "fr-CA", "de", "zh-hans", "ja", "es", "pt-br", "en")] == \
-        ["fr", "fr", "de", "zh", "ja", "es", "en", "en"]
+    assert [sender(c) for c in ("fr", "fr-CA", "de", "zh-hans", "ja", "es", "pt-br", "it", "ko", "en")] == \
+        ["fr", "fr", "de", "zh", "ja", "es", "pt", "it", "en", "en"]
     config.update_config(language="ja")
-    assert gateway._sender_lang({"from": {}}) == "ja" and sender("it") == "en"
+    assert gateway._sender_lang({"from": {}}) == "ja" and sender("ko") == "en"
     assert texts.LINK_WORDS.get(sender("zh"), texts.LINK_WORDS["en"]).startswith("此链接")
 
 
 def test_pairing_page_in_the_language(mx):
     status, page = dist.link_page("", "https://h.example", "ja")
     assert '<html lang="ja">' in page and dist.TEXTS["ja"]["expired"] in page
-    assert dist.TEXTS["en"]["expired"] in dist.link_page("", "https://h.example", "pt")[1]
+    assert dist.TEXTS["en"]["expired"] in dist.link_page("", "https://h.example", "ko")[1]

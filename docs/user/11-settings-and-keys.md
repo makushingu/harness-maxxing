@@ -11,7 +11,7 @@ blocks):
 
 | Block | Section | What you find |
 |---|---|---|
-| **General** | **General** | language (English, French, Spanish, German, Simplified Chinese or Japanese - see [Language](#language)), time zone, **App** (install it on this computer or phone, below), the getting started guide and the tutorial |
+| **General** | **General** | language (English, French, Spanish, German, Italian, Brazilian Portuguese, Simplified Chinese or Japanese - see [Language](#language)), time zone, **App** (install it on this computer or phone, below), the getting started guide and the tutorial |
 | | **Appearance** | saved in this browser, in four cards. **Layout**, first: *Auto*, *Desktop* (the sidebar), *Windows* (every page in a window, see below) or *Touch*, each with a small drawing. **Theme**: *Solid* (the default: plain colors) or *Glass* (the bars, menus and dialogs become see-through over a soft backdrop in your accent color; off when your system asks for less transparency), and the themes Harness installed for you next to them ([Themes](39-themes.md); **Ask Harness** for a new one), each shown as a small preview. **Options of the theme**: mode (dark, light or system), accent color (the logo takes it too), background (neutral or tinted with the accent), interface font (23, grouped by style: modern, with character, rounded, serif, easy to read, monospace) and code font (11; a font other than the default loads the first time you pick it) - the last mode, accent and background you pick also color the sign-in page and any browser that never chose one (new phone, private window). **Layout**: density, **layout** of this device (*Auto*: the touch layout on phones and tablets, the sidebar on computers; *Touch*; *Desktop* when the screen is wide enough), the first screen of the touch layout (*Last session* or *Dashboard*). **Sessions list**: the sort of *Sessions only* (the list chip above the sessions list) |
 | | **Profile** | your pseudo, a **photo** (kept on this server, shown instead of the color and emoji, also to your Team contacts), color and emoji (picked from a searchable list) for messages, notifications and Team, with a preview; **Stay in touch**: the optional e-mail, news and anonymous counter (see [License](license)) |
 | | **Security** | **Protections** (what protects this server, and what is left to turn on), change the password, **Two-step sign-in** (Telegram, an authenticator app, recovery codes), **Privacy**: the presentation mode by default (new browsers start with your data masked), **Signed-in devices** (the browsers signed in, **Disconnect**, **Disconnect all the others**), sign out; **What the sessions may do** (every engine): protect the secrets, the permission mode - see [Security](security#sign-in) |
@@ -55,14 +55,14 @@ Old links keep working: `/settings/claude` and `/settings/engines` open **Engine
 
 ## Language
 
-The interface exists in six languages: English, French, Spanish, German, Simplified Chinese and Japanese. Choose
-yours in **Settings -> General -> Language** (the first step of the setup wizard asks it too): it is a setting of
+The interface exists in eight languages: English, French, Spanish, German, Italian, Brazilian Portuguese,
+Simplified Chinese and Japanese. Choose yours in **Settings -> General -> Language** (the first step of the setup wizard asks it too): it is a setting of
 the server, so every browser signed in follows it. The sign-in page opens in that language, and its language
 button changes it for that page.
 
 What the server writes follows the same setting: the Telegram bot's own messages and its command menu, mobile
 notifications, the built-in texts of the dashboard. From a terminal: `maxxing init --language es` (`en`, `fr`, `es`,
-`de`, `zh`, `ja`).
+`de`, `it`, `pt`, `zh`, `ja`).
 
 ## Disk space
 

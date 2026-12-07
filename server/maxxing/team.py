@@ -133,7 +133,7 @@ def _id(prefix: str) -> str:
     return f"{prefix}_{secrets.token_hex(4)}"
 
 
-ME_NAME = {"en": "Me", "fr": "Moi", "es": "Yo", "de": "Ich", "zh": "我", "ja": "自分"}   # the owner without a profile name
+ME_NAME = {"en": "Me", "fr": "Moi", "es": "Yo", "de": "Ich", "it": "Io", "pt": "Eu", "zh": "我", "ja": "自分"}   # the owner without a profile name
 
 
 def _me() -> dict:

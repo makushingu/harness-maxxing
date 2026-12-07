@@ -42,7 +42,7 @@ class AppGroupIn(BaseModel):
 
 class SettingsIn(BaseModel):
     timezone: Optional[str] = None
-    language: Optional[Literal["en", "fr", "es", "de", "zh", "ja"]] = None
+    language: Optional[Literal["en", "fr", "es", "de", "it", "pt", "zh", "ja"]] = None
     public_url: Optional[str] = None
     files_root: Optional[str] = None
     presentation_default: Optional[bool] = None

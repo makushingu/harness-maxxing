@@ -38,7 +38,7 @@ NOT_FOUND: list[str] = []                                # filled by main()
 PASSWORD = "password123"                                 # the mock's password (scenario "login")
 
 
-LOCALES = {"en": "en-US", "fr": "fr-FR", "es": "es-ES", "de": "de-DE", "zh": "zh-CN", "ja": "ja-JP"}
+LOCALES = {"en": "en-US", "fr": "fr-FR", "es": "es-ES", "de": "de-DE", "it": "it-IT", "pt": "pt-BR", "zh": "zh-CN", "ja": "ja-JP"}
 TRANSLATED = [f.stem for f in sorted((WEB / "src/i18n").glob("??.ts")) if f.stem not in ("en", "fr")]
 
 

@@ -25,7 +25,7 @@ web/
     tour/                  guided tour (steps.ts = the script, Tour.tsx = overlay + card)
   sw/sw.js                 service worker source (emitted as dist/sw.js by the `maxxing-sw` plugin)
   public/                  manifest.webmanifest, offline.html, icons/ (PNG, from scripts/gen-icons.py)
-    i18n/<lang>.ts         dictionaries (en, fr by hand; es, de, zh, ja by scripts/translate_ui.py); useT()
+    i18n/<lang>.ts         dictionaries (en, fr by hand; es, de, it, pt, zh, ja by scripts/translate_ui.py); useT()
     styles/globals.css     tokens (CSS variables) + markdown + highlight theme
 ```
 
@@ -263,7 +263,7 @@ default" (applied once per new browser).
 
 `useT()` → `t('key', {vars})`. English is the reference (`en.ts`); `fr.ts` is typed
 `Record<keyof typeof en, string>` so a missing translation fails the build. Plurals: add `key#one` (used when
-`count` is 1 — French: 0 or 1). The other languages (`es`, `de`, `zh`, `ja`; `LANGUAGE_IDS` in `lib/types.ts`) are
+`count` is 1 — French: 0 or 1). The other languages (`es`, `de`, `it`, `pt` (Brazilian), `zh`, `ja`; `LANGUAGE_IDS` in `lib/types.ts`) are
 written by `scripts/translate_ui.py` from `en.ts`: run it after a change of `en.ts`; it redoes only the texts whose
 English changed (`i18n/translated.json`), so a correction made by hand in `<lang>.ts` stays. `scripts/i18n_check.py`
 (run by `scripts/ui-check.sh` and by the publication of a version) refuses a language that is incomplete or late, a

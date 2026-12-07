@@ -432,7 +432,7 @@ def load_config() -> dict:
     return pickle.loads(blob) if blob is not None else cfg
 
 
-LANGUAGES = ("en", "fr", "es", "de", "zh", "ja")     # the interface languages; English is the fallback
+LANGUAGES = ("en", "fr", "es", "de", "it", "pt", "zh", "ja")     # the interface languages; English is the fallback
 
 
 def language(lang: Any = None) -> str:

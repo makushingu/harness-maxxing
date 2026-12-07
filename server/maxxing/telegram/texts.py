@@ -10,6 +10,10 @@ STATUS_WORDS = {
            "steps": "pasos", "step": "paso"},
     "de": {"working": "Harness arbeitet…", "done": "Fertig", "failed": "Mit einem Fehler gestoppt",
            "steps": "Schritte", "step": "Schritt"},
+    "it": {"working": "Harness sta lavorando…", "done": "Fatto", "failed": "Interrotto per un errore",
+           "steps": "passaggi", "step": "passaggio"},
+    "pt": {"working": "O Harness está trabalhando…", "done": "Concluído", "failed": "Parou com um erro",
+           "steps": "etapas", "step": "etapa"},
     "zh": {"working": "Harness 正在工作…", "done": "已完成", "failed": "因错误而停止", "steps": "个步骤", "step": "个步骤"},
     "ja": {"working": "Harness が作業中…", "done": "完了", "failed": "エラーで停止しました", "steps": "ステップ",
            "step": "ステップ"},
@@ -57,6 +61,26 @@ WORDS = {
            "in_thread": "/{cmd} betrifft eine Sitzung: Sende es im Thread dieser Sitzung.",
            "start_failed": "Die Sitzung konnte nicht gestartet werden: {err}. Deine Nachrichten bleiben erhalten - wähle erneut ein Thema (Schaltflächen oben).",
            "restarted_new": "Harness wurde neu gestartet, bevor deine neue Sitzung begann: {n} Nachricht(en) nicht verarbeitet - sende sie bitte noch einmal."},
+    "it": {"where": "Dove mettiamo questa sessione?", "more": "Altri argomenti…",
+           "started": "🆕 <b>{title}</b> · {where}", "moved": "🆕 <b>{title}</b> · {where}\n→ continua nel thread <b>{name}</b>",
+           "auto": " (nessuna risposta: argomento predefinito)", "ready": "Scrivi qui il tuo messaggio.",
+           "intro": "💬 <b>{title}</b> · {where}\nScrivi qui per continuare questa sessione - la stessa conversazione dell'interfaccia web.",
+           "pick_first": "Scegli prima dove mettere la sessione (pulsanti qui sopra).",
+           "open": "Sessioni aperte (un thread ciascuna):", "none_open": "Nessuna sessione aperta - scrivi nella chat principale per avviarne una.",
+           "notify_only": "Questo thread riceve solo notifiche - scrivi nel thread di una sessione o nella chat principale.",
+           "in_thread": "/{cmd} riguarda una sessione: invialo nel thread di quella sessione.",
+           "start_failed": "Impossibile avviare la sessione: {err}. I tuoi messaggi sono conservati - scegli di nuovo un argomento (pulsanti qui sopra).",
+           "restarted_new": "Harness si è riavviato prima di creare la tua nuova sessione: {n} messaggio/i non gestito/i - inviali di nuovo, per favore."},
+    "pt": {"where": "Onde colocar esta sessão?", "more": "Mais tópicos…",
+           "started": "🆕 <b>{title}</b> · {where}", "moved": "🆕 <b>{title}</b> · {where}\n→ continue na thread <b>{name}</b>",
+           "auto": " (sem resposta: tópico padrão)", "ready": "Escreva sua mensagem aqui.",
+           "intro": "💬 <b>{title}</b> · {where}\nEscreva aqui para continuar esta sessão - a mesma conversa da interface web.",
+           "pick_first": "Escolha primeiro onde colocar a sessão (botões acima).",
+           "open": "Sessões abertas (uma thread cada):", "none_open": "Nenhuma sessão aberta - escreva no chat principal para iniciar uma.",
+           "notify_only": "Esta thread só recebe notificações - escreva na thread de uma sessão ou no chat principal.",
+           "in_thread": "/{cmd} se refere a uma sessão: envie na thread dessa sessão.",
+           "start_failed": "Não foi possível iniciar a sessão: {err}. Suas mensagens foram guardadas - escolha um tópico de novo (botões acima).",
+           "restarted_new": "O Harness reiniciou antes de criar sua nova sessão: {n} mensagem(ns) não processada(s) - envie de novo, por favor."},
     "zh": {"where": "这个会话放在哪里？", "more": "更多主题…",
            "started": "🆕 <b>{title}</b> · {where}", "moved": "🆕 <b>{title}</b> · {where}\n→ 请在话题 <b>{name}</b> 中继续",
            "auto": "（未回答：默认主题）", "ready": "在这里写下你的消息。",
@@ -451,6 +475,188 @@ WORDS["de"].update({
     "approval_cut": "Nur ein Teil wird angezeigt: Öffne die Anfrage in Harness, um sie zu erlauben.",
     "alert_cut": "…(gekürzt, öffne es, um alles zu sehen)",
 })
+WORDS["it"].update({
+    "help": ("<b>Harness Maxxing</b>\n\n"
+             "Scrivi un messaggio (testo, nota vocale, foto o file): ti chiedo in quale argomento, poi Harness "
+             "risponde qui. <b>Rispondi</b> a qualsiasi messaggio di una sessione per continuarla. Ogni sessione è "
+             "anche nell'interfaccia web, e gli avvisi (server, accessi, job pianificati, agenti) arrivano anche "
+             "qui.\n\n"
+             "/new [titolo] - nuova sessione (scegli tu il suo argomento)\n"
+             "/sessions - continua una sessione recente\n"
+             "/stop - ferma il turno in corso\n"
+             "/close - archivia la sessione\n"
+             "/model [id] - scegli il modello\n"
+             "/status - stato, modello, costo, coda\n\n"
+             "<i>/stop, /close, /model e /status agiscono sulla sessione del messaggio a cui rispondi, altrimenti "
+             "sull'ultima in cui hai scritto.</i>"),
+    "help_threads": ("<b>Harness Maxxing</b> - qui: {here}\n\n"
+                     "Ogni sessione aperta dell'interfaccia web ha qui il suo thread (stessa conversazione, nei due "
+                     "sensi). Scrivi nel thread di una sessione per parlare lì con Harness; scrivi nella chat "
+                     "principale (o crea un thread) per avviare una nuova sessione - scegli tu il suo argomento. "
+                     "/close (o archiviare la sessione nell'interfaccia web) la chiude: il thread sparisce, la "
+                     "conversazione resta nell'interfaccia web.\n\n"
+                     "/new [titolo] - nuova sessione (con il suo thread)\n"
+                     "/sessions - elenca le sessioni aperte\n"
+                     "/stop - ferma il turno in corso\n"
+                     "/close - chiudi questa sessione (archiviata, thread eliminato)\n"
+                     "/model [id] - scegli il modello\n"
+                     "/status - stato, modello, costo, coda"),
+    "main_chat": "chat principale", "general": "Generale",
+    "untitled": "Senza titolo", "default": "predefinito",
+    "cmd_new": "Avvia una nuova sessione", "cmd_sessions": "Sessioni recenti",
+    "cmd_stop": "Ferma il turno in corso", "cmd_close": "Archivia la sessione",
+    "cmd_model": "Scegli il modello della sessione", "cmd_status": "Stato della sessione: stato, modello, costo, coda",
+    "cmd_help": "Cosa sa fare questo bot",
+    "queued": "⏳ In coda - Harness sta ancora lavorando al messaggio precedente.",
+    "nothing_running": "Non c'è niente in corso.", "stopped": "⏹ Fermato.",
+    "unsupported": "Questo tipo di messaggio non è ancora supportato - invia testo, una foto o un file.",
+    "edited": "Le modifiche non vengono inviate a Harness - invia un nuovo messaggio.",
+    "no_sessions": "⚠️ Le sessioni non sono ancora disponibili su questo server.",
+    "save_failed": "⚠️ Impossibile salvare il file: {error}",
+    "save_failed_some": "⚠️ Impossibile salvare {names}: {error}",
+    "voice_off": "🎤 I messaggi vocali sono disattivati. Attivali nell'interfaccia web: Impostazioni → Voce.",
+    "voice_not_ready": "🎤 I messaggi vocali non sono pronti ({reason}). Apri Impostazioni → Voce nell'interfaccia web.",
+    "voice_download": "⚠️ Impossibile scaricare l'audio: {error}",
+    "voice_failed": "⚠️ Trascrizione non riuscita: {error}",
+    "voice_empty": "🎤 Non ho sentito nessuna voce in questo messaggio.",
+    "restarted": "Harness si è riavviato mentre gestiva il tuo ultimo messaggio: invialo di nuovo, per favore.",
+    "restarted_voice": "Harness si è riavviato mentre gestiva la tua ultima nota vocale: inviala di nuovo, per favore.",
+    "model_set": "Modello impostato: <b>{model}</b>.", "model_of": "Modello di questa sessione: {model}{note}",
+    "model_last": " (ultima risposta: {model})",
+    "model_unknown": "Modello sconosciuto \"{model}\". Scegline uno tra: {choices} (o \"default\").",
+    "st_topic": "Argomento: {v}", "st_state": "Stato: {v}", "st_queued": " · {n} in coda", "st_model": "Modello: {v}",
+    "st_turns": "Turni: {n} · costo {cost}", "st_context": "Contesto: {n} token", "st_error": "Ultimo errore: {v}",
+    "cb_not_allowed": "Non consentito.", "cb_not_here": "Non disponibile qui.",
+    "cb_session_gone": "Questa sessione non esiste più.", "cb_model": "Modello cambiato.",
+    "cb_topic_gone": "Questo argomento non esiste più.", "cb_unknown": "Azione sconosciuta.",
+    "cb_done": "Già fatto.", "cb_error": "Errore: {error}", "running": " · in corso",
+    "no_session_here": "Nessuna sessione qui.",
+    "stop_first": "Harness sta ancora lavorando - prima /stop, poi /close.", "archived": "🗄 <b>{title}</b> archiviata.",
+    "archived_kept": "🗄 Archiviata (Telegram non ha eliminato questo thread - eliminalo a mano).",
+    "done_no_text": "✅ Fatto (nessuna risposta testuale).",
+    "private_only": "Spiacente, questo è un assistente privato - risponde solo al suo proprietario.",
+    "link_private": "Apri il link da una chat privata con il bot.",
+    "link_who": "Impossibile identificarti - invia di nuovo il link dal tuo account.",
+    "linked": ("<b>Collegato a Harness Maxxing.</b>\nScrivi qui per avviare una sessione (ti chiedo in quale "
+               "argomento); rispondi a un messaggio per continuare la sua sessione. Anche gli avvisi arrivano qui. "
+               "/help elenca i comandi."),
+    "linked_threads": ("<b>Collegato a Harness Maxxing.</b>\nOgni sessione aperta ha il suo thread. "
+                       "Scrivi qui (la chat principale) per avviare una nuova sessione. /help elenca i comandi."),
+    "ev_gone": "Questa notifica non esiste più.", "ev_no_sessions": "Le sessioni non sono disponibili.",
+    "ev_started": "Sessione avviata.",
+    "where_last": "↩ Continua: {title}",
+    "continued": "↩ <b>{title}</b> · {where}",
+    "reply_hint": "\n<i>Rispondi a questo messaggio per scrivere in questa sessione.</i>",
+    "card": "↩ <b>{title}</b> · {where}\n<i>Rispondi a questo messaggio per continuare questa sessione.</i>",
+    "recent": "Sessioni recenti - toccane una, poi rispondi al messaggio che arriva:",
+    "no_recent": "Ancora nessuna sessione - scrivi semplicemente un messaggio.",
+    "no_target": "Quale sessione? Rispondi a uno dei suoi messaggi (o /sessions).",
+    "about": "<i>{title}</i>",
+    "seen": "✓ Visto", "resolved": "✅ Risolto", "cb_seen": "Segnato come visto.",
+    "open_btn": "Apri",
+    "agent_intro": "🤖 <b>{name}</b> pubblica qui i suoi risultati. Scrivi qui per dargli un compito.",
+    "agent_started": "⏳ {name} ci sta lavorando.",
+    "agent_skipped": "{name} non è partito: {reason}.",
+    "agent_command": "I comandi funzionano nei thread delle sessioni. Qui ogni messaggio è un compito per {name}.",
+    "agent_new_chat": "🆕 Nuova conversazione con {name}: rispondi a questo messaggio per iniziarla.",
+    "approval_ask": "🔐 <b>{name}</b> chiede prima di fare questo:\n<code>{what}</code>",
+    "approval_btn_allow": "✅ Consenti", "approval_btn_deny": "❌ Rifiuta",
+    "approval_allow": "✅ Consentito", "approval_deny": "❌ Rifiutato",
+    "approval_timeout": "⏱ Nessuna risposta in tempo, rifiutato", "approval_expired": "⏹ Scaduto (il turno si è fermato)",
+    "approval_cut": "Ne è mostrata solo una parte: apri la richiesta in Harness per consentirla.",
+    "alert_cut": "…(tagliato, aprilo per vedere tutto)",
+})
+WORDS["pt"].update({
+    "help": ("<b>Harness Maxxing</b>\n\n"
+             "Escreva uma mensagem (texto, mensagem de voz, foto ou arquivo): eu pergunto em qual tópico, depois o "
+             "Harness responde aqui. <b>Responda</b> a qualquer mensagem de uma sessão para continuá-la. Toda sessão "
+             "também está na interface web, e os alertas (servidor, logins, tarefas agendadas, agentes) também "
+             "chegam aqui.\n\n"
+             "/new [título] - nova sessão (você escolhe o tópico)\n"
+             "/sessions - continuar uma sessão recente\n"
+             "/stop - parar o turno em andamento\n"
+             "/close - arquivar a sessão\n"
+             "/model [id] - escolher o modelo\n"
+             "/status - estado, modelo, custo, fila\n\n"
+             "<i>/stop, /close, /model e /status agem na sessão da mensagem que você responde; senão, na última "
+             "em que você escreveu.</i>"),
+    "help_threads": ("<b>Harness Maxxing</b> - aqui: {here}\n\n"
+                     "Cada sessão aberta da interface web tem sua própria thread aqui (a mesma conversa, nos dois "
+                     "sentidos). Escreva na thread de uma sessão para falar com o Harness nela; escreva no chat "
+                     "principal (ou crie uma thread) para iniciar uma nova sessão - você escolhe o tópico. /close "
+                     "(ou arquivar a sessão na interface web) a fecha: a thread some, a conversa fica na interface "
+                     "web.\n\n"
+                     "/new [título] - nova sessão (com sua própria thread)\n"
+                     "/sessions - listar as sessões abertas\n"
+                     "/stop - parar o turno em andamento\n"
+                     "/close - fechar esta sessão (arquivada, thread excluída)\n"
+                     "/model [id] - escolher o modelo\n"
+                     "/status - estado, modelo, custo, fila"),
+    "main_chat": "chat principal", "general": "Geral",
+    "untitled": "Sem título", "default": "padrão",
+    "cmd_new": "Iniciar uma nova sessão", "cmd_sessions": "Sessões recentes",
+    "cmd_stop": "Parar o turno em andamento", "cmd_close": "Arquivar a sessão",
+    "cmd_model": "Escolher o modelo da sessão", "cmd_status": "Status da sessão: estado, modelo, custo, fila",
+    "cmd_help": "O que este bot sabe fazer",
+    "queued": "⏳ Na fila - o Harness ainda está trabalhando na mensagem anterior.",
+    "nothing_running": "Nada em andamento.", "stopped": "⏹ Parado.",
+    "unsupported": "Este tipo de mensagem ainda não é suportado - envie texto, uma foto ou um arquivo.",
+    "edited": "Edições não são enviadas ao Harness - envie uma nova mensagem.",
+    "no_sessions": "⚠️ As sessões ainda não estão disponíveis neste servidor.",
+    "save_failed": "⚠️ Não foi possível salvar o arquivo: {error}",
+    "save_failed_some": "⚠️ Não foi possível salvar {names}: {error}",
+    "voice_off": "🎤 As mensagens de voz estão desativadas. Ative-as na interface web: Configurações → Voz.",
+    "voice_not_ready": "🎤 As mensagens de voz não estão prontas ({reason}). Abra Configurações → Voz na interface web.",
+    "voice_download": "⚠️ Não foi possível baixar o áudio: {error}",
+    "voice_failed": "⚠️ A transcrição falhou: {error}",
+    "voice_empty": "🎤 Não consegui ouvir nenhuma fala nesta mensagem.",
+    "restarted": "O Harness reiniciou enquanto processava sua última mensagem: envie de novo, por favor.",
+    "restarted_voice": "O Harness reiniciou enquanto processava sua última mensagem de voz: envie de novo, por favor.",
+    "model_set": "Modelo definido: <b>{model}</b>.", "model_of": "Modelo desta sessão: {model}{note}",
+    "model_last": " (última resposta: {model})",
+    "model_unknown": "Modelo desconhecido \"{model}\". Escolha um destes: {choices} (ou \"default\").",
+    "st_topic": "Tópico: {v}", "st_state": "Estado: {v}", "st_queued": " · {n} na fila", "st_model": "Modelo: {v}",
+    "st_turns": "Turnos: {n} · custo {cost}", "st_context": "Contexto: {n} tokens", "st_error": "Último erro: {v}",
+    "cb_not_allowed": "Não permitido.", "cb_not_here": "Não disponível aqui.",
+    "cb_session_gone": "Esta sessão não existe mais.", "cb_model": "Modelo alterado.",
+    "cb_topic_gone": "Este tópico não existe mais.", "cb_unknown": "Ação desconhecida.",
+    "cb_done": "Já feito.", "cb_error": "Erro: {error}", "running": " · em andamento",
+    "no_session_here": "Nenhuma sessão aqui.",
+    "stop_first": "O Harness ainda está trabalhando - primeiro /stop, depois /close.", "archived": "🗄 <b>{title}</b> arquivada.",
+    "archived_kept": "🗄 Arquivada (o Telegram não excluiu esta thread - exclua-a manualmente).",
+    "done_no_text": "✅ Concluído (sem resposta em texto).",
+    "private_only": "Desculpe, este é um assistente privado - ele só responde ao seu dono.",
+    "link_private": "Abra o link em um chat privado com o bot.",
+    "link_who": "Não foi possível identificar você - envie o link de novo da sua conta.",
+    "linked": ("<b>Conectado ao Harness Maxxing.</b>\nEscreva aqui para iniciar uma sessão (eu pergunto em qual "
+               "tópico); responda a uma mensagem para continuar a sessão dela. Os alertas também chegam aqui. "
+               "/help lista os comandos."),
+    "linked_threads": ("<b>Conectado ao Harness Maxxing.</b>\nCada sessão aberta ganha sua própria thread. "
+                       "Escreva aqui (o chat principal) para iniciar uma nova sessão. /help lista os comandos."),
+    "ev_gone": "Esta notificação não existe mais.", "ev_no_sessions": "As sessões não estão disponíveis.",
+    "ev_started": "Sessão iniciada.",
+    "where_last": "↩ Continuar: {title}",
+    "continued": "↩ <b>{title}</b> · {where}",
+    "reply_hint": "\n<i>Responda a esta mensagem para escrever nesta sessão.</i>",
+    "card": "↩ <b>{title}</b> · {where}\n<i>Responda a esta mensagem para continuar esta sessão.</i>",
+    "recent": "Sessões recentes - toque em uma e depois responda à mensagem que chegar:",
+    "no_recent": "Nenhuma sessão ainda - é só escrever uma mensagem.",
+    "no_target": "Qual sessão? Responda a uma das mensagens dela (ou /sessions).",
+    "about": "<i>{title}</i>",
+    "seen": "✓ Visto", "resolved": "✅ Resolvido", "cb_seen": "Marcado como visto.",
+    "open_btn": "Abrir",
+    "agent_intro": "🤖 <b>{name}</b> publica seus resultados aqui. Escreva aqui para dar uma tarefa a ele.",
+    "agent_started": "⏳ {name} está cuidando disso.",
+    "agent_skipped": "{name} não iniciou: {reason}.",
+    "agent_command": "Os comandos funcionam nas threads das sessões. Aqui cada mensagem é uma tarefa para {name}.",
+    "agent_new_chat": "🆕 Nova conversa com {name}: responda a esta mensagem para começá-la.",
+    "approval_ask": "🔐 <b>{name}</b> pergunta antes de fazer isto:\n<code>{what}</code>",
+    "approval_btn_allow": "✅ Permitir", "approval_btn_deny": "❌ Negar",
+    "approval_allow": "✅ Permitido", "approval_deny": "❌ Negado",
+    "approval_timeout": "⏱ Sem resposta a tempo, negado", "approval_expired": "⏹ Expirado (o turno parou)",
+    "approval_cut": "Só uma parte é mostrada: abra o pedido no Harness para permiti-lo.",
+    "alert_cut": "…(cortado, abra para ver tudo)",
+})
 WORDS["zh"].update({
     "help": ("<b>Harness Maxxing</b>\n\n"
              "发一条消息（文字、语音、照片或文件）：我会问放在哪个主题，然后 Harness 在这里回答。"
@@ -651,6 +857,16 @@ AGENT_REASONS = {
            "busy": "sein laufender Durchlauf belegt den Rest des heutigen Budgets: Versuch es erneut, sobald er fertig ist",
            "rate": "zu viele Läufe in der letzten Stunde", "missing": "es gibt ihn nicht mehr",
            "depth": "zu viele Weitergaben zwischen Agenten"},
+    "it": {"disabled": "è disattivato", "budget": "ha raggiunto il suo budget giornaliero",
+           "limit": "è stato raggiunto il budget giornaliero del server",
+           "busy": "la sua esecuzione in corso riserva il resto del budget di oggi: riprova quando avrà finito",
+           "rate": "troppe esecuzioni nell'ultima ora", "missing": "non esiste più",
+           "depth": "troppi passaggi tra agenti"},
+    "pt": {"disabled": "ele está desativado", "budget": "o orçamento diário dele foi atingido",
+           "limit": "o orçamento diário do servidor foi atingido",
+           "busy": "a execução em andamento reserva o resto do orçamento de hoje: tente de novo quando ela terminar",
+           "rate": "execuções demais na última hora", "missing": "ele não existe mais",
+           "depth": "repasses demais entre agentes"},
     "zh": {"disabled": "它已关闭", "budget": "它的每日预算已用完",
            "limit": "服务器的每日预算已用完",
            "busy": "它正在进行的运行占用了今天剩余的预算：等它完成后再试",
@@ -691,6 +907,10 @@ LINK_WORDS = {
           "y ábrelo (o escanea su código QR).",
     "de": "Dieser Link ist abgelaufen oder ungültig - erstelle einen neuen in Harness Maxxing → Einstellungen → "
           "Telegram und öffne ihn (oder scanne seinen QR-Code).",
+    "it": "Questo link è scaduto o non è valido - creane uno nuovo in Harness Maxxing → Impostazioni → Telegram, "
+          "poi aprilo (o scansiona il suo codice QR).",
+    "pt": "Este link expirou ou não é válido - crie um novo em Harness Maxxing → Configurações → Telegram "
+          "e abra-o (ou escaneie o QR code dele).",
     "zh": "此链接已过期或无效，请在 Harness Maxxing → 设置 → Telegram 中新建一个，然后打开它（或扫描其二维码）。",
     "ja": "このリンクは期限切れか無効です。Harness Maxxing → 設定 → Telegram で新しいリンクを作成し、"
           "開いてください（または QR コードをスキャンしてください）。",
