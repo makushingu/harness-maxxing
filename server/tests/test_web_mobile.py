@@ -479,3 +479,35 @@ def test_the_community_tabs_stay_on_one_line_on_a_phone():
     seg = src[src.index("<Segmented<Tab>"):]
     seg = seg[:seg.index("/>")]
     assert 'className="max-md:[&>button]:px-2"' in seg
+
+
+def test_a_long_dns_record_wraps_inside_the_domain_details():
+    # a DKIM / DMARC TXT record in mono had no break point: the grid of records grew to its full length
+    # and the page scrolled sideways on a phone (main 864 px wide at 360)
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<span className="([^"]*)">\s*\{d\.records\.slice', src)
+    assert m, "the list of DNS records moved"
+    cls = m[1].split()
+    assert "grid-cols-[minmax(0,1fr)]" in cls and "[overflow-wrap:anywhere]" in cls
+
+
+def test_the_url_of_a_site_is_cut_inside_the_details_card():
+    # the list of URLs had an auto column: its truncate never shortened a long URL, the card overflowed
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<ul className="([^"]*)">\s*\{r\.urls\.map', src)
+    assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
+
+
+def test_the_linked_resources_stay_inside_their_card():
+    # same cause: the "Linked to" button was 366 px wide in a 326 px card at 360 px
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<ul className="([^"]*)">\s*\{links\.map', src)
+    assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
+    btn = re.search(r'onClick=\{\(\) => onOpen\(l\.id\)\} className="([^"]*)"', src)
+    assert btn and "min-w-0" in btn[1].split()
+
+
+def test_the_domains_tab_keeps_its_title_on_a_phone():
+    # "Add a domain" kept its label on a phone and squeezed the h1 of the Domains tab to nothing
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text()
+    assert re.search(r'data-testid="infra-add-domain">\s*<Plus /> <span className="max-\[429px\]:sr-only">\{t\(\'infra\.dom\.add\'\)\}</span>', src)

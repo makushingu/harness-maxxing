@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fcntl
+import importlib.machinery
 import importlib.util
 import os
 import json
@@ -363,10 +364,20 @@ def _names(raw: Any, cap: int) -> tuple[Any, dict[str, str]]:
     return names.get("en") or next(iter(names.values()), ""), names
 
 
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Compiles api.py from its source on every load, never through __pycache__: a .pyc is judged fresh on the
+    source's size and whole-second mtime, so an api.py rewritten with the same size within the same second would
+    reload its old code."""
+
+    def get_code(self, fullname: str) -> Any:
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
 def _import(ext: Extension) -> ModuleType:
     name = _module_name(ext.id)
     sys.modules.pop(name, None)
-    spec = importlib.util.spec_from_file_location(name, ext.dir / "api.py")
+    path = str(ext.dir / "api.py")
+    spec = importlib.util.spec_from_file_location(name, path, loader=_SourceOnlyLoader(name, path))
     if spec is None or spec.loader is None:
         raise ImportError("cannot load api.py")
     mod = importlib.util.module_from_spec(spec)
@@ -433,7 +444,8 @@ def _signature() -> tuple:
 def scan(only_if_stale: bool = False) -> list[Extension]:
     """(Re)load every extension folder. Blocking (imports user code). `only_if_stale` (the hot reload): requests that
     saw the same change and waited behind the first one's rescan get its registry instead of importing everything
-    again, and only the folders whose files changed are reloaded (the others keep their module and cached card)."""
+    again, and only the folders whose files changed or in error are reloaded (the others keep their module and cached
+    card)."""
     global _scanned, _last_sig
     exts: dict[str, Extension] = {}
     r = root()
@@ -443,7 +455,8 @@ def scan(only_if_stale: bool = False) -> list[Extension]:
             if only_if_stale and _scanned and sig == _last_sig:
                 return list(_registry.values())
             same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
-            keep = {e[0]: _registry[e[0]] for e in same}
+            # one in error is loaded again: a failure may have passed (an import over the deadline, a missing file)
+            keep = {e[0]: _registry[e[0]] for e in same if not _registry[e[0]].error}
         if r.is_dir():
             for d in _folders(r):
                 exts[d.name] = keep.get(d.name) or _load_one(d)

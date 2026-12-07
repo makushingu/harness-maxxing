@@ -66,7 +66,7 @@ function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
     if (d.records?.length)
       add(
         t('infra.d.records'),
-        <span className="grid gap-0.5 font-mono text-[11px]">
+        <span className="grid grid-cols-[minmax(0,1fr)] gap-0.5 font-mono text-[11px] [overflow-wrap:anywhere]">
           {d.records.slice(0, 40).map((x: { type: string; name: string; content: string }, i: number) => (
             <span key={i}>
               {x.type} {x.name} → {x.content}
@@ -274,7 +274,7 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
       <div className="grid min-w-0 gap-4">
         <Block icon={ListChecks} title={t('infra.sec.details')}>
           {r.urls.length > 0 && !hide && (
-            <ul className="grid gap-1">
+            <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
               {r.urls.map((u) => {
                 const c = (d.checks || []).find((x: { url: string }) => x.url === u)
                 return (
@@ -305,12 +305,12 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
       <div className="grid min-w-0 gap-4">
         {links.length > 0 && (
           <Block icon={Link2} title={t('infra.linked')}>
-            <ul className="-mx-1.5 -my-1 grid gap-0.5">
+            <ul className="-mx-1.5 -my-1 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
               {links.map((l) => {
                 const LIcon = KIND_ICON[l.kind]
                 return (
                   <li key={l.id}>
-                    <button type="button" onClick={() => onOpen(l.id)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-muted pointer-coarse:min-h-10">
+                    <button type="button" onClick={() => onOpen(l.id)} className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-muted pointer-coarse:min-h-10">
                       <StatusDot tone={STATUS_TONE[l.status]} />
                       <LIcon className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate">

@@ -16,6 +16,7 @@ Folder: MAXXING_APPS_DIR (default /srv/apps); docker binary: MAXXING_DOCKER_BIN 
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -57,7 +59,11 @@ def _docker(*args: str, timeout: int = 120, cwd: Path | None = None) -> tuple[in
                            env={**os.environ, "LC_ALL": "C"})
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
+        if not cwd.is_dir():
+            return 127, "", f"{cwd}: folder not found"
         return 127, "", "docker: not installed"
+    except OSError as e:
+        return 126, "", f"docker: {e.strerror or e}"
     except subprocess.TimeoutExpired:
         return 124, "", f"docker took more than {timeout} s"
 
@@ -465,12 +471,71 @@ def app_status(name: str) -> dict:
             "error": None if code == 0 else _err(out, err)}
 
 
+LOGS_MAX = 1 << 20  # bytes of logs returned: --tail counts lines, and one line can be huge
+
+
+def _compose_tail(name: str, *args: str, timeout: int, cap: int = LOGS_MAX) -> tuple[int, str, str, bool]:
+    """_compose that keeps only the last `cap` bytes of stdout (and the first `cap` of stderr) in memory;
+    the last value says whether stdout was cut."""
+    d = apps_dir() / name
+    cmd = [_bin(), "compose", "-p", name, "-f", str(d / "compose.yaml"), "--env-file", str(d / ".env"), *args]
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=d,
+                             env={**os.environ, "LC_ALL": "C"})
+    except FileNotFoundError:
+        return 127, "", f"{d}: folder not found" if not d.is_dir() else "docker: not installed", False
+    except OSError as e:
+        return 126, "", f"docker: {e.strerror or e}", False
+    err = bytearray()
+
+    def drain_err() -> None:
+        with contextlib.suppress(OSError, ValueError):
+            while chunk := p.stderr.read1(1 << 16):
+                if len(err) < cap:
+                    err.extend(chunk[:cap - len(err)])
+    t = threading.Thread(target=drain_err, daemon=True)
+    t.start()
+    expired: list[bool] = []
+
+    def expire() -> None:
+        expired.append(True)
+        p.kill()
+    timer = threading.Timer(timeout, expire)
+    timer.start()
+    out, cut = bytearray(), False
+    try:
+        with contextlib.suppress(OSError, ValueError):
+            while chunk := p.stdout.read1(1 << 16):
+                out += chunk
+                if len(out) > 2 * cap:
+                    del out[:-cap]
+                    cut = True
+        code = p.wait()
+    finally:
+        timer.cancel()
+        t.join(5)
+        p.stdout.close()
+        p.stderr.close()
+    if expired:
+        return 124, "", f"docker took more than {timeout} s", False
+    if len(out) > cap:
+        del out[:-cap]
+        cut = True
+    if cut:  # start at a whole line
+        nl = out.find(b"\n")
+        if 0 <= nl < len(out) - 1:
+            del out[:nl + 1]
+    return code, out.decode(errors="replace"), err.decode(errors="replace"), cut
+
+
 def app_logs(name: str, tail: int = 200) -> str:
     _need(name)
-    code, out, err = _compose(name, "logs", "--no-color", "--tail", str(max(1, min(int(tail), 5000))), timeout=30)
+    code, out, err, cut = _compose_tail(name, "logs", "--no-color", "--tail", str(max(1, min(int(tail), 5000))),
+                                        timeout=30)
     if code != 0:
         raise ActionError("cannot read the logs: " + _err(out, err), "logs_failed")
-    return out + err
+    head = f"[earlier output cut: only the last {LOGS_MAX >> 20} MiB of the logs are shown]\n" if cut else ""
+    return head + out + err
 
 
 def app_action(name: str, verb: str) -> dict:

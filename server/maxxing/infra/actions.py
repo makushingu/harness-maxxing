@@ -57,6 +57,8 @@ def _run(args: list[str], input: str | None = None, timeout: int = 60,
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
         return 127, "", f"{args[0]}: not installed"
+    except OSError as e:  # not executable, bad format...: a readable error, not a crash of the route
+        return 126, "", f"{args[0]}: {e.strerror or e}"
     except subprocess.TimeoutExpired:
         return 124, "", f"{args[0]} took more than {timeout} s"
 
