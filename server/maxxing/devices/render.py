@@ -229,6 +229,8 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         yield f"error {dev['name']}: {e.message}"
     except RuntimeError as e:
         yield f"error {e}"
+    except Exception as e:                      # a malformed answer of the device, a full disk...: say it, never cut
+        yield f"error {type(e).__name__}: {e}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         with contextlib.suppress(OSError):

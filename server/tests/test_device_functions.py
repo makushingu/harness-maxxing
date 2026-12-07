@@ -460,3 +460,58 @@ def test_a_terminal_without_the_browser_never_becomes_control(dv):
     assert saved["mode"] == "view" and "functions" not in saved
     told = [e for e in feed.list_events()["events"] if "Laptop is now View only" in e["title"]]
     assert len(told) == 1
+
+
+# The device render pipeline alone (maxxing.devices.render): a fake hub that answers as told.
+def _video_proj(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "index.jsx").write_text("x")
+    (proj / "node_modules" / "remotion").mkdir(parents=True)
+    (proj / "node_modules" / "remotion" / "package.json").write_text('{"version": "4.0.547"}')
+    return proj
+
+
+class _RenderHub:
+    def __init__(self, reader):
+        self.reader, self.calls = reader, []
+
+    def online(self, did): return True
+    def paused(self, did): return False
+    def conn(self, did): return None
+
+    async def need(self, did, fn): return {}
+
+    async def request(self, did, msg, timeout=None):
+        self.calls.append(msg["t"])
+        if msg["t"] == "job":
+            return {"code": 0}
+        if msg["t"] == "file_read":
+            return self.reader(msg)
+        return {}
+
+
+def _render_lines(monkeypatch, proj, reader):
+    import asyncio
+    from maxxing.devices import render as dr
+
+    async def fake_bundle(project, entry, out):
+        out.mkdir(parents=True)
+        (out / "index.html").write_text("<html>")
+    h = _RenderHub(reader)
+    monkeypatch.setattr(dr, "_bundle", fake_bundle)
+    monkeypatch.setattr(dr, "hub", lambda: h)
+    monkeypatch.setattr(dr, "pick", lambda ref: {"id": "d1", "name": "laptop"})
+
+    async def run():
+        return [line async for line in dr.render("laptop", proj, "Intro", "out/video.mp4")]
+    return asyncio.run(run()), h
+
+
+def test_a_malformed_device_answer_ends_the_render_with_an_error_line(monkeypatch, tmp_path):
+    proj = _video_proj(tmp_path)
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": "lots", "data": ""})
+    assert lines[-1].startswith("error ValueError"), lines
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": "!!not base64"})
+    assert lines[-1].startswith("error "), lines
+    assert not (proj / "out" / "video.mp4").exists()
