@@ -214,3 +214,13 @@ def test_button_tap_of_a_stranger_does_nothing(api, e2e):
 def test_mrkdwn_escapes_control_characters_in_code_and_links():
     out = mfmt.render("run `a<b && c>d`\n```\n<div>x & y</div>\n```\n[a>b](https://x.test)", "slack", 3500)[0]
     assert "<div>" not in out and "a<b" not in out and "|a>b>" not in out
+
+
+def test_slack_link_address_cannot_inject_a_mention():
+    from maxxing.messaging.format import convert
+    for md in ("[docs](https://a.io><!channel)", "[x](https://a><!here)", "[x](https://a><@U012ABCDEF)",
+               "[x](https://a|<!everyone>)", "[x](javascript:alert(1))"):
+        out = convert(md, "slack")
+        assert "<!" not in out and "<@" not in out and "javascript" not in out, out
+    assert convert("[docs](https://a.io/?a=1&b=2)", "slack") == "<https://a.io/?a=1&amp;b=2|docs>"
+    assert convert("[mail](mailto:a@b.io)", "slack") == "<mailto:a@b.io|mail>"
