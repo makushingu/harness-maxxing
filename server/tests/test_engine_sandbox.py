@@ -429,3 +429,18 @@ def test_a_hidden_symlink_does_not_break_the_walls_and_its_target_stays_hidden(t
         (out / "link").symlink_to(topic / "k")
         w = _w(write=[str(topic)], deny_read=[str(out / "link")])
         assert _box(w, f"cat {topic}/k 2>/dev/null; echo RAN", topic) == ["RAN"]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_hidden_file_stays_hidden_under_a_read_only_folder(tmp_path):
+    """A folder kept read only (attachments) is mounted again after the hidden paths: what was hidden in it (a .env
+    dropped there) must not come back, nor a hidden path that is itself kept read only."""
+    topic = tmp_path / "topic"
+    att = topic / "attachments" / "2026-12"
+    att.mkdir(parents=True)
+    (att / ".env").write_text("TOP-SECRET")
+    (topic / "settings.json").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_write=[str(topic / "attachments"), str(topic / "settings.json")],
+           deny_read=[str(att / ".env"), str(topic / "settings.json")])
+    sh = f"cat {att}/.env {topic}/settings.json 2>/dev/null; touch {att}/x 2>/dev/null || echo ro; echo END"
+    assert _box(w, sh, topic) == ["ro", "END"]

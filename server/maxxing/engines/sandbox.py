@@ -826,8 +826,11 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     else:
         for p in _writable_env():
             b += ["--bind", p, p]
-    for p in _expand(w.get("deny_write") or []):
+    ro = _expand(w.get("deny_write") or [])
+    for p in ro:
         b += ["--ro-bind", p, p]
+    b += _hide([h for h in hidden if any(_under(x, [p]) for p in ro         # what was hidden there stays hidden
+                                         for x in (h, os.path.realpath(h)))])
     for p in own:
         if os.path.exists(p):
             b += ["--bind", p, p]
