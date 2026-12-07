@@ -282,7 +282,7 @@ function LimitRetryCard() {
 
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="grid gap-0.5 rounded-lg border bg-fill-1 px-3 py-2.5">
+    <div className="grid content-start gap-0.5 rounded-lg border bg-fill-1 px-3 py-2.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span className="text-lg font-semibold tracking-tight tabular-nums">{value}</span>
       {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
@@ -297,31 +297,29 @@ function PayBlock({ title, hint, rows, empty, testid, n }: { title: string; hint
   const t = useT()
   const sum = rows.reduce((a, r) => a + r.cost_usd, 0)
   return (
-    <div className="grid content-start gap-2 rounded-lg border bg-fill-1 px-3 py-2.5" data-testid={testid}>
-      <div className="grid gap-0.5">
-        <span className="text-xs text-muted-foreground">{title}</span>
-        <span className="text-lg font-semibold tracking-tight tabular-nums">
-          <Sensitive length={4}>{cost(sum)}</Sensitive>
-        </span>
-        <span className="text-[11px] text-muted-foreground">{hint}</span>
-      </div>
+    <div className="col-span-2 grid content-start gap-0.5 rounded-lg border bg-fill-1 px-3 py-2.5 sm:col-span-1" data-testid={testid}>
+      <span className="text-xs text-muted-foreground">{title}</span>
+      <span className="text-lg font-semibold tracking-tight tabular-nums">
+        <Sensitive length={4}>{cost(sum)}</Sensitive>
+      </span>
+      <span className="text-[11px] text-muted-foreground">{hint}</span>
       {rows.length ? (
-        <ul className="grid gap-1 border-t pt-2 text-sm">
+        <ul className="mt-1.5 grid gap-0.5 border-t pt-1.5 text-[11px] text-muted-foreground">
           {rows.map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2">
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 truncate" title={r.key ? `${r.label} · ${r.key}` : r.label}>
                 {r.label}
-                {r.key && <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{r.key}</span>}
+                {r.key && <span className="ml-1 font-mono">{r.key}</span>}
               </span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{t('stats.payTokens', { tokens: n(r.total) })}</span>
-              <span className="w-14 shrink-0 text-right font-medium tabular-nums">
+              <span className="ml-auto shrink-0 tabular-nums">{t('stats.payTokens', { tokens: n(r.total) })}</span>
+              <span className="shrink-0 font-medium text-foreground tabular-nums">
                 <Sensitive length={4}>{cost(r.cost_usd)}</Sensitive>
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="border-t pt-2 text-xs text-muted-foreground">{empty}</p>
+        <span className="mt-1.5 border-t pt-1.5 text-[11px] text-muted-foreground">{empty}</span>
       )}
     </div>
   )
@@ -372,7 +370,7 @@ function TokensCard() {
         <EmptyState compact icon={BarChart3} title={t('stats.empty')} />
       ) : (
         <div className="grid gap-5">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="usage-billing">
             <Tile label={t('stats.total')} value={n(data.totals.total)} hint={t('stats.turns', { count: data.totals.turns })} />
             <Tile label={t('stats.inOut')} value={`${n(data.totals.input)} / ${n(data.totals.output)}`} />
             <Tile label={t('stats.cache')} value={`${n(data.totals.cache_read)} / ${n(data.totals.cache_write)}`} hint={t('stats.cacheHint')} />
@@ -383,27 +381,27 @@ function TokensCard() {
                 hint={data.latency.first_answer_s != null ? t('stats.turnStartHint', { first: data.latency.first_answer_s.toFixed(1), count: data.latency.turns }) : undefined}
               />
             )}
+            {data.billing && (
+              <>
+                <PayBlock
+                  testid="usage-sub-cost"
+                  title={t('stats.subCost')}
+                  hint={t('stats.subCostHint')}
+                  rows={data.billing.filter((b) => b.kind === 'subscription')}
+                  empty={t('stats.subNone')}
+                  n={n}
+                />
+                <PayBlock
+                  testid="usage-api-cost"
+                  title={t('stats.apiCost')}
+                  hint={t('stats.apiCostHint')}
+                  rows={data.billing.filter((b) => b.kind === 'key')}
+                  empty={t('stats.apiNone')}
+                  n={n}
+                />
+              </>
+            )}
           </div>
-          {data.billing && (
-            <div className="grid gap-2 sm:grid-cols-2" data-testid="usage-billing">
-              <PayBlock
-                testid="usage-sub-cost"
-                title={t('stats.subCost')}
-                hint={t('stats.subCostHint')}
-                rows={data.billing.filter((b) => b.kind === 'subscription')}
-                empty={t('stats.subNone')}
-                n={n}
-              />
-              <PayBlock
-                testid="usage-api-cost"
-                title={t('stats.apiCost')}
-                hint={t('stats.apiCostHint')}
-                rows={data.billing.filter((b) => b.kind === 'key')}
-                empty={t('stats.apiNone')}
-                n={n}
-              />
-            </div>
-          )}
           {data.engines && (data.engines.length > 1 || data.engines.some((e) => !!defaultEngine && e.engine !== defaultEngine)) && (
             <div className="grid gap-1.5" data-testid="usage-engines">
               <h4 className="text-[13px] font-medium">{t('stats.byEngine')}</h4>
