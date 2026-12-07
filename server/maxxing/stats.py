@@ -132,6 +132,50 @@ def _by_engine(acc: dict, m: dict, total: int, cost: float) -> None:
         row["sessions"] += 1
 
 
+def _guess_via(m: dict) -> str:
+    """Who paid the turns counted before `billing` existed (or not known): the key provider of the session's model
+    (`openrouter/...`), else its engine's subscription, else "" (not known)."""
+    from . import engines, providers
+    via = engines.provider_of(_text(m.get("model")))
+    if via and (providers.get(via) or {}).get("kind") == "key":
+        return via
+    eng = engines.thread_engine(m)
+    sub = getattr(engines.module(eng), "SUBSCRIPTION", None) if engines.known(eng) else None
+    return str(sub.get("id") or "") if isinstance(sub, dict) else ""
+
+
+def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict) -> None:
+    """What each payer used (meta `billing`, written per turn: providers.billing): a subscription (its value at the
+    API price, paid by the plan) or a key provider (the real cost of its key). The rest: _guess_via."""
+    bl = m.get("billing") if isinstance(m.get("billing"), dict) else {}
+    parts = {str(k): (_int(v.get("tokens")), _float(v.get("cost"))) for k, v in bl.items() if isinstance(v, dict) and k}
+    rest = (total - sum(t for t, _ in parts.values()), cost - sum(c for _, c in parts.values()))
+    if rest[0] > 0 or rest[1] > 1e-9:
+        key = (_text(m.get("model")), _text(m.get("csid_engine")))
+        if key not in guess:
+            guess[key] = _guess_via(m)
+        t, c = parts.get(guess[key], (0, 0.0))
+        parts[guess[key]] = (t + max(rest[0], 0), c + max(rest[1], 0.0))
+    for via, (t, c) in parts.items():
+        row = acc.setdefault(via, {"id": via, "total": 0, "cost_usd": 0.0, "sessions": 0})
+        row["total"] += t
+        row["cost_usd"] = round(row["cost_usd"] + c, 6)
+        row["sessions"] += 1
+
+
+def _billing_rows(acc: dict) -> list[dict]:
+    """The payers with their label, kind (subscription | key | "") and, for a key, the name of the vault entry used."""
+    from . import config, providers
+    cfg = config.load_config()
+    out = []
+    for via, row in acc.items():
+        p = providers.get(via) if via else None
+        kind = p["kind"] if p else ""
+        out.append({**row, "label": (p or {}).get("label") or via or "?", "kind": kind,
+                    "key": providers.chosen_key(cfg, via) if kind == "key" else ""})
+    return sorted(out, key=lambda x: (x["cost_usd"], x["total"]), reverse=True)
+
+
 def _median(values: list[float]) -> float | None:
     v = sorted(values)
     if not v:
@@ -149,6 +193,8 @@ def compute(full: bool = False) -> dict:
     path_days: dict[str, dict[str, dict]] = {}      # per folder, for the agents: {path: {day: {tokens, cost_usd}}}
     sessions = []
     by_engine: dict[str, dict] = {}
+    by_billing: dict[str, dict] = {}
+    guess: dict = {}
     starts: list[float] = []
     firsts: list[float] = []
     for sid in store.list_ids():
@@ -175,6 +221,7 @@ def compute(full: bool = False) -> dict:
                     cur["tokens"] += _int(d.get("tokens"))
                     cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
         _by_engine(by_engine, m, sum(tk.values()), cost)
+        _by_billing(by_billing, m, sum(tk.values()), cost, guess)
         title = _text(m.get("title"))
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
                          "archived": bool(m.get("archived")), "updated": _when(m.get("updated")) or _when(m.get("created")),
@@ -193,6 +240,8 @@ def compute(full: bool = False) -> dict:
         "agents": sorted(agents, key=by_total, reverse=True),
         "sessions": sessions if full else sessions[:100],
         "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
+        # who paid: the subscriptions (value at the API price) and the API keys (their real cost)
+        "billing": _billing_rows(by_billing),
         "days": [days[k] for k in sorted(days)][-store.DAYS_KEPT:],
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},

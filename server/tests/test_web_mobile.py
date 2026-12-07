@@ -58,10 +58,10 @@ def test_the_tasks_open_as_a_list_on_a_phone():
 
 
 def test_a_session_header_on_a_phone_leaves_room_to_read():
-    # the tabs stayed while typing, and held sideways only ~90 px were left to read; the Tabs / Zones switch is in every
-    # session's header: Tabs shows the open sessions (even one), Zones hides them
+    # the tabs stayed while typing, and held sideways only ~90 px were left to read; the open sessions are behind the
+    # tabs button of every session's header (phone.tsx), only Zones shows a row under it: where you are (dots)
     src = (WEB / "pages" / "sessions" / "index.tsx").read_text()
-    assert "<MobileTabsSlot.Provider value={tabs ? <TabsBar" in src
+    assert "<MobileTabsSlot.Provider value={tabs ? null : <PagerDots" in src
     column = (WEB / "pages" / "sessions" / "Column.tsx").read_text()
     assert '<div data-kbd-hide="" data-tabs="">{tabs}</div>' in column
     css = (WEB / "styles" / "globals.css").read_text()

@@ -324,7 +324,7 @@ export function AppsPanel() {
 
   const grid = (g: AppGroup, items: Tile[]) =>
     items.length ? (
-      <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+      <div className="grid grid-cols-4 gap-x-1 gap-y-1 sm:grid-cols-5 md:grid-cols-5 md:gap-x-3 md:gap-y-4 lg:grid-cols-6">
         {items.map((x) => (
           <AppTile
             key={x.key}
@@ -525,7 +525,6 @@ type DragProps = { press: (hold: (x: number, y: number) => void) => (e: React.Po
 
 function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; drag: DragProps; swallow: React.RefObject<boolean>; takeHeld: () => (() => void) | null; onCustomize: () => void }) {
   const t = useT()
-  const touch = useCompact()
   // right click with a mouse; a finger's long press is handled with the drag (lifted still = this menu, moved = drag)
   const ctx = useContextMenu({ touch: false })
   const items = (
@@ -558,22 +557,22 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
             if (menu) menu()
             else if (!swallow.current) tile.open()
           }}
-          className="group/tile flex w-full flex-col items-center gap-2.5 rounded-2xl px-2 pt-4 pb-3 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          className="group/tile flex w-full flex-col items-center gap-1.5 rounded-2xl px-1 pt-2.5 pb-2 outline-none md:gap-2.5 md:px-2 md:pt-4 md:pb-3 transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="relative">
             <span
+              data-app-icon=""
               className={cn(
-                'flex size-16 items-center justify-center overflow-hidden rounded-[22px] border bg-fill-1 text-foreground shadow-xs transition [&>svg]:size-7 [&>img]:size-full [&>img]:rounded-none group-hover/tile:scale-105',
+                'flex size-[3.75rem] items-center justify-center overflow-hidden rounded-[20px] border border-primary/30 bg-primary/15 text-primary shadow-xs transition [&>svg]:size-[30px] [&>img]:size-full [&>img]:rounded-none group-hover/tile:scale-105 md:size-16 md:rounded-[22px] md:[&>svg]:size-7',
               )}
             >
               {tile.icon}
             </span>
-            {/* touch (no sidebar): the counters of its rows - unread notifications on Home, chats, agents */}
-            {touch && TILE_COUNT[tile.key] && <span className="pointer-events-none absolute -top-1.5 -right-2 flex">{TILE_COUNT[tile.key]}</span>}
-            {/* in the sidebar (touch has none: the dot read as an unread badge on every app) */}
-            {!touch && tile.pinned && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-primary" title={t('apps.inSidebar')} data-testid="apps-pinned-dot" />}
+            {/* the counters of its rows - unread notifications on Home, chats, agents. (No mark for "in the sidebar": a
+                dot on most apps read as an unread badge; the app's menu tells it.) */}
+            {TILE_COUNT[tile.key] && <span className="pointer-events-none absolute -top-1.5 -right-2 flex">{TILE_COUNT[tile.key]}</span>}
           </span>
-          <span className="w-full truncate text-center text-sm font-medium text-foreground">{tile.name}</span>
+          <span className="w-full truncate text-center text-[13px] font-medium text-foreground md:text-sm">{tile.name}</span>
         </button>
       </div>
       {ctx.menu(items, { className: 'w-60' })}

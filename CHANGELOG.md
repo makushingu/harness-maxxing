@@ -12,6 +12,17 @@ Changed:
 - **The anonymous count sees an update right away.** After an update, the server sends its new version within a minute instead of at the next daily signal, so the version counts of the installations stay current.
 - **Dependencies updated** (minor and patch versions only): web (@tanstack/react-query 5.108.4 -> 5.108.6, lucide-react 1.84.0 -> 1.88.0, vite 8.4.0 -> 8.4.1, @vitejs/plugin-react 6.3.0 -> 6.3.1, tailwind-merge 3.7.1 -> 3.7.3, the @radix-ui and @fontsource-variable packages) and server (fastapi 0.165.0 -> 0.165.2, httpx2 2.16.2 -> 2.18.0, huggingface-hub 2.5.0 -> 2.6.0, opentelemetry-api 1.45.2 -> 1.46.1, ctranslate2, filelock, idna). **Tools updated:** Scrapling 0.5.3, Remotion 4.0.548, uv 0.13.13, Claude Code 2.1.332; your server moves to them by itself after the update.
 
+Improved:
+- **Faster agents on a phone.** An agent's page draws its 40 newest messages first and the older ones as you scroll up (a long conversation froze the screen for seconds); it slides in when opened. In the Space view a room has at most 3 desks per row, so two rooms sit side by side on a computer or a tablet. The background loading of the other pages waits while you touch the screen.
+- **Open sessions on a phone, simpler.** Pick one of the two ways with the Tabs / Zones button of the session's header. **Tabs**: the row of tabs is replaced by a **tabs button** at the top right (a square with the number of open sessions): one tap drops a menu of them under it, to show one, close one or start a new one; a swipe while you read never changes the session. **Zones**: the sessions lie side by side and follow your finger: swipe left or right to drag the next one in, while the top bar stays still and larger dots show where you are. Swipes from the very edges of the screen are left to the phone (going back).
+- **Smoother sessions.** On a phone a session that comes on screen (from the list, the tabs button or after closing one) slides in under the still top bar instead of jumping, the menu of tabs drops in and its number bumps when it changes; on a computer a tab that opens grows in and a tab you close folds away.
+- **Subscription or API key: what each one cost.** Settings -> Usage -> Tokens has two new blocks: **Subscription cost (OAuth)**, the value at the API price of the turns your plans paid (Claude, ChatGPT), and **Real API cost (keys)**, what each API key really cost (OpenRouter, Anthropic API...), with the tokens of each one. Turns from before this version are counted by their model and engine.
+- **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
+
+Fixed:
+- **No more dots on every app on a computer.** The Apps panel marked each app of the sidebar with a blue dot, read as an unread notification; it is gone (the app's menu says whether it is in the sidebar), and the real counters (agents, Team, notifications) now show there as on a phone.
+- **Short session titles in the tabs bar.** A tab whose title has one or two letters kept the width of a long one, with an empty gap after its cross; it is now as wide as its content.
+
 ## 2.1.1 - 2026-12-06
 
 New:

@@ -71,23 +71,34 @@ function useAway(ref: React.RefObject<HTMLElement | null>) {
   return away
 }
 
-/** How many consoles a row fit in the office's width (a bay: 2 px border, 12 px floor padding each side). */
-function useFit(root: React.RefObject<HTMLDivElement | null>, s: number) {
-  const [fit, setFit] = React.useState(Infinity)
-  React.useEffect(() => {
+/** The office's inner width (its padding left out), followed as it changes. */
+function useInnerWidth(root: React.RefObject<HTMLDivElement | null>) {
+  const [w, setW] = React.useState(0)
+  React.useLayoutEffect(() => { // before the first paint: the bays do not change size under the eye
     const el = root.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const measure = () => {
       const cs = getComputedStyle(el)
-      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      setFit(Math.max(1, Math.floor((inner - 28 + GAP * s) / (W * s + GAP * s))))
+      setW(el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))
     }
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     measure()
     return () => ro.disconnect()
-  }, [root, s])
-  return fit
+  }, [root])
+  return w
+}
+/** A bay of 3 consoles at `s` px per pixel of art (2 px border, 12 px floor padding each side). */
+const bayWidth = (s: number) => 3 * (W + GAP) * s - GAP * s + 28
+/** How many consoles a row fit in `inner` px. */
+const fitIn = (inner: number, s: number) => (inner ? Math.max(1, Math.floor((inner - 28 + GAP * s) / (W * s + GAP * s))) : Infinity)
+/** Space between two bays (gap-6; gap-3 on a phone). */
+const BAY_GAP = 24
+/** Phone: the pixel size that fits two bays of two consoles in `inner` px (by quarters, at most 3); 0 when even 2 px
+ *  would not fit (a small phone: one bay a row). */
+const phonePixel = (inner: number) => {
+  const s = Math.min(3, Math.floor((((inner - 12) / 2 - 32) / (2 * (W + GAP) - GAP)) * 4) / 4)
+  return s >= 2 ? s : 0
 }
 
 /** The station's background for the whole body of the Agents page while the Office is in Space (AgentsPage.tsx):
@@ -106,7 +117,14 @@ const agentDelay = (bay: number, j: number) => bay + INTRO.first + Math.min(j, I
 
 export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup[]; layout: AgentsLayoutApi; onStart: (s: CreateStart) => void }) {
   const phone = useMediaQuery('(max-width: 639px)')
-  const s = phone ? 3 : 4
+  const root = React.useRef<HTMLDivElement>(null)
+  const inner = useInnerWidth(root)
+  // Two bays side by side whenever there are two: on a computer a smaller pixel when they would not fit at full size;
+  // on a phone two consoles a row each, the pixel as large as two such bays allow (2 to 3 px, by quarters)
+  const pair = groups.length > 1 && inner > 0
+  const half = phone && pair && phonePixel(inner) > 0
+  const s = half ? phonePixel(inner) : phone ? 3 : pair && inner < 2 * bayWidth(4) + BAY_GAP ? 3 : 4
+  const fit = half ? 2 : fitIn(inner, s)
   // The intro classes go once it is over (a bay still below the fold then simply shows); the calm mode pauses still
   // desks (mx-wait) only after it, it would freeze them invisible.
   const [entered, setEntered] = React.useState(false)
@@ -117,8 +135,6 @@ export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup
   const calm = entered && groups.reduce((n, g) => n + g.agents.length, 0) > CALM_ABOVE
   // Every loop of every LED, glow and hologram fires an `animationiteration` event that bubbles up to React's root
   // listener (a hundred a second on a full office): stop them here, nothing in the office listens to them.
-  const root = React.useRef<HTMLDivElement>(null)
-  const fit = useFit(root, s)
   React.useEffect(() => {
     const el = root.current
     const stop = (e: Event) => e.stopPropagation()
@@ -127,9 +143,9 @@ export function OfficeFuture({ groups, layout, onStart }: { groups: ProjectGroup
   }, [])
   const fx = (i: number) => (entered ? undefined : bayDelay(i))
   return (
-    <div ref={root} className="flex flex-wrap items-start gap-6 max-sm:justify-center max-sm:gap-4" data-testid="agents-office-future">
+    <div ref={root} className="flex flex-wrap items-start justify-center gap-6 max-sm:gap-3" data-testid="agents-office-future">
       {groups.map(({ project: p, agents: list }, i) => (
-        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} fit={fit} intro={fx(i)} />
+        <Bay key={p} project={p} agents={list} index={i} layout={layout} s={s} phone={phone} onStart={onStart} calm={calm} fit={fit} intro={fx(i)} half={half} />
       ))}
     </div>
   )
@@ -219,7 +235,7 @@ function Floor({ cols, s, color: c, children }: { cols: number; s: number; color
   )
 }
 
-function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, fit = Infinity, intro }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean; fit?: number; intro?: number }) {
+function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, fit = Infinity, intro, half }: { project: string; agents: Agent[]; index: number; layout: AgentsLayoutApi; s: number; phone: boolean; onStart: (s: CreateStart) => void; focus?: string; calm?: boolean; fit?: number; intro?: number; half?: boolean }) {
   const t = useT()
   const ref = React.useRef<HTMLElement>(null)
   const away = useAway(ref)
@@ -235,7 +251,7 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, f
       {...dnd.target}
       ref={ref}
       aria-label={mask(project, 8)}
-      className={cn('relative w-fit max-w-full border-2', intro !== undefined && 'mx-space-bay', dnd.dragging && 'opacity-50', away && 'mx-wait')}
+      className={cn('relative w-fit max-w-full border-2', half && 'max-w-[calc(50%-0.375rem)]', intro !== undefined && 'mx-space-bay', dnd.dragging && 'opacity-50', away && 'mx-wait')}
       style={bayStyle(c, s, intro)}
       data-testid="office-room"
       data-project={project}
@@ -254,7 +270,7 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, f
             <span className="truncate">
               <Sensitive length={8}>{project}</Sensitive>
             </span>
-            <span className="shrink-0 tabular-nums opacity-75">{agents.length}</span>
+            {!half && <span className="shrink-0 tabular-nums opacity-75">{agents.length}</span>}
             <ProjectMenu project={project} layout={layout} among={layout.projects} className="-mr-1 size-5 text-current hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10 data-[state=open]:text-white" />
           </>
         }

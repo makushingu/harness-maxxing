@@ -252,10 +252,11 @@ def day_of(when: float) -> str:
     return datetime.fromtimestamp(when, zone).strftime("%Y-%m-%d")
 
 
-def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "") -> None:
+def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "") -> None:
     """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
     once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
-    {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine)."""
+    {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine). `billing`
+    {via: {tokens, cost}}: who paid (`via` = providers.billing: a subscription or a key provider; "" = not known)."""
     if not engine:                                      # (a caller from before engines: the default one)
         from maxxing import engines
         engine = engines.DEFAULT
@@ -266,6 +267,11 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
     e = eu.get(engine) if isinstance(eu.get(engine), dict) else {}
     eu[engine] = {"tokens": int(e.get("tokens") or 0) + total, "cost": round(float(e.get("cost") or 0) + float(cost or 0), 6)}
     m["engine_usage"] = eu
+    if via:
+        bl = m.get("billing") if isinstance(m.get("billing"), dict) else {}
+        b = bl.get(via) if isinstance(bl.get(via), dict) else {}
+        bl[via] = {"tokens": int(b.get("tokens") or 0) + total, "cost": round(float(b.get("cost") or 0) + float(cost or 0), 6)}
+        m["billing"] = bl
     if isinstance(m.get("tokens"), dict):
         tk = m["tokens"]
         for k, src in TOKEN_KEYS:

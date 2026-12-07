@@ -23,6 +23,28 @@ const PAGE_LOADERS: Record<string, () => Promise<unknown>> = {
 /** The pages every install has, warmed when no list is given. */
 const ALWAYS = ['sessions', '', 'files', 'tasks', 'settings', 'feed', 'docs']
 
+/** The last tap, click, key or wheel: the warm-up waits while the user is doing something (a page's code compiled
+ *  during a swipe or a scroll is a stutter on a phone). */
+let lastInput = 0
+if (typeof window !== 'undefined')
+  for (const ev of ['pointerdown', 'touchstart', 'keydown', 'wheel'] as const)
+    window.addEventListener(ev, () => (lastInput = Date.now()), { capture: true, passive: true })
+
+type IdleWindow = Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }
+/** Resolves when the browser is idle and the user has not touched anything for 1.5 s. */
+function quiet(): Promise<void> {
+  return new Promise((done) => {
+    const w = window as IdleWindow
+    const check = () => {
+      const wait = lastInput + 1500 - Date.now()
+      if (wait > 0) return void window.setTimeout(() => idle(check), wait)
+      done()
+    }
+    const idle = (cb: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(cb, { timeout: 4000 }) : window.setTimeout(cb, 300))
+    window.setTimeout(() => idle(check), 150)
+  })
+}
+
 /** `tops`: the pages to warm, by their first path segment ('' = dashboard, 'x/' = an extension page), in order.
  *  `stop()` is asked before each page (stopped, a slow connection now): the chain ends there. Resolves at its end. */
 export function prefetchPages(tops: string[] = ALWAYS, stop: () => boolean = () => false): Promise<void> {
@@ -30,7 +52,7 @@ export function prefetchPages(tops: string[] = ALWAYS, stop: () => boolean = () 
   const loads = tops.map((t) => (t === 'x/' ? () => import('./ext') : PAGE_LOADERS[t])).filter((l): l is () => Promise<unknown> => !!l)
   for (const load of loads)
     chain = chain
-      .then(() => new Promise<void>((r) => setTimeout(r, 150)))
+      .then(quiet)
       .then(() => (stop() ? undefined : load()))
       .then(
         () => undefined,

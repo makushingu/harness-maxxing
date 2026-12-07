@@ -28,7 +28,7 @@ import {
 import type { AgentDetail, AgentMessage, Approval, Cron, Effort, ToolKind } from '@/lib/types'
 import { fmtDuration, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useMediaQuery } from '@/stores/media'
+import { useCompact, useMediaQuery } from '@/stores/media'
 import {
   Badge, Button, EmptyState, Sensitive, Skeleton, StatusDot, Switch, Textarea, Tooltip, toast,
 } from '@/components/ui'
@@ -97,6 +97,7 @@ export default function AgentPage({ at }: { at?: { project: string; topic: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantSettings])
   const back = useBack()
+  const touch = useCompact()
 
   if (on === false) return <AgentsOff />
   if (isLoading || on === undefined || error || !a)
@@ -104,7 +105,8 @@ export default function AgentPage({ at }: { at?: { project: string; topic: strin
 
   const running = (a.running_now || 0) > 0
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    // touch: the agent slides in from the side, as a screen pushed over the list (the computer keeps both on screen)
+    <div className={cn('flex h-full min-h-0 flex-col', touch && 'mx-enter-side')}>
       <PageHeader
         leading={
           <div className="flex items-center gap-2">
@@ -334,6 +336,9 @@ function Divider({ children, testid }: { children: React.ReactNode; testid?: str
 }
 
 const THREAD_PAGE = 200
+/** Rows drawn at first (the newest); the older ones of the page already loaded come by this many when the reader
+ *  scrolls up: a long thread opens without laying out 200 answers (seconds on a phone). */
+const THREAD_WINDOW = 40
 
 type FlowApi = { toBottom: () => void }
 
@@ -404,12 +409,19 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
   // Loading older messages keeps what is on screen in place (the page grows above it). The scroller has no
   // browser scroll anchoring (`overflow-anchor: none`), so this correction is the only one, applied once.
   const keep = React.useRef<number | null>(null)
+  // The newest THREAD_WINDOW rows are drawn, more as the reader goes up (grow); a row coming in while they read
+  // further up widens the window by as much, so nothing above them moves.
+  const [win, setWin] = React.useState(THREAD_WINDOW)
+  const grow = React.useCallback(() => {
+    keep.current = box.current?.scrollHeight ?? null
+    setWin((w) => w + THREAD_WINDOW)
+  }, [])
   React.useLayoutEffect(() => {
     const el = box.current
     const k = keep.current
     keep.current = null
     if (el && k !== null) el.scrollTop += el.scrollHeight - k
-  }, [older])
+  }, [older, win])
   const loadOlder = React.useCallback(() => {
     const first = msgs[0]
     if (!more || loadingOlder || !first) return
@@ -499,13 +511,20 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
     rows.splice(ask >= 0 ? ask : at < 0 ? rows.length : at + 1, 0, { key: `live:${s.id}`, node })
   }
 
+  const hidden = Math.max(0, rows.length - win)
+  const rowCount = React.useRef(rows.length)
+  React.useLayoutEffect(() => {
+    const added = rows.length - rowCount.current
+    rowCount.current = rows.length
+    if (added > 0 && !stick.current && hidden > 0) setWin((w) => w + added)
+  }, [rows.length, hidden])
   return (
     <div
       ref={box}
       onScroll={(e) => {
         const el = e.currentTarget
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-        if (el.scrollTop < 200) loadOlder()
+        if (el.scrollTop < 200) (hidden > 0 ? grow() : loadOlder())
       }}
       className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
       aria-live="polite"
@@ -521,16 +540,16 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
             <EmptyState tone="error" compact title={t('agents.thread.error')} description={errorMessage(error)} />
           ) : (
             <>
-              {more && (
+              {(hidden > 0 || more) && (
                 <div className="flex justify-center py-1" data-testid="agent-thread-older">
                   {loadingOlder ? (
                     <Skeleton className="h-6 w-40 rounded-full" />
                   ) : (
-                    <Button variant="ghost" size="sm" onClick={loadOlder}>{t('agents.flow.older')}</Button>
+                    <Button variant="ghost" size="sm" onClick={hidden > 0 ? grow : loadOlder}>{t('agents.flow.older')}</Button>
                   )}
                 </div>
               )}
-              {rows.map((r) => <React.Fragment key={r.key}>{r.node}</React.Fragment>)}
+              {rows.slice(hidden).map((r) => <React.Fragment key={r.key}>{r.node}</React.Fragment>)}
               {/* nothing said yet (notes such as "Agent created" aside): its greeting, and ideas when it has no role */}
               {!running.length && !msgs.some((m) => m.kind !== 'note') && (
                 <div className="grid justify-items-center gap-3 py-10 text-center" data-testid="agent-start-chat">

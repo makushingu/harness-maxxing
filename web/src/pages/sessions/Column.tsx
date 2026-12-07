@@ -79,6 +79,7 @@ import { SessionDevicesBar } from '@/features/devices/SessionDevices'
 import { MaxxingControls, MaxxingMeter } from './MaxxingMeter'
 import { notifySendFailed, notifySent, useMaxxingEnabled } from './maxxing'
 import { MobileTabsSlot, ViewSwitch } from './Tabs'
+import { PeekPage, PhoneTabsButton } from './phone'
 import { AsidePanel, useAside } from './Aside'
 import { LayoutPicker } from './LayoutPicker'
 import { MIN_W } from './layouts'
@@ -126,7 +127,7 @@ export const StripContext = React.createContext<{
   resetRowSplit: () => void
 } | null>(null)
 
-/** Phone, tabs view: the open sessions' chips, under the app bar of the session's header. */
+/** Phone, Zones: where the session is among the open ones (dots), under the app bar of the session's header. */
 function MobileTabs() {
   const tabs = React.useContext(MobileTabsSlot)
   // steps aside while typing, like the place row (but stays on a phone held sideways: globals.css)
@@ -505,6 +506,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const handoff = useHandoffSession()
   const del = useDeleteSession()
   const seen = useMarkSeen()
+  const peek = React.useContext(PeekPage) // drawn beside the one on screen (phone, Zones): not seen yet
   const thread = React.useRef<ThreadHandle>(null)
   const composer = React.useRef<ComposerHandle>(null)
   const body = React.useRef<HTMLDivElement>(null)
@@ -548,12 +550,12 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     if (!session) return
     // Read when shown: a later "Mark as unread" (same `updated`) stays, only a new answer is marked seen again.
     if (!session.unread) return void (seenFor.current = session.updated)
-    if (!visible) return
+    if (!visible || peek) return
     if (!(focused || variant !== 'column' || count === 1)) return
     if (seenFor.current === session.updated) return
     seenFor.current = session.updated
     seen.mutate(session)
-  }, [session, focused, visible, variant, count]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session, focused, visible, variant, count, peek]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Queued messages of this tab that the server no longer holds (cleared elsewhere) disappear.
   const trimQueued = usePending((s) => s.trimQueued)
@@ -1054,12 +1056,13 @@ function ColumnHeader({
     return (
       <header {...headProps} data-kbd-short-hide="" className="relative shrink-0 border-b bg-background px-3 pb-2 pt-[calc(0.25rem+var(--safe-top))]">
         {maxxing && <MaxxingMeter strip />}
-        <div className="flex h-11 min-w-0 items-center gap-1">
+        <div className="flex h-11 min-w-0 items-center gap-1" data-appbar="">
           <TouchSessionsButton className="-ml-2" />
           <Logo className="min-w-0 flex-1 gap-2 [&_img]:size-6" nameClassName={maxxing ? 'max-[479px]:sr-only' : undefined} />
           <div className="flex shrink-0 items-center">
             {maxxing && <MaxxingControls compact />}
             <ViewSwitch className="pointer-coarse:size-10" />
+            <PhoneTabsButton />
             {menu}
           </div>
         </div>
@@ -1428,11 +1431,12 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
         {...drop.props}
       >
         <header data-col-head className={cn('shrink-0 border-b px-3 py-1.5', variant !== 'column' && 'pt-[calc(0.375rem+var(--safe-top))]')}>
-          <div className="flex h-9 items-center gap-1">
+          <div className="flex h-9 items-center gap-1" data-appbar={variant === 'mobile' ? '' : undefined}>
             {variant === 'mobile' && <TouchSessionsButton className="-ml-2" />}
             {variant === 'column' && <DragGrip colKey={col.key} />}
             <span className="truncate px-1 text-sm font-semibold max-md:flex-1 max-md:text-[15px]">{t('sessions.new.title')}</span>
-            {variant === 'mobile' && <ViewSwitch className="pointer-coarse:size-10" />}
+            {variant === 'mobile' && <ViewSwitch className="ml-auto pointer-coarse:size-10" />}
+            {variant === 'mobile' && <PhoneTabsButton />}
             {variant === 'column' && (
               <Tooltip content={t('sessions.closeColumn')}>
                 <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t('sessions.closeColumn')} onClick={() => close(col.key)}>

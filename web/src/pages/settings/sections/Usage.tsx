@@ -290,6 +290,43 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
   )
 }
 
+type BillingRow = NonNullable<TokenStats['billing']>[number]
+
+/** One payer block: the total of its rows (subscriptions, or API keys) and one line per subscription / key. */
+function PayBlock({ title, hint, rows, empty, testid, n }: { title: string; hint: string; rows: BillingRow[]; empty: string; testid: string; n: (v: number) => string }) {
+  const t = useT()
+  const sum = rows.reduce((a, r) => a + r.cost_usd, 0)
+  return (
+    <div className="grid content-start gap-2 rounded-lg border bg-fill-1 px-3 py-2.5" data-testid={testid}>
+      <div className="grid gap-0.5">
+        <span className="text-xs text-muted-foreground">{title}</span>
+        <span className="text-lg font-semibold tracking-tight tabular-nums">
+          <Sensitive length={4}>{cost(sum)}</Sensitive>
+        </span>
+        <span className="text-[11px] text-muted-foreground">{hint}</span>
+      </div>
+      {rows.length ? (
+        <ul className="grid gap-1 border-t pt-2 text-sm">
+          {rows.map((r) => (
+            <li key={r.id} className="flex min-w-0 items-baseline gap-2">
+              <span className="min-w-0 truncate">
+                {r.label}
+                {r.key && <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{r.key}</span>}
+              </span>
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{t('stats.payTokens', { tokens: n(r.total) })}</span>
+              <span className="w-14 shrink-0 text-right font-medium tabular-nums">
+                <Sensitive length={4}>{cost(r.cost_usd)}</Sensitive>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="border-t pt-2 text-xs text-muted-foreground">{empty}</p>
+      )}
+    </div>
+  )
+}
+
 function rowsOf(data: TokenStats, group: Group, root: string) {
   if (group === 'projects') return data.projects.map((p) => ({ key: p.name || '~', label: p.name || root, href: null as string | null, c: p as Omit<TokenCounts, 'sessions'> & { sessions?: number } }))
   if (group === 'topics') return data.topics.map((tp) => ({ key: tp.path || '~', label: tp.path ? tp.path.replace(/^projects\//, '').replace('/topics/', ' / ').replace('/agents/', ' · ') : root, href: `/sessions?path=${encodeURIComponent(tp.path)}`, c: tp }))
@@ -347,6 +384,26 @@ function TokensCard() {
               />
             )}
           </div>
+          {data.billing && (
+            <div className="grid gap-2 sm:grid-cols-2" data-testid="usage-billing">
+              <PayBlock
+                testid="usage-sub-cost"
+                title={t('stats.subCost')}
+                hint={t('stats.subCostHint')}
+                rows={data.billing.filter((b) => b.kind === 'subscription')}
+                empty={t('stats.subNone')}
+                n={n}
+              />
+              <PayBlock
+                testid="usage-api-cost"
+                title={t('stats.apiCost')}
+                hint={t('stats.apiCostHint')}
+                rows={data.billing.filter((b) => b.kind === 'key')}
+                empty={t('stats.apiNone')}
+                n={n}
+              />
+            </div>
+          )}
           {data.engines && (data.engines.length > 1 || data.engines.some((e) => !!defaultEngine && e.engine !== defaultEngine)) && (
             <div className="grid gap-1.5" data-testid="usage-engines">
               <h4 className="text-[13px] font-medium">{t('stats.byEngine')}</h4>

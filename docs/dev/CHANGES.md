@@ -9,6 +9,31 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Frame Maxxing: new component `frame-maxxing` in `deps.toml` (kind `git`, `version` = the pinned commit, `repo`): `deps._up_frame_maxxing` clones it (`.new`, then renamed) or fetches + checks out the commit in place, then re-runs `cmd_core.install_skills()` (the skill `frame-maxxing` is copied from `<clone>/skill`, `cmd_core.skill_source`; no clone = no skill) and writes `deps.fm_wrapper()`: `<state>/tools/commands/fm` (bash: `FM_CHROME` = `chromium_bin()` unless set, `FM_ON_RENDER` = `maxxing video rendered` unless set, exec the managed Node on `bin/fm.js`), also rewritten by `_up_chromium`. `spawn.base_env` appends `<state>/tools/commands` to PATH (after the server's own commands). `maxxing video rendered` (fm's hook) posts `Video rendered: <name>` to the feed through `cmd_feed._run` (source `video`, body `FM_SUMMARY`, url `/files?path=<encoded FM_FILE>`). `maxxing video new` = `fm new` (`--remotion`: the old template); `video render` picks `fm render` for a folder with `index.html` and no Remotion (`cmd_video.is_remotion`); `video status` / doctor `tools` run `fm doctor`. Frame Maxxing needs Node.js >= 22 (`deps.FM_NODE`). Workspace template: skills table row `frame-maxxing`, `video-motion-design` only for Remotion (needs an upgrade note at release).
 - Dependencies: `npm update` in `web/` and `uv lock --upgrade` in `server/` (minor and patch only); `scripts/bump-pins.sh` then `scripts/check-tools.sh` (all tools OK): Scrapling 0.5.2 -> 0.5.3, Remotion 4.0.547 -> 4.0.548 (`templates/remotion`), uv 0.13.10 -> 0.13.13, Claude Code 2.1.326 -> 2.1.332 in `deps.toml`; Node.js stays 22.23.5. Majors left alone: emojibase-data 18, mermaid 12. No dependency PR or issue open.
+- Usage by payer: `providers.billing(cfg, engine, model, agent)` says who pays a turn (a key provider id: the
+  model's `provider/...` with a key, a vendor key the engine reads when it is not signed in to its plan, Claude Code
+  signed in with an Anthropic API key -> `anthropic`; else the engine's `SUBSCRIPTION` id; "" unknown). The runner
+  computes it once per local turn (`Runner._via`, after the remote target) and `store.add_usage(..., via=)` adds the
+  turn to meta `billing` {via: {tokens, cost}}. `/api/stats/tokens` gains `billing` [{id, label, kind
+  (subscription | key | ""), key (vault entry for a key), total, cost_usd, sessions}]; what a meta does not split
+  (older turns, `agent_cost` estimates) goes to `stats._guess_via` (model's key provider, else the engine's
+  subscription). UI: two blocks in Settings -> Usage -> Tokens (`PayBlock`, testids `usage-billing`,
+  `usage-sub-cost`, `usage-api-cost`); keys `stats.subCost*`, `stats.apiCost*`, `stats.subNone`, `stats.apiNone`,
+  `stats.payTokens`. Test: `test_usage_split_between_subscriptions_and_api_keys`. Touches `sessions/runner.py`.
+- Phone sessions (`pages/sessions/phone.tsx`): the chips row of the touch layer (`TabsBar` in `MobileTabsSlot`) and
+  `useSwipe` are gone. `PhoneTabsButton` (replaces `ViewSwitch` in the mobile headers of `SessionColumn` and
+  `NewSessionColumn`, beside `ViewSwitch` which picks the mode) is shown in Tabs only and opens a bottom sheet of the
+  open cols (pick, close, new session in the shown topic), fed by the `PhoneTabs` context of `MobileOverlay`. Zones: `MobileOverlay` renders the previous / shown /
+  next col as absolute pages (`data-page` -1/0/1, `inert` aside) translated by `--pager-dx` set on the track by
+  `usePager` (direction locked on the first 8 px, `preventDefault` on the horizontal touchmove, `EDGE` 28 px left to
+  the system and to the app's own 24 px drawer edge, 1/3 resistance at the ends, commit at 35 % of the width or a
+  0.45 px/ms flick, `touchcancel` = back). After a committed swipe the layout effect on `col.key` puts `--pager-dx`
+  back to 0 in the same frame; any other change of session plays a 220 ms slide from its side. The side pages get
+  `PeekPage` = true: `SessionColumn` does not mark them seen. `MobileTabsSlot` now carries `PagerDots` (Zones only;
+  its pill moves by `--pager-p`, the drag in pages). The app bar row (`data-appbar`) and the dots (`data-tabs`) of the
+  page on screen move back by `--pager-dx` (globals.css) so only the session part slides; the shown page is `z-[1]`.
+  A change of session that is not a swipe slides by the same variables (56 px, 300 ms).
+- Tabs bar (computer): a new chip scales in (180 ms), the chip closed by its cross folds (width + opacity, 150 ms)
+  before `close`.
 
 ## 2.1.1 - 2026-12-06
 

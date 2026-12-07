@@ -38,6 +38,28 @@ def test_add_usage_and_stats(client, mx):
     assert stats.tokens()["at"] == r["at"]                     # cached
 
 
+def test_usage_split_between_subscriptions_and_api_keys(client, mx):
+    """Settings -> Usage: each turn says who paid (a subscription, or a key provider: its real cost); a session
+    counted before that goes to its model's key provider, else to its engine's subscription."""
+    from maxxing import providers
+    cfg = config.load_config()
+    assert providers.billing(cfg, "claude-code", "") == "claude"            # no key: the Claude sign-in
+    assert providers.billing(cfg, "codex", "") == "chatgpt"
+    a = _session("projects/acme/topics/blog", "A")
+    with store.edit(a) as m:
+        store.add_usage(m, {"input": 10, "output": 5}, 0.5, 1_700_000_000, via="claude")
+        store.add_usage(m, {"input": 2, "output": 1}, 0.25, 1_700_000_000, via="openrouter")
+        m["cost_usd"] = 0.75
+    b = _session("projects/acme/topics/shop", "B")                          # older: no `billing`, an OpenRouter model
+    with store.edit(b) as m:
+        store.add_usage(m, {"input": 4}, 0.1, 1_700_000_000)
+        m["cost_usd"], m["model"] = 0.1, "openrouter/qwen/qwen3-coder"
+    rows = {x["id"]: x for x in client.get("/api/stats/tokens?force=1").json()["billing"]}
+    assert rows["claude"]["kind"] == "subscription" and rows["claude"]["total"] == 15 and rows["claude"]["cost_usd"] == 0.5
+    assert rows["openrouter"]["kind"] == "key" and rows["openrouter"]["total"] == 7
+    assert abs(rows["openrouter"]["cost_usd"] - 0.35) < 1e-9 and rows["openrouter"]["sessions"] == 2
+
+
 def test_a_surrogate_in_updated_does_not_break_the_usage_page(client, mx):
     a = _session("projects/acme/topics/blog", "A")
     f = store._path(a, ".json")  # noqa: SLF001 - a hand edit, escaped as \\ud800 in the file

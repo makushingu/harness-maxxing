@@ -116,13 +116,21 @@ export function useMobileViewport() {
     const settle = () => {
       if (!root.hasAttribute('data-kbd') && (window.scrollY || window.scrollX)) window.scrollTo(0, 0)
     }
+    const set: Record<string, string> = {}
+    const put = (k: string, v: string) => {
+      if (set[k] === v) return
+      set[k] = v
+      root.style.setProperty(k, v)
+    }
     const measure = () => {
       frame = 0
       if (!vv) return
       const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
-      root.style.setProperty('--kbd-inset', `${inset}px`)
-      root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
-      root.style.setProperty('--vv-top', `${Math.round(vv.offsetTop)}px`)
+      // only what changed: a custom property of the root restyles the whole page, and the visual viewport fires on
+      // every move of the address bar or the keyboard
+      put('--kbd-inset', `${inset}px`)
+      put('--vvh', `${Math.round(vv.height)}px`)
+      put('--vv-top', `${Math.round(vv.offsetTop)}px`)
       if (window.innerWidth !== width) {
         width = window.innerWidth // turned: another tallest height
         full = vv.height

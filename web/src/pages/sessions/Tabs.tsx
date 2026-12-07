@@ -1,6 +1,6 @@
 // Tabs mode (Sessions page, per browser; the default): one session on screen, the open sessions as chips above it.
 // A chip shows its session (and whether it works, waits for you or failed); click it, Alt+←/→ or swipe on a phone to
-// change; its cross closes the session; drag a chip (a phone: press, then move) to change the order of the open
+// change (a phone: the tabs button, phone.tsx); its cross closes the session; drag a chip (a phone: press, then move) to change the order of the open
 // sessions (Zones follows it: a session moved out of a stack gets its own column). The other mode, Zones, shows the
 // sessions side by side.
 import * as React from 'react'
@@ -12,6 +12,7 @@ import { Button, Sensitive, StatusDot, Tooltip } from '@/components/ui'
 import { useSessionsUI, type Col } from './store'
 import { topicLabel } from './util'
 import { useTabIndicator } from './tabMotion'
+import { EASE_OUT, reducedMotion } from '@/lib/presence'
 
 /** Shown first by "Next waiting": a session that finished and was not read, or stopped on an error. */
 const waits = (s: Session | undefined) => !!s && s.state !== 'running' && (s.unread || s.state === 'error')
@@ -49,7 +50,7 @@ export function ViewSwitch({ className }: { className?: string } = {}) {
   )
 }
 
-/** Phone: the chips, given by the session layer to the session's header (shown under its app bar, above the title). */
+/** Phone: what the session layer puts under the app bar of the session's header (Zones: where you are, PagerDots). */
 export const MobileTabsSlot = React.createContext<React.ReactNode>(null)
 
 /** The col shown after `dir` steps from the focused one (wraps around). */
@@ -94,23 +95,41 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
   }, [focused, cols.length])
 
   const close = (c: Col) => {
-    const st = useSessionsUI.getState()
-    const wasShown = st.focused === c.key
-    st.close(c.key)
-    const next = useSessionsUI.getState().cols.find((x) => x.key === useSessionsUI.getState().focused)
-    if (wasShown && next) onPick(next)
+    const go = () => {
+      const st = useSessionsUI.getState()
+      const wasShown = st.focused === c.key
+      st.close(c.key)
+      const next = useSessionsUI.getState().cols.find((x) => x.key === useSessionsUI.getState().focused)
+      if (wasShown && next) onPick(next)
+    }
+    // the chip folds away (fades, its width goes), then the session closes
+    const chip = bar.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(c.key)}"]`)
+    if (!chip || reducedMotion()) return go()
+    chip.style.pointerEvents = 'none'
+    chip.animate([{ opacity: 1, width: `${chip.offsetWidth}px`, minWidth: '0px' }, { opacity: 0, width: '0px', minWidth: '0px', paddingLeft: '0px', paddingRight: '0px' }], { duration: 150, easing: EASE_OUT, fill: 'forwards' }).onfinish = go
   }
+  // a chip that comes (a session opened) grows in
+  const seenKeys = React.useRef<Set<string> | null>(null)
+  React.useLayoutEffect(() => {
+    const before = seenKeys.current
+    seenKeys.current = new Set(cols.map((c) => c.key))
+    if (!before || reducedMotion()) return
+    for (const c of cols) {
+      if (before.has(c.key)) continue
+      bar.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(c.key)}"]`)?.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE_OUT })
+    }
+  }, [cols])
   const waiting = cols.filter((c) => c.key !== focused && c.kind === 'session' && waits(byId.get(c.id)))
   const { drag, startDrag, dragged } = useTabDrag(bar)
 
   if (!cols.length) return null
   return (
-    <div className={cn('flex min-w-0 shrink-0 items-center gap-1 border-b bg-sidebar/40 px-2 py-1.5', className)} data-testid="tabs-bar">
-      <div ref={bar} role="tablist" onScroll={(e) => (barScroll = e.currentTarget.scrollLeft)} className={cn('relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none]', edge && 'px-3')}>
+    <div className={cn('flex min-w-0 shrink-0 items-center gap-1 border-b bg-sidebar/40 px-1.5 py-1', className)} data-testid="tabs-bar">
+      <div ref={bar} role="tablist" onScroll={(e) => (barScroll = e.currentTarget.scrollLeft)} className={cn('relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]', edge && 'px-3')}>
         <span
           ref={line}
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-0 z-0 -translate-y-1/2 rounded-full border border-primary/40 bg-primary/15 opacity-0 shadow-[0_0_12px] shadow-primary/20 transition-[transform,width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="pointer-events-none absolute top-1/2 left-0 z-0 -translate-y-1/2 rounded-md bg-accent opacity-0 transition-[transform,width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
         />
         {cols.map((c) => {
           const s = c.kind === 'session' ? byId.get(c.id) : undefined
@@ -122,10 +141,12 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               role="tab"
               aria-selected={on}
               className={cn(
-                // computer: the chips share the bar with the page's actions - they narrow (down to 7rem) before the bar scrolls
-                'group flex h-8 max-w-56 max-md:max-w-44 max-md:shrink-0 md:min-w-28 items-center gap-1.5 rounded-full border pr-1 pl-2.5 pointer-coarse:h-10 pointer-coarse:pr-0 text-[13px] transition-colors',
-                'relative z-10 border-transparent',
-                on ? 'text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                // computer: the chips share the bar with the page's actions - they narrow (a long title down to 6rem, a short one
+                // never below its own width) before the bar scrolls
+                'group flex h-8 max-w-48 max-md:max-w-40 max-md:shrink-0 items-center gap-1 rounded-md border pr-0.5 pl-2 pointer-coarse:h-9 pointer-coarse:pr-0 text-[13px] transition-colors',
+                'relative z-10 border-transparent mx-tab',
+                title.length > 8 && 'md:min-w-24',
+                on ? 'font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 'select-none [-webkit-touch-callout:none]',
                 drag?.key === c.key && 'cursor-grabbing bg-muted text-foreground opacity-90 shadow-md transition-none',
               )}
@@ -135,7 +156,7 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               style={drag?.key === c.key ? { transform: `translateX(${drag.dx}px)`, zIndex: 30 } : undefined}
             >
               {drag?.over?.key === c.key && <span aria-hidden className={cn('pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary', drag.over.side === 'left' ? '-left-[3px]' : '-right-[3px]')} />}
-              <button type="button" className="flex min-w-0 items-center gap-1.5 outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => !dragged() && onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
+              <button type="button" className="flex min-w-0 items-center gap-1 outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => !dragged() && onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
                 {s?.state === 'running' ? (
                   <StatusDot tone="running" pulse label={t('sessions.state.running')} />
                 ) : s?.state === 'error' ? (
@@ -154,9 +175,9 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
                 aria-label={t('tabs.close')}
                 data-tab-close=""
                 onClick={() => close(c)}
-                className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground pointer-coarse:size-10 hover:bg-foreground/10 hover:text-foreground', !on && 'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100')}
+                className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground pointer-coarse:h-9 pointer-coarse:w-8 hover:bg-foreground/10 hover:text-foreground', !on && 'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100')}
               >
-                <X className="size-3.5" />
+                <X className="size-3" />
               </button>
             </div>
           )
@@ -265,37 +286,4 @@ export function TabsArrows({ onPick }: { onPick: (c: Col) => void }) {
       </Tooltip>
     </>
   )
-}
-
-/** Phone: a sideways swipe on the session shows the previous / next one (not over something that scrolls sideways). */
-export function useSwipe(ref: React.RefObject<HTMLElement | null>, on: boolean, go: (dir: -1 | 1) => void) {
-  React.useEffect(() => {
-    const el = ref.current
-    if (!el || !on) return
-    let start: { x: number; y: number; t: number } | null = null
-    const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return (start = null)
-      for (let n = e.target as HTMLElement | null; n && n !== el; n = n.parentElement)
-        if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return (start = null)
-      if ((e.target as HTMLElement).closest('textarea, input, [contenteditable="true"], [data-own-swipe]')) return (start = null)   // [data-own-swipe]: swipes its own items (the quotes card)
-      // Text being selected (to copy it): a flick moves the selection handles, it does not change the tab.
-      if (document.getSelection()?.toString()) return (start = null)
-      start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() }
-    }
-    const onEnd = (e: TouchEvent) => {
-      if (!start) return
-      const dx = e.changedTouches[0].clientX - start.x
-      const dy = e.changedTouches[0].clientY - start.y
-      const fast = Date.now() - start.t < 600
-      start = null
-      if (document.getSelection()?.toString()) return
-      if (fast && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) go(dx < 0 ? 1 : -1)
-    }
-    el.addEventListener('touchstart', onStart, { passive: true })
-    el.addEventListener('touchend', onEnd, { passive: true })
-    return () => {
-      el.removeEventListener('touchstart', onStart)
-      el.removeEventListener('touchend', onEnd)
-    }
-  }, [ref, on, go])
 }

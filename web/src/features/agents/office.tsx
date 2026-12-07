@@ -16,8 +16,9 @@ import type { CreateStart } from './CreateAgent'
 /** A small stable number from a string (which decoration sits on which desk). */
 export const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
-/** How many desk columns a room gets for `n` cells (2-5, growing with the room); fewer on a phone. */
-export const colsFor = (n: number, phone: boolean) => Math.min(phone ? 3 : 5, Math.max(2, Math.ceil(Math.sqrt(n * 1.8))))
+/** How many desk columns a room gets for `n` cells: 2 or 3 (never more, on every screen: two rooms side by side
+ *  on a computer, a room as wide as a phone). `phone` is kept for the callers. */
+export const colsFor = (n: number, _phone?: boolean) => Math.min(3, Math.max(2, Math.ceil(Math.sqrt(n * 1.8))))
 
 /** A project's room: its colour (hex), emoji, the grid (its agents, completed by `fillers`), the drag and drop of the
  *  whole room and what its "+" opens (a new agent in the topic most of its agents live in). */

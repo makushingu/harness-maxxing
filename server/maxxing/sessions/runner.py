@@ -627,6 +627,12 @@ class Runner:
                 self.remote["engine"] = eng
         except remote_run.RemoteError as e:
             off = str(e)
+        self._via = ""                                  # who pays this turn (Settings -> Usage): a plan or a key
+        if not self.remote:
+            try:
+                self._via = providers.billing(cfg, eng, model, bool(agent))
+            except Exception:  # noqa: BLE001 - never stops a turn: its cost is then counted as not known
+                self._via = ""
         if off:                                         # never run here instead, nor there with less protection
             where = (self.remote or {}).get("server", {}).get("name") or remote_run.setting(
                 str(meta.get("path") or "")).get("server", "")
@@ -1454,7 +1460,8 @@ class Runner:
             m["turns"] = int(m.get("turns") or 0) + 1
             m["cost_usd"] = round(float(m.get("cost_usd") or 0) + float(cost or 0), 6)
             if a.result is not None:
-                store.add_usage(m, res.get("usage"), float(cost or 0), time.time(), self.engine)
+                store.add_usage(m, res.get("usage"), float(cost or 0), time.time(), self.engine,
+                                getattr(self, "_via", ""))
             if a.real_model:
                 m["real_model"] = a.real_model
             if a.start_s is not None:                  # Stats: how fast turns start (last LATENCY_KEPT turns)

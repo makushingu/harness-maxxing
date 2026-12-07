@@ -48,8 +48,16 @@ stopped.
   right edges (Alt+← / Alt+→). Its cross closes the session. **Waiting** jumps to the next session that finished and
   waits for your answer. With many tabs open, the buttons of the bar keep only their icon to leave
   the room to the tabs. Switch to **Zones**: the same sessions are side by side, and your columns are exactly as
-  you left them. On a phone, the **Tabs** button (window icon) in the session's header turns the tabs on or off;
-  they show under the top bar, and a sideways swipe on the session shows the previous or next one.
+  you left them.
+- **On a phone** one session fills the screen and you pick one of the two ways to go from session to session with
+  the **Tabs / Zones** button of its header (the same icon as on a computer):
+  - **Tabs**: a **tabs button** at the top right (a square with the number of open sessions, as in a mobile browser)
+    drops a menu of the open sessions under it: tap one to show it, its cross closes it, **New session** starts one in the same topic. A
+    swipe while reading never changes the session.
+  - **Zones**: the open sessions lie side by side. Swipe left or right on the session: it follows your finger and the
+    next one comes in, while the top bar stays still and the dots under it show where you are (the first and the
+    last one resist). A swipe that starts on the very edge of the screen is left to the phone (going back on Android
+    and iPhone, the drawer of the installed app), and one over a table or a code block scrolls it.
 - **The same sessions on every device**: the sessions open on your computer are the ones of your phone, and the
   other way round, in Tabs and in Zones. Open one on either, it appears on the other; close it anywhere, it closes
   everywhere. The mode (Tabs or Zones) and the session in front follow the last device you used; each device keeps

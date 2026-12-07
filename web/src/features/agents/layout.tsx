@@ -23,7 +23,8 @@ const rank = (list: string[] | undefined, x: string) => {
 /** `o[k]` when `o` has it: a project named "constructor" must not read Object.prototype.constructor. */
 const own = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined)
 /** The default order of agents inside a project: by topic, then name. */
-const byTopicName = (x: Agent, y: Agent) => x.topic.localeCompare(y.topic) || x.display_name.localeCompare(y.display_name)
+const ORDER = new Intl.Collator()
+const byTopicName = (x: Agent, y: Agent) => ORDER.compare(x.topic, y.topic) || ORDER.compare(x.display_name, y.display_name)
 
 /** `[x moved to the place of target]` (the others shift by one). */
 function moveTo<T>(list: T[], x: T, target: T): T[] {

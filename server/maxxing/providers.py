@@ -199,6 +199,38 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     return out
 
 
+def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str:
+    """Who pays a turn of `engine` on `model` (Settings -> Usage, subscription / API cost): the id of the key provider
+    it goes through, else the engine's subscription id (Claude, ChatGPT: its own sign-in), else "" (unknown).
+    The same choice as engine_env: a `provider/...` model goes through that provider's key; a vendor key the engine
+    reads counts only when the engine is not signed in to its plan (Codex prefers ChatGPT; Claude Code signed in
+    with an Anthropic API key instead of a subscription token: the Anthropic API)."""
+    from maxxing import config, engines
+    mod = engines.module(engine)
+    sub = getattr(mod, "SUBSCRIPTION", None)
+    sub_id = str(sub.get("id") or "") if isinstance(sub, dict) else ""
+    via = engines.provider_of(model)
+    if via and (get(via) or {}).get("kind") == "key" and key_value(cfg, via):
+        return via
+    env = engine_env(cfg, engine, model, agent)
+    used = [p["id"] for p in for_engine(engine) if p["kind"] == "key" and env.get(p["env"])]
+    if not sub_id:
+        return used[0] if used else ""
+    if sub_id == "claude":
+        s = config.load_secrets()
+        if s.get("anthropic_api_key") and not s.get("claude_oauth_token"):
+            return "anthropic"
+        return sub_id
+    signed = getattr(mod, "signed_in", None)
+    if used and callable(signed):
+        try:
+            if not signed():
+                return used[0]
+        except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
+            pass
+    return sub_id
+
+
 def cli_model(engine: str, model: str) -> str:
     """The model id the engine's CLI is given: Claude Code / Codex on another provider take its own id
     (`openrouter/z-ai/glm-4.6` -> `z-ai/glm-4.6`), OpenCode takes `provider/model` as it is."""

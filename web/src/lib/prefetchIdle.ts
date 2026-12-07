@@ -72,10 +72,12 @@ export function openSessionIds(max = 3): string[] {
 /** The tops of the pages in the sidebar (optional ones only when switched on), Sessions first. */
 function pageTops(qc: QueryClient): string[] {
   const s = qc.getQueryData<Settings>(settingsQuery().queryKey)
-  const tops = ['sessions', '', 'files', 'settings']
-  // same defaults as a new install while the settings load: Agents on, Tasks off (cmd_core)
+  const tops = ['sessions', '']
+  // same defaults as a new install while the settings load: Agents on, Tasks off (cmd_core). Jarvis and Agents are
+  // opened from the phone's tab bar: warmed before Files and Settings
   if (s?.jarvis_feature) tops.push('jarvis')
   if (!s || s.agents_page !== false) tops.push('agents')
+  tops.push('files', 'settings')
   for (const k of ['tasks', 'team', 'mail', 'infra', 'git'] as const) if (s?.[`${k}_page`]) tops.push(k)
   if (s?.local_models_feature) tops.push('local-models')
   const ext = qc.getQueryData<Extension[]>(extensionsQuery().queryKey)

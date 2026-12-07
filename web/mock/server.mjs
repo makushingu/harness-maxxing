@@ -2329,6 +2329,11 @@ function mockTokenStats() {
     topics: [{ path: 'projects/acme/topics/blog', ...row(6_000_000) }, { path: 'projects/acme/topics/shop', ...row(3_000_000) }],
     sessions: (S.sessions || []).slice(0, 5).map((x, i) => ({ id: x.id, title: x.title, path: x.path, archived: false, updated: x.updated, ...row(2_000_000 - i * 300_000) })),
     agents: mockAgents().slice(0, 2).map((a, i) => ({ path: a.path, label: a.display_name, name: a.name, agent: a.display_name, ...row(1_800_000 - i * 700_000), days: days.slice(-14).map((d) => ({ ...d, tokens: Math.round(d.tokens / (4 + i)) })) })),
+    billing: [
+      { id: 'claude', label: 'Claude subscription', kind: 'subscription', key: '', total: 10_200_000, cost_usd: 182.4, sessions: 41 },
+      { id: 'chatgpt', label: 'ChatGPT subscription', kind: 'subscription', key: '', total: 1_100_000, cost_usd: 9.75, sessions: 4 },
+      { id: 'openrouter', label: 'OpenRouter', kind: 'key', key: 'OPENROUTER_MAIN', total: 900_000, cost_usd: 6.31, sessions: 3 },
+      { id: 'anthropic', label: 'Anthropic API', kind: 'key', key: 'ANTHROPIC_WORK', total: 300_000, cost_usd: 4.02, sessions: 2 }],
     days, at: now() }
 }
 R('GET', '/api/stats/tokens', () => mockTokenStats())
