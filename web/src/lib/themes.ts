@@ -77,7 +77,7 @@ const MOVED =
 function ADVANCED_OK(css: string): boolean {
   if (/[<\\\x00-\x08\x0b-\x1f\x7f\u2028\u2029]|url\s*\(|image(-set)?\s*\(|@import|expression\s*\(|javascript:|position\s*:\s*(fixed|var\s*\()|(?<![\w.#-])(?:html|body|:root|&)(?:[.#[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b/i.test(css)) return false
   let depth = 0
-  // like themes.py _moves_a_pseudo_element: a positioned or moved ::before/::after/::backdrop could cover the app, whatever its selector
+  // like themes.py _moves_a_pseudo_element: a positioned or moved pseudo-element (::before, ::scroll-button()...) could cover the app, whatever its selector
   const pseudo = [false]
   let seg = ''
   for (const c of css.replace(/"[^"\n]*"|'[^'\n]*'/g, '""')) {
@@ -88,7 +88,7 @@ function ADVANCED_OK(css: string): boolean {
     if (pseudo[pseudo.length - 1] && MOVED.test(seg + ';')) return false
     if (c === '{') {
       depth++
-      pseudo.push(pseudo[pseudo.length - 1] || /::?(?:before|after|backdrop)\b/i.test(seg))
+      pseudo.push(pseudo[pseudo.length - 1] || /::[a-z-]|:(?:before|after|first-line|first-letter)\b/i.test(seg))
     } else if (c === '}') {
       if (--depth < 0) return false
       pseudo.pop()

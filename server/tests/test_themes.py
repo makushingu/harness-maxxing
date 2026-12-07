@@ -350,6 +350,19 @@ def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
         assert t["css"], (ok, warn)
 
 
+def test_advanced_css_cannot_move_any_pseudo_element(tmp_path):
+    for sel in ["& main::scroll-button(*)", "& main::scroll-marker", "& li::marker", "& main::scroll-marker-group",
+                "& p:first-line", "& main::-webkit-scrollbar"]:
+        bad = f"{sel} {{ content: 'FAKE'; position: absolute; inset: 0; z-index: 9; background: #fff }}"
+        t, warn, _ = themes.load(_theme(tmp_path, "pseudo", {"name": "P", "css": bad}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), sel
+    for ok in ["& main::scroll-button(*) { content: '>'; color: var(--primary) }",
+               "& main::-webkit-scrollbar { width: 8px }", "& ::selection { background: #fc0 }",
+               "& aside:hover { position: relative }", "& a:is(:hover, :focus) { transform: scale(1.1) }"]:
+        t, warn, _ = themes.load(_theme(tmp_path, "pfine", {"name": "F", "css": ok}))
+        assert t["css"], (ok, warn)
+
+
 def test_comments_are_removed_but_never_inside_a_string(tmp_path):
     css = '& aside::before { content: "/*" }\n& aside { opacity: .9 } /* it\'s a note */'
     t, warn, _ = themes.load(_theme(tmp_path, "str", {"name": "S", "css": css}))

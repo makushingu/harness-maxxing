@@ -437,12 +437,14 @@ def _css(v: Any, warn: list[str]) -> str | None:
             return None
     if _moves_a_pseudo_element(bare):
         warn.append("css: no position other than static, transform, z-index, grid cell nor negative margin on "
-                    "::before, ::after nor ::backdrop (nothing may cover the app), ignored")
+                    "a pseudo-element (::before, ::after, ::backdrop...: nothing may cover the app), ignored")
         return None
     return bare.strip() or None
 
 
-_PSEUDO = re.compile(r"::?(?:before|after|backdrop)\b", re.I)
+# Every pseudo-element, not only ::before/::after/::backdrop: ::scroll-button(), ::scroll-marker, ::marker... take
+# `content` too, and new ones keep coming
+_PSEUDO = re.compile(r"::[a-z-]|:(?:before|after|first-line|first-letter)\b", re.I)
 # What moves a box over the app without `position`: transforms, offset paths, negative or computed margins, a z-index
 # (a flex or grid item stacks with it) and an explicit grid cell (shared with another item)
 _MOVED = re.compile(
@@ -453,7 +455,8 @@ _MOVED = re.compile(
 
 
 def _moves_a_pseudo_element(css: str) -> bool:
-    """True when a rule for a ::before, ::after or ::backdrop (or a block nested in one) is positioned or moved
+    """True when a rule for a pseudo-element (::before, ::after, ::backdrop, ::scroll-button()... or a block nested
+    in one) is positioned or moved
     (_MOVED). Judged on what the rule does, not on its selector: `& > *::before`, `:is(body)::after`, `#root::after`...
     all reach the page, and an absolute box with a z-index, or a flex item pulled up by a transform, can cover the
     app with a fake message whatever its parent."""
