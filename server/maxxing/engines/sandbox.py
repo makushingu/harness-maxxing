@@ -210,6 +210,18 @@ def host_allowed(host: str, domains: list[str]) -> bool:
     return False
 
 
+def _local_ip(addr: str) -> bool:
+    """An address of the server itself (loopback, link-local, unspecified): the proxy runs in the server's network,
+    where it would open the services kept there."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_loopback or ip.is_link_local or ip.is_unspecified
+
+
 class Proxy:
     """A CONNECT (and plain HTTP) proxy on a unix socket that lets only allowed host names through."""
 
@@ -267,6 +279,12 @@ class Proxy:
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
             up = socket.create_connection((host, int(port)), timeout=30)
+            if _local_ip(up.getpeername()[0]):              # an allowed name that leads to the server itself
+                up.close()
+                if len(self.denied) < DENIED_MAX and host not in self.denied:
+                    self.denied.append(host)
+                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
             up.settimeout(None)
             if rest:
                 up.sendall(rest)
@@ -1022,7 +1040,9 @@ def mcp_hosts(box: Box) -> list[str]:
             host = urlsplit(str(s.get("url") or "")).hostname
         except ValueError:
             host = None
-        if host and host not in out:
+        local = host and (host.lower().rstrip(".") == "localhost" or host.lower().endswith(".localhost")
+                          or _local_ip(host))
+        if host and not local and host not in out:          # the server's own loopback: never let through
             out.append(host)
     return out
 

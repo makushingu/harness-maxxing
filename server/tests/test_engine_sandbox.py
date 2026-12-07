@@ -530,3 +530,33 @@ def test_mute_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, 
     assert serving() <= before
     for c in mute:
         c.close()
+
+
+@pytest.mark.parametrize("method", ["GET", "CONNECT"])
+def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
+    """An allowed name (a remote MCP server at 127.0.0.1, a name that resolves there) must not open the services the
+    server keeps on its loopback."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    srv.settimeout(1)
+    port = srv.getsockname()[1]
+    monkeypatch.setattr(sandbox, "PROXY_PORTS", {"CONNECT": {port}, "HTTP": {port}})
+    p = sandbox.Proxy(["127.0.0.1", "localhost"])
+    try:
+        for host in ("127.0.0.1", "localhost"):
+            c = socket.socket(socket.AF_UNIX)
+            c.settimeout(10)
+            c.connect(p.path)
+            target = f"{host}:{port}" if method == "CONNECT" else f"http://{host}:{port}/"
+            c.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            assert c.recv(100).startswith(b"HTTP/1.1 403"), host
+            c.close()
+    finally:
+        p.close()
+        srv.close()
+    box = sandbox.Box(walls={}, mcp={"a": {"type": "remote", "url": "http://127.0.0.1:8080/mcp"},
+                                     "b": {"type": "remote", "url": "http://localhost/mcp"},
+                                     "c": {"type": "remote", "url": "http://[::1]/mcp"},
+                                     "d": {"type": "remote", "url": "https://mcp.example.com/mcp"}})
+    assert sandbox.mcp_hosts(box) == ["mcp.example.com"]

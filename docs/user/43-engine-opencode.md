@@ -41,7 +41,8 @@ the Sandbox mode of a topic, sandboxed agents, the small calls.
   provider apart from the turn's cost. To schedule work that shows in Crons with a budget and guards, use
   `maxxing cron` or an agent's schedules.
 - **MCP servers in the Sandbox**: the local ones run outside its walls, as Claude Code runs them (so `npx` servers
-  and the Harness Browser's "take over" work); remote ones are let through its allowed sites.
+  and the Harness Browser's "take over" work); remote ones are let through its allowed sites, except an address of
+  the server itself (`localhost`, `127.0.0.1`): run such a server as a local one.
 - **Skills**: the list of your skills is in its instructions.
 - **MCP servers**: those of Settings -> MCP and Harness's own; a sign-in done in Claude Code is reused.
 - **Cost**: in dollars, as the provider reports it.
