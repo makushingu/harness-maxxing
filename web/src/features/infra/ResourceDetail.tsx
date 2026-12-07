@@ -66,7 +66,7 @@ function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
     if (d.records?.length)
       add(
         t('infra.d.records'),
-        <span className="grid gap-0.5 font-mono text-[11px]">
+        <span className="grid grid-cols-[minmax(0,1fr)] gap-0.5 font-mono text-[11px] [overflow-wrap:anywhere]">
           {d.records.slice(0, 40).map((x: { type: string; name: string; content: string }, i: number) => (
             <span key={i}>
               {x.type} {x.name} → {x.content}

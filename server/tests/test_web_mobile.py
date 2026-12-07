@@ -479,3 +479,13 @@ def test_the_community_tabs_stay_on_one_line_on_a_phone():
     seg = src[src.index("<Segmented<Tab>"):]
     seg = seg[:seg.index("/>")]
     assert 'className="max-md:[&>button]:px-2"' in seg
+
+
+def test_a_long_dns_record_wraps_inside_the_domain_details():
+    # a DKIM / DMARC TXT record in mono had no break point: the grid of records grew to its full length
+    # and the page scrolled sideways on a phone (main 864 px wide at 360)
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<span className="([^"]*)">\s*\{d\.records\.slice', src)
+    assert m, "the list of DNS records moved"
+    cls = m[1].split()
+    assert "grid-cols-[minmax(0,1fr)]" in cls and "[overflow-wrap:anywhere]" in cls
