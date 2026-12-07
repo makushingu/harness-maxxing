@@ -274,7 +274,7 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
       <div className="grid min-w-0 gap-4">
         <Block icon={ListChecks} title={t('infra.sec.details')}>
           {r.urls.length > 0 && !hide && (
-            <ul className="grid gap-1">
+            <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
               {r.urls.map((u) => {
                 const c = (d.checks || []).find((x: { url: string }) => x.url === u)
                 return (

@@ -489,3 +489,10 @@ def test_a_long_dns_record_wraps_inside_the_domain_details():
     assert m, "the list of DNS records moved"
     cls = m[1].split()
     assert "grid-cols-[minmax(0,1fr)]" in cls and "[overflow-wrap:anywhere]" in cls
+
+
+def test_the_url_of_a_site_is_cut_inside_the_details_card():
+    # the list of URLs had an auto column: its truncate never shortened a long URL, the card overflowed
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<ul className="([^"]*)">\s*\{r\.urls\.map', src)
+    assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
