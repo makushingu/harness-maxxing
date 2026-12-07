@@ -9,6 +9,7 @@
 #   caddy       the repository key must still have the pinned fingerprint (a change is reported, not written)
 #   scrapling   latest version on PyPI below SCRAPLING_BELOW; templates/scrapling/requirements.txt re-resolved with every hash
 #   remotion    latest REMOTION_MAJOR release: templates/remotion/package.json + its lock (npm), then the pin
+#   frame-maxxing  latest vX.Y.Z tag below FM_BELOW of its repository, pinned as the commit the tag points to
 #   garage      reported only (its pins live in server/maxxing/infra/actions.py)
 # Usage: scripts/bump-pins.sh [NODE_MAJOR (22)]   then review `git diff`, run the tests and an install in a container.
 set -euo pipefail
@@ -154,5 +155,23 @@ PY
 else
   echo "  remotion.version unchanged ($rem)"
 fi
+# Frame Maxxing: only numbered releases (vX.Y.Z tags), never a commit of its main branch; pinned by commit (the
+# installer checks that commit out). FM_BELOW: a new major waits for a maintainer.
+FM_BELOW=1.0
+fm=$(git ls-remote --tags "$(cur frame-maxxing repo)" | python3 -I -c '
+import re, sys
+key = lambda v: tuple(int(p) for p in v.split("."))
+tags = {}
+for line in sys.stdin:
+    sha, ref = line.split()
+    m = re.fullmatch(r"refs/tags/v(\d+\.\d+\.\d+)(\^\{\})?", ref)
+    if m and key(m.group(1)) < key(sys.argv[1] + ".0" * (2 - sys.argv[1].count("."))):
+        if m.group(2) or m.group(1) not in tags: tags[m.group(1)] = sha  # the peeled ^{} line is the commit
+if tags:
+    v = max(tags, key=key)
+    print(v, tags[v])' "$FM_BELOW")
+if [ -z "$fm" ]; then echo "frame-maxxing: no release tag found" >&2; exit 1; fi
+if [ "${fm#* }" != "$(cur frame-maxxing version)" ]; then pin frame-maxxing version "${fm#* }"; echo "  frame-maxxing v${fm% *}"
+else echo "  frame-maxxing unchanged (v${fm% *})"; fi
 echo "  garage: pinned in server/maxxing/infra/actions.py"
 echo "done - review: git diff $F templates/scrapling templates/remotion, then scripts/check-tools.sh"

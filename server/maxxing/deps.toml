@@ -140,7 +140,7 @@ source = "npm, npm ci of the lockfile (integrity hashes); renders with the Chrom
 [frame-maxxing]
 title = "Frame Maxxing (videos, music and sound effects in code: the fm command)"
 kind = "git"
-# the commit of https://github.com/makushingu/frame-maxxing in use: cloned, then fetched and checked out on update
+# the commit of the latest vX.Y.Z release of https://github.com/makushingu/frame-maxxing (scripts/bump-pins.sh): cloned, then fetched and checked out on update
 # (no npm install: no dependency). Sessions run it through {state}/tools/commands/fm (Chromium and the feed set)
 version = "27e4607378a7d80008cc7f9a243a760f666a8b3a"
 repo = "https://github.com/makushingu/frame-maxxing"

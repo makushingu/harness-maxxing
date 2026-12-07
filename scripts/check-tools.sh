@@ -5,8 +5,9 @@
 #               revision; `extract get` (HTTP) and `extract fetch` (browser) of a page
 #   chromium    the revision of that lock, downloaded by both drivers
 #   remotion    `npm ci` of templates/remotion, a still of the template rendered with that Chromium
+#   frame-maxxing  the pinned commit checked out, a film made from its template, a still and a render with that Chromium
 #   pdf         an HTML page printed to PDF with that Chromium
-# Nothing outside the throwaway directory is touched. Network: PyPI, npm, Playwright's CDN, the test page.
+# Nothing outside the throwaway directory is touched. Network: PyPI, npm, Playwright's CDN, GitHub, the test page.
 # Usage: scripts/check-tools.sh [URL (https://example.com)]   exit 0 = every check passed
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -51,6 +52,22 @@ cp -r templates/remotion "$W/video"
 (cd "$W/video" && REMOTION_BROWSER_EXECUTABLE="$CHROME" npx remotion still src/index.jsx Intro out.png --frame=30 \
   >"$W/still.log" 2>&1) && [ -s "$W/video/out.png" ] && ok "still of the template rendered" \
   || { ko "still of the template"; tail -5 "$W/still.log" >&2; }
+
+FMV=$(sed -n '/^\[frame-maxxing\]/,/^\[/s/^version = "\(.*\)"$/\1/p' server/maxxing/deps.toml)
+FMR=$(sed -n '/^\[frame-maxxing\]/,/^\[/s/^repo = "\(.*\)"$/\1/p' server/maxxing/deps.toml)
+echo "frame-maxxing $FMV"
+FM="$W/fm/bin/fm.js"
+{ git clone -q --no-checkout "$FMR" "$W/fm" && git -C "$W/fm" checkout -q --detach "$FMV"; } >/dev/null 2>&1 && ok "pinned commit checked out" \
+  || ko "checkout of $FMV"
+if [ -f "$FM" ]; then
+  export FM_CHROME="$CHROME"
+  node "$FM" new "$W/film" >/dev/null 2>&1 && ok "film made from the template" || ko "fm new"
+  node "$FM" still "$W/film" --at 1 >/dev/null 2>&1 && ls "$W"/film/index-*.png >/dev/null 2>&1 && ok "still of the template" \
+    || ko "fm still"
+  node "$FM" render "$W/film" --silent --out "$W/film.mp4" >"$W/fm-render.log" 2>&1 && [ -s "$W/film.mp4" ] && ok "render of the template" \
+    || { ko "fm render"; tail -5 "$W/fm-render.log" >&2; }
+  unset FM_CHROME
+fi
 
 echo "pdf"
 printf '<!doctype html><h1>Harness Maxxing</h1>' > "$W/p.html"
