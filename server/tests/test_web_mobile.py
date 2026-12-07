@@ -505,3 +505,9 @@ def test_the_linked_resources_stay_inside_their_card():
     assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
     btn = re.search(r'onClick=\{\(\) => onOpen\(l\.id\)\} className="([^"]*)"', src)
     assert btn and "min-w-0" in btn[1].split()
+
+
+def test_the_domains_tab_keeps_its_title_on_a_phone():
+    # "Add a domain" kept its label on a phone and squeezed the h1 of the Domains tab to nothing
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text()
+    assert re.search(r'data-testid="infra-add-domain">\s*<Plus /> <span className="max-\[429px\]:sr-only">\{t\(\'infra\.dom\.add\'\)\}</span>', src)

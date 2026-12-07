@@ -160,7 +160,7 @@ export function AddDomain() {
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="infra-add-domain">
-        <Plus /> {t('infra.dom.add')}
+        <Plus /> <span className="max-[429px]:sr-only">{t('infra.dom.add')}</span>
       </Button>
       <Dialog open={open} onOpenChange={(o) => !o && close()}>
         <DialogContent>
