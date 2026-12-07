@@ -142,7 +142,7 @@ title = "Frame Maxxing (videos, music and sound effects in code: the fm command)
 kind = "git"
 # the commit of https://github.com/makushingu/frame-maxxing in use: cloned, then fetched and checked out on update
 # (no npm install: no dependency). Sessions run it through {state}/tools/commands/fm (Chromium and the feed set)
-version = "9f56f9f7875a66442fb07de7747a664dc34da905"
+version = "5e28946fda95640e1cfa7d1364421657aa31fbee"
 repo = "https://github.com/makushingu/frame-maxxing"
 path = "{state}/tools/frame-maxxing"
 remove = ["{state}/tools/frame-maxxing", "{state}/tools/commands/fm"]
