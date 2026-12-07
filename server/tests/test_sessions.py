@@ -654,6 +654,20 @@ def test_side_question_with_an_odd_answer_line(client, tmp_path, monkeypatch, ou
         assert status == 200 and r["answer"] == "hi" and r["cost_usd"] == 0 and r["duration_ms"] >= 0
 
 
+def test_a_side_question_over_the_limit_is_refused_not_cut(client, monkeypatch):
+    """Over QUESTION_MAX characters the question is refused with a message (shown in the side panel): the end of
+    the queued messages sent as a side question was silently dropped."""
+    from maxxing.sessions import aside
+    asked = []
+    monkeypatch.setattr(aside, "_require", lambda sid: {"id": sid, "csid": "c", "fresh": False, "state": "idle"})
+    monkeypatch.setattr(aside, "_run", lambda m, csid, cwd, cfg, q, first=False: asked.append(q) or {"answer": "a"})
+    r = client.post("/api/sessions/s1/ask", json={"question": "x" * aside.QUESTION_MAX + "END"})
+    assert r.status_code == 413 and r.json()["error"] == "too_long" and str(aside.QUESTION_MAX) in r.json()["message"]
+    assert asked == []
+    r = client.post("/api/sessions/s1/ask", json={"question": "x" * (aside.QUESTION_MAX - 3) + "END"})
+    assert r.status_code == 200 and asked == ["x" * (aside.QUESTION_MAX - 3) + "END"]
+
+
 def test_side_question_timeout_stops_the_children_of_claude_too(client, tmp_path, monkeypatch):
     """On a timeout the whole process group goes: MCP servers and shells Claude started are not left orphaned."""
     import os
