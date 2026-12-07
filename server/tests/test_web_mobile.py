@@ -496,3 +496,12 @@ def test_the_url_of_a_site_is_cut_inside_the_details_card():
     src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
     m = re.search(r'<ul className="([^"]*)">\s*\{r\.urls\.map', src)
     assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
+
+
+def test_the_linked_resources_stay_inside_their_card():
+    # same cause: the "Linked to" button was 366 px wide in a 326 px card at 360 px
+    src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
+    m = re.search(r'<ul className="([^"]*)">\s*\{links\.map', src)
+    assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
+    btn = re.search(r'onClick=\{\(\) => onOpen\(l\.id\)\} className="([^"]*)"', src)
+    assert btn and "min-w-0" in btn[1].split()

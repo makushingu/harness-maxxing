@@ -305,12 +305,12 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
       <div className="grid min-w-0 gap-4">
         {links.length > 0 && (
           <Block icon={Link2} title={t('infra.linked')}>
-            <ul className="-mx-1.5 -my-1 grid gap-0.5">
+            <ul className="-mx-1.5 -my-1 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
               {links.map((l) => {
                 const LIcon = KIND_ICON[l.kind]
                 return (
                   <li key={l.id}>
-                    <button type="button" onClick={() => onOpen(l.id)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-muted pointer-coarse:min-h-10">
+                    <button type="button" onClick={() => onOpen(l.id)} className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-muted pointer-coarse:min-h-10">
                       <StatusDot tone={STATUS_TONE[l.status]} />
                       <LIcon className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate">
