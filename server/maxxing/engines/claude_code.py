@@ -734,7 +734,7 @@ from zoneinfo import ZoneInfo as _ZoneInfo   # noqa: E402
 LIMIT_RESET_GRACE_S = 900                # "resets 4pm" read at 4:05pm: that reset, not tomorrow's
 # Claude Code's own usage-limit message, at the start of a line (an answer quoting another service's "rate limit" is
 # not one): "Claude AI usage limit reached|<epoch>", "You've hit your limit · resets 4pm", "5-hour limit reached ∙ …"
-_LIMIT_RE = _re.compile(r"^\W*(?:claude ai usage limit reached|you(?:'|’)ve hit your (?:\w+ )?limit"
+_LIMIT_RE = _re.compile(r"^\W*(?:claude ai usage limit reached|you(?:'|’)ve hit your (?:[\w-]+ )?limit"
                        r"|(?:5-hour|session|weekly|opus|sonnet|usage) limit reached)", _re.I | _re.M)
 # An answer that is Claude Code's API error: "API Error: 529 {…overloaded_error…}", "API Error: Connection error."
 _API_ERROR_RE = _re.compile(
