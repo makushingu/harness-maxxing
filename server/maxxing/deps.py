@@ -444,6 +444,12 @@ def _git_head(d: Path) -> str | None:
     return out.strip() if code == 0 and re.fullmatch(r"[0-9a-f]{40}", out.strip()) else None
 
 
+def _git_dirty(d: Path) -> bool:
+    """Tracked files of the clone changed since the checkout (`git status`; untracked files are not counted)."""
+    code, out = _run(["git", "-C", str(d), "status", "--porcelain", "--untracked-files=no"], timeout=60)
+    return code != 0 or bool(out.strip())
+
+
 def fm_node_version() -> str | None:
     n = node_bin()
     return _cli_version([str(n), "--version"]) if n else None
@@ -692,6 +698,8 @@ def verify(names: list[str] | None = None, versions: dict[str, str | None] | Non
                     problems.append(f"{path} changed since it was installed (sha256)")
             except (OSError, ValueError):              # ValueError: a damaged record (a NUL in the path)
                 problems.append(f"{path} is missing")
+        if name == "frame-maxxing" and _git_dirty(expand(c["path"])):
+            problems.append("files changed since the pinned commit was checked out (`maxxing deps update frame-maxxing`)")
         if name == "garage" and c.get("sha256"):
             try:
                 if _known_sha(expand(c["path"]), shas) != sha_of(c):
@@ -1162,6 +1170,12 @@ def _up_frame_maxxing(c: dict, explicit: bool = False) -> tuple[str, str]:
         raise DepError("git is missing")
     dest, want = expand(c["path"]), c["version"]
     have = installed("frame-maxxing")["version"]
+    restored = False
+    if have == want and _git_dirty(dest):              # a changed file of the clone: back to the pinned commit
+        code, out = _run(["git", "-C", str(dest), "checkout", "--quiet", "--force", "--detach", want], timeout=120)
+        if code != 0 or _git_dirty(dest):
+            raise DepError(f"Frame Maxxing {want[:9]} has local changes that could not be undone: {_clip(out)}")
+        restored = True
     if have != want:
         if have is None:
             new = dest.with_name(dest.name + ".new")
@@ -1185,8 +1199,9 @@ def _up_frame_maxxing(c: dict, explicit: bool = False) -> tuple[str, str]:
             from . import cmd_core
             cmd_core.install_skills()
     fm_wrapper()
-    res = "ok" if have == want else ("updated" if have else "installed")
-    text = want[:9] if res == "ok" else f"{(have or '-')[:9]} -> {want[:9]}"
+    res = "updated" if restored else "ok" if have == want else ("updated" if have else "installed")
+    text = (f"{want[:9]} (local changes undone)" if restored else want[:9] if res == "ok"
+            else f"{(have or '-')[:9]} -> {want[:9]}")
     v = fm_node_version()
     if not v or vtuple(v)[:1] < FM_NODE:
         text += f" - fm needs Node.js 22 or later (found {v or 'none'}: `maxxing deps update node`)"

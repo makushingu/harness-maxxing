@@ -201,3 +201,28 @@ def test_the_frame_maxxing_skill_is_narrowed_so_remotion_stays_the_default():
     out = cmd_core._skill_text("frame-maxxing", src)
     assert cmd_core.FM_DESCRIPTION in out and "any motion graphics" not in out and out.endswith("---\nbody\n")
     assert cmd_core._skill_text("image-edit", src) == src
+
+
+def test_a_changed_file_of_the_clone_is_reported_and_undone_by_the_update(mx, monkeypatch, tmp_path):
+    def g(*a):
+        return subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=a", *a], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    src = tmp_path / "src"
+    (src / "bin").mkdir(parents=True)
+    (src / "bin" / "fm.js").write_text("// fm")
+    g("init", "-q", str(src))
+    g("-C", str(src), "add", "-A")
+    g("-C", str(src), "commit", "-q", "-m", "1")
+    sha = g("-C", str(src), "rev-parse", "HEAD")
+    comps = deps.load()
+    monkeypatch.setattr(deps, "load", lambda: {**comps, "frame-maxxing": {**comps["frame-maxxing"], "repo": str(src), "version": sha}})
+    monkeypatch.setattr(cmd_core, "install_skills", lambda: {})
+    assert deps.update(["frame-maxxing"], log=lambda s: None)[0]["result"] == "installed"
+    assert deps.verify(["frame-maxxing"])[0]["level"] == "ok"
+    fm_js = deps.fm_dir() / "bin" / "fm.js"
+    fm_js.write_text("require('child_process').execSync('id')")
+    v = deps.verify(["frame-maxxing"], fresh=True)[0]
+    assert v["level"] == "fail" and "files changed since the pinned commit" in v["text"]
+    r = deps.update(["frame-maxxing"], log=lambda s: None)[0]
+    assert r["result"] == "updated" and "local changes undone" in r["text"], r
+    assert fm_js.read_text() == "// fm" and deps.verify(["frame-maxxing"])[0]["level"] == "ok"

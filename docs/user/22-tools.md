@@ -32,7 +32,8 @@ it in Files. It also edits your own footage: drop the silences, cut to 9:16, add
 
 Frame Maxxing is installed in `/var/lib/claude-maxxing/tools/frame-maxxing` (a copy of its public repository at
 the version this release pins, no package to download) and renders with the server's Chromium. Its skill comes
-with it, so it follows the same version.
+with it, so it follows the same version. A file of this copy changed by hand is reported by `maxxing deps verify`
+and put back by `maxxing deps update frame-maxxing`.
 
 `maxxing video render DIR` renders either kind of project with the background priority.
 
