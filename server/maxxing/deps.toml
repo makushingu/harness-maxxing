@@ -30,11 +30,11 @@ schema = 1
 [uv]
 title = "uv (Python toolchain)"
 kind = "archive"
-version = "0.13.10"
+version = "0.13.13"
 url = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-unknown-linux-gnu.tar.gz"
 url_darwin = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-apple-darwin.tar.gz"
 arch = { x86_64 = "x86_64", aarch64 = "aarch64", darwin_x86_64 = "x86_64", darwin_aarch64 = "aarch64" }
-sha256 = { x86_64 = "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c", aarch64 = "14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2", darwin_x86_64 = "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4", darwin_aarch64 = "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d" }
+sha256 = { x86_64 = "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9", aarch64 = "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e", darwin_x86_64 = "3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5", darwin_aarch64 = "9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5" }
 path = "/usr/local/bin/uv"
 files = ["uv", "uvx"]
 remove = ["/usr/local/bin/uv", "/usr/local/bin/uvx"]
@@ -73,11 +73,11 @@ source = "https://nodejs.org/dist/ (SHASUMS256.txt.asc, signed by a Node.js rele
 [claude]
 title = "Claude Code"
 kind = "binary"
-version = "2.1.326"
+version = "2.1.332"
 url = "https://downloads.claude.ai/claude-code-releases/{version}/linux-{arch}/claude"
 url_darwin = "https://downloads.claude.ai/claude-code-releases/{version}/darwin-{arch}/claude"
 arch = { x86_64 = "x64", aarch64 = "arm64", darwin_x86_64 = "x64", darwin_aarch64 = "arm64" }
-sha256 = { x86_64 = "b6b3647d981130dc44fc670846ae97b6cde531ffb667cf9c4d17cfcafb38cb37", aarch64 = "98d56f6ffe53469767a74864a38eaf359d62ef557a8de1b1ad524d61a66ec119", darwin_x86_64 = "bd8e26290f93353590b831600a7ced02d625018fbaa2a82d8817368d3e2d2f82", darwin_aarch64 = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837" }
+sha256 = { x86_64 = "a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026", aarch64 = "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0", darwin_x86_64 = "3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa", darwin_aarch64 = "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f" }
 path = "{home}/.local/bin/claude"
 links = ["claude"]
 remove = ["{home}/.local/bin/claude", "{home}/.local/share/claude", "/usr/local/bin/claude"]
@@ -104,7 +104,7 @@ source = "Caddy's apt repository, key checked against its fingerprint, apt sourc
 [scrapling]
 title = "Scrapling (web scraping) with Playwright"
 kind = "venv"
-version = "0.5.2"
+version = "0.5.3"
 lock = "templates/scrapling/requirements.txt"
 # one virtualenv per version + lock in {state}/tools/scrapling/<version>-<lock hash>, "current" -> the one in use
 path = "{state}/tools/scrapling"
@@ -128,7 +128,7 @@ source = "the build of the hash-locked Playwright of the Scrapling lock, over HT
 [remotion]
 title = "Remotion (motion design videos)"
 kind = "npm"
-version = "4.0.547"
+version = "4.0.548"
 lock = "templates/remotion/package-lock.json"
 path = "{state}/tools/remotion"
 remove = ["{state}/tools/remotion"]
