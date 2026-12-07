@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+- **Contributors can set up on Windows with Docker Desktop.** A new development guide explains the local stack, first-time setup, hot reload and the project's contribution requirements.
+
 ## 2.1.1 - 2026-12-06
 
 New:

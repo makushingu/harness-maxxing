@@ -200,6 +200,8 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
     server: {
       port: 5173,
+      // Docker Desktop on Windows does not always forward bind-mount file events to Linux.
+      watch: { usePolling: process.env.VITE_USE_POLLING === 'true' },
       proxy: {
         '/api': { target, changeOrigin: false, ws: false },
         '/ext': { target, changeOrigin: false },

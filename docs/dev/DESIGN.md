@@ -32,6 +32,8 @@ web/
 Commands: `npm ci`, `npm run dev` (Vite on :5173, `MAXXING_API=http://127.0.0.1:8809 npm run dev` for the mock),
 `npm run build` (`tsc -b` + `vite build` → `web/dist`, committed), `npm run mock` (serves `dist` + fake API on :8809).
 
+For Windows development with Docker Desktop, see [DOCKER.md](./DOCKER.md).
+
 ## 1. Tokens
 
 All colours are CSS variables in `styles/globals.css`, exposed to Tailwind through `@theme inline`

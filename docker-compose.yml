@@ -1,0 +1,49 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/dev-server.Dockerfile
+    command:
+      - uv
+      - run
+      - --no-sync
+      - uvicorn
+      - maxxing.app:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8801"
+      - --reload
+      - --reload-dir
+      - /app/server/maxxing
+    environment:
+      MAXXING_STATE: /var/lib/maxxing-dev
+      MAXXING_WEB_DIST: /app/web/dist
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:8801:8801"
+    volumes:
+      - ./server/maxxing:/app/server/maxxing
+      - ./web/dist:/app/web/dist:ro
+      - maxxing-dev-state:/var/lib/maxxing-dev
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/dev-web.Dockerfile
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    depends_on:
+      - api
+    environment:
+      MAXXING_API: http://api:8801
+      VITE_USE_POLLING: "true"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./web:/app
+      - web-node-modules:/app/node_modules
+
+volumes:
+  maxxing-dev-state:
+  web-node-modules:

@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Added `README-DEV.md` as the Windows/Docker Desktop contributor quick start: Compose setup, first-run link, OpenCode onboarding, host bind mounts/hot reload, contribution prerequisites, tests and PR requirements. The root `README.md` links to it; `docs/dev/DOCKER.md` points to the same canonical guide.
+
 ## 2.1.1 - 2026-12-06
 
 - Palette (`components/shell/CommandPalette.tsx`): `paletteFilter` runs cmdk's `defaultFilter` (command-score) only over

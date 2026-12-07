@@ -225,8 +225,9 @@ User documentation is on [harness-maxxing.com/docs](https://harness-maxxing.com/
 [import](docs/user/21-import.md) · [tools](docs/user/22-tools.md) · [license](docs/user/23-license.md) · [notifications](docs/user/24-feed.md) · [starter projects](docs/user/25-starter-projects.md) ·
 [webhooks](docs/user/37-webhooks.md) · [events](docs/user/38-events.md) · [themes](docs/user/39-themes.md).
 
-Developers: [`docs/dev/PLAN.md`](docs/dev/PLAN.md) (architecture), [`docs/dev/API.md`](docs/dev/API.md)
-(HTTP contract), [`docs/dev/INTERNALS.md`](docs/dev/INTERNALS.md).
+Developers: [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/dev/PLAN.md`](docs/dev/PLAN.md) (architecture), [`docs/dev/API.md`](docs/dev/API.md)
+(HTTP contract), [`docs/dev/INTERNALS.md`](docs/dev/INTERNALS.md). To run the project locally on Windows with Docker,
+see [`README-DEV.md`](README-DEV.md).
 
 ```bash
 cd server && uv sync && uv run pytest        # server
