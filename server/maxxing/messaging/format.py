@@ -48,8 +48,10 @@ def _inline(line: str, flavour: str) -> str:
 
     def link(m: re.Match) -> str:
         text, url = m.group(1), m.group(2).strip("<>")
-        if flavour == "slack":
-            return keep(f"<{url}|{_esc(text, flavour).replace('|', '¦')}>")
+        if flavour == "slack":                          # <, > or | in the address would end the link early
+            if not re.match(r"^(https?|mailto):", url, re.I) or re.search(r"[<>|\s]", url):
+                return keep(_esc(text, flavour))
+            return keep(f"<{url.replace('&', '&amp;')}|{_esc(text, flavour).replace('|', '¦')}>")
         if text.strip() == url.strip():
             return keep(url)
         return keep(f"{text} ({url})")
