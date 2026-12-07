@@ -176,3 +176,30 @@ def test_containers_become_docker_resources():
     assert umami["status"] == "warn" and umami["status_detail"] == "partly_running"
     assert lonely["status"] == "down" and lonely["status_detail"] == "stopped"
     assert "site:local:kuma.example.com" in kuma["links"] and "app:local:kuma" in res["site:local:kuma.example.com"]["links"]
+
+
+@pytest.fixture
+def kuma_app(fake_docker, client, tmp_path, monkeypatch):
+    """An app folder `kuma` (no caddy, no page) served by the fake docker; returns the API client."""
+    config.update_config(infra_page=True)
+    d = tmp_path / "apps" / "kuma"
+    d.mkdir(parents=True)
+    (d / "compose.yaml").write_text("services: {}\n")
+    (d / ".env").write_text("")
+    (d / docker.META).write_text(json.dumps({"name": "kuma", "url": None}))
+    monkeypatch.setenv("MAXXING_APPS_DIR", str(tmp_path / "apps"))
+    return client
+
+
+def test_docker_not_executable_is_a_readable_error(kuma_app, tmp_path):
+    (tmp_path / "docker").chmod(0o644)  # no execute bit for anyone, root included
+    r = kuma_app.get("/api/infra/apps/kuma/logs", params={"tail": 5})
+    assert r.status_code == 422 and "Permission denied" in r.text
+    s = kuma_app.get("/api/infra/apps/kuma")
+    assert s.status_code == 200 and "Permission denied" in s.json()["error"]
+    assert kuma_app.post("/api/infra/apps/kuma/restart").status_code == 422
+
+
+def test_missing_app_folder_is_not_reported_as_docker_absent(fake_docker, tmp_path):
+    code, _, err = docker._docker("ps", cwd=tmp_path / "gone")
+    assert code == 127 and "folder not found" in err and "not installed" not in err

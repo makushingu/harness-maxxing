@@ -57,7 +57,11 @@ def _docker(*args: str, timeout: int = 120, cwd: Path | None = None) -> tuple[in
                            env={**os.environ, "LC_ALL": "C"})
         return r.returncode, r.stdout, r.stderr
     except FileNotFoundError:
+        if not cwd.is_dir():
+            return 127, "", f"{cwd}: folder not found"
         return 127, "", "docker: not installed"
+    except OSError as e:
+        return 126, "", f"docker: {e.strerror or e}"
     except subprocess.TimeoutExpired:
         return 124, "", f"docker took more than {timeout} s"
 
