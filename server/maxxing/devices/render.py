@@ -37,6 +37,7 @@ WINDOW = 4              # chunks in flight
 BUNDLE_MAX = 2 * 1024 ** 3
 RENDER_TIMEOUT_S = 4 * 3600
 BUNDLE_TIMEOUT_S = 15 * 60
+NO_DEVICE = "no online computer whose mode allows renders"   # `auto`: the CLI then renders here
 ENTRIES = ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js")
 
 
@@ -163,7 +164,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
     h = hub()
     dev = await asyncio.to_thread(pick, ref)
     if dev is None:
-        yield ("error no online computer whose mode allows renders (Power or Control in Settings -> Devices)"
+        yield (f"error {NO_DEVICE} (Power or Control in Settings -> Devices)"
                if ref in ("", "auto") else f"error no device {ref!r}")
         return
     did = dev["id"]

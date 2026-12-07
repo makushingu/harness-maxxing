@@ -556,3 +556,27 @@ def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
     if alive:
         os.kill(pid, signal.SIGKILL)
     assert not alive
+
+
+def test_the_cli_renders_here_when_no_computer_can_render(monkeypatch, tmp_path, capsys):
+    import asyncio
+    import io
+    import urllib.request
+    from maxxing import cmd_video
+    from maxxing.devices import render as dr
+    monkeypatch.setattr(dr, "pick", lambda ref: None)
+    monkeypatch.setattr(dr, "hub", lambda: _RenderHub(lambda msg: {}))
+
+    async def first():
+        return [line async for line in dr.render("auto", tmp_path, "Intro", "out/v.mp4")]
+    said = "\n".join(asyncio.run(first())).encode() + b"\n"     # what the server streams
+
+    class Answer(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Answer(said))
+    monkeypatch.setattr(dr, "local_token", lambda: "t" * 40)
+    assert cmd_video.render_on_device(tmp_path, "Intro", "out/v.mp4", "auto") is None
+    assert "failed" not in capsys.readouterr().out
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Answer(said))
+    assert cmd_video.render_on_device(tmp_path, "Intro", "out/v.mp4", "laptop") == 1    # a named one: say it

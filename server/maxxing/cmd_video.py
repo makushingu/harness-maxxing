@@ -137,7 +137,7 @@ def render_on_device(project: Path, comp: str, out: str, device: str) -> int | N
                     print(f"Rendered on the device: {line[5:]}")
                     return 0
                 if line.startswith("error "):
-                    if device == "auto" and line.startswith("error no online device"):
+                    if device == "auto" and line.startswith(f"error {dr.NO_DEVICE}"):
                         return None
                     print(f"Render on a device failed: {line[6:]}")
                     return 1
