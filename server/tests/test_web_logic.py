@@ -1449,3 +1449,28 @@ def test_clip_never_ends_on_half_an_emoji(tmp_path):
                   ".map((c) => { try { encodeURIComponent(c); return c.length } catch { return -1 } })")
     assert out == [58, 89]
 
+TAB_CLOSE = WEB / "pages" / "sessions" / "tabClose.ts"
+
+
+def test_the_menu_of_a_tab_closes_the_others_or_those_on_one_side(tmp_path):
+    got = _run_ts(tmp_path, TAB_CLOSE, """const k = ['a', 'b', 'c', 'd']
+        return [m.tabsToClose(k, 'b', 'others'), m.tabsToClose(k, 'b', 'right'), m.tabsToClose(k, 'b', 'left'),
+                m.tabsToClose(k, 'a', 'left'), m.tabsToClose(k, 'd', 'right'), m.tabsToClose(['a'], 'a', 'others'),
+                m.tabsToClose(k, 'gone', 'others')]""")
+    assert got == [["a", "c", "d"], ["c", "d"], ["a"], [], [], [], []]
+
+
+def test_a_right_click_or_a_still_press_on_a_tab_opens_its_menu():
+    src = (WEB / "pages" / "sessions" / "Tabs.tsx").read_text(encoding="utf-8")
+    assert "useContextMenu({ touch: false })" in src         # the long press of a finger already drags the chip
+    assert "ctx.props.onContextMenu?.(e)" in src and "onHold(key, ev.clientX, ev.clientY)" in src
+    for cmd in ("close", "others", "right", "left"):
+        assert f'data-testid="tab-menu-{cmd}"' in src
+    phone = (WEB / "pages" / "sessions" / "phone.tsx").read_text(encoding="utf-8")   # the list of the tabs button
+    assert "useContextMenu()" in phone and "menu.props.onTouchStart?.(e)" in phone and "tabsToClose(" in phone
+    for cmd in ("close", "others", "right", "left"):
+        assert f'data-testid="tab-menu-{cmd}"' in phone
+    for lang in ("en", "fr", "de", "es", "it", "ja", "pt", "zh"):
+        text = (WEB / "i18n" / f"{lang}.ts").read_text(encoding="utf-8")
+        for key in ("close", "closeOthers", "closeRight", "closeLeft", "closeAbove", "closeBelow"):
+            assert re.search(rf"""['"]tabs\.menu\.{key}['"]: """, text), (lang, key)
