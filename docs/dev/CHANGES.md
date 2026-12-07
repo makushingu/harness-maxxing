@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `engines/claude_code._LIMIT_RE`: the word before `limit` in "You've hit your … limit" may hold a hyphen (`[\w-]+`, e.g. `5-hour`); before, `failure_kind` returned None for that message, so neither `limitretry` (sessions) nor `agents._plan_limit_retry` / `crons.retry_plan` planned a retry. Test: `test_claude_code_usage_limit_messages_are_read_as_the_limit`.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
