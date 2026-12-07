@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Usage by day: `GET /api/stats/day?date=` (`stats.day`, `_compute_day`): projects / topics / agents / sessions of one day from the meta `days[date]` (`{tokens, cost}` only), cache `_day_cache` per date (CACHE_S, `DAY_CACHE_KEEP` 8, cleared by `stats.invalidate`). Web: `Chart` (`pages/dashboard/charts.tsx`) takes `onPick(i)` / `picked` (click or Enter on a bar, the others fade); `TokensCard` keeps the picked day (`useTokenDay`, `qk.stats.day(date)`, type `TokenDayStats`), shows `DayTiles` and the day's rows (`dayRowsOf`: tokens, cost, share; the input/output, cache and turns columns and the export buttons are hidden for a day), and a day picker `usage-day-pick`. Keys `stats.day*`, `stats.allDays`, `stats.shareCol` (all languages, `translated.json`). Tests: `test_stats_memory.py` (`test_one_day_*`).
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
