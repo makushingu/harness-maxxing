@@ -369,6 +369,18 @@ def test_requests_after_one_edit_share_a_single_rescan(client, org):
     assert count.read_text() == "x"
 
 
+def test_api_rewritten_with_the_same_size_in_the_same_second_is_reloaded(client, org):
+    """A .pyc is judged fresh on the source's size and whole-second mtime: the hot reload must not run the old code."""
+    import os
+    d = _ext(org, "same", {"type": "widget"}, "def card(ctx):\n    return {'title': 'v1'}\n")
+    t0 = 1_700_000_000 * 10**9
+    os.utime(d / "api.py", ns=(t0, t0))
+    assert extensions.get("same").module.card(None)["title"] == "v1"
+    (d / "api.py").write_text("def card(ctx):\n    return {'title': 'v2'}\n")
+    os.utime(d / "api.py", ns=(t0, t0 + 1000))
+    assert extensions.get("same").module.card(None)["title"] == "v2"
+
+
 def test_a_folder_name_ending_with_a_newline_is_refused(client, org):
     _ext(org, "abc\n", {"type": "widget"}, "def card(ctx):\n    return {}\n")
     ext = next(e for e in extensions.all_extensions() if e.id == "abc\n")

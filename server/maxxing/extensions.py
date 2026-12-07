@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fcntl
+import importlib.machinery
 import importlib.util
 import os
 import json
@@ -363,10 +364,20 @@ def _names(raw: Any, cap: int) -> tuple[Any, dict[str, str]]:
     return names.get("en") or next(iter(names.values()), ""), names
 
 
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Compiles api.py from its source on every load, never through __pycache__: a .pyc is judged fresh on the
+    source's size and whole-second mtime, so an api.py rewritten with the same size within the same second would
+    reload its old code."""
+
+    def get_code(self, fullname: str) -> Any:
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
 def _import(ext: Extension) -> ModuleType:
     name = _module_name(ext.id)
     sys.modules.pop(name, None)
-    spec = importlib.util.spec_from_file_location(name, ext.dir / "api.py")
+    path = str(ext.dir / "api.py")
+    spec = importlib.util.spec_from_file_location(name, path, loader=_SourceOnlyLoader(name, path))
     if spec is None or spec.loader is None:
         raise ImportError("cannot load api.py")
     mod = importlib.util.module_from_spec(spec)
