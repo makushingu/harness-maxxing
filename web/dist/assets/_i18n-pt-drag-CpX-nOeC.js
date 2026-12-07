@@ -1,0 +1,1 @@
+var e={"drag.dropToQuote":`Solte para citar nesta sessão`};export{e as default};

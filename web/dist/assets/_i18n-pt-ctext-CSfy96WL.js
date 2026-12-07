@@ -1,0 +1,1 @@
+var e={"ctext.copy":`Copiar o texto`,"ctext.source":`Copiar a fonte`,"ctext.markdown":`Copiar como Markdown`,"ctext.plain":`Copiar como texto simples`,"ctext.copied":`Texto copiado`,"ctext.empty":`Nenhum texto para copiar neste arquivo`,"ctext.failed":`Não foi possível copiar o texto`,"ctext.truncated":`Arquivo muito longo: apenas o início foi copiado`};export{e as default};

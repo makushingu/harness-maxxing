@@ -1,0 +1,1 @@
+var e={"paste.asFile":`Incollato come file`,"paste.asFileHint":`I dati lunghi o strutturati vengono allegati invece di riempire il messaggio. Ctrl+Shift+V incolla sempre come testo.`,"paste.asText":`Incolla come testo`};export{e as default};

@@ -1,0 +1,1 @@
+var e={"paste.asFile":`Colado como arquivo`,"paste.asFileHint":`Dados longos ou estruturados são anexados em vez de preencher a mensagem. Ctrl+Shift+V sempre cola como texto.`,"paste.asText":`Colar como texto`};export{e as default};

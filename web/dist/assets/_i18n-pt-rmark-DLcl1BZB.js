@@ -1,0 +1,1 @@
+var e={"rmark.read":`Marcar como lida`,"rmark.unread":`Marcar como não lida`};export{e as default};
