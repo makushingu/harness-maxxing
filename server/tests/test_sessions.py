@@ -700,6 +700,30 @@ def test_side_question_timeout_stops_the_children_of_claude_too(client, tmp_path
     assert alive == []
 
 
+def test_side_question_timeout_returns_even_if_a_detached_child_keeps_the_pipes(tmp_path, monkeypatch):
+    """A descendant that left the process group (setsid, detached) and keeps stdout open is not killed by the
+    timeout: the call must still return soon after it instead of waiting for that descendant to exit."""
+    import os
+    from maxxing import config
+    from maxxing.sessions import aside
+    pidf = tmp_path / "pid"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nsetsid sleep 30 & echo $! > {pidf}\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(claude_code, "claude_bin", lambda: str(fake))
+    monkeypatch.setattr(aside, "ASK_TIMEOUT_S", 1)
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(service.SessionError) as e:
+            aside._run({"id": "s", "model": ""}, "c", str(tmp_path), config.load_config(), "q")
+    finally:
+        try:
+            os.kill(int(pidf.read_text()), 9)
+        except (OSError, ValueError):
+            pass
+    assert e.value.status == 504 and time.monotonic() - t0 < 15
+
+
 def test_move_session_to_another_topic(client, topic, mx):
     from pathlib import Path
     from maxxing import workspace
