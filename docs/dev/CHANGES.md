@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Dependencies: `npm update` in `web/` and `uv lock --upgrade` in `server/` (minor and patch only); `scripts/bump-pins.sh` then `scripts/check-tools.sh` (all tools OK): Scrapling 0.5.2 -> 0.5.3, Remotion 4.0.547 -> 4.0.548 (`templates/remotion`), uv 0.13.10 -> 0.13.13, Claude Code 2.1.326 -> 2.1.332 in `deps.toml`; Node.js stays 22.23.5. Majors left alone: emojibase-data 18, mermaid 12. No dependency PR or issue open.
+
 ## 2.1.1 - 2026-12-06
 
 - Palette (`components/shell/CommandPalette.tsx`): `paletteFilter` runs cmdk's `defaultFilter` (command-score) only over
