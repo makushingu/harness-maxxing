@@ -515,3 +515,44 @@ def test_a_malformed_device_answer_ends_the_render_with_an_error_line(monkeypatc
     lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": "!!not base64"})
     assert lines[-1].startswith("error "), lines
     assert not (proj / "out" / "video.mp4").exists()
+
+
+def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
+    import asyncio
+    import os
+    import signal
+    import time
+    import pytest
+    from maxxing import cmd_video
+    from maxxing.devices import render as dr
+    proj = _video_proj(tmp_path)
+    pidf = tmp_path / "pid"
+    npx = tmp_path / "npx"
+    npx.write_text(f"#!/bin/sh\necho $$ > {pidf}\nexec sleep 30\n")
+    npx.chmod(0o755)
+    monkeypatch.setattr(cmd_video, "render_cmd", lambda *a: [str(npx)])
+    h = _RenderHub(lambda msg: {})
+    monkeypatch.setattr(dr, "hub", lambda: h)
+    monkeypatch.setattr(dr, "pick", lambda ref: {"id": "d1", "name": "laptop"})
+
+    async def main():
+        async def lines():
+            return [line async for line in dr.render("laptop", proj, "Intro", "out/video.mp4")]
+        t = asyncio.create_task(lines())
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if pidf.exists() and pidf.read_text().strip():
+                break
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+    asyncio.run(main())
+    pid = int(pidf.read_text())
+    for _ in range(20):
+        alive = os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z"
+        if not alive:
+            break
+        time.sleep(0.05)
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert not alive

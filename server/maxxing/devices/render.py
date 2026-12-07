@@ -23,6 +23,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import tarfile
 import tempfile
 from pathlib import Path
@@ -35,6 +36,7 @@ CHUNK = 1024 * 1024     # small frames: the device's pings get through between t
 WINDOW = 4              # chunks in flight
 BUNDLE_MAX = 2 * 1024 ** 3
 RENDER_TIMEOUT_S = 4 * 3600
+BUNDLE_TIMEOUT_S = 15 * 60
 ENTRIES = ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js")
 
 
@@ -86,8 +88,16 @@ async def _bundle(project: Path, entry: str, out: Path) -> None:
     npx = render_cmd(entry, "x", "x")[0]
     p = await asyncio.create_subprocess_exec("nice", "-n", "10", npx, "remotion", "bundle", entry, "--out-dir", str(out),
                                              cwd=project, stdout=asyncio.subprocess.PIPE,
-                                             stderr=asyncio.subprocess.STDOUT)
-    data, _ = await p.communicate()
+                                             stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+    try:
+        data, _ = await asyncio.wait_for(p.communicate(), BUNDLE_TIMEOUT_S)
+    except BaseException as e:                  # cancelled (Ctrl+C of the CLI) or too long: stop npx and its children
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        await p.wait()
+        if isinstance(e, asyncio.TimeoutError):
+            raise RuntimeError(f"bundling took more than {BUNDLE_TIMEOUT_S // 60} minutes") from None
+        raise
     if p.returncode != 0 or not (out / "index.html").is_file():
         raise RuntimeError("bundling failed: " + data.decode(errors="replace").strip()[-600:])
 
