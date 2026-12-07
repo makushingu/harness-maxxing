@@ -689,14 +689,19 @@ def test_a_name_the_file_system_refuses_marks_the_download_failed(client, sent, 
 
 def _fake_claude(monkeypatch, seen: list, gate=None):
     import json as _json
-    import subprocess
 
-    def run(cmd, input="", **kw):
-        seen.append(input)
-        if gate:
-            gate.wait(10)
-        return subprocess.CompletedProcess(cmd, 0, _json.dumps({"result": "Gist"}), "")
-    monkeypatch.setattr(team.subprocess, "run", run)
+    class Popen:                                         # engines.quick: Popen + communicate
+        pid, returncode = 0, 0
+
+        def __init__(self, cmd, **kw):
+            pass
+
+        def communicate(self, input="", timeout=None):
+            seen.append(input)
+            if gate:
+                gate.wait(10)
+            return _json.dumps({"result": "Gist"}), ""
+    monkeypatch.setattr(team.subprocess, "Popen", Popen)
 
 
 def test_the_text_sent_for_a_summary_is_capped(client, sent, monkeypatch):
