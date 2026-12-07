@@ -45,14 +45,14 @@ stopped.
 - **Tabs mode**: one session at a time, full width, with every open session as a tab in the bar at the top of the
   page, left of the buttons. A tab shows whether its session is working, finished
   with an unread answer or stopped on an error; click it to show that session, or use the arrows on the left and
-  right edges (Alt+← / Alt+→). Its cross closes the session. **Waiting** jumps to the next session that finished and
+  right edges (Alt+← / Alt+→). Its cross closes the session. A right-click on a tab (a still press with a finger) opens its menu: **Close**, **Close other tabs**, **Close tabs to the right**, **Close tabs to the left**, as in a web browser. **Waiting** jumps to the next session that finished and
   waits for your answer. With many tabs open, the buttons of the bar keep only their icon to leave
   the room to the tabs. Switch to **Zones**: the same sessions are side by side, and your columns are exactly as
   you left them.
 - **On a phone** one session fills the screen and you pick one of the two ways to go from session to session with
   the **Tabs / Zones** button of its header (the same icon as on a computer):
   - **Tabs**: a **tabs button** at the top right (a square with the number of open sessions, as in a mobile browser)
-    drops a menu of the open sessions under it: tap one to show it, its cross closes it, **New session** starts one in the same topic. A
+    drops a menu of the open sessions under it: tap one to show it, its cross closes it, a long press opens a menu to close it, the others, or those above or below it, **New session** starts one in the same topic. A
     swipe while reading never changes the session.
   - **Zones**: the open sessions lie side by side. Swipe left or right on the session: it follows your finger and the
     next one comes in, while the top bar stays still and the dots under it show where you are (the first and the

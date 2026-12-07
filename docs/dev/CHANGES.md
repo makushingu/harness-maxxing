@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Session tabs menu: `pages/sessions/tabClose.ts` (`tabsToClose(keys, key, 'others' | 'right' | 'left')`, pure). `Tabs.tsx` uses `useContextMenu({ touch: false })` (right-click) and `useTabDrag(bar, onHold)`: on a touch screen a press held then released without moving (8 px) opens the menu instead of moving the tab (a hold still starts the drag). `PhoneTabsMenu` (`phone.tsx`): `useContextMenu()` long press on a row, the menu is rendered outside the popover, whose `onInteractOutside` ignores `[data-testid="context-menu"]`. Test ids `tab-menu-close|-others|-right|-left`. Keys `tabs.menu.*` (all languages, `translated.json`). Tests: `test_web_logic.py`.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
