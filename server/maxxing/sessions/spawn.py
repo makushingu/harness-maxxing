@@ -45,6 +45,10 @@ def base_env() -> dict[str, str]:
         path.insert(0, str(legacy))
     if managed.is_dir() and str(managed) not in path and not shutil.which("node", path=":".join(path)):
         path.insert(0, str(managed))
+    # commands of the tools Harness Maxxing installs for sessions (`fm`: deps.fm_wrapper), after the server's own
+    commands = config.STATE / "tools" / "commands"
+    if commands.is_dir() and str(commands) not in path:
+        path.append(str(commands))
     env["PATH"] = ":".join(path)
     return env
 

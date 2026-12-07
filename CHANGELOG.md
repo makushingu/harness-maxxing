@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Frame Maxxing makes your videos.** Ask for a video, an animation, a short, a trailer, music or sound effects: Claude now uses [Frame Maxxing](https://github.com/makushingu/frame-maxxing) (the `fm` command, installed with the other tools): the film is one HTML page with its own score, sound effects, voice and captions, checked and measured (loudness, flashes, black frames, cuts) before you see it, and it also edits your own footage. Each finished render lands in the Notifications feed with a link that opens it in Files. `maxxing video new DIR` makes a Frame Maxxing project; Remotion is still there when you ask for it (`maxxing video new --remotion DIR`), and your Remotion projects render as before.
+
 Changed:
 - **Dependencies updated** (minor and patch versions only): web (@tanstack/react-query 5.108.4 -> 5.108.6, lucide-react 1.84.0 -> 1.88.0, vite 8.4.0 -> 8.4.1, @vitejs/plugin-react 6.3.0 -> 6.3.1, tailwind-merge 3.7.1 -> 3.7.3, the @radix-ui and @fontsource-variable packages) and server (fastapi 0.165.0 -> 0.165.2, httpx2 2.16.2 -> 2.18.0, huggingface-hub 2.5.0 -> 2.6.0, opentelemetry-api 1.45.2 -> 1.46.1, ctranslate2, filelock, idna). **Tools updated:** Scrapling 0.5.3, Remotion 4.0.548, uv 0.13.13, Claude Code 2.1.332; your server moves to them by itself after the update.
 

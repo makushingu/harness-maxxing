@@ -425,6 +425,54 @@ def chromium_bin(rev: str | None = None) -> Path | None:
     return None
 
 
+FM_NODE = (22,)                       # Frame Maxxing's engines.node
+
+
+def fm_dir() -> Path:
+    return expand(get("frame-maxxing")["path"])
+
+
+def commands_dir() -> Path:
+    """Commands Harness Maxxing puts on the PATH of its sessions only (sessions/spawn.py base_env): `fm`."""
+    return config.STATE / "tools" / "commands"
+
+
+def _git_head(d: Path) -> str | None:
+    if not (d / ".git").exists():
+        return None
+    code, out = _run(["git", "-C", str(d), "rev-parse", "HEAD"], timeout=20)
+    return out.strip() if code == 0 and re.fullmatch(r"[0-9a-f]{40}", out.strip()) else None
+
+
+def fm_node_version() -> str | None:
+    n = node_bin()
+    return _cli_version([str(n), "--version"]) if n else None
+
+
+def fm_wrapper() -> Path | None:
+    """<state>/tools/commands/fm: Frame Maxxing with the server's Node.js and Chromium, and FM_ON_RENDER posting each
+    finished render to the feed (`maxxing video rendered`); an FM_CHROME or FM_ON_RENDER already set wins (empty: no
+    post). Written by every update of Frame Maxxing or Chromium, so it follows the browser in use."""
+    js = fm_dir() / "bin" / "fm.js"
+    if not js.is_file():
+        return None
+    from .crons import maxxing_bin
+    n, chrome = node_bin(), chromium_bin()
+    lines = ["#!/bin/bash", "# Harness Maxxing wrapper: Frame Maxxing (written by `maxxing deps update`)"]
+    if chrome:
+        lines.append(f"export FM_CHROME=${{FM_CHROME:-{shlex.quote(str(chrome))}}}")
+    hook = shlex.quote(f"{shlex.quote(maxxing_bin())} video rendered")
+    lines += [f'[ -n "${{FM_ON_RENDER+x}}" ] || export FM_ON_RENDER={hook}',
+              f'exec {shlex.quote(str(n) if n else "node")} {shlex.quote(str(js))} "$@"', ""]
+    dest = commands_dir() / "fm"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(".fm.new")
+    tmp.write_text("\n".join(lines))
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, dest)
+    return dest
+
+
 def installed(name: str) -> dict:
     """-> {"version": str|None, "where": str, "managed": bool, "detail": str}"""
     c = get(name)
@@ -478,6 +526,10 @@ def installed(name: str) -> dict:
             out.update(version=json.loads(f.read_text()).get("version"), where=str(f.parent.parent.parent))
         except (OSError, ValueError):
             pass
+    elif name == "frame-maxxing":
+        head = _git_head(expand(c["path"]))
+        if head:
+            out.update(version=head, where=str(expand(c["path"])))
     elif name == "whisper":
         d = expand(c["path"])
         models = sorted(p.name for p in d.iterdir() if (p / "model.bin").is_file()) if d.is_dir() else []
@@ -515,7 +567,7 @@ def expected(name: str) -> str | None:
 
 def wanted(name: str) -> bool:
     """Should this install have it? (the tools are part of every install; the rest only when used)"""
-    if name in ("uv", "python", "claude", "node", "scrapling", "chromium", "remotion"):
+    if name in ("uv", "python", "claude", "node", "scrapling", "chromium", "remotion", "frame-maxxing"):
         return True
     if name == "whisper":
         try:
@@ -684,7 +736,7 @@ def keyring_fingerprint(path: Path) -> str | None:
 
 # ---- update ----------------------------------------------------------------------------------------------------
 PYTHON_FLOOR = (3, 11)       # requires-python of server/pyproject.toml
-UPDATE_ORDER = ("uv", "python", "node", "claude", "scrapling", "chromium", "remotion", "whisper", "garage")
+UPDATE_ORDER = ("uv", "python", "node", "claude", "scrapling", "chromium", "remotion", "frame-maxxing", "whisper", "garage")
 
 
 class Busy(DepError):
@@ -1028,6 +1080,7 @@ def _up_chromium(c: dict, explicit: bool = False) -> tuple[str, str]:
             raise DepError("Chromium misses system libraries: " + ", ".join(missing_libs(b)[:5]))
     if b:
         write_record("chromium", {"version": b.parent.parent.name, "files": {str(b): file_sha(b)}})
+    fm_wrapper()                                       # fm renders with this browser
     return ("installed" if done else "ok"), ", ".join(sorted(set(revs.values())))
 
 
@@ -1103,6 +1156,43 @@ def _up_remotion(c: dict, explicit: bool = False) -> tuple[str, str]:
     return ("updated" if have else "installed"), f"{have or '-'} -> {c['version']}"
 
 
+def _up_frame_maxxing(c: dict, explicit: bool = False) -> tuple[str, str]:
+    """A git clone at the pinned commit: fetched and checked out in place (a failed fetch keeps the one in use)."""
+    if not shutil.which("git"):
+        raise DepError("git is missing")
+    dest, want = expand(c["path"]), c["version"]
+    have = installed("frame-maxxing")["version"]
+    if have != want:
+        if have is None:
+            new = dest.with_name(dest.name + ".new")
+            shutil.rmtree(new, ignore_errors=True)
+            code, out = _run(["git", "clone", "--quiet", "--no-checkout", c["repo"], str(new)], timeout=600)
+            if code == 0:
+                code, out = _run(["git", "-C", str(new), "checkout", "--quiet", "--detach", want], timeout=120)
+            if code != 0 or _git_head(new) != want:
+                shutil.rmtree(new, ignore_errors=True)
+                raise DepError(f"git clone of Frame Maxxing failed: {_clip(out)}")
+            shutil.rmtree(dest, ignore_errors=True)
+            os.replace(new, dest)
+        else:
+            code, out = _run(["git", "-C", str(dest), "fetch", "--quiet", "origin", want], timeout=600)
+            if code == 0:
+                code, out = _run(["git", "-C", str(dest), "checkout", "--quiet", "--force", "--detach", want], timeout=120)
+            if code != 0 or _git_head(dest) != want:
+                raise DepError(f"Frame Maxxing {want[:9]} could not be fetched (kept {have[:9]}): {_clip(out)}")
+        write_record("frame-maxxing", {"version": want})
+        with contextlib.suppress(Exception):           # its skill follows the commit (cmd_core.install_skills)
+            from . import cmd_core
+            cmd_core.install_skills()
+    fm_wrapper()
+    res = "ok" if have == want else ("updated" if have else "installed")
+    text = want[:9] if res == "ok" else f"{(have or '-')[:9]} -> {want[:9]}"
+    v = fm_node_version()
+    if not v or vtuple(v)[:1] < FM_NODE:
+        text += f" - fm needs Node.js 22 or later (found {v or 'none'}: `maxxing deps update node`)"
+    return res, text
+
+
 def _up_whisper(c: dict, explicit: bool = False) -> tuple[str, str]:
     from . import voice
     s = voice.settings()
@@ -1162,6 +1252,7 @@ def _up_noop(c: dict, explicit: bool = False) -> tuple[str, str]:
 
 _UPDATERS = {"uv": _up_uv, "python": _up_python, "node": _up_node, "claude": _up_claude, "caddy": _up_noop,
              "scrapling": _up_scrapling, "chromium": _up_chromium, "remotion": _up_remotion, "whisper": _up_whisper,
+             "frame-maxxing": _up_frame_maxxing,
              "garage": _up_garage, "signal-cli": _up_messaging, "whatsapp-web": _up_messaging}
 
 

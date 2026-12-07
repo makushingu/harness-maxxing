@@ -8,7 +8,8 @@ or a batch of images in any session - no setup.
 
 | Installed | Used for |
 |---|---|
-| Node.js 22 + **Remotion** | motion design videos written in React (skill `video-motion-design`) |
+| Node.js 22 + **Frame Maxxing** | videos, music and sound effects made in code: the `fm` command (skill `frame-maxxing`) |
+| **Remotion** | motion design videos written in React, when you ask for it (skill `video-motion-design`) |
 | Chromium (one for everything) | HTML -> PDF (`maxxing pdf`, skill `pdf-document`), video renders and Scrapling share the same browser |
 | ImageMagick, ffmpeg | resize, convert, compress, thumbnails (skill `image-edit`) |
 | poppler-utils | read and preview PDFs (`pdftotext`, `pdftoppm`) |
@@ -17,11 +18,21 @@ or a batch of images in any session - no setup.
 
 ## Videos
 
-Ask "make a 20-second vertical video announcing our summer sale". Claude creates a project
-(`maxxing video new <topic>/videos/<name>`), writes the scenes, checks a few frames, renders an MP4
-and gives you its path (open it in Files). Remotion is installed once in
-`/var/lib/claude-maxxing/tools/remotion`; each project links to it, so it takes a second to create
-and weighs a few MB.
+Ask "make a 20-second vertical video announcing our summer sale". Claude creates a
+[Frame Maxxing](https://github.com/makushingu/frame-maxxing) project (`maxxing video new <topic>/videos/<name>`,
+the same as `fm new`): the film is one HTML page, with its music (written as a score), sound effects, a voice and
+captions if you want them. Claude checks it (`fm check`, key frames), renders an MP4 in the project's `out/`
+folder, measures it (loudness, flashes, black frames, cuts) and gives you its path. Each finished render also
+lands in the **Notifications** feed ("Video rendered: …", its size, length and loudness), with a link that opens
+it in Files. It also edits your own footage: drop the silences, cut to 9:16, add captions.
+
+Frame Maxxing is installed in `/var/lib/claude-maxxing/tools/frame-maxxing` (a copy of its public repository at
+the version this release pins, no package to download) and renders with the server's Chromium. Its skill comes
+with it, so it follows the same version.
+
+**Remotion** (React) is still there: ask for it by name, or `maxxing video new --remotion DIR`. It is installed once
+in `/var/lib/claude-maxxing/tools/remotion`; each project links to it, so it takes a second to create and weighs a
+few MB. `maxxing video render DIR` renders either kind of project with the background priority.
 
 ## PDFs
 
@@ -49,7 +60,7 @@ prioritized report in the topic.
 ## Check or repair
 
 ```bash
-maxxing video status                          # Node.js, Remotion, headless browser, Scrapling
+maxxing video status                          # Node.js, Frame Maxxing (fm doctor), Remotion, headless browser, Scrapling
 maxxing deps list                             # versions of every component
 maxxing deps update                           # (re)install the tools, as root
 ```

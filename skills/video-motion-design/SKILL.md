@@ -1,6 +1,6 @@
 ---
 name: video-motion-design
-description: Make a motion design video with Remotion (React) on this server - an intro, a trailer, a product or feature video, a short / reel / story, animated text, a slideshow of screenshots, an explainer. Use when the user asks for a video, an animation, motion design, a short, a reel or a trailer.
+description: Make a motion design video with Remotion (React) on this server. Use ONLY when the user explicitly asks for Remotion or a React video, or works in an existing Remotion project (package.json with remotion); every other video, animation, short, reel or trailer is made with the frame-maxxing skill.
 ---
 
 # Motion design videos (Remotion)
@@ -10,7 +10,7 @@ each frame is rendered from components, so everything is code - text, timing, tr
 
 ## 1. Create the project
 ```bash
-maxxing video new <topic folder>/videos/<slug>      # e.g. projects/acme/topics/blog/videos/launch
+maxxing video new --remotion <topic folder>/videos/<slug>   # e.g. projects/acme/topics/blog/videos/launch
 ```
 It holds `src/Root.jsx` (one `<Composition>` per video: id, size, fps, duration), `src/Intro.jsx`
 (an example scene), `public/` (images, audio, fonts: use them with `staticFile('logo.png')`).

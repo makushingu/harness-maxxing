@@ -50,6 +50,7 @@ if mac.is_mac():                                    # macOS: a launchd agent of 
     LOGS_CMD = f"tail -n 50 {mac.log_path()}"
 PRODUCT_SKILLS_EXTRA = ("memory", "memory-compaction", "video-motion-design", "pdf-document", "image-edit",
                         "seo-audit", "web-scraping")                     # + every skill named maxxing-*
+FM_SKILL = "frame-maxxing"         # shipped from the Frame Maxxing clone (deps.py), so it follows the pinned commit
 UPDATE_TOKEN = "github_update_token"
 STDIN_SECRETS = (UPDATE_TOKEN, "claude_oauth_token", "anthropic_api_key")
 COMPACTION_JOB = {
@@ -196,9 +197,21 @@ def product_skill_names() -> list[str]:
     d = config.SKILLS_DIR
     if not d.is_dir():
         return []
-    return sorted(p.name for p in d.iterdir()
-                  if (p / "SKILL.md").is_file()
-                  and (p.name.startswith("maxxing-") or p.name in PRODUCT_SKILLS_EXTRA))
+    names = [p.name for p in d.iterdir() if (p / "SKILL.md").is_file()
+             and (p.name.startswith("maxxing-") or p.name in PRODUCT_SKILLS_EXTRA)]
+    fm = _fm_skill_dir()
+    return sorted(names + ([FM_SKILL] if fm and FM_SKILL not in names else []))
+
+
+def _fm_skill_dir() -> Path | None:
+    """The skill folder of the Frame Maxxing clone (no clone yet: no skill, silently)."""
+    from . import deps
+    d = deps.fm_dir() / "skill"
+    return d if (d / "SKILL.md").is_file() else None
+
+
+def skill_source(name: str) -> Path:
+    return (_fm_skill_dir() or config.SKILLS_DIR / name) if name == FM_SKILL else config.SKILLS_DIR / name
 
 
 def skills_target() -> Path:
@@ -239,7 +252,7 @@ def install_skills() -> dict:
             dst.unlink()
         elif dst.exists():
             shutil.rmtree(dst)
-        shutil.copytree(config.SKILLS_DIR / n, dst)
+        shutil.copytree(skill_source(n), dst, ignore=shutil.ignore_patterns(".git"))
         _render_skill_tree(dst, variables)
         installed.append(n)
     for n in sorted(previous - set(names)):
@@ -255,7 +268,7 @@ def skills_status() -> list[dict]:
     out = []
     variables = _skill_vars()
     for n in product_skill_names():
-        src, dst = config.SKILLS_DIR / n / "SKILL.md", skills_target() / n / "SKILL.md"
+        src, dst = skill_source(n) / "SKILL.md", skills_target() / n / "SKILL.md"
         state = "missing" if not dst.is_file() else (
             "ok" if dst.read_text(encoding="utf-8", errors="replace")
             == render_template(src.read_text(encoding="utf-8", errors="replace"), variables) else "outdated")
@@ -1441,14 +1454,16 @@ def check_browser() -> Check | None:
 
 
 def check_tools() -> Check:
-    """Node.js + Remotion (videos) + headless browser (PDF) + Scrapling: optional, never a failure."""
+    """Node.js + Frame Maxxing and Remotion (videos) + headless browser (PDF) + Scrapling: optional, never a failure."""
     from . import cmd_video
     st = cmd_video.status()
-    if st["remotion"] and st["browser"] and st["scrapling"]:
-        return _c("tools", OK, f"tools ready (Node.js {st['node']}, Remotion, Scrapling)", st["tools_dir"])
-    missing = ", ".join(x for x, ok in (("Node.js", st["node"]), ("Remotion", st["remotion"]),
+    fm = st["fm"]
+    if fm["doctor"] and st["remotion"] and st["browser"] and st["scrapling"]:
+        return _c("tools", OK, f"tools ready (Node.js {st['node']}, Frame Maxxing {fm['commit'][:9]}, Remotion, Scrapling)",
+                  st["tools_dir"])
+    missing = ", ".join(x for x, ok in (("Node.js", st["node"]), ("Frame Maxxing", fm["doctor"]), ("Remotion", st["remotion"]),
                                          ("headless browser", st["browser"]), ("Scrapling", st["scrapling"])) if not ok)
-    return _c("tools", WARN, f"tools not ready ({missing})", "",
+    return _c("tools", WARN, f"tools not ready ({missing})", "fm: " + cmd_video.fm_line(fm) if not fm["doctor"] else "",
               "maxxing deps update  (or: bash " + str(config.CODE) + "/install.sh --tools)")
 
 
@@ -3070,7 +3085,7 @@ def _uninstall_components(changed: list[str], purge: bool) -> None:
     if not purge:
         return
     removed = []
-    for name in ("remotion", "chromium", "scrapling", "whisper", "node", "python", "claude", "uv"):
+    for name in ("frame-maxxing", "remotion", "chromium", "scrapling", "whisper", "node", "python", "claude", "uv"):
         try:
             if name in ("claude", "uv") and f"{name} installed" not in changed and name not in deps.read_record():
                 continue                               # it was here before Harness Maxxing: not ours to remove

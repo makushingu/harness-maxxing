@@ -1,14 +1,19 @@
 """`maxxing video new DIR` / `maxxing video render DIR` / `maxxing video status` / `maxxing pdf IN.html OUT.pdf`.
 
-The installer prepares Remotion once in <state>/tools/remotion (node_modules + headless browser,
-~700 MB); every video project links its node_modules there, so a new project is ready in a second
-and weighs a few MB. The same headless browser prints HTML to PDF.
+Videos are made with Frame Maxxing (`fm`, a git clone in <state>/tools/frame-maxxing, deps.py): one HTML page per
+film, rendered with the server's Chromium; each finished render is posted to the feed (`maxxing video rendered`,
+fm's FM_ON_RENDER). Remotion stays for `--remotion` projects: prepared once in <state>/tools/remotion (node_modules,
+~700 MB), every Remotion project links its node_modules there. The same Chromium prints HTML to PDF.
 """
 from __future__ import annotations
 
+import os
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from . import cli, config
 
@@ -17,7 +22,8 @@ def _node() -> str | None:
     from .sessions.spawn import base_env
     return shutil.which("node", path=base_env()["PATH"])
 
-HINT = "run `maxxing deps update` (as root) to install Node.js, Remotion and the browser"
+HINT = "run `maxxing deps update` (as root) to install Node.js, Frame Maxxing, Remotion and the browser"
+FM_HINT = "run `maxxing deps update frame-maxxing` (as root)"
 
 
 def tools_dir() -> Path:
@@ -42,6 +48,31 @@ def browser() -> Path | None:
     return None
 
 
+def fm_bin() -> Path | None:
+    """The `fm` of sessions (deps.fm_wrapper: the server's Chromium, renders posted to the feed)."""
+    from . import deps
+    w = deps.commands_dir() / "fm"
+    return w if w.is_file() and (deps.fm_dir() / "bin" / "fm.js").is_file() else None
+
+
+def fm_status() -> dict:
+    """{"commit", "node_ok", "doctor": `fm doctor` passed, "detail": its failing lines}"""
+    from . import deps
+    commit = deps.installed("frame-maxxing")["version"]
+    v = deps.fm_node_version()
+    out = {"commit": commit, "node": v, "node_ok": bool(v) and deps.vtuple(v)[:1] >= deps.FM_NODE, "doctor": False,
+           "detail": ""}
+    fm = fm_bin()
+    if commit and fm and out["node_ok"]:
+        try:
+            r = subprocess.run([str(fm), "doctor"], capture_output=True, text=True, timeout=60)
+            out["doctor"] = r.returncode == 0
+            out["detail"] = "; ".join(ln[1:].strip() for ln in r.stdout.splitlines() if ln.startswith("✗"))[:300]
+        except (OSError, subprocess.TimeoutExpired) as e:
+            out["detail"] = f"fm doctor did not run: {e}"
+    return out
+
+
 def status() -> dict:
     node = _node()
     version = ""
@@ -54,7 +85,33 @@ def status() -> dict:
     from . import deps
     scrapling = deps.scrapling_python() is not None and deps.chromium_bin() is not None
     return {"node": version or None, "remotion": ready, "browser": str(browser() or "") or None,
-            "scrapling": scrapling, "tools_dir": str(tools_dir())}
+            "scrapling": scrapling, "tools_dir": str(tools_dir()),
+            "fm": fm_status()}
+
+
+def is_remotion(project: Path) -> bool:
+    """A Remotion project (`maxxing video new --remotion`, or one made before Frame Maxxing): its package.json
+    names remotion, or it has the src/index.* entry of the template."""
+    try:
+        if "remotion" in (project / "package.json").read_text(errors="replace"):
+            return True
+    except OSError:
+        pass
+    return any((project / e).is_file() for e in ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js"))
+
+
+def new_fm_project(dest: Path) -> Path:
+    fm = fm_bin()
+    if fm is None:
+        raise SystemExit("Frame Maxxing is not installed on this server: " + FM_HINT)
+    if dest.exists() and not dest.is_dir():
+        raise SystemExit(f"{dest} already exists and is a file, not a folder")
+    if dest.exists() and any(dest.iterdir()):
+        raise SystemExit(f"{dest} already exists and is not empty")
+    r = subprocess.run([str(fm), "new", str(dest)], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"Cannot create the project in {dest}: {(r.stderr or r.stdout).strip()[-300:]}")
+    return dest
 
 
 def new_project(dest: Path) -> Path:
@@ -107,14 +164,22 @@ def render_cmd(entry: str, comp: str, out: str) -> list[str]:
     return [npx, "remotion", "render", entry, comp, out]
 
 
-def render(project: Path, comp: str = "Intro", out: str = "out/video.mp4") -> int:
-    """Render a Remotion project through `maxxing heavy`: a render takes every core for minutes, it goes after the UI
-    and the sessions (CPU priorities) and is never slowed while the processor has room."""
+def render(project: Path, comp: str = "Intro", out: str | None = None) -> int:
+    """Render a video project through `maxxing heavy`: a render takes every core for minutes, it goes after the UI
+    and the sessions (CPU priorities) and is never slowed while the processor has room. Frame Maxxing (index.html):
+    `fm render` (a new numbered file in out/, posted to the feed); Remotion: `npx remotion render`."""
+    from . import cmd_heavy
+    if not is_remotion(project) and (project / "index.html").is_file():
+        fm = fm_bin()
+        if fm is None:
+            raise SystemExit("Frame Maxxing is not installed on this server: " + FM_HINT)
+        return cmd_heavy.run([str(fm), "render", ".", *(["--out", out] if out else [])], cwd=project)
+    out = out or "out/video.mp4"
     entry = next((e for e in ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js")
                   if (project / e).is_file()), None)
     if entry is None:
-        raise SystemExit(f"{project} is not a video project (no src/index.jsx): `maxxing video new DIR` makes one")
-    from . import cmd_heavy
+        raise SystemExit(f"{project} is not a video project (no index.html, no src/index.jsx): "
+                         "`maxxing video new DIR` makes one")
     return cmd_heavy.run(render_cmd(entry, comp, out), cwd=project)
 
 
@@ -153,15 +218,32 @@ def render_on_device(project: Path, comp: str, out: str, device: str) -> int | N
     return 1
 
 
+def rendered() -> int:
+    """fm's FM_ON_RENDER (deps.fm_wrapper): post the finished film to the feed, a link to it in Files. The values come
+    from the environment fm sets, never from a command line."""
+    f = os.environ.get("FM_FILE", "")
+    if not f:
+        print("FM_FILE is not set: fm runs this after a render (FM_ON_RENDER)", file=sys.stderr)
+        return 2
+    import argparse
+    from . import cmd_feed
+    return cmd_feed._run(argparse.Namespace(
+        feed_cmd="post", title=f"Video rendered: {Path(f).name}", body=os.environ.get("FM_SUMMARY", ""), level="info",
+        source="video", url="/files?path=" + quote(f, safe=""), dedupe=None, group=None, quiet=False, json=False))
+
+
 def _configure_video(p) -> None:
     sub = p.add_subparsers(dest="video_cmd", required=True)
-    n = sub.add_parser("new", help="create a Remotion video project (linked to the shared install)")
+    n = sub.add_parser("new", help="create a video project: Frame Maxxing (`fm new`), or Remotion with --remotion")
     n.add_argument("dir", help="folder to create, e.g. projects/acme/topics/blog/videos/launch")
-    sub.add_parser("status", help="Node.js / Remotion / headless browser on this server")
+    n.add_argument("--remotion", action="store_true", help="a Remotion (React) project linked to the shared install")
+    sub.add_parser("status", help="Node.js / Frame Maxxing / Remotion / headless browser on this server")
+    sub.add_parser("rendered", help="post the render fm just finished to the feed (fm's FM_ON_RENDER)")
     r = sub.add_parser("render", help="render a video project with the background priority (`maxxing heavy`)")
     r.add_argument("dir", nargs="?", default=".", help="the video project (default: the current folder)")
-    r.add_argument("--id", default="Intro", help="the composition to render (default: Intro)")
-    r.add_argument("--out", default="out/video.mp4", help="the file to write (default: out/video.mp4)")
+    r.add_argument("--id", default="Intro", help="Remotion: the composition to render (default: Intro)")
+    r.add_argument("--out", help="the file to write (default: a new numbered file in out/ for Frame Maxxing, "
+                                 "out/video.mp4 for Remotion)")
     r.add_argument("--device", default="auto",
                    help="render on one of your computers (Devices, Compute function on): its name, `auto` (default: "
                         "one that is online with Compute on, else this server) or `server`")
@@ -170,19 +252,23 @@ def _configure_video(p) -> None:
 def _video(a) -> int:
     if a.video_cmd == "status":
         st = status()
+        fm = st["fm"]
         print(f"node     : {st['node'] or 'not installed'}")
+        print(f"fm       : {fm_line(fm)}")
         print(f"remotion : {'ready' if st['remotion'] else 'not prepared'} ({st['tools_dir']})")
         print(f"browser  : {st['browser'] or 'not downloaded'}")
         print(f"scrapling: {'ready' if st['scrapling'] else 'not installed'} (web scraping)")
-        if not st["remotion"]:
-            print(HINT.format(code=config.CODE))
-        return 0 if st["remotion"] else 1
+        if not fm["doctor"]:
+            print(HINT)
+        return 0 if fm["doctor"] else 1
+    if a.video_cmd == "rendered":
+        return rendered()
     if a.video_cmd == "render":
         project = Path(a.dir).expanduser()
-        if a.device != "server":
+        if a.device != "server" and is_remotion(project):
             from . import devices
             if devices.feature_on():
-                done = render_on_device(project, a.id, a.out, a.device)
+                done = render_on_device(project, a.id, a.out or "out/video.mp4", a.device)
                 if done == 0 or (done is not None and a.device != "auto"):
                     return done
                 if done is not None:
@@ -190,11 +276,26 @@ def _video(a) -> int:
             elif a.device != "auto":
                 print("Devices are off (Settings -> Features): rendering on this server")
         return render(project, a.id, a.out)
+    if not a.remotion:
+        d = new_fm_project(Path(a.dir).expanduser())
+        q = shlex.quote(str(d))
+        print(f"Video project ready: {d} (Frame Maxxing: edit index.html, skill frame-maxxing)")
+        print(f"  fm check {q} && fm still {q} --at 0,2   # check the film, key frames as PNG")
+        print(f"  maxxing video render {q}              # out/ (after the UI and the sessions when the CPU is full)")
+        return 0
     d = new_project(Path(a.dir).expanduser())
     print(f"Video project ready: {d}")
     print(f"  cd {d} && npm run still     # check one frame (out/still.png)")
     print(f"  maxxing video render {d}    # out/video.mp4 (after the UI and the sessions when the CPU is full)")
     return 0
+
+
+def fm_line(fm: dict) -> str:
+    if not fm.get("commit"):
+        return "not installed (" + FM_HINT + ")"
+    if not fm.get("node_ok"):
+        return f"{fm['commit'][:9]}, needs Node.js 22 or later (found {fm.get('node') or 'none'})"
+    return f"{fm['commit'][:9]}, " + ("fm doctor ok" if fm["doctor"] else f"fm doctor failed: {fm['detail'] or '?'}")
 
 
 def _configure_pdf(p) -> None:
@@ -210,5 +311,5 @@ def _pdf(a) -> int:
     return 0
 
 
-cli.register("video", "Motion design videos with Remotion (new, render, status)", _configure_video, _video)
+cli.register("video", "Videos with Frame Maxxing, or Remotion (new, render, status)", _configure_video, _video)
 cli.register("pdf", "Print an HTML page to PDF with the headless browser", _configure_pdf, _pdf)

@@ -99,13 +99,14 @@ See [License](license).
 
 | Command | Effect |
 |---|---|
-| `maxxing video new DIR` | create a Remotion project in DIR (node_modules linked to the shared install) |
-| `maxxing video render [DIR] [--id Intro] [--out out/video.mp4] [--device auto\|NAME\|server]` | render a Remotion project: on one of your computers whose Compute function is on (Devices), else on this server with the background priority (through `maxxing heavy`) |
-| `maxxing video status` | Node.js, Remotion and the headless browser on this server (exit 1 if not ready) |
+| `maxxing video new DIR [--remotion]` | create a Frame Maxxing project in DIR (`fm new`); `--remotion`: a Remotion project (node_modules linked to the shared install) |
+| `maxxing video render [DIR] [--out FILE] [--id Intro] [--device auto\|NAME\|server]` | render a video project with the background priority (through `maxxing heavy`). Frame Maxxing: `fm render`, a new numbered file in `out/`, posted to the feed. Remotion (`--id`: the composition, default `out/video.mp4`): on one of your computers whose Compute function is on (Devices), else on this server |
+| `maxxing video status` | Node.js, Frame Maxxing (its commit, `fm doctor`), Remotion and the headless browser on this server (exit 1 if Frame Maxxing is not ready) |
+| `fm …` | Frame Maxxing in a session (`fm help`): Harness sets its Chromium and posts each finished render to the feed (`FM_ON_RENDER`, set it empty for no post) |
 | `maxxing pdf IN.html OUT.pdf` | print an HTML file or an `https://` URL to PDF (A4, backgrounds) |
 | `scrapling extract get\|fetch URL OUT.md` | fetch a page (HTTP / browser) to Markdown, text or HTML |
 | `scrapling-python SCRIPT.py` | run a scraping script with Scrapling and its browser |
-| `bash /opt/claude-maxxing/install.sh --tools` | (re)install Node.js, Chromium, Remotion and Scrapling (= `maxxing deps update`) |
+| `bash /opt/claude-maxxing/install.sh --tools` | (re)install Node.js, Chromium, Frame Maxxing, Remotion and Scrapling (= `maxxing deps update`) |
 
 ## maxxing heavy
 
@@ -483,7 +484,7 @@ See [Jarvis](36-jarvis.md).
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash   # install / repair (from the public git repository, no key)
 bash /opt/claude-maxxing/install.sh --update                # = maxxing update
 bash /opt/claude-maxxing/install.sh --uninstall [--purge] [--purge-workspace]
-bash /opt/claude-maxxing/install.sh --tools                 # (re)install Node.js, Chromium, Remotion, Scrapling (= maxxing deps update)
+bash /opt/claude-maxxing/install.sh --tools                 # (re)install Node.js, Chromium, Frame Maxxing, Remotion, Scrapling (= maxxing deps update)
 SOURCE_DIR=/path/to/copy bash /path/to/copy/install.sh      # install a local copy of the code (no download)
 bash /opt/claude-maxxing/install.sh --secure                # security updates, fail2ban, firewall (FIREWALL=0: no firewall)
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash -s -- --check   # look at the server first, change nothing

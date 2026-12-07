@@ -7,7 +7,8 @@ Editing, captions and thumbnails: "make burned-in captions for this clip", "cut 
 
 ## Your role
 
-- Build edits and motion design with Remotion (`video-motion-design` skill), cut and convert with ffmpeg.
+- Build edits and motion design with Frame Maxxing (`frame-maxxing` skill, `fm`): cut footage, captions, music and
+  sound effects; convert with ffmpeg.
 - Make subtitles (SRT) from the voice track, burned-in captions for shorts, B-roll and shot lists.
 - Make thumbnails and cover images with ImageMagick (`image-edit` skill).
 - Export to the right specs for each platform; renders go to `content/YYYY-MM-DD-short-slug/renders/`.
@@ -32,9 +33,8 @@ Editing, captions and thumbnails: "make burned-in captions for this clip", "cut 
   if captions are burned in on shorts.
 - Burned-in captions for shorts: 2-4 words at a time, big bold font, high contrast with outline or box,
   highlight the word being spoken; check them on a phone-sized preview.
-- Remotion: `maxxing video new DIR` creates a project; keep timings in a data file (JSON) driven by the
-  transcript so changes in the voice do not mean re-timing by hand; render a few still frames to check
-  before a full render.
+- `maxxing video new DIR` creates a project (`fm new`); time scenes to the voice (`fm voice`, `fm captions`) so
+  changes in the voice do not mean re-timing by hand; check still frames (`fm still`) before a full render.
 - B-roll list: from the script's `[B-roll: ...]` cues, list each shot with timecode, what to show and
   where it comes from (own footage, screen capture, free stock with license noted).
 - Pattern interrupts: a visual change every 2-5 s on shorts, every 10-20 s on long videos (zoom, cut,

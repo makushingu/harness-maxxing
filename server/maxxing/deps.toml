@@ -137,6 +137,19 @@ owner = "root"
 osv = { ecosystem = "npm", name = "remotion" }
 source = "npm, npm ci of the lockfile (integrity hashes); renders with the Chromium above (no second browser)"
 
+[frame-maxxing]
+title = "Frame Maxxing (videos, music and sound effects in code: the fm command)"
+kind = "git"
+# the commit of https://github.com/makushingu/frame-maxxing in use: cloned, then fetched and checked out on update
+# (no npm install: no dependency). Sessions run it through {state}/tools/commands/fm (Chromium and the feed set)
+version = "9f56f9f7875a66442fb07de7747a664dc34da905"
+repo = "https://github.com/makushingu/frame-maxxing"
+path = "{state}/tools/frame-maxxing"
+remove = ["{state}/tools/frame-maxxing", "{state}/tools/commands/fm"]
+update = "auto"
+owner = "root"
+source = "git over HTTPS, checked out at the pinned commit (the sha1 of its whole tree)"
+
 [whisper]
 title = "Whisper speech model (local voice messages)"
 kind = "hf"

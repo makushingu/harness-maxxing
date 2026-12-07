@@ -49,7 +49,8 @@ the same name is never replaced. See [Memory](memory#learning-by-itself-what-age
 | `maxxing-devices` | you want Claude to do something on your computer or phone, add a device, or a device is offline, view only or on the wrong screen |
 | `maxxing-extension` | you want a dashboard widget (Card, or HTML: a game, a canvas) or a custom page |
 | `maxxing-customize` | you want to change the product itself, or an update reports that your customizations need adapting |
-| `video-motion-design` | you ask for a video, an animation, a short / reel or a trailer (Remotion, see [Videos, PDFs and images](tools)) |
+| `frame-maxxing` | you ask for a video, an animation, a short / reel, a trailer, music, sound effects, captions or an edit of your footage (see [Videos, PDFs and images](tools)) |
+| `video-motion-design` | you ask for a Remotion (React) video by name |
 | `pdf-document` | you ask for a PDF: a quote, an invoice, a report, a guide |
 | `image-edit` | you want images resized, converted, compressed or batch-processed |
 | `seo-audit` | you ask for an SEO audit or why a site does not rank |
@@ -59,7 +60,8 @@ You can also name a skill explicitly: "use the maxxing-doctor skill".
 
 `maxxing init` and `maxxing update` keep these up to date. They overwrite only the product skills
 (names starting with `maxxing-`, plus `memory`, `memory-compaction`, `video-motion-design`,
-`pdf-document`, `image-edit`, `seo-audit` and `web-scraping`). If a skill with one of
+`pdf-document`, `image-edit`, `seo-audit` and `web-scraping`, and `frame-maxxing`, which comes from the installed
+Frame Maxxing). If a skill with one of
 those names already existed, it is moved to `/var/lib/claude-maxxing/trash/skills/` first.
 
 ## Adding your own skills

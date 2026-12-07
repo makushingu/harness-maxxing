@@ -5,6 +5,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from maxxing import importer
 
 FAKE_KEY = "sk-ant-api03-" + "x" * 40
@@ -251,11 +253,13 @@ def test_video_project_and_tools_status(mx, tmp_path, capsys):
     shared = cmd_video.tools_dir() / "node_modules" / "remotion"
     shared.mkdir(parents=True)
     dest = tmp_path / "videos" / "launch"
-    assert cli.main(["video", "new", str(dest)]) == 0
+    with pytest.raises(SystemExit, match="Frame Maxxing is not installed"):   # the default: Frame Maxxing
+        cli.main(["video", "new", str(dest)])
+    assert cli.main(["video", "new", "--remotion", str(dest)]) == 0
     assert (dest / "src" / "Root.jsx").exists() and (dest / "package.json").exists()
     assert (dest / "node_modules").is_symlink() and (dest / "node_modules").resolve() == shared.parent.resolve()
     try:
-        cli.main(["video", "new", str(dest)])
+        cli.main(["video", "new", "--remotion", str(dest)])
         raise AssertionError("an existing project must be refused")
     except SystemExit as e:
         assert "not empty" in str(e)
