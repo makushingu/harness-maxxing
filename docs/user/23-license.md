@@ -34,7 +34,7 @@ optional (the onboarding step **About you** only asks for the email):
 
 | Choice | What is sent to `api.harness-maxxing.com` |
 |---|---|
-| **Help count the installations (anonymous)** - checked by default | once a day: a random number the server got the first time, the Harness Maxxing version, the system (for example `Ubuntu 24.04`, `x86_64`) and up to 10 short health codes (see below). Nothing else: no name, no email, no IP or server name, no file path, no content. |
+| **Help count the installations (anonymous)** - checked by default | once a day, and right after an update: a random number the server got the first time, the Harness Maxxing version, the system (for example `Ubuntu 24.04`, `x86_64`) and up to 10 short health codes (see below). Nothing else: no name, no email, no IP or server name, no file path, no content. |
 | **Email** | your email, your pseudo (Settings → Profile) and the interface language, so we can warn you about a security issue or a breaking change. Never shared, never sold. |
 | **Also send me the product news** (needs an email) | the same, plus a few product emails a month at most. |
 

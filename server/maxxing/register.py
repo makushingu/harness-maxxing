@@ -211,7 +211,7 @@ def sync() -> dict:
             r = _call("POST", "/v1/register", _payload(s))
         if r.get("ok") and _token_ok(r.get("token")):
             config.set_secret(TOKEN, r["token"])
-            _meta(error="", synced_at=time.time(), beat_at=time.time())
+            _meta(error="", synced_at=time.time(), beat_at=time.time(), beat_version=license.disk_version())
         elif r.get("ok") and r.get("token"):
             _meta(error="bad_token_answer")                 # a dict, 1 MB...: not stored in secrets.json
         else:
@@ -250,21 +250,24 @@ def heartbeat_due() -> bool:
         last = 0.0
     if not math.isfinite(last) or last > now:              # a damaged or future date: due, not never (like move_due)
         last = 0.0
+    if last and _meta_section().get("beat_version") != license.disk_version():
+        return True                                         # just updated: the new version is counted now, not tomorrow
     return now - last > EVERY - 600
 
 
 @_serialized
 def heartbeat() -> dict:
-    """The daily signal (version, + system and health codes when the counter is on). Unknown on the cloud (deleted
+    """The daily signal, and one right after an update (version, + system and health codes when the counter is on). Unknown on the cloud (deleted
     from the admin) -> registered again."""
     tok = config.get_secret(TOKEN)
     s = settings()
     if not tok or not _on(s):
         return sync()
-    r = _call("POST", "/v1/heartbeat", {"token": tok, "version": license.disk_version(),
+    version = license.disk_version()
+    r = _call("POST", "/v1/heartbeat", {"token": tok, "version": version,
                                          **(anonymous() if counting(s) else {})})
     if r.get("ok"):
-        _meta(beat_at=time.time(), error="")
+        _meta(beat_at=time.time(), beat_version=version, error="")
     elif r.get("error") in ("unknown_install", "bad_token"):
         config.set_secret(TOKEN, None)
         return sync()

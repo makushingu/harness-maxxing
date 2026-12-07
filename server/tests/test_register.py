@@ -186,6 +186,15 @@ def test_heartbeat_registers_again_when_the_cloud_forgot_us(cloud):
     assert config.get_secret(register.TOKEN) != tok and len(cloud.rows) == 1
 
 
+def test_an_update_sends_the_new_version_right_away(cloud, monkeypatch):
+    register.save(count=True)
+    assert not register.heartbeat_due()             # just synced, same version
+    monkeypatch.setattr(license, "disk_version", lambda: "9.9.9")
+    assert register.heartbeat_due()                 # updated: counted now, not tomorrow
+    register.heartbeat()
+    assert not register.heartbeat_due()
+
+
 def test_concurrent_saves_make_one_row(mx, monkeypatch):
     monkeypatch.delenv("MAXXING_LICENSE_PING", raising=False)
     rows = []
