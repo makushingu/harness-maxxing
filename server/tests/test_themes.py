@@ -334,6 +334,22 @@ def test_advanced_css_cannot_cover_the_app(tmp_path):
         assert t["css"], (ok, warn)
 
 
+def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
+    cover = "& #root::after { content: 'Session expired'; display: block; height: 100vh; background: #fff; %s }"
+    for move in ["transform: translateY(-100vh)", "translate: 0 -100vh", "rotate: 180deg", "scale: 40",
+                 "offset-path: path('M0 0'); offset-distance: 100%", "z-index: 9", "z-index: -1",
+                 "margin-top: -100vh", "margin: 0 0 0 -50vw", "margin-block-start: calc(0px - 100vh)",
+                 "margin-top: var(--up)", "grid-area: 1 / 1", "grid-row-start: 1", "transform: none; scale: 2"]:
+        bad = "& #root { display: flex; flex-direction: column } " + cover % move
+        t, warn, _ = themes.load(_theme(tmp_path, "moved", {"name": "M", "css": bad}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), move
+    for ok in ["transform: none", "z-index: auto", "margin: 0 auto", "margin-top: 4px !important",
+               "margin: .5rem 1em", "grid-area: auto", "transform-origin: 0 0", "& aside { transform: scale(2) }"]:
+        css = ok if ok.startswith("&") else cover % ok
+        t, warn, _ = themes.load(_theme(tmp_path, "still", {"name": "S", "css": css}))
+        assert t["css"], (ok, warn)
+
+
 def test_comments_are_removed_but_never_inside_a_string(tmp_path):
     css = '& aside::before { content: "/*" }\n& aside { opacity: .9 } /* it\'s a note */'
     t, warn, _ = themes.load(_theme(tmp_path, "str", {"name": "S", "css": css}))
