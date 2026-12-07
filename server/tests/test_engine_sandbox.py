@@ -402,3 +402,30 @@ def test_walls_without_the_maxxing_command_outside_run_nothing_through_the_relay
         assert r.cli is None and not r.outside                        # `maxxing` is not on the list: no command runs
     finally:
         r.close()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+@pytest.mark.parametrize("writable", [True, False])        # a folder wall around the links, and none
+def test_a_hidden_symlink_does_not_break_the_walls_and_its_target_stays_hidden(tmp_path, writable):
+    """bwrap cannot mount over a symbolic link: a hidden link (a cache folder of the home on another volume) hides
+    what it points to instead, and a broken one is left alone, rather than failing every walled turn."""
+    topic, vol, home = tmp_path / "topic", tmp_path / "vol", tmp_path / "home"
+    for d in (topic, vol, home):
+        d.mkdir()
+    (vol / "d").mkdir()
+    (vol / "d" / "k").write_text("TOP-SECRET")
+    (vol / "f").write_text("TOP-SECRET")
+    (home / "dir").symlink_to(vol / "d")
+    (home / "file").symlink_to(vol / "f")
+    (home / "broken").symlink_to(vol / "nowhere")
+    w = _w(write=[str(tmp_path)] if writable else None,
+           deny_read=[str(home / "dir"), str(home / "file"), str(home / "broken")])
+    sh = f"cat {home}/dir/k {vol}/d/k {home}/file {vol}/f 2>/dev/null; echo RAN"
+    assert _box(w, sh, topic) == ["RAN"]
+    if writable:                                            # a link outside a writable folder, into it
+        (topic / "k").write_text("TOP-SECRET")
+        out = tmp_path.parent / f"{tmp_path.name}-out"
+        out.mkdir()
+        (out / "link").symlink_to(topic / "k")
+        w = _w(write=[str(topic)], deny_read=[str(out / "link")])
+        assert _box(w, f"cat {topic}/k 2>/dev/null; echo RAN", topic) == ["RAN"]

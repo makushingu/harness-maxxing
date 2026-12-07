@@ -770,7 +770,11 @@ def make_relay(box: Box, cwd: str) -> CliRelay | None:
 def _hide(hidden: list[str]) -> list[str]:
     out: list[str] = []
     for p in hidden:
-        out += ["--tmpfs", p] if os.path.isdir(p) and not os.path.islink(p) else ["--ro-bind", "/dev/null", p]
+        if os.path.islink(p):                                # bwrap cannot mount over a link: hide what it points to
+            p = os.path.realpath(p)
+            if not os.path.exists(p):                        # a broken link: nothing behind it to read
+                continue
+        out += ["--tmpfs", p] if os.path.isdir(p) else ["--ro-bind", "/dev/null", p]
     return out
 
 
@@ -810,7 +814,8 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
     if write is not None:
         for p in write:                                      # a writable folder under a denied one comes back
             b += ["--bind", p, p]
-        b += _hide([h for h in hidden if any(_under(h, [p]) and h != p for p in write)])   # ...its hidden parts do not
+        b += _hide([h for h in hidden if any(_under(x, [p]) and x != p for p in write    # ...its hidden parts do not
+                                             for x in (h, os.path.realpath(h)))])
         for p in persist:                                    # what would run outside later, even in a writable one
             if _under(p, write) and not _under(p, hidden) and not any(_under(h, [p]) for h in hidden):
                 b += ["--ro-bind", p, p]
