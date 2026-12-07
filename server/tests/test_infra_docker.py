@@ -203,3 +203,19 @@ def test_docker_not_executable_is_a_readable_error(kuma_app, tmp_path):
 def test_missing_app_folder_is_not_reported_as_docker_absent(fake_docker, tmp_path):
     code, _, err = docker._docker("ps", cwd=tmp_path / "gone")
     assert code == 127 and "folder not found" in err and "not installed" not in err
+
+
+def test_logs_are_capped_and_keep_the_end(kuma_app, tmp_path):
+    big = 40 << 20  # one 40 MiB line, then the newest one
+    (tmp_path / "docker").write_text("#!/bin/sh\ncase \"$*\" in\n"
+                                     f"  *' logs '*) head -c {big} /dev/zero | tr '\\0' 'x'; echo; echo 'web-1 | newest';;\n"
+                                     "esac\nexit 0\n")
+    r = kuma_app.get("/api/infra/apps/kuma/logs", params={"tail": 1})
+    assert r.status_code == 200 and len(r.content) < 4 << 20
+    logs = r.json()["logs"]
+    assert logs.startswith("[earlier output cut") and logs.rstrip().endswith("web-1 | newest")
+    assert kuma_app.get("/api/infra/apps/kuma/logs").json()["logs"].count("newest") == 1
+
+
+def test_logs_small_output_unchanged(kuma_app):
+    assert kuma_app.get("/api/infra/apps/kuma/logs").json()["logs"] == "web-1 | listening\n"
