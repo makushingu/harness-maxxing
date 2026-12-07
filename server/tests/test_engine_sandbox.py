@@ -446,6 +446,23 @@ def test_a_hidden_file_stays_hidden_under_a_read_only_folder(tmp_path):
     assert _box(w, sh, topic) == ["ro", "END"]
 
 
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_read_only_path_under_a_hidden_folder_stays_hidden(tmp_path):
+    """A rule keeping a file read only (edit(~/.config/gh/hosts.yml)) inside a hidden folder (~/.config) must not
+    mount it again after the folder was hidden: its content (a token) would become readable."""
+    topic, hid = tmp_path / "topic", tmp_path / "hid"
+    topic.mkdir()
+    (hid / "sub").mkdir(parents=True)
+    (hid / "sub" / "key").write_text("TOP-SECRET")
+    (hid / "other").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_read=[str(hid)], deny_write=[str(hid / "sub"), str(hid / "other")])
+    assert _box(w, f"cat {hid}/sub/key {hid}/other 2>/dev/null; echo END", topic) == ["END"]
+    from types import SimpleNamespace as NS
+    pol = NS(walled=True, hidden=[str(hid)], deny=[f"edit({hid}/sub/key)"], read=[], write=[str(topic)],
+             read_only=[], network=None, outside=[])
+    assert sandbox.walls_of(NS(policy=pol, tools_off=[]))["deny_write"] == []
+
+
 @pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
 def test_the_proxy_socket_cannot_be_swapped_from_inside(tmp_path):
     """socat opens the proxy's socket again for each connection: if the engine could replace it (a link to another
@@ -532,6 +549,41 @@ def test_mute_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, 
         c.close()
 
 
+def test_slow_clients_of_the_proxy_and_the_relay_do_not_keep_a_thread(tmp_path, monkeypatch):
+    """HELLO_TIMEOUT bounds the whole request, not each read: a client sending one byte now and then is cut off."""
+    import select
+    import struct
+    import sys
+    monkeypatch.setattr(sandbox, "HELLO_TIMEOUT", 0.5, raising=False)
+
+    def kept(path, data):                                   # seconds the server listens to a byte every 0.1 s
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(path)
+        t0 = time.monotonic()
+        try:
+            for i in range(len(data) - 1):
+                if time.monotonic() - t0 > 3:
+                    break
+                c.sendall(data[i:i + 1])
+                if select.select([c], [], [], 0.1)[0] and c.recv(100) == b"":
+                    break
+        except OSError:
+            pass
+        finally:
+            c.close()
+        return time.monotonic() - t0
+
+    p = sandbox.Proxy(["example.com"])
+    r = sandbox.CliRelay(None, {}, str(tmp_path), sys.executable)
+    try:
+        assert kept(p.path, b"CONNECT example.com:443 HTTP/1.1\r\nX-Pad: " + b"a" * 100 + b"\r\n\r\n") < 1.5
+        body = b'{"token": "x", "argv": []' + b" " * 100 + b"}"
+        assert kept(r.path, b"H" + struct.pack(">I", len(body)) + body) < 1.5
+    finally:
+        p.close()
+        r.close()
+
+
 @pytest.mark.parametrize("method", ["GET", "CONNECT"])
 def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
     """An allowed name (a remote MCP server at 127.0.0.1, a name that resolves there) must not open the services the
@@ -582,3 +634,17 @@ def test_the_sweep_never_follows_a_link_the_turn_made(tmp_path):
     made = sandbox.Created({"deny_write": [str(tmp_path / "ws" / "s.json")]})
     (real / "s.json").write_text("{}")
     assert made.sweep() == [str(tmp_path / "ws" / "s.json")] and not (real / "s.json").exists()
+
+
+def test_the_sweep_never_follows_a_swapped_target_of_a_link_already_there(tmp_path):
+    """A link that was there before the turn (ws/a -> ws/real) is followed, but not once the turn replaced the folder
+    it points to with a link of its own (ws/real -> a folder outside): the sweep would remove files there."""
+    ws, outside = tmp_path / "ws", tmp_path / "outside"
+    (ws / "real").mkdir(parents=True)
+    outside.mkdir()
+    (ws / "a").symlink_to(ws / "real")
+    (outside / "victim.json").write_text("{}")
+    made = sandbox.Created({"deny_write": [str(ws / "a" / "*.json")]})
+    (ws / "real").rmdir()
+    (ws / "real").symlink_to(outside)
+    assert made.sweep() == [] and (outside / "victim.json").exists()

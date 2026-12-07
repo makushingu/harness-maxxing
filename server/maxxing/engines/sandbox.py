@@ -45,6 +45,7 @@ import shutil
 import socket
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -135,7 +136,7 @@ def walls_of(spec) -> dict | None:
         return None
     tw = tool_walls(spec.tools_off, p.deny)
     hide = protected(p)             # the path rules of the policy are walls too (a hidden file needs no second wall:
-    keep = [k for k in unwritable(p) if not _under(k, hide)]            # mounting it read only would show it again)
+    keep = [k for k in unwritable(p) if not _under(k, list(p.hidden) + hide)]            # mounting it read only would show it again)
     w = {"deny_read": list(dict.fromkeys(list(p.hidden) + hide)), "allow_read": list(p.read), "write": list(p.write),
          "deny_write": list(dict.fromkeys(list(p.read_only) + keep)), "domains": None, "no_web_tool": tw["no_web"],
          "mcp_off": tw["mcp_off"], "outside": list(p.outside)}
@@ -256,8 +257,9 @@ class Proxy:
     def _one(self, c: socket.socket) -> None:
         try:
             head = b""
-            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
+            end = time.monotonic() + HELLO_TIMEOUT          # a mute or slow client does not keep its thread
             while b"\r\n\r\n" not in head and len(head) < 65536:
+                _until(c, end)
                 chunk = c.recv(4096)
                 if not chunk:
                     return
@@ -390,21 +392,32 @@ def _frame(kind: bytes, data: bytes) -> bytes:
     return kind + struct.pack(">I", len(data)) + data
 
 
-def _read_frame(c: socket.socket) -> tuple[bytes, bytes] | None:
+def _until(c: socket.socket, end: float) -> None:
+    """The time left before `end` (time.monotonic) as the socket's timeout: a client sending a byte now and then
+    cannot stretch it."""
+    left = end - time.monotonic()
+    if left <= 0:
+        raise socket.timeout("too slow")
+    c.settimeout(left)
+
+
+def _read_frame(c: socket.socket, end: float | None = None) -> tuple[bytes, bytes] | None:
     import struct
-    head = _recv_exact(c, 5)
+    head = _recv_exact(c, 5, end)
     if head is None:
         return None
     n = struct.unpack(">I", head[1:])[0]
     if n > CLI_FRAME_MAX:
         return None
-    data = _recv_exact(c, n) if n else b""
+    data = _recv_exact(c, n, end) if n else b""
     return None if data is None else (head[:1], data)
 
 
-def _recv_exact(c: socket.socket, n: int) -> bytes | None:
+def _recv_exact(c: socket.socket, n: int, end: float | None = None) -> bytes | None:
     b = b""
     while len(b) < n:
+        if end is not None:
+            _until(c, end)
         chunk = c.recv(n - len(b))
         if not chunk:
             return None
@@ -480,8 +493,7 @@ class CliRelay:
         import subprocess
         p = None
         try:
-            c.settimeout(HELLO_TIMEOUT)                     # a mute client does not keep its thread
-            first = _read_frame(c)
+            first = _read_frame(c, time.monotonic() + HELLO_TIMEOUT)    # a mute or slow client does not keep its thread
             c.settimeout(None)
             if first is None or first[0] != b"H":
                 return
@@ -859,6 +871,10 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
         for p in _writable_env():
             b += ["--bind", p, p]
     ro = _expand(w.get("deny_write") or [])
+    shown = _expand(w.get("allow_read") or []) + (write or [])
+    hid = hidden + [os.path.realpath(h) for h in hidden]
+    ro = [p for p in ro if not any(_under(x, hid) and not _under(x, shown)      # under a hidden folder: mounting it
+                                   for x in (p, os.path.realpath(p)))]         # read only would show it again
     for p in ro:
         b += ["--ro-bind", p, p]
     b += _hide([h for h in hidden if any(_under(x, [p]) for p in ro         # what was hidden there stays hidden
@@ -1010,8 +1026,9 @@ class Created:
         return gone
 
 
-def _links_on(path: str) -> set[tuple[str, str]]:
-    """The symbolic links among `path` and its parents, with where they point."""
+def _links_on(path: str, depth: int = 0) -> set[tuple[str, str]]:
+    """The symbolic links among `path` and its parents, with where they point, and those on the way of their targets
+    (a link that was already there whose target folder the turn replaced with a link of its own)."""
     out: set[tuple[str, str]] = set()
     cur = "/"
     for part in path.strip("/").split("/"):
@@ -1020,9 +1037,12 @@ def _links_on(path: str) -> set[tuple[str, str]]:
         cur = os.path.join(cur, part)
         if os.path.islink(cur):
             try:
-                out.add((cur, os.readlink(cur)))
+                to = os.readlink(cur)
             except OSError:
-                pass
+                continue
+            out.add((cur, to))
+            if depth < 40:                                   # a loop of links: the kernel stops at 40 too
+                out |= _links_on(os.path.join(os.path.dirname(cur), to), depth + 1)
     return out
 
 

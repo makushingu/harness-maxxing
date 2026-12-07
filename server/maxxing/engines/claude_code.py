@@ -1083,7 +1083,15 @@ class Driver(C.Engine):
                 _os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
-            p.communicate()
+            try:                                         # a descendant that left the group may keep the pipes open
+                p.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                for f in (p.stdout, p.stderr):
+                    try:
+                        f.close()
+                    except OSError:
+                        pass
+                p.wait()
             out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
             return out
         r = subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
