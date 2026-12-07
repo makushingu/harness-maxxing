@@ -17,6 +17,15 @@ async def tokens(force: bool = False):
     return await asyncio.to_thread(stats.tokens, force)
 
 
+@router.get("/day")
+async def day(date: str):
+    """Who used the tokens of one day (a bar of "Tokens per day"): projects, topics, agents, sessions."""
+    try:
+        return await asyncio.to_thread(stats.day, date)
+    except ValueError:
+        raise HTTPException(400, detail={"error": "bad_date", "message": "date is YYYY-MM-DD"}) from None
+
+
 @router.get("/export")
 async def export(group: str = "days", format: str = "csv"):  # noqa: A002 - the query parameter name
     """The usage as a file: one grouping (days, projects, topics, agents, sessions), CSV or JSON, every session."""

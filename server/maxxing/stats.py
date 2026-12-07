@@ -284,6 +284,7 @@ def invalidate() -> None:
     with _lock:
         for c in (_cache, _cache_full):
             c["at"], c["data"] = 0.0, None
+        _day_cache.clear()
 
 
 def tokens(force: bool = False, full: bool = False) -> dict:
@@ -318,6 +319,70 @@ def tokens(force: bool = False, full: bool = False) -> dict:
             inflight.set()
     return data
 
+
+# ---------------------------------------------------------------- one day (Settings -> Usage, a bar of "Tokens per day")
+_day_cache: dict[str, tuple[float, dict]] = {}
+DAY_CACHE_KEEP = 8          # days kept in the cache (a user clicking from bar to bar)
+
+
+def day(date: str) -> dict:
+    """Who used the tokens of one day (`YYYY-MM-DD`, Harness time zone): the projects, topics, agents and sessions
+    with that day in their meta `days` ({tokens, cost}: the only counters kept per day, no input/output split).
+    Every session (archived ones too), sorted by tokens; cached CACHE_S seconds per day like `tokens()`."""
+    if not _DAY.fullmatch(date or ""):
+        raise ValueError("date must be YYYY-MM-DD")
+    with _lock:
+        hit = _day_cache.get(date)
+        if hit and time.time() - hit[0] < CACHE_S:
+            return hit[1]
+    data = _compute_day(date)
+    with _lock:
+        _day_cache[date] = (time.time(), data)
+        for old in sorted(_day_cache, key=lambda k: _day_cache[k][0])[:-DAY_CACHE_KEEP]:
+            del _day_cache[old]
+    return data
+
+
+def _day_add(acc: dict, tokens: int, cost: float) -> None:
+    acc["total"] = acc.get("total", 0) + tokens
+    acc["cost_usd"] = round(acc.get("cost_usd", 0.0) + cost, 6)
+    acc["sessions"] = acc.get("sessions", 0) + 1
+
+
+def _compute_day(date: str) -> dict:
+    totals: dict = {"total": 0, "cost_usd": 0.0, "sessions": 0}
+    projects: dict[str, dict] = {}
+    topics: dict[str, dict] = {}
+    sessions = []
+    for sid in store.list_ids():
+        m = store.read_cached(sid)
+        days = m.get("days") if isinstance(m, dict) and isinstance(m.get("days"), dict) else {}
+        d = days.get(date)
+        if not isinstance(d, dict):
+            continue
+        tokens, cost = _int(d.get("tokens")), _float(d.get("cost"))
+        if tokens <= 0 and cost <= 0:
+            continue
+        path = _text(m.get("path"))
+        _day_add(totals, tokens, cost)
+        _day_add(projects.setdefault(_project_of(path), {"name": _project_of(path)}), tokens, cost)
+        _day_add(topics.setdefault(path, {"path": path}), tokens, cost)
+        sessions.append({"id": sid, "title": _text(m.get("title")) or "Untitled", "path": path,
+                         "archived": bool(m.get("archived")), "total": tokens, "cost_usd": round(cost, 6)})
+    for row in topics.values():
+        row.update(_where_label(row["path"]))
+    agents = [{**row, "name": row["agent"]} for row in topics.values() if row.get("agent")]
+    by_total = lambda x: (x.get("total", 0), x.get("cost_usd", 0))  # noqa: E731
+    sessions.sort(key=by_total, reverse=True)
+    return {
+        "date": date,
+        "totals": totals,
+        "projects": sorted(projects.values(), key=by_total, reverse=True),
+        "topics": sorted(topics.values(), key=by_total, reverse=True),
+        "agents": sorted(agents, key=by_total, reverse=True),
+        "sessions": sessions[:100],
+        "at": time.time(),
+    }
 
 # ---------------------------------------------------------------- export (Settings -> Usage, `maxxing usage export`)
 EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions")
