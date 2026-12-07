@@ -560,3 +560,25 @@ def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
                                      "c": {"type": "remote", "url": "http://[::1]/mcp"},
                                      "d": {"type": "remote", "url": "https://mcp.example.com/mcp"}})
     assert sandbox.mcp_hosts(box) == ["mcp.example.com"]
+
+
+def test_the_sweep_never_follows_a_link_the_turn_made(tmp_path):
+    """A file created where the turn may not write is removed after it, but never through a folder the turn replaced
+    with a link (a missing `.claude` of a separate copy pointing at the real ~/.claude)."""
+    c, victim = tmp_path / "c", tmp_path / "victim"
+    c.mkdir()
+    victim.mkdir()
+    (victim / "settings.json").write_text("{}")
+    made = sandbox.Created({"deny_write": [str(c / ".claude" / "settings.json")]})
+    (c / ".claude").symlink_to(victim)
+    assert made.sweep() == [] and (victim / "settings.json").exists()
+    (c / ".claude").unlink()
+    (c / ".claude").mkdir()
+    (c / ".claude" / "settings.json").write_text("{}")
+    assert made.sweep() == [str(c / ".claude" / "settings.json")]
+    real = tmp_path / "real"                                # a link that was already there is followed
+    real.mkdir()
+    (tmp_path / "ws").symlink_to(real)
+    made = sandbox.Created({"deny_write": [str(tmp_path / "ws" / "s.json")]})
+    (real / "s.json").write_text("{}")
+    assert made.sweep() == [str(tmp_path / "ws" / "s.json")] and not (real / "s.json").exists()

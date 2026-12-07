@@ -984,11 +984,21 @@ class Created:
     def __init__(self, walls: dict | None):
         self.patterns = list((walls or {}).get("deny_write") or [])
         self.before = set(_expand(self.patterns))
+        self.links: set[tuple[str, str]] = set()             # the links already on the way to them (a workspace)
+        for pat in self.patterns:
+            fixed = []
+            for part in os.path.dirname(pat).split("/"):
+                if any(ch in part for ch in "*?["):
+                    break
+                fixed.append(part)
+            self.links |= _links_on("/".join(fixed))
 
     def sweep(self) -> list[str]:
         made = [p for p in _expand(self.patterns) if p not in self.before]
         gone = []
         for p in made:
+            if not _links_on(os.path.dirname(p)) <= self.links:
+                continue                                     # a link the turn made: removing would act outside
             try:
                 if os.path.isdir(p) and not os.path.islink(p):
                     shutil.rmtree(p)
@@ -998,6 +1008,22 @@ class Created:
             except OSError:
                 pass
         return gone
+
+
+def _links_on(path: str) -> set[tuple[str, str]]:
+    """The symbolic links among `path` and its parents, with where they point."""
+    out: set[tuple[str, str]] = set()
+    cur = "/"
+    for part in path.strip("/").split("/"):
+        if not part:
+            continue
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            try:
+                out.add((cur, os.readlink(cur)))
+            except OSError:
+                pass
+    return out
 
 
 def unreadable(path: str, policy) -> bool:
