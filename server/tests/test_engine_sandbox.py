@@ -446,6 +446,23 @@ def test_a_hidden_file_stays_hidden_under_a_read_only_folder(tmp_path):
     assert _box(w, sh, topic) == ["ro", "END"]
 
 
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_read_only_path_under_a_hidden_folder_stays_hidden(tmp_path):
+    """A rule keeping a file read only (edit(~/.config/gh/hosts.yml)) inside a hidden folder (~/.config) must not
+    mount it again after the folder was hidden: its content (a token) would become readable."""
+    topic, hid = tmp_path / "topic", tmp_path / "hid"
+    topic.mkdir()
+    (hid / "sub").mkdir(parents=True)
+    (hid / "sub" / "key").write_text("TOP-SECRET")
+    (hid / "other").write_text("TOP-SECRET")
+    w = _w(write=[str(topic)], deny_read=[str(hid)], deny_write=[str(hid / "sub"), str(hid / "other")])
+    assert _box(w, f"cat {hid}/sub/key {hid}/other 2>/dev/null; echo END", topic) == ["END"]
+    from types import SimpleNamespace as NS
+    pol = NS(walled=True, hidden=[str(hid)], deny=[f"edit({hid}/sub/key)"], read=[], write=[str(topic)],
+             read_only=[], network=None, outside=[])
+    assert sandbox.walls_of(NS(policy=pol, tools_off=[]))["deny_write"] == []
+
+
 @pytest.mark.skipif(not (shutil.which("bwrap") and shutil.which("socat")), reason="bubblewrap and socat")
 def test_the_proxy_socket_cannot_be_swapped_from_inside(tmp_path):
     """socat opens the proxy's socket again for each connection: if the engine could replace it (a link to another

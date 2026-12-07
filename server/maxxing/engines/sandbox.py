@@ -135,7 +135,7 @@ def walls_of(spec) -> dict | None:
         return None
     tw = tool_walls(spec.tools_off, p.deny)
     hide = protected(p)             # the path rules of the policy are walls too (a hidden file needs no second wall:
-    keep = [k for k in unwritable(p) if not _under(k, hide)]            # mounting it read only would show it again)
+    keep = [k for k in unwritable(p) if not _under(k, list(p.hidden) + hide)]            # mounting it read only would show it again)
     w = {"deny_read": list(dict.fromkeys(list(p.hidden) + hide)), "allow_read": list(p.read), "write": list(p.write),
          "deny_write": list(dict.fromkeys(list(p.read_only) + keep)), "domains": None, "no_web_tool": tw["no_web"],
          "mcp_off": tw["mcp_off"], "outside": list(p.outside)}
@@ -859,6 +859,10 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
         for p in _writable_env():
             b += ["--bind", p, p]
     ro = _expand(w.get("deny_write") or [])
+    shown = _expand(w.get("allow_read") or []) + (write or [])
+    hid = hidden + [os.path.realpath(h) for h in hidden]
+    ro = [p for p in ro if not any(_under(x, hid) and not _under(x, shown)      # under a hidden folder: mounting it
+                                   for x in (p, os.path.realpath(p)))]         # read only would show it again
     for p in ro:
         b += ["--ro-bind", p, p]
     b += _hide([h for h in hidden if any(_under(x, [p]) for p in ro         # what was hidden there stays hidden
