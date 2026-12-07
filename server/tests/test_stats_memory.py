@@ -407,3 +407,40 @@ def test_an_older_session_counted_again_fixes_its_days_too(client, mx):
     after = store.read(m["id"])
     assert after["tokens"]["output"] == 150
     assert after["days"][day]["tokens"] == 150
+
+
+def test_one_day_lists_who_used_its_tokens(client, mx):
+    a = _session("projects/acme/topics/blog", "A")
+    b = _session("projects/acme/topics/shop", "B")
+    c = _session("", "Root")
+    with store.edit(a) as m:
+        m["days"] = {"2026-01-02": {"tokens": 500, "cost": 0.5}, "2026-01-03": {"tokens": 7, "cost": 0.01}}
+    with store.edit(b) as m:
+        m["days"] = {"2026-01-02": {"tokens": 100, "cost": 0.2}, "2026-01-04": {"tokens": 9}}
+    with store.edit(c) as m:
+        m["days"] = {"2026-01-02": {"tokens": 0, "cost": 0}, "2026-01-03": {"tokens": 3}}   # nothing that day: not listed
+    r = client.get("/api/stats/day?date=2026-01-02").json()
+    assert r["date"] == "2026-01-02"
+    assert r["totals"] == {"total": 600, "cost_usd": 0.7, "sessions": 2}
+    assert [p["name"] for p in r["projects"]] == ["acme"] and r["projects"][0]["total"] == 600
+    assert [(t["path"], t["total"], t["label"]) for t in r["topics"]] == [
+        ("projects/acme/topics/blog", 500, "acme / blog"), ("projects/acme/topics/shop", 100, "acme / shop")]
+    assert [s["id"] for s in r["sessions"]] == [a, b] and r["sessions"][0]["cost_usd"] == 0.5
+    assert r["agents"] == []
+    assert client.get("/api/stats/day?date=2026-01-05").json()["totals"]["sessions"] == 0
+    for bad in ("2026-1-2", "../x", "zzz"):
+        assert client.get(f"/api/stats/day?date={bad}").status_code == 400
+    with store.edit(b) as m:                        # cached, until the stats are invalidated
+        m["days"]["2026-01-02"] = {"tokens": 1000, "cost": 1}
+    assert client.get("/api/stats/day?date=2026-01-02").json()["totals"]["total"] == 600
+    stats.invalidate()
+    assert client.get("/api/stats/day?date=2026-01-02").json()["totals"]["total"] == 1500
+
+
+def test_one_day_names_the_agent_of_an_agent_folder(client, mx):
+    path = "projects/acme/topics/blog/agents/writer"
+    a = _session(path, "Run")
+    with store.edit(a) as m:
+        m["days"] = {"2026-01-02": {"tokens": 42, "cost": 0.1}}
+    r = stats.day("2026-01-02")
+    assert [(x["path"], x["name"], x["total"]) for x in r["agents"]] == [(path, "writer", 42)]
