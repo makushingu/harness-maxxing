@@ -801,3 +801,25 @@ def test_a_sandboxed_separate_copy_cannot_change_its_own_claude_settings(topic, 
     assert {f"{copy}/.claude/settings.json", f"{copy}/.mcp.json", f"{copy}/.maxxing.json"} <= set(deny_write)
     deny = st["permissions"]["deny"]
     assert f"Edit(/{copy}/.claude/settings.json)" in deny and f"Edit(/{copy}/.mcp.json)" in deny
+
+
+def test_a_sandboxed_session_above_the_topics_keeps_what_the_server_loads(topic, mx):
+    """A session of the workspace or of a project writes every folder below it: what the server loads (engines,
+    extensions) and the files that decide what each topic below may do stay read only, and the memory it may edit
+    is in the workspace."""
+    from maxxing import agent_guard, config
+    ws = config.workspace()
+    folder = ws / topic
+    for d in (ws / "engines" / "x", ws / "extensions", folder / "agents"):
+        d.mkdir(parents=True, exist_ok=True)
+    (folder / ".mcp.json").write_text("{}")
+    for path in ("", "projects/acme"):
+        st = claude_code.policy_settings(agent_guard.topic_policy(path))
+        deny_write, deny = set(st["sandbox"]["filesystem"]["denyWrite"]), st["permissions"]["deny"]
+        assert {f"{folder}/.mcp.json", f"{folder}/agents"} <= deny_write, path
+        assert f"Edit(/{folder}/agents/**)" in deny and f"Edit(/{folder}/.mcp.json)" in deny
+        assert ({f"{ws}/engines", f"{ws}/extensions"} <= deny_write) == (path == "")
+        assert all(str(ws) in r for r in st["permissions"]["allow"] if r.startswith("Edit("))
+    assert f"Edit(/{ws}/engines/**)" in claude_code.policy_settings(agent_guard.topic_policy(""))["permissions"]["deny"]
+    st = claude_code.policy_settings(agent_guard.topic_policy(topic))                # a topic: as before
+    assert f"{ws}/engines" not in st["sandbox"]["filesystem"]["denyWrite"]

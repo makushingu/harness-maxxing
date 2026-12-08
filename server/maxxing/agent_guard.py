@@ -580,13 +580,39 @@ def topic_policy(path: str, cwd: str = "") -> Policy:
     # the separate copy is the session's cwd: its own .claude/settings.json and .mcp.json (hooks, MCP servers, rules
     # loaded by the next turn outside the sandbox) are kept off as the topic's
     owned = [str(Path(w) / p) for w in write for p in TOPIC_OWNED]
-    memory = [str(ws / "memory.md"), str(folder.parent.parent / "memory.md")]     # the levels above: the memory skill
+    deny = [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED]
+    # a session above the topics (the workspace's, a project's) writes their folders too: what the server loads
+    # (engines, extensions, settings) and the files that decide what each topic below may do stay the owner's
+    below = _below_owned(ws, folder)
+    owned += [p for p in below if p not in owned]
+    deny += [_deny_edit(p) if not p.endswith(("/agents", "/engines", "/extensions")) else rules.edit(p + "/**")
+             for p in below]
+    memory = [str(m) for m in dict.fromkeys((ws / "memory.md", folder.parent.parent / "memory.md"))
+              if m.is_relative_to(ws)]                       # the levels above (the memory skill), in the workspace
     return Policy(
         walled=True, retry_outside=True, auto_shell=True, outside=["maxxing"],
         hidden=secrets + [p for p in home_wall() if p not in secrets], read=read_back(), write=write, read_only=owned,
-        deny=_deny_secrets(secrets) + [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED],
+        deny=_deny_secrets(secrets) + deny,
         allow=[rules.fetch("*"), "web_search"] + [rules.shell(f"maxxing {c}:*") for c in TOPIC_CLI]
         + [rules.edit(m) for m in memory])
+
+
+def _below_owned(ws: Path, folder: Path) -> list[str]:
+    """For a session of the workspace or of a project (not a topic): the existing paths below its folder that are
+    the owner's - the server's engines and extensions, the settings of each level, each topic's TOPIC_OWNED."""
+    try:
+        depth = len(folder.relative_to(ws).parts)
+    except ValueError:
+        return []
+    if depth >= 4:                                           # a topic (or below): its own TOPIC_OWNED only
+        return []
+    out = [ws / "engines", ws / "extensions", ws / ".claude"] if depth == 0 else []
+    projects = sorted(ws.glob("projects/*")) if depth == 0 else [folder] if depth == 2 else []
+    for p in projects:
+        out.append(p / ".claude")
+        for t in sorted(p.glob("topics/*")):
+            out += [t / o for o in TOPIC_OWNED]
+    return [str(p) for p in out if p.exists() and str(p).startswith(str(folder).rstrip("/") + "/")]
 
 
 def _deny_secrets(paths: list[str]) -> list[str]:
