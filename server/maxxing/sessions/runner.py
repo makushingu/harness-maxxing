@@ -539,9 +539,11 @@ class Runner:
             return err
         mode = effective_mode(meta, cfg)
         # Plan mode: a read-only turn that ends with a plan; the user validates it (approve_plan) before
-        # anything is changed. Compact / hand-off summaries run as usual.
+        # anything is changed. Compact / hand-off summaries are no plan, but stay read only (`hold`): they re-read
+        # what the session read in plan mode (an outside pull request, an event), never with more rights.
         plan = bool(meta.get("plan_mode")) and kind not in ("compact", "handoff")
-        if plan:
+        hold = bool(meta.get("plan_mode"))
+        if hold:
             mode = "plan"
         if meta.get("plan_ready"):
             store.update(self.sid, plan_ready=False)
@@ -559,7 +561,7 @@ class Runner:
             engines.resolve_model(eng, (agent.get("model") or "").strip(), cfg)
         # an unattended turn that took over from an engine that stopped (fallback.py): the engine of its chain
         eng, model = fallback.pick(item, eng, model, own, (agent.get("model") or "").strip(), cfg)
-        if agent.get("manager") and not plan:           # the owner's conversation with an agent: like a session of
+        if agent.get("manager") and not hold:           # the owner's conversation with an agent: like a session of
             # its topic, not the mode of its runs (the agent folder's path would give the agent's own mode back)
             mode = effective_mode({**meta, "permission_mode": "", "path": agents.topic_of(meta.get("path") or "")}, cfg)
         approval = ""                                   # the agent asks before risky tools: Allow / Deny in the UI
@@ -568,7 +570,7 @@ class Runner:
         if ask:
             mode = "default"
         # an agent's run has its own walls (its sandbox, its rules); without its sandbox, the topic's one applies
-        box = mode == "sandbox" and (not agent or bool(agent.get("manager")) or not agent.get("sandbox")) and not plan
+        box = mode == "sandbox" and (not agent or bool(agent.get("manager")) or not agent.get("sandbox")) and not hold
         if mode == "sandbox" and not box:
             mode = "acceptEdits"
         policy = spawn.base_policy(cfg).merged(agent.get("policy"))
@@ -591,7 +593,7 @@ class Runner:
                 self._record(Attempt(rc=1, stderr=err), item)
                 return err
             mode = agent_guard.mode(mode)
-        if (agent.get("approvals") or ask) and not plan:
+        if (agent.get("approvals") or ask) and not hold:
             if agent.get("approvals_forced") and meta.get("fresh", True):
                 self.note("Started by an outside event: asks before risky actions (agent setting: trust outside events)")
             mode = "default"
@@ -607,7 +609,7 @@ class Runner:
         # the agent's own restrictions are told from Harness's global rules ("Protect the secrets", settings files):
         # an engine that applies rules in its Sandbox only refuses the first outside it, and says it skips the second
         own = agent.get("policy")
-        why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
+        why = engines.unsupported(eng, plan=hold, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
                                   tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard),
                                   budget=budget is not None, own_deny=list(own.deny) if own else [], model=model)

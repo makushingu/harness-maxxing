@@ -1010,7 +1010,11 @@ def handoff(sid: str) -> dict:
     n = sum(1 for s in list_sessions(old["path"]) if s["title"].startswith(base + " (cont."))
     new = store.new_meta(old["path"], f"{base} (cont.{' %d' % (n + 1) if n else ''})",
                          model=old["model"], source=old["source"], notify=old["notify"],
-                         env=meta.get("env"), timeout_s=meta.get("timeout_s"))
+                         env=meta.get("env"), timeout_s=meta.get("timeout_s"),
+                         # what limited this session limits its continuation (a pull request read in plan mode...)
+                         plan_mode=bool(meta.get("plan_mode")), permission_mode=meta.get("permission_mode") or "")
+    if meta.get("budget_usd"):
+        new["budget_usd"] = meta["budget_usd"]
     if meta.get("favorite"):                 # the continuation stays in the user's favorites
         new["favorite"] = True
     if meta.get("push") is False:            # and muted on the phones

@@ -1180,3 +1180,18 @@ def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
     second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
     assert first["queued"] is True and second["queued"] is False and len(queued) == 1
+
+
+def test_a_summary_of_a_plan_mode_session_stays_read_only(client, topic, mx):
+    """Compaction and hand-off re-read what a plan-mode session read (an outside pull request): never with more rights
+    than plan mode, and the continuation keeps it."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "read it NOTOOL", "plan_mode": True}).json()
+    wait_idle(client, s["id"], 20)
+    assert client.post(f"/api/sessions/{s['id']}/compact").json() == {"ok": True}
+    s2 = wait_idle(client, s["id"], 20)
+    c = calls(mx)[-1]
+    assert "Summarize this conversation" in c["prompt"]
+    assert c["argv"][c["argv"].index("--permission-mode") + 1] == "plan"
+    assert "--dangerously-skip-permissions" not in c["argv"] and s2["plan_ready"] is False
+    new = client.post(f"/api/sessions/{s['id']}/handoff").json()
+    assert store.read(new["id"])["plan_mode"] is True
