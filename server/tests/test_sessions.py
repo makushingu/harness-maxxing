@@ -1206,3 +1206,22 @@ def test_a_model_id_never_reads_as_an_option(client, topic):
         assert r.status_code == 400, bad
         assert not config.MODEL_RE.fullmatch(bad) and not engines._MODEL_REF.fullmatch(bad)
     assert config.MODEL_RE.fullmatch("openrouter/z-ai/glm-4.6") and engines._MODEL_REF.fullmatch("claude-opus-4-1")
+
+
+def test_a_side_question_in_a_sandboxed_topic_reads_inside_its_walls(client, topic, mx, monkeypatch):
+    from maxxing import agent_guard
+    from maxxing.sessions import store
+    sid = client.post("/api/sessions", json={"path": topic, "message": "build the thing NOTOOL"}).json()["id"]
+    wait_idle(client, sid, 20)
+    seen = []
+    real = agent_guard.topic_policy
+    monkeypatch.setattr(agent_guard, "topic_policy", lambda p, c="": seen.append(p) or real(p, c))
+    monkeypatch.setattr(agent_guard, "available", lambda fresh=False: {"ok": True, "missing": []})
+    store.update(sid, permission_mode="sandbox")
+    assert client.post(f"/api/sessions/{sid}/ask", json={"question": "where?"}).status_code == 200
+    assert seen == [topic]
+    argv = calls(mx)[-1]["argv"]
+    assert argv[argv.index("--permission-mode") + 1] == "plan" and "sandbox" in " ".join(argv)
+    monkeypatch.setattr(agent_guard, "available", lambda fresh=False: {"ok": False, "missing": ["bwrap"]})
+    r = client.post(f"/api/sessions/{sid}/ask", json={"question": "where?"})
+    assert r.status_code == 409 and r.json()["error"] == "sandbox_unavailable"
