@@ -24,6 +24,7 @@ Fixed:
 - **Token counts no longer miss part of a turn.** A turn in which you sent a new message while Claude was working ends more than once, and only its last part was counted: Settings -> Usage showed about 20 % fewer tokens than were used (the cost was right). Every part counts now, and the counters of older sessions are taken again from their history once.
 - **No more dots on every app on a computer.** The Apps panel marked each app of the sidebar with a blue dot, read as an unread notification; it is gone (the app's menu says whether it is in the sidebar), and the real counters (agents, Team, notifications) now show there as on a phone.
 - **Short session titles in the tabs bar.** A tab whose title has one or two letters kept the width of a long one, with an empty gap after its cross; it is now as wide as its content.
+- Security: hardening of sandboxed sessions, engines and the chat apps.
 
 ## 2.1.1 - 2026-12-06
 
