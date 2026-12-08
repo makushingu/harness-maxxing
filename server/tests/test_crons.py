@@ -1000,6 +1000,18 @@ def test_a_check_skips_a_claude_job_with_nothing_to_do_and_feeds_its_output(org,
     assert not r["ok"] and "code 124" in r["output_tail"] and len(calls) == n
 
 
+def test_the_check_of_an_agent_switched_off_never_runs(org, monkeypatch):
+    from maxxing import agents
+    (org.ws / "projects" / "acme" / "topics" / "mail").mkdir(parents=True)
+    mark = org.ws / "ran"
+    j = crons.create_job({"name": "Inbox", "kind": "claude", "topic_path": "projects/acme/topics/mail",
+                          "prompt": "Sort", "check": f"touch {mark}"})
+    monkeypatch.setattr(agents, "is_agent_path", lambda p: True)
+    monkeypatch.setattr(agents, "gate", lambda p, owner=False: "disabled")
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert not mark.exists() and r["session_id"] is None and "switched off" in r["output_tail"]
+
+
 def test_a_check_is_for_claude_jobs_only_and_bounded(org):
     j = crons.create_job({"name": "sh", "command": "true", "check": "false"})
     assert j["check"] == ""

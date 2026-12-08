@@ -1508,6 +1508,8 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
         return _skipped("Agents is switched off (Settings -> Features)")
     prompt = job["prompt"]
     if job.get("check"):                                  # nothing to do = no session, no model, 0 $
+        if agents.is_agent_path(job["topic_path"]) and (why := agents.gate(job["topic_path"])):
+            return _skipped(agents.SKIP_TEXT.get(why, why))   # an agent switched off / out of budget: no check either
         state, out = _check(job)
         if state == "skip":
             return {**_skipped("nothing to do (the check said so)"), "check": "skip"}
