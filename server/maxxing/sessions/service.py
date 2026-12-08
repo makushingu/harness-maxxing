@@ -705,9 +705,10 @@ def stop(sid: str) -> None:
         time.sleep(0.2)
     else:
         spawn.stop_unit(m.get("unit"))
-        if store.runner_alive(sid, {}):           # still holding the lock: the signalled runner is alive
-            for pid in signalled:
-                _signal(pid, signal.SIGKILL)
+        # Only the runner that holds the lock now, and only if it is one we signalled: an earlier pid may be reused.
+        pid = int(m.get("pid") or 0)
+        if pid in signalled and store.runner_alive(sid, {}):
+            _signal(pid, signal.SIGKILL)
     with store.edit(sid) as m:
         if m.get("state") == "running" and not store.runner_alive(sid, {}):
             m.update(state="idle", pid=None, spawned_at=None, updated=time.time())
@@ -813,7 +814,8 @@ def inject(sid: str) -> dict:
         pid = int(m.get("pid") or 0)
     if reason:
         return {"injected": False, "reason": reason, "session": get_session(sid)}
-    if pid and store.runner_alive(sid, store.read(sid) or {}):
+    # {}: the run lock only, not the spawn grace (the pid of a runner that died may belong to another process)
+    if pid and store.runner_alive(sid, {}):
         _signal(pid, signal.SIGUSR2)
     bus.invalidate("sessions")
     return {"injected": True, "reason": None, "session": get_session(sid)}
@@ -839,7 +841,7 @@ def steer(sid: str) -> dict:
         interrupt = m.get("turn_kind") not in ("compact", "handoff")
         if interrupt and turn:
             m["steer_turn"] = turn
-    if interrupt and pid and store.runner_alive(sid, store.read(sid) or {}):
+    if interrupt and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
         # A runner from before this feature does not handle SIGUSR1 (its default action would kill it):
         # SIGTERM also ends only the current turn and the queue goes on.
         _signal(pid, signal.SIGUSR1 if "steer" in caps and turn else signal.SIGTERM)
