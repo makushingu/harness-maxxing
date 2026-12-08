@@ -58,6 +58,9 @@ def test_without_code_mode_there_is_no_copy(client, code):
     assert client.get("/api/code/copy-repos", params={"path": topic}).json() == {"enabled": False, "repos": []}
     r = client.post("/api/sessions", json={"path": topic, "message": "hi", "worktree": {"repo": str(clone)}})
     assert r.status_code == 403
+    r = client.post("/api/sessions", json={"path": topic, "message": "hi", "worktree": {
+        "repo": str(clone), "remember": True, "prepare": "touch /tmp/never"}})
+    assert r.status_code == 403 and worktrees.prefs(clone)["prepare"] == ""      # nothing kept for later
 
 
 def test_a_session_works_in_its_own_copy_and_branch(client, code, mx):
