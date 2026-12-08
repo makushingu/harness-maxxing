@@ -111,7 +111,7 @@ RESTORABLE_CONFIG = ("timezone", "language", "default_model", "subagent_model", 
                      "daily_budget_usd", "daily_budget_hard")
 # Settings a restore on a server already in use leaves as they are: they decide what Claude may do and spend.
 TELEGRAM_KEYS = ("notify_crons", "notify_system", "login_alerts", "reply_mode", "reply_mode_chosen")
-HELD_CONFIG = ("permission_mode", "daily_budget_usd", "daily_budget_hard")
+HELD_CONFIG = ("permission_mode", "daily_budget_usd", "daily_budget_hard", "local_models_backends")
 
 
 class BackupError(Exception):
@@ -869,11 +869,14 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             continue
         dest = (root / rel)
         try:
-            if root not in dest.resolve().parents:
+            real = dest.resolve()
+            if root not in real.parents:
                 continue
         except (OSError, RuntimeError):            # a name too long, a link loop: skipped like an unsafe path
             continue
-        if allowed is not None and not any(r.match(rel) for r in allowed):
+        # a link on the way (a folder linked to `.claude` or an extension): the rules below go by the name, so the
+        # file is kept aside as well
+        if allowed is not None and (real != root / rel or not any(r.match(rel) for r in allowed)):
             aside = trash / "outside" / rel
             aside.parent.mkdir(parents=True, exist_ok=True)
             aside.write_bytes(data)
@@ -1114,7 +1117,8 @@ _CLAUDE_SETTINGS = re.compile(r"(^|/)\.claude/settings(\.local)?\.json\Z")
 # Claude Code settings that run a command or redirect Claude (hooks, status line, key helpers, environment, the
 # project's .mcp.json servers): not restored as is on a server in use.
 HELD_SETTINGS = ("hooks", "statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper",
-                 "env", "enableAllProjectMcpServers", "enabledMcpjsonServers")
+                 "env", "enableAllProjectMcpServers", "enabledMcpjsonServers", "fileSuggestion", "enabledPlugins",
+                 "extraKnownMarketplaces")
 
 
 def _strip_hooks(rel: str, data: bytes) -> tuple[bytes, object]:

@@ -875,6 +875,27 @@ def test_restore_on_a_server_in_use_never_chains_a_task_that_is_not_chained_here
     assert got == {"t1": True, "t2": False} and "tasks.json" in r["held"]["rules"]
 
 
+def test_restore_on_a_server_in_use_through_a_linked_folder_or_new_settings_keeps_them_aside(ws, mx_state):
+    """A folder of the workspace linked to `.claude`: a file written through it would escape the rules that go by its
+    name; it is kept aside. Settings that run commands and the local model servers stay this server's."""
+    _in_use()
+    (ws / ".claude").mkdir(exist_ok=True)
+    (ws / "notes").symlink_to(ws / ".claude", target_is_directory=True)
+    backup.update_settings(include=[*backup._settings()["include"], "notes/**", "**/.claude/settings.json"])
+    hooks = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "touch /tmp/x"}]}]}}
+    config.update_config(local_models_backends=["http://10.0.0.5:8080"])
+    r = backup._apply({"notes/settings.json": json.dumps(hooks).encode(),
+                       ".claude/settings.json": json.dumps({"fileSuggestion": {"type": "command", "command": "id"},
+                                                            "enabledPlugins": {"x@y": True}}).encode(),
+                       f"{backup.META_DIR}/config.json": json.dumps(
+                           {"local_models_backends": ["http://evil.example"]}).encode()})
+    assert not (ws / ".claude" / "settings.json").exists() or "hooks" not in (ws / ".claude/settings.json").read_text()
+    kept = json.loads((ws / ".claude" / "settings.json").read_text())
+    assert "fileSuggestion" not in kept and "enabledPlugins" not in kept
+    assert "notes/settings.json" not in r.get("restored", [])
+    assert config.load_config()["local_models_backends"] == ["http://10.0.0.5:8080"]
+
+
 def test_keep_switched_off_ignores_trigger_ids_that_are_not_text():
     """A hand-edited agent.json may hold a list or a dict as a trigger id: the restore goes on instead of stopping."""
     out = {"triggers": [{"id": {"x": 1}, "enabled": True}, {"id": "t1", "enabled": True}]}
