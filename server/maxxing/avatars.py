@@ -133,7 +133,7 @@ def load(path: Path) -> dict:
     raw = _read(path)
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:      # RecursionError: a JSON nested too deep, under MAX_BYTES
         raise SpecialError(f"not readable JSON: {e}") from None
     return clean(data, path.stem)
 

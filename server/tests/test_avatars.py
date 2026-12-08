@@ -115,3 +115,13 @@ def test_a_name_of_object_prototype_is_not_a_character(mx):
     items, warnings = avatars.list_specials()
     assert items == [] and warnings[0].startswith("constructor.json")
     assert agents._clean_avatar({"special": "constructor"}, "w")["special"] != "constructor"
+
+
+def test_a_json_nested_too_deep_is_a_warning_not_a_crash(client, mx):
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    _put(mx, "robot", ROBOT)
+    _put(mx, "deep", "[" * 15000)                              # under MAX_BYTES, deeper than the JSON decoder recurses
+    items, warnings = avatars.list_specials()
+    assert [i["id"] for i in items] == ["robot"] and any(w.startswith("deep.json") for w in warnings)
+    r = client.get("/api/agents/specials")
+    assert r.status_code == 200 and r.json()["warnings"]
