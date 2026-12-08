@@ -237,6 +237,19 @@ def test_the_context_window_and_the_draft_attachments_read_stored_data_with_thei
     assert "typeof a.name === 'string'" in atts and "Number.isFinite(a.size)" in atts
 
 
+def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
+    mod = tmp_path / "quotes.ts"
+    mod.write_text(util[util.index("export type QuoteNotes"):util.index("/* ---------------------------------------------------------------- Line diff")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const sent = m.quotesMarkdown(['hello']) + '\\n\\n' + m.ownText('> mine\\nmore')
+        const r = m.splitQuotes(sent)
+        return [r.quotes, r.rest.replace('\\u200b', ''), m.ownText('plain'), m.splitQuotes(m.quotesMarkdown(['a', 'b'])).quotes]""")
+    assert out == [["hello"], "> mine\nmore", "plain", ["a", "b"]]
+
+
 def test_durations_and_tokens_are_rounded_before_they_are_split(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (it has runtime imports: cut out two helpers)
     pick = lambda a, b: util[util.index(a):util.index(b)]  # noqa: E731
