@@ -1076,8 +1076,31 @@ class Driver(C.Engine):
         except (OSError, ValueError) as e:
             out.update(error=f"{self.label} could not start: {e}"[:300], spawn_failed=True)
             return out
-        try:
-            stdout, stderr = p.communicate(input=prompt, timeout=timeout)
+        import time
+        deadline, data_in = time.monotonic() + timeout, prompt
+        try:                                             # waits for claude itself, not for the end of its stdout:
+            while True:                                  # a descendant that left the group may keep it open
+                try:
+                    stdout, stderr = p.communicate(input=data_in,
+                                                   timeout=max(0.05, min(0.5, deadline - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    data_in = None                       # (a retry must not send the input again)
+                    if p.poll() is None:
+                        if time.monotonic() >= deadline:
+                            raise
+                        continue
+                try:                                     # claude exited: a short grace, then what it wrote
+                    stdout, stderr = p.communicate(timeout=2)
+                except subprocess.TimeoutExpired as e:
+                    stdout, stderr = (x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
+                                      for x in (e.output, e.stderr))
+                    for f in (p.stdout, p.stderr):
+                        try:
+                            f.close()
+                        except OSError:
+                            pass
+                break
         except subprocess.TimeoutExpired:                # MCP servers and shells it started must not outlive it
             try:
                 _os.killpg(p.pid, signal.SIGKILL)

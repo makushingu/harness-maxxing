@@ -400,3 +400,12 @@ def test_hand_edited_path_settings_of_the_wrong_type_use_the_defaults(client, tr
     assert config.claude_dir() == claude
     assert gitview._root() == tree
     assert client.get("/api/files/list").json()["root"] == str(tree)
+
+
+def test_a_script_file_is_served_as_text(client, tree):
+    """A .js under the files root, loaded by the UI's own origin, would count as 'self' for its script-src."""
+    for name in ("app.js", "mod.mjs"):
+        (tree / name).write_text("alert(1)")
+        r = client.get("/api/files/raw", params={"path": str(tree / name)})
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+        assert r.headers["x-content-type-options"] == "nosniff" and r.text == "alert(1)"

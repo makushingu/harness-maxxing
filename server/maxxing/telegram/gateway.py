@@ -91,6 +91,7 @@ SPECIAL = {ROOT: "General", CRONS: "Crons", ALERTS: "Alerts", FEED: "Notificatio
 NOTIFY_ONLY = (CRONS, ALERTS, FEED)    # threads the bot writes in; not topics, never migrated
 LINK_TTL = 15 * 60
 LINK_GRACE = 24 * 3600         # a /start with a wrong or expired code this long after a link is explained, not refused
+LINK_HELP_MAX = (3, 600.0)     # that explanation: 3 times per chat in 10 min at most (a flood of /start is not answered)
 HEARTBEAT_EVERY = 30.0         # last_poll_ok is written at most this often
 TYPING_EVERY = 4.0             # Telegram shows "typing…" for ~5 s
 PROGRESS_EVERY = 3.0           # the live status message is edited at most this often
@@ -1930,6 +1931,16 @@ class Gateway:
         chat = msg["chat"]
         if chat.get("type") != "private":
             return
+        said = self.__dict__.setdefault("_link_said", {})
+        n, window = LINK_HELP_MAX
+        now = time.monotonic()
+        if len(said) > 1000:                             # many chats: forget the quiet ones
+            for k in [k for k, ts in said.items() if not ts or now - ts[-1] >= window]:
+                said.pop(k)
+        recent = [t for t in said.get(chat.get("id"), []) if now - t < window]
+        if len(recent) >= n:
+            return
+        said[chat.get("id")] = recent + [now]
         text = LINK_WORDS.get(_sender_lang(msg), LINK_WORDS["en"])
         await self.send_html(chat["id"], None, fmt.escape(text))
 
@@ -2038,7 +2049,12 @@ class Gateway:
         if not item or not item.get("file_id"):
             return []
         sub = "voice" if self._is_voice(msg) else "telegram"
-        folder = _topic_dir(path) / "attachments" / sub / time.strftime("%Y-%m")
+        top = _topic_dir(path) / "attachments"
+        folder = top / sub / time.strftime("%Y-%m")
+        for x in (top, top / sub, folder):           # never through a link a session of the topic made there
+            if x.is_symlink():
+                raise ValueError(f"{x.name} is a symbolic link")
+            x.mkdir(exist_ok=True)
         dest = _unique(folder / name)
         try:
             await self.client.download(item["file_id"], dest)
@@ -2445,9 +2461,12 @@ class Gateway:
         text = ""
         if svc is not None:
             try:
-                text = await _svc(svc.last_assistant_text, sid) or ""
+                at = (session.get("last_turn") or {}).get("at")       # the turn that ended: its own text, never
+                text = await _svc(svc.ended_turn_text, sid,               # the answer of the turn before or after
+                                  float(at) if isinstance(at, (int, float)) else None,
+                                  bool(session.get("turn_died"))) or ""
             except Exception:
-                log.exception("last_assistant_text failed")
+                log.exception("ended_turn_text failed")
         err = session.get("error") if session.get("state") == "error" else None
         if not err and isinstance(result, dict) and result.get("ok") is False:
             err = result.get("error") or "the turn failed"
@@ -3303,10 +3322,18 @@ async def set_token(tok: str) -> dict:
     old = load_state().get("bot") or {}
     await stop()
     if old.get("id") != bot["id"]:
+        from .. import twofactor
+        other = bool(twofactor.apps())                 # as forget(): another messaging app keeps the second step
+
         def fn(tg: dict) -> None:
             tg.update(chat_id=None, chat_title="", user_ids=[], threads={}, session_threads={}, agent_threads={})
-            tg.pop("two_factor", None)
+            if not other:
+                tg.pop("two_factor", None)
         mutate_tg(fn)
+        if old.get("id"):                              # a bot was linked before (not the first token saved)
+            if not other:
+                twofactor.forget_devices()
+            _forget_chat_files()                       # the old chat's message map, replies and notes
         config.write_json(_offset_path(), {"offset": 0})
         update_state(link=None, topics_enabled=None, topics_notice=None, refused=[], last=None)
     config.set_secret("telegram_token", tok)
@@ -3353,12 +3380,17 @@ async def forget() -> None:
     mutate_tg(fn)
     if not other:
         twofactor.forget_devices()  # as `2fa off`: a browser trusted before is asked again if two-step comes back
-    for p in (_state_path(), _offset_path(), _inflight_path(), _replies_path(), _msgs_path(),
+    _forget_chat_files(_state_path(), _offset_path())
+    bus.invalidate("telegram", "workspace")
+
+
+def _forget_chat_files(*more: Path) -> None:
+    """Remove what belongs to the linked chat (message map, replies, notes, turns in flight), and `more`."""
+    for p in (*more, _inflight_path(), _replies_path(), _msgs_path(),
               Path(f"{_msgs_path()}-wal"), Path(f"{_msgs_path()}-shm"), _msgs_path().with_name("messages.json"),
               _new_path(), config.state_dir("telegram") / "notes.json"):
         with contextlib.suppress(OSError):
             p.unlink()
-    bus.invalidate("telegram", "workspace")
 
 
 async def sync() -> dict:

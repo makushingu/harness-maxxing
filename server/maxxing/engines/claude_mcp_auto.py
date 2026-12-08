@@ -214,7 +214,7 @@ def mcpjson_settings(folder: str) -> list[dict]:
 
 
 def mcpjson_approved(name: str, sources: list[dict]) -> bool:
-    return any(bool(x.get("enableAllProjectMcpServers")) or name in _l(x.get("enabledMcpjsonServers"))
+    return any(x.get("enableAllProjectMcpServers") is True or name in _l(x.get("enabledMcpjsonServers"))
                for x in sources)
 
 

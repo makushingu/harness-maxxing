@@ -298,8 +298,9 @@ export function quotesMarkdown(quotes: string[], notes: QuoteNotes = {}): string
 }
 
 /** The user's own text after quotes, as sent: one that starts with the note mark would be read back as the note of the
- *  last quote (splitQuotes), so it starts with an invisible zero-width space instead. */
-export const ownText = (body: string): string => (body.startsWith(NOTE_MARK.trim()) ? `\u200b${body}` : body)
+ *  last quote (splitQuotes), and one that starts with '>' as one more quote, so it starts with an invisible zero-width
+ *  space instead. */
+export const ownText = (body: string): string => (body.startsWith(NOTE_MARK.trim()) || body.startsWith('>') ? `\u200b${body}` : body)
 
 /** Leading blockquotes of a user message (as sent by the composer) → quote texts, the note under each one (a paragraph
  *  starting with NOTE_MARK right after it) + the rest of the message. */

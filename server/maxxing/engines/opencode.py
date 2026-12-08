@@ -125,6 +125,8 @@ def env_for(base: dict[str, str]) -> dict[str, str]:
         d = h / sub
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
         env[var] = str(d)
+    # its config folder made here: a walled turn keeps it read only (sandbox.OWN_RO) and OpenCode would fail to make it
+    (h / "config" / "opencode").mkdir(exist_ok=True, mode=0o700)
     env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"          # the version is pinned: `maxxing engines install` moves it
     env.pop("OPENCODE_CONFIG_CONTENT", None)
     return env

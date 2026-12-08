@@ -948,3 +948,20 @@ def test_an_item_trashed_while_the_clock_was_ahead_is_purged(client, mx, monkeyp
     monkeypatch.setattr(trash.time, "time", lambda: now + (trash.KEEP_DAYS + 1) * 86400)
     assert trash.purge_old() == 1
     assert trash.list_items(purge=False) == []
+
+
+def test_a_restore_across_disks_never_removes_what_was_next_to_it(tmp_path, monkeypatch):
+    """The temporary copy has a name nobody can guess, and a failed copy removes only itself."""
+    from maxxing import trash as _trash
+    src = tmp_path / "src.txt"
+    src.write_text("back")
+    dest = tmp_path / "out" / "src.txt"
+    dest.parent.mkdir()
+    import os as _os
+    keep = dest.with_name(f".src.txt.restoring-{_os.getpid()}")
+    keep.write_text("someone else's")
+    real = _os.rename
+    monkeypatch.setattr(_trash.os, "rename", lambda a, b: (_ for _ in ()).throw(OSError(18, "EXDEV"))
+                        if Path(a) == src else real(a, b))
+    _trash._move_back(src, dest)
+    assert dest.read_text() == "back" and not src.exists() and keep.read_text() == "someone else's"

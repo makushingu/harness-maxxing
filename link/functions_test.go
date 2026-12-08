@@ -37,6 +37,20 @@ func TestFunctionsAreRememberedPerServer(t *testing.T) {
 	if h := newFunctions(dir, "https://b.example.com"); fmt.Sprint(h.list()) != "[screen browser models compute terminal]" {
 		t.Fatalf("another server keeps the defaults: %v", h.list())
 	}
+	// several servers: the choices of each one stay its own when the other one is used
+	{
+		d := t.TempDir()
+		a := newFunctions(d, "https://a.example.com")
+		a.set([]string{"terminal"}, false)
+		b := newFunctions(d, "https://b.example.com")
+		b.set([]string{"screen"}, false)
+		if l := fmt.Sprint(newFunctions(d, "https://a.example.com").list()); l != "[screen browser models compute]" {
+			t.Fatalf("a after b: %v", l)
+		}
+		if l := fmt.Sprint(newFunctions(d, "https://b.example.com").list()); l != "[browser models compute terminal]" {
+			t.Fatalf("b: %v", l)
+		}
+	}
 	// another `harness-link deny` is seen by reload
 	time.Sleep(10 * time.Millisecond)
 	if code := cliFunctions(dir, "deny", []string{"shell,render"}); code != 0 {

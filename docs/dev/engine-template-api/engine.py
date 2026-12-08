@@ -108,6 +108,7 @@ def setup(run: helper.Run) -> dict[str, str]:
     p = providers.get(engines.provider_of(run.model) or "openrouter") or {}
     env = dict(os.environ)
     env["ACME_API_HOME"] = str(home() / "home")
+    (home() / "home").mkdir(parents=True, exist_ok=True, mode=0o700)    # made here: read only in the walls (sandbox.OWN_RW)
     env["ACME_API_BASE"] = os.environ.get("MAXXING_ACME_API_BASE") or p.get("openai", "")
     env["ACME_API_KEY"] = os.environ.get(p.get("env", ""), "")
     if os.environ.get("MAXXING_ACME_API_FAKE"):

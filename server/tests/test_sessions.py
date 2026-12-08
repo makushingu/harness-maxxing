@@ -741,6 +741,28 @@ def test_side_question_timeout_returns_even_if_a_detached_child_keeps_the_pipes(
     assert e.value.status == 504 and time.monotonic() - t0 < 15
 
 
+def test_one_shot_answer_is_kept_when_a_detached_child_keeps_stdout_open(tmp_path):
+    """Claude answered and exited, but a descendant that left its process group (setsid) still holds stdout:
+    the call returns the answer already read, it does not wait the whole timeout and report "No answer"."""
+    import os
+    import signal
+    pidf = tmp_path / "pid"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nsetsid sleep 20 & echo $! > {pidf}\n"
+                    "echo '{\"type\":\"result\",\"result\":\"hello\",\"total_cost_usd\":0.01}'\n")
+    fake.chmod(0o755)
+    t0 = time.monotonic()
+    try:
+        r = claude_code.Driver()._oneshot([str(fake)], "q", str(tmp_path), dict(os.environ), 6)
+    finally:
+        try:
+            os.killpg(int(pidf.read_text()), signal.SIGKILL)   # setsid: the sleep leads its own group
+        except (OSError, ValueError):
+            pass
+    assert not r.get("timeout") and r["ok"] and r["text"] == "hello"
+    assert time.monotonic() - t0 < 5
+
+
 def test_move_session_to_another_topic(client, topic, mx):
     from pathlib import Path
     from maxxing import workspace
@@ -1180,3 +1202,72 @@ def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
     second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
     assert first["queued"] is True and second["queued"] is False and len(queued) == 1
+
+
+def test_a_summary_of_a_plan_mode_session_stays_read_only(client, topic, mx):
+    """Compaction and hand-off re-read what a plan-mode session read (an outside pull request): never with more rights
+    than plan mode, and the continuation keeps it."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "read it NOTOOL", "plan_mode": True}).json()
+    wait_idle(client, s["id"], 20)
+    assert client.post(f"/api/sessions/{s['id']}/compact").json() == {"ok": True}
+    s2 = wait_idle(client, s["id"], 20)
+    c = calls(mx)[-1]
+    assert "Summarize this conversation" in c["prompt"]
+    assert c["argv"][c["argv"].index("--permission-mode") + 1] == "plan"
+    assert "--dangerously-skip-permissions" not in c["argv"] and s2["plan_ready"] is False
+    new = client.post(f"/api/sessions/{s['id']}/handoff").json()
+    assert store.read(new["id"])["plan_mode"] is True
+
+
+def test_a_model_id_never_reads_as_an_option(client, topic):
+    """A model id goes after `--model` on the engine's command line, its provider prefix taken off: no part of it
+    starts with "-"."""
+    from maxxing import config, engines
+    for bad in ("--settings", "openrouter/--mcp-config=/x", "a/-b"):
+        r = client.post("/api/sessions", json={"path": topic, "message": "hi NOTOOL", "model": bad})
+        assert r.status_code == 400, bad
+        assert not config.MODEL_RE.fullmatch(bad) and not engines._MODEL_REF.fullmatch(bad)
+    assert config.MODEL_RE.fullmatch("openrouter/z-ai/glm-4.6") and engines._MODEL_REF.fullmatch("claude-opus-4-1")
+
+
+def test_a_side_question_in_a_sandboxed_topic_reads_inside_its_walls(client, topic, mx, monkeypatch):
+    from maxxing import agent_guard
+    from maxxing.sessions import store
+    sid = client.post("/api/sessions", json={"path": topic, "message": "build the thing NOTOOL"}).json()["id"]
+    wait_idle(client, sid, 20)
+    seen = []
+    real = agent_guard.topic_policy
+    monkeypatch.setattr(agent_guard, "topic_policy", lambda p, c="": seen.append(p) or real(p, c))
+    monkeypatch.setattr(agent_guard, "available", lambda fresh=False: {"ok": True, "missing": []})
+    store.update(sid, permission_mode="sandbox")
+    assert client.post(f"/api/sessions/{sid}/ask", json={"question": "where?"}).status_code == 200
+    assert seen == [topic]
+    argv = calls(mx)[-1]["argv"]
+    assert argv[argv.index("--permission-mode") + 1] == "plan" and "sandbox" in " ".join(argv)
+    monkeypatch.setattr(agent_guard, "available", lambda fresh=False: {"ok": False, "missing": ["bwrap"]})
+    r = client.post(f"/api/sessions/{sid}/ask", json={"question": "where?"})
+    assert r.status_code == 409 and r.json()["error"] == "sandbox_unavailable"
+
+
+def test_a_session_never_moves_into_an_agents_folder_nor_keeps_its_agent_out_of_it(client, topic, mx):
+    from maxxing import workspace
+    agent = f"{topic}/agents/writer"
+    (workspace.root() / agent).mkdir(parents=True)
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"path": agent})
+    assert r.status_code == 400 and store.read(s["id"])["path"] == topic
+    store.update(s["id"], path=agent, env={"MAXXING_AGENT": agent, "MAXXING_AGENT_CHAT": "1", "X": "1"})
+    assert client.patch(f"/api/sessions/{s['id']}", json={"path": topic}).status_code == 200
+    assert store.read(s["id"])["env"] == {"X": "1"}
+
+
+def test_an_agents_next_message_keeps_its_session_an_agents(client, topic, mx):
+    from maxxing.sessions import service
+    s = service.create_session(topic, message="run NOTOOL", source="agent", cron=True)
+    wait_idle(client, s["id"])
+    service.send_message(s["id"], "again NOTOOL", source="agent")
+    assert store.read(s["id"])["cron"] is True                      # never mirrored as a person's session
+    wait_idle(client, s["id"])
+    service.send_message(s["id"], "me NOTOOL", source="web")
+    assert store.read(s["id"])["cron"] is False                     # the owner talks to it: a normal one
+    wait_idle(client, s["id"])

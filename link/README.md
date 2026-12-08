@@ -13,9 +13,15 @@ click x,y, typed text cut to 80 characters (hidden on macOS while a password fie
 (backoff 1 s to 60 s); Ctrl+C or closing the window stops it. Older versions registered a login entry: every start
 removes it. Removing the device in Harness (401/403 or `unpair`) deletes the pairing and stops the app.
 
+**Several servers.** `servers.json` keeps every pairing (one per server), `config.json` stays the one in use (older
+versions and `update` read it). A download for a server not saved yet asks before adding it (no terminal: refused);
+with two or more saved, each start in a terminal asks which one to use (Enter = the last one); without a terminal the
+last one is used. A removed device forgets only that server.
+
 ```
 harness-link                 pair (trailer) or run with the saved pairing, in the foreground (Ctrl+C stops)
 harness-link pair SERVER CODE   pair by hand, then run
+harness-link use SERVER | forget SERVER   pick / remove one of the saved Harness Maxxing (address, host or number)
 harness-link status | update | uninstall | version
 harness-link functions          what this computer allows (screen, browser, models, compute, terminal)
 harness-link allow F... / deny F...   turn functions on / off (remembered; also typed in the running window)

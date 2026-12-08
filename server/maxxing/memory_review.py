@@ -19,7 +19,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import stat
+import tempfile
 import threading
 import time
 import uuid
@@ -186,40 +189,101 @@ def transcript(sid: str, actions: bool = False) -> str:
             parts.append("[FAILED] " + " ".join(str(txt or "").split())[:300])
         elif actions and ev.get("type") == "tool_result" and isinstance(txt, str) and txt.strip():
             parts.append("[GOT] " + " ".join(txt.split())[-240:])
-    text = "\n\n".join(parts)
+    from . import logs
+    text = logs.redact("\n\n".join(parts))                                  # never a secret sent to the model
     if len(text) > TRANSCRIPT_MAX:
         text = text[:TRANSCRIPT_MAX // 4] + "\n\n[...]\n\n" + text[-TRANSCRIPT_MAX * 3 // 4:]
     return text
 
 
 def levels(path: str) -> dict[str, Path]:
-    """The memory files a session of this workspace path loads: {"global", "project", "topic"} -> file."""
+    """The memory files a session of this workspace path loads: {"global", "project", "topic"} -> file. A level whose
+    file is not a plain file of the workspace (a link, a folder, a name like "..") is left out: never read nor written."""
     ws = config.workspace()
     out = {"global": ws / "memory.md"}
     parts = Path(path.strip("/")).parts
+    if any(s in (".", "..") for s in parts):
+        return {k: v for k, v in out.items() if _safe(v)}
     if len(parts) >= 2 and parts[0] == "projects":
         out["project"] = ws / "projects" / parts[1] / "memory.md"
     if len(parts) >= 4 and parts[2] == "topics":
         out["topic"] = ws / "projects" / parts[1] / "topics" / parts[3] / "memory.md"
     if len(parts) >= 6 and parts[4] == "agents":
         out["agent"] = out["topic"].parent / "agents" / parts[5] / "memory.md"
-    return out
+    return {k: v for k, v in out.items() if _safe(v)}
+
+
+WHOLE_MAX = 1_000_000          # bytes of a memory file the review rewrites (a bigger one is left alone)
+
+
+def _safe(p: Path) -> bool:
+    """Inside the workspace, no symbolic link from the workspace down to the file, and the file is a regular one or
+    does not exist yet (the review runs outside any sandbox: a memory.md turned into a link must not lead elsewhere)."""
+    ws = config.workspace()
+    try:
+        rel = p.relative_to(ws)
+        q = ws
+        for s in rel.parts:
+            if s in ("", ".", ".."):
+                return False
+            q = q / s
+            if q.is_symlink():
+                return False
+        return not q.exists() or q.is_file()
+    except (ValueError, OSError):
+        return False
+
+
+def _load(p: Path, limit: int) -> bytes | None:
+    """At most `limit` + 1 bytes of a regular file, without following a link (None: missing, not a file, unreadable)."""
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            return f.read(limit + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def _read(p: Path) -> str:
-    try:
-        return p.read_text("utf-8", "replace")[:MEMORY_MAX]
-    except OSError:
-        return ""
+    b = _load(p, MEMORY_MAX * 4) if _safe(p) else None
+    return b.decode("utf-8", "replace")[:MEMORY_MAX] if b else ""
 
 
 def _whole(p: Path) -> str:
     """The whole memory file, to be written back (`_read` cuts it for the model). Bytes that are not UTF-8 (a file
     saved as Latin-1) go through unchanged."""
+    b = _load(p, WHOLE_MAX) if _safe(p) else None
+    return b.decode("utf-8", "surrogateescape") if b else ""
+
+
+def _put(f: Path, body: str) -> bool:
+    """Write a memory file in place of the old one (a new file next to it, then renamed: a link put there meanwhile is
+    replaced, never followed). Its folder must already exist: nothing is created around it."""
+    if not _safe(f) or not f.parent.is_dir() or (f.exists() and f.stat().st_size > WHOLE_MAX):
+        return False
+    fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".memory.", suffix=".tmp")
     try:
-        return p.read_text("utf-8", "surrogateescape")
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as out:
+            out.write(body)
+        try:
+            os.chmod(tmp, stat.S_IMODE(os.stat(f).st_mode))
+        except OSError:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, f)
+        return True
     except OSError:
-        return ""
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
 
 
 def _known(path: str) -> str:
@@ -241,16 +305,18 @@ def review(sid: str, model: str = "haiku", text: str | None = None, prompt: str 
     payload = "TODAY: " + time.strftime("%Y-%m-%d") + "\n\n" + "".join(
         f"=== MEMORY ({lvl}) ===\n{_read(p) or '(empty)'}\n\n" for lvl, p in files.items()) + _known(path) \
         + "=== CONVERSATION ===\n" + convo
+    from . import logs
     t0 = time.time()
     out, cost, err = _ask(PROMPTS.get(prompt, RULES), payload, model)
     if err:
         return {"proposals": [], "cost": 0.0, "ms": int((time.time() - t0) * 1000), "error": err}
     raw = out.get("proposals") or []
     new = []
+    allowed = {"agent"} if prompt == "agent" else set(files)                  # an agent's run: its own memory only
     for x in raw if isinstance(raw, list) else []:
-        if not isinstance(x, dict) or x.get("level") not in files or x.get("action") not in ("add", "replace", "remove"):
+        if not isinstance(x, dict) or x.get("level") not in files or x.get("level") not in allowed or x.get("action") not in ("add", "replace", "remove"):
             continue
-        txt = " ".join(str(x.get("text") or "").split())[:400]
+        txt = logs.redact(" ".join(str(x.get("text") or "").split()))[:400]   # nor written into a memory
         if x["action"] != "remove" and not txt:
             continue
         new.append({"id": uuid.uuid4().hex[:8], "sid": sid, "path": path, "level": x["level"], "action": x["action"],
@@ -305,12 +371,14 @@ def _apply(pid: str) -> str:
         old_line = next((ln for ln in body.split("\n") if it["old"] in ln), it["old"])
         body = body.replace(old_line + "\n", (line + "\n") if it["action"] == "replace" else "", 1)
         done = "replaced" if it["action"] == "replace" else "removed"
-    elif it["action"] == "remove":
-        done = "old bullet not found"
+    elif it["action"] == "remove":                                          # nothing to remove: nothing written
+        it["state"] = "rejected"
+        _save(items)
+        return "old bullet not found"
     else:
         body = body.rstrip("\n") + "\n" + line + "\n"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(body, "utf-8", "surrogateescape")
+    if not _put(f, body):
+        return "no memory file at this level"
     it["state"], it["at"] = "applied", int(time.time())
     it["undo"] = {"line": line if done in ("added", "replaced") else "", "old": old_line if done != "added" else ""}
     _save(items)
@@ -404,8 +472,8 @@ def _undo(pid: str) -> str:
             return "the bullet changed since: edit the memory by hand"
         elif old and old not in body:
             body = body.rstrip("\n") + "\n" + old + "\n"
-        if f:
-            f.write_text(body, "utf-8", "surrogateescape")
+        if f and not _put(f, body):
+            return "no memory file at this level"
         done = "taken back"
     it["state"] = "rejected"
     _save(items)
@@ -486,7 +554,7 @@ def write_skill(path: str, skill: dict, asked: bool = True) -> Path:
     d = skill_file(path, skill).parent
     d.mkdir(parents=True, exist_ok=True)
     steps = "\n".join(f"{n}. {' '.join(str(s).split())}" for n, s in enumerate(skill.get("steps") or [], 1))
-    desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'")
+    desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'").replace("\\", "/")   # YAML-safe
     (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"{desc}\"\n---\n\n# {name}\n\n"
                                 f"({'Proposed by Harness from repeated sessions and accepted by the owner' if asked else 'Written by Harness from repeated sessions'} on "
                                 f"{time.strftime('%Y-%m-%d')}.)\n\n{steps}\n")

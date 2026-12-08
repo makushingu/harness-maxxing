@@ -25,13 +25,20 @@ COMPUTE_WAIT_S = 120.0     # a call sharing a running computation waits at most 
 AGENT_DAYS = 30            # days of an agent's own history in the payload
 
 
-def _scan_log(sid: str) -> dict:
+def _scan_log(sid: str, days: dict | None = None) -> dict:
+    """The token counters of a session from its log; `days` (optional) gets the tokens of each day too."""
     tk = store.empty_tokens()
     for ev in journal.read(sid, ("result",)):           # old raw lines and v2 events alike
         u = ev.get("usage")
         if isinstance(u, dict):
             for k, _ in store.TOKEN_KEYS:
                 tk[k] += _int(u.get(k))
+            if days is not None and _finite(ev.get("at")):
+                try:
+                    day = store.day_of(ev["at"])
+                except (OverflowError, ValueError, OSError):    # a date out of range (damaged log): no day for it
+                    continue
+                days[day] = days.get(day, 0) + sum(_int(u.get(k)) for k, _ in store.TOKEN_KEYS)
     return tk
 
 
@@ -79,13 +86,22 @@ def _recount(sid: str, m: dict) -> dict:
     """The counters of a session from before TOKENS_V, taken again from its log (each key: the larger of the two,
     a log cut by the maintenance never lowers them). Saved with `tokens_v` unless a turn ran meanwhile."""
     old = {k: _int(m["tokens"].get(k)) for k, _ in store.TOKEN_KEYS}
-    log = _scan_log(sid)
+    per_day: dict[str, int] = {}
+    log = _scan_log(sid, per_day)
     tk = {k: max(old[k], log[k]) for k in old}
     turns = _int(m.get("turns"))
     try:
         with store.edit(sid) as cur:
             if cur.get("state") != "running" and _int(cur.get("turns")) == turns:
                 cur["tokens"], cur["tokens_v"] = tk, store.TOKENS_V
+                # each day kept only the last result of a steered turn too: the larger of the two, as above
+                days = cur.get("days") if isinstance(cur.get("days"), dict) else {}
+                for day, n in per_day.items():
+                    d = days.get(day) if isinstance(days.get(day), dict) else None
+                    if d is not None and n > _int(d.get("tokens")):
+                        days[day] = {**d, "tokens": n}
+                if days:
+                    cur["days"] = m["days"] = days     # this payload reads them from `m`
     except Exception:  # noqa: BLE001 - a meta that cannot be written again (hand edit): counted again next time
         pass
     return tk

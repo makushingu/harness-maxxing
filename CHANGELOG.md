@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Harness Link with several Harness Maxxing.** A computer or a phone can now be paired with more than one server: pairing a new one adds it instead of replacing the first. At each start Harness Link asks which one Claude should use (Enter = the last one used); on the phone, a list when the app opens and a **Switch Harness** button. `harness-link use` / `harness-link forget` pick or remove one.
 - **Italian and Portuguese.** The interface, the Telegram and messaging apps' messages, the notifications and the agent templates now also exist in Italian and Brazilian Portuguese. Pick yours in Settings → General (or on the sign-in screen).
 - **Frame Maxxing for videos, music and sound.** [Frame Maxxing](https://github.com/makushingu/frame-maxxing) (the `fm` command) is installed with the other tools: a film written as one HTML page with its own score, sound effects, voice and captions, checked and measured (loudness, flashes, black frames, cuts) before you see it; it also edits your own footage. Each finished render lands in the Notifications feed with a link that opens it in Files. Videos are still made with Remotion by default (`maxxing video new DIR`); Claude uses Frame Maxxing when you ask for it by name, for music, sound effects, captions or an edit of your footage (`maxxing video new --fm DIR`).
 
@@ -22,6 +23,7 @@ Improved:
 
 Fixed:
 - **A turn stopped by the 5-hour limit starts again after the reset.** Claude Code's message "You've hit your 5-hour limit · resets …" was not recognised as the usage limit (the hyphen in "5-hour"), so the sessions and agent runs it stopped were not started again by themselves.
+- **Security: sandbox, Git, files, memory, backups and packages hardened.** Sandboxed sessions on every engine stay inside their walls, repositories and files under the files root are more tightly contained, memory reviews and backup restores follow stricter rules, and community packages, imports and voice uploads are checked more strictly.
 - **Token counts no longer miss part of a turn.** A turn in which you sent a new message while Claude was working ends more than once, and only its last part was counted: Settings -> Usage showed about 20 % fewer tokens than were used (the cost was right). Every part counts now, and the counters of older sessions are taken again from their history once.
 - **No more dots on every app on a computer.** The Apps panel marked each app of the sidebar with a blue dot, read as an unread notification; it is gone (the app's menu says whether it is in the sidebar), and the real counters (agents, Team, notifications) now show there as on a phone.
 - **Short session titles in the tabs bar.** A tab whose title has one or two letters kept the width of a long one, with an empty gap after its cross; it is now as wide as its content.

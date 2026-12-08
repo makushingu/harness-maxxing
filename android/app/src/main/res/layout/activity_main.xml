@@ -311,6 +311,18 @@
                     android:text="@string/pause" />
 
                 <Button
+                    android:id="@+id/switch_button"
+                    style="@style/Link.Button.Outlined"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/switch_button" />
+
+                <Button
+                    android:id="@+id/add_button"
+                    style="@style/Link.Button.Outlined"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/add_button" />
+
+                <Button
                     android:id="@+id/forget_button"
                     style="@style/Link.Button.Outlined"
                     android:layout_marginTop="8dp"

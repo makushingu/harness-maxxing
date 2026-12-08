@@ -66,6 +66,11 @@ what happens, line by line:
 - **Next time**, open a terminal and type `harness-link`. No new code is needed: the device stays paired until you
   remove it. (After the first install, open a new terminal window for the command to be found.)
 - `harness-link status` shows the pairing and what this computer allows; `harness-link uninstall` removes it all.
+- **Several Harness Maxxing**: one computer or phone can be paired with several servers (yours, a test one, a
+  client's). Run the download of each one: the new server is added and the others stay. At each start Harness Link
+  asks which one Claude should use (Enter = the last one used; on the phone, a list when the app opens, and **Switch
+  Harness** at any time). `harness-link use N` picks one without the question, `harness-link forget N` removes one
+  (N = its number in `harness-link status`). Started without a terminal, it uses the last one.
 
 ### Updating Harness Link
 

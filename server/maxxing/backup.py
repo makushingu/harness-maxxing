@@ -111,7 +111,7 @@ RESTORABLE_CONFIG = ("timezone", "language", "default_model", "subagent_model", 
                      "daily_budget_usd", "daily_budget_hard")
 # Settings a restore on a server already in use leaves as they are: they decide what Claude may do and spend.
 TELEGRAM_KEYS = ("notify_crons", "notify_system", "login_alerts", "reply_mode", "reply_mode_chosen")
-HELD_CONFIG = ("permission_mode", "daily_budget_usd", "daily_budget_hard")
+HELD_CONFIG = ("permission_mode", "daily_budget_usd", "daily_budget_hard", "local_models_backends")
 
 
 class BackupError(Exception):
@@ -869,11 +869,14 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             continue
         dest = (root / rel)
         try:
-            if root not in dest.resolve().parents:
+            real = dest.resolve()
+            if root not in real.parents:
                 continue
         except (OSError, RuntimeError):            # a name too long, a link loop: skipped like an unsafe path
             continue
-        if allowed is not None and not any(r.match(rel) for r in allowed):
+        # a link on the way (a folder linked to `.claude` or an extension): the rules below go by the name, so the
+        # file is kept aside as well
+        if allowed is not None and (real != root / rel or not any(r.match(rel) for r in allowed)):
             aside = trash / "outside" / rel
             aside.parent.mkdir(parents=True, exist_ok=True)
             aside.write_bytes(data)
@@ -909,12 +912,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), list) \
                     or not all(isinstance(j, dict) for j in doc["jobs"]):
                 raise ValueError("not a jobs file")        # never replaces the crons with something else
-            if hold:
-                jobs, held["crons"], held_job_ids = _hold_new_jobs(jobs)
-            if put(_cron_jobs_file(), jobs, "state/crons/jobs.json"):
-                crons_restored = True
-                from . import crons
-                crons.sync_crontab()
+            from . import crons
+            with crons._lock:                              # noqa: SLF001 - jobs.json + crontab, as `maxxing cron` does
+                if hold:
+                    jobs, held["crons"], held_job_ids = _hold_new_jobs(jobs)
+                if put(_cron_jobs_file(), jobs, "state/crons/jobs.json"):
+                    crons_restored = True
+                    crons.sync_crontab()
         except Exception as e:
             log.warning("restore: cron jobs not restored: %s", e)
     mcp_added = 0
@@ -1045,19 +1049,23 @@ def _split_mcp(items: object) -> tuple[list[dict], list[dict]]:
     return remote, local
 
 
-_JOB_CODE = ("kind", "command", "prompt", "topic_path", "permission_mode", "model")   # what decides what a job runs
+_JOB_CODE = ("kind", "command", "prompt", "topic_path", "permission_mode", "model", "check", "schedule", "once_at",
+             "fallback", "reuse_session", "budget_usd", "timeout_s", "retries", "catch_up")   # what decides what a job runs, and when
 
 
 def _hold_new_jobs(blob: bytes) -> tuple[bytes, list[str], list[str]]:
     """Jobs of a restored jobs.json run code here (a shell command as root, a Claude prompt with its permission
     mode): the ones this server does not already have exactly the same come back disabled (whoever can push to the
     backup repository must not get code run here)."""
+    from .crons import SAFE_ID
     data = json.loads(blob)
     current = {_job_key(j) for j in _current_jobs() if j.get("enabled", True)}   # off here = never turned on
     names, ids = [], []
     for j in (data.get("jobs") if isinstance(data, dict) else None) or []:
-        if isinstance(j, dict) and j.get("enabled", True) and _job_key(j) not in current \
-                and not (j.get("kind", "shell") == "shell" and _is_own_job(str(j.get("command") or ""))):
+        if not isinstance(j, dict) or not j.get("enabled", True):
+            continue
+        own = j.get("kind", "shell") == "shell" and _is_own_job(str(j.get("command") or ""))
+        if not SAFE_ID.fullmatch(str(j.get("id"))) or (_job_key(j) not in current and not own):
             j["enabled"] = False
             names.append(str(j.get("name") or j.get("id")))
             ids.append(str(j.get("id")))
@@ -1065,7 +1073,11 @@ def _hold_new_jobs(blob: bytes) -> tuple[bytes, list[str], list[str]]:
 
 
 def _job_key(j: dict) -> tuple:
-    return (j.get("id"), *(str(j.get(k) or ("shell" if k == "kind" else "")) for k in _JOB_CODE))
+    from .crons import DEFAULTS
+    def val(k: str):
+        v = j.get(k)
+        return DEFAULTS.get(k, "") if v is None or v == "" else v
+    return (j.get("id"), *(json.dumps(val(k), sort_keys=True, default=str) for k in _JOB_CODE))
 
 
 def _is_own_job(command: str) -> bool:
@@ -1106,7 +1118,8 @@ _CLAUDE_SETTINGS = re.compile(r"(^|/)\.claude/settings(\.local)?\.json\Z")
 # Claude Code settings that run a command or redirect Claude (hooks, status line, key helpers, environment, the
 # project's .mcp.json servers): not restored as is on a server in use.
 HELD_SETTINGS = ("hooks", "statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper",
-                 "env", "enableAllProjectMcpServers", "enabledMcpjsonServers")
+                 "env", "enableAllProjectMcpServers", "enabledMcpjsonServers", "fileSuggestion", "enabledPlugins",
+                 "extraKnownMarketplaces")
 
 
 def _strip_hooks(rel: str, data: bytes) -> tuple[bytes, object]:
@@ -1141,6 +1154,8 @@ def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
     """agent.json / .maxxing.json / group.json restored on a server in use: their security settings stay the ones of
     this server (a new agent comes back switched off, a new folder with the default rules, a new group without trust
     between its members; an agent or a trigger switched off here stays off). -> (data to write, changed)."""
+    if rel == "tasks.json":
+        return _keep_local_chains(data, dest)
     agent = bool(_AGENT_FILE.match(rel))
     group = bool(_GROUP_FILE.match(rel))
     if not agent and not group and not _FOLDER_FILE.match(rel):
@@ -1176,6 +1191,37 @@ def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
     if out == d:
         return data, False
     return (json.dumps(out, indent=2, ensure_ascii=False) + "\n").encode(), True
+
+
+_CHAIN_KEYS = ("topic_path", "title", "notes")                 # what a chained task starts, and where
+
+
+def _keep_local_chains(data: bytes, dest: Path) -> tuple[bytes, bool]:
+    """tasks.json on a server in use: a chained task starts a session by itself once its wait is over. Only the ones
+    already chained here, the same, stay chained; the others come back as plain tasks (started by the owner)."""
+    try:
+        d = json.loads(data)
+    except (ValueError, RecursionError):
+        return data, False
+    if not isinstance(d, dict) or not isinstance(d.get("tasks"), list):
+        return data, False
+    try:
+        local = json.loads(dest.read_text()) if dest.is_file() else {}
+    except (OSError, ValueError, RecursionError):
+        local = {}
+    here = {t.get("id"): t for t in (local.get("tasks") if isinstance(local, dict) else None) or []
+            if isinstance(t, dict) and t.get("chain")}
+    changed = False
+    for t in d["tasks"]:
+        if not isinstance(t, dict) or not t.get("chain"):
+            continue
+        mine = here.get(t.get("id"))
+        if mine is None or any(mine.get(k) != t.get(k) for k in _CHAIN_KEYS):
+            t["chain"] = False
+            changed = True
+    if not changed:
+        return data, False
+    return (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode(), True
 
 
 def _keep_switched_off(out: dict, local: dict) -> None:

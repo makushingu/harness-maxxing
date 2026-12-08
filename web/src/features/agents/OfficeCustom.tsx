@@ -9,6 +9,7 @@
 import * as React from 'react'
 import { useLang, useT } from '@/i18n'
 import { useLocation } from 'react-router'
+import { clip } from '@/lib/format'
 import { agentRoute, useWorkspace } from '@/lib/queries'
 import type { Agent } from '@/lib/types'
 import { HtmlWidget, type FrameHost } from '@/pages/dashboard/HtmlWidget'
@@ -32,7 +33,7 @@ function officeData(groups: ProjectGroup[], colorOf: (p: string) => string, emoj
       path: a.path, project: a.project, topic: a.topic, name: a.name, display_name: a.display_name, description: a.description,
       enabled: a.enabled, model: a.model, status: s.id, status_text: s.text,
       running: a.running_now || 0, waiting: a.waiting || 0, unread: a.thread_unread || 0, cost_today: a.cost_today || 0,
-      last_run: last ? { at: last.at, kind: last.kind, ok: last.ok ?? null, text: (last.text || '').slice(0, 300) } : null,
+      last_run: last ? { at: last.at, kind: last.kind, ok: last.ok ?? null, text: clip(last.text || '', 300) } : null,
       avatar: normalize(a.avatar),
       avatar_svg: avatarSvg(normalize(a.avatar), !a.enabled),
       route: agentRoute(a),

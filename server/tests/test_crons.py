@@ -238,6 +238,13 @@ def test_another_state_dir_keeps_the_lines_of_the_main_install(org):
     assert org.crontab.read_text() == f"{EXTERNAL}\n{crons.BLOCK_BEGIN}\n{live}\n{other}\n{crons.BLOCK_END}\n"
 
 
+def test_a_line_break_in_the_paths_never_reaches_the_crontab(org, monkeypatch):
+    job = {"id": "c_abc123", "schedule": "0 5 * * *", "enabled": True}
+    monkeypatch.setattr(crons, "maxxing_bin", lambda: "/opt/hm\n* * * * * touch /tmp/x\n/bin/maxxing")
+    with pytest.raises(crons.CronError):
+        crons.managed_lines([job])
+
+
 def test_a_percent_in_the_paths_is_escaped_for_cron(org, monkeypatch):
     """cron(8) ends the command at an unescaped % (the rest goes to stdin): a state dir or a binary path with one
     must be written as \\% (cron turns it back into %), and the line must still be recognised as this install's."""
@@ -329,6 +336,12 @@ def test_run_shell_success_failure_timeout(org, monkeypatch):
     assert r["output_tail"].splitlines() == ["s3cret-value", "ok", str(org.ws)]
     assert sent and sent[-1].startswith("OK - ok")
     assert str(org.ws) in sent[-1]                                  # notify always -> output included
+
+    key = "sk-ant-api03-" + "Zz9" * 10
+    leak = crons.create_job({"name": "leak", "command": f"echo token {key}", "notify": "always"})
+    r = crons.run_job(leak["id"])
+    assert key not in r["output_tail"] and "<redacted>" in r["output_tail"] and key not in sent[-1]
+    assert key not in json.dumps(crons.read_runs(leak["id"]))
 
     bad = crons.create_job({"name": "bad", "command": "echo boom; exit 3"})
     r = crons.run_job(bad["id"])
@@ -992,6 +1005,18 @@ def test_a_check_skips_a_claude_job_with_nothing_to_do_and_feeds_its_output(org,
     crons.update_job(j["id"], {"check": "sleep 5"})
     r = crons.run_job(j["id"])
     assert not r["ok"] and "code 124" in r["output_tail"] and len(calls) == n
+
+
+def test_the_check_of_an_agent_switched_off_never_runs(org, monkeypatch):
+    from maxxing import agents
+    (org.ws / "projects" / "acme" / "topics" / "mail").mkdir(parents=True)
+    mark = org.ws / "ran"
+    j = crons.create_job({"name": "Inbox", "kind": "claude", "topic_path": "projects/acme/topics/mail",
+                          "prompt": "Sort", "check": f"touch {mark}"})
+    monkeypatch.setattr(agents, "is_agent_path", lambda p: True)
+    monkeypatch.setattr(agents, "gate", lambda p, owner=False: "disabled")
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert not mark.exists() and r["session_id"] is None and "switched off" in r["output_tail"]
 
 
 def test_a_check_is_for_claude_jobs_only_and_bounded(org):

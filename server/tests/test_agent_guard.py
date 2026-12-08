@@ -131,6 +131,11 @@ def test_rules_become_a_pretooluse_hook(client, topic, mx):
     out = subprocess.run([sys.executable, "-m", "maxxing.agent_guard", "hook", A], capture_output=True, text=True,
                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
     assert out.returncode == 0 and out.stdout == ""
+    # an input too deeply nested to read is refused, not let through by a crash of the hook
+    deep = '{"tool_name": "mcp__x__y", "tool_input": {"a": ' + "[" * 100000 + "]" * 100000 + "}}"
+    out = subprocess.run([sys.executable, "-m", "maxxing.agent_guard", "hook", A], capture_output=True, text=True,
+                         input=deep)
+    assert json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     # run from the agent folder, as Claude Code does: a `maxxing/` package the agent wrote there is never imported
     from maxxing import agents
     fake = agents.folder(A) / "maxxing"
@@ -733,3 +738,20 @@ def test_an_agent_without_its_sandbox_runs_in_its_sandboxed_topics_one(client, t
     assert "--dangerously-skip-permissions" not in argv and "--permission-prompt-tool" in argv
     box = _settings(argv)["sandbox"]
     assert box["enabled"] and box["failIfUnavailable"]
+
+
+def test_maxxing_from_a_walled_topic_turn_runs_only_the_topic_list(mx, monkeypatch):
+    """An engine Harness walls itself runs `maxxing` through its relay, where nothing asks the owner: in a topic's
+    sandbox only what Claude Code passes there without asking (TOPIC_CLI) runs; nothing changes elsewhere."""
+    from maxxing import agent_guard
+    monkeypatch.delenv("MAXXING_AGENT", raising=False)
+    for argv in (["heavy", "sh", "-c", "id"], ["keys", "list"], ["setup-link", "--reset"], ["cron", "run", "c_1"],
+                 ["sessions", "new", "a/b", "hi"], ["cron", "--x", "list", "run"]):
+        assert agent_guard.check_cli(argv) is None, argv               # the owner's shell, Claude Code's asked call
+    monkeypatch.setenv(agent_guard.RELAY_ENV, "1")
+    for argv in (["heavy", "sh", "-c", "id"], ["keys", "list"], ["setup-link", "--reset"], ["cron", "run", "c_1"],
+                 ["sessions", "new", "a/b", "hi"], ["cron", "--x", "list", "run"], ["agents", "send", "x", "hi"]):
+        assert "not allowed in a sandboxed topic" in (agent_guard.check_cli(argv) or ""), argv
+    for argv in (["status"], ["cron", "list"], ["tasks", "add", "x"], ["mcp", "load", "x"], ["feed", "post", "x"],
+                 ["heavy", "-h"]):
+        assert agent_guard.check_cli(argv) is None, argv

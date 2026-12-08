@@ -237,6 +237,9 @@ def status() -> dict:
 
 # ---- audio normalisation --------------------------------------------------------------------
 _convert_slots = threading.BoundedSemaphore(2)       # ffmpeg conversions at once (a burst of voice notes)
+# Demuxers ffmpeg may pick for a recording (-format_whitelist): never concat, hls or the like, which open other
+# files named in the content (an upload is outside data)
+AUDIO_FORMATS = "mov,matroska,ogg,mp3,wav,aac,flac,amr,amrnb,amrwb,aiff,caf,w64,asf,avi"
 
 
 def normalise(src: Path, dest: Path, max_seconds: int = MAX_SECONDS) -> float:
@@ -246,7 +249,7 @@ def normalise(src: Path, dest: Path, max_seconds: int = MAX_SECONDS) -> float:
     if not ff:
         raise VoiceError(503, "no_ffmpeg", f"ffmpeg is not installed on the server ({pkg.hint('ffmpeg')})")
     cmd = [ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file",   # no URLs
-           "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", str(max_seconds + 1), str(dest)]
+           "-format_whitelist", AUDIO_FORMATS, "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", str(max_seconds + 1), str(dest)]
     try:
         with _convert_slots:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)

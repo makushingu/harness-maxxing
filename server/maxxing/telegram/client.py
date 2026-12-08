@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -125,13 +126,16 @@ class Client:
             raise TelegramError(413, "file is too big (Telegram bots can download up to 20 MB)")
         url = f"{api_base()}/file/bot{self.token}/{fp}"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
+        # a name of its own, made here (O_EXCL, 0600): never a file or link already there
+        fd, name = tempfile.mkstemp(prefix=f".{dest.name[:60]}.", suffix=".part", dir=dest.parent)
+        tmp = Path(name)
         try:
             async with self._http.stream("GET", url, timeout=httpx.Timeout(120, connect=10)) as r:
                 if r.status_code != 200:
                     raise TelegramError(r.status_code, f"download failed (HTTP {r.status_code})")
                 size = 0
-                with open(tmp, "wb") as f:
+                with os.fdopen(fd, "wb") as f:
+                    fd = -1
                     async for chunk in r.aiter_bytes():
                         size += len(chunk)
                         if size > max_bytes:
@@ -141,6 +145,8 @@ class Client:
         except httpx.HTTPError as e:
             raise TelegramError(0, _scrub(f"download failed: {type(e).__name__}", self.token)) from None
         finally:
+            if fd >= 0:
+                os.close(fd)
             tmp.unlink(missing_ok=True)
         return dest
 

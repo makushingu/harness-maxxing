@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     if refused:
         print(refused, file=sys.stderr)
         return 2
+    os.environ.pop(agent_guard.RELAY_ENV, None)     # said once: what this command starts is not run by the relay
     chosen = next((x for x in args if not x.startswith("-")), None)
     for name, (hlp, configure, handler) in COMMANDS.items():
         s = sub.add_parser(name, help=hlp)

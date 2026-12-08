@@ -62,12 +62,23 @@ let queue: Promise<unknown> = Promise.resolve()
 const drawn = new Map<string, string>()
 
 const LOADS = 'img,image,feImage,video,audio,source,track,picture,input,object,embed,iframe,link,script'
-const REMOTE_CSS = /@import[^;]*;?|url\(\s*(?!['"]?(?:#|data:))[^)]*\)/gi
+const REMOTE_CSS = /@import[^;]*;?|url\(\s*(?!['"]?(?:#|data:))[^)]*\)|(?:-webkit-)?image-set\((?:[^()]|\([^)]*\))*\)/gi
+/** CSS with its escapes read (`\75rl(` is `url(`): what the browser will see. */
+const unescapeCss = (css: string) =>
+  css.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n0-9a-f]))/gi, (_, hex: string | undefined, ch: string | undefined) =>
+    hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff) || 0xfffd) : ch ?? '')
+/** The CSS without what would load from elsewhere (null: nothing to change). */
+function cssNoRemote(css: string): string | null {
+  const read = css.includes('\\') ? unescapeCss(css) : css
+  const safe = read.replace(REMOTE_CSS, 'none')
+  return safe === read ? null : safe
+}
 // Mermaid measures a label in the page: a tag or a style that loads something (`<img src>`, `background:url()`) would
 // send its request while the diagram is drawn. `secure`: a diagram cannot change these with its own directives.
 const LABELS = {
   dompurifyConfig: { FORBID_TAGS: ['style', ...LOADS.split(',')], FORBID_ATTR: ['style', 'src', 'srcset', 'background', 'poster'] },
-  secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'dompurifyConfig'],
+  // themeCSS: raw CSS put in the page with the drawing
+  secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'dompurifyConfig', 'themeCSS'],
 }
 
 /** An image shape (`@{ img: … }`) is downloaded by mermaid to be measured: such a diagram is not drawn (its code shows). */
@@ -81,17 +92,20 @@ async function refuseImages(mermaid: Mermaid, code: string) {
  *  the moment the message shows). */
 export function noRemote(svg: string): string {
   const doc = new DOMParser().parseFromString(svg, 'text/html')
+  const urls = (el: Element) => ['src', 'href', 'xlink:href'].map((a) => el.getAttribute(a)).filter((v): v is string => v !== null)
   for (const el of doc.body.querySelectorAll(LOADS)) {
-    const src = el.getAttribute('src') ?? el.getAttribute('href') ?? el.getAttribute('xlink:href') ?? ''
-    if (!/^(image|feImage|img)$/i.test(el.tagName) || !/^data:image\//i.test(src) || el.hasAttribute('srcset')) el.remove()
+    const src = urls(el)
+    if (!/^(image|feImage|img)$/i.test(el.tagName) || !src.length || !src.every((u) => /^\s*data:image\//i.test(u)) || el.hasAttribute('srcset')) el.remove()
   }
+  // <use> of another file (not `#id` of this drawing)
+  for (const el of doc.body.querySelectorAll('use')) if (urls(el).some((u) => !u.trim().startsWith('#'))) el.remove()
   for (const el of doc.body.querySelectorAll('[style]')) {
-    const css = el.getAttribute('style') || ''
-    if (/url\(|@import/i.test(css)) el.setAttribute('style', css.replace(REMOTE_CSS, 'none'))
+    const css = cssNoRemote(el.getAttribute('style') || '')
+    if (css !== null) el.setAttribute('style', css)
   }
   for (const el of doc.body.querySelectorAll('style')) {
-    const css = el.textContent || ''
-    if (/url\(|@import/i.test(css)) el.textContent = css.replace(REMOTE_CSS, 'none')
+    const css = cssNoRemote(el.textContent || '')
+    if (css !== null) el.textContent = css
   }
   return doc.body.innerHTML
 }

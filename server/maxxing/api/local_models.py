@@ -255,7 +255,10 @@ async def _harness_run(path: str, m: dict, form, data: dict, want: str):
             if fmt not in ("json", "text", "verbose_json"):
                 return _err(400, "invalid_request_error", "response_format: json, text or verbose_json")
             lang = form.get("language")
-            with tempfile.NamedTemporaryFile(suffix=Path(f.filename or "a").suffix[:10],
+            suf = Path(f.filename or "a").suffix.lower()    # a name from the client: letters and digits only
+            if not (len(suf) <= 6 and suf[1:].isascii() and suf[1:].isalnum()):
+                suf = ""
+            with tempfile.NamedTemporaryFile(suffix=suf,
                                              dir=config.state_dir("voice", "tmp")) as tmp:
                 tmp.write(await f.read())
                 tmp.flush()

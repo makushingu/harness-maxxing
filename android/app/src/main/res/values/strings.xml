@@ -45,7 +45,12 @@
     <string name="pairing">Pairing…</string>
     <string name="pair_confirm_title">Pair with %1$s?</string>
     <string name="pair_confirm_text">The Claude sessions of this server will be able to see and use this phone once you accept it in Harness. Only pair with your own server.</string>
-    <string name="pair_confirm_replace">This replaces the server this phone is paired with now.</string>
+    <string name="pair_confirm_replace">The other servers this phone is paired with stay saved: you pick the one to use when you open the app.</string>
+    <string name="switch_button">Switch Harness</string>
+    <string name="add_button">Add another Harness</string>
+    <string name="choose_title">Which Harness should Claude use?</string>
+    <string name="choose_last">%1$s (in use)</string>
+    <string name="switched">Connecting to %1$s</string>
     <string name="cancel">Cancel</string>
     <string name="pair_ok">Paired. Accept the phone in Harness to finish.</string>
     <string name="pair_bad_server">Invalid server address (https:// is required).</string>
@@ -59,7 +64,7 @@
     <string name="name_saved">Name saved</string>
     <string name="forget_button">Forget server</string>
     <string name="forget_title">Forget this server?</string>
-    <string name="forget_text">The phone disconnects now and forgets its key. To remove it from the list in Harness too, use Remove in Settings → Devices.</string>
+    <string name="forget_text">The phone disconnects from this server now and forgets its key (other saved servers stay). To remove it from the list in Harness too, use Remove in Settings → Devices.</string>
     <string name="forget_confirm">Forget</string>
 
     <string name="about_title">What Claude can do here</string>

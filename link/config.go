@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -20,6 +21,7 @@ const (
 	configName    = "config.json"
 	logName       = "harness-link.log"
 	lockName      = "harness-link.lock"
+	serversName   = "servers.json" // every Harness Maxxing this computer is paired with; config.json = the one in use
 )
 
 // Trailer is the pairing data the server appends to the generic binary.
@@ -175,6 +177,116 @@ func saveConfig(dir string, c *Config) error {
 
 func deleteConfig(dir string) error {
 	return removeFile(filepath.Join(dir, configName))
+}
+
+// ---- several Harness Maxxing servers ----
+// servers.json keeps every pairing (one per server); config.json stays the pairing in use, so older versions,
+// `update` and the functions still read one file. A computer paired before this list existed has only config.json.
+
+func loadPairings(dir string) []*Config {
+	var out []*Config
+	seen := map[string]bool{}
+	add := func(c *Config) {
+		if c == nil || c.Token == "" || seen[c.Server] {
+			return
+		}
+		seen[c.Server] = true
+		out = append(out, c)
+	}
+	active, _ := loadConfig(dir)
+	add(active) // the one in use first: the default choice
+	if b, err := os.ReadFile(filepath.Join(dir, serversName)); err == nil {
+		var list []*Config
+		if json.Unmarshal(b, &list) == nil {
+			for _, c := range list {
+				if c == nil {
+					continue
+				}
+				if srv, err := validateServer(c.Server); err == nil {
+					c.Server = srv
+					add(c)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func savePairings(dir string, list []*Config) error {
+	if err := ensureDir(dir); err != nil {
+		return err
+	}
+	if list == nil {
+		list = []*Config{}
+	}
+	b, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, serversName), b, 0o600)
+}
+
+// usePairing saves c in the list (replacing the pairing of the same server) and makes it the one in use.
+func usePairing(dir string, c *Config) error {
+	list := []*Config{c}
+	for _, p := range loadPairings(dir) {
+		if p.Server != c.Server {
+			list = append(list, p)
+		}
+	}
+	if err := savePairings(dir, list); err != nil {
+		return err
+	}
+	return saveConfig(dir, c)
+}
+
+// forgetPairing removes the pairing of server; when it was the one in use, the next saved one takes its place.
+// It returns the pairings left.
+func forgetPairing(dir, server string) ([]*Config, error) {
+	var left []*Config
+	for _, p := range loadPairings(dir) {
+		if p.Server != server {
+			left = append(left, p)
+		}
+	}
+	if err := savePairings(dir, left); err != nil {
+		return left, err
+	}
+	if cur, _ := loadConfig(dir); cur == nil || cur.Server == server {
+		if len(left) == 0 {
+			return left, deleteConfig(dir)
+		}
+		return left, saveConfig(dir, left[0])
+	}
+	return left, nil
+}
+
+func deletePairings(dir string) error {
+	err := deleteConfig(dir)
+	if e := removeFile(filepath.Join(dir, serversName)); err == nil {
+		err = e
+	}
+	return err
+}
+
+// findPairing matches what the person typed (a number of the list, a host or a full address).
+func findPairing(list []*Config, s string) *Config {
+	s = strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "/"))
+	if s == "" {
+		return nil
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		if n >= 1 && n <= len(list) {
+			return list[n-1]
+		}
+		return nil
+	}
+	for _, c := range list {
+		if strings.ToLower(c.Server) == s || strings.ToLower(hostOf(c.Server)) == s {
+			return c
+		}
+	}
+	return nil
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {

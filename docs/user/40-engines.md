@@ -130,7 +130,8 @@ agent's forbidden tools and **own rules**, and the **Sandbox** mode. Who applies
 So on Codex and OpenCode, **turn on Sandbox** (for a topic, a job or an agent) when you want rules to hold. Inside
 the sandbox nothing is retried outside: a command that needs more fails and says so. The engine also cannot reach the
 server's own services, cannot see the other programs running on the server, and cannot change what would run later
-outside it (system settings, scheduled jobs, start-up files, Harness itself), even where it may write. It only gets
+outside it (system settings, scheduled jobs, start-up files, Harness itself, the engine's own settings and start
+files such as Codex's `AGENTS.md`, `.env` or hooks), even where it may write. It only gets
 the key you chose for it in Settings -> Providers, never your Claude sign-in nor the keys of other providers. The
 sandbox needs `bubblewrap` and `socat` on the server (`maxxing agents sandbox-setup`); outside it, nothing more is
 needed.

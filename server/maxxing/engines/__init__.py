@@ -283,7 +283,7 @@ def settings_of(cfg: dict, engine: str) -> dict:
 
 
 FAVORITES_MAX = 40
-_MODEL_REF = re.compile(r"[\w.:@/+\[\]-]{1,200}")
+_MODEL_REF = re.compile(r"(?!.*(?:^|/)-)[\w.:@/+\[\]-]{1,200}")   # no part starts with "-" (an option)
 
 
 def settings_changes(cfg: dict, engine: str, patch: dict) -> dict:

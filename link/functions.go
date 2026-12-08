@@ -62,6 +62,8 @@ func functionID(s string) (string, bool) {
 type functionsFile struct {
 	Server string   `json:"server"` // the server they were chosen for: another one = the defaults
 	Off    []string `json:"off"`    // what the person turned off (the file of 0.2 test builds had "on": ignored)
+	// Others keeps the choices made for the other saved servers (several Harness Maxxing), by server
+	Others map[string][]string `json:"others,omitempty"`
 }
 
 // functions is the live state, shared by the agent (hello, checks) and the console.
@@ -99,11 +101,19 @@ func loadFunctions(dir, server string) (map[string]bool, time.Time) {
 		return defaults(), st.ModTime()
 	}
 	var ff functionsFile
-	if json.Unmarshal(b, &ff) != nil || (server != "" && ff.Server != "" && ff.Server != server) {
+	if json.Unmarshal(b, &ff) != nil {
 		return defaults(), st.ModTime()
 	}
+	off := ff.Off
+	if server != "" && ff.Server != "" && ff.Server != server {
+		saved, ok := ff.Others[server]
+		if !ok {
+			return defaults(), st.ModTime()
+		}
+		off = saved
+	}
 	m := defaults()
-	for _, k := range ff.Off {
+	for _, k := range off {
 		if id, ok := functionID(k); ok {
 			m[id] = false
 		}
@@ -121,7 +131,22 @@ func saveFunctions(dir, server string, on map[string]bool) error {
 			off = append(off, id)
 		}
 	}
-	b, _ := json.MarshalIndent(functionsFile{Server: server, Off: off}, "", "  ")
+	ff := functionsFile{Server: server, Off: off}
+	var old functionsFile
+	if b, err := os.ReadFile(filepath.Join(dir, functionsName)); err == nil && json.Unmarshal(b, &old) == nil {
+		ff.Others = old.Others
+		if old.Server != "" && old.Server != server { // the choices of the server used before stay its own
+			if ff.Others == nil {
+				ff.Others = map[string][]string{}
+			}
+			ff.Others[old.Server] = old.Off
+		}
+		delete(ff.Others, server)
+		if len(ff.Others) == 0 {
+			ff.Others = nil
+		}
+	}
+	b, _ := json.MarshalIndent(ff, "", "  ")
 	tmp := filepath.Join(dir, functionsName+".tmp")
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err

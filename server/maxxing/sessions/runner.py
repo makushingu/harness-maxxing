@@ -539,9 +539,11 @@ class Runner:
             return err
         mode = effective_mode(meta, cfg)
         # Plan mode: a read-only turn that ends with a plan; the user validates it (approve_plan) before
-        # anything is changed. Compact / hand-off summaries run as usual.
+        # anything is changed. Compact / hand-off summaries are no plan, but stay read only (`hold`): they re-read
+        # what the session read in plan mode (an outside pull request, an event), never with more rights.
         plan = bool(meta.get("plan_mode")) and kind not in ("compact", "handoff")
-        if plan:
+        hold = bool(meta.get("plan_mode"))
+        if hold:
             mode = "plan"
         if meta.get("plan_ready"):
             store.update(self.sid, plan_ready=False)
@@ -559,7 +561,7 @@ class Runner:
             engines.resolve_model(eng, (agent.get("model") or "").strip(), cfg)
         # an unattended turn that took over from an engine that stopped (fallback.py): the engine of its chain
         eng, model = fallback.pick(item, eng, model, own, (agent.get("model") or "").strip(), cfg)
-        if agent.get("manager") and not plan:           # the owner's conversation with an agent: like a session of
+        if agent.get("manager") and not hold:           # the owner's conversation with an agent: like a session of
             # its topic, not the mode of its runs (the agent folder's path would give the agent's own mode back)
             mode = effective_mode({**meta, "permission_mode": "", "path": agents.topic_of(meta.get("path") or "")}, cfg)
         approval = ""                                   # the agent asks before risky tools: Allow / Deny in the UI
@@ -568,7 +570,7 @@ class Runner:
         if ask:
             mode = "default"
         # an agent's run has its own walls (its sandbox, its rules); without its sandbox, the topic's one applies
-        box = mode == "sandbox" and (not agent or bool(agent.get("manager")) or not agent.get("sandbox")) and not plan
+        box = mode == "sandbox" and (not agent or bool(agent.get("manager")) or not agent.get("sandbox")) and not hold
         if mode == "sandbox" and not box:
             mode = "acceptEdits"
         policy = spawn.base_policy(cfg).merged(agent.get("policy"))
@@ -591,7 +593,7 @@ class Runner:
                 self._record(Attempt(rc=1, stderr=err), item)
                 return err
             mode = agent_guard.mode(mode)
-        if (agent.get("approvals") or ask) and not plan:
+        if (agent.get("approvals") or ask) and not hold:
             if agent.get("approvals_forced") and meta.get("fresh", True):
                 self.note("Started by an outside event: asks before risky actions (agent setting: trust outside events)")
             mode = "default"
@@ -607,7 +609,7 @@ class Runner:
         # the agent's own restrictions are told from Harness's global rules ("Protect the secrets", settings files):
         # an engine that applies rules in its Sandbox only refuses the first outside it, and says it skips the second
         own = agent.get("policy")
-        why = engines.unsupported(eng, plan=plan, mode=mode, agent=bool(agent), approvals=bool(approval),
+        why = engines.unsupported(eng, plan=hold, mode=mode, agent=bool(agent), approvals=bool(approval),
                                   sandbox=box or bool(agent.get("sandbox")),
                                   tools=(list(agent.get("tools_off") or []), list(policy.deny)), guard=bool(policy.guard),
                                   budget=budget is not None, own_deny=list(own.deny) if own else [], model=model)
@@ -741,20 +743,24 @@ class Runner:
         live = self.proc
         launch = same(spec) + acct + json.dumps(self.remote, sort_keys=True, default=str)   # (a topic moved)
         core = (same(spec_of(mcp_auto.NO_PLAN)) + acct, bool(cfg.get("mcp_auto")))
-        if handed and live is not None and self.proc_launch != launch and not item.get("steer"):
+        steer = bool(item.get("steer"))
+        if (handed or steer) and live is not None and self.proc_launch != launch:
             lacks = mcp_auto.missing(self.proc_plan or mcp_plan, mcp_plan)
-            if self.proc_core == core and not lacks:
+            if self.proc_core == core and (not lacks or steer):
                 pass                                   # only mcp_auto's choice moved and the message names no server
-                                                       # the process lacks: it stays, its background tasks too
+                                                       # the process lacks (a steer keeps it): it stays, its
+                                                       # background tasks too
             else:
-                handed = False                         # Plan mode, model, permissions or MCP changed: a new process
+                # Plan mode, model, permissions or MCP changed: a new process (a steered message too: never sent
+                # to a process started with the old settings)
+                handed = steer = False
                 if live.alive() and live.tasks and self.proc_core == core:
                     self.note(f"This message needs the MCP server {', '.join(lacks)}, which was not loaded: "
                               f"{engines.caps(eng)['label']} was started again and its background tasks were "
                               "stopped.", "warn")
                 elif live.alive() and live.tasks:     # (a kept process with nothing running: nothing to say)
                     self.note("The settings of this session changed: its background tasks were stopped.", "warn")
-        if live is not None and (item.get("steer") or handed) and live.stream and not live.stdin.closed \
+        if live is not None and (steer or handed) and live.stream and not live.stdin.closed \
                 and live.alive() and not fresh:        # the steered (or next) message joins the running process
             mcp_plan = self.proc_plan or mcp_plan      # what that process was given, not what a new one would get
             a = self._attempt_in(live, prompt, timeout_s, csid, store.thread_prev_cost(meta, csid))

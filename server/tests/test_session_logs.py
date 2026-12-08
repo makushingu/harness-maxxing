@@ -233,6 +233,15 @@ def test_compact_log_writes_nothing_for_a_log_that_would_not_shrink(client, topi
     assert not any("compact" in f for f in opened) and not store.compacting_path(sid).exists()
 
 
+def test_log_shrinks_measures_a_long_non_ascii_line_in_bytes(client, topic):
+    """A long line of non-ASCII text that clipping leaves as it is does not look shorter (characters vs bytes):
+    the nightly compaction does not rewrite such a log for nothing."""
+    note = json.dumps({"type": "mx_note", "text": "\u00e9" * clip.RESULT_MAX, "at": 1.0}, ensure_ascii=False) + "\n"
+    sid = _session_with_log(topic, note)
+    path = store.log_path(sid)
+    assert service._log_shrinks(path, path.stat().st_size) is False
+
+
 def test_tail_ignores_partial_last_line(client, topic):
     sid = _session_with_log(topic, _turn_lines(0) + '{"type": "assistant", "mess')
     r = client.get(f"/api/sessions/{sid}/events", params={"tail": 50}).json()

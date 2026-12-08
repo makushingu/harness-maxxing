@@ -38,6 +38,9 @@ def relay_key() -> str:
                 if p.stat().st_mode & 0o077:
                     os.chmod(p, 0o600)
                 return k
+            # damaged (empty, cut short): never written by the link below, which only puts a whole key in place
+            with contextlib.suppress(OSError):
+                p.unlink()
         except OSError:
             pass
         k = secrets.token_urlsafe(32)
@@ -45,6 +48,8 @@ def relay_key() -> str:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(k)
+            f.flush()
+            os.fsync(f.fileno())
         try:
             os.link(tmp, p)                            # atomic, and never over a key another process just made
             return k

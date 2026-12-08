@@ -30,15 +30,44 @@ class Config(context: Context) {
 
     val allow: List<String> get() = listOfNotNull("screen".takeIf { screenOn }, "browser".takeIf { browserOn })
 
-    fun savePairing(server: String, deviceId: String, token: String) {
-        prefs.edit().putString("server", server).putString("device_id", deviceId)
-            .putString("token", token).putBoolean("paused", false).commit()
+    /**
+     * Every Harness Maxxing this phone is paired with, the one in use first. A phone paired before the list
+     * existed has only the server / token keys: it is the list's only entry.
+     */
+    val servers: List<SavedServer>
+        get() {
+            val saved = Servers.decode(prefs.getString("servers", null))
+            val s = server
+            val t = token
+            if (s.isNullOrEmpty() || t.isNullOrEmpty()) return saved
+            return Servers.use(saved, SavedServer(s, prefs.getString("device_id", null).orEmpty(), t))
+        }
+
+    /** A new pairing: added to the list (the other servers stay) and used from now on. */
+    fun savePairing(server: String, deviceId: String, token: String) = use(SavedServer(server, deviceId, token))
+
+    /** Connect to this saved server from now on (the service reconnects with ACTION_SWITCH). */
+    fun use(s: SavedServer) = write(s, Servers.use(servers, s))
+
+    private fun write(s: SavedServer, list: List<SavedServer>) {
+        prefs.edit().putString("server", s.server).putString("device_id", s.deviceId)
+            .putString("token", s.token).putBoolean("paused", false)
+            .putString("servers", Servers.encode(list)).commit()
     }
 
-    /** Forget the server (Forget button, revoked token, `unpair`). The name is kept. */
-    fun forget() {
-        prefs.edit().remove("server").remove("device_id").remove("token").remove("paused")
+    /**
+     * Forget the server in use (Forget button, revoked token, `unpair`). The name is kept. When other servers
+     * are saved, the next one becomes the one in use and this returns true.
+     */
+    fun forget(): Boolean {
+        val left = servers.let { l -> server?.let { Servers.remove(l, it) } ?: l }
+        if (left.isNotEmpty()) {
+            write(left[0], left)   // not use(): `servers` still holds the one being forgotten
+            return true
+        }
+        prefs.edit().remove("server").remove("device_id").remove("token").remove("paused").remove("servers")
             .remove("fn_screen").remove("fn_browser").commit()
+        return false
     }
 
     companion object {

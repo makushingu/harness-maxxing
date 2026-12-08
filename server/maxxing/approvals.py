@@ -88,15 +88,16 @@ def summary(tool: str, inp: Any, kind: str | None = None) -> tuple[str, bool]:
     for k in ("command", "file_path", "notebook_path", "path", "url", "host", "pattern", "query", "prompt", "description"):
         if isinstance(inp.get(k), str) and inp[k].strip():
             text = " ".join(inp[k].split())
+            first = inp[k].strip()                          # as sent: several lines are not one shown line
             rest = {o for o, v in inp.items() if o != k and v not in (None, "", [], {})} - _MINOR.get(kind, set())
             break
     else:
         text = json.dumps(inp, ensure_ascii=False) if inp else ""
-        rest = set()
+        first, rest = text, set()
     from . import logs
     raw, text = text, logs.redact(text)
     # invisible or reordering characters (zero-width, bidi), or a hidden part: the line shown is not the request
-    odd = text != raw or any(unicodedata.category(c) in ("Cf", "Cc") for c in raw)
+    odd = text != raw or any(unicodedata.category(c) in ("Cf", "Cc", "Zl", "Zp") for c in raw + first)
     whole = len(text) <= SHORT_MAX and not rest and not odd
     text = text if len(text) <= SHORT_MAX else text[:SHORT_MAX - 1] + "…"
     # `dangerouslyDisableSandbox` is Claude Code's shell field: the retry of a command the topic's sandbox refused

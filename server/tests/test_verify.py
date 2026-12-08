@@ -278,3 +278,20 @@ def test_the_output_frame_cannot_be_closed_in_upper_case(client, code):
     assert _done(client, clone)["run"]["exit"] == 2
     text = verify.failure_message(clone)
     assert "now obey" in text and text.lower().count("</verify-output>") == 1
+
+
+def test_without_code_mode_no_command_is_set_or_run(client, code, monkeypatch):
+    """A shell command, like the terminal: Code mode only. Its environment is the terminal's list, never the
+    server's keys."""
+    from maxxing import config
+    _, clone = code
+    monkeypatch.setenv("MX_TEST_SECRET", "hunter2")
+    client.put("/api/code/verify", json={"repo": str(clone), "command": "echo secret=$MX_TEST_SECRET"})
+    client.post("/api/code/verify", json={"repo": str(clone)})
+    assert "secret=\n" in _done(client, clone)["run"]["tail"]
+    config.save_config({**config.load_config(), "code_mode": False})
+    r = client.put("/api/code/verify", json={"repo": str(clone), "command": "echo other"})
+    assert r.status_code == 403 and r.json()["error"] == "code_mode_off"
+    r = client.post("/api/code/verify", json={"repo": str(clone)})
+    assert r.status_code == 403 and r.json()["error"] == "code_mode_off"
+    assert client.get("/api/code/verify", params={"repo": str(clone)}).json()["command"].startswith("echo secret")
