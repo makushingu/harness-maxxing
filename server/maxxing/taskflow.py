@@ -407,9 +407,12 @@ def _tidy_delivered(found: dict[str, tuple[dict, bool, str]]) -> None:
         saved = {t["id"]: t for t in board.load(copy_=False)["tasks"]}
     except board.CorruptFile:
         return
+    busy = {t["session"] for t in saved.values() if t.get("session") and t.get("status") != "done"
+            and not _delivered(t)}                    # another task still works in that copy: as _follow()
     for tid, (work, delivered, sid) in found.items():
         t = saved.get(tid)
-        if not delivered or not t or t.get("session") != sid or not (t.get("work") or {}).get("merged"):
+        if not delivered or not t or t.get("session") != sid or not (t.get("work") or {}).get("merged") \
+                or sid in busy:
             continue
         meta = store.read(sid)
         if meta:
