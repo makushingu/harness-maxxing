@@ -1262,7 +1262,8 @@ def _log_shrinks(path: Path, size: int) -> bool:
             line = raw[:-1] if raw.endswith(b"\n") else raw
             if clip.drop_line(line):
                 return True
-            if clip.worth_clipping(line) and len(clip.clip_line(line.decode("utf-8", "replace"))) < len(line):
+            # bytes against bytes: a long non-ASCII line (é: 1 character, 2 bytes) is not "shorter" once decoded
+            if clip.worth_clipping(line) and len(clip.clip_line(line.decode("utf-8", "replace")).encode("utf-8")) < len(line):
                 return True
             if consumed >= size:
                 break

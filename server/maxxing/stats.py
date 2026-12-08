@@ -34,7 +34,10 @@ def _scan_log(sid: str, days: dict | None = None) -> dict:
             for k, _ in store.TOKEN_KEYS:
                 tk[k] += _int(u.get(k))
             if days is not None and _finite(ev.get("at")):
-                day = store.day_of(ev["at"])
+                try:
+                    day = store.day_of(ev["at"])
+                except (OverflowError, ValueError, OSError):    # a date out of range (damaged log): no day for it
+                    continue
                 days[day] = days.get(day, 0) + sum(_int(u.get(k)) for k, _ in store.TOKEN_KEYS)
     return tk
 

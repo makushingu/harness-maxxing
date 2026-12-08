@@ -480,7 +480,7 @@ def _split_prompt(task: dict) -> str:
 
 
 def _esc(text: str) -> str:
-    return str(text).replace("</task", "<\\/task")                # it cannot close the block itself
+    return re.sub(r"(?i)</(\s*task)", r"<\\/\1", str(text))       # it cannot close the block itself, in any case
 
 
 def _lang() -> str:

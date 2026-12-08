@@ -444,3 +444,20 @@ def test_one_day_names_the_agent_of_an_agent_folder(client, mx):
         m["days"] = {"2026-01-02": {"tokens": 42, "cost": 0.1}}
     r = stats.day("2026-01-02")
     assert [(x["path"], x["name"], x["total"]) for x in r["agents"]] == [(path, "writer", 42)]
+
+
+def test_a_result_dated_out_of_range_in_an_older_log_does_not_break_the_usage_page(client, mx):
+    """_scan_log took the day of any finite `at`: 1e300 raised OverflowError on every call (tokens_v never saved)."""
+    m = store.new_meta("projects/acme/topics/blog", "Bad date")
+    store.create(m)
+    with open(store.log_path(m["id"]), "a") as f:
+        for at in (1e300, -1e300, 1_764_590_400):
+            f.write(json.dumps({"type": "result", "usage": {"input_tokens": 0, "output_tokens": 10}, "mx_at": at}) + "\n")
+    with store.edit(m["id"]) as cur:
+        cur["days"] = {store.day_of(1_764_590_400): {"tokens": 0, "cost": 0.0}}
+        cur.pop("tokens_v", None)
+    r = client.get("/api/stats/tokens?force=1")
+    assert r.status_code == 200
+    after = store.read(m["id"])
+    assert after["tokens"]["output"] == 30
+    assert after["days"][store.day_of(1_764_590_400)]["tokens"] == 10
