@@ -191,11 +191,14 @@ def instructions(run: "helper.Run") -> str:
                 parts.append(own.read_text(errors="replace"))
             except OSError:
                 pass
-        for f in helper.imported_files(cwd, spec.policy):
-            try:
-                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
-            except OSError:
-                pass
+        try:
+            imports = helper.imported_files(cwd, spec.policy)
+        except OSError:                                         # a file changed during the checks: no imports
+            imports = []
+        for f in imports:
+            text = helper.read_import(f)                        # never through a link put there since the check
+            if text is not None:
+                parts.append(f"<!-- {f} -->\n" + text)
     parts += [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         parts.append(skills.catalogue(cwd))                    # Harness's skills, read when a task matches

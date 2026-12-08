@@ -172,7 +172,10 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
     except Exception:  # noqa: BLE001 - no config: the turn's folder only
         pass
     for rel in IMPORT.findall(text):
-        p = str((md.parent / os.path.expanduser(rel)).resolve())
+        try:
+            p = str((md.parent / os.path.expanduser(rel)).resolve())
+        except (OSError, RuntimeError, ValueError):     # a link loop, a name the system refuses (changed meanwhile)
+            continue
         try:
             ok = (os.path.isfile(p) and os.path.getsize(p) <= IMPORT_MAX and sandbox._under(p, roots)
                   and not sandbox.unreadable(p, policy))
@@ -185,6 +188,33 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
         if p not in out:
             out.append(p)
     return out
+
+
+def read_import(p: str) -> str | None:
+    """The text of a file imported_files() kept, or None. `p` was checked with its links resolved, but it may have
+    changed since: never through a link (O_NOFOLLOW, and the file opened must still be `p` itself, so a folder above
+    swapped for a link leads nowhere), only a regular file (O_NONBLOCK: a pipe never blocks), at most IMPORT_MAX."""
+    import stat
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        if os.path.isdir("/proc/self/fd") and os.readlink(f"/proc/self/fd/{fd}") != p:
+            return None
+        data = b""
+        while len(data) < IMPORT_MAX:
+            chunk = os.read(fd, IMPORT_MAX - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data.decode(errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def translate(raw: dict) -> dict:
