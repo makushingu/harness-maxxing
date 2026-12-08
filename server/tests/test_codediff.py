@@ -258,6 +258,22 @@ def test_checked_repo_refuses_a_subfolder_or_outside(repo, tmp_path):
     assert codediff.checked_repo(str(repo)) == repo
 
 
+def test_a_git_file_pointing_outside_the_files_root_is_no_repository(repo, tmp_path_factory):
+    """A folder under the root whose .git file says "gitdir: /elsewhere": the Changes view never opens that other
+    repository (its objects, refs, config), like the Git page."""
+    outside = tmp_path_factory.mktemp("outside-repo")
+    _git(outside, "init", "-q")
+    inner = repo.parent / "points-out"
+    inner.mkdir()
+    (inner / ".git").write_text(f"gitdir: {outside / '.git'}\n")
+    assert codediff.repo_of(inner / "x.txt") is None
+    with pytest.raises(GitError):
+        codediff.checked_repo(str(inner))
+    with pytest.raises(GitError):
+        codediff.checked_repo("/root/x\x00y")
+    assert codediff.repo_of(repo / "a.txt") == repo
+
+
 # ---- a real turn ----------------------------------------------------------------------------------------------
 
 from conftest import all_events, wait_idle  # noqa: E402
@@ -515,3 +531,15 @@ def test_a_silent_git_is_killed_after_its_timeout(repo):
         codediff._git_capped(repo, "for-each-ref", chars=1000, timeout=2)
     assert e.value.code == "git_timeout"
     assert time.monotonic() - t0 < 6
+
+
+def test_restoring_a_renamed_dangling_link(repo, tmp_path):
+    """A link to nothing, renamed: going back removes the new name (exists() is False for it) and restores the old
+    one; two restores at once keep their own undo photo."""
+    (repo / "link").symlink_to(tmp_path / "gone")
+    pre = codediff.snapshot(repo)
+    (repo / "link").rename(repo / "link2")
+    assert any(f["status"] == "R" for f in codediff.numstat(repo, pre, codediff.snapshot(repo, "refs/maxxing/t")))
+    res = codediff.restore(repo, pre)
+    assert os.path.islink(repo / "link") and not os.path.lexists(repo / "link2")
+    assert codediff.restore(repo, pre)["undo"] != res["undo"]

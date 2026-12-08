@@ -96,6 +96,7 @@ def setup(run: helper.Run) -> dict[str, str]:
     """Once per helper process: the CLI's environment (its own folders under Harness's state, never the user's)."""
     env = dict(os.environ)
     env["ACME_HOME"] = str(home() / "home")
+    (home() / "home").mkdir(parents=True, exist_ok=True, mode=0o700)    # made here: read only in the walls (sandbox.OWN_RW)
     return env
 
 

@@ -172,6 +172,8 @@ async def create_session(body: CreateIn):
 def _remember_copy(w: WorktreeIn) -> None:
     from .. import codediff, worktrees
     from ..gitsafe import GitError
+    if not worktrees.enabled():
+        return                                            # create_session refuses it (code_mode_off): nothing kept
     try:
         repo = worktrees.main_clone(codediff.checked_repo(w.repo))
     except GitError:

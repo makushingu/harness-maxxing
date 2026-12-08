@@ -1215,6 +1215,8 @@ DETACH_ENV = "MAXXING_CRON_DETACH"   # set by the crontab lines = `--detach` (a 
 
 def managed_lines(jobs: list[dict]) -> list[str]:
     exe, env = _shq(maxxing_bin()), _env_prefix()
+    if any(c in exe + env for c in "\r\n\0"):              # a line break would start another crontab line
+        raise CronError("the state folder or the maxxing path holds a line break", "invalid_path")
     guard = guarded()
     whole = guard and _whole_hours_apart()
     out = []
@@ -1297,6 +1299,8 @@ def external_jobs() -> list[dict]:
 # Running a job (`maxxing cron run <id>`, executed by cron or by "Run now")
 # =============================================================================================
 def _lock_path(cid: str) -> Path:
+    if not SAFE_ID.fullmatch(str(cid)):                 # a hand-edited / restored id: never a path outside locks/
+        raise CronError(f"no job {cid}", "not_found")
     return config.state_dir("crons", "locks") / f"{cid}.lock"
 
 
@@ -1315,6 +1319,8 @@ def _flock_within(f, wait: float) -> bool:
 
 def is_running(cid: str, wait: float = 0.0) -> bool:
     """The probe takes the lock for an instant: callers that refuse to start on True pass `wait`."""
+    if not SAFE_ID.fullmatch(str(cid)):
+        return False
     p = _lock_path(cid)
     if not p.exists():
         return False
@@ -1504,6 +1510,8 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
         return _skipped("Agents is switched off (Settings -> Features)")
     prompt = job["prompt"]
     if job.get("check"):                                  # nothing to do = no session, no model, 0 $
+        if agents.is_agent_path(job["topic_path"]) and (why := agents.gate(job["topic_path"])):
+            return _skipped(agents.SKIP_TEXT.get(why, why))   # an agent switched off / out of budget: no check either
         state, out = _check(job)
         if state == "skip":
             return {**_skipped("nothing to do (the check said so)"), "check": "skip"}
@@ -1775,7 +1783,7 @@ def _lock_mark(cid: str) -> list[dict]:
     only asks for jobs that are not running."""
     try:
         mark = json.loads(_lock_path(cid).read_text() or "null")
-    except (OSError, ValueError):
+    except (OSError, ValueError, CronError):
         return []
     at = mark.get("at") if isinstance(mark, dict) else None
     return [{"at": float(at), "duration_s": 0}] if isinstance(at, (int, float)) and math.isfinite(at) else []
@@ -1861,9 +1869,9 @@ def tick(now: float | None = None) -> list[tuple[str, str]]:
         config.write_json(tick_path(), {"at": now})    # retries may be planned (tick_alive)
     except OSError:
         pass
-    jobs = _read_raw()
-    if jobs is not None:
-        with _lock:                                    # a hand edit of jobs.json: archived and reported now
+    with _lock:                                        # read under the lock: a job saved meanwhile is not "vanished"
+        jobs = _read_raw()
+        if jobs is not None:                           # a hand edit of jobs.json: archived and reported now
             _remember(jobs, "vanished (jobs.json edited outside Harness Maxxing)")
     if not jobs:
         return []
@@ -1992,7 +2000,7 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
     """Execute one job now (blocking), record the Run and send the Telegram report.
     Returns the Run, None when the job does not exist or is already running, or {"skipped": reason} when a
     catch-up / retry / one-time run is not due any more (checked under the job lock)."""
-    job = _raw_job(cid)
+    job = _raw_job(cid) if SAFE_ID.fullmatch(str(cid)) else None
     if job is None:
         return None
     job = {**DEFAULTS, **job}
@@ -2039,6 +2047,9 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
                 timed_out = code == 124 and tail.rstrip().endswith(f"[timed out after {_timeout(job)} s]")
         except Exception as e:                           # never die without recording the run
             ok, code, tail = False, 1, f"{type(e).__name__}: {e}"
+        from . import logs                               # what a run printed is kept, shown and sent: no secret in it
+        tail, error = logs.redact(tail or ""), logs.redact(error or "")
+        answer = logs.redact(answer) if isinstance(answer, str) else answer
         now = time.time()
         timed_out = timed_out or (not ok and now - start >= _timeout(job) * 0.98)
         run = {"id": "r_" + _secrets.token_hex(4), "cron_id": cid, "name": job["name"], "at": start,
@@ -2206,6 +2217,8 @@ def spawn_run(cid: str, trigger: str = "manual", attempt: int = 1) -> None:
     subprocess when units are not available (MAXXING_SPAWN=direct, no systemd). Used by "Run now", by the
     crontab lines (MAXXING_CRON_DETACH / `--detach`) and by the tick (catch-up, retry). Raises
     CronError('already_running') if the job is running."""
+    if not SAFE_ID.fullmatch(str(cid)):                 # goes into a unit name and a command line
+        raise CronError(f"no job {cid}", "not_found")
     if is_running(cid, wait=1.0):
         raise CronError("this job is already running", "already_running")
     cmd = [sys.executable, "-m", "maxxing", "cron", "run", cid]

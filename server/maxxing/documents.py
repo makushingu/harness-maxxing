@@ -12,8 +12,10 @@ is refused wherever it is and however the part is encoded (these formats have no
 from __future__ import annotations
 
 import math
+import os
 import posixpath
 import re
+import struct
 import time
 import zipfile
 import zlib
@@ -147,10 +149,36 @@ class _Capped:
 _ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError, ValueError)
 
 
+ENTRIES_MAX = 100_000      # parts of a document's archive: zipfile reads all of them before the first one is used
+
+
+def _entries(path: Path) -> int:
+    """The number of parts a zip says it holds (end of central directory, zip64 too); 0 if it cannot tell (zipfile
+    then says what is wrong)."""
+    try:
+        with path.open("rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - 65558))
+            tail = f.read()
+            i = tail.rfind(b"PK\x05\x06")
+            if i < 0 or len(tail) - i < 22:
+                return 0
+            n = struct.unpack("<H", tail[i + 10:i + 12])[0]
+            if n != 0xFFFF or i < 20 or tail[i - 20:i - 16] != b"PK\x06\x07":
+                return n
+            f.seek(struct.unpack("<Q", tail[i - 12:i - 4])[0])
+            rec = f.read(56)
+            return struct.unpack("<Q", rec[32:40])[0] if rec[:4] == b"PK\x06\x06" and len(rec) == 56 else n
+    except (OSError, ValueError, OverflowError, struct.error):
+        return 0
+
+
 class _Pack:
     """The archive of a document: its parts, their relationships, and the budget of the reading."""
 
     def __init__(self, path: Path):
+        if _entries(path) > ENTRIES_MAX:
+            raise Unreadable("too_large", "This document holds too many parts to be shown")
         try:
             self.zf = zipfile.ZipFile(path)
         except _ZIP_ERRORS:

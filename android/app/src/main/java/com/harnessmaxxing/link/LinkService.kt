@@ -124,6 +124,14 @@ class LinkService : Service() {
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_FORGET -> { config.forget(); shutdown(null); return }
+            ACTION_SWITCH -> {                              // another saved server was picked in the app
+                closeSocket()
+                loop.removeCallbacks(helloCheck)
+                connectedAt = 0
+                backoff.reset()
+                connectSoon(0)
+                return
+            }
             ACTION_RECONNECT, ACTION_ACCESSIBILITY_CHANGED -> {
                 if (ws != null && LinkState.conn == LinkState.Conn.CONNECTED) sendHelloIfChanged()
                 else { backoff.reset(); connectSoon(0) }
@@ -183,7 +191,7 @@ class LinkService : Service() {
                         return
                     }
                     "unpair" -> {
-                        loop.post { if (gen == generation) { config.forget(); shutdown("revoked") } }
+                        loop.post { if (gen == generation) revoked() }
                         return
                     }
                 }
@@ -238,13 +246,22 @@ class LinkService : Service() {
         connectedAt = 0
         if (revoked) {
             Log.i(TAG, "token refused by the server ($why): forgetting the pairing")
-            config.forget()
-            shutdown("revoked")
+            revoked()
             return
         }
         if (stopped) return
         LinkState.set(LinkState.Conn.OFFLINE, why)
         connectSoon(backoff.next())
+    }
+
+    /** This server removed the phone: forget it; another saved server, if any, takes its place at once. */
+    private fun revoked() {
+        if (!config.forget()) { shutdown("revoked"); return }
+        closeSocket()
+        loop.removeCallbacks(helloCheck)
+        connectedAt = 0
+        backoff.reset()
+        connectSoon(0)
     }
 
     private fun connectSoon(ms: Long) {
@@ -440,6 +457,7 @@ class LinkService : Service() {
         const val ACTION_RESUME = "com.harnessmaxxing.link.RESUME"
         const val ACTION_FORGET = "com.harnessmaxxing.link.FORGET"
         const val ACTION_RECONNECT = "com.harnessmaxxing.link.RECONNECT"
+        const val ACTION_SWITCH = "com.harnessmaxxing.link.SWITCH"
         const val ACTION_ACCESSIBILITY_CHANGED = "com.harnessmaxxing.link.ACCESSIBILITY"
         private const val MAX_WAITING = 16
         private val COMMANDS = setOf("shot", "input", "tree", "tap_node", "set_text", "apps", "open")

@@ -4,6 +4,8 @@
 
     <!-- The link to the Harness server (pairing request + websocket). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Reconnect at once when the network changes (Wi-Fi <-> mobile): registerDefaultNetworkCallback needs it. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The service that keeps the link open, with its permanent notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

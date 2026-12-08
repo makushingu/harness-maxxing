@@ -162,6 +162,22 @@ def test_a_message_after_a_settings_change_starts_a_new_process(client, topic, m
     assert not any(e.get("same") for e in all_events(client, sid) if e["type"] == "init")   # the task was cut
 
 
+def test_a_steer_after_a_settings_change_starts_a_new_process(client, topic, mx, monkeypatch):
+    """A steered message neither: Plan mode turned on during the turn, it never reaches the process that runs
+    without it."""
+    from maxxing.sessions import store
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "4")
+    sid = client.post("/api/sessions", json={"path": topic, "message": "SLOW BGTASK:keep long job"}).json()["id"]
+    wait_for(lambda: _bg_started(mx, sid), 10)
+    store.update(sid, plan_mode=True)
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "also check X NOTOOL"})
+    assert client.post(f"/api/sessions/{sid}/steer").json()["interrupted"] is True
+    wait_idle(client, sid, 30)
+    c = calls(mx)
+    assert [x.get("continued", False) for x in c] == [False, False]                  # a new process
+    assert c[1]["argv"][c[1]["argv"].index("--permission-mode") + 1] == "plan"
+
+
 def _own_turn_started_another(mx, sid: str) -> bool:
     raw = _raw(mx, sid)
     return any(e["type"] == "task" and e.get("id") == "bg_two" and "kind" in e for e in raw) \

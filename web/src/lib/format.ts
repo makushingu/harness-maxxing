@@ -21,7 +21,8 @@ export function fmtBytes(n: number | null | undefined): string {
     v /= 1024
     i++
   }
-  return `${Math.abs(v) >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
+  // Whole from 10 up, judged on the shown value too: 9.96 KB would read "10.0 KB".
+  return `${Math.round(Math.abs(v) * 10) >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`
 }
 
 export function fmtDuration(seconds: number | null | undefined): string {

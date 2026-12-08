@@ -26,14 +26,16 @@ async def get_prompt(agent: str = "other"):
 async def upload(file: UploadFile = File(...)):
     uid, dest = importer.new_upload()
     size = 0
-    with open(dest, "wb") as f:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                f.close()
-                dest.unlink(missing_ok=True)
-                raise HTTPException(413, detail={"error": "too_big", "message": "The zip is larger than 600 MB"})
-            f.write(chunk)
+    try:
+        with open(dest, "wb") as f:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, detail={"error": "too_big", "message": "The zip is larger than 600 MB"})
+                f.write(chunk)
+    except BaseException:                                # too big, a full disk, a client gone: no half zip left
+        dest.unlink(missing_ok=True)
+        raise
     try:
         plan = await asyncio.to_thread(importer.inspect, dest)
     except importer.ImportFailed as e:

@@ -279,6 +279,14 @@ class _Log:
             self.f.close()
 
 
+def _env() -> dict[str, str]:
+    """The server's own environment minus what the command has no use for (keys, tokens): the terminal's list."""
+    keep = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "TZ")
+    env = {k: os.environ[k] for k in keep if k in os.environ}
+    env.setdefault("LANG", "C.UTF-8")
+    return env
+
+
 def _run(folder: Path, cmd: str, base: dict) -> None:
     key, state, code, out = _key(folder), "failed", None, None
     token = base.get("token") or secrets.token_hex(8)
@@ -290,7 +298,7 @@ def _run(folder: Path, cmd: str, base: dict) -> None:
             return
         p = subprocess.Popen(["/bin/sh", "-c", cmd], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True,
-                             env={**os.environ, "CI": "1", MARK: token})
+                             env={**_env(), "CI": "1", MARK: token})
         _running[key] = p
         if key in _stop_wanted:                      # Stop came while it was being launched
             _kill(p, token)

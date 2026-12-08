@@ -105,6 +105,9 @@ def test_not_for_a_session_of_the_owner_nor_when_off_nor_another_level(client, t
     model.answers = [{"proposals": [{"level": "nowhere", "action": "add", "text": "x"},
                                     {"level": "agent", "action": "run", "text": "x"}, "junk"]}]
     assert mr.after_run(_session(A, "agent")) == [] and not _events()
+    for lvl in ("global", "project", "topic"):                              # an agent's run: its own memory only
+        model.answers = [_bullet(level=lvl)]
+        assert mr.after_run(_session(A, "agent")) == []
 
 
 SKILL = {"skills": [{"name": "New Product Sheet!", "description": 'Creates a "fiche".', "sessions": 3,
@@ -421,6 +424,43 @@ def test_a_skill_is_never_written_outside_the_workspace(mx):
     assert not (config.workspace().parent / "escape").exists()
     f = mr.write_skill("projects/acme/topics/blog", skill)
     assert f == config.workspace() / "projects/acme/topics/blog/.claude/skills/evil/SKILL.md" and f.is_file()
+
+
+def test_a_memory_turned_into_a_link_is_never_read_nor_written(mx, tmp_path):
+    """The review runs outside any sandbox: a memory.md made a symbolic link (to a file outside, or another memory)
+    is left out of the levels, never sent to the model, never written, and no folder is created for a missing one."""
+    ws = config.workspace()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("SECRET=1\n")
+    topic = ws / T
+    topic.mkdir(parents=True, exist_ok=True)
+    (topic / "memory.md").symlink_to(outside)
+    assert "topic" not in mr.levels(T) and "global" in mr.levels(T)
+    assert mr._read(topic / "memory.md") == "" and mr._whole(topic / "memory.md") == ""
+    assert mr.apply(_stored(path=T, level="topic")) == "no memory file at this level"
+    assert outside.read_text() == "SECRET=1\n"
+    (topic / "memory.md").unlink()
+    (topic / "agents").mkdir(exist_ok=True)
+    (topic / "agents" / "writer").symlink_to(tmp_path, target_is_directory=True)     # a linked folder on the way
+    assert "agent" not in mr.levels(A)
+    assert not any(k in mr.levels("projects/../../x/topics/y") for k in ("project", "topic"))
+    assert mr.apply(_stored(path="projects/ghost/topics/none", level="topic")) == "no memory file at this level"
+    assert not (ws / "projects" / "ghost").exists()
+    assert not (tmp_path / "memory.md").exists()
+
+
+def test_no_secret_is_written_and_a_missing_bullet_is_not_applied(client, topic, model):
+    _agent(client)
+    key = "sk-" + "a1B2" * 8
+    model.answers = [_bullet(f"Use the key {key} for the report.")]
+    new = mr.after_run(_session(A, "agent"))
+    assert new and key not in new[0]["text"] and "<redacted>" in new[0]["text"]
+    mem = config.workspace() / "memory.md"
+    mem.write_text("# Memory\n\n- Keep me.\n")
+    pid = _stored(action="remove", old="Not there.")
+    assert mr.apply(pid) == "old bullet not found"
+    assert mem.read_text() == "# Memory\n\n- Keep me.\n"
+    assert next(x for x in mr.load() if x["id"] == pid)["state"] == "rejected"
 
 
 def _store_on_next_load(monkeypatch, armed: list, threads: list) -> None:

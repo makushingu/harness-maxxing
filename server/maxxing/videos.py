@@ -114,8 +114,8 @@ def _rotation(s: dict) -> int:
 
 
 def probe(p: Path) -> dict:
-    """{width, height, codec, bitrate, duration, fps, has_audio, rotation} of the first video stream (cached per file
-    version; `width` / `height` as coded, `rotation` 90 / 270 = shown sideways)."""
+    """{width, height, codec, bitrate, duration, fps, has_audio, audio_bitrate, rotation} of the first video stream
+    (cached per file version; `audio_bitrate` 0 = unknown; `width` / `height` as coded, `rotation` 90 / 270 = shown sideways)."""
     key = _ident(p)
     with _lock:
         hit = _fresh(key)
@@ -187,6 +187,7 @@ def _probe(p: Path) -> dict:
     if not s.get("height"):
         raise VideoError("no video stream")
     fmt = data.get("format") or {}
+    a = next((x for x in streams if x.get("codec_type") == "audio"), {})
     num, _, den = str(s.get("avg_frame_rate") or "0/1").partition("/")
     try:
         fps = round(float(num) / float(den or 1), 2)
@@ -195,7 +196,7 @@ def _probe(p: Path) -> dict:
     info = {"width": int(s.get("width") or 0), "height": int(s["height"]), "codec": s.get("codec_name") or "",
             "bitrate": int(fmt.get("bit_rate") or s.get("bit_rate") or 0),
             "duration": float(fmt.get("duration") or 0), "fps": fps,
-            "has_audio": any(x.get("codec_type") == "audio" for x in streams), "rotation": _rotation(s)}
+            "has_audio": bool(a), "audio_bitrate": int(a.get("bit_rate") or 0), "rotation": _rotation(s)}
     return info
 
 
@@ -253,30 +254,35 @@ def prepare(p: Path, q: int) -> dict:
             if sum(j.get("state") == "queued" for j in _jobs.values()) >= MAX_QUEUED:
                 raise VideoError("Too many video copies are waiting - try again in a moment")
             _jobs[key] = {"state": "queued", "progress": 0.0}
-            _pool.submit(_encode, p, q, dest, key, info["duration"], info.get("bitrate") or 0, short_side(info))
+            _pool.submit(_encode, p, q, dest, key, info["duration"], info.get("bitrate") or 0, short_side(info),
+                         info.get("audio_bitrate") or 0)
     return status(p)
 
 
-def _rate_cap(q: int, src_bps: int, src_short: int) -> tuple[str, str]:
-    """-maxrate and -bufsize of the copy at `q`: never above the source's bitrate scaled by area (a copy heavier
-    than its original saves nothing, and Auto stepping down after a stall would skip it), at least 300 kbit/s."""
+def _rate_cap(q: int, src_bps: int, src_short: int, audio_bps: int = 0) -> tuple[str, str]:
+    """-maxrate and -bufsize of the copy at `q`: never above the source's video bitrate (`src_bps` counts the sound
+    too, -maxrate only the picture) scaled by area (a copy heavier than its original saves nothing, and Auto stepping
+    down after a stall would skip it), at least 300 kbit/s - or half the source's video bitrate when that is lower."""
     if src_bps <= 0 or src_short <= 0:
         return MAXRATE[q], BUFSIZE[q]
+    video = src_bps - audio_bps if 0 < audio_bps < src_bps else src_bps
     top = int(float(MAXRATE[q].rstrip("kM")) * (1e6 if MAXRATE[q].endswith("M") else 1e3))
-    k = max(300, min(top, int(src_bps * (q / src_short) ** 2)) // 1000)
+    k = max(1, max(min(300_000, video // 2), min(top, int(video * (q / src_short) ** 2))) // 1000)
     return (MAXRATE[q], BUFSIZE[q]) if k * 1000 >= top else (f"{k}k", f"{2 * k}k")
 
 
-def encode_args(src: Path, q: int, part: Path, src_bps: int = 0, src_short: int = 0) -> list[str]:
+def encode_args(src: Path, q: int, part: Path, src_bps: int = 0, src_short: int = 0, audio_bps: int = 0) -> list[str]:
     """The ffmpeg command making the copy whose short side is `q` into `part` (ffmpeg rotates the frames first, so
-    `iw` / `ih` are as shown). `src_bps` / `src_short`: the source's bitrate and short side (0 = unknown)."""
-    maxrate, bufsize = _rate_cap(q, src_bps, src_short)
+    `iw` / `ih` are as shown). `src_bps` / `src_short` / `audio_bps`: the source's bitrate, short side and sound
+    bitrate (0 = unknown): the sound is never given more than it had."""
+    maxrate, bufsize = _rate_cap(q, src_bps, src_short, audio_bps)
+    abr = f"{max(16, min(128, audio_bps // 1000))}k" if audio_bps > 0 else "128k"
     nice = shutil.which("nice")
     return [*([nice, "-n", "10"] if nice else []), shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-y",
             "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS, "-i", str(src),
             "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"scale='if(gt(iw,ih),-2,{q})':'if(gt(iw,ih),{q},-2)'", "-c:v", "libx264", "-preset", ENCODE_PRESET,
             "-crf", ENCODE_CRF, "-maxrate", maxrate, "-bufsize", bufsize, "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", "-threads", "2",
+            "-c:a", "aac", "-b:a", abr, "-ac", "2", "-movflags", "+faststart", "-threads", "2",
             "-progress", "pipe:1", "-nostats", str(part)]
 
 
@@ -292,11 +298,12 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-def _encode(src: Path, q: int, dest: Path, key: str, duration: float, src_bps: int = 0, src_short: int = 0) -> None:
+def _encode(src: Path, q: int, dest: Path, key: str, duration: float, src_bps: int = 0, src_short: int = 0,
+            audio_bps: int = 0) -> None:
     with _lock:
         _jobs[key] = {"state": "running", "progress": 0.0}
     part = dest.with_suffix(".part.mp4")
-    cmd = encode_args(src, q, part, src_bps, src_short)
+    cmd = encode_args(src, q, part, src_bps, src_short, audio_bps)
     err = ""
     # stderr to a file, not a pipe: a broken source can print more than a pipe holds while we read stdout, and
     # ffmpeg would then wait for us forever (the one encode slot taken for hours)
@@ -325,6 +332,9 @@ def _encode(src: Path, q: int, dest: Path, key: str, duration: float, src_bps: i
         if proc.returncode == -signal.SIGKILL:
             err = f"ffmpeg took longer than {ENCODE_TIMEOUT_S} s"
         if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
+            if part.stat().st_size >= src.stat().st_size:
+                # a copy as heavy as its original saves nothing: the player keeps the original (state error)
+                raise VideoError("the copy is not lighter than the original")
             part.replace(dest)
             dest.chmod(0o600)
             with _lock:

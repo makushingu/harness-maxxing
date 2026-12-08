@@ -864,7 +864,7 @@ def test_settings_mcp_servers_reach_codex_with_claudes_sign_in_or_are_marked(cli
 @needs_bwrap
 def test_codex_hides_the_secrets_in_sandbox_mode_only_and_says_so_once(client, topic, cx, mx):
     """Codex has no rules to refuse a file with: "Protect the secrets" is applied by the walls of Sandbox mode (a `cat`
-    gets nothing while its `maxxing` runs outside and still sees the keys) and by nothing else - a plain session runs
+    gets nothing; its `maxxing` runs outside, the topic's short list only) and by nothing else - a plain session runs
     with the engine as it is, and the first turn says so (once)."""
     _openai()
     cat = f"SHELL: cat {mx['state']}/secrets.json; echo; maxxing keys list"
@@ -883,7 +883,8 @@ def test_codex_hides_the_secrets_in_sandbox_mode_only_and_says_so_once(client, t
     done = wait_idle(client, s["id"])
     assert done["state"] == "idle", _notes(client, s["id"])
     said = "".join(_texts(client, s["id"]))
-    assert "sk-openai-test" not in said and "MY_OPENAI" in said, said              # hidden from it, seen by its CLI
+    assert "sk-openai-test" not in said and "MY_OPENAI" not in said, said          # hidden from it
+    assert "`maxxing keys list` is not allowed in a sandboxed topic" in said        # its CLI: TOPIC_CLI only
     assert note not in _notes(client, s["id"])
 
 

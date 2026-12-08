@@ -38,6 +38,7 @@ def test_search_finds_a_past_session_and_the_archive(client, mx, capsys, monkeyp
     out = _run(capsys, "bucket", "--in", T)
     assert "Deploy day" in out and "Shop" not in out and other[:8] not in out
     assert "acme-prod-media" in _run(capsys, "bucket", "--session", sid[:8])
+    assert cmd_search._in_session("bucket", "%", 5) == []                          # an id, not a pattern
     rows = json.loads(_run(capsys, "production", "bucket", "--json"))
     assert rows and rows[0]["kind"] == "session"
     monkeypatch.setenv("MAXXING_SESSION", sid)                                      # never the session that asks

@@ -388,3 +388,39 @@ def test_known_windows_ignores_an_infinite_huge_or_bool_window(client, mx):
     assert store.window_for({"model": "inf", "context_window": 1000}, {}) == 1000
     store.record_windows({"a": float("inf"), "b": True, "c": 400000})
     assert store.known_windows() == {"ok": 200000, "c": 400000}
+
+
+def test_an_older_session_counted_again_fixes_its_days_too(client, mx):
+    """_recount took the tokens again from the log but left `days` with the last result of each steered turn."""
+    when = 1_764_590_400                              # 2025-12-01 12:00 UTC
+    m = store.new_meta("projects/acme/topics/blog", "Old days")
+    store.create(m)
+    with open(store.log_path(m["id"]), "a") as f:
+        for u in ({"input_tokens": 0, "output_tokens": 50}, {"input_tokens": 0, "output_tokens": 100}):
+            f.write(json.dumps({"type": "result", "total_cost_usd": 0.01, "usage": u, "mx_at": when}) + "\n")
+    day = store.day_of(when)
+    with store.edit(m["id"]) as cur:                  # what the counters said: the last result only
+        cur["tokens"], cur["turns"] = {"input": 0, "output": 100, "cache_read": 0, "cache_write": 0}, 1
+        cur["days"] = {day: {"tokens": 100, "cost": 0.01}}
+        cur.pop("tokens_v", None)
+    client.get("/api/stats/tokens?force=1")
+    after = store.read(m["id"])
+    assert after["tokens"]["output"] == 150
+    assert after["days"][day]["tokens"] == 150
+
+
+def test_a_result_dated_out_of_range_in_an_older_log_does_not_break_the_usage_page(client, mx):
+    """_scan_log took the day of any finite `at`: 1e300 raised OverflowError on every call (tokens_v never saved)."""
+    m = store.new_meta("projects/acme/topics/blog", "Bad date")
+    store.create(m)
+    with open(store.log_path(m["id"]), "a") as f:
+        for at in (1e300, -1e300, 1_764_590_400):
+            f.write(json.dumps({"type": "result", "usage": {"input_tokens": 0, "output_tokens": 10}, "mx_at": at}) + "\n")
+    with store.edit(m["id"]) as cur:
+        cur["days"] = {store.day_of(1_764_590_400): {"tokens": 0, "cost": 0.0}}
+        cur.pop("tokens_v", None)
+    r = client.get("/api/stats/tokens?force=1")
+    assert r.status_code == 200
+    after = store.read(m["id"])
+    assert after["tokens"]["output"] == 30
+    assert after["days"][store.day_of(1_764_590_400)]["tokens"] == 10

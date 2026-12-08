@@ -274,6 +274,90 @@ def test_a_helper_follows_an_import_only_where_the_turn_could_read(mx, tmp_path)
     assert helper.imported_files(str(topic)) == got + [str(topic / "private" / "notes.md"), str(topic / "denied.md")]
 
 
+def test_a_helper_reads_the_folders_claude_md_only_as_a_file_the_turn_could_read(mx, tmp_path):
+    """The folder's CLAUDE.md is the turn's to write: a link to a file outside the workspace, a FIFO or a huge file
+    put there never reach the model's instructions nor block the helper."""
+    import os
+    from maxxing import config
+    from maxxing.engines import helper
+    topic = Path(config.workspace()) / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    md = topic / "CLAUDE.md"
+    md.write_text("# Blog")
+    assert helper.own_text(str(md), str(topic)) == "# Blog"
+    md.unlink()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("host secret")
+    md.symlink_to(outside)
+    assert helper.own_text(str(md), str(topic)) is None
+    md.unlink()
+    os.mkfifo(md)
+    assert helper.own_text(str(md), str(topic)) is None              # returns at once (never waits for a writer)
+    md.unlink()
+    md.write_text("x" * (helper.IMPORT_MAX + 10))
+    assert len(helper.own_text(str(md), str(topic))) == helper.IMPORT_MAX
+
+
+def test_a_helper_reads_the_folders_claude_md_only_as_a_regular_file_of_the_workspace(mx, tmp_path):
+    """The folder's CLAUDE.md made a link to a file out of the workspace, or to a device or a pipe: nothing is read
+    (a helper reads it outside the engine's walls); a link inside the workspace is still followed."""
+    import os
+    from maxxing import config
+    from maxxing.engines import helper
+    ws = Path(config.workspace())
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside")
+    md = topic / "CLAUDE.md"
+    for target in (outside, Path("/dev/zero")):
+        md.symlink_to(target)
+        assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) is None and helper.imported_files(str(topic)) == []
+        md.unlink()
+    os.mkfifo(tmp_path / "fifo")
+    (ws / "fifo").symlink_to(tmp_path / "fifo")
+    md.symlink_to(ws / "fifo")
+    assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) is None
+    md.unlink()
+    (ws / "AGENTS.md").write_text("# Shared rules")
+    md.symlink_to(ws / "AGENTS.md")
+    assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) == "# Shared rules"
+
+
+def test_a_helper_never_reads_an_import_swapped_for_a_link_after_the_check(mx, tmp_path, monkeypatch):
+    """An import is checked, then read: a file swapped for a link to a file out of the workspace in between is not
+    read through the link (Codex gets nothing of it), and a name that breaks the check is skipped, not raised."""
+    from maxxing import config
+    from maxxing.engines import codex, helper
+    ws = Path(config.workspace())
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / "memory.md").write_text("facts")
+    (topic / "CLAUDE.md").write_text("# Blog\n@memory.md\n")
+    secret = tmp_path / "secret.md"
+    secret.write_text("TOP-SECRET")
+    real = helper.imported_files
+
+    def check_then_swap(cwd, policy=None):
+        got = real(cwd, policy)
+        assert got == [str(topic / "memory.md")]
+        (topic / "memory.md").unlink()
+        (topic / "memory.md").symlink_to(secret)
+        return got
+    monkeypatch.setattr(helper, "imported_files", check_then_swap)
+    monkeypatch.setattr(helper, "servers_of", lambda run: {})
+    monkeypatch.setattr(codex.skills, "catalogue", lambda cwd: "")
+    run = helper.Run(eng=codex, spec=C.TurnSpec(session="s", cwd=str(topic), thread="t"), cwd=str(topic), tid="t",
+                     model="")
+    text = codex.instructions(run)
+    assert "# Blog" in text and "TOP-SECRET" not in text
+    assert helper.read_import(str(topic / "memory.md")) is None
+    monkeypatch.setattr(helper, "imported_files", real)
+    (topic / "loop.md").symlink_to(topic / "loop.md")
+    (topic / "CLAUDE.md").write_text("# Blog\n@loop.md\n@bad\x00name.md\n")
+    assert helper.imported_files(str(topic)) == []
+
+
 def test_a_helper_turn_ends_with_a_result_when_the_engine_says_what_it_cannot_read(tmp_path):
     """A translator that raises on an event, or a CLI that prints broken characters, never ends the helper without
     a `result`: the engine is killed and the turn is an error that says why."""

@@ -179,3 +179,55 @@ def test_nothing_is_written_to_an_ended_terminal_whose_descriptor_was_reused(tmp
         os.close(t.fd)
         os.close(w)
     assert other.read_bytes() == b""
+
+
+def test_a_write_waiting_on_a_full_terminal_never_reaches_the_file_that_reuses_its_number(tmp_path):
+    """The shell ends while a write waits (the pty is full): the descriptor is closed under the terminal's lock and
+    the waiting write stops, even when the number now belongs to another file."""
+    import threading
+    r, w = os.pipe()
+    os.set_blocking(w, False)
+    try:
+        while True:
+            os.write(w, b"x" * 65536)
+    except BlockingIOError:
+        pass
+    t = terminal.Term(id="t2", cwd=str(tmp_path), pid=0, fd=w, started=time.time(), title="x")
+    th = threading.Thread(target=terminal.write, args=(t, b"typed while full"))
+    th.start()
+    time.sleep(0.1)                                    # the write is in its retry loop
+    terminal._ended(t)
+    other = tmp_path / "other.txt"
+    fd = os.open(other, os.O_WRONLY | os.O_CREAT)      # most likely the number the pty had
+    os.close(r)
+    try:
+        th.join(5)
+    finally:
+        os.close(fd)
+    assert t.fd == -1 and t.exit == 0 and other.read_bytes() == b""
+
+
+def test_a_browser_that_does_not_read_is_dropped_not_buffered(tmp_path):
+    import asyncio
+    r, w = os.pipe()
+    os.write(w, b"output")
+    t = terminal.Term(id="t3", cwd=str(tmp_path), pid=0, fd=r, started=time.time(), title="x")
+    q = asyncio.Queue(maxsize=1)
+    q.put_nowait(b"unread")
+    t.listeners.add(q)
+    try:
+        terminal._readable(t)
+    finally:
+        os.close(r)
+        os.close(w)
+    assert q not in t.listeners and q.get_nowait() == terminal.SLOW and bytes(t.buf) == b"output"
+
+
+def test_no_token_once_the_terminal_is_off(on, term_env):
+    tid = on.post("/api/term", json={"cwd": str(term_env["files"])}).json()["id"]
+    from maxxing import config
+    config.update_config(code_mode=False)
+    with pytest.raises(terminal.TermError):
+        terminal.token(tid)
+    with pytest.raises(terminal.TermError):
+        terminal.take_token(tid, "x")

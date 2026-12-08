@@ -210,6 +210,10 @@ func testLog(f string, a ...any) {
 }
 
 func startAgent(t *testing.T, dir string, tr *Trailer, be backend) chan int {
+	return startAgentWith(t, dir, tr, be, nil)
+}
+
+func startAgentWith(t *testing.T, dir string, tr *Trailer, be backend, opts func(*runOpts)) chan int {
 	if !strings.Contains(t.Name(), "Functions") { // models are on by default: never find the test machine's own
 		oldKnown := knownModelServers
 		knownModelServers = nil
@@ -223,7 +227,11 @@ func startAgent(t *testing.T, dir string, tr *Trailer, be backend) chan int {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		res <- runAgent(ctx, runOpts{dir: dir, trailer: tr, logf: testLog, be: be})
+		o := runOpts{dir: dir, trailer: tr, logf: testLog, be: be}
+		if opts != nil {
+			opts(&o)
+		}
+		res <- runAgent(ctx, o)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -500,22 +508,22 @@ func TestViewOnly(t *testing.T) {
 	}
 }
 
-func TestReplacePairing(t *testing.T) {
+func TestAddPairing(t *testing.T) {
 	fs := newFakeServer(t)
 	dir := filepath.Join(t.TempDir(), "cfg")
 	saved := &Config{Server: "http://127.0.0.1:1", DeviceID: "old", Token: "old", PairedCode: "OLD"}
 	say := func(lineKind, string) {}
 	tr := &Trailer{Server: fs.URL, Code: "GOOD"}
-	if !replaceOK(runOpts{}, nil, tr, say) || !replaceOK(runOpts{}, &Config{Server: fs.URL}, tr, say) {
+	if !addOK(runOpts{}, nil, tr, say) || !addOK(runOpts{}, []*Config{{Server: fs.URL}}, tr, say) {
 		t.Fatal("first pairing / same server must not ask")
 	}
 	asked := ""
 	yes := func(q string) bool { asked = q; return true }
 	no := func(string) bool { return false }
-	if replaceOK(runOpts{}, saved, tr, say) || replaceOK(runOpts{confirm: no}, saved, tr, say) {
-		t.Fatal("another server replaced without a yes")
+	if addOK(runOpts{}, []*Config{saved}, tr, say) || addOK(runOpts{confirm: no}, []*Config{saved}, tr, say) {
+		t.Fatal("another server added without a yes")
 	}
-	if !replaceOK(runOpts{confirm: yes}, saved, tr, say) || !strings.Contains(asked, hostOf(fs.URL)) {
+	if !addOK(runOpts{confirm: yes}, []*Config{saved}, tr, say) || !strings.Contains(asked, hostOf(fs.URL)) {
 		t.Fatalf("yes not honoured, asked %q", asked)
 	}
 
@@ -528,5 +536,80 @@ func TestReplacePairing(t *testing.T) {
 	}
 	if cfg, _ := loadConfig(dir); cfg == nil || cfg.Token != "old" {
 		t.Fatalf("saved pairing replaced: %+v", cfg)
+	}
+}
+
+func TestOneMoreServerKeepsTheOthers(t *testing.T) {
+	fs := newFakeServer(t)
+	dir := filepath.Join(t.TempDir(), "cfg")
+	saved := &Config{Server: "http://127.0.0.1:1", DeviceID: "old", Token: "old", PairedCode: "OLD"}
+	saveConfig(dir, saved) // paired by an older version: config.json only
+	startAgentWith(t, dir, &Trailer{Server: fs.URL, Code: "GOOD"}, newFakeBackend(), func(o *runOpts) {
+		o.confirm = func(string) bool { return true }
+		o.choose = func([]*Config) *Config { t.Error("asked to choose right after pairing"); return nil }
+	})
+	select {
+	case <-fs.conns:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not connected to the new server")
+	}
+	if cfg, _ := loadConfig(dir); cfg == nil || cfg.Server != fs.URL {
+		t.Fatalf("in use: %+v", cfg)
+	}
+	if l := loadPairings(dir); len(l) != 2 || l[0].Server != fs.URL || l[1].Token != "old" {
+		t.Fatalf("saved: %+v", l)
+	}
+}
+
+func TestChooseAmongSavedServers(t *testing.T) {
+	fs := newFakeServer(t)
+	dir := filepath.Join(t.TempDir(), "cfg")
+	other := &Config{Server: "http://127.0.0.1:1", DeviceID: "o", Token: "o"}
+	usePairing(dir, &Config{Server: fs.URL, DeviceID: "dev1", Token: "tok1"})
+	usePairing(dir, other) // the last one used: listed first
+	var shown []*Config
+	startAgentWith(t, dir, nil, newFakeBackend(), func(o *runOpts) {
+		o.choose = func(l []*Config) *Config { shown = l; return l[1] }
+	})
+	select {
+	case <-fs.conns:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the chosen server was not used")
+	}
+	if len(shown) != 2 || shown[0].Server != other.Server {
+		t.Fatalf("choice offered: %+v", shown)
+	}
+	if cfg, _ := loadConfig(dir); cfg == nil || cfg.Server != fs.URL {
+		t.Fatalf("choice not remembered: %+v", cfg)
+	}
+}
+
+func TestPairingList(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cfg")
+	a := &Config{Server: "https://a.example.com", DeviceID: "a", Token: "ta"}
+	b := &Config{Server: "https://b.example.com", DeviceID: "b", Token: "tb"}
+	usePairing(dir, a)
+	usePairing(dir, b)
+	usePairing(dir, &Config{Server: "https://a.example.com", DeviceID: "a2", Token: "ta2"}) // new code, same server
+	l := loadPairings(dir)
+	if len(l) != 2 || l[0].Token != "ta2" || l[1].Server != b.Server {
+		t.Fatalf("list: %+v", l)
+	}
+	if findPairing(l, "2") != l[1] || findPairing(l, "B.example.com") != l[1] || findPairing(l, "https://a.example.com/") != l[0] ||
+		findPairing(l, "3") != nil || findPairing(l, "") != nil {
+		t.Fatal("findPairing")
+	}
+	left, err := forgetPairing(dir, "https://a.example.com")
+	if err != nil || len(left) != 1 {
+		t.Fatalf("forget: %v %+v", err, left)
+	}
+	if cfg, _ := loadConfig(dir); cfg == nil || cfg.Server != b.Server {
+		t.Fatalf("the next one must take its place: %+v", cfg)
+	}
+	if left, _ = forgetPairing(dir, b.Server); len(left) != 0 {
+		t.Fatal("not empty")
+	}
+	if cfg, _ := loadConfig(dir); cfg != nil {
+		t.Fatal("config.json left")
 	}
 }

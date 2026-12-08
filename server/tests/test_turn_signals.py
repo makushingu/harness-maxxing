@@ -66,6 +66,23 @@ def test_stop_never_signals_the_pid_of_a_dead_runner(mx):
         victim.wait()
 
 
+@pytest.mark.parametrize("how", ["inject", "steer"])
+def test_inject_and_steer_never_signal_a_pid_without_the_run_lock(mx, how):
+    """Within the spawn grace the runner may already be dead and its pid reused: only the run lock counts."""
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        meta = store.new_meta("", "stale")
+        meta.update(state="running", pid=victim.pid, spawned_at=time.time(), turn_id="t1",
+                    runner_caps=["inject", "steer"], queue=[{"text": "more", "attachments": []}])
+        store.create(meta)
+        getattr(service, how)(meta["id"])
+        time.sleep(0.3)
+        assert victim.poll() is None, f"{how}() signalled a process that does not hold the run lock"
+    finally:
+        victim.kill()
+        victim.wait()
+
+
 def test_a_new_runner_does_not_inherit_the_dead_runners_pid(mx, monkeypatch):
     """Queuing a message to a session whose runner died clears the stale pid while the new runner starts."""
     monkeypatch.setattr(service, "_spawn", lambda sid: None)       # observe the meta before the runner pops

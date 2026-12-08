@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var config: Config
     private val refresh: () -> Unit = { render() }
     @Volatile private var pairing = false
+    private var adding = false     // "Add another Harness": the pairing card shows while paired
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,15 +65,23 @@ class MainActivity : AppCompatActivity() {
             config.paused = !config.paused
             render()
         }
+        findViewById<Button>(R.id.switch_button).setOnClickListener { chooseServer() }
+        findViewById<Button>(R.id.add_button).setOnClickListener {
+            adding = !adding
+            render()
+        }
         findViewById<Button>(R.id.forget_button).setOnClickListener {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.forget_title)
                 .setMessage(R.string.forget_text)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.forget_confirm) { _, _ ->
-                    config.forget()
-                    stopService(Intent(this, LinkService::class.java))
-                    LinkState.set(LinkState.Conn.NOT_PAIRED, null)
+                    if (config.forget()) {
+                        LinkService.start(this, LinkService.ACTION_SWITCH)   // the next saved server
+                    } else {
+                        stopService(Intent(this, LinkService::class.java))
+                        LinkState.set(LinkState.Conn.NOT_PAIRED, null)
+                    }
                     render()
                 }
                 .show()
@@ -88,7 +97,31 @@ class MainActivity : AppCompatActivity() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         findViewById<TextView>(R.id.terminal_line).text = getString(R.string.terminal_line, version)
 
+        // Several servers saved: ask which one at each launch (not on a rotation, not on a pairing link)
+        if (savedInstanceState == null && intent?.data == null && config.servers.size > 1) chooseServer()
         handleLink(intent)
+    }
+
+    /** The saved servers, the one in use first: the one picked becomes the one Claude uses. */
+    private fun chooseServer() {
+        val list = config.servers
+        if (list.size < 2) return
+        val names = list.mapIndexed { i, s ->
+            val host = PairLink.host(s.server)
+            if (i == 0) getString(R.string.choose_last, host) else host
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.choose_title)
+            .setItems(names) { _, i ->
+                val s = list[i]
+                if (s.server != config.server) {
+                    config.use(s)
+                    LinkService.start(this, LinkService.ACTION_SWITCH)
+                    Toast.makeText(this, getString(R.string.switched, PairLink.host(s.server)), Toast.LENGTH_SHORT).show()
+                }
+                render()
+            }
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,7 +189,8 @@ class MainActivity : AppCompatActivity() {
                 button.setText(R.string.pair_button)
                 val message = when (r) {
                     Pairing.Result.Ok -> {
-                        LinkService.start(this)
+                        adding = false
+                        LinkService.start(this, LinkService.ACTION_SWITCH)
                         getString(R.string.pair_ok)
                     }
                     is Pairing.Result.Failed -> {
@@ -216,7 +250,8 @@ class MainActivity : AppCompatActivity() {
         val needNotif = Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         findViewById<View>(R.id.notifications_button).visibility = if (needNotif) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.pair_block).visibility = if (paired) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.pair_block).visibility = if (paired && !adding) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.switch_button).visibility = if (config.servers.size > 1) View.VISIBLE else View.GONE
         findViewById<View>(R.id.paired_block).visibility = if (paired) View.VISIBLE else View.GONE
         if (paired) {
             findViewById<TextView>(R.id.server_label).text = getString(R.string.server_label, config.server)

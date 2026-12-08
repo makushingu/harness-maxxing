@@ -36,7 +36,7 @@ DOCS_DIR = CODE / "docs" / "user"
 SKILLS_DIR = CODE / "skills"
 # A Claude model name as Claude Code takes it (alias, id, Bedrock / Vertex forms: `us.anthropic.…`, `…@20250929`,
 # `[1m]`): the one check of every model field (settings, agents).
-MODEL_RE = re.compile(r"[A-Za-z0-9._:\[\]/@-]{1,100}")
+MODEL_RE = re.compile(r"(?!.*(?:^|/)-)[A-Za-z0-9._:\[\]/@-]{1,100}")   # no part starts with "-" (an option)
 TEMPLATES_DIR = CODE / "templates"
 
 # Names tzdata ships that are not zones: `localtime` is a link to /etc/localtime, so `timedatectl set-timezone

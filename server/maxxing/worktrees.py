@@ -108,7 +108,7 @@ def set_prefs(repo: Path | str, **kw) -> dict:
 def check_prefix(prefix: str, repo: Path | None = None) -> str:
     prefix = (prefix or "").strip().strip("/")
     if prefix and (not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*", prefix) or ".." in prefix
-                   or len(prefix) > 40):
+                   or prefix.startswith("-") or len(prefix) > 40):
         raise GitError(400, "bad_prefix", "a prefix is letters, digits, '.', '_', '-' and '/' (like session or feat)")
     if any(c.startswith(".") or c.endswith((".lock", ".")) for c in prefix.split("/")):
         raise GitError(400, "bad_prefix", "a part of the prefix cannot start with '.' nor end with '.' or '.lock'")
@@ -503,6 +503,22 @@ def cwd_of(meta: dict) -> str | None:
     return str(p) if codediff._inside_root(p) else None
 
 
+def _on_origin(folder: Path, branch: str) -> bool:
+    """Whether `branch` exists on the copy's origin. Asked by URL from outside the repository: this runs by itself
+    (a title), and a repository's own config can name programs for a remote (core.sshCommand, uploadpack,
+    credential.helper, protocol.*.allow)."""
+    url = codediff._run(folder, "config", "--get", "remote.origin.url", check=False).stdout.strip()
+    if not url or url.startswith("-") or not url.isprintable():
+        return False
+    try:
+        r = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", url, f"refs/heads/{branch}"], cwd="/",
+                           capture_output=True, timeout=10,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"})
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
 def rename_for_title(sid: str, title: str) -> str | None:
     """The session got its title: its branch follows (`<prefix>/<slug>`), unless it was pushed or came from a
     pull request. Returns the new branch, or None."""
@@ -514,9 +530,7 @@ def rename_for_title(sid: str, title: str) -> str | None:
     folder = Path(wt["path"])
     try:
         head = codediff.repo_head(folder)
-        if head["upstream"] or head["branch"] != wt["branch"] or codediff._run(
-                folder, "ls-remote", "--exit-code", "--heads", "origin", wt["branch"], check=False,
-                timeout=10).returncode == 0:
+        if head["upstream"] or head["branch"] != wt["branch"] or _on_origin(folder, wt["branch"]):
             return None
         r = Path(wt["repo"])
         new = _free_branch(r, prefs(r)["prefix"], slug(title), keep=wt["branch"])

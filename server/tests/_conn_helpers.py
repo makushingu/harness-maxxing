@@ -366,6 +366,9 @@ class FakeService(types.ModuleType):
     def last_assistant_text(self, sid: str) -> str:
         return self.replies.get(sid, "")
 
+    def ended_turn_text(self, sid: str, at: float | None = None, died: bool = False) -> str:
+        return self.replies.get(sid, "")
+
     def last_user_message(self, sid: str) -> dict | None:
         mine = [m for m in self.sent if m["sid"] == sid]
         return {"type": "user", "text": mine[-1]["text"], "source": mine[-1]["source"]} if mine else None

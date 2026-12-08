@@ -13,6 +13,7 @@ import logging
 import os
 import queue
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -97,11 +98,17 @@ def _run(sid: str, jid: str, path: str) -> None:
 def _fix_duration(src: Path) -> None:
     """Browsers record WebM without a duration (the player shows 0:00 and cannot seek): remux it once, in place."""
     ff = voice.ffmpeg_bin()
-    if not ff or src.suffix.lower() != ".webm" or not src.is_file():
+    if not ff or src.suffix.lower() != ".webm" or src.is_symlink() or not src.is_file():
         return
-    tmp = src.with_name(f".{src.name}.remux.webm")
+    try:   # a new file of ours (O_EXCL), not a fixed name a link could already stand at
+        fd, name = tempfile.mkstemp(prefix=f".{src.name}.", suffix=".remux.webm", dir=src.parent)
+        os.close(fd)
+    except OSError:
+        return
+    tmp = Path(name)
     try:
-        r = subprocess.run([ff, "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-c", "copy", str(tmp)],
+        r = subprocess.run([ff, "-nostdin", "-loglevel", "error", "-y", "-protocol_whitelist", "file",
+                            "-format_whitelist", "matroska", "-i", str(src), "-c", "copy", "-f", "webm", str(tmp)],
                            capture_output=True, timeout=120)
         if r.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
             os.replace(tmp, src)

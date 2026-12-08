@@ -103,7 +103,7 @@ async def stream(ws: WebSocket, tid: str, token: str = ""):
         await ws.close(code=4403)
         return
     await ws.accept()
-    q: asyncio.Queue = asyncio.Queue()
+    q: asyncio.Queue = asyncio.Queue(maxsize=terminal.QUEUE_MAX)
     if t.buf:
         await ws.send_bytes(bytes(t.buf))
     t.listeners.add(q)
@@ -113,6 +113,9 @@ async def stream(ws: WebSocket, tid: str, token: str = ""):
             data = await q.get()
             if data is None:
                 await ws.close(code=4000)
+                return
+            if data == terminal.SLOW:              # fell behind: the browser reconnects and gets the replay
+                await ws.close(code=1013)
                 return
             await ws.send_bytes(data)
 

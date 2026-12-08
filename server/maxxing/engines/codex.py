@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
+from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
@@ -185,17 +185,13 @@ def instructions(run: "helper.Run") -> str:
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        own = Path(cwd) / "CLAUDE.md"
-        if not sandbox.unreadable(str(own), spec.policy):      # (a link to a file the turn may not read)
-            try:
-                parts.append(own.read_text(errors="replace"))
-            except OSError:
-                pass
+        own = helper.own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)   # (not a file the turn may not read)
+        if own is not None:
+            parts.append(own)
         for f in helper.imported_files(cwd, spec.policy):
-            try:
-                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
-            except OSError:
-                pass
+            text = helper.read_import(f)                        # never through a link put there since the check
+            if text is not None:
+                parts.append(f"<!-- {f} -->\n" + text)
     parts += [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         parts.append(skills.catalogue(cwd))                    # Harness's skills, read when a task matches
@@ -277,7 +273,8 @@ def setup(run: "helper.Run") -> dict[str, str]:
         except OSError:
             pass
     f = h / f"{profile_name(run.tid)}.config.toml"
-    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    f.unlink(missing_ok=True)       # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
     return {**env, **secrets}

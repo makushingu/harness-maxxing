@@ -563,7 +563,12 @@ class Core:
 
     async def _download(self, ch: Channel, f: Any, path: str, inc: Incoming) -> Path:
         sub = "voice" if f.voice else ch.id
-        folder = _topic_dir(path) / "attachments" / sub / time.strftime("%Y-%m")
+        top = _topic_dir(path) / "attachments"
+        folder = top / sub / time.strftime("%Y-%m")
+        for x in (top, top / sub, folder):           # never through a link a session of the topic made there
+            if x.is_symlink():
+                raise ValueError(f"{x.name} is a symbolic link")
+            x.mkdir(exist_ok=True)
         default = f"{'voice' if f.voice else 'file'}-{inc.msg_id or secrets.token_hex(3)}"
         dest = _unique(folder / _safe_name(f.name, _safe_name(default, "file")))
         try:

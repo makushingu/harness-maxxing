@@ -428,3 +428,22 @@ def test_a_workbook_reads_only_the_shared_strings_its_cells_use(tmp_path, monkey
     r = documents.read(f)
     assert r["sheets"][0]["rows"] == [["s7", "s2"]] and not r["truncated"]
     assert ticks["n"] < 100                                     # not one per shared string of the workbook
+
+
+def test_a_document_of_too_many_parts_is_refused_before_zipfile_reads_them(tmp_path, monkeypatch):
+    """zipfile.ZipFile reads the whole central directory first: hundreds of thousands of parts cost seconds and
+    hundreds of MB, for a document nobody could read anyway."""
+    p = tmp_path / "many.docx"
+    with zipfile.ZipFile(p, "w") as z:
+        for i in range(30):
+            z.writestr(f"p{i}.xml", "")
+    assert documents._entries(p) == 30
+    monkeypatch.setattr(documents, "ENTRIES_MAX", 20)
+    with pytest.raises(documents.Unreadable) as e:
+        documents.read(p)
+    assert e.value.code == "too_large"
+    with zipfile.ZipFile(tmp_path / "z64.docx", "w") as z:          # zip64 end records: counted the same
+        for i in range(3):
+            with z.open(f"p{i}.xml", "w", force_zip64=True) as f:
+                f.write(b"x")
+    assert documents._entries(tmp_path / "z64.docx") == 3

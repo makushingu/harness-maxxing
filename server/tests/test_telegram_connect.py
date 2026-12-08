@@ -255,3 +255,28 @@ def test_cli_status_shows_poller_and_errors(mx_state, capsys):
     assert cli.main(["telegram", "status"]) == 0
     out = capsys.readouterr().out
     assert "poller     : stopped" in out and "poll error : Another program" in out and "sync error : sync broke" in out
+
+
+async def test_another_bot_drops_the_old_chat_like_forget(api, tg, monkeypatch):
+    """Saving a different bot clears the old chat's files and trusted browsers, as Forget does."""
+    from maxxing import twofactor
+    await _linked(api, tg)
+    gateway._replies_path().write_text("{}")
+    (config.state_dir("telegram") / "notes.json").write_text("{}")
+    forgot = []
+    monkeypatch.setattr(twofactor, "forget_devices", lambda: forgot.append(1))
+    gateway.update_state(bot={"id": -1})                               # the saved bot was another one
+    assert (await api.post("/api/telegram/token", json={"token": TG_TOKEN})).status_code == 200
+    assert not gateway._replies_path().exists() and not (config.state_dir("telegram") / "notes.json").exists()
+    assert forgot and not gateway.link_status()["linked"]
+
+
+async def test_a_flood_of_wrong_codes_is_not_answered_each_time(api, tg):
+    assert (await api.post("/api/telegram/token", json={"token": TG_TOKEN})).status_code == 200
+    await api.post("/api/telegram/link")
+    for _ in range(5):
+        tg.message("/start WRONGCODE", chat_id=777, user_id=777)
+    tg.message("/start WRONGCODE", chat_id=778, user_id=778)
+    await wait_for(lambda: _to(tg, 778), what="the other chat's answer")
+    await asyncio.sleep(0.3)
+    assert len(_to(tg, 777)) == gateway.LINK_HELP_MAX[0] and len(_to(tg, 778)) == 1

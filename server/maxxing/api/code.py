@@ -647,6 +647,7 @@ async def verify_set(body: VerifyIn):
     def run():
         r = codediff.checked_repo(body.repo)
         if body.command is not None:
+            worktrees._need_enabled()             # a shell command, like the terminal: Code mode only
             verify.set_command(r, body.command)
         if body.gate is not None:
             gate.set_active(r, body.gate)
@@ -658,9 +659,10 @@ async def verify_set(body: VerifyIn):
 
 @router.post("/api/code/verify")
 async def verify_run(body: VerifyIn):
-    from .. import verify
+    from .. import verify, worktrees
 
     def run():
+        worktrees._need_enabled()
         r = codediff.checked_repo(body.repo)
         verify.start(r)
         return verify.status(r)

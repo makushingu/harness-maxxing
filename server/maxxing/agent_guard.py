@@ -553,6 +553,15 @@ def policy(path: str, a: dict, approvals: bool = False, chat: bool = False) -> P
 # path it is given, such as `pdf` or `video`, which would reach any file of the server)
 TOPIC_CLI = ("status", "tasks", "feed", "mcp load", "cron list", "sessions list", "infra status", "infra list",
              "team list", "memory")
+RELAY_ENV = "MAXXING_CLI_RELAY"     # engines/sandbox.py: set on the `maxxing` its relay runs outside the walls
+
+
+def topic_cli(argv: list[str]) -> bool:
+    """`maxxing <argv>` is one of TOPIC_CLI, its words first (no option before them: what an option takes as its
+    value would not be the command the words say)."""
+    return any(argv[:len(c.split())] == c.split() for c in TOPIC_CLI)
+
+
 TOPIC_OWNED = (".maxxing.json", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json", "agents")
 
 
@@ -571,13 +580,39 @@ def topic_policy(path: str, cwd: str = "") -> Policy:
     # the separate copy is the session's cwd: its own .claude/settings.json and .mcp.json (hooks, MCP servers, rules
     # loaded by the next turn outside the sandbox) are kept off as the topic's
     owned = [str(Path(w) / p) for w in write for p in TOPIC_OWNED]
-    memory = [str(ws / "memory.md"), str(folder.parent.parent / "memory.md")]     # the levels above: the memory skill
+    deny = [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED]
+    # a session above the topics (the workspace's, a project's) writes their folders too: what the server loads
+    # (engines, extensions, settings) and the files that decide what each topic below may do stay the owner's
+    below = _below_owned(ws, folder)
+    owned += [p for p in below if p not in owned]
+    deny += [_deny_edit(p) if not p.endswith(("/agents", "/engines", "/extensions")) else rules.edit(p + "/**")
+             for p in below]
+    memory = [str(m) for m in dict.fromkeys((ws / "memory.md", folder.parent.parent / "memory.md"))
+              if m.is_relative_to(ws)]                       # the levels above (the memory skill), in the workspace
     return Policy(
         walled=True, retry_outside=True, auto_shell=True, outside=["maxxing"],
         hidden=secrets + [p for p in home_wall() if p not in secrets], read=read_back(), write=write, read_only=owned,
-        deny=_deny_secrets(secrets) + [_deny_edit_owned(Path(w), p) for w in write for p in TOPIC_OWNED],
+        deny=_deny_secrets(secrets) + deny,
         allow=[rules.fetch("*"), "web_search"] + [rules.shell(f"maxxing {c}:*") for c in TOPIC_CLI]
         + [rules.edit(m) for m in memory])
+
+
+def _below_owned(ws: Path, folder: Path) -> list[str]:
+    """For a session of the workspace or of a project (not a topic): the existing paths below its folder that are
+    the owner's - the server's engines and extensions, the settings of each level, each topic's TOPIC_OWNED."""
+    try:
+        depth = len(folder.relative_to(ws).parts)
+    except ValueError:
+        return []
+    if depth >= 4:                                           # a topic (or below): its own TOPIC_OWNED only
+        return []
+    out = [ws / "engines", ws / "extensions", ws / ".claude"] if depth == 0 else []
+    projects = sorted(ws.glob("projects/*")) if depth == 0 else [folder] if depth == 2 else []
+    for p in projects:
+        out.append(p / ".claude")
+        for t in sorted(p.glob("topics/*")):
+            out += [t / o for o in TOPIC_OWNED]
+    return [str(p) for p in out if p.exists() and str(p).startswith(str(folder).rstrip("/") + "/")]
 
 
 def _deny_secrets(paths: list[str]) -> list[str]:
@@ -662,20 +697,27 @@ def check_rules(rules: list[dict], tool: str, tool_input: object, kind: str | No
 
 
 def hook(path: str) -> int:
-    """PreToolUse hook: read the call on stdin, answer deny (with the reason) when a rule matches."""
+    """PreToolUse hook: read the call on stdin, answer deny (with the reason) when a rule matches. A call it cannot
+    check against the agent's rules (rules unreadable, an input nested too deep to read) is refused: a crash of the
+    hook would let it run."""
     from . import agents
-    try:
-        ev = json.load(sys.stdin)
-    except ValueError:
+
+    def deny(why: str) -> int:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": why}}))
         return 0
     try:
         rules = agents.load(path)["rules"] if agents.exists(path) else []
-    except Exception:                                   # never block a turn because the hook broke
+    except Exception:
+        return deny("The rules of this agent could not be read")
+    if not rules:
         return 0
-    if why := check_rules(rules, str(ev.get("tool_name") or ""), ev.get("tool_input")):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": why}}))
-    return 0
+    try:
+        ev = json.load(sys.stdin)
+        why = check_rules(rules, str(ev.get("tool_name") or ""), ev.get("tool_input"))
+    except (ValueError, RecursionError, AttributeError):
+        return deny("This call could not be checked against the rules of this agent")
+    return deny(why) if why else 0
 
 
 # ---- the maxxing CLI inside a sandboxed turn ---------------------------------------------------------
@@ -852,6 +894,14 @@ def check_cli(argv: list[str]) -> str | None:
                 "what should be done in your answer.")
     path = sandboxed_turn()
     if not path:
+        if os.environ.get(RELAY_ENV) == "1" and not topic_cli(argv) \
+                and not (turn["path"] and argv[:1] in (["agents"], ["feed"])):
+            # run from inside the walls of a topic's sandbox by an engine Harness walls itself (sandbox.CliRelay),
+            # where nothing asks the owner: what Claude Code passes there without asking (TOPIC_CLI; an agent's run
+            # also hands work over and posts to the feed, FREE_CLI, limited above), nothing else
+            ok = ", ".join(f"maxxing {c}" for c in TOPIC_CLI)
+            return (f"`maxxing {cmd}{' ' + sub if sub else ''}` is not allowed in a sandboxed topic. Allowed: {ok}. "
+                    "The owner can run it, or change the topic's mode.")
         return None
     allowed = CLI_ALLOWED.get(cmd, set())
     if allowed is None or sub in allowed:

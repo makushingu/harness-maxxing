@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import copy
 import datetime as dt
 import functools
 import hashlib
@@ -43,6 +42,12 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"], dependencies=[Depends(re
 STATUSES = ("todo", "doing", "done")
 _lock = threading.RLock()
 _cache: dict[str, Any] = {"sig": None, "data": None}
+
+
+def _clone(x: Any) -> Any:
+    """A private copy of board data (plain JSON): a JSON round trip, several times faster than copy.deepcopy on a
+    big board (every load and save copies it)."""
+    return json.loads(json.dumps(x))
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -171,7 +176,8 @@ def _norm_task(t: dict) -> dict:
     after = out.get("after")
     out["after"] = list(dict.fromkeys(x for x in after if isinstance(x, str) and x and x != out["id"]))[:AFTER_MAX] \
         if isinstance(after, list) else []
-    out["chain"] = bool(out.get("chain")) and not out["session"]
+    # only a real yes: a hand-written "false" / "no" / "0" is not a chain (bool("false") would start a session)
+    out["chain"] = out.get("chain") in (True, "true", "1") and not out["session"]
     # the proposed split (taskflow.split_*): items of the shape the sheet and split_accept read, `after` backwards only
     sp = out.get("split")
     if sp is not None and not isinstance(sp, dict):
@@ -226,7 +232,7 @@ def load(copy_: bool = True) -> dict:
     with _lock:
         sig = _sig(p)
         if sig is not None and sig == _cache["sig"]:
-            return copy.deepcopy(_cache["data"]) if copy_ else _cache["data"]
+            return _clone(_cache["data"]) if copy_ else _cache["data"]
         if sig is None:
             data: dict = {"version": 1, "projects": [], "tasks": []}
         else:
@@ -275,7 +281,7 @@ def load(copy_: bool = True) -> dict:
                 raw[tid] = t
                 tasks.append(_norm_task(t))
         data["tasks"] = tasks
-        _cache["sig"], _cache["data"], _cache["raw"] = sig, (copy.deepcopy(data) if copy_ else data), raw
+        _cache["sig"], _cache["data"], _cache["raw"] = sig, (_clone(data) if copy_ else data), raw
         return data
 
 
@@ -294,8 +300,8 @@ def save(data: dict) -> None:
 
         unchanged()
         config.write_json(tasks_path(), out, before_replace=unchanged)
-        _cache["sig"], _cache["data"] = _sig(tasks_path()), copy.deepcopy(data)
-        _cache["raw"] = {t["id"]: t for t in copy.deepcopy(out["tasks"])}
+        _cache["sig"], _cache["data"] = _sig(tasks_path()), _clone(data)
+        _cache["raw"] = {t["id"]: t for t in _clone(out["tasks"])}
         _own["sig"] = _cache["sig"]
     bus.invalidate("tasks")
 
@@ -347,7 +353,8 @@ def _sync(data: dict, names: list[str]) -> bool:
         changed = True
     for proj in projects:                           # linked to a folder that is gone (deleted by hand): free project
         ws = proj.get("workspace")
-        if ws and ws not in names and not workspace.project_dir(ws).is_dir():
+        if ws and ws not in names and (not isinstance(ws, str) or not workspace.SLUG_RE.match(ws)
+                                       or not workspace.project_dir(ws).is_dir()):
             proj.pop("workspace", None)
             linked.pop(ws, None)
             changed = True

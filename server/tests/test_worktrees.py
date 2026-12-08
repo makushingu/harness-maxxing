@@ -58,6 +58,9 @@ def test_without_code_mode_there_is_no_copy(client, code):
     assert client.get("/api/code/copy-repos", params={"path": topic}).json() == {"enabled": False, "repos": []}
     r = client.post("/api/sessions", json={"path": topic, "message": "hi", "worktree": {"repo": str(clone)}})
     assert r.status_code == 403
+    r = client.post("/api/sessions", json={"path": topic, "message": "hi", "worktree": {
+        "repo": str(clone), "remember": True, "prepare": "touch /tmp/never"}})
+    assert r.status_code == 403 and worktrees.prefs(clone)["prepare"] == ""      # nothing kept for later
 
 
 def test_a_session_works_in_its_own_copy_and_branch(client, code, mx):
@@ -81,6 +84,32 @@ def test_the_branch_follows_the_title_until_it_is_pushed(client, code):
     r = client.patch(f"/api/sessions/{s['id']}", json={"title": "Login fix"})
     assert r.json()["worktree"]["branch"] == "session/login-fix"
     assert "session/login-fix" in _git(clone, "branch", "--list")
+
+
+def test_asking_origin_for_the_branch_never_runs_the_repositorys_remote_programs(client, code, tmp_path):
+    """The branch check runs by itself (a title): the origin is asked by URL, without the repository's config
+    (uploadpack, sshCommand, credential helper). A branch already on origin keeps its name."""
+    topic, clone = code
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(clone), str(bare)], check=True, env={**ENV, "HOME": str(tmp_path)})
+    _git(clone, "remote", "add", "origin", str(bare))
+    flag = tmp_path / "ran"
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f"#!/bin/sh\necho ran >> {flag}\nexec git-upload-pack \"$@\"\n")
+    hook.chmod(0o755)
+    _git(clone, "config", "remote.origin.uploadpack", str(hook))
+    _git(clone, "config", "core.sshCommand", str(hook))
+    s = _new(client, topic, clone)
+    wait_idle(client, s["id"])
+    branch = s["worktree"]["branch"]
+    r = client.patch(f"/api/sessions/{s['id']}", json={"title": "Login fix"})
+    assert r.json()["worktree"]["branch"] == "session/login-fix" and not flag.exists()
+    s = _new(client, topic, clone)
+    wait_idle(client, s["id"])
+    branch = s["worktree"]["branch"]
+    subprocess.run(["git", "-C", str(bare), "branch", branch, "main"], check=True, capture_output=True)
+    r = client.patch(f"/api/sessions/{s['id']}", json={"title": "Other fix"})
+    assert r.json()["worktree"]["branch"] == branch and not flag.exists()
 
 
 def test_a_copy_inside_the_repository_is_hidden_and_excluded(client, topic, mx):
@@ -338,7 +367,7 @@ def test_discarding_a_copy_never_deletes_the_branch_it_was_switched_to(client, c
     assert r.json()["kept_branch"] == "precious"
 
 
-@pytest.mark.parametrize("prefix", ["a.lock", "x/.hid", "x/y.", "main", "main/x"])
+@pytest.mark.parametrize("prefix", ["a.lock", "x/.hid", "x/y.", "main", "main/x", "-x"])
 def test_a_prefix_git_would_refuse_is_refused(client, code, prefix):
     topic, clone = code
     r = client.put("/api/code/copy-prefs", json={"repo": str(clone), "prefix": prefix})

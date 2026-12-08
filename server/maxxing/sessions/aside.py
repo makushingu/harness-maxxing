@@ -89,6 +89,14 @@ def _run(m: dict, csid: str, cwd: str, cfg: dict, question: str, first: bool = F
     agent = agents.run_settings(m.get("path") or "", menv.get("MAXXING_AGENT_OUTSIDE") == "1",
                                 group=str(menv.get("MAXXING_AGENT_GROUP") or ""), manager=agents.manager_turn(m))
     walls = spawn.base_policy(cfg).merged(agent.get("policy"))
+    from .runner import effective_mode
+    if effective_mode(m, cfg) == "sandbox" and (not agent or agent.get("manager") or not agent.get("sandbox")):
+        # a topic in mode sandbox: the copy of its thread reads inside the topic's walls, as its turns do
+        from maxxing import agent_guard
+        if not agent_guard.available()["ok"]:
+            raise SessionError(409, "sandbox_unavailable", "The sandbox of this topic is not available on this server.")
+        topic = agents.topic_of(m.get("path") or "") if agent else str(m.get("path") or "")
+        walls = walls.merged(agent_guard.topic_policy(topic, cwd))
     walls.allow = []                                    # its deny rules only: a question pre-allows nothing
     t0 = time.time()
     res = engines.driver(engines.thread_engine(m)).fork_ask(

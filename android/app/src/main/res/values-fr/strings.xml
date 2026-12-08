@@ -44,7 +44,12 @@
     <string name="pairing">Jumelage…</string>
     <string name="pair_confirm_title">Jumeler avec %1$s ?</string>
     <string name="pair_confirm_text">Les sessions Claude de ce serveur pourront voir et utiliser ce téléphone une fois que vous l’aurez accepté dans Harness. Ne jumelez qu’avec votre propre serveur.</string>
-    <string name="pair_confirm_replace">Cela remplace le serveur auquel ce téléphone est jumelé.</string>
+    <string name="pair_confirm_replace">Les autres serveurs jumelés restent enregistrés : vous choisissez celui à utiliser en ouvrant l’app.</string>
+    <string name="switch_button">Changer de Harness</string>
+    <string name="add_button">Ajouter un autre Harness</string>
+    <string name="choose_title">Quel Harness Claude doit-il utiliser ?</string>
+    <string name="choose_last">%1$s (utilisé)</string>
+    <string name="switched">Connexion à %1$s</string>
     <string name="cancel">Annuler</string>
     <string name="pair_ok">Jumelé. Acceptez le téléphone dans Harness pour terminer.</string>
     <string name="pair_bad_server">Adresse de serveur invalide (https:// obligatoire).</string>
@@ -58,7 +63,7 @@
     <string name="name_saved">Nom enregistré</string>
     <string name="forget_button">Oublier le serveur</string>
     <string name="forget_title">Oublier ce serveur ?</string>
-    <string name="forget_text">Le téléphone se déconnecte tout de suite et oublie sa clé. Pour le retirer aussi de la liste dans Harness, utilisez Retirer dans Réglages → Appareils.</string>
+    <string name="forget_text">Le téléphone se déconnecte tout de suite de ce serveur et oublie sa clé (les autres serveurs enregistrés restent). Pour le retirer aussi de la liste dans Harness, utilisez Retirer dans Réglages → Appareils.</string>
     <string name="forget_confirm">Oublier</string>
 
     <string name="about_title">Ce que Claude peut faire ici</string>

@@ -32,7 +32,7 @@ TASK_START_SCAN_MAX = 32 * 1024 * 1024  # how far back read_back looks for the t
 STOP_WAIT_S = 10.0
 _MODEL_RE = re.compile(rb'"model"\s*:\s*"(claude-[a-z0-9.-]+)"')
 # a model id given by a client: passed to `claude --model`, so no option, no NUL, no control character
-_MODEL_ID = re.compile(r"[A-Za-z0-9._:@/\[\]][A-Za-z0-9._:@/\[\]-]{0,99}")
+_MODEL_ID = re.compile(r"(?!.*/-)[A-Za-z0-9._:@/\[\]][A-Za-z0-9._:@/\[\]-]{0,99}")   # nor a part after a "/"
 
 
 def _check_effort(effort: str | None) -> str:
@@ -543,7 +543,7 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     item = _item(text.strip(), files, source, **extra)
     if source in OWNER_SOURCES and not relay and "sender" not in extra:
         store.update(sid, owner_at=time.time())         # the owner wrote here (Jarvis: reuse and archiving rules)
-    reset = source != "cron"
+    reset = source not in ("cron", "agent")         # an agent's next message keeps its session an agent's
     queued = _enqueue_voice(sid, item, audio, reset_cron=reset) if audio else _enqueue(sid, item, reset_cron=reset)
     return {"queued": queued, "session": get_session(sid)}
 
@@ -705,9 +705,10 @@ def stop(sid: str) -> None:
         time.sleep(0.2)
     else:
         spawn.stop_unit(m.get("unit"))
-        if store.runner_alive(sid, {}):           # still holding the lock: the signalled runner is alive
-            for pid in signalled:
-                _signal(pid, signal.SIGKILL)
+        # Only the runner that holds the lock now, and only if it is one we signalled: an earlier pid may be reused.
+        pid = int(m.get("pid") or 0)
+        if pid in signalled and store.runner_alive(sid, {}):
+            _signal(pid, signal.SIGKILL)
     with store.edit(sid) as m:
         if m.get("state") == "running" and not store.runner_alive(sid, {}):
             m.update(state="idle", pid=None, spawned_at=None, updated=time.time())
@@ -813,7 +814,8 @@ def inject(sid: str) -> dict:
         pid = int(m.get("pid") or 0)
     if reason:
         return {"injected": False, "reason": reason, "session": get_session(sid)}
-    if pid and store.runner_alive(sid, store.read(sid) or {}):
+    # {}: the run lock only, not the spawn grace (the pid of a runner that died may belong to another process)
+    if pid and store.runner_alive(sid, {}):
         _signal(pid, signal.SIGUSR2)
     bus.invalidate("sessions")
     return {"injected": True, "reason": None, "session": get_session(sid)}
@@ -839,7 +841,7 @@ def steer(sid: str) -> dict:
         interrupt = m.get("turn_kind") not in ("compact", "handoff")
         if interrupt and turn:
             m["steer_turn"] = turn
-    if interrupt and pid and store.runner_alive(sid, store.read(sid) or {}):
+    if interrupt and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
         # A runner from before this feature does not handle SIGUSR1 (its default action would kill it):
         # SIGTERM also ends only the current turn and the queue goes on.
         _signal(pid, signal.SIGUSR1 if "steer" in caps and turn else signal.SIGTERM)
@@ -1010,7 +1012,11 @@ def handoff(sid: str) -> dict:
     n = sum(1 for s in list_sessions(old["path"]) if s["title"].startswith(base + " (cont."))
     new = store.new_meta(old["path"], f"{base} (cont.{' %d' % (n + 1) if n else ''})",
                          model=old["model"], source=old["source"], notify=old["notify"],
-                         env=meta.get("env"), timeout_s=meta.get("timeout_s"))
+                         env=meta.get("env"), timeout_s=meta.get("timeout_s"),
+                         # what limited this session limits its continuation (a pull request read in plan mode...)
+                         plan_mode=bool(meta.get("plan_mode")), permission_mode=meta.get("permission_mode") or "")
+    if meta.get("budget_usd"):
+        new["budget_usd"] = meta["budget_usd"]
     if meta.get("favorite"):                 # the continuation stays in the user's favorites
         new["favorite"] = True
     if meta.get("push") is False:            # and muted on the phones
@@ -1256,7 +1262,8 @@ def _log_shrinks(path: Path, size: int) -> bool:
             line = raw[:-1] if raw.endswith(b"\n") else raw
             if clip.drop_line(line):
                 return True
-            if clip.worth_clipping(line) and len(clip.clip_line(line.decode("utf-8", "replace"))) < len(line):
+            # bytes against bytes: a long non-ASCII line (é: 1 character, 2 bytes) is not "shorter" once decoded
+            if clip.worth_clipping(line) and len(clip.clip_line(line.decode("utf-8", "replace")).encode("utf-8")) < len(line):
                 return True
             if consumed >= size:
                 break
@@ -1304,8 +1311,9 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
                     if not clip.drop_line(line):
                         if clip.worth_clipping(line):
                             new = clip.clip_line(line.decode("utf-8", "replace"))
-                            if len(new) < len(line):
-                                line = new.encode("utf-8")
+                            new_b = new.encode("utf-8")
+                            if len(new_b) < len(line):        # bytes with bytes (a str is shorter in characters)
+                                line = new_b
                         after += len(line) + len(end)
                         if out is not None:
                             out.write(line + end)
@@ -1578,6 +1586,9 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
     old = m.get("path") or ""
     if new == old:
         return
+    from .. import agents
+    if agents.is_agent_path(new):                     # an agent's folder is its own: its runs start there
+        raise SessionError(400, "bad_path", "A session moves to a topic, not into an agent's folder")
     if m.get("state") == "running" or _waiting(m):
         raise SessionError(409, "busy", "Wait for the current turn to finish before moving the session")
     from .. import worktrees
@@ -1593,6 +1604,8 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
         # its own mode (set by a cron or an agent) came from the old topic: the new topic's mode applies, so a
         # session moved into a sandboxed topic never keeps a bypass of its own
         mm.pop("permission_mode", None)
+        if agents.is_agent_path(old) and isinstance(mm.get("env"), dict):   # out of an agent: no longer its turns
+            mm["env"] = {k: v for k, v in mm["env"].items() if not k.startswith("MAXXING_AGENT")}
         threads = _threads_of(mm, sid)
     _move_transcript(threads, root / old if old else root, root / new if new else root)
     bus.invalidate("sessions", "workspace")

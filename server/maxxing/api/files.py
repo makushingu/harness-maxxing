@@ -95,7 +95,7 @@ def resolve(path: str | None, *, follow: bool = True, new: bool = False) -> Path
         p = raw.resolve() if follow else raw.parent.resolve() / raw.name
         if raw.name in ("", ".", ".."):
             p = raw.resolve()
-    except (ValueError, RuntimeError):               # NUL byte, symlink loop
+    except (ValueError, RuntimeError, OSError):      # NUL byte, symlink loop (OSError from Python 3.13)
         raise _err(400, "bad_path", "Invalid path") from None
     if not _inside(p, root):
         raise _err(403, "forbidden", "Outside the files root")
@@ -226,8 +226,15 @@ def _file_headers(mime: str, cache: str) -> dict[str, str]:
     return headers
 
 
+# A script served from our own origin would count as 'self' for the UI's script-src: shown as text, never as code
+_SCRIPT_TYPES = frozenset({"text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript",
+                           "application/ecmascript", "application/wasm", "text/jscript"})
+
+
 def _serve(p: Path, v: str, download: bool = False) -> FileResponse:
     mime = _mime(p)
+    if mime.split(";")[0].strip().lower() in _SCRIPT_TYPES:
+        mime = "text/plain; charset=utf-8" if not mime.endswith("wasm") else "application/octet-stream"
     headers = _file_headers(mime, _cache(v))
     if download:
         headers["Content-Disposition"] = downloads.content_disposition(p.name)
@@ -492,7 +499,7 @@ def _pdf_thumb(src: Path, dest: Path, w: int, page: int = 1, wide: bool = False)
             scale = (["-scale-to-x", str(w), "-scale-to-y", "-1", "-H", str(PDF_PAGE_MAX_H)] if wide
                      else ["-scale-to", str(w)])
             # an uncompressed TIFF: written at once, when the PNG of a page costs 0.3 s of compression for nothing
-            r = subprocess.run([*_nice(), pdftoppm, "-f", str(page), "-l", str(page), "-singlefile", "-tiff", *scale,
+            r = subprocess.run([*_nice(), *_capped(), pdftoppm, "-f", str(page), "-l", str(page), "-singlefile", "-tiff", *scale,
                                 str(src), str(out)], capture_output=True, timeout=THUMB_TIMEOUT_S)
         except (subprocess.TimeoutExpired, OSError):
             return None
@@ -795,7 +802,7 @@ def _pdf_info(p: Path) -> dict:
     if not all(tools):
         raise _err(415, "unsupported", "PDF pages unavailable (poppler-utils or ffmpeg missing)")
     try:
-        r = subprocess.run([tools[0], str(p)], capture_output=True, timeout=THUMB_TIMEOUT_S)
+        r = subprocess.run([*_capped(), tools[0], str(p)], capture_output=True, timeout=THUMB_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         raise _err(415, "unsupported", "This PDF could not be read") from None
     info = dict(line.split(":", 1) for line in r.stdout.decode("utf-8", "replace").splitlines() if ":" in line)
@@ -846,16 +853,27 @@ def _pdf_text(p: Path) -> dict:
     pdftotext = shutil.which("pdftotext")
     if not pdftotext:
         raise _err(415, "unsupported", "PDF text unavailable (poppler-utils missing)")
-    with tempfile.TemporaryDirectory(prefix="mx-pdf-") as tmp:
-        out = Path(tmp) / "text.txt"
-        try:
-            r = subprocess.run([*_nice(), pdftotext, "-enc", "UTF-8", str(p), str(out)], capture_output=True, timeout=THUMB_TIMEOUT_S)
-        except (subprocess.TimeoutExpired, OSError):
-            raise _err(415, "unsupported", "This PDF could not be read") from None
-        if r.returncode != 0 or not out.is_file():
-            raise _err(415, "unsupported", "This PDF could not be read")
-        with out.open("rb") as f:
-            raw = f.read(PDF_TEXT_MAX + 1)
+    # read from its output and stopped past PDF_TEXT_MAX: the whole text of a crafted PDF is never written to /tmp
+    try:
+        proc = subprocess.Popen([*_nice(), *_capped(), pdftotext, "-enc", "UTF-8", str(p), "-"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    except OSError:
+        raise _err(415, "unsupported", "This PDF could not be read") from None
+    timer = threading.Timer(THUMB_TIMEOUT_S, proc.kill)
+    timer.daemon = True
+    timer.start()
+    try:
+        raw = proc.stdout.read(PDF_TEXT_MAX + 1)
+        cut = len(raw) > PDF_TEXT_MAX
+        if cut:
+            proc.kill()
+        code = proc.wait()
+        late = not timer.is_alive()
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+    if late or (code != 0 and not cut):
+        raise _err(415, "unsupported", "This PDF could not be read")
     # pdftotext ends every page with a form feed
     text = raw[:PDF_TEXT_MAX].decode("utf-8", "ignore").replace("\f", "\n").strip()
     return {"text": text, "truncated": len(raw) > PDF_TEXT_MAX}
