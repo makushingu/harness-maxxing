@@ -131,6 +131,11 @@ def test_rules_become_a_pretooluse_hook(client, topic, mx):
     out = subprocess.run([sys.executable, "-m", "maxxing.agent_guard", "hook", A], capture_output=True, text=True,
                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
     assert out.returncode == 0 and out.stdout == ""
+    # an input too deeply nested to read is refused, not let through by a crash of the hook
+    deep = '{"tool_name": "mcp__x__y", "tool_input": {"a": ' + "[" * 100000 + "]" * 100000 + "}}"
+    out = subprocess.run([sys.executable, "-m", "maxxing.agent_guard", "hook", A], capture_output=True, text=True,
+                         input=deep)
+    assert json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     # run from the agent folder, as Claude Code does: a `maxxing/` package the agent wrote there is never imported
     from maxxing import agents
     fake = agents.folder(A) / "maxxing"

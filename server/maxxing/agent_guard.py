@@ -697,20 +697,27 @@ def check_rules(rules: list[dict], tool: str, tool_input: object, kind: str | No
 
 
 def hook(path: str) -> int:
-    """PreToolUse hook: read the call on stdin, answer deny (with the reason) when a rule matches."""
+    """PreToolUse hook: read the call on stdin, answer deny (with the reason) when a rule matches. A call it cannot
+    check against the agent's rules (rules unreadable, an input nested too deep to read) is refused: a crash of the
+    hook would let it run."""
     from . import agents
-    try:
-        ev = json.load(sys.stdin)
-    except ValueError:
+
+    def deny(why: str) -> int:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": why}}))
         return 0
     try:
         rules = agents.load(path)["rules"] if agents.exists(path) else []
-    except Exception:                                   # never block a turn because the hook broke
+    except Exception:
+        return deny("The rules of this agent could not be read")
+    if not rules:
         return 0
-    if why := check_rules(rules, str(ev.get("tool_name") or ""), ev.get("tool_input")):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": why}}))
-    return 0
+    try:
+        ev = json.load(sys.stdin)
+        why = check_rules(rules, str(ev.get("tool_name") or ""), ev.get("tool_input"))
+    except (ValueError, RecursionError, AttributeError):
+        return deny("This call could not be checked against the rules of this agent")
+    return deny(why) if why else 0
 
 
 # ---- the maxxing CLI inside a sandboxed turn ---------------------------------------------------------
