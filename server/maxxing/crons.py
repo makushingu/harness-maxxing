@@ -2043,6 +2043,9 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
                 timed_out = code == 124 and tail.rstrip().endswith(f"[timed out after {_timeout(job)} s]")
         except Exception as e:                           # never die without recording the run
             ok, code, tail = False, 1, f"{type(e).__name__}: {e}"
+        from . import logs                               # what a run printed is kept, shown and sent: no secret in it
+        tail, error = logs.redact(tail or ""), logs.redact(error or "")
+        answer = logs.redact(answer) if isinstance(answer, str) else answer
         now = time.time()
         timed_out = timed_out or (not ok and now - start >= _timeout(job) * 0.98)
         run = {"id": "r_" + _secrets.token_hex(4), "cron_id": cid, "name": job["name"], "at": start,

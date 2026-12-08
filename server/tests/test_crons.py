@@ -330,6 +330,12 @@ def test_run_shell_success_failure_timeout(org, monkeypatch):
     assert sent and sent[-1].startswith("OK - ok")
     assert str(org.ws) in sent[-1]                                  # notify always -> output included
 
+    key = "sk-ant-api03-" + "Zz9" * 10
+    leak = crons.create_job({"name": "leak", "command": f"echo token {key}", "notify": "always"})
+    r = crons.run_job(leak["id"])
+    assert key not in r["output_tail"] and "<redacted>" in r["output_tail"] and key not in sent[-1]
+    assert key not in json.dumps(crons.read_runs(leak["id"]))
+
     bad = crons.create_job({"name": "bad", "command": "echo boom; exit 3"})
     r = crons.run_job(bad["id"])
     assert not r["ok"] and r["code"] == 3 and "boom" in r["output_tail"]
