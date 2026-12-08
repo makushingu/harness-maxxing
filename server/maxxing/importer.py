@@ -120,8 +120,9 @@ def uploads_dir() -> Path:
 
 def new_upload() -> tuple[str, Path]:
     for p in uploads_dir().glob("*.zip"):                # forget stale uploads
-        if time.time() - p.stat().st_mtime > UPLOAD_TTL:
-            p.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):               # applied or discarded meanwhile
+            if time.time() - p.stat().st_mtime > UPLOAD_TTL:
+                p.unlink(missing_ok=True)
     uid = _secrets.token_hex(8)
     return uid, uploads_dir() / f"{uid}.zip"
 
@@ -149,7 +150,7 @@ def _claude_config(p: PurePosixPath) -> bool:
     `.mcp.json`): it would run commands in every session of that folder. Under `.claude/` only skills
     and Markdown notes are kept - not `agents/` and `commands/`, whose `.md` files are Claude Code
     sub-agents and slash commands (their own prompt and allowed tools), not notes."""
-    parts = p.parts
+    parts = tuple(x.lower() for x in p.parts)          # a case-insensitive disk (macOS) opens .CLAUDE as .claude
     if ".mcp.json" in parts:
         return True
     return any(part == ".claude" and parts[k + 1:k + 2] != ("skills",)
@@ -182,7 +183,7 @@ def _entries(zf: zipfile.ZipFile) -> tuple[list[tuple[zipfile.ZipInfo, PurePosix
         if _claude_config(p):
             skipped.append({"file": i.filename, "reason": "Claude Code settings (not imported)"})
             continue
-        if any(part in FOLDER_SETTINGS for part in p.parts):
+        if any(part.lower() in FOLDER_SETTINGS for part in p.parts):
             skipped.append({"file": i.filename, "reason": "Harness folder settings (not imported)"})
             continue
         if i.file_size > MAX_FILE:
@@ -272,11 +273,12 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
             # a secret in the NAME of a file would be written to the disk, the report and the API answer
             secrets_found.append({"file": "(name hidden: it holds a secret)", "kinds": name_kinds})
             continue
-        if parts[0] == "projects" and len(parts) >= 6 and parts[2] == "topics" and parts[4] == "agents":
+        low = [x.lower() for x in parts[:5]]
+        if low[0] == "projects" and len(parts) >= 6 and low[2] == "topics" and low[4] == "agents":
             # an agent runs by itself (triggers, permissions): never planted by an import, created in Harness
             skipped.append({"file": info.filename, "reason": "agent folder (not imported: create agents in Harness)"})
             continue
-        if parts[0] == "projects" and len(parts) >= 4 and parts[2] == "groups":
+        if low[0] == "projects" and len(parts) >= 4 and low[2] == "groups":
             # a group makes agents of the project talk together: never planted in a project by an import
             skipped.append({"file": info.filename, "reason": "agent group (not imported: create groups in Harness)"})
             continue
@@ -424,9 +426,15 @@ def _free(p: Path) -> Path:
 def _check_dest(dest: Path, root: Path) -> None:
     """The real place the file would be written stays in the workspace (or its skills folder, which may be a
     link to a shared one): a link already in the workspace must not carry an import elsewhere."""
+    if dest.is_symlink():                                # followed by the write, dangling or not
+        raise PermissionError(f"{dest} is a link")
     real = dest.resolve()
     if not any(real.is_relative_to(b) for b in (root.resolve(), (root / ".claude" / "skills").resolve())):
         raise PermissionError(f"{dest} leads outside the workspace")
+    if real.is_relative_to(root.resolve()):              # a linked folder must not lead to what is never imported
+        rel = PurePosixPath(real.relative_to(root.resolve()).as_posix())
+        if _claude_config(rel) or any(part.lower() in FOLDER_SETTINGS for part in rel.parts):
+            raise PermissionError(f"{dest} leads to settings that are never imported")
 
 
 _APPLY_LOCK = threading.Lock()
@@ -610,14 +618,14 @@ def _write_items(plan: dict, zf, root: Path, new_levels: set[str], skill_dirs: d
         dparts = PurePosixPath(item["dest"]).parts
         if dest.name.lower() == "skill.md":              # at any level: a topic can carry its own .claude/skills
             data = _strip_skill_hooks(data.decode("utf-8", errors="replace")).encode("utf-8")
-        elif dest.name in ("CLAUDE.md", "CLAUDE.local.md", "memory.md") or (
+        elif dest.name.lower() in ("claude.md", "claude.local.md", "memory.md") or (
                 dest.suffix.lower() == ".md" and ".claude" in dparts and "skills" not in dparts):
             data = _defang_imports(data.decode("utf-8", errors="replace")).encode("utf-8")
         rel_parent = str(PurePosixPath(item["dest"]).parent)
         is_md_level = dest.name in ("memory.md", "CLAUDE.md") and item["kind"] in ("project", "topic", "root_memory") \
             and len(PurePosixPath(item["dest"]).parts) in (1, 3, 5)
-        text = data.decode("utf-8", errors="replace")
         if is_md_level and dest.exists():
+            text = data.decode("utf-8", errors="replace")
             fresh = rel_parent in new_levels
             if dest not in before:
                 before[dest] = dest.read_bytes()
