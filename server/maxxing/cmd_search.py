@@ -64,12 +64,17 @@ def _in_session(q: str, sid: str, limit: int) -> list[dict]:
     if not match:
         return []
     search.search(q, ["session"], 1)                           # brings the index up to date
+    from . import jarvis
+    like = sid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"   # the id's start, literally
     rows = search._reader().execute(
-        "SELECT items.body, items.at FROM fts JOIN items ON items.id = fts.rowid WHERE fts MATCH ? AND items.kind='session' "
-        "AND items.ref LIKE ? ORDER BY bm25(fts) LIMIT ?", (match, sid + "%", limit)).fetchall()
+        "SELECT items.body, items.at, items.path FROM fts JOIN items ON items.id = fts.rowid WHERE fts MATCH ? "
+        "AND items.kind='session' AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?",
+        (match, like, limit)).fetchall()
     words = [w.lower() for w in q.split() if len(w) > 2]
     out = []
-    for body, at in rows:
+    for body, at, path in rows:
+        if jarvis.hides(path):                                 # as `search`: Jarvis's sessions stay hidden
+            continue
         low = body.lower()
         pos = min((low.find(w) for w in words if w in low), default=0)
         a = max(0, pos - AROUND // 2)
