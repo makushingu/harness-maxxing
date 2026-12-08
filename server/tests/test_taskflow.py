@@ -585,3 +585,9 @@ def test_a_failing_round_does_not_lose_the_other_rounds_asked(monkeypatch):
     taskflow.scan("s2")
     assert scanned == ["s1", "s2"]
     assert taskflow._again == set()
+
+
+def test_a_hand_written_chain_false_is_not_a_chain(mx):
+    from maxxing.api import tasks as board
+    for v, want in (("false", False), ("no", False), ("0", False), (0, False), (True, True), ("true", True)):
+        assert board._norm_task({"id": "b", "title": "b", "chain": v})["chain"] is want, v

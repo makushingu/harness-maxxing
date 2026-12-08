@@ -171,7 +171,8 @@ def _norm_task(t: dict) -> dict:
     after = out.get("after")
     out["after"] = list(dict.fromkeys(x for x in after if isinstance(x, str) and x and x != out["id"]))[:AFTER_MAX] \
         if isinstance(after, list) else []
-    out["chain"] = bool(out.get("chain")) and not out["session"]
+    # only a real yes: a hand-written "false" / "no" / "0" is not a chain (bool("false") would start a session)
+    out["chain"] = out.get("chain") in (True, "true", "1") and not out["session"]
     # the proposed split (taskflow.split_*): items of the shape the sheet and split_accept read, `after` backwards only
     sp = out.get("split")
     if sp is not None and not isinstance(sp, dict):
