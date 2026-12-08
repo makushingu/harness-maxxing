@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -485,7 +486,8 @@ def _disk_names(repo: Path, a: str, b: str) -> dict[str, str]:
 def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
     """Put files back as they are in `source` (a photo or commit): the given paths, or every file that differs.
     A photo of the current state is taken first, so `restore(repo, undo)` puts everything back."""
-    undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}")
+    # two restores in the same millisecond keep their own photo
+    undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}-{secrets.token_hex(3)}")
     changed = numstat(repo, source, undo, _safe_paths(repo, paths) if paths else None)
     disk = _disk_names(repo, source, undo) if any("\ufffd" in f["path"] + (f.get("old") or "")
                                                    for f in changed) else {}
@@ -499,7 +501,7 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
         else:
             if f["status"] == "R" and f.get("old"):
                 old = repo / disk.get(f["path"], f["path"])
-                if old.exists():
+                if old.is_symlink() or old.is_file():   # a dangling link too; a folder is left to git restore
                     old.unlink()
                 restored.append(f["old"])
             else:

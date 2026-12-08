@@ -531,3 +531,15 @@ def test_a_silent_git_is_killed_after_its_timeout(repo):
         codediff._git_capped(repo, "for-each-ref", chars=1000, timeout=2)
     assert e.value.code == "git_timeout"
     assert time.monotonic() - t0 < 6
+
+
+def test_restoring_a_renamed_dangling_link(repo, tmp_path):
+    """A link to nothing, renamed: going back removes the new name (exists() is False for it) and restores the old
+    one; two restores at once keep their own undo photo."""
+    (repo / "link").symlink_to(tmp_path / "gone")
+    pre = codediff.snapshot(repo)
+    (repo / "link").rename(repo / "link2")
+    assert any(f["status"] == "R" for f in codediff.numstat(repo, pre, codediff.snapshot(repo, "refs/maxxing/t")))
+    res = codediff.restore(repo, pre)
+    assert os.path.islink(repo / "link") and not os.path.lexists(repo / "link2")
+    assert codediff.restore(repo, pre)["undo"] != res["undo"]
