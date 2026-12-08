@@ -161,7 +161,10 @@ def mcp_forbidden(spec) -> set[str]:
 
 
 def mcp_allowed(spec, servers: dict) -> dict:
-    """`servers` ({name: config}) without the ones the turn's agent may not use (mcp_bridge.servers applies it)."""
+    """`servers` ({name: config}) without the ones the turn's agent may not use (mcp_bridge.servers applies it): none
+    when `mcp` as a whole is forbidden."""
+    if any(k == "mcp" and not a for k, a, _ in parsed(list(spec.tools_off) + list(spec.policy.deny))):
+        return {}
     off = mcp_forbidden(spec)
     return {n: s for n, s in servers.items() if _server_id(n) not in off} if off else dict(servers)
 

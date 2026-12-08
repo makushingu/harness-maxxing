@@ -95,6 +95,8 @@ def test_mcp_only_is_a_wall_and_mcp_is_never_unenforceable():
     assert sandbox.unenforceable(["mcp__acme", "mcp__b__x", rules.mcp("c")]) == []
     assert sandbox.mcp_allowed(_spec(tools_off=["mcp__a_b"]), {"a.b": {}, "c": {}}) == {"c": {}}
     assert sandbox.mcp_allowed(_spec(C.Policy(deny=[rules.mcp("c")])), {"a.b": {}, "c": {}}) == {"a.b": {}}
+    assert sandbox.mcp_allowed(_spec(tools_off=["mcp"]), {"a.b": {}, "c": {}}) == {}        # every server
+    assert sandbox.mcp_allowed(_spec(C.Policy(deny=["mcp"])), {"c": {}}) == {}
 
 
 def test_the_proxy_opens_only_https_and_plain_http_ports():
