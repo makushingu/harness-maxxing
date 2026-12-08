@@ -2038,7 +2038,12 @@ class Gateway:
         if not item or not item.get("file_id"):
             return []
         sub = "voice" if self._is_voice(msg) else "telegram"
-        folder = _topic_dir(path) / "attachments" / sub / time.strftime("%Y-%m")
+        top = _topic_dir(path) / "attachments"
+        folder = top / sub / time.strftime("%Y-%m")
+        for x in (top, top / sub, folder):           # never through a link a session of the topic made there
+            if x.is_symlink():
+                raise ValueError(f"{x.name} is a symbolic link")
+            x.mkdir(exist_ok=True)
         dest = _unique(folder / name)
         try:
             await self.client.download(item["file_id"], dest)

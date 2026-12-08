@@ -9,6 +9,7 @@ import collections
 import contextlib
 import os
 import random
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -110,10 +111,12 @@ async def save(resp: httpx.Response, dest: Path, max_bytes: int, too_big: str = 
     name), stopping at `max_bytes` (ChannelError "too_big"). File writes are short and local: on the loop, as the
     adapters always did."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".part")
+    # a name of its own, made here (O_EXCL, 0600): never a file or link already there
+    fd, name = tempfile.mkstemp(prefix=f".{dest.name[:60]}.", suffix=".part", dir=dest.parent)
+    tmp = Path(name)
     try:
         size = 0
-        with open(tmp, "wb") as out:
+        with os.fdopen(fd, "wb") as out:
             async for chunk in resp.aiter_bytes():
                 size += len(chunk)
                 if size > max_bytes:

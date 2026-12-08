@@ -962,6 +962,64 @@ def test_same_name_downloads_at_once_get_two_files(tmp_path, monkeypatch):
     assert not list(tmp_path.rglob("*.part"))
 
 
+def test_a_download_never_goes_through_a_link_in_the_topic(tmp_path, monkeypatch):
+    """A session of the topic (its sandbox writes there) cannot point the owner's next Telegram file elsewhere: a
+    link on attachments/ or one of its folders is refused, and a `.part` name made beforehand is never written."""
+    from maxxing.telegram import client as tclient
+    topic, outside = tmp_path / "topic", tmp_path / "outside"
+    topic.mkdir()
+    outside.mkdir()
+    monkeypatch.setattr(gateway, "_topic_dir", lambda p: topic)
+    gw = gateway.Gateway.__new__(gateway.Gateway)
+
+    class Fake:
+        async def download(self, file_id, dest, max_bytes=0):
+            dest.write_bytes(b"x")
+    gw.client = Fake()
+    msg = {"message_id": 7, "document": {"file_id": "A", "file_name": "report.pdf"}}
+    (topic / "attachments").symlink_to(outside)
+    with pytest.raises(ValueError):
+        asyncio.run(gw._download(msg, "p"))
+    (topic / "attachments").unlink()
+    (topic / "attachments").mkdir()
+    (topic / "attachments" / "telegram").symlink_to(outside)
+    with pytest.raises(ValueError):
+        asyncio.run(gw._download(msg, "p"))
+    assert not list(outside.iterdir())
+
+    victim = outside / "victim"
+    victim.write_text("keep")
+    dest = tmp_path / "d" / "f.pdf"
+    dest.parent.mkdir()
+    (dest.parent / "f.pdf.part").symlink_to(victim)
+
+    class Resp:
+        status_code = 200
+
+        async def aiter_bytes(self):
+            yield b"data"
+
+    class Stream:
+        async def __aenter__(self):
+            return Resp()
+
+        async def __aexit__(self, *a):
+            return False
+
+    class Http:
+        def stream(self, *a, **k):
+            return Stream()
+
+    c = tclient.Client.__new__(tclient.Client)
+    c.token, c._http = "t", Http()
+
+    async def call(*a, **k):
+        return {"file_path": "x"}
+    c.call = call
+    asyncio.run(c.download("A", dest))
+    assert dest.read_bytes() == b"data" and victim.read_text() == "keep"
+
+
 def test_render_of_a_huge_line_full_of_markers_stays_fast():
     for line in ("[a](" * 8000, "_a " * 8000, "**a " * 8000, "*" * 32000):
         t0 = time.perf_counter()
