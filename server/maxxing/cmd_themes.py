@@ -75,7 +75,9 @@ def _install(a):
     src = src.parent if src.is_file() and src.name == "theme.json" else src
     try:
         r = community.report(src, "theme")
-    except community.PackageError:
+    except community.PackageError as e:
+        if a.sha256 or a.source:                        # pinned or from outside: never installed unchecked
+            raise themes.ThemeError(str(e)) from None
         return themes.install(src, force=a.force)       # its own error message
     risky = r["counts"]["danger"] + r["counts"]["warn"]
     if not (risky or a.sha256 or a.source or a.yes) and src.is_dir():   # a zip is unpacked by community.install
