@@ -543,7 +543,7 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     item = _item(text.strip(), files, source, **extra)
     if source in OWNER_SOURCES and not relay and "sender" not in extra:
         store.update(sid, owner_at=time.time())         # the owner wrote here (Jarvis: reuse and archiving rules)
-    reset = source != "cron"
+    reset = source not in ("cron", "agent")         # an agent's next message keeps its session an agent's
     queued = _enqueue_voice(sid, item, audio, reset_cron=reset) if audio else _enqueue(sid, item, reset_cron=reset)
     return {"queued": queued, "session": get_session(sid)}
 
@@ -1582,6 +1582,9 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
     old = m.get("path") or ""
     if new == old:
         return
+    from .. import agents
+    if agents.is_agent_path(new):                     # an agent's folder is its own: its runs start there
+        raise SessionError(400, "bad_path", "A session moves to a topic, not into an agent's folder")
     if m.get("state") == "running" or _waiting(m):
         raise SessionError(409, "busy", "Wait for the current turn to finish before moving the session")
     from .. import worktrees
@@ -1597,6 +1600,8 @@ def move_session(sid: str, path: str, meta: dict | None = None) -> None:
         # its own mode (set by a cron or an agent) came from the old topic: the new topic's mode applies, so a
         # session moved into a sandboxed topic never keeps a bypass of its own
         mm.pop("permission_mode", None)
+        if agents.is_agent_path(old) and isinstance(mm.get("env"), dict):   # out of an agent: no longer its turns
+            mm["env"] = {k: v for k, v in mm["env"].items() if not k.startswith("MAXXING_AGENT")}
         threads = _threads_of(mm, sid)
     _move_transcript(threads, root / old if old else root, root / new if new else root)
     bus.invalidate("sessions", "workspace")

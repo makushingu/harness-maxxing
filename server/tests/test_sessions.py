@@ -1225,3 +1225,27 @@ def test_a_side_question_in_a_sandboxed_topic_reads_inside_its_walls(client, top
     monkeypatch.setattr(agent_guard, "available", lambda fresh=False: {"ok": False, "missing": ["bwrap"]})
     r = client.post(f"/api/sessions/{sid}/ask", json={"question": "where?"})
     assert r.status_code == 409 and r.json()["error"] == "sandbox_unavailable"
+
+
+def test_a_session_never_moves_into_an_agents_folder_nor_keeps_its_agent_out_of_it(client, topic, mx):
+    from maxxing import workspace
+    agent = f"{topic}/agents/writer"
+    (workspace.root() / agent).mkdir(parents=True)
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"path": agent})
+    assert r.status_code == 400 and store.read(s["id"])["path"] == topic
+    store.update(s["id"], path=agent, env={"MAXXING_AGENT": agent, "MAXXING_AGENT_CHAT": "1", "X": "1"})
+    assert client.patch(f"/api/sessions/{s['id']}", json={"path": topic}).status_code == 200
+    assert store.read(s["id"])["env"] == {"X": "1"}
+
+
+def test_an_agents_next_message_keeps_its_session_an_agents(client, topic, mx):
+    from maxxing.sessions import service
+    s = service.create_session(topic, message="run NOTOOL", source="agent", cron=True)
+    wait_idle(client, s["id"])
+    service.send_message(s["id"], "again NOTOOL", source="agent")
+    assert store.read(s["id"])["cron"] is True                      # never mirrored as a person's session
+    wait_idle(client, s["id"])
+    service.send_message(s["id"], "me NOTOOL", source="web")
+    assert store.read(s["id"])["cron"] is False                     # the owner talks to it: a normal one
+    wait_idle(client, s["id"])
