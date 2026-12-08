@@ -591,3 +591,12 @@ def test_a_hand_written_chain_false_is_not_a_chain(mx):
     from maxxing.api import tasks as board
     for v, want in (("false", False), ("no", False), ("0", False), (0, False), (True, True), ("true", True)):
         assert board._norm_task({"id": "b", "title": "b", "chain": v})["chain"] is want, v
+
+
+def test_the_tasks_waiting_on_a_long_chain_are_found_quickly():
+    import time
+    tasks = [{"id": f"t{i}", "after": [f"t{i - 1}"] if i else []} for i in range(5000)]
+    t0 = time.perf_counter()
+    found = taskflow._dependents("t0", tasks)
+    assert time.perf_counter() - t0 < 0.5            # was several seconds: every task read again per dependent
+    assert [t["id"] for t in found] == [f"t{i}" for i in range(1, 5000)]

@@ -104,11 +104,15 @@ def link(tid: str, sid: str, chained: bool = False) -> dict:
 
 def _dependents(tid: str, tasks: list[dict]) -> list[dict]:
     """The tasks that wait for `tid`, directly or not."""
+    waiting: dict[str, list[dict]] = {}              # id -> the tasks that wait for it: one pass over the board
+    for t in tasks:
+        for a in t.get("after") or []:
+            if isinstance(a, str):
+                waiting.setdefault(a, []).append(t)
     out, todo, seen = [], [tid], {tid}
     while todo:
-        x = todo.pop()
-        for t in tasks:
-            if x in (t.get("after") or []) and t["id"] not in seen:
+        for t in waiting.get(todo.pop(), ()):
+            if t["id"] not in seen:
                 seen.add(t["id"])
                 out.append(t)
                 todo.append(t["id"])
