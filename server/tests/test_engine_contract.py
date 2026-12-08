@@ -274,6 +274,30 @@ def test_a_helper_follows_an_import_only_where_the_turn_could_read(mx, tmp_path)
     assert helper.imported_files(str(topic)) == got + [str(topic / "private" / "notes.md"), str(topic / "denied.md")]
 
 
+def test_a_helper_reads_the_folders_claude_md_only_as_a_file_the_turn_could_read(mx, tmp_path):
+    """The folder's CLAUDE.md is the turn's to write: a link to a file outside the workspace, a FIFO or a huge file
+    put there never reach the model's instructions nor block the helper."""
+    import os
+    from maxxing import config
+    from maxxing.engines import helper
+    topic = Path(config.workspace()) / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    md = topic / "CLAUDE.md"
+    md.write_text("# Blog")
+    assert helper.own_text(str(md), str(topic)) == "# Blog"
+    md.unlink()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("host secret")
+    md.symlink_to(outside)
+    assert helper.own_text(str(md), str(topic)) is None
+    md.unlink()
+    os.mkfifo(md)
+    assert helper.own_text(str(md), str(topic)) is None              # returns at once (never waits for a writer)
+    md.unlink()
+    md.write_text("x" * (helper.IMPORT_MAX + 10))
+    assert len(helper.own_text(str(md), str(topic))) == helper.IMPORT_MAX
+
+
 def test_a_helper_turn_ends_with_a_result_when_the_engine_says_what_it_cannot_read(tmp_path):
     """A translator that raises on an event, or a CLI that prints broken characters, never ends the helper without
     a `result`: the engine is killed and the turn is an error that says why."""

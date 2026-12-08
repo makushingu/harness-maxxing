@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from maxxing.engines import contract, helper, mcp_bridge, sandbox, skills
+from maxxing.engines import contract, helper, mcp_bridge, skills
 
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
@@ -185,12 +185,9 @@ def instructions(run: "helper.Run") -> str:
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        own = Path(cwd) / "CLAUDE.md"
-        if not sandbox.unreadable(str(own), spec.policy):      # (a link to a file the turn may not read)
-            try:
-                parts.append(own.read_text(errors="replace"))
-            except OSError:
-                pass
+        own = helper.own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)   # (not a file the turn may not read)
+        if own is not None:
+            parts.append(own)
         for f in helper.imported_files(cwd, spec.policy):
             try:
                 parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))

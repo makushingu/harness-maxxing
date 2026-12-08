@@ -153,6 +153,37 @@ IMPORT = re.compile(r"^@(\S+)\s*$", re.M)
 IMPORT_MAX = 400_000                  # bytes of one imported file
 
 
+def _roots(cwd: str) -> list[str]:
+    roots = [os.path.realpath(cwd)]
+    try:
+        from maxxing import config
+        roots.append(os.path.realpath(config.workspace()))
+    except Exception:  # noqa: BLE001 - no config: the turn's folder only
+        pass
+    return roots
+
+
+def own_text(path: str, cwd: str, policy: "contract.Policy | None" = None) -> str | None:
+    """The text of the folder's CLAUDE.md, read OUTSIDE the walls: only when the turn itself could read it (as an
+    import: inside the workspace or the turn's folder, links resolved, not hidden nor forbidden) and it is a regular
+    file (never a FIFO or a device a turn put there), its first IMPORT_MAX bytes. None: not read."""
+    import stat
+    real = os.path.realpath(path)
+    if not sandbox._under(real, _roots(cwd)) or sandbox.unreadable(path, policy):
+        return None
+    try:
+        fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return None
+            return f.read(IMPORT_MAX).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[str]:
     """The files the folder's CLAUDE.md imports (`@memory.md` lines): Claude Code reads them, other engines do not.
     A helper reads them OUTSIDE the engine's walls and gives their text to the model, so an import is followed only
@@ -161,16 +192,10 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
     left out and named on stderr."""
     out: list[str] = []
     md = Path(cwd) / "CLAUDE.md"
-    try:
-        text = md.read_text(errors="replace")
-    except OSError:
+    text = own_text(str(md), cwd, policy)
+    if text is None:
         return out
-    roots = [os.path.realpath(cwd)]
-    try:
-        from maxxing import config
-        roots.append(os.path.realpath(config.workspace()))
-    except Exception:  # noqa: BLE001 - no config: the turn's folder only
-        pass
+    roots = _roots(cwd)
     for rel in IMPORT.findall(text):
         p = str((md.parent / os.path.expanduser(rel)).resolve())
         try:
@@ -232,12 +257,9 @@ def instructions(run: Run) -> str:
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        own = Path(cwd) / "CLAUDE.md"
-        if not sandbox.unreadable(str(own), spec.policy):      # (a link to a file the turn may not read)
-            try:
-                parts.append(own.read_text(errors="replace"))
-            except OSError:
-                pass
+        own = own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)     # (not a file the turn may not read)
+        if own is not None:
+            parts.append(own)
         for f in imported_files(cwd, spec.policy):
             try:
                 parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
