@@ -108,7 +108,7 @@ def set_prefs(repo: Path | str, **kw) -> dict:
 def check_prefix(prefix: str, repo: Path | None = None) -> str:
     prefix = (prefix or "").strip().strip("/")
     if prefix and (not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*", prefix) or ".." in prefix
-                   or len(prefix) > 40):
+                   or prefix.startswith("-") or len(prefix) > 40):
         raise GitError(400, "bad_prefix", "a prefix is letters, digits, '.', '_', '-' and '/' (like session or feat)")
     if any(c.startswith(".") or c.endswith((".lock", ".")) for c in prefix.split("/")):
         raise GitError(400, "bad_prefix", "a part of the prefix cannot start with '.' nor end with '.' or '.lock'")

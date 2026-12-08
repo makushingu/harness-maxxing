@@ -246,7 +246,8 @@ def _main_clone(d: Path) -> Path | None:
     if not git.is_file():
         return None
     try:
-        line = git.read_text(errors="replace").strip()
+        with git.open("rb") as f:                         # a .git file is one line: never read a huge one whole
+            line = f.read(4096).decode(errors="replace").strip()
     except OSError:
         return None
     if not line.startswith("gitdir:"):

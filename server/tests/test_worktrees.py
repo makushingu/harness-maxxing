@@ -367,7 +367,7 @@ def test_discarding_a_copy_never_deletes_the_branch_it_was_switched_to(client, c
     assert r.json()["kept_branch"] == "precious"
 
 
-@pytest.mark.parametrize("prefix", ["a.lock", "x/.hid", "x/y.", "main", "main/x"])
+@pytest.mark.parametrize("prefix", ["a.lock", "x/.hid", "x/y.", "main", "main/x", "-x"])
 def test_a_prefix_git_would_refuse_is_refused(client, code, prefix):
     topic, clone = code
     r = client.put("/api/code/copy-prefs", json={"repo": str(clone), "prefix": prefix})

@@ -41,7 +41,7 @@ ID_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,31}\Z")       # \Z: `$` also matches 
 JS_RESERVED = frozenset({"constructor", "__proto__", "__definegetter__", "__definesetter__", "__lookupgetter__",
                          "__lookupsetter__", "hasownproperty", "isprototypeof", "propertyisenumerable",
                          "tolocalestring", "tostring", "valueof"})
-HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}\Z")
 # the letters palette() of pixels.ts resolves (the character's own colours may not take them, nor 'o': the outline)
 ROLES = set("kwrgGsbhjcCaAyYfFemMdn")
 BUILT_IN = ("frog", "bigbrain", "chad")

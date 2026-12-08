@@ -95,7 +95,7 @@ def resolve(path: str | None, *, follow: bool = True, new: bool = False) -> Path
         p = raw.resolve() if follow else raw.parent.resolve() / raw.name
         if raw.name in ("", ".", ".."):
             p = raw.resolve()
-    except (ValueError, RuntimeError):               # NUL byte, symlink loop
+    except (ValueError, RuntimeError, OSError):      # NUL byte, symlink loop (OSError from Python 3.13)
         raise _err(400, "bad_path", "Invalid path") from None
     if not _inside(p, root):
         raise _err(403, "forbidden", "Outside the files root")
