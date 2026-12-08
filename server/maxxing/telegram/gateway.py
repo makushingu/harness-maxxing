@@ -91,6 +91,7 @@ SPECIAL = {ROOT: "General", CRONS: "Crons", ALERTS: "Alerts", FEED: "Notificatio
 NOTIFY_ONLY = (CRONS, ALERTS, FEED)    # threads the bot writes in; not topics, never migrated
 LINK_TTL = 15 * 60
 LINK_GRACE = 24 * 3600         # a /start with a wrong or expired code this long after a link is explained, not refused
+LINK_HELP_MAX = (3, 600.0)     # that explanation: 3 times per chat in 10 min at most (a flood of /start is not answered)
 HEARTBEAT_EVERY = 30.0         # last_poll_ok is written at most this often
 TYPING_EVERY = 4.0             # Telegram shows "typing…" for ~5 s
 PROGRESS_EVERY = 3.0           # the live status message is edited at most this often
@@ -1930,6 +1931,16 @@ class Gateway:
         chat = msg["chat"]
         if chat.get("type") != "private":
             return
+        said = self.__dict__.setdefault("_link_said", {})
+        n, window = LINK_HELP_MAX
+        now = time.monotonic()
+        if len(said) > 1000:                             # many chats: forget the quiet ones
+            for k in [k for k, ts in said.items() if not ts or now - ts[-1] >= window]:
+                said.pop(k)
+        recent = [t for t in said.get(chat.get("id"), []) if now - t < window]
+        if len(recent) >= n:
+            return
+        said[chat.get("id")] = recent + [now]
         text = LINK_WORDS.get(_sender_lang(msg), LINK_WORDS["en"])
         await self.send_html(chat["id"], None, fmt.escape(text))
 

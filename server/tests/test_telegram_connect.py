@@ -269,3 +269,14 @@ async def test_another_bot_drops_the_old_chat_like_forget(api, tg, monkeypatch):
     assert (await api.post("/api/telegram/token", json={"token": TG_TOKEN})).status_code == 200
     assert not gateway._replies_path().exists() and not (config.state_dir("telegram") / "notes.json").exists()
     assert forgot and not gateway.link_status()["linked"]
+
+
+async def test_a_flood_of_wrong_codes_is_not_answered_each_time(api, tg):
+    assert (await api.post("/api/telegram/token", json={"token": TG_TOKEN})).status_code == 200
+    await api.post("/api/telegram/link")
+    for _ in range(5):
+        tg.message("/start WRONGCODE", chat_id=777, user_id=777)
+    tg.message("/start WRONGCODE", chat_id=778, user_id=778)
+    await wait_for(lambda: _to(tg, 778), what="the other chat's answer")
+    await asyncio.sleep(0.3)
+    assert len(_to(tg, 777)) == gateway.LINK_HELP_MAX[0] and len(_to(tg, 778)) == 1
