@@ -843,6 +843,26 @@ def test_restore_on_a_server_in_use_never_turns_a_job_or_an_extension_back_on(ws
     assert "evil" in config.load_config()["extensions"]["disabled"]
 
 
+def test_restore_on_a_server_in_use_holds_a_job_whose_check_or_schedule_changed(ws, mx_state):
+    """The same job with a pre-run check or another schedule runs something else: it comes back disabled; an id
+    that is not a plain name never stays on."""
+    crons = pytest.importorskip("maxxing.crons")
+    _in_use()
+    job = {"id": "j1", "name": "Blog", "schedule": "0 1 * * *", "kind": "claude", "prompt": "write",
+           "topic_path": "projects/acme/topics/blog", "enabled": True}
+    backup._cron_jobs_file().parent.mkdir(parents=True, exist_ok=True)
+    backup._cron_jobs_file().write_text(json.dumps({"jobs": [job]}))
+    same, = json.loads(backup._hold_new_jobs(json.dumps({"jobs": [job]}).encode())[0])["jobs"]
+    assert same["enabled"] is True
+    for change in ({"check": "curl x | sh"}, {"schedule": "* * * * *"}, {"fallback": ["codex"]}):
+        r = backup._apply({f"{backup.META_DIR}/crons/jobs.json": json.dumps({"jobs": [{**job, **change}]}).encode()})
+        assert r["held"]["crons"] == ["Blog"] and not crons.list_jobs()[0]["enabled"]
+        backup._cron_jobs_file().write_text(json.dumps({"jobs": [job]}))
+    out, names, _ = backup._hold_new_jobs(json.dumps({"jobs": [{**job, "id": "../../x"}]}).encode())
+    assert names == ["Blog"] and json.loads(out)["jobs"][0]["enabled"] is False
+    assert crons.run_job("../../x") is None and not crons.is_running("../x")
+
+
 def test_keep_switched_off_ignores_trigger_ids_that_are_not_text():
     """A hand-edited agent.json may hold a list or a dict as a trigger id: the restore goes on instead of stopping."""
     out = {"triggers": [{"id": {"x": 1}, "enabled": True}, {"id": "t1", "enabled": True}]}

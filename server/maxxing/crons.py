@@ -1297,6 +1297,8 @@ def external_jobs() -> list[dict]:
 # Running a job (`maxxing cron run <id>`, executed by cron or by "Run now")
 # =============================================================================================
 def _lock_path(cid: str) -> Path:
+    if not SAFE_ID.fullmatch(str(cid)):                 # a hand-edited / restored id: never a path outside locks/
+        raise CronError(f"no job {cid}", "not_found")
     return config.state_dir("crons", "locks") / f"{cid}.lock"
 
 
@@ -1315,6 +1317,8 @@ def _flock_within(f, wait: float) -> bool:
 
 def is_running(cid: str, wait: float = 0.0) -> bool:
     """The probe takes the lock for an instant: callers that refuse to start on True pass `wait`."""
+    if not SAFE_ID.fullmatch(str(cid)):
+        return False
     p = _lock_path(cid)
     if not p.exists():
         return False
@@ -1775,7 +1779,7 @@ def _lock_mark(cid: str) -> list[dict]:
     only asks for jobs that are not running."""
     try:
         mark = json.loads(_lock_path(cid).read_text() or "null")
-    except (OSError, ValueError):
+    except (OSError, ValueError, CronError):
         return []
     at = mark.get("at") if isinstance(mark, dict) else None
     return [{"at": float(at), "duration_s": 0}] if isinstance(at, (int, float)) and math.isfinite(at) else []
@@ -1992,7 +1996,7 @@ def run_job(cid: str, trigger: str = "manual", attempt: int = 1) -> dict | None:
     """Execute one job now (blocking), record the Run and send the Telegram report.
     Returns the Run, None when the job does not exist or is already running, or {"skipped": reason} when a
     catch-up / retry / one-time run is not due any more (checked under the job lock)."""
-    job = _raw_job(cid)
+    job = _raw_job(cid) if SAFE_ID.fullmatch(str(cid)) else None
     if job is None:
         return None
     job = {**DEFAULTS, **job}
@@ -2206,6 +2210,8 @@ def spawn_run(cid: str, trigger: str = "manual", attempt: int = 1) -> None:
     subprocess when units are not available (MAXXING_SPAWN=direct, no systemd). Used by "Run now", by the
     crontab lines (MAXXING_CRON_DETACH / `--detach`) and by the tick (catch-up, retry). Raises
     CronError('already_running') if the job is running."""
+    if not SAFE_ID.fullmatch(str(cid)):                 # goes into a unit name and a command line
+        raise CronError(f"no job {cid}", "not_found")
     if is_running(cid, wait=1.0):
         raise CronError("this job is already running", "already_running")
     cmd = [sys.executable, "-m", "maxxing", "cron", "run", cid]

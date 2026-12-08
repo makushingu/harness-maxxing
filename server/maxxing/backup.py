@@ -1045,19 +1045,23 @@ def _split_mcp(items: object) -> tuple[list[dict], list[dict]]:
     return remote, local
 
 
-_JOB_CODE = ("kind", "command", "prompt", "topic_path", "permission_mode", "model")   # what decides what a job runs
+_JOB_CODE = ("kind", "command", "prompt", "topic_path", "permission_mode", "model", "check", "schedule", "once_at",
+             "fallback", "reuse_session", "budget_usd", "timeout_s", "retries", "catch_up")   # what decides what a job runs, and when
 
 
 def _hold_new_jobs(blob: bytes) -> tuple[bytes, list[str], list[str]]:
     """Jobs of a restored jobs.json run code here (a shell command as root, a Claude prompt with its permission
     mode): the ones this server does not already have exactly the same come back disabled (whoever can push to the
     backup repository must not get code run here)."""
+    from .crons import SAFE_ID
     data = json.loads(blob)
     current = {_job_key(j) for j in _current_jobs() if j.get("enabled", True)}   # off here = never turned on
     names, ids = [], []
     for j in (data.get("jobs") if isinstance(data, dict) else None) or []:
-        if isinstance(j, dict) and j.get("enabled", True) and _job_key(j) not in current \
-                and not (j.get("kind", "shell") == "shell" and _is_own_job(str(j.get("command") or ""))):
+        if not isinstance(j, dict) or not j.get("enabled", True):
+            continue
+        own = j.get("kind", "shell") == "shell" and _is_own_job(str(j.get("command") or ""))
+        if not SAFE_ID.fullmatch(str(j.get("id"))) or (_job_key(j) not in current and not own):
             j["enabled"] = False
             names.append(str(j.get("name") or j.get("id")))
             ids.append(str(j.get("id")))
@@ -1065,7 +1069,11 @@ def _hold_new_jobs(blob: bytes) -> tuple[bytes, list[str], list[str]]:
 
 
 def _job_key(j: dict) -> tuple:
-    return (j.get("id"), *(str(j.get(k) or ("shell" if k == "kind" else "")) for k in _JOB_CODE))
+    from .crons import DEFAULTS
+    def val(k: str):
+        v = j.get(k)
+        return DEFAULTS.get(k, "") if v is None or v == "" else v
+    return (j.get("id"), *(json.dumps(val(k), sort_keys=True, default=str) for k in _JOB_CODE))
 
 
 def _is_own_job(command: str) -> bool:
