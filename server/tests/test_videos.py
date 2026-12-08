@@ -139,6 +139,45 @@ def test_a_copy_is_never_encoded_heavier_than_its_low_rate_original(tmp_path):
     assert rates(720, 0, 1080) == ("4M", "8M")                       # bitrate unknown
 
 
+def test_a_low_rate_original_gets_lighter_copies_and_its_sound_no_more_than_it_had(tmp_path):
+    # a 1080p screen recording at 240 kbit/s, 32 of them sound: the copies were capped at 300k + 128k of sound
+    cmd = videos.encode_args(tmp_path / "in.mov", 480, tmp_path / "o.mp4", 240_000, 1080, 32_000)
+    arg = lambda k: cmd[cmd.index(k) + 1]                                                   # noqa: E731
+    assert (arg("-maxrate"), arg("-bufsize"), arg("-b:a")) == ("104k", "208k", "32k")      # half its 208k of picture
+    assert videos.encode_args(tmp_path / "in.mov", 720, tmp_path / "o.mp4", 240_000, 1080, 32_000)[
+        cmd.index("-maxrate") + 1] == "104k"
+    cmd = videos.encode_args(tmp_path / "in.mov", 480, tmp_path / "o.mp4", 1_350_000, 1080, 320_000)
+    assert arg("-b:a") == "128k" and videos.encode_args(tmp_path / "in.mov", 480, tmp_path / "o.mp4")[
+        cmd.index("-b:a") + 1] == "128k"                                                  # sound bitrate unknown
+
+
+def test_a_copy_as_heavy_as_its_original_is_not_kept(tmp_path, monkeypatch, mx):
+    src, dest = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    src.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(videos, "encode_args", lambda src, q, part, *a: ["sh", "-c", f"head -c 1000 /dev/zero > {part}"])
+    videos._encode(src, 480, dest, "k-heavy", 1.0)
+    job = videos._jobs.pop("k-heavy")
+    assert job["state"] == "error" and "lighter" in job["error"]
+    assert not dest.exists() and not dest.with_suffix(".part.mp4").exists()
+    monkeypatch.setattr(videos, "encode_args", lambda src, q, part, *a: ["sh", "-c", f"head -c 999 /dev/zero > {part}"])
+    videos._encode(src, 480, dest, "k-light", 1.0)
+    assert "k-light" not in videos._jobs and dest.stat().st_size == 999
+
+
+def test_a_real_copy_of_a_low_rate_recording_is_lighter_than_it(mx):
+    src = mx["files"] / "screen.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=25:d=10", "-f", "lavfi",
+                    "-i", "sine=d=10", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "200k", "-c:a", "aac",
+                    "-b:a", "32k", "-shortest", str(src)], check=True)
+    info = videos.probe(src)
+    assert 0 < info["audio_bitrate"] < 64_000
+    dest = mx["state"] / "copy480.mp4"
+    videos._encode(src, 480, dest, "k-real", info["duration"], info["bitrate"], videos.short_side(info),
+                   info["audio_bitrate"])
+    assert "k-real" not in videos._jobs, videos._jobs.get("k-real")
+    assert dest.stat().st_size < src.stat().st_size
+
+
 def test_cache_is_trimmed(mx, monkeypatch):
     import os
     d = videos.cache_dir()
