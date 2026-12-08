@@ -36,7 +36,7 @@ NECK = 12                    # = NECK in pixels.ts: the head (rows < NECK) nods,
 MAX_BYTES = 16_000
 MAX_SPECIALS = 60
 MAX_COLORS = 12
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+ID_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,31}\Z")       # \Z: `$` also matches before a final newline
 # names of Object.prototype: pixels.ts looks the built-in characters up in an object literal, where these resolve
 JS_RESERVED = frozenset({"constructor", "__proto__", "__definegetter__", "__definesetter__", "__lookupgetter__",
                          "__lookupsetter__", "hasownproperty", "isprototypeof", "propertyisenumerable",

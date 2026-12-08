@@ -125,3 +125,8 @@ def test_a_json_nested_too_deep_is_a_warning_not_a_crash(client, mx):
     assert [i["id"] for i in items] == ["robot"] and any(w.startswith("deep.json") for w in warnings)
     r = client.get("/api/agents/specials")
     assert r.status_code == 200 and r.json()["warnings"]
+
+
+def test_an_id_ending_with_a_newline_is_not_a_character():
+    assert avatars.is_id("robot") and not avatars.is_id("robot\n")
+    assert agents._clean_avatar({"special": "robot\n"}, "w")["special"] == "none"
