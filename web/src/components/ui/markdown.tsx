@@ -121,6 +121,8 @@ type MarkdownProps = {
   /** A picture of this site -> the URL to load at once, or null: it waits for a click like a remote one (default: all
    *  load as written). A text from outside (an agent's answer) could embed `![](/api/...)`, a GET with the owner's cookies. */
   localImage?: (src: string) => string | null
+  /** false: a ```pr-review block stays code (a file anyone could have written: no card that publishes a review). */
+  reviews?: boolean
 }
 
 /** For a text written elsewhere (another server, GitHub): code blocks stay code - no ```pr-review, ```git, ```infra or
@@ -140,7 +142,7 @@ export const PLAIN_BLOCKS: Components = {
  */
 // Memoized: a parent that re-renders for something else (a dictionary group arriving re-renders every `useT` user)
 // reuses the parsed tree instead of parsing and highlighting the whole text again.
-export const Markdown = React.memo(function Markdown({ children, className, onLink, components, localImage }: MarkdownProps) {
+export const Markdown = React.memo(function Markdown({ children, className, onLink, components, localImage, reviews = true }: MarkdownProps) {
   // Re-render once the grammars are there - only the messages that have something to highlight (the others would
   // parse their whole text again for the same output).
   React.useSyncExternalStore(subscribeLowlight, FENCE_LANG.test(children) ? lowlightReady : noHighlight)
@@ -194,7 +196,7 @@ export const Markdown = React.memo(function Markdown({ children, className, onLi
             </React.Suspense>
           )
         }
-        if (lang === 'pr-review') {
+        if (lang === 'pr-review' && reviews) {
           const code = textOf(child?.props?.children).replace(/\n$/, '')
           return (
             <React.Suspense fallback={<CodeBlock code={code} className="my-3" />}>
@@ -234,7 +236,7 @@ export const Markdown = React.memo(function Markdown({ children, className, onLi
       },
       ...components,
     }),
-    [onLink, components, localImage],
+    [onLink, components, localImage, reviews],
   )
   const deep = React.useMemo(() => tooDeep(children), [children])
   // Parsing is one blocking pass: a huge text (a 2 MB .md, a giant table) would freeze the page for seconds; a very

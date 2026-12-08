@@ -115,7 +115,7 @@ export function MarkdownView({ content, path, className, image }: { content: str
   )
   return (
     <React.Suspense fallback={<ProseSkeleton />}>
-      <MarkdownChunk className={className} onLink={onLink} components={components}>
+      <MarkdownChunk className={className} onLink={onLink} components={components} reviews={false}>
         {content}
       </MarkdownChunk>
     </React.Suspense>
