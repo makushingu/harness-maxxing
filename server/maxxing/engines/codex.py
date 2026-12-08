@@ -189,10 +189,7 @@ def instructions(run: "helper.Run") -> str:
         if own is not None:
             parts.append(own)
         for f in helper.imported_files(cwd, spec.policy):
-            try:
-                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
-            except OSError:
-                pass
+            parts.append(f"<!-- {f} -->\n" + helper.read_text_file(f))
     parts += [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         parts.append(skills.catalogue(cwd))                    # Harness's skills, read when a task matches

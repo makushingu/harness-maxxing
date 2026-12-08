@@ -163,6 +163,23 @@ def _roots(cwd: str) -> list[str]:
     return roots
 
 
+def read_text_file(p: str) -> str:
+    """A regular file's text, at most IMPORT_MAX bytes ("" for anything else: a pipe or a device never blocks)."""
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        import stat
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""
+        return os.read(fd, IMPORT_MAX).decode(errors="replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
 def own_text(path: str, cwd: str, policy: "contract.Policy | None" = None) -> str | None:
     """The text of the folder's CLAUDE.md, read OUTSIDE the walls: only when the turn itself could read it (as an
     import: inside the workspace or the turn's folder, links resolved, not hidden nor forbidden) and it is a regular
@@ -261,10 +278,7 @@ def instructions(run: Run) -> str:
         if own is not None:
             parts.append(own)
         for f in imported_files(cwd, spec.policy):
-            try:
-                parts.append(f"<!-- {f} -->\n" + Path(f).read_text(errors="replace"))
-            except OSError:
-                pass
+            parts.append(f"<!-- {f} -->\n" + read_text_file(f))
     parts += [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         parts.append(skills.catalogue(cwd))

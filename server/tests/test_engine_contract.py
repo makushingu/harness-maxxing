@@ -298,6 +298,32 @@ def test_a_helper_reads_the_folders_claude_md_only_as_a_file_the_turn_could_read
     assert len(helper.own_text(str(md), str(topic))) == helper.IMPORT_MAX
 
 
+def test_a_helper_reads_the_folders_claude_md_only_as_a_regular_file_of_the_workspace(mx, tmp_path):
+    """The folder's CLAUDE.md made a link to a file out of the workspace, or to a device or a pipe: nothing is read
+    (a helper reads it outside the engine's walls); a link inside the workspace is still followed."""
+    import os
+    from maxxing import config
+    from maxxing.engines import helper
+    ws = Path(config.workspace())
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside")
+    md = topic / "CLAUDE.md"
+    for target in (outside, Path("/dev/zero")):
+        md.symlink_to(target)
+        assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) is None and helper.imported_files(str(topic)) == []
+        md.unlink()
+    os.mkfifo(tmp_path / "fifo")
+    (ws / "fifo").symlink_to(tmp_path / "fifo")
+    md.symlink_to(ws / "fifo")
+    assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) is None
+    md.unlink()
+    (ws / "AGENTS.md").write_text("# Shared rules")
+    md.symlink_to(ws / "AGENTS.md")
+    assert helper.own_text(str(topic / 'CLAUDE.md'), str(topic)) == "# Shared rules"
+
+
 def test_a_helper_turn_ends_with_a_result_when_the_engine_says_what_it_cannot_read(tmp_path):
     """A translator that raises on an event, or a CLI that prints broken characters, never ends the helper without
     a `result`: the engine is killed and the turn is an error that says why."""
