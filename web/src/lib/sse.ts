@@ -19,6 +19,8 @@ type UseEventSourceOptions = {
   onReconnect?: (downMs: number) => void
   /** Max backoff (ms). Default 15 s. */
   maxDelay?: number
+  /** With a function url: what the stream is about (e.g. the session id). A change re-subscribes. */
+  key?: string | null
 }
 
 export function useEventSource(url: string | null | (() => string | null), handlers: Handlers, opts: UseEventSourceOptions = {}): SSEStatus {
@@ -31,7 +33,7 @@ export function useEventSource(url: string | null | (() => string | null), handl
   urlRef.current = url
   reconnectRef.current = opts.onReconnect
   // Re-subscribe only when a *string* url changes (functions are read through the ref).
-  const key = typeof url === 'function' ? 'fn' : url
+  const key = typeof url === 'function' ? `fn:${opts.key ?? ''}` : url
 
   useEffect(() => {
     if (!enabled || key === null) {

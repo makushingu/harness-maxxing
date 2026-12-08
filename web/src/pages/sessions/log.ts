@@ -524,6 +524,7 @@ export function useSessionStream(id: string | null) {
         setSession(s)
       },
     },
+    { key: id }, // another session: a new stream (the url is a function, read on each connection)
   )
   // While the stream is open, its `state` frames keep the Session fresh: the global bus does not refetch it.
   React.useEffect(() => {
