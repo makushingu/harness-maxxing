@@ -312,8 +312,9 @@ def review(sid: str, model: str = "haiku", text: str | None = None, prompt: str 
         return {"proposals": [], "cost": 0.0, "ms": int((time.time() - t0) * 1000), "error": err}
     raw = out.get("proposals") or []
     new = []
+    allowed = {"agent"} if prompt == "agent" else set(files)                  # an agent's run: its own memory only
     for x in raw if isinstance(raw, list) else []:
-        if not isinstance(x, dict) or x.get("level") not in files or x.get("action") not in ("add", "replace", "remove"):
+        if not isinstance(x, dict) or x.get("level") not in files or x.get("level") not in allowed or x.get("action") not in ("add", "replace", "remove"):
             continue
         txt = logs.redact(" ".join(str(x.get("text") or "").split()))[:400]   # nor written into a memory
         if x["action"] != "remove" and not txt:

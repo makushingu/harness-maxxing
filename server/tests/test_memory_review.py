@@ -105,6 +105,9 @@ def test_not_for_a_session_of_the_owner_nor_when_off_nor_another_level(client, t
     model.answers = [{"proposals": [{"level": "nowhere", "action": "add", "text": "x"},
                                     {"level": "agent", "action": "run", "text": "x"}, "junk"]}]
     assert mr.after_run(_session(A, "agent")) == [] and not _events()
+    for lvl in ("global", "project", "topic"):                              # an agent's run: its own memory only
+        model.answers = [_bullet(level=lvl)]
+        assert mr.after_run(_session(A, "agent")) == []
 
 
 SKILL = {"skills": [{"name": "New Product Sheet!", "description": 'Creates a "fiche".', "sessions": 3,
