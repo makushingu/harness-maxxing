@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import copy
 import datetime as dt
 import functools
 import hashlib
@@ -43,6 +42,12 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"], dependencies=[Depends(re
 STATUSES = ("todo", "doing", "done")
 _lock = threading.RLock()
 _cache: dict[str, Any] = {"sig": None, "data": None}
+
+
+def _clone(x: Any) -> Any:
+    """A private copy of board data (plain JSON): a JSON round trip, several times faster than copy.deepcopy on a
+    big board (every load and save copies it)."""
+    return json.loads(json.dumps(x))
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -227,7 +232,7 @@ def load(copy_: bool = True) -> dict:
     with _lock:
         sig = _sig(p)
         if sig is not None and sig == _cache["sig"]:
-            return copy.deepcopy(_cache["data"]) if copy_ else _cache["data"]
+            return _clone(_cache["data"]) if copy_ else _cache["data"]
         if sig is None:
             data: dict = {"version": 1, "projects": [], "tasks": []}
         else:
@@ -276,7 +281,7 @@ def load(copy_: bool = True) -> dict:
                 raw[tid] = t
                 tasks.append(_norm_task(t))
         data["tasks"] = tasks
-        _cache["sig"], _cache["data"], _cache["raw"] = sig, (copy.deepcopy(data) if copy_ else data), raw
+        _cache["sig"], _cache["data"], _cache["raw"] = sig, (_clone(data) if copy_ else data), raw
         return data
 
 
@@ -295,8 +300,8 @@ def save(data: dict) -> None:
 
         unchanged()
         config.write_json(tasks_path(), out, before_replace=unchanged)
-        _cache["sig"], _cache["data"] = _sig(tasks_path()), copy.deepcopy(data)
-        _cache["raw"] = {t["id"]: t for t in copy.deepcopy(out["tasks"])}
+        _cache["sig"], _cache["data"] = _sig(tasks_path()), _clone(data)
+        _cache["raw"] = {t["id"]: t for t in _clone(out["tasks"])}
         _own["sig"] = _cache["sig"]
     bus.invalidate("tasks")
 

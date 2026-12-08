@@ -600,3 +600,19 @@ def test_the_tasks_waiting_on_a_long_chain_are_found_quickly():
     found = taskflow._dependents("t0", tasks)
     assert time.perf_counter() - t0 < 0.5            # was several seconds: every task read again per dependent
     assert [t["id"] for t in found] == [f"t{i}" for i in range(1, 5000)]
+
+
+def test_a_board_write_does_not_deep_copy_the_whole_board(mx, monkeypatch):
+    import copy
+    from maxxing.api import tasks as board
+    _chained(board, "b0", "b1")
+
+    def no(*a, **k):
+        raise AssertionError("copy.deepcopy of the board")
+    monkeypatch.setattr(copy, "deepcopy", no)
+    data = board.load()
+    data["tasks"][0]["title"] = "changed"
+    board.save(data)
+    again = board.load()
+    again["tasks"][0]["title"] = "not saved"         # a private copy: the cache is untouched
+    assert board.load()["tasks"][0]["title"] == "changed"
