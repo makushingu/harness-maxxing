@@ -743,20 +743,24 @@ class Runner:
         live = self.proc
         launch = same(spec) + acct + json.dumps(self.remote, sort_keys=True, default=str)   # (a topic moved)
         core = (same(spec_of(mcp_auto.NO_PLAN)) + acct, bool(cfg.get("mcp_auto")))
-        if handed and live is not None and self.proc_launch != launch and not item.get("steer"):
+        steer = bool(item.get("steer"))
+        if (handed or steer) and live is not None and self.proc_launch != launch:
             lacks = mcp_auto.missing(self.proc_plan or mcp_plan, mcp_plan)
-            if self.proc_core == core and not lacks:
+            if self.proc_core == core and (not lacks or steer):
                 pass                                   # only mcp_auto's choice moved and the message names no server
-                                                       # the process lacks: it stays, its background tasks too
+                                                       # the process lacks (a steer keeps it): it stays, its
+                                                       # background tasks too
             else:
-                handed = False                         # Plan mode, model, permissions or MCP changed: a new process
+                # Plan mode, model, permissions or MCP changed: a new process (a steered message too: never sent
+                # to a process started with the old settings)
+                handed = steer = False
                 if live.alive() and live.tasks and self.proc_core == core:
                     self.note(f"This message needs the MCP server {', '.join(lacks)}, which was not loaded: "
                               f"{engines.caps(eng)['label']} was started again and its background tasks were "
                               "stopped.", "warn")
                 elif live.alive() and live.tasks:     # (a kept process with nothing running: nothing to say)
                     self.note("The settings of this session changed: its background tasks were stopped.", "warn")
-        if live is not None and (item.get("steer") or handed) and live.stream and not live.stdin.closed \
+        if live is not None and (steer or handed) and live.stream and not live.stdin.closed \
                 and live.alive() and not fresh:        # the steered (or next) message joins the running process
             mcp_plan = self.proc_plan or mcp_plan      # what that process was given, not what a new one would get
             a = self._attempt_in(live, prompt, timeout_s, csid, store.thread_prev_cost(meta, csid))
