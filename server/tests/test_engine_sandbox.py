@@ -191,6 +191,35 @@ def test_writing_allowed_but_not_where_it_would_run_later(mx):
         assert not gone or not os.path.lexists(f"{home}/{gone}")
 
 
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_walled_turn_cannot_leave_startup_files_in_the_engine_s_home(mx):
+    """Codex loads CODEX_HOME's .env, AGENTS.md, hooks... at every start, also for a turn without walls: a walled turn
+    writes its sessions there, never those (nor OpenCode's config); the empty mount points are gone afterwards."""
+    import os
+    own = mx["state"] / "engines" / "codex"
+    ch = own / "codex-home"
+    (ch / "sessions").mkdir(parents=True)
+    (ch / "config.toml").write_text("x = 1\n")
+    (own / "home" / "config").mkdir(parents=True)
+    probes = [ch / ".env", ch / "AGENTS.md", ch / "hooks.json", ch / "managed_config.toml", ch / "config.toml",
+              ch / "hooks" / "h", ch / "rules" / "r.rules", ch / "skills" / "s" / "SKILL.md",
+              own / "home" / "config" / "o.json"]
+    sh = "; ".join(f"(mkdir -p {q.parent} && echo x >> {q}) 2>/dev/null && echo OPEN-{i} || echo ro"
+                   for i, q in enumerate(probes))
+    sh += f"; echo y > {ch}/sessions/s.jsonl && echo sessions-ok; echo z > {ch}/state_5.sqlite-wal && echo data-ok"
+    data = ["config.toml", "sessions", "state_5.sqlite-wal"]
+    for w in (_w(domains=[]), _w(write=[str(mx["ws"])], domains=[])):
+        out = _box(w, sh, mx["ws"], own=[str(own)])
+        assert out == ["ro"] * len(probes) + ["sessions-ok", "data-ok"], (w, out)
+        assert (ch / "config.toml").read_text() == "x = 1\n"
+        for _ in range(50):                                              # (the mount points go when the engine ends)
+            if sorted(os.listdir(ch)) == data:
+                break
+            time.sleep(0.1)
+        assert sorted(os.listdir(ch)) == data, os.listdir(ch)
+        assert os.listdir(own / "home" / "config") == []
+
+
 def _fake_cli(tmp_path):
     """A `maxxing` first in the PATH that shows where it ran: its argv, its folder, its stdin, and a file it writes in
     a folder the sandbox keeps read only."""

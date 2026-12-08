@@ -31,8 +31,8 @@ What keeps an engine running as root inside (no other user to drop to):
   - PERSIST read only even where writing is allowed: what runs later outside the sandbox (system and user services,
     crontabs, shell start files, Harness's code, state and extensions, Claude Code's settings).
 Inside, the engine runs with full access (nothing else asks): its own folders (sessions, sign-in) are writable, so its
-commands could read its sign-in - documented, the same for Claude Code's sign-in variables; its program stays read
-only. Stdlib only (the helpers run as `python -m`).
+commands could read its sign-in - documented, the same for Claude Code's sign-in variables; its program and what it
+loads at its next start (OWN_RO) stay read only. Stdlib only (the helpers run as `python -m`).
 """
 from __future__ import annotations
 
@@ -789,6 +789,39 @@ def _seal(missing: list[str], persist: list[str]) -> list[str]:
     return out
 
 
+# An engine's home (<state>/engines/<id>) stays writable for a walled turn (its running data, its threads' homes), but
+# what the engine loads at its next start - outside the walls, as root - does not: its config (OpenCode's home/config:
+# opencode.json, plugins, agents) and the startup files of Codex's CODEX_HOME (.env, AGENTS.md, hooks, exec rules,
+# skills, plugins, memories...). OWN_RO: read only when there, kept missing when not (`Holes`; a `*` pattern only when
+# there: Harness rewrites its profiles before each start). The rest of CODEX_HOME stays writable: Codex keeps its data
+# there (sessions/, its sqlite databases with their -wal / -shm files, auth.json refreshed, history, caches).
+OWN_RO = ("codex-home/config.toml", "codex-home/*.config.toml", "codex-home/managed_config.toml",
+          "codex-home/requirements.toml", "codex-home/.env", "codex-home/AGENTS.md", "codex-home/AGENTS.override.md",
+          "codex-home/hooks.json", "codex-home/hooks", "codex-home/rules", "codex-home/skills", "codex-home/plugins",
+          "codex-home/memories", "codex-home/prompts", "home/config")
+OWN_DIRS = ("hooks", "rules", "skills", "plugins", "memories", "prompts", "config")    # OWN_RO entries that are folders
+
+
+def own_ro(own: list[str]) -> tuple[list[str], list[tuple[str, bool]]]:
+    """(bwrap arguments binding the OWN_RO entries of the engine's folders that exist read only, [(path, is a folder)]
+    of those that do not: kept missing for the turn by `Holes`)."""
+    args: list[str] = []
+    gaps: list[tuple[str, bool]] = []
+    for p in own:
+        if not os.path.isdir(p) or os.path.islink(p):
+            continue
+        for pat in OWN_RO:
+            q = os.path.join(p, pat)
+            parent = os.path.dirname(q)
+            if any(ch in pat for ch in "*?["):
+                args += [a for g in sorted(glob.glob(q)) if os.path.exists(g) for a in ("--ro-bind", g, g)]
+            elif os.path.exists(q):
+                args += ["--ro-bind", q, q]
+            elif os.path.isdir(parent) and not os.path.islink(parent) and not os.path.lexists(q):
+                gaps.append((q, os.path.basename(q) in OWN_DIRS))
+    return args, gaps
+
+
 def _writable_env() -> list[str]:
     return [p for p in os.environ.get("MAXXING_SANDBOX_WRITABLE", "").split(":") if p and os.path.isdir(p)]
 
@@ -884,6 +917,13 @@ def wrap(argv: list[str], cwd: str, env: dict[str, str], w: dict, own: list[str]
             b += ["--bind", p, p]
             if os.path.isdir(os.path.join(p, "npm")):        # its installed program: read only (it runs outside too)
                 b += ["--ro-bind", os.path.join(p, "npm"), os.path.join(p, "npm")]
+    fixed, missing_own = own_ro(own)                         # ...and what it loads at its next start (OWN_RO)
+    b += fixed
+    if missing_own:
+        sweep_stale()
+        own_gaps = Holes(missing_own)
+        b += own_gaps.args()
+        closers.append(own_gaps)
     prog = os.path.dirname(os.path.realpath(argv[0])) if os.path.isabs(argv[0]) else ""
     if prog:
         b += ["--ro-bind", prog, prog]                       # its program, wherever it is (MAXXING_*_BIN)
