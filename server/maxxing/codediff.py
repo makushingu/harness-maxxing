@@ -141,20 +141,31 @@ def repo_of(path: str | Path) -> Path | None:
     while not d.exists() and d != d.parent:
         d = d.parent
     try:
-        top = subprocess.run(["git", *SAFE_GIT, "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True,
+        top = subprocess.run(["git", *SAFE_GIT, "-C", str(d), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                              "--absolute-git-dir", "--git-common-dir"], capture_output=True,
                              text=True, timeout=GIT_TIMEOUT, env=_env(), errors="replace")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
-    if top.returncode != 0 or not top.stdout.strip():
+    dirs = top.stdout.splitlines()
+    if top.returncode != 0 or len(dirs) != 3 or not all(x.strip() for x in dirs):
         return None
-    root = Path(top.stdout.strip())
-    return root if _inside_root(root) else None
+    root = Path(dirs[0].strip())
+    # a .git file ("gitdir: /elsewhere") points git at another folder: it must be inside the root too (gitview.resolve)
+    try:
+        inside = all(_inside_root(Path(x.strip())) for x in dirs)
+    except (OSError, RuntimeError):
+        return None
+    return root if inside else None
 
 
 def checked_repo(path: str) -> Path:
     """A repository root given by the client: must be a repository's top folder inside the files root."""
-    p = Path(path or "").expanduser()
-    if not p.is_absolute() or not p.is_dir() or not _inside_root(p):
+    try:
+        p = Path(path or "").expanduser()
+        ok = p.is_absolute() and p.is_dir() and _inside_root(p)
+    except (OSError, ValueError, RuntimeError):      # ~user that does not exist, a NUL byte, a symlink loop
+        ok = False
+    if not ok:
         raise GitError(404, "repo_not_found", "this folder is not a repository Harness can open")
     root = repo_of(p)
     if root is None or root.resolve() != p.resolve():

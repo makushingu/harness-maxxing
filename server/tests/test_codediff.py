@@ -258,6 +258,22 @@ def test_checked_repo_refuses_a_subfolder_or_outside(repo, tmp_path):
     assert codediff.checked_repo(str(repo)) == repo
 
 
+def test_a_git_file_pointing_outside_the_files_root_is_no_repository(repo, tmp_path_factory):
+    """A folder under the root whose .git file says "gitdir: /elsewhere": the Changes view never opens that other
+    repository (its objects, refs, config), like the Git page."""
+    outside = tmp_path_factory.mktemp("outside-repo")
+    _git(outside, "init", "-q")
+    inner = repo.parent / "points-out"
+    inner.mkdir()
+    (inner / ".git").write_text(f"gitdir: {outside / '.git'}\n")
+    assert codediff.repo_of(inner / "x.txt") is None
+    with pytest.raises(GitError):
+        codediff.checked_repo(str(inner))
+    with pytest.raises(GitError):
+        codediff.checked_repo("/root/x\x00y")
+    assert codediff.repo_of(repo / "a.txt") == repo
+
+
 # ---- a real turn ----------------------------------------------------------------------------------------------
 
 from conftest import all_events, wait_idle  # noqa: E402
