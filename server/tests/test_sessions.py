@@ -741,6 +741,28 @@ def test_side_question_timeout_returns_even_if_a_detached_child_keeps_the_pipes(
     assert e.value.status == 504 and time.monotonic() - t0 < 15
 
 
+def test_one_shot_answer_is_kept_when_a_detached_child_keeps_stdout_open(tmp_path):
+    """Claude answered and exited, but a descendant that left its process group (setsid) still holds stdout:
+    the call returns the answer already read, it does not wait the whole timeout and report "No answer"."""
+    import os
+    import signal
+    pidf = tmp_path / "pid"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nsetsid sleep 20 & echo $! > {pidf}\n"
+                    "echo '{\"type\":\"result\",\"result\":\"hello\",\"total_cost_usd\":0.01}'\n")
+    fake.chmod(0o755)
+    t0 = time.monotonic()
+    try:
+        r = claude_code.Driver()._oneshot([str(fake)], "q", str(tmp_path), dict(os.environ), 6)
+    finally:
+        try:
+            os.killpg(int(pidf.read_text()), signal.SIGKILL)   # setsid: the sleep leads its own group
+        except (OSError, ValueError):
+            pass
+    assert not r.get("timeout") and r["ok"] and r["text"] == "hello"
+    assert time.monotonic() - t0 < 5
+
+
 def test_move_session_to_another_topic(client, topic, mx):
     from pathlib import Path
     from maxxing import workspace
