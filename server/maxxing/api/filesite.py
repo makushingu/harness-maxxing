@@ -81,12 +81,14 @@ def _single_file(folder: Path) -> bool:
     return _hidden(f)
 
 
-def make_token(folder: Path, ttl: int = SITE_TTL_S, file: str | None = None, session: str | None = None) -> str:
+def make_token(folder: Path, ttl: int = SITE_TTL_S, file: str | None = None, session: str | None = None,
+               device: str | None = None) -> str:
     data: dict = {"d": str(folder), "e": int(time.time()) + ttl, "i": int(time.time())}
     if file:
         data["f"] = file
     if session:
         data["s"] = session                       # signing out (that cookie revoked) ends the link too
+        data["v"] = device or ""                  # disconnecting that browser (Settings) ends it as well
     payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
     return f"{payload}.{_sign(payload.encode())}"
 
@@ -104,6 +106,8 @@ def read_token(token: str) -> tuple[Path, str | None] | None:
         return None
     if data.get("s") and security.session_revoked(str(data["s"])):
         return None
+    if isinstance(data.get("v"), str) and not security.signin_alive(data["v"] or None):
+        return None
     if not _issued_after_sign_out(data.get("i")):
         return None
     return Path(data["d"]), (data.get("f") or None)
@@ -119,7 +123,8 @@ def _issued_after_sign_out(issued: object) -> bool:
 
 def url_for(p: Path, cookie: str | None = None) -> str:
     tok = make_token(p.parent, file=p.name if _single_file(p.parent) else None,
-                     session=security.session_id(cookie) if cookie else None)
+                     session=security.session_id(cookie) if cookie else None,
+                     device=security.device_id(cookie) if cookie else None)
     return f"/api/files/site/{tok}/{quote(p.name)}"
 
 

@@ -370,6 +370,13 @@ def cookie_valid(value: str | None) -> bool:
     return did in _signins()["devices"]
 
 
+def signin_alive(did: str | None) -> bool:
+    """The browser `did` is still signed in (None: a cookie from before the list, until "sign out the others")."""
+    if did is None:
+        return not config.load_secrets().get("legacy_sessions_off")
+    return did in _signins()["devices"]
+
+
 def revoke_cookie(value: str | None) -> bool:
     """Sign-out: this cookie is refused from now on (other browsers stay signed in)."""
     ts = _issued_at(value)

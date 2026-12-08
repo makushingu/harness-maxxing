@@ -179,3 +179,18 @@ def test_site_path_with_a_too_long_name_is_a_404(client, tree):  # noqa: F811
     for rel in ("a" * 300, "a" * 300 + ".css", "a" * 300 + "/x.css"):
         assert client.get(f"{base}/{rel}").status_code == 404, rel
     assert client.get(base + "/a.css").status_code == 200
+
+
+def test_a_site_link_ends_with_the_browser_that_asked_for_it(client, tree):  # noqa: F811
+    """Disconnecting a browser (Settings -> sign-ins) ends the preview links it was given, like its cookie."""
+    from maxxing import security
+    site = tree / "report2"
+    site.mkdir()
+    (site / "index.html").write_text("<p>hi</p>")
+    cookie = client.cookies.get(security.COOKIE)
+    url = client.get("/api/files/site-url", params={"path": str(site / "index.html")}).json()["url"]
+    assert client.get(url).status_code == 200
+    did = security.device_id(cookie)
+    assert did and security.end_signin(did)
+    client.cookies.clear()
+    assert client.get(url).status_code == 403
