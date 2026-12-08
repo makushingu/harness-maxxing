@@ -35,8 +35,8 @@ MAX_FULL_CHARS = 32 * 1024 * 1024
 KEEP_DAYS = 30                      # photos older than this are deleted by `prune`
 
 # writes keep the repository's hooks (a commit-msg or pre-push hook is the owner's own rule)
-_SAFE_W = tuple(a for k, v in zip(SAFE_GIT[::2], SAFE_GIT[1::2]) if not v.startswith("core.hooksPath")
-                for a in (k, v))
+_SAFE_W = tuple(a for k, v in zip(SAFE_GIT[::2], SAFE_GIT[1::2])
+                if not v.startswith(("core.hooksPath", "core.attributesFile")) for a in (k, v))
 
 
 # a path chosen in the view is a file name, never a pattern: app/[id]/page.tsx must not match app/d/page.tsx
@@ -52,11 +52,12 @@ def _env(extra: dict | None = None) -> dict:
 def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIMEOUT, write: bool = False,
          check: bool = True, raw: bool = False) -> subprocess.CompletedProcess:
     """`raw`: stdout and stderr as bytes (a file name that is not UTF-8 stays itself, verify.py hashes them)."""
-    pre = ["git", *(_SAFE_W if write else (*SAFE_GIT, *_filter_overrides(repo))), "-C", str(repo)]
+    pre = ["git", *(_SAFE_W if write else SAFE_GIT), "-C", str(repo)]
     text = {} if raw else {"text": True, "errors": "replace"}
+    run_env = ({**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})} if write
+               else _env({**(env or {}), **_filter_overrides(repo)}))
     try:
-        r = subprocess.run([*pre, *args], capture_output=True, timeout=timeout, **text,
-                           env=_env(env) if not write else {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+        r = subprocess.run([*pre, *args], capture_output=True, timeout=timeout, **text, env=run_env)
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
     except ValueError:
@@ -78,11 +79,12 @@ def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, en
                 timeout: int = GIT_TIMEOUT) -> tuple[str, bool]:
     """A read-only git command's output, stopped (git killed) after `chars` characters or `lines` lines:
     (text, cut). A file of hundreds of MB is never read whole for the few thousand lines that are shown."""
-    pre = ["git", *SAFE_GIT, *_filter_overrides(repo), "-C", str(repo)]
+    pre = ["git", *SAFE_GIT, "-C", str(repo)]
+    neutral = _filter_overrides(repo)
     deadline = time.monotonic() + timeout
     with tempfile.TemporaryFile() as err:
         try:
-            p = subprocess.Popen([*pre, *args], stdout=subprocess.PIPE, stderr=err, env=_env(env))
+            p = subprocess.Popen([*pre, *args], stdout=subprocess.PIPE, stderr=err, env=_env({**(env or {}), **neutral}))
         except FileNotFoundError:
             raise GitError(500, "no_git", "git is not installed on this server") from None
         except ValueError:
@@ -461,9 +463,9 @@ def _disk_names(repo: Path, a: str, b: str) -> dict[str, str]:
     """Names git gives with U+FFFD for bytes that are not UTF-8 -> the names on disk (os.fsdecode keeps those
     bytes, so unlink and git arguments find the file)."""
     try:
-        r = subprocess.run(["git", *SAFE_GIT, *_filter_overrides(repo), "-C", str(repo), "diff", "--no-color",
+        r = subprocess.run(["git", *SAFE_GIT, "-C", str(repo), "diff", "--no-color",
                             "--no-ext-diff", "-M", "--name-status", "-z", a, b],
-                           capture_output=True, timeout=GIT_TIMEOUT, env=_env())
+                           capture_output=True, timeout=GIT_TIMEOUT, env=_env(_filter_overrides(repo)))
     except (OSError, ValueError, subprocess.TimeoutExpired, GitError):
         return {}
     return {n.decode("utf-8", "replace"): os.fsdecode(n) for n in r.stdout.split(b"\0") if not n.isascii()}
