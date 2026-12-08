@@ -342,6 +342,14 @@ def test_a_split_is_proposed_then_put_on_the_board_only_once_accepted(client, co
     sp = _task(client, t["id"])["split"]
     assert sp["state"] == "ready" and [i["after"] for i in sp["items"]] == [[], [0], [1]]
     n = len(client.get("/api/tasks").json()["tasks"])
+    from maxxing.api import tasks as board
+
+    def busy(data):
+        raise board._Changed()
+    with monkeypatch.context() as m:                       # edited from outside on every try: never "accepted"
+        m.setattr(board, "save", busy)
+        assert client.post(f"/api/tasks/{t['id']}/split/accept").status_code == 409
+    assert len(client.get("/api/tasks").json()["tasks"]) == n
     made = client.post(f"/api/tasks/{t['id']}/split/accept").json()["tasks"]
     tasks = client.get("/api/tasks").json()["tasks"]
     assert len(tasks) == n + 3 and [m["title"] for m in made] == ["Add the token store", "Use it in login", "Docs"]

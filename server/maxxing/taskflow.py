@@ -569,11 +569,13 @@ def split_accept(tid: str) -> list[dict]:
         t["updated"] = now
         return True
     try:
-        _edit(change, strict=True)
+        saved = _edit(change, strict=True)
     except board.CorruptFile as e:
         raise GitError(409, "corrupt_file", str(e)) from None
     if not made:
         raise GitError(409, "no_split", "no proposed split to accept on this task")
+    if not saved:                                    # edited from outside on every try: nothing was written
+        raise GitError(409, "busy", "task board changed, try again")
     return made
 
 
