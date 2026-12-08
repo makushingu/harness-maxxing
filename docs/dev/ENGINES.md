@@ -1066,8 +1066,10 @@ bubblewrap with `--cap-drop ALL` (no mount, no ptrace), new pid / ipc / uts / cg
 its own `/proc` (the server's processes and their environment are invisible), `/dev`, `/sys` read only and `/run`
 masked (no systemd, D-Bus or Docker socket). Then, in order: `--ro-bind / /` (`--bind / /` when only the network or MCP
 is walled); a private `/tmp`; the `write` folders read-write; `deny_read` hidden (tmpfs on a folder, `/dev/null` on a
-file; globs expanded); `allow_read` re-bound read only; `deny_write` re-bound read only; the engine's own folders
-writable (`<state>/engines/<id>`: sessions, sign-in) and its program read only.
+file; globs expanded); `allow_read` re-bound read only; `deny_write` re-bound read only; the engine's own folder
+(`<state>/engines/<id>`) read only but the folders it keeps its running data in (`sandbox.OWN_RW`: `codex-home`, `home`,
+`cache`, made by `setup` before the turn) and its thread's home (`homes/<thread>`, `helper.thread_home`), their config
+files read only (`sandbox.OWN_RO`): its program, Harness's files and the other threads' homes are not written.
 
 ### A.3 What stays read only, and what is sealed
 

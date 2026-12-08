@@ -465,7 +465,12 @@ class Turn:
             return
         self.binary = binary
         # bytes in, decoded here: a CLI that prints a broken character must not end the turn (errors="replace")
-        self.proc = sandbox.popen(self.argv(binary), self.run.box, [str(self.eng.home())], self.eng.API_DOMAINS,
+        # its home is read only in the walls but its running data; its thread's home (thread_home) is its own
+        own = [str(self.eng.home())]
+        mine = self.eng.home() / "homes" / safe_name(self.run.tid)
+        if mine.is_dir() and not mine.is_symlink():
+            own.append(str(mine))
+        self.proc = sandbox.popen(self.argv(binary), self.run.box, own, self.eng.API_DOMAINS,
                                   cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                                   preexec_fn=_child)

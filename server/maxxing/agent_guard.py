@@ -553,6 +553,15 @@ def policy(path: str, a: dict, approvals: bool = False, chat: bool = False) -> P
 # path it is given, such as `pdf` or `video`, which would reach any file of the server)
 TOPIC_CLI = ("status", "tasks", "feed", "mcp load", "cron list", "sessions list", "infra status", "infra list",
              "team list", "memory")
+RELAY_ENV = "MAXXING_CLI_RELAY"     # engines/sandbox.py: set on the `maxxing` its relay runs outside the walls
+
+
+def topic_cli(argv: list[str]) -> bool:
+    """`maxxing <argv>` is one of TOPIC_CLI, its words first (no option before them: what an option takes as its
+    value would not be the command the words say)."""
+    return any(argv[:len(c.split())] == c.split() for c in TOPIC_CLI)
+
+
 TOPIC_OWNED = (".maxxing.json", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json", "agents")
 
 
@@ -852,6 +861,14 @@ def check_cli(argv: list[str]) -> str | None:
                 "what should be done in your answer.")
     path = sandboxed_turn()
     if not path:
+        if os.environ.get(RELAY_ENV) == "1" and not topic_cli(argv) \
+                and not (turn["path"] and argv[:1] in (["agents"], ["feed"])):
+            # run from inside the walls of a topic's sandbox by an engine Harness walls itself (sandbox.CliRelay),
+            # where nothing asks the owner: what Claude Code passes there without asking (TOPIC_CLI; an agent's run
+            # also hands work over and posts to the feed, FREE_CLI, limited above), nothing else
+            ok = ", ".join(f"maxxing {c}" for c in TOPIC_CLI)
+            return (f"`maxxing {cmd}{' ' + sub if sub else ''}` is not allowed in a sandboxed topic. Allowed: {ok}. "
+                    "The owner can run it, or change the topic's mode.")
         return None
     allowed = CLI_ALLOWED.get(cmd, set())
     if allowed is None or sub in allowed:

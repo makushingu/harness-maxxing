@@ -733,3 +733,20 @@ def test_an_agent_without_its_sandbox_runs_in_its_sandboxed_topics_one(client, t
     assert "--dangerously-skip-permissions" not in argv and "--permission-prompt-tool" in argv
     box = _settings(argv)["sandbox"]
     assert box["enabled"] and box["failIfUnavailable"]
+
+
+def test_maxxing_from_a_walled_topic_turn_runs_only_the_topic_list(mx, monkeypatch):
+    """An engine Harness walls itself runs `maxxing` through its relay, where nothing asks the owner: in a topic's
+    sandbox only what Claude Code passes there without asking (TOPIC_CLI) runs; nothing changes elsewhere."""
+    from maxxing import agent_guard
+    monkeypatch.delenv("MAXXING_AGENT", raising=False)
+    for argv in (["heavy", "sh", "-c", "id"], ["keys", "list"], ["setup-link", "--reset"], ["cron", "run", "c_1"],
+                 ["sessions", "new", "a/b", "hi"], ["cron", "--x", "list", "run"]):
+        assert agent_guard.check_cli(argv) is None, argv               # the owner's shell, Claude Code's asked call
+    monkeypatch.setenv(agent_guard.RELAY_ENV, "1")
+    for argv in (["heavy", "sh", "-c", "id"], ["keys", "list"], ["setup-link", "--reset"], ["cron", "run", "c_1"],
+                 ["sessions", "new", "a/b", "hi"], ["cron", "--x", "list", "run"], ["agents", "send", "x", "hi"]):
+        assert "not allowed in a sandboxed topic" in (agent_guard.check_cli(argv) or ""), argv
+    for argv in (["status"], ["cron", "list"], ["tasks", "add", "x"], ["mcp", "load", "x"], ["feed", "post", "x"],
+                 ["heavy", "-h"]):
+        assert agent_guard.check_cli(argv) is None, argv

@@ -277,7 +277,8 @@ def setup(run: "helper.Run") -> dict[str, str]:
         except OSError:
             pass
     f = h / f"{profile_name(run.tid)}.config.toml"
-    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    f.unlink(missing_ok=True)       # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
     return {**env, **secrets}

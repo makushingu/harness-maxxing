@@ -180,13 +180,14 @@ def test_writing_allowed_but_not_where_it_would_run_later(mx):
           f"|| echo claude-ro; touch {mx['ws']}/extensions/x 2>/dev/null && echo ext-OPEN || echo ext-ro; "
           f"touch /etc/cron.d/mx-probe 2>/dev/null && echo cron-OPEN || echo cron-ro; "
           f"touch {mx['state']}/x 2>/dev/null; "
-          f"touch {mx['state']}/engines/e/ok && echo own-ok; "
+          f"touch {mx['state']}/engines/e/homes/t/ok && echo own-ok; "
           + (f"touch {home}/{gone} 2>/dev/null && echo home-OPEN || echo home-ro" if gone else "echo home-ro"))
-    (mx["state"] / "engines" / "e").mkdir(parents=True)
+    e = mx["state"] / "engines" / "e"
+    (e / "homes" / "t").mkdir(parents=True)
     for w in (_w(domains=[]), _w(mcp_off=["acme"]), _w(write=[str(mx["ws"])], domains=[])):
-        out = _box(w, sh, topic, own=[str(mx["state"] / "engines" / "e")])
+        out = _box(w, sh, topic, own=[str(e), str(e / "homes" / "t")])
         assert out == ["work-ok", "claude-ro", "ext-ro", "cron-ro", "own-ok", "home-ro"], (w, out)
-        assert not (mx["state"] / "x").exists() and (mx["state"] / "engines" / "e" / "ok").exists()
+        assert not (mx["state"] / "x").exists() and (e / "homes" / "t" / "ok").exists()
         assert not (topic / ".claude" / "settings.json").exists() and not os.path.exists("/etc/cron.d/mx-probe")
         assert not gone or not os.path.lexists(f"{home}/{gone}")
 
@@ -648,3 +649,67 @@ def test_the_sweep_never_follows_a_swapped_target_of_a_link_already_there(tmp_pa
     (ws / "real").rmdir()
     (ws / "real").symlink_to(outside)
     assert made.sweep() == [] and (outside / "victim.json").exists()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_an_engines_home_keeps_what_runs_outside_read_only(mx):
+    """Its running data is written; its program, its config, Harness's files and the other threads' homes are not
+    (they run or are read later outside the walls) - not even by renaming the folder that holds them."""
+    e = mx["state"] / "engines" / "e"
+    for d in ("venv/lib", "codex-home/sessions", "home/config/opencode", "home/data", "homes/t", "homes/other"):
+        (e / d).mkdir(parents=True)
+    for f in ("threads.json", "codex-home/config.toml", "codex-home/mx-other.config.toml"):
+        (e / f).write_text("orig")
+    sh = "; ".join(f"(touch {e}/{x} 2>/dev/null || echo x > {e}/{x}) 2>/dev/null && echo {n}-w || echo {n}-ro"
+                   for n, x in (("lib", "venv/lib/evil.pth"), ("threads", "threads.json"), ("new", "new.json"),
+                                ("other", "homes/other/config.toml"), ("cfg", "codex-home/config.toml"),
+                                ("prof", "codex-home/mx-other.config.toml"), ("occfg", "home/config/opencode/x.json"),
+                                ("sess", "codex-home/sessions/s"), ("data", "home/data/db"), ("mine", "homes/t/s")))
+    sh += f"; mv {e}/codex-home {e}/cx 2>/dev/null && echo mv-OPEN || echo mv-closed"
+    out = _box(_w(write=[str(mx["ws"])], domains=[]), sh, mx["ws"], own=[str(e), str(e / "homes" / "t")])
+    assert out == ["lib-ro", "threads-ro", "new-ro", "other-ro", "cfg-ro", "prof-ro", "occfg-ro", "sess-w", "data-w",
+                   "mine-w", "mv-closed"], out
+    assert (e / "codex-home" / "config.toml").read_text() == "orig" and (e / "threads.json").read_text() == "orig"
+    assert not (e / "venv" / "lib" / "evil.pth").exists()
+
+
+def test_the_relay_marks_its_commands_and_keeps_to_the_turns_folders(tmp_path):
+    import sys
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    cli = bin_dir / "maxxing"
+    cli.write_text(f"#!{sys.executable}\nimport os\nprint('relay=' + os.environ.get('MAXXING_CLI_RELAY', ''))\n"
+                   "print('cwd=' + os.getcwd())\n")
+    cli.chmod(0o755)
+    turn, work, other = tmp_path / "turn", tmp_path / "work", tmp_path / "other"
+    for d in (turn, work / "sub", other):
+        d.mkdir(parents=True)
+    r = sandbox.CliRelay(str(cli), {"PATH": "/usr/bin:/bin", "MAXXING_CLI_RELAY": "0"}, str(turn), sys.executable,
+                         roots=[str(work)])
+    try:
+        def ask(cwd):
+            return _relay_ask(r, sandbox._frame(b"H", json.dumps({"token": r.token, "argv": ["x"], "cwd": cwd})
+                                                .encode()))
+        assert b"relay=1" in ask(str(turn))
+        assert f"cwd={work / 'sub'}".encode() in ask(str(work / "sub"))           # a folder the turn writes
+        for cwd in (str(other), "/etc", "/"):
+            assert f"cwd={turn}".encode() in ask(cwd), cwd                       # anywhere else: the turn's own
+    finally:
+        r.close()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_kept_file_cannot_be_moved_away_with_its_folder(mx):
+    """A clone's .git/config stays read only: renaming .git (or the clone) to make a new one is refused too."""
+    topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
+    for repo in (topic, topic / "lib", topic / "vendor" / "x"):
+        (repo / ".git" / "hooks").mkdir(parents=True)
+        (repo / ".git" / "config").write_text("orig")
+    sh = "; ".join(f"mv {a} {a}.old 2>/dev/null && echo {n}-OPEN || echo {n}-kept"
+                   for n, a in (("git", topic / ".git"), ("lib", topic / "lib"), ("libgit", topic / "lib" / ".git"),
+                                ("deep", topic / "vendor" / "x" / ".git")))
+    sh += f"; (echo x > {topic}/lib/.git/config) 2>/dev/null && echo cfg-OPEN || echo cfg-ro"
+    sh += f"; touch {topic}/lib/.git/index && echo index-ok"
+    out = _box(_w(write=[str(topic)], domains=[]), sh, topic)
+    assert out == ["git-kept", "lib-kept", "libgit-kept", "deep-kept", "cfg-ro", "index-ok"], out
+    assert (topic / "lib" / ".git" / "config").read_text() == "orig"
