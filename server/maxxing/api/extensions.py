@@ -95,9 +95,15 @@ async def forward(eid: str, path: str, request: Request):
     ext = await asyncio.to_thread(_usable, eid)
     body: Any = None
     if request.method != "GET":
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise _err(413, "too_large", "request body over 5 MB")
+        # read in chunks: a multipart body is not capped by BodyLimit (bodylimit.UPLOADS), never hold more than the cap
+        parts: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_BODY:
+                raise _err(413, "too_large", "request body over 5 MB")
+            parts.append(chunk)
+        raw = b"".join(parts)
         if raw:
             try:
                 body = json.loads(raw)
