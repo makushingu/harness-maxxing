@@ -509,3 +509,110 @@ def test_two_rounds_at_once_remove_the_copy_once(mx, monkeypatch):
     first.join(10)
     assert tidied == ["abc"], tidied
     assert next(t for t in board.load()["tasks"] if t["id"] == "t1")["status"] == "done"
+
+
+def _chained(board, *ids):
+    data = board.load()
+    for tid in ids:
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "chain": True,
+                                               "topic_path": "projects/p/topics/t", "created": 1, "updated": 1}))
+    board.save(data)
+
+
+def test_a_chain_start_on_a_full_disk_starts_one_session_per_task(mx, monkeypatch):
+    import errno
+    from maxxing import config, feed
+    from maxxing.api import tasks as board
+    _chained(board, "b0", "b1")
+    started = []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: started.append(task["id"]) or f"s-{task['id']}")
+
+    real, disk = config.write_json, {"full": True}
+
+    def write(*a, **k):
+        if disk["full"]:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(*a, **k)
+    monkeypatch.setattr(config, "write_json", write)
+    for _ in range(3):
+        assert taskflow.advance() == []
+    assert started == ["b0", "b1"]                   # one session each, not one per round
+    disk["full"] = False
+    assert sorted(taskflow.advance()) == ["b0", "b1"]  # space is back: the sessions already started are linked
+    assert started == ["b0", "b1"]
+    assert {t["id"]: t["session"] for t in board.load()["tasks"]} == {"b0": "s-b0", "b1": "s-b1"}
+
+
+def test_a_link_whose_board_is_edited_on_every_try_is_not_said_linked(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    _chained(board, "b0")
+    started, said = [], []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: started.append(task["id"]) or f"s{len(started)}")
+    real, busy = board.save, {"on": True}
+
+    def save(data):
+        if busy["on"]:
+            raise board._Changed()
+        return real(data)
+    monkeypatch.setattr(board, "save", save)
+    with pytest.raises(GitError) as e:
+        taskflow.link("b0", "s-hand")
+    assert e.value.code == "busy"
+    assert taskflow.advance() == []                  # not written: not said started
+    busy["on"] = False
+    assert taskflow.advance() == ["b0"]
+    assert started == ["b0"]                         # the session of the first round, never a second one
+    assert said == ["Task started: b0"]
+    assert next(t for t in board.load()["tasks"] if t["id"] == "b0")["session"] == "s1"
+
+
+def test_a_failing_round_does_not_lose_the_other_rounds_asked(monkeypatch):
+    scanned = []
+
+    def one(only):
+        scanned.append(only)
+        if only == "s1":
+            raise OSError("disk full")
+    monkeypatch.setattr(taskflow, "_scan", one)
+    monkeypatch.setattr(taskflow, "_again", {"s1"})
+    taskflow.scan("s2")
+    assert scanned == ["s1", "s2"]
+    assert taskflow._again == set()
+
+
+def test_a_hand_written_chain_false_is_not_a_chain(mx):
+    from maxxing.api import tasks as board
+    for v, want in (("false", False), ("no", False), ("0", False), (0, False), (True, True), ("true", True)):
+        assert board._norm_task({"id": "b", "title": "b", "chain": v})["chain"] is want, v
+
+
+def test_the_tasks_waiting_on_a_long_chain_are_found_quickly():
+    import time
+    tasks = [{"id": f"t{i}", "after": [f"t{i - 1}"] if i else []} for i in range(5000)]
+    t0 = time.perf_counter()
+    found = taskflow._dependents("t0", tasks)
+    assert time.perf_counter() - t0 < 0.5            # was several seconds: every task read again per dependent
+    assert [t["id"] for t in found] == [f"t{i}" for i in range(1, 5000)]
+
+
+def test_a_board_write_does_not_deep_copy_the_whole_board(mx, monkeypatch):
+    import copy
+    from maxxing.api import tasks as board
+    _chained(board, "b0", "b1")
+
+    def no(*a, **k):
+        raise AssertionError("copy.deepcopy of the board")
+    monkeypatch.setattr(copy, "deepcopy", no)
+    data = board.load()
+    data["tasks"][0]["title"] = "changed"
+    board.save(data)
+    again = board.load()
+    again["tasks"][0]["title"] = "not saved"         # a private copy: the cache is untouched
+    assert board.load()["tasks"][0]["title"] == "changed"

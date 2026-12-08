@@ -132,6 +132,19 @@ def test_relay_key_file_is_private(mx):
     assert len(k) >= 32 and stat.S_IMODE(p.stat().st_mode) == 0o600 and notify.relay_key() == k
 
 
+@pytest.mark.parametrize("content", ["", "short", "x" * 31])
+def test_a_damaged_relay_key_is_replaced(client, content):
+    """An empty or cut-short relay.key (power cut, disk full, hand edit) is replaced, not kept forever."""
+    p = config.state_dir("messaging") / "relay.key"
+    p.write_text(content)
+    k = notify.relay_key()
+    assert len(k) >= 32 and p.read_text() == k and notify.relay_key() == k
+    p.write_text(content)
+    r = TestClient(client.app, client=("127.0.0.1", 40000), raise_server_exceptions=False).post(
+        "/api/messaging/relay", json={"what": "health"}, headers={"X-Maxxing-Relay": "a" * 43, "X-Maxxing": "1"})
+    assert r.status_code == 403
+
+
 def test_relay_bad_json(client):
     r = _local(client).post("/api/messaging/relay", content=b"{", headers={"X-Maxxing-Relay": notify.relay_key()})
     assert r.status_code == 400

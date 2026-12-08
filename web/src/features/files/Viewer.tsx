@@ -153,17 +153,20 @@ function ViewerPane({ path, index, count, fullscreen, canFull, onFull }: { path:
           </span>
         </div>
         {!isDir && (isTextDoc(name) || (isTextual(kind) && content.data && zoomsText(kind, view === 'preview'))) && <span className="contents max-sm:hidden"><TextZoomControl inlineFrom={100000} /></span>}
+        {/* Preview / source: in the menu on a phone, where the name kept only 42 px of a 360 px header. */}
         {!isDir && isRendered(kind) && (
-          <Segmented
-            size="sm"
-            value={view}
-            onChange={setView}
-            aria-label={t('files.view')}
-            options={[
-              { value: 'preview', label: <span className="sr-only">{t('files.preview')}</span>, icon: <Eye /> },
-              { value: 'source', label: <span className="sr-only">{t('files.source')}</span>, icon: <Code2 /> },
-            ]}
-          />
+          <span className="contents max-sm:hidden" data-testid="viewer-view">
+            <Segmented
+              size="sm"
+              value={view}
+              onChange={setView}
+              aria-label={t('files.view')}
+              options={[
+                { value: 'preview', label: <span className="sr-only">{t('files.preview')}</span>, icon: <Eye /> },
+                { value: 'source', label: <span className="sr-only">{t('files.source')}</span>, icon: <Code2 /> },
+              ]}
+            />
+          </span>
         )}
         {editable && (
           <Tooltip content={canFull ? t('viewer.editNewTab') : t('common.edit')}>
@@ -217,6 +220,12 @@ function ViewerPane({ path, index, count, fullscreen, canFull, onFull }: { path:
               >
                 <Pencil />
                 {t('common.edit')}
+              </DropdownMenuItem>
+            )}
+            {!isDir && isRendered(kind) && (
+              <DropdownMenuItem className="sm:hidden" onSelect={() => setView(view === 'preview' ? 'source' : 'preview')} data-testid="viewer-more-view">
+                {view === 'preview' ? <Code2 /> : <Eye />}
+                {view === 'preview' ? t('files.source') : t('files.preview')}
               </DropdownMenuItem>
             )}
             {isFile && <CopyTextItems path={path} kind={kind} text={content.data?.content} />}

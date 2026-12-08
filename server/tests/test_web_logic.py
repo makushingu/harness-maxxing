@@ -237,6 +237,19 @@ def test_the_context_window_and_the_draft_attachments_read_stored_data_with_thei
     assert "typeof a.name === 'string'" in atts and "Number.isFinite(a.size)" in atts
 
 
+def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
+    mod = tmp_path / "quotes.ts"
+    mod.write_text(util[util.index("export type QuoteNotes"):util.index("/* ---------------------------------------------------------------- Line diff")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const sent = m.quotesMarkdown(['hello']) + '\\n\\n' + m.ownText('> mine\\nmore')
+        const r = m.splitQuotes(sent)
+        return [r.quotes, r.rest.replace('\\u200b', ''), m.ownText('plain'), m.splitQuotes(m.quotesMarkdown(['a', 'b'])).quotes]""")
+    assert out == [["hello"], "> mine\nmore", "plain", ["a", "b"]]
+
+
 def test_durations_and_tokens_are_rounded_before_they_are_split(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (it has runtime imports: cut out two helpers)
     pick = lambda a, b: util[util.index(a):util.index(b)]  # noqa: E731
@@ -1395,6 +1408,17 @@ def test_the_csv_delimiter_is_guessed_on_the_first_record_even_with_a_line_break
         m.guessDelimiter('a;b;c\\n1,2;3;4', 'a.csv'), m.guessDelimiter('a,b', 'a.csv'), m.guessDelimiter('x', 'a.tsv')]""")
     assert out == [";", ";", ";", ",", "\t"]
 
+
+
+def test_a_lone_inch_mark_in_a_csv_header_does_not_hide_its_semicolons(tmp_path):
+    src = (WEB / "features" / "files" / "rich.tsx").read_text(encoding="utf-8")
+    part = src[src.index("function guessDelimiter("):src.index("const ROWS_STEP")]
+    (tmp_path / "mod.ts").write_text("const extOf = (n: string) => n.split('.').pop()\nexport " + part, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "mod.ts", """return [
+        m.guessDelimiter('ref;taille 5";description\\n1;10;"rouge, vert, bleu, jaune"\\n2;12;"a, b, c"', 'a.csv'),
+        m.guessDelimiter('"a ""x"", y";b;c\\n1,2,3,4,5', 'a.csv'),
+        m.guessDelimiter('"Nom\\ncomplet";"Ville";"Pays"\\nA,B,C,D', 'a.csv')]""")
+    assert out == [";", ";", ";"]
 
 def test_a_pdf_page_keeps_its_picture_when_the_sharper_one_fails_after_a_zoom():
     src = (WEB / "features" / "files" / "pdfPages.tsx").read_text(encoding="utf-8")
