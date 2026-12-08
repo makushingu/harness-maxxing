@@ -24,12 +24,15 @@ const usage = `Usage: harness-link [command]
   (no command)          let Claude use this computer while this terminal window is open (Ctrl+C stops),
                         printing what it does; pairs first with the server written into this download
   pair SERVER CODE      pair with SERVER (https://...) using a one-time CODE from Harness, then run
-  status                print the saved pairing (without the token) and what this computer allows
+  use SERVER            connect to this saved Harness Maxxing (its address, host or number in status)
+                        instead of asking at start when several are saved
+  forget SERVER         remove the pairing with one Harness Maxxing (the others stay)
+  status                print the saved pairings (without the tokens) and what this computer allows
   functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
   allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
   deny FUNCTION...      turn functions off
   update                download the latest version from the paired Harness Maxxing and install it
-  uninstall             remove the pairing, the configuration and the installed copy
+  uninstall             remove every pairing, the configuration and the installed copy
   version               print the version
 `
 
@@ -67,6 +70,11 @@ func realMain(args []string) int {
 			return 2
 		}
 		manual = &Trailer{Server: srv, Code: strings.TrimSpace(args[2])}
+	case "use", "forget":
+		if len(args) != 2 {
+			cliOutput(usage)
+			return 2
+		}
 	case "status", "uninstall", "functions", "allow", "deny", "update":
 	default:
 		cliOutput(usage)
@@ -87,6 +95,8 @@ func realMain(args []string) int {
 	case "status":
 		cliOutput(statusText(dir))
 		return 0
+	case "use", "forget":
+		return cliPairing(dir, cmd, args[1])
 	case "uninstall":
 		return doUninstall(dir)
 	case "update":
@@ -125,6 +135,7 @@ func realMain(args []string) int {
 		install: os.Getenv("HARNESS_LINK_NO_INSTALL") != "1"}
 	if stdinIsTerminal() {
 		o.confirm = askYes
+		o.choose = askPairing
 		o.commands = os.Stdin
 	}
 	code := runAgent(ctx, o)
@@ -141,8 +152,10 @@ type runOpts struct {
 	say     func(lineKind, string) // live log (defaults to logf)
 	be      backend
 	install bool // copy the app to its install path, remove the login entry of older versions (off in tests)
-	// confirm asks the person before replacing a pairing with another server (nil: no terminal, never replace)
+	// confirm asks the person before pairing with one more server (nil: no terminal, never pair another)
 	confirm func(question string) bool
+	// choose asks which saved server to connect to when there are several (nil: no terminal, the last one used)
+	choose func(list []*Config) *Config
 	// commands is what the person types in the window ("allow terminal"...); nil: no terminal
 	commands io.Reader
 }
@@ -161,24 +174,48 @@ func askYes(q string) bool {
 	return a == "y" || a == "yes"
 }
 
-// replaceOK says whether a pairing with tr may replace the saved one: a new code for the same server, yes
-// (a new download); another server only if the person says so in the terminal.
-func replaceOK(o runOpts, cfg *Config, tr *Trailer, say func(lineKind, string)) bool {
-	if cfg == nil || cfg.Server == tr.Server {
+// askPairing lists the saved servers and reads a number (Enter: the first, the last one used).
+func askPairing(list []*Config) *Config {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This computer is paired with %d Harness Maxxing:\n", len(list))
+	for i, c := range list {
+		last := ""
+		if i == 0 {
+			last = "  (last used)"
+		}
+		fmt.Fprintf(&b, "  %d) %s%s\n", i+1, clean(hostOf(c.Server)), last)
+	}
+	in := bufio.NewReader(os.Stdin)
+	for range 3 {
+		cliOutput(b.String() + fmt.Sprintf("Which one should Claude use? [1-%d, Enter = 1] ", len(list)))
+		line, err := in.ReadString('\n')
+		if strings.TrimSpace(line) == "" {
+			return list[0]
+		}
+		if c := findPairing(list, line); c != nil {
+			return c
+		}
+		if err != nil {
+			break
+		}
+		b.Reset()
+	}
+	return list[0]
+}
+
+// addOK says whether this download may pair the computer with tr: the first pairing, or a new code for a
+// server already saved, yes (a new download); one more server only if the person says so in the terminal.
+func addOK(o runOpts, list []*Config, tr *Trailer, say func(lineKind, string)) bool {
+	if len(list) == 0 || findPairing(list, tr.Server) != nil {
 		return true
 	}
-	host, old := hostOf(tr.Server), hostOf(cfg.Server)
+	host := hostOf(tr.Server)
 	if o.confirm == nil {
-		say(lWarn, "This download pairs with "+host+", but this computer is paired with "+old+
-			": keeping "+old+" (run it in a terminal to choose)")
+		say(lWarn, "This download pairs with "+host+", a Harness Maxxing this computer does not know yet: "+
+			"run it in a terminal to add it")
 		return false
 	}
-	say(lWarn, "This computer is paired with "+old+"; this download would pair it with "+host+" instead")
-	if !o.confirm("Pair this computer with " + clean(host) + "?") {
-		say(lInfo, "Keeping the pairing with "+old)
-		return false
-	}
-	return true
+	return o.confirm("Also pair this computer with " + clean(host) + "? (the other Harness Maxxing stay; you pick one at each start)")
 }
 
 func runAgent(ctx context.Context, o runOpts) int {
@@ -193,23 +230,45 @@ func runAgent(ctx context.Context, o runOpts) int {
 		logf("saved config ignored: %v", err)
 		cfg = nil
 	}
-	if tr := o.trailer; tr != nil && (cfg == nil || cfg.PairedCode != tr.Code || cfg.Server != tr.Server) &&
-		replaceOK(o, cfg, tr, say) {
+	list := loadPairings(o.dir)
+	paired := func(tr *Trailer) bool {
+		c := findPairing(list, tr.Server)
+		return c != nil && c.PairedCode == tr.Code
+	}
+	justPaired := false
+	if tr := o.trailer; tr != nil && !paired(tr) && addOK(o, list, tr, say) {
 		say(lInfo, "Pairing with "+hostOf(tr.Server)+"...")
 		nc, err := pairWithRetry(ctx, tr, o.be.Info().capsList(), logf)
 		switch {
 		case err == nil:
-			if err := saveConfig(o.dir, nc); err != nil {
+			if err := usePairing(o.dir, nc); err != nil {
 				fatal("Cannot save the configuration: " + err.Error())
 				return 1
 			}
-			cfg = nc
+			cfg, justPaired = nc, true
 			logf("paired with %s (device %s)", nc.Server, nc.DeviceID)
 		case cfg != nil:
 			logf("new pairing failed (%v); keeping the saved pairing", err)
+			say(lWarn, pairFailText(err))
+			cfg = nil // the choice below, among the saved ones
 		default:
 			fatal(pairFailText(err))
 			return 1
+		}
+	}
+	if !justPaired { // a pairing just made is the one to use
+		// several servers saved: ask which one (no terminal: the last one used)
+		if list = loadPairings(o.dir); len(list) > 1 && o.choose != nil {
+			if c := o.choose(list); c != nil && c.Server != list[0].Server {
+				if err := usePairing(o.dir, c); err != nil {
+					logf("cannot save the choice: %v", err)
+				}
+				cfg = c
+			} else {
+				cfg = list[0]
+			}
+		} else if len(list) > 0 {
+			cfg = list[0]
 		}
 	}
 	if cfg == nil {
@@ -247,8 +306,13 @@ func runAgent(ctx context.Context, o runOpts) int {
 		logf("updated: restarting")
 		return 0
 	case errors.Is(err, errRevoked), errors.Is(err, errUnpaired):
-		logf("%v: removing the pairing", err)
-		_ = deleteConfig(o.dir)
+		logf("%v: removing the pairing with %s", err, cfg.Server)
+		left, _ := forgetPairing(o.dir, cfg.Server)
+		if len(left) > 0 {
+			say(lErr, "Disconnected: this computer was removed from "+hostOf(cfg.Server)+
+				". Type harness-link to connect to another Harness Maxxing.")
+			return 3
+		}
 		if errors.Is(err, errRevoked) {
 			fatal("Disconnected from Harness Maxxing: this computer was removed. Add it again from Settings > Devices to reconnect it.")
 			return 3
@@ -285,6 +349,12 @@ func statusText(dir string) string {
 	default:
 		fmt.Fprintf(&b, "server: %s\ndevice_id: %s\ntoken: (hidden)\n", cfg.Server, cfg.DeviceID)
 	}
+	if list := loadPairings(dir); len(list) > 1 {
+		b.WriteString("saved Harness Maxxing (asked at start; harness-link use N):\n")
+		for i, c := range list {
+			fmt.Fprintf(&b, "  %d) %s\n", i+1, c.Server)
+		}
+	}
 	if p, err := installPath(); err == nil {
 		fmt.Fprintf(&b, "installed copy: %s\n", p)
 	}
@@ -312,7 +382,7 @@ func doUninstall(dir string) int {
 	if err := removeInstalled(); err != nil {
 		problems = append(problems, "app: "+err.Error())
 	}
-	if err := deleteConfig(dir); err != nil {
+	if err := deletePairings(dir); err != nil {
 		problems = append(problems, "config: "+err.Error())
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -324,6 +394,30 @@ func doUninstall(dir string) int {
 		return 1
 	}
 	cliOutput("Harness Link removed (pairing, configuration and installed copy).\n")
+	return 0
+}
+
+// cliPairing runs `harness-link use|forget SERVER`.
+func cliPairing(dir, cmd, which string) int {
+	list := loadPairings(dir)
+	c := findPairing(list, which)
+	if c == nil {
+		cliOutput("Harness Link: no saved pairing matches " + clean(which) + " (see harness-link status).\n")
+		return 2
+	}
+	if cmd == "use" {
+		if err := usePairing(dir, c); err != nil {
+			cliOutput("Harness Link: cannot save: " + err.Error() + "\n")
+			return 1
+		}
+		cliOutput("Harness Link will connect to " + hostOf(c.Server) + " (restart it if it is running).\n")
+		return 0
+	}
+	if _, err := forgetPairing(dir, c.Server); err != nil {
+		cliOutput("Harness Link: cannot save: " + err.Error() + "\n")
+		return 1
+	}
+	cliOutput("Pairing with " + hostOf(c.Server) + " removed on this computer (remove the device in its Settings > Devices too).\n")
 	return 0
 }
 

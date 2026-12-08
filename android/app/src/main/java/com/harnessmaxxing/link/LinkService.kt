@@ -124,6 +124,14 @@ class LinkService : Service() {
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_FORGET -> { config.forget(); shutdown(null); return }
+            ACTION_SWITCH -> {                              // another saved server was picked in the app
+                closeSocket()
+                loop.removeCallbacks(helloCheck)
+                connectedAt = 0
+                backoff.reset()
+                connectSoon(0)
+                return
+            }
             ACTION_RECONNECT, ACTION_ACCESSIBILITY_CHANGED -> {
                 if (ws != null && LinkState.conn == LinkState.Conn.CONNECTED) sendHelloIfChanged()
                 else { backoff.reset(); connectSoon(0) }
@@ -440,6 +448,7 @@ class LinkService : Service() {
         const val ACTION_RESUME = "com.harnessmaxxing.link.RESUME"
         const val ACTION_FORGET = "com.harnessmaxxing.link.FORGET"
         const val ACTION_RECONNECT = "com.harnessmaxxing.link.RECONNECT"
+        const val ACTION_SWITCH = "com.harnessmaxxing.link.SWITCH"
         const val ACTION_ACCESSIBILITY_CHANGED = "com.harnessmaxxing.link.ACCESSIBILITY"
         private const val MAX_WAITING = 16
         private val COMMANDS = setOf("shot", "input", "tree", "tap_node", "set_text", "apps", "open")
