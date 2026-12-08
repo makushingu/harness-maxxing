@@ -511,3 +511,14 @@ def test_the_domains_tab_keeps_its_title_on_a_phone():
     # "Add a domain" kept its label on a phone and squeezed the h1 of the Domains tab to nothing
     src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text()
     assert re.search(r'data-testid="infra-add-domain">\s*<Plus /> <span className="max-\[429px\]:sr-only">\{t\(\'infra\.dom\.add\'\)\}</span>', src)
+
+
+def test_the_file_viewer_header_keeps_room_for_the_file_name_on_a_phone():
+    # Preview/Source, Previous/Next, the menu and Close were six 40 px buttons: at 360 px the name kept 42 px ("wid…")
+    src = (WEB / "features" / "files" / "Viewer.tsx").read_text(encoding="utf-8")
+    pane = src[src.index("function ViewerPane("):src.index("function useWarmKind(")]
+    head = pane[pane.index('data-testid="viewer-name"'):pane.index("<DialogPrimitive.Close")]
+    seg = head.index("<Segmented")
+    assert 'className="contents max-sm:hidden"' in head[head.rindex("<span", 0, seg):seg]   # not in the phone header
+    item = head[head.index('data-testid="viewer-more-view"') - 200:head.index('data-testid="viewer-more-view"')]
+    assert 'className="sm:hidden"' in item and "setView(" in item                          # in the ⋯ menu instead
