@@ -27,6 +27,10 @@ Fixed:
 - **A scheduled job that could never run is now refused when you save it.** A command or prompt holding an invisible
   NUL character (pasted from a binary file or a terminal) was saved, then failed on every run with "embedded null
   byte"; you now get a clear error right away.
+- **Backups no longer stop on your customizations' test data.** With customizations of the product, the memory backup
+  could fail every night on "secret-looking content" that was only fake passwords of tests, translations or built
+  files. A customization is now checked on the lines it adds, for real key and token formats; your notes still get the
+  full check.
 - **Security: sandbox, Git, files, memory, backups and packages hardened.** Sandboxed sessions on every engine stay inside their walls, repositories and files under the files root are more tightly contained, memory reviews and backup restores follow stricter rules, and community packages, imports and voice uploads are checked more strictly.
 - **A turn stopped by the 5-hour limit starts again after the reset.** Claude Code's message "You've hit your 5-hour limit · resets …" was not recognised as the usage limit (the hyphen in "5-hour"), so the sessions and agent runs it stopped were not started again by themselves.
 - **Every message sent to an agent during the usage limit starts again after the reset.** An agent kept only one retry: a second message sent to it while it waited for the reset took the place of the first one, which was never carried on. Each stopped conversation now starts again, one after the other.

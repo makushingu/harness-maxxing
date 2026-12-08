@@ -44,6 +44,9 @@ credentials, logs, `attachments/`, `.git`, `node_modules`, virtual environments,
   which file and which kind of secret (never the value). Remove it from the file – keep only the
   key name (upper-case words joined by underscores, such as `SHOP_DB_PASS2`), store the value in Settings -> Keys – and
   run again.
+  Your customizations of the product (`customizations/*.patch`) are code: only the lines they add are scanned (not the
+  product's own lines, nor tests, mocks, built files and translations, full of fake secrets), for the secret formats
+  above but not the "password next to its label" rule, made for notes; their message is scanned like a note.
 - **Private only**: the repository must be private; this is checked when you configure it and
   again before every push. If it becomes public, backups stop.
 - The GitHub token is stored in `secrets.json` (mode 600) and never written in a git config file.
