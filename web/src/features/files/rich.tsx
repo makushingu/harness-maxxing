@@ -57,8 +57,12 @@ function guessDelimiter(text: string, name: string): string {
   if (extOf(name) === 'tsv') return '\t'
   let nl = 0 // the first record ends at the first line break outside quotes (Excel's Alt+Enter in a header cell)
   for (let quoted = false; nl < text.length; nl++) {
-    if (text[nl] === '"') quoted = !quoted
-    else if (text[nl] === '\n' && !quoted) break
+    if (text[nl] !== '"') {
+      if (text[nl] === '\n' && !quoted) break
+    } else if (quoted) {
+      if (text[nl + 1] === '"') nl++ // a doubled quote is text
+      else quoted = false
+    } else quoted = nl === 0 || '\n\r,;\t|'.includes(text[nl - 1]) // a quote opens only at the start of a cell, as in parseCsv: 5" is text
   }
   const first = text.slice(0, nl < text.length ? nl : 2000).replace(/"[^"]*"/g, '') // a delimiter inside quotes is text
   const count = (d: string) => first.split(d).length - 1
