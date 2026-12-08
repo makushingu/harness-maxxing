@@ -163,23 +163,6 @@ def _roots(cwd: str) -> list[str]:
     return roots
 
 
-def read_text_file(p: str) -> str:
-    """A regular file's text, at most IMPORT_MAX bytes ("" for anything else: a pipe or a device never blocks)."""
-    try:
-        fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
-    except OSError:
-        return ""
-    try:
-        import stat
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return ""
-        return os.read(fd, IMPORT_MAX).decode(errors="replace")
-    except OSError:
-        return ""
-    finally:
-        os.close(fd)
-
-
 def own_text(path: str, cwd: str, policy: "contract.Policy | None" = None) -> str | None:
     """The text of the folder's CLAUDE.md, read OUTSIDE the walls: only when the turn itself could read it (as an
     import: inside the workspace or the turn's folder, links resolved, not hidden nor forbidden) and it is a regular
@@ -214,7 +197,10 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
         return out
     roots = _roots(cwd)
     for rel in IMPORT.findall(text):
-        p = str((md.parent / os.path.expanduser(rel)).resolve())
+        try:
+            p = str((md.parent / os.path.expanduser(rel)).resolve())
+        except (OSError, RuntimeError, ValueError):     # a link loop, a name the system refuses (changed meanwhile)
+            continue
         try:
             ok = (os.path.isfile(p) and os.path.getsize(p) <= IMPORT_MAX and sandbox._under(p, roots)
                   and not sandbox.unreadable(p, policy))
@@ -227,6 +213,33 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
         if p not in out:
             out.append(p)
     return out
+
+
+def read_import(p: str) -> str | None:
+    """The text of a file imported_files() kept, or None. `p` was checked with its links resolved, but it may have
+    changed since: never through a link (O_NOFOLLOW, and the file opened must still be `p` itself, so a folder above
+    swapped for a link leads nowhere), only a regular file (O_NONBLOCK: a pipe never blocks), at most IMPORT_MAX."""
+    import stat
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        if os.path.isdir("/proc/self/fd") and os.readlink(f"/proc/self/fd/{fd}") != p:
+            return None
+        data = b""
+        while len(data) < IMPORT_MAX:
+            chunk = os.read(fd, IMPORT_MAX - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data.decode(errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def translate(raw: dict) -> dict:
@@ -278,7 +291,9 @@ def instructions(run: Run) -> str:
         if own is not None:
             parts.append(own)
         for f in imported_files(cwd, spec.policy):
-            parts.append(f"<!-- {f} -->\n" + read_text_file(f))
+            text = read_import(f)                                # never through a link put there since the check
+            if text is not None:
+                parts.append(f"<!-- {f} -->\n" + text)
     parts += [x for x in (spec.instructions, spec.system) if x]
     if not spec.ephemeral:
         parts.append(skills.catalogue(cwd))

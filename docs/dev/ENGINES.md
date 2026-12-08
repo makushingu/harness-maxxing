@@ -1068,8 +1068,9 @@ masked (no systemd, D-Bus or Docker socket). Then, in order: `--ro-bind / /` (`-
 is walled); a private `/tmp`; the `write` folders read-write; `deny_read` hidden (tmpfs on a folder, `/dev/null` on a
 file; globs expanded); `allow_read` re-bound read only; `deny_write` re-bound read only; the engine's own folder
 (`<state>/engines/<id>`) read only but the folders it keeps its running data in (`sandbox.OWN_RW`: `codex-home`, `home`,
-`cache`, made by `setup` before the turn) and its thread's home (`homes/<thread>`, `helper.thread_home`), their config
-files read only (`sandbox.OWN_RO`): its program, Harness's files and the other threads' homes are not written.
+`cache`, made by `setup` before the turn) and its thread's home (`homes/<thread>`, `helper.thread_home`); in those, what
+it loads at its next start stays read only or missing (`sandbox.OWN_RO`, A.3): its program, Harness's files and the
+other threads' homes are not written.
 
 ### A.3 What stays read only, and what is sealed
 
@@ -1084,6 +1085,16 @@ to load: a missing `~/` entry keeps its folder read only and its other entries w
 workspace entry (`sandbox.holes`, `Holes`) is bound over read only for the turn, and the empty mount points are
 removed when it ends. Their paths are written to a ledger (`<state>/engines/holes/<pid>-<n>.json`) before the turn
 starts; the next walled turn (`sweep_stale`) removes what a killed helper left, only while it is still empty.
+The engine's own folders follow the same idea (`sandbox.OWN_RO`, `own_ro`): what the engine loads at every start,
+also for a later turn outside the Sandbox, stays read only, and is kept missing (`Holes`) when it does not exist yet -
+Codex's `CODEX_HOME` `config.toml`, `*.config.toml` (only when there: Harness rewrites a thread's profile before each
+start), `managed_config.toml`, `requirements.toml`, `.env`, `AGENTS.md`, `AGENTS.override.md`, `hooks.json`, `hooks/`,
+`rules/`, `skills/`, `plugins/`, `memories/`, `prompts/`, and OpenCode's `home/config`. The rest of `CODEX_HOME` stays
+writable: Codex keeps its data next to those files (`sessions/`, its sqlite databases and their `-wal` / `-shm`
+files, `auth.json` refreshed by the sign-in, `history.jsonl`, `shell_snapshots/`, `.tmp/`); its own `skills/.system`
+is not refreshed during a walled turn. OpenCode's `home/data`, `home/state` and `home/cache` stay writable: no start
+file there, but the tools and packages OpenCode downloads into them (`data/opencode/bin`, `cache/opencode`) are not
+covered.
 Known limits: clones deeper than `topics/*/*` are not covered; with no writing wall `/tmp` is the server's; without
 capabilities, files of other system users become unreadable inside.
 
