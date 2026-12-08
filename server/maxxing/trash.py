@@ -19,6 +19,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -278,7 +279,9 @@ def _move_back(p: Path, dest: Path) -> None:
     except OSError:
         pass
     short = dest.name.encode(errors="surrogateescape")[:180].decode(errors="ignore")   # bytes, not characters: 255 is a byte limit
-    tmp = dest.with_name(f".{short}.restoring-{os.getpid()}")
+    tmp = dest.with_name(f".{short}.restoring-{secrets.token_hex(6)}")   # unpredictable: never something there
+    if os.path.lexists(tmp):
+        raise OSError(f"{tmp} exists")
     try:
         if p.is_dir() and not p.is_symlink():
             shutil.copytree(p, tmp, symlinks=True)
@@ -401,7 +404,7 @@ def restore(item_id: str) -> dict[str, Any]:
         return {"ok": True, "kind": kind, "restored_to": path, "sessions": n}
     original = Path(side["original"])
     try:
-        if original.name in ("", ".", ".."):
+        if not original.is_absolute() or original.name in ("", ".", ".."):
             raise TrashError(409, "not_restorable", "This item cannot be restored from here")
         rp = original.parent.resolve()                      # not the place itself: a link standing there is no reason to refuse
         parents = [rp, *rp.parents]                         # a sidecar never sends a file out of the roots
