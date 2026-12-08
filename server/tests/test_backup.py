@@ -122,6 +122,29 @@ def test_scanner_is_linear_on_a_crafted_token():
     assert time.monotonic() - t0 < 1
 
 
+def _patch(*files: tuple[str, str], why: str = "Why: a better default") -> bytes:
+    body = "".join(f"diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1,2 +1,2 @@\n{lines}\n" for f, lines in files)
+    return (f"From 0000 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] custom: x\n\n{why}\n---\n{body}-- \n2.43.0\n").encode()
+
+
+def test_a_product_patch_is_scanned_on_the_lines_it_adds():
+    """Fake secrets of test fixtures, mocks, built assets and translations, and the product's own lines, blocked every
+    backup of an installation with customizations: a patch is code, only its added lines are the user's."""
+    fake = "+password: Hunter2xyz9\n+ghp_" + "x" * 36
+    clean = _patch(("server/tests/test_login.py", fake), ("server/maxxing/i18n/fr.json", fake), ("web/dist/assets/a.js", fake),
+                   ("web/mock/server.mjs", fake), ("web/src/a.test.ts", fake),
+                   ("server/maxxing/twofactor.py", " ghp_" + "y" * 36 + "\n-password: Hunter2xyz9\n+    secret = base64.b32encode(os.urandom(20))"))
+    assert backup.scan({"customizations/0001-custom-x.patch": clean}) == []
+    assert backup.scan({"notes/x.patch": clean})                       # not a product patch: scanned whole
+    leak = _patch(("server/maxxing/app.py", "+TOKEN = 'ghp_" + "z" * 36 + "'"))
+    assert backup.scan({"customizations/0002-custom-y.patch": leak}) == [
+        {"file": "customizations/0002-custom-y.patch", "kinds": ["GitHub token"]}]
+    noted = _patch(("server/maxxing/app.py", "+x = 1"), why="Why: the admin password: Hunter2xyz9")   # the head is a note
+    assert backup.scan({"customizations/0003-custom-z.patch": noted})[0]["kinds"] == ["password"]
+    plain = b"password: Hunter2xyz9\n+ghp_" + b"x" * 36                 # not a diff: all of it is read
+    assert backup.scan({"customizations/0004-notes.patch": plain})[0]["kinds"] == ["GitHub token", "password"]
+
+
 def test_collect_whitelist(ws):
     files = backup.collect()
     assert set(files) == {"CLAUDE.md", "memory.md", "projects/acme/CLAUDE.md",
