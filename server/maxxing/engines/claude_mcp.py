@@ -218,7 +218,7 @@ USER_FLAGS = ("-u", "--user")           # curl-style -u user:password
 
 
 def _user_secret(v: str) -> bool:
-    """`bob:hunter2` after -u / --user: a password written in clear (`bob` alone or `bob:${PASS}` is not)."""
+    """`bob:hunter2` after -u / --user (or glued, -ubob:hunter2): a password written in clear (`bob` alone or `bob:${PASS}` is not)."""
     _, colon, pw = v.partition(":")
     return bool(colon) and bool(pw) and not _only_refs(pw)
 
@@ -257,6 +257,8 @@ def _secret_args(args: Any) -> list[bool]:
             secret = not (h and h.group(1).lower() in PLAIN_HEADERS) and not _only_refs(value)
         elif name in USER_FLAGS and eq:                               # --user=bob:hunter2
             secret = _user_secret(value)
+        elif a[:2] == "-u" and len(a) > 2:                           # -ubob:hunter2 (curl)
+            secret = _user_secret(a[2:])
         elif a[:2] in SHORT_SECRET_FLAGS and len(a) > 2 and not eq and not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", a[2:]):
             secret = not PLAIN_SHORT_VALUE_RE.fullmatch(a[2:]) and not _only_refs(a[2:])  # -pHunter2pw (not -profile)
         elif after == "env" or (eq and ENV_ARG_RE.match(name)):     # docker -e NAME=value, env NAME=value

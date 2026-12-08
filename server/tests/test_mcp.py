@@ -415,3 +415,4 @@ def test_short_and_unusual_password_flags_are_masked():
     assert hid(["-y", "-p", "mcp-remote", "-p", "8080", "-p", "@scope/pkg", "-k", "https://x.org", "-p", "${PW}"]) == \
         [False] * 11
     assert hid(["--compat", "v2"]) == [False, False]
+    assert hid(["-uroot:hunter2", "-ubob", "-ubob:${PW}", "-u", "bob:pw"]) == [True, False, False, False, True]
