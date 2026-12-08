@@ -509,3 +509,38 @@ def test_two_rounds_at_once_remove_the_copy_once(mx, monkeypatch):
     first.join(10)
     assert tidied == ["abc"], tidied
     assert next(t for t in board.load()["tasks"] if t["id"] == "t1")["status"] == "done"
+
+
+def _chained(board, *ids):
+    data = board.load()
+    for tid in ids:
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "chain": True,
+                                               "topic_path": "projects/p/topics/t", "created": 1, "updated": 1}))
+    board.save(data)
+
+
+def test_a_chain_start_on_a_full_disk_starts_one_session_per_task(mx, monkeypatch):
+    import errno
+    from maxxing import config, feed
+    from maxxing.api import tasks as board
+    _chained(board, "b0", "b1")
+    started = []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: started.append(task["id"]) or f"s-{task['id']}")
+
+    real, disk = config.write_json, {"full": True}
+
+    def write(*a, **k):
+        if disk["full"]:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(*a, **k)
+    monkeypatch.setattr(config, "write_json", write)
+    for _ in range(3):
+        assert taskflow.advance() == []
+    assert started == ["b0", "b1"]                   # one session each, not one per round
+    disk["full"] = False
+    assert sorted(taskflow.advance()) == ["b0", "b1"]  # space is back: the sessions already started are linked
+    assert started == ["b0", "b1"]
+    assert {t["id"]: t["session"] for t in board.load()["tasks"]} == {"b0": "s-b0", "b1": "s-b1"}

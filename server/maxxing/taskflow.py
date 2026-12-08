@@ -150,6 +150,7 @@ def _start(task: dict, by: dict[str, dict]) -> str:
 
 
 _advancing = threading.Lock()
+_unlinked: dict[str, str] = {}                       # task id -> its chain session started but not written in tasks.json
 
 
 def advance(now: float | None = None) -> list[str]:
@@ -185,21 +186,29 @@ def _advance(now: float | None) -> list[str]:
         if now - since > STALL_S and not t.get("stall_noted"):
             stalled.append((t, waits))
     started = []
+    for gone in set(_unlinked) - {t["id"] for t in ready}:
+        _unlinked.pop(gone, None)                    # no longer waiting in its chain: its session is not reused
     for t in ready:
-        try:
-            sid = _start(t, by)
-        except Exception as e:                       # noqa: BLE001 - said, never retried in a loop
-            log.info("chained task %s not started: %s", t["id"], e)
-            _mark(t["id"], chain=False)
-            feed.system(f"Task not started: {t['title'][:80]}", f"Its chain could not start its session: {e}",
-                        "error", "tasks", f"/tasks?task={t['id']}")
-            continue
+        sid = _unlinked.pop(t["id"], None)           # started by an earlier round, tasks.json not written then
+        if sid is None:
+            try:
+                sid = _start(t, by)
+            except Exception as e:                   # noqa: BLE001 - said, never retried in a loop
+                log.info("chained task %s not started: %s", t["id"], e)
+                _mark(t["id"], chain=False)
+                feed.system(f"Task not started: {t['title'][:80]}", f"Its chain could not start its session: {e}",
+                            "error", "tasks", f"/tasks?task={t['id']}")
+                continue
         try:
             link(t["id"], sid, chained=True)
         except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
             log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
             feed.system(f"Task not linked: {t['title'][:80]}", f"Its session started but the task could not be "
                         f"linked to it: {e.message}", "error", "tasks", f"/sessions?session={sid}")
+            continue
+        except Exception as e:                       # noqa: BLE001 - tasks.json not written (disk full, read-only)
+            log.warning("chained task %s: its session %s not linked, tried again next round: %s", t["id"], sid, e)
+            _unlinked[t["id"]] = sid                 # the next round links this session, never starts another one
             continue
         started.append(t["id"])
         feed.system(f"Task started: {t['title'][:80]}", "The tasks it waited for are done: its session started.",
