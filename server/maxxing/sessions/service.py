@@ -1310,8 +1310,9 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
                     if not clip.drop_line(line):
                         if clip.worth_clipping(line):
                             new = clip.clip_line(line.decode("utf-8", "replace"))
-                            if len(new) < len(line):
-                                line = new.encode("utf-8")
+                            new_b = new.encode("utf-8")
+                            if len(new_b) < len(line):        # bytes with bytes (a str is shorter in characters)
+                                line = new_b
                         after += len(line) + len(end)
                         if out is not None:
                             out.write(line + end)
