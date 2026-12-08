@@ -1056,6 +1056,12 @@ def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
 
 
+def test_a_size_that_rounds_up_to_ten_is_shown_whole(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [10189, 10239, 10240, 10137, -10220, 1024 * 1024 * 9.97].map((n) => m.fmtBytes(n))")
+    assert out == ["10 KB", "10 KB", "10 KB", "9.9 KB", "-10 KB", "10 MB"]
+
+
 def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const O = Intl.DateTimeFormat
         let built = 0
