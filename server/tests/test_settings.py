@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -267,3 +268,14 @@ def test_archive_keep_days_is_checked(client, org):
     assert client.put("/api/settings", json={"archive_keep_days": -1}).status_code == 400
     assert client.put("/api/settings", json={"archive_keep_days": 0}).json()["archive_keep_days"] == 0
     assert client.put("/api/settings", json={"archive_keep_days": 30}).json()["archive_keep_days"] == 30
+
+
+def test_the_files_root_never_shows_the_state_folder(client, org):
+    """The state folder holds the password hash, the cookie key and the vault: never the files root, nor a folder
+    inside it."""
+    state = config.STATE.resolve()
+    (state / "sub").mkdir(exist_ok=True)
+    for root in (str(state), str(state / "sub"), "/root/x\x00y"):
+        r = client.put("/api/settings", json={"files_root": root})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_files_root", root
+    assert Path(config.files_root()).resolve() != state

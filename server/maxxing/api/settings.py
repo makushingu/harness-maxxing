@@ -497,11 +497,14 @@ def put_settings(body: SettingsIn):
             p = Path(changes["files_root"]).expanduser() if len(changes["files_root"]) <= 4096 else None
             ok = p is not None and p.is_absolute() and p.is_dir()
             if ok:
-                changes["files_root"] = str(p.resolve())
-        except (RuntimeError, OSError):               # ~user that does not exist, a name too long (ENAMETOOLONG)
+                p = p.resolve()
+                state = config.STATE.resolve()
+                ok = not (p == state or state in p.parents)          # the state folder holds the keys
+                changes["files_root"] = str(p)
+        except (RuntimeError, OSError, ValueError):   # ~user that does not exist, ENAMETOOLONG, a NUL byte
             ok = False
         if not ok:
-            raise _err("invalid_files_root", "files_root must be an existing absolute folder")
+            raise _err("invalid_files_root", "files_root must be an existing absolute folder, outside Harness's state folder")
     if changes:
         # a map the user edits as a whole (an icon taken back): replaced, not merged into the saved one
         whole = {k: changes.pop(k) for k in ("app_icons",) if k in changes}
