@@ -1056,6 +1056,12 @@ def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     assert out == ["1.0 KB", "1.0 MB", "1.0 GB", "1023 B", "-2.0 KB", "512 B"]
 
 
+def test_a_size_that_rounds_up_to_ten_is_shown_whole(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [10189, 10239, 10240, 10137, -10220, 1024 * 1024 * 9.97].map((n) => m.fmtBytes(n))")
+    assert out == ["10 KB", "10 KB", "10 KB", "9.9 KB", "-10 KB", "10 MB"]
+
+
 def test_a_zone_the_browser_refuses_builds_its_fallback_formatter_once(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const O = Intl.DateTimeFormat
         let built = 0
@@ -1425,3 +1431,21 @@ def test_a_pdf_page_keeps_its_picture_when_the_sharper_one_fails_after_a_zoom():
     assert "const failed = src !== null && failedUrl === src" in src     # not the address wanted after the zoom
     assert "img.onerror = () => live && setFailedUrl(want)" in src        # a failed preload is not tried again
     assert "onError={() => setFailedUrl(src)}" in src                     # the picture shown failed: the error
+
+
+def test_names_and_previews_cut_at_a_length_never_keep_half_an_emoji():
+    """A cut on .slice could keep half of an emoji: a broken name sent to the server, encodeURIComponent throwing."""
+    cuts = {"agents/GroupForm.tsx": "clip(s, 59)", "agents/AgentPage.tsx": ".split('\\n')[0], 90)",
+            "agents/OfficeCustom.tsx": "clip(last.text || '', 300)", "team/SendTo.tsx": "clip(initial.trim(), TEXT_MAX)"}
+    for f, cut in cuts.items():
+        src = (WEB / "features" / f).read_text(encoding="utf-8")
+        assert cut in src and re.search(r"import \{[^}]*\bclip\b[^}]*\} from '@/lib/format'", src), f
+    assert "const firstLine = (s: string) => clip(" in (WEB / "features" / "agents" / "AgentPage.tsx").read_text()
+
+
+def test_clip_never_ends_on_half_an_emoji(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "const s = 'A'.repeat(58) + '🚀 extra'; return [m.clip(s, 59), m.clip('x'.repeat(89) + '🎉 fin', 90)]"
+                  ".map((c) => { try { encodeURIComponent(c); return c.length } catch { return -1 } })")
+    assert out == [58, 89]
+
