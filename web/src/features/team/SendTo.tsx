@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { Send } from 'lucide-react'
+import { clip } from '@/lib/format'
 import { useSettings, useTeam, useTeamCreateChat, useTeamSend } from '@/lib/queries'
 import { useT } from '@/i18n'
 import {
@@ -70,7 +71,7 @@ export function SendToDialog({ target, text: initial, onClose }: { target: SendT
   const send = useTeamSend()
   const [text, setText] = React.useState('')
   React.useEffect(() => {
-    if (target) setText(initial.trim().slice(0, TEXT_MAX))
+    if (target) setText(clip(initial.trim(), TEXT_MAX))
   }, [target, initial])
   const busy = create.isPending || send.isPending
   const submit = async () => {

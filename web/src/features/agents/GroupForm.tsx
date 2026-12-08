@@ -12,6 +12,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { ChevronRight, FolderOpen, ShieldCheck, Sparkles } from 'lucide-react'
 import { useT, type TFn, type TKey } from '@/i18n'
 import { isApiError } from '@/lib/api'
+import { clip } from '@/lib/format'
 import { groupRoute, useAgentGroups, useAgents, useCreateGroup, usePatchGroup, useWorkspace } from '@/lib/queries'
 import type { Agent, AgentGroup, AgentGroupLimits, WorkspaceTree } from '@/lib/types'
 import { SLUG_RE, cn, slugify } from '@/lib/utils'
@@ -95,7 +96,7 @@ const fromGroup = (g: AgentGroup): Form => ({
 /** "Writer & Reviewer", "Writer, Reviewer & Publisher" (60 characters at most). */
 function autoName(names: string[]): string {
   const s = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
-  return s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s
+  return s.length > 60 ? `${clip(s, 59).trimEnd()}…` : s
 }
 /** `base`, else base-2, base-3... (not one of `taken`). */
 function freeSlug(base: string, taken: string[]): string {

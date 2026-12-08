@@ -26,7 +26,7 @@ import {
   uploadAttachment, useCompactSession, usePatchSession, useSession,
 } from '@/lib/queries'
 import type { AgentDetail, AgentMessage, Approval, Cron, Effort, ToolKind } from '@/lib/types'
-import { fmtDuration, fmtRelative } from '@/lib/format'
+import { clip, fmtDuration, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/stores/media'
 import {
@@ -586,7 +586,7 @@ function Suggestions({ onPick }: { onPick: (text: string) => void }) {
   )
 }
 
-const firstLine = (s: string) => (s || '').replace(/^[#>*\s-]+/, '').split('\n')[0].slice(0, 90)
+const firstLine = (s: string) => clip((s || '').replace(/^[#>*\s-]+/, '').split('\n')[0], 90)
 
 /** What the owner wrote (the page, Telegram): on the right, as in a session. */
 function OwnerMessage({ m, agentPath, answers }: { m: AgentMessage; agentPath: string; answers?: AgentMessage }) {
