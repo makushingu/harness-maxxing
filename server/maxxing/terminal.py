@@ -33,6 +33,9 @@ IDLE_S = 30 * 60
 BUFFER_BYTES = 256 * 1024                     # replayed to a new connection (≈ a few thousand lines)
 TOKEN_TTL_S = 30
 READ_CHUNK = 65536
+QUEUE_MAX = 256                               # chunks waiting for one browser; a browser that lags more reconnects
+KILL_AFTER_S = 3                              # SIGKILL for a shell still there this long after SIGHUP/SIGTERM
+SLOW = "slow"                                 # queued for a browser that fell behind: it reconnects (replay)
 
 
 class TermError(Exception):
@@ -55,6 +58,9 @@ class Term:
     tokens: dict = field(default_factory=dict)            # one-time token -> expiry
     exit: int | None = None
     proc: subprocess.Popen | None = None
+    # held around every use of `fd` from another thread (write) and around its close: a closed descriptor's
+    # number is given to the next file the server opens
+    io: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def info(self) -> dict:
         return {"id": self.id, "cwd": self.cwd, "title": self.title, "started": self.started, "last": self.last,
@@ -163,25 +169,53 @@ def _readable(t: Term) -> None:
     if len(t.buf) > BUFFER_BYTES:
         del t.buf[: len(t.buf) - BUFFER_BYTES]
     for q in list(t.listeners):
-        q.put_nowait(data)
+        try:
+            q.put_nowait(data)
+        except asyncio.QueueFull:                # a browser that does not read: it reconnects and gets the replay
+            t.listeners.discard(q)
+            _last_word(q, SLOW)
+
+
+def _last_word(q: asyncio.Queue, item) -> None:
+    """Put `item` in a browser's queue even when it is full (what it had not read yet no longer matters)."""
+    while True:
+        try:
+            q.put_nowait(item)
+            return
+        except asyncio.QueueFull:
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+
+
+def _reap(t: Term, tries: int = 30) -> None:
+    """Wait for the shell's exit without blocking (no zombie left when it takes more than a moment)."""
+    if t.proc is None or t.proc.poll() is not None or tries <= 0 or _loop is None:
+        return
+    _loop.call_later(1.0, _reap, t, tries - 1)
 
 
 def _ended(t: Term) -> None:
-    if _loop is not None:
+    with t.io:
+        if t.fd < 0:                             # already ended (the reader and _kill both saw it)
+            return
+        fd, t.fd = t.fd, -1
+        if _loop is not None:
+            try:
+                _loop.remove_reader(fd)
+            except (ValueError, OSError):
+                pass
+        code = t.proc.poll() if t.proc else None
+        t.exit = code if code is not None else 0
         try:
-            _loop.remove_reader(t.fd)
-        except (ValueError, OSError):
+            os.close(fd)
+        except OSError:
             pass
-    code = t.proc.poll() if t.proc else None
-    t.exit = code if code is not None else 0
     if code is None and t.proc is not None and _loop is not None:     # end of output a moment before the exit: reap
-        _loop.call_later(1.0, t.proc.poll)
+        _loop.call_later(1.0, _reap, t)
     for q in list(t.listeners):
-        q.put_nowait(None)
-    try:
-        os.close(t.fd)
-    except OSError:
-        pass
+        _last_word(q, None)
     with _lock:
         _terms.pop(t.id, None)
     log.info("terminal %s ended", t.id)
@@ -201,6 +235,8 @@ def listing() -> list[dict]:
 
 def token(tid: str) -> str:
     """A one-time token to open the terminal's websocket (30 s)."""
+    if not enabled():
+        raise TermError(403, "term_off", "the terminal is off: Settings -> Features -> Terminal")
     t = get(tid)
     now = time.time()
     t.tokens = {k: v for k, v in t.tokens.items() if v > now}
@@ -210,6 +246,8 @@ def token(tid: str) -> str:
 
 
 def take_token(tid: str, tok: str) -> Term:
+    if not enabled():
+        raise TermError(403, "term_off", "the terminal is off: Settings -> Features -> Terminal")
     t = get(tid)
     exp = t.tokens.pop(tok or "", None)
     if exp is None or exp < time.time():
@@ -225,7 +263,10 @@ def write(t: Term, data: bytes) -> None:
     deadline = time.time() + 2
     while view:
         try:
-            n = os.write(t.fd, view)
+            with t.io:                         # never written once _ended closed it (checked under the same lock)
+                if t.exit is not None or t.fd < 0:
+                    return
+                n = os.write(t.fd, view)
             view = view[n:]
         except BlockingIOError:
             if time.time() > deadline:
@@ -249,7 +290,10 @@ def resize(t: Term, cols: int, rows: int) -> None:
     if t.exit is not None:
         return
     try:
-        _set_size(t.fd, cols, rows)
+        with t.io:
+            if t.exit is not None or t.fd < 0:
+                return
+            _set_size(t.fd, cols, rows)
         _signal(t, signal.SIGWINCH)
     except (OSError, ValueError, TypeError, OverflowError, ProcessLookupError):   # [Infinity, 1]: no resize
         pass
@@ -272,6 +316,17 @@ def _kill(t: Term) -> None:
     # the reader sees the end of file and cleans up; without a loop (tests, shutdown) do it here
     if _loop is None or not _loop.is_running():
         _ended(t)
+    else:                                      # a shell that ignores HUP and TERM keeps its pty: killed
+        _loop.call_soon_threadsafe(_loop.call_later, KILL_AFTER_S, _force_kill, t)
+
+
+def _force_kill(t: Term) -> None:
+    if t.proc is not None and t.proc.poll() is not None:
+        return
+    try:
+        _signal(t, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
 
 
 def close_all() -> int:
