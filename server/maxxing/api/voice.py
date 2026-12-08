@@ -24,6 +24,9 @@ router = APIRouter(prefix="/api/voice", tags=["voice"], dependencies=[Depends(re
 _EXT = {"audio/webm": ".webm", "video/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a",
         "video/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav",
         "audio/x-m4a": ".m4a", "audio/aac": ".aac", "audio/flac": ".flac"}
+# the names an upload keeps (it may be kept in the topic): audio and video containers only
+_AUDIO_SUFFIX = set(_EXT.values()) | {".opus", ".oga", ".3gp", ".amr", ".aif", ".aiff", ".caf", ".mkv", ".mov",
+                                      ".wma", ".avi"}
 
 
 def _http(e: VoiceError) -> HTTPException:
@@ -91,7 +94,7 @@ async def delete_model(name: str):
 def _ext(up: UploadFile) -> str:
     ct = (up.content_type or "").split(";")[0].strip().lower()
     suf = Path(up.filename or "").suffix.lower()
-    if suf and len(suf) <= 6 and suf[1:].isalnum():
+    if suf in _AUDIO_SUFFIX:
         return suf
     return _EXT.get(ct, ".bin")
 
@@ -340,9 +343,7 @@ async def call_turn(cid: str, audio: Optional[UploadFile] = File(None), text: Op
     if audio is not None:
         tmp = config.state_dir("voice", "tmp") / f"call-{time.time_ns()}{_ext(audio)}"
         try:
-            size = await asyncio.to_thread(_save, audio, tmp)
-            if size > voicecall.MAX_AUDIO_BYTES:
-                raise VoiceError(413, "too_large", "audio too long")
+            await asyncio.to_thread(_save, audio, tmp, voicecall.MAX_AUDIO_BYTES)
         except VoiceError as e:
             tmp.unlink(missing_ok=True)
             raise _http(e) from None
