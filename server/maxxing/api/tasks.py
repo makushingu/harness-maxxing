@@ -353,7 +353,8 @@ def _sync(data: dict, names: list[str]) -> bool:
         changed = True
     for proj in projects:                           # linked to a folder that is gone (deleted by hand): free project
         ws = proj.get("workspace")
-        if ws and ws not in names and not workspace.project_dir(ws).is_dir():
+        if ws and ws not in names and (not isinstance(ws, str) or not workspace.SLUG_RE.match(ws)
+                                       or not workspace.project_dir(ws).is_dir()):
             proj.pop("workspace", None)
             linked.pop(ws, None)
             changed = True

@@ -475,8 +475,12 @@ def _split_prompt(task: dict) -> str:
             "tasks before it in the list (`after`: their positions, from 0). Do not split what is small enough to "
             "do in one go: then answer with a single task. End your answer with a ```tasks block holding JSON: "
             '{"tasks": [{"title": "…", "notes": "what to do, where, how to check it", "after": [0]}]}. '
-            f"Write the titles and notes in the language of code `{_lang()}`.\n\n<task>\n{task['title']}\n\n"
-            f"{task.get('notes') or ''}\n</task>")
+            f"Write the titles and notes in the language of code `{_lang()}`.\n\n<task>\n{_esc(task['title'])}\n\n"
+            f"{_esc(task.get('notes') or '')}\n</task>")
+
+
+def _esc(text: str) -> str:
+    return str(text).replace("</task", "<\\/task")                # it cannot close the block itself
 
 
 def _lang() -> str:

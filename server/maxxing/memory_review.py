@@ -554,7 +554,7 @@ def write_skill(path: str, skill: dict, asked: bool = True) -> Path:
     d = skill_file(path, skill).parent
     d.mkdir(parents=True, exist_ok=True)
     steps = "\n".join(f"{n}. {' '.join(str(s).split())}" for n, s in enumerate(skill.get("steps") or [], 1))
-    desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'")
+    desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'").replace("\\", "/")   # YAML-safe
     (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"{desc}\"\n---\n\n# {name}\n\n"
                                 f"({'Proposed by Harness from repeated sessions and accepted by the owner' if asked else 'Written by Harness from repeated sessions'} on "
                                 f"{time.strftime('%Y-%m-%d')}.)\n\n{steps}\n")
