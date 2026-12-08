@@ -226,8 +226,15 @@ def _file_headers(mime: str, cache: str) -> dict[str, str]:
     return headers
 
 
+# A script served from our own origin would count as 'self' for the UI's script-src: shown as text, never as code
+_SCRIPT_TYPES = frozenset({"text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript",
+                           "application/ecmascript", "application/wasm", "text/jscript"})
+
+
 def _serve(p: Path, v: str, download: bool = False) -> FileResponse:
     mime = _mime(p)
+    if mime.split(";")[0].strip().lower() in _SCRIPT_TYPES:
+        mime = "text/plain; charset=utf-8" if not mime.endswith("wasm") else "application/octet-stream"
     headers = _file_headers(mime, _cache(v))
     if download:
         headers["Content-Disposition"] = downloads.content_disposition(p.name)
