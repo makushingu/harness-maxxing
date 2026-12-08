@@ -1215,6 +1215,8 @@ DETACH_ENV = "MAXXING_CRON_DETACH"   # set by the crontab lines = `--detach` (a 
 
 def managed_lines(jobs: list[dict]) -> list[str]:
     exe, env = _shq(maxxing_bin()), _env_prefix()
+    if any(c in exe + env for c in "\r\n\0"):              # a line break would start another crontab line
+        raise CronError("the state folder or the maxxing path holds a line break", "invalid_path")
     guard = guarded()
     whole = guard and _whole_hours_apart()
     out = []

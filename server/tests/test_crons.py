@@ -238,6 +238,13 @@ def test_another_state_dir_keeps_the_lines_of_the_main_install(org):
     assert org.crontab.read_text() == f"{EXTERNAL}\n{crons.BLOCK_BEGIN}\n{live}\n{other}\n{crons.BLOCK_END}\n"
 
 
+def test_a_line_break_in_the_paths_never_reaches_the_crontab(org, monkeypatch):
+    job = {"id": "c_abc123", "schedule": "0 5 * * *", "enabled": True}
+    monkeypatch.setattr(crons, "maxxing_bin", lambda: "/opt/hm\n* * * * * touch /tmp/x\n/bin/maxxing")
+    with pytest.raises(crons.CronError):
+        crons.managed_lines([job])
+
+
 def test_a_percent_in_the_paths_is_escaped_for_cron(org, monkeypatch):
     """cron(8) ends the command at an unescaped % (the rest goes to stdin): a state dir or a binary path with one
     must be written as \\% (cron turns it back into %), and the line must still be recognised as this install's."""
