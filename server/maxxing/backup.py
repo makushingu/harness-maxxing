@@ -912,12 +912,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), list) \
                     or not all(isinstance(j, dict) for j in doc["jobs"]):
                 raise ValueError("not a jobs file")        # never replaces the crons with something else
-            if hold:
-                jobs, held["crons"], held_job_ids = _hold_new_jobs(jobs)
-            if put(_cron_jobs_file(), jobs, "state/crons/jobs.json"):
-                crons_restored = True
-                from . import crons
-                crons.sync_crontab()
+            from . import crons
+            with crons._lock:                              # noqa: SLF001 - jobs.json + crontab, as `maxxing cron` does
+                if hold:
+                    jobs, held["crons"], held_job_ids = _hold_new_jobs(jobs)
+                if put(_cron_jobs_file(), jobs, "state/crons/jobs.json"):
+                    crons_restored = True
+                    crons.sync_crontab()
         except Exception as e:
             log.warning("restore: cron jobs not restored: %s", e)
     mcp_added = 0

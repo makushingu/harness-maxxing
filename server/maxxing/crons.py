@@ -1869,9 +1869,9 @@ def tick(now: float | None = None) -> list[tuple[str, str]]:
         config.write_json(tick_path(), {"at": now})    # retries may be planned (tick_alive)
     except OSError:
         pass
-    jobs = _read_raw()
-    if jobs is not None:
-        with _lock:                                    # a hand edit of jobs.json: archived and reported now
+    with _lock:                                        # read under the lock: a job saved meanwhile is not "vanished"
+        jobs = _read_raw()
+        if jobs is not None:                           # a hand edit of jobs.json: archived and reported now
             _remember(jobs, "vanished (jobs.json edited outside Harness Maxxing)")
     if not jobs:
         return []
