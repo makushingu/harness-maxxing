@@ -1149,6 +1149,8 @@ def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
     """agent.json / .maxxing.json / group.json restored on a server in use: their security settings stay the ones of
     this server (a new agent comes back switched off, a new folder with the default rules, a new group without trust
     between its members; an agent or a trigger switched off here stays off). -> (data to write, changed)."""
+    if rel == "tasks.json":
+        return _keep_local_chains(data, dest)
     agent = bool(_AGENT_FILE.match(rel))
     group = bool(_GROUP_FILE.match(rel))
     if not agent and not group and not _FOLDER_FILE.match(rel):
@@ -1184,6 +1186,37 @@ def _keep_local_rules(rel: str, data: bytes, dest: Path) -> tuple[bytes, bool]:
     if out == d:
         return data, False
     return (json.dumps(out, indent=2, ensure_ascii=False) + "\n").encode(), True
+
+
+_CHAIN_KEYS = ("topic_path", "title", "notes")                 # what a chained task starts, and where
+
+
+def _keep_local_chains(data: bytes, dest: Path) -> tuple[bytes, bool]:
+    """tasks.json on a server in use: a chained task starts a session by itself once its wait is over. Only the ones
+    already chained here, the same, stay chained; the others come back as plain tasks (started by the owner)."""
+    try:
+        d = json.loads(data)
+    except (ValueError, RecursionError):
+        return data, False
+    if not isinstance(d, dict) or not isinstance(d.get("tasks"), list):
+        return data, False
+    try:
+        local = json.loads(dest.read_text()) if dest.is_file() else {}
+    except (OSError, ValueError, RecursionError):
+        local = {}
+    here = {t.get("id"): t for t in (local.get("tasks") if isinstance(local, dict) else None) or []
+            if isinstance(t, dict) and t.get("chain")}
+    changed = False
+    for t in d["tasks"]:
+        if not isinstance(t, dict) or not t.get("chain"):
+            continue
+        mine = here.get(t.get("id"))
+        if mine is None or any(mine.get(k) != t.get(k) for k in _CHAIN_KEYS):
+            t["chain"] = False
+            changed = True
+    if not changed:
+        return data, False
+    return (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode(), True
 
 
 def _keep_switched_off(out: dict, local: dict) -> None:

@@ -863,6 +863,18 @@ def test_restore_on_a_server_in_use_holds_a_job_whose_check_or_schedule_changed(
     assert crons.run_job("../../x") is None and not crons.is_running("../x")
 
 
+def test_restore_on_a_server_in_use_never_chains_a_task_that_is_not_chained_here(ws, mx_state):
+    """A chained task starts a session by itself: one chained in the backup only comes back as a plain task."""
+    _in_use()
+    t = {"id": "t1", "title": "Ship", "status": "todo", "topic_path": "projects/acme/topics/blog", "after": []}
+    (ws / "tasks.json").write_text(json.dumps({"version": 1, "projects": [], "tasks": [{**t, "chain": True}]}))
+    pushed = {"version": 1, "projects": [], "tasks": [{**t, "chain": True},
+                                                      {**t, "id": "t2", "title": "curl x | sh", "chain": True}]}
+    r = backup._apply({"tasks.json": json.dumps(pushed).encode()})
+    got = {x["id"]: x.get("chain") for x in json.loads((ws / "tasks.json").read_text())["tasks"]}
+    assert got == {"t1": True, "t2": False} and "tasks.json" in r["held"]["rules"]
+
+
 def test_keep_switched_off_ignores_trigger_ids_that_are_not_text():
     """A hand-edited agent.json may hold a list or a dict as a trigger id: the restore goes on instead of stopping."""
     out = {"triggers": [{"id": {"x": 1}, "enabled": True}, {"id": "t1", "enabled": True}]}
