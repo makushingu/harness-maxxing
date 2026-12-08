@@ -476,11 +476,45 @@ def scan_bytes(data: bytes) -> list[str]:
     return sorted({kind for kind, rx in LEAKS for b in blobs if rx.search(b)})
 
 
+# A product patch (`customizations/*.patch`) is code: its context and removed lines are the product's own, and test
+# fixtures, mocks, built assets and translations hold fake secrets ("password" in every language, a mock TOTP seed).
+# Only the lines it adds to other files are the user's, and they are scanned for real token formats: the "password"
+# heuristic is made for notes such as accounts.md and reads `secret = base64.b32encode(...)` as a password.
+_PATCH_SKIP = re.compile(rb"(?:^|/)(?:web/dist|tests?|e2e|mocks?|__tests__|fixtures|i18n|locales?)/"
+                         rb"|(?:^|/)test_[^/]*$|\.(?:test|spec)\.[a-z]+$")
+_PATCH_NOT = {"password"}
+
+
+def _is_patch(rel: str) -> bool:
+    return rel.startswith("customizations/") and rel.endswith(".patch")
+
+
+def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
+    """A unified diff -> (its head: message and why, everything before the first `diff --git`; the lines its hunks add,
+    except to test, mock, built and translation files). Not a diff: all of it is the head."""
+    lines = data.split(b"\n")
+    first = next((i for i, line in enumerate(lines) if line.startswith(b"diff --git ")), len(lines))
+    out, keep, hunk = [], False, False
+    for line in lines[first:]:
+        if line.startswith(b"diff --git "):
+            keep, hunk = not _PATCH_SKIP.search(line.rsplit(b" b/", 1)[-1]), False
+        elif line.startswith(b"@@"):
+            hunk = True
+        elif keep and hunk and line.startswith(b"+"):
+            out.append(line[1:])
+    return b"\n".join(lines[:first]), b"\n".join(out)
+
+
 def scan(files: dict[str, bytes]) -> list[dict]:
     """-> [{file, kinds}] for every file containing a secret-shaped string."""
     hits = []
     for rel, data in sorted(files.items()):
-        kinds = sorted(set(scan_bytes(data)) | set(scan_bytes(rel.encode("utf-8", "replace"))))   # the path too
+        if _is_patch(rel):
+            head, added = _patch_parts(data)
+            found = set(scan_bytes(head)) | (set(scan_bytes(added)) - _PATCH_NOT)
+        else:
+            found = set(scan_bytes(data))
+        kinds = sorted(found | set(scan_bytes(rel.encode("utf-8", "replace"))))   # the path too
         if kinds:
             hits.append({"file": rel, "kinds": kinds})
     return hits
