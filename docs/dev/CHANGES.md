@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Backup: `scan()` reads a `customizations/*.patch` in two parts (`_patch_parts`): the head (message, `Why:`, before
+  the first `diff --git`) with every `LEAKS` kind, and the `+` lines of its hunks with every kind but `password`,
+  skipping files matched by `_PATCH_SKIP` (tests, mocks, fixtures, `web/dist`, i18n/locales). A `.patch` without
+  `diff --git` is all head. 887 real patches: 17 flagged -> 0, scan 16.8 s -> 2.3 s.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e
