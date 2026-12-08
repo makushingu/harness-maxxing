@@ -47,10 +47,12 @@ class Config(context: Context) {
     fun savePairing(server: String, deviceId: String, token: String) = use(SavedServer(server, deviceId, token))
 
     /** Connect to this saved server from now on (the service reconnects with ACTION_SWITCH). */
-    fun use(s: SavedServer) {
+    fun use(s: SavedServer) = write(s, Servers.use(servers, s))
+
+    private fun write(s: SavedServer, list: List<SavedServer>) {
         prefs.edit().putString("server", s.server).putString("device_id", s.deviceId)
             .putString("token", s.token).putBoolean("paused", false)
-            .putString("servers", Servers.encode(Servers.use(servers, s))).commit()
+            .putString("servers", Servers.encode(list)).commit()
     }
 
     /**
@@ -60,8 +62,7 @@ class Config(context: Context) {
     fun forget(): Boolean {
         val left = servers.let { l -> server?.let { Servers.remove(l, it) } ?: l }
         if (left.isNotEmpty()) {
-            prefs.edit().putString("servers", Servers.encode(left)).commit()
-            use(left[0])
+            write(left[0], left)   // not use(): `servers` still holds the one being forgotten
             return true
         }
         prefs.edit().remove("server").remove("device_id").remove("token").remove("paused").remove("servers")

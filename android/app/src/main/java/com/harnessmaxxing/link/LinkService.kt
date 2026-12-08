@@ -191,7 +191,7 @@ class LinkService : Service() {
                         return
                     }
                     "unpair" -> {
-                        loop.post { if (gen == generation) { config.forget(); shutdown("revoked") } }
+                        loop.post { if (gen == generation) revoked() }
                         return
                     }
                 }
@@ -246,13 +246,22 @@ class LinkService : Service() {
         connectedAt = 0
         if (revoked) {
             Log.i(TAG, "token refused by the server ($why): forgetting the pairing")
-            config.forget()
-            shutdown("revoked")
+            revoked()
             return
         }
         if (stopped) return
         LinkState.set(LinkState.Conn.OFFLINE, why)
         connectSoon(backoff.next())
+    }
+
+    /** This server removed the phone: forget it; another saved server, if any, takes its place at once. */
+    private fun revoked() {
+        if (!config.forget()) { shutdown("revoked"); return }
+        closeSocket()
+        loop.removeCallbacks(helloCheck)
+        connectedAt = 0
+        backoff.reset()
+        connectSoon(0)
     }
 
     private fun connectSoon(ms: Long) {
