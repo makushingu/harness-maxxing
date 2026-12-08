@@ -1195,3 +1195,14 @@ def test_a_summary_of_a_plan_mode_session_stays_read_only(client, topic, mx):
     assert "--dangerously-skip-permissions" not in c["argv"] and s2["plan_ready"] is False
     new = client.post(f"/api/sessions/{s['id']}/handoff").json()
     assert store.read(new["id"])["plan_mode"] is True
+
+
+def test_a_model_id_never_reads_as_an_option(client, topic):
+    """A model id goes after `--model` on the engine's command line, its provider prefix taken off: no part of it
+    starts with "-"."""
+    from maxxing import config, engines
+    for bad in ("--settings", "openrouter/--mcp-config=/x", "a/-b"):
+        r = client.post("/api/sessions", json={"path": topic, "message": "hi NOTOOL", "model": bad})
+        assert r.status_code == 400, bad
+        assert not config.MODEL_RE.fullmatch(bad) and not engines._MODEL_REF.fullmatch(bad)
+    assert config.MODEL_RE.fullmatch("openrouter/z-ai/glm-4.6") and engines._MODEL_REF.fullmatch("claude-opus-4-1")

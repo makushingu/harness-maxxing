@@ -32,7 +32,7 @@ TASK_START_SCAN_MAX = 32 * 1024 * 1024  # how far back read_back looks for the t
 STOP_WAIT_S = 10.0
 _MODEL_RE = re.compile(rb'"model"\s*:\s*"(claude-[a-z0-9.-]+)"')
 # a model id given by a client: passed to `claude --model`, so no option, no NUL, no control character
-_MODEL_ID = re.compile(r"[A-Za-z0-9._:@/\[\]][A-Za-z0-9._:@/\[\]-]{0,99}")
+_MODEL_ID = re.compile(r"(?!.*/-)[A-Za-z0-9._:@/\[\]][A-Za-z0-9._:@/\[\]-]{0,99}")   # nor a part after a "/"
 
 
 def _check_effort(effort: str | None) -> str:
