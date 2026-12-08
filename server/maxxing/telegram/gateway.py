@@ -3308,10 +3308,17 @@ async def set_token(tok: str) -> dict:
     old = load_state().get("bot") or {}
     await stop()
     if old.get("id") != bot["id"]:
+        from .. import twofactor
+        other = bool(twofactor.apps())                 # as forget(): another messaging app keeps the second step
+
         def fn(tg: dict) -> None:
             tg.update(chat_id=None, chat_title="", user_ids=[], threads={}, session_threads={}, agent_threads={})
-            tg.pop("two_factor", None)
+            if not other:
+                tg.pop("two_factor", None)
         mutate_tg(fn)
+        if not other:
+            twofactor.forget_devices()
+        _forget_chat_files()                           # the old chat's message map, replies and notes
         config.write_json(_offset_path(), {"offset": 0})
         update_state(link=None, topics_enabled=None, topics_notice=None, refused=[], last=None)
     config.set_secret("telegram_token", tok)
@@ -3358,12 +3365,17 @@ async def forget() -> None:
     mutate_tg(fn)
     if not other:
         twofactor.forget_devices()  # as `2fa off`: a browser trusted before is asked again if two-step comes back
-    for p in (_state_path(), _offset_path(), _inflight_path(), _replies_path(), _msgs_path(),
+    _forget_chat_files(_state_path(), _offset_path())
+    bus.invalidate("telegram", "workspace")
+
+
+def _forget_chat_files(*more: Path) -> None:
+    """Remove what belongs to the linked chat (message map, replies, notes, turns in flight), and `more`."""
+    for p in (*more, _inflight_path(), _replies_path(), _msgs_path(),
               Path(f"{_msgs_path()}-wal"), Path(f"{_msgs_path()}-shm"), _msgs_path().with_name("messages.json"),
               _new_path(), config.state_dir("telegram") / "notes.json"):
         with contextlib.suppress(OSError):
             p.unlink()
-    bus.invalidate("telegram", "workspace")
 
 
 async def sync() -> dict:
