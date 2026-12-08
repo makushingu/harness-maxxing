@@ -347,7 +347,10 @@ def scan(only: str | None = None) -> None:
                 todo = set(_again)
                 _again.clear()
             for one in ([None] if None in todo else sorted(todo)):
-                _scan(one)
+                try:
+                    _scan(one)
+                except Exception:                    # noqa: BLE001 - the other sessions asked for are still read
+                    log.exception("task round for %s failed", one or "all sessions")
         finally:
             _scanning.release()
         with _again_lock:

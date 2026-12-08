@@ -571,3 +571,17 @@ def test_a_link_whose_board_is_edited_on_every_try_is_not_said_linked(mx, monkey
     assert started == ["b0"]                         # the session of the first round, never a second one
     assert said == ["Task started: b0"]
     assert next(t for t in board.load()["tasks"] if t["id"] == "b0")["session"] == "s1"
+
+
+def test_a_failing_round_does_not_lose_the_other_rounds_asked(monkeypatch):
+    scanned = []
+
+    def one(only):
+        scanned.append(only)
+        if only == "s1":
+            raise OSError("disk full")
+    monkeypatch.setattr(taskflow, "_scan", one)
+    monkeypatch.setattr(taskflow, "_again", {"s1"})
+    taskflow.scan("s2")
+    assert scanned == ["s1", "s2"]
+    assert taskflow._again == set()
