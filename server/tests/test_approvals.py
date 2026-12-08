@@ -827,3 +827,17 @@ def test_a_sandboxed_session_above_the_topics_keeps_what_the_server_loads(topic,
     assert f"Edit(/{ws}/engines/**)" in claude_code.policy_settings(agent_guard.topic_policy(""))["permissions"]["deny"]
     st = claude_code.policy_settings(agent_guard.topic_policy(topic))                # a topic: as before
     assert f"{ws}/engines" not in st["sandbox"]["filesystem"]["denyWrite"]
+
+
+def test_the_empty_placeholder_of_a_walled_turn_is_not_a_damaged_topic_setting(topic, mx):
+    """A walled turn keeps a missing .maxxing.json missing with an empty mount point (sandbox.Holes): the topic
+    keeps the global mode meanwhile; an empty file nobody put there is still read as damaged (asks)."""
+    import json
+    from maxxing import config, workspace
+    meta = config.workspace() / topic / ".maxxing.json"
+    meta.write_text("")
+    assert workspace.topic_permission_mode(topic) == "default"
+    holes = config.STATE / "engines" / "holes"
+    holes.mkdir(parents=True, exist_ok=True)
+    (holes / "1-1.json").write_text(json.dumps({"pid": 1, "paths": [str(meta)]}))
+    assert workspace.topic_permission_mode(topic) == ""

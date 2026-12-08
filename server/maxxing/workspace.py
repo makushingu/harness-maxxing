@@ -442,11 +442,30 @@ def topic_permission_mode(path: str) -> str:
     return "default"
 
 
+def _a_hole(f: Path) -> bool:
+    """`f` is kept missing by a walled turn (engines/sandbox.Holes: its ledger names it): an empty mount point, not a
+    file cut by a crash."""
+    d = config.STATE / "engines" / "holes"
+    try:
+        ledgers = list(d.glob("*.json"))
+    except OSError:
+        return False
+    for led in ledgers:
+        try:
+            if str(f) in (json.loads(led.read_text()).get("paths") or []):
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
 def _meta_unreadable(f: Path) -> bool:
     """A .maxxing.json that exists but is not a JSON object (empty file included)."""
     try:
         if not f.is_file():
             return False
+        if f.stat().st_size == 0 and _a_hole(f):
+            return False                        # the empty mount point a walled turn keeps there: no settings
         data = json.loads(_read_small(f))
     except (ValueError, RecursionError, OSError):
         return True
