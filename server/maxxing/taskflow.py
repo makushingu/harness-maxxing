@@ -90,13 +90,15 @@ def link(tid: str, sid: str, chained: bool = False) -> dict:
         return True
     from .api import tasks as board
     try:
-        _edit(change, strict=True)
+        saved = _edit(change, strict=True)
     except board.CorruptFile as e:
         raise GitError(409, "corrupt_file", str(e)) from None
     if taken:
         raise GitError(409, "already_started", f"task {tid} was started meanwhile")
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
+    if not saved:                                    # edited from outside on every try: nothing was written
+        raise GitError(409, "busy", "task board changed, try again")
     return found
 
 
@@ -202,6 +204,9 @@ def _advance(now: float | None) -> list[str]:
         try:
             link(t["id"], sid, chained=True)
         except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
+            if e.code == "busy":                     # not written: the next round links this session, never a new one
+                _unlinked[t["id"]] = sid
+                continue
             log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
             feed.system(f"Task not linked: {t['title'][:80]}", f"Its session started but the task could not be "
                         f"linked to it: {e.message}", "error", "tasks", f"/sessions?session={sid}")

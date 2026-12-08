@@ -544,3 +544,30 @@ def test_a_chain_start_on_a_full_disk_starts_one_session_per_task(mx, monkeypatc
     assert sorted(taskflow.advance()) == ["b0", "b1"]  # space is back: the sessions already started are linked
     assert started == ["b0", "b1"]
     assert {t["id"]: t["session"] for t in board.load()["tasks"]} == {"b0": "s-b0", "b1": "s-b1"}
+
+
+def test_a_link_whose_board_is_edited_on_every_try_is_not_said_linked(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    _chained(board, "b0")
+    started, said = [], []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda title, *a, **k: said.append(title))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: started.append(task["id"]) or f"s{len(started)}")
+    real, busy = board.save, {"on": True}
+
+    def save(data):
+        if busy["on"]:
+            raise board._Changed()
+        return real(data)
+    monkeypatch.setattr(board, "save", save)
+    with pytest.raises(GitError) as e:
+        taskflow.link("b0", "s-hand")
+    assert e.value.code == "busy"
+    assert taskflow.advance() == []                  # not written: not said started
+    busy["on"] = False
+    assert taskflow.advance() == ["b0"]
+    assert started == ["b0"]                         # the session of the first round, never a second one
+    assert said == ["Task started: b0"]
+    assert next(t for t in board.load()["tasks"] if t["id"] == "b0")["session"] == "s1"
