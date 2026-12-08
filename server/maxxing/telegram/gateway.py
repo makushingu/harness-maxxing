@@ -2461,9 +2461,12 @@ class Gateway:
         text = ""
         if svc is not None:
             try:
-                text = await _svc(svc.last_assistant_text, sid) or ""
+                at = (session.get("last_turn") or {}).get("at")       # the turn that ended: its own text, never
+                text = await _svc(svc.ended_turn_text, sid,               # the answer of the turn before or after
+                                  float(at) if isinstance(at, (int, float)) else None,
+                                  bool(session.get("turn_died"))) or ""
             except Exception:
-                log.exception("last_assistant_text failed")
+                log.exception("ended_turn_text failed")
         err = session.get("error") if session.get("state") == "error" else None
         if not err and isinstance(result, dict) and result.get("ok") is False:
             err = result.get("error") or "the turn failed"
@@ -3327,9 +3330,10 @@ async def set_token(tok: str) -> dict:
             if not other:
                 tg.pop("two_factor", None)
         mutate_tg(fn)
-        if not other:
-            twofactor.forget_devices()
-        _forget_chat_files()                           # the old chat's message map, replies and notes
+        if old.get("id"):                              # a bot was linked before (not the first token saved)
+            if not other:
+                twofactor.forget_devices()
+            _forget_chat_files()                       # the old chat's message map, replies and notes
         config.write_json(_offset_path(), {"offset": 0})
         update_state(link=None, topics_enabled=None, topics_notice=None, refused=[], last=None)
     config.set_secret("telegram_token", tok)
