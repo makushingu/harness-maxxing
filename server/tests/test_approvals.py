@@ -841,3 +841,12 @@ def test_the_empty_placeholder_of_a_walled_turn_is_not_a_damaged_topic_setting(t
     holes.mkdir(parents=True, exist_ok=True)
     (holes / "1-1.json").write_text(json.dumps({"pid": 1, "paths": [str(meta)]}))
     assert workspace.topic_permission_mode(topic) == ""
+
+
+def test_a_sandboxed_session_at_the_root_never_gets_a_memory_file_above_the_workspace(topic):
+    from maxxing import agent_guard, config
+    ws = config.workspace()
+    for path, n in (("", 1), ("projects/acme", 1), (topic, 2)):
+        mem = [r for r in claude_code.policy_settings(agent_guard.topic_policy(path))["permissions"]["allow"]
+               if "memory.md" in r]
+        assert len(mem) == n and all(str(ws) in r for r in mem), (path, mem)
