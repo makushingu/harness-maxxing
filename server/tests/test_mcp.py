@@ -150,6 +150,16 @@ def test_project_mcp_json(env):
     assert json.loads(f.read_text()) == {"mcpServers": {}}
 
 
+def test_a_non_text_item_in_disabled_mcpjson_servers_is_ignored(env):
+    from maxxing import mcp
+    d = env.ws / "projects/acme"
+    (d / ".mcp.json").write_text(json.dumps({"mcpServers": {"srv": {"type": "http", "url": "https://s.example.com/mcp"}}}))
+    (d / ".claude").mkdir(exist_ok=True)
+    (d / ".claude/settings.local.json").write_text(json.dumps({"disabledMcpjsonServers": [{"a": 1}, ["x"], "srv"]}))
+    row = next(s for s in mcp.servers() if s["name"] == "srv")             # was TypeError: unhashable type: 'dict'
+    assert row["scope"] == "project"
+
+
 def test_oauth_login(env):
     from maxxing import mcp
     mcp.add("ads", {"type": "http", "url": "https://ads.example.com/mcp"}, None)

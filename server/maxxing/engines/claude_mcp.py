@@ -405,7 +405,7 @@ def servers() -> list[dict]:
             continue
         folder = str(f.parent)
         sources = [_dict(projects.get(folder)), *auto.mcpjson_settings(folder)]   # .claude.json and settings files
-        refused = {n for x in sources for n in _list(x.get("disabledMcpjsonServers"))}
+        refused = {n for x in sources for n in _list(x.get("disabledMcpjsonServers")) if isinstance(n, str)}
         for name, cfg in servers_.items():
             approved = auto.mcpjson_approved(name, sources) and name not in refused
             add("project", folder, name, cfg, approved=approved)
