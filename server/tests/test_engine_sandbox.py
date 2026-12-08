@@ -607,6 +607,8 @@ def test_the_proxy_never_reaches_the_servers_own_loopback(monkeypatch, method):
             c.sendall(f"{method} {target} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
             assert c.recv(100).startswith(b"HTTP/1.1 403"), host
             c.close()
+        with pytest.raises(socket.timeout):                  # refused before any connection: the service saw none
+            srv.accept()
     finally:
         p.close()
         srv.close()

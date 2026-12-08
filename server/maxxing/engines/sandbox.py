@@ -284,7 +284,15 @@ class Proxy:
                     self.denied.append(host)
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
-            up = socket.create_connection((host, int(port)), timeout=30)
+            # resolved once and checked BEFORE connecting (nothing reaches the server's own services, and a name that
+            # changes its address between a check and the connection gains nothing): then that very address
+            addrs = [a[4][0] for a in socket.getaddrinfo(host, int(port), type=socket.SOCK_STREAM)]
+            if not addrs or any(_local_ip(a) for a in addrs):
+                if len(self.denied) < DENIED_MAX and host not in self.denied:
+                    self.denied.append(host)
+                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
+            up = socket.create_connection((addrs[0], int(port)), timeout=30)
             if _local_ip(up.getpeername()[0]):              # an allowed name that leads to the server itself
                 up.close()
                 if len(self.denied) < DENIED_MAX and host not in self.denied:
