@@ -392,9 +392,39 @@ def test_an_extension_in_error_is_retried_by_the_next_hot_reload(client, org, mo
     other = _ext(org, "other", {"type": "widget"}, "def card(ctx):\n    return {'title': 'v1'}\n")
     assert "to load" in (extensions.get("slow").error or "")
     gate.unlink()
+    extensions._stuck_imports["slow"].join(5)          # a retry waits for the stuck import to end
     st = (other / "manifest.json").stat()
     os.utime(other / "manifest.json", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
     assert extensions.get("slow").error is None
+
+
+def test_a_stuck_import_is_not_started_again_by_each_hot_reload(client, org, monkeypatch):
+    """An api.py still stuck past the deadline is not imported again when another extension changes: each reload
+    would wait the deadline and leave one more stuck thread. It is retried once that import has ended."""
+    import os
+    import threading
+    monkeypatch.setattr(extensions, "IMPORT_TIMEOUT_S", 0.3)
+    gate = org.ws / "release.flag"
+    _ext(org, "hang", {"type": "widget"},
+         f"import os, time\nend = time.monotonic() + 20\nwhile not os.path.exists({str(gate)!r}) and time.monotonic() < end:\n"
+         "    time.sleep(0.02)\ndef card(ctx):\n    return {}\n")
+    other = _ext(org, "other", {"type": "widget"}, "def card(ctx):\n    return {}\n")
+
+    def bump():
+        st = (other / "manifest.json").stat()
+        os.utime(other / "manifest.json", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+
+    try:
+        assert "to load" in (extensions.get("hang").error or "")
+        for _ in range(4):
+            bump()
+            extensions.all_extensions()
+        assert len([t for t in threading.enumerate() if t.name == "mx-ext-import-hang" and t.is_alive()]) == 1
+    finally:
+        gate.write_text("1")
+    extensions._stuck_imports["hang"].join(5)
+    bump()
+    assert extensions.get("hang").error is None
 
 
 def test_a_folder_name_ending_with_a_newline_is_refused(client, org):

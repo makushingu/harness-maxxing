@@ -140,6 +140,9 @@ def publishing():
 # code) is a new call refused at once (503) instead of waiting for nothing.
 EXT_WORKERS = 4
 IMPORT_TIMEOUT_S = 10.0
+# id -> import thread still running past the deadline: not started again while it runs (unless the extension's own
+# files change), or each hot reload would wait the deadline again and leave one more stuck thread
+_stuck_imports: dict[str, threading.Thread] = {}
 _pool = ThreadPoolExecutor(max_workers=EXT_WORKERS, thread_name_prefix="mx-ext")
 _stuck = 0
 _busy_lock = threading.Lock()
@@ -394,6 +397,7 @@ def _import(ext: Extension) -> ModuleType:
     t.start()
     t.join(IMPORT_TIMEOUT_S)
     if t.is_alive():
+        _stuck_imports[ext.id] = t
         raise TimeoutError(f"api.py took more than {IMPORT_TIMEOUT_S:.0f} s to load")
     if err:
         e = err[0]
@@ -402,6 +406,14 @@ def _import(ext: Extension) -> ModuleType:
         raise RuntimeError(f"api.py stopped while loading ({type(e).__name__}: {e})")
     sys.modules[name] = mod                            # publish only a fully initialised module
     return mod
+
+
+def _still_importing(eid: str) -> bool:
+    t = _stuck_imports.get(eid)
+    if t is not None and t.is_alive():
+        return True
+    _stuck_imports.pop(eid, None)
+    return False
 
 
 def _folders(r: Path) -> list[Path]:
@@ -455,8 +467,9 @@ def scan(only_if_stale: bool = False) -> list[Extension]:
             if only_if_stale and _scanned and sig == _last_sig:
                 return list(_registry.values())
             same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
-            # one in error is loaded again: a failure may have passed (an import over the deadline, a missing file)
-            keep = {e[0]: _registry[e[0]] for e in same if not _registry[e[0]].error}
+            # one in error is loaded again: a failure may have passed (an import over the deadline, a missing file),
+            # except while its import over the deadline is still running
+            keep = {e[0]: _registry[e[0]] for e in same if not _registry[e[0]].error or _still_importing(e[0])}
         if r.is_dir():
             for d in _folders(r):
                 exts[d.name] = keep.get(d.name) or _load_one(d)
