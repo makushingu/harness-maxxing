@@ -70,7 +70,7 @@ def match(phrase: str, heard: str) -> tuple[bool, str]:
     for n in range(1, len(want) + 2):
         if n != len(want) and n <= len(words) and \
                 difflib.SequenceMatcher(None, want_flat, "".join(words[:n])).ratio() >= 0.88:
-            return True, " ".join(words[n:])
+            return True, _after(raw, words, n).strip(" ,.;:!?-")
     return False, ""
 
 

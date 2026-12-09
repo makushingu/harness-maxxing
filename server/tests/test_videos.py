@@ -178,6 +178,32 @@ def test_a_real_copy_of_a_low_rate_recording_is_lighter_than_it(mx):
     assert dest.stat().st_size < src.stat().st_size
 
 
+@pytest.mark.parametrize("ext,acodec", [("mkv", "libopus"), ("webm", "libopus")])
+def test_a_light_mkv_or_webm_whose_sound_rate_is_unknown_gets_a_lighter_copy(mx, ext, acodec):
+    src = mx["files"] / f"talk.{ext}"
+    vcodec = ["-c:v", "libx264"] if ext == "mkv" else ["-c:v", "libvpx-vp9", "-deadline", "realtime"]
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=10:d=4", "-f", "lavfi",
+                    "-i", "sine=d=4", *vcodec, "-b:v", "60k", "-c:a", acodec, "-b:a", "48k", "-shortest", str(src)],
+                   check=True)
+    info = videos.probe(src)
+    assert 0 < info["audio_bitrate"] <= 128_000 and info["audio_bitrate"] < info["bitrate"]
+    dest = mx["state"] / f"copy480-{ext}.mp4"
+    videos._encode(src, 480, dest, f"k-{ext}", info["duration"], info["bitrate"], videos.short_side(info),
+                   info["audio_bitrate"])
+    assert f"k-{ext}" not in videos._jobs, videos._jobs.get(f"k-{ext}")
+    assert dest.stat().st_size < src.stat().st_size
+
+
+def test_the_sound_rate_comes_from_the_stream_its_tag_or_an_estimate():
+    assert videos._audio_bps({}, 500_000) == 0
+    assert videos._audio_bps({"bit_rate": "48000"}, 500_000) == 48_000
+    assert videos._audio_bps({"tags": {"BPS": "64000"}}, 500_000) == 64_000
+    assert videos._audio_bps({"bit_rate": "N/A", "tags": {"BPS-eng": "96000"}}, 500_000) == 96_000
+    assert videos._audio_bps({"codec_type": "audio"}, 100_000) == 50_000
+    assert videos._audio_bps({"codec_type": "audio"}, 4_000_000) == 128_000
+    assert videos._audio_bps({"codec_type": "audio"}, 0) == 0
+
+
 def test_cache_is_trimmed(mx, monkeypatch):
     import os
     d = videos.cache_dir()

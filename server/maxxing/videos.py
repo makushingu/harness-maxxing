@@ -174,7 +174,7 @@ def _probe(p: Path) -> dict:
     # every stream (not only v:0): an audio stream tells a short silent clip (played like a GIF) from a video
     r = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS,
                         "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate:"
-                        "stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic:format=duration,bit_rate",
+                        "stream_tags=rotate,BPS,BPS-eng:stream_side_data=rotation:stream_disposition=attached_pic:format=duration,bit_rate",
                         "-of", "json", str(p)], capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
     try:
         data = json.loads(r.stdout or "{}")
@@ -193,11 +193,27 @@ def _probe(p: Path) -> dict:
         fps = round(float(num) / float(den or 1), 2)
     except (ValueError, ZeroDivisionError):
         fps = 0.0
+    bitrate = int(fmt.get("bit_rate") or s.get("bit_rate") or 0)
     info = {"width": int(s.get("width") or 0), "height": int(s["height"]), "codec": s.get("codec_name") or "",
-            "bitrate": int(fmt.get("bit_rate") or s.get("bit_rate") or 0),
-            "duration": float(fmt.get("duration") or 0), "fps": fps,
-            "has_audio": bool(a), "audio_bitrate": int(a.get("bit_rate") or 0), "rotation": _rotation(s)}
+            "bitrate": bitrate, "duration": float(fmt.get("duration") or 0), "fps": fps,
+            "has_audio": bool(a), "audio_bitrate": _audio_bps(a, bitrate), "rotation": _rotation(s)}
     return info
+
+
+def _audio_bps(a: dict, total: int) -> int:
+    """The sound's bitrate (0 = no sound or unknown). MKV / WebM give none per stream: the BPS tag mkvmerge writes,
+    else an estimate (half the file's, at most 128k) - unknown, the copy gave the sound 128k and counted it in the
+    picture's budget, so a light recording came out heavier than its original and was refused."""
+    if not a:
+        return 0
+    tags = a.get("tags") or {}
+    for v in (a.get("bit_rate"), tags.get("BPS"), tags.get("BPS-eng")):
+        try:
+            if int(v or 0) > 0:
+                return int(v)
+        except (TypeError, ValueError):
+            pass
+    return min(128_000, total // 2) if total > 0 else 0
 
 
 def offered(info: dict) -> list[int]:
