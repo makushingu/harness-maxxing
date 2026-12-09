@@ -434,3 +434,10 @@ def test_two_installs_of_the_same_package_at_once_leave_the_record_matching_the_
         assert not errors, errors
         rec = next(p for p in community.installed() if p["id"] == "twin")
         assert rec["sha256"] == community.tree_hash(dest) and rec["state"] == "ok"
+
+
+def test_a_finding_in_the_overlap_of_two_pieces_of_a_long_line_is_listed_once(mx, tmp_path):
+    line = "x" * 1850 + " subprocess " + "y" * 1550                  # col 1850: in both pieces of this 3.4 KB line
+    r = community.report(_ext(tmp_path, {"run.py": line + "\n"}))
+    hits = [(f["file"], f["line"]) for f in r["findings"] if f["code"] == "process"]
+    assert hits == [("run.py", 1)]

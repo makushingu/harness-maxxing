@@ -280,6 +280,7 @@ class _Findings:
         self.items: list[dict] = []
         self.seen: dict[tuple, int] = {}
         self.more: dict[tuple, int] = {}
+        self.said: set[tuple] = set()       # (code, file, line, level, what): a long line is read in overlapping pieces
         self.kept = {DANGER: 0, WARN: 0, INFO: 0}
         self.counts = {DANGER: 0, WARN: 0, INFO: 0}
 
@@ -292,6 +293,11 @@ class _Findings:
                 return
             self.seen[k] = 1
         else:
+            if line:
+                said = (code, file, line, level, what)
+                if said in self.said:                    # seen in the overlap of two pieces of the same line
+                    return
+                self.said.add(said)
             k = (code, file, level, what)
             n = self.seen[k] = self.seen.get(k, 0) + 1
             if n > PER_RULE_FILE:
