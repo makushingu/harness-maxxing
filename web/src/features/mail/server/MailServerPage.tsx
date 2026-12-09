@@ -54,7 +54,7 @@ export default function MailServerPage() {
     />
   )
   const shell = (body: React.ReactNode) => <div className="flex min-h-0 flex-1 flex-col">{header}{body}</div>
-  if (st.isLoading) return shell(<div className="grid gap-2 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-48" /></div>)
+  if (st.isLoading) return shell(<div className="mx-fade grid gap-2 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-48" /></div>)
   if (st.error || !s) return shell(<EmptyState tone="error" title={t('mail.srv.error')} description={errorMessage(st.error)} action={<Button variant="outline" onClick={() => st.refetch()}>{t('common.retry')}</Button>} />)
   if (!s.installed) return shell(<div className="min-h-0 flex-1 overflow-y-auto"><Install reason={s.reason || (s.unsupported ? 'not_debian' : '')} isPublic={s.public !== false} unfinished={!!s.unfinished} /></div>)
   const items: { id: Section; icon: typeof Mail; label: string; alert?: boolean }[] = [
@@ -85,7 +85,8 @@ export default function MailServerPage() {
         ))}
       </nav>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-        <div className="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
+        {/* a new tab: its blocks rise in one after the other */}
+        <div key={section} className="mx-rise-kids mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
           {section === 'server' && <Overview s={s} go={setSection} />}
           {section === 'domains' && <Domains s={s} />}
           {section === 'boxes' && <Boxes s={s} />}
@@ -109,7 +110,7 @@ function Install({ reason, isPublic, unfinished }: { reason: string; isPublic: b
   })
   const d = domain.trim().toLowerCase()
   return (
-    <div className="mx-auto grid w-full max-w-xl gap-6 p-4 md:p-10">
+    <div className="mx-rise-kids mx-auto grid w-full max-w-xl gap-6 p-4 md:p-10">
       <div className="grid gap-2">
         <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Server className="size-5" /></span>
         <h2 className="text-xl font-semibold tracking-tight">{t('mail.srv.install.title')}</h2>
@@ -348,9 +349,9 @@ function Boxes({ s }: { s: Status }) {
                     <span className="block truncate text-xs text-muted-foreground">{[b.name, t('mail.srv.box.used', { mb: b.used_mb })].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="hidden text-xs text-muted-foreground sm:block">{t('mail.srv.conn.title')}</span>
-                  <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} />
+                  <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', isOpen && 'rotate-180')} />
                 </button>
-                {isOpen && <BoxSettings address={b.address} host={s.host} password={shown?.address === b.address ? shown.password : ''} onPassword={(password) => setShown({ address: b.address, password })} onGone={() => setOpen(null)} />}
+                {isOpen && <div className="mx-unfold"><BoxSettings address={b.address} host={s.host} password={shown?.address === b.address ? shown.password : ''} onPassword={(password) => setShown({ address: b.address, password })} onGone={() => setOpen(null)} /></div>}
               </div>
             )
           })}
@@ -480,7 +481,7 @@ function Domains({ s }: { s: Status }) {
       <Head title={t('mail.srv.dom.title')} desc={t('mail.srv.dom.desc')}
         action={adding === null && <Button onClick={() => setAdding('')} data-testid="mailsrv-domain-new"><Plus /> {t('mail.srv.dom.add')}</Button>} />
       {adding !== null && (
-        <form className="grid gap-3 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (adding.trim()) add.mutate(adding.trim().toLowerCase()) }}>
+        <form className="mx-unfold grid gap-3 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (adding.trim()) add.mutate(adding.trim().toLowerCase()) }}>
           <FormField label={t('mail.srv.dom.name')}>
             <Input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="example.org" autoFocus data-testid="mailsrv-domain-name" />
           </FormField>
@@ -506,7 +507,7 @@ function Domains({ s }: { s: Status }) {
                   d.ok === null ? 'bg-muted text-muted-foreground' : d.ok ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400')}>
                   {d.ok === null ? t('mail.srv.notChecked') : d.ok ? t('mail.srv.dom.ok') : t('mail.srv.dom.missing', { count: missing })}
                 </span>
-                <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} />
+                <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', isOpen && 'rotate-180')} />
               </button>
               {i > 0 && (
                 <DropdownMenu>
@@ -519,7 +520,7 @@ function Domains({ s }: { s: Status }) {
                 </DropdownMenu>
               )}
             </div>
-            {isOpen && <div className="border-t p-3.5"><DomainRecords d={d} /></div>}
+            {isOpen && <div className="mx-unfold border-t p-3.5"><DomainRecords d={d} /></div>}
           </Card>
         )
       })}

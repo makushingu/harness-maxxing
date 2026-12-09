@@ -3,7 +3,7 @@
 // checked for new mail, shows the agents that may use it, and (folded) the servers whose sender checks are trusted.
 import * as React from 'react'
 import { Link } from 'react-router'
-import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react'
+import { ChevronRight, Trash2 } from 'lucide-react'
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input, SecretInput, Select, Textarea,
 } from '@/components/ui'
@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/api'
 import type { MailAccount, MailDetect, MailPollMin, MailSenderCheck, MailTls } from '@/lib/types'
 import { AGENT_PATH_RE, useMailAddAccount, useMailDeleteAccount, useMailDetect, useMailUpdateAccount } from '@/lib/queries'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
+import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { rightsText } from './agents'
 import { portNumber, portTls, type KeptTls } from './portTls'
@@ -191,7 +192,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, address }:
             <SecretInput value={f.password} onChange={(e) => set('password', e.target.value)} onFocus={runDetect} required={!editing} />
           </FormField>
           {note && (
-            <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
+            <p key={note} className="mx-unfold rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
               {t(`mail.acc.note.${note}`)}
               {note === 'gmail' && (
                 <> <a className="text-primary underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">myaccount.google.com/apppasswords</a></>
@@ -213,14 +214,14 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, address }:
             onClick={() => setServers((s) => !s)}
             aria-expanded={servers}
           >
-            {servers ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            <ChevronRight className={cn('size-4 transition-transform duration-200', servers && 'rotate-90')} />
             {t('mail.acc.servers')}
             {!servers && f.imap_host && <span className="truncate font-mono text-xs font-normal">{f.imap_host}</span>}
             {detect.isPending && <span className="text-xs font-normal">{t('mail.acc.detecting')}</span>}
           </button>
-          {detected && !servers && <p className="-mt-2 text-xs text-muted-foreground">{t(`mail.acc.src.${detected.source}`)}</p>}
+          {detected && !servers && <p className="mx-fade -mt-2 text-xs text-muted-foreground">{t(`mail.acc.src.${detected.source}`)}</p>}
           {servers && (
-            <div className="grid gap-3 rounded-lg border p-3">
+            <div className="mx-unfold grid gap-3 rounded-lg border p-3">
               <p className="text-xs font-medium text-muted-foreground">{t('mail.acc.incoming')}</p>
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_8rem]">
                 <Input aria-label="IMAP" className="max-sm:col-span-2" value={f.imap_host} onChange={(e) => set('imap_host', e.target.value)} placeholder="imap.example.com" required />
@@ -295,13 +296,15 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, address }:
                 onClick={() => setTrust((s) => !s)}
                 aria-expanded={trust}
               >
-                {trust ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                <ChevronRight className={cn('size-4 transition-transform duration-200', trust && 'rotate-90')} />
                 {t('mail.agents.trust')}
               </button>
               {trust && (
-                <FormField label={t('mail.agents.trustLabel')} hint={t('mail.agents.trustHint')}>
-                  <Textarea rows={2} value={f.auth_servers} onChange={(e) => set('auth_servers', e.target.value)} placeholder="mx.example.com" className="font-mono text-[13px]" />
-                </FormField>
+                <div className="mx-unfold">
+                  <FormField label={t('mail.agents.trustLabel')} hint={t('mail.agents.trustHint')}>
+                    <Textarea rows={2} value={f.auth_servers} onChange={(e) => set('auth_servers', e.target.value)} placeholder="mx.example.com" className="font-mono text-[13px]" />
+                  </FormField>
+                </div>
               )}
             </>
           )}
@@ -341,7 +344,7 @@ function SenderCheck({ check, onTrust }: { check: MailSenderCheck; onTrust: (ser
     return <p className="text-xs text-muted-foreground">{t(`mail.check.${check.state}`, { server: check.server })}</p>
   }
   return (
-    <div className="grid gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+    <div className="mx-fade grid gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
       <p>{t(`mail.check.${check.state}`, { server: check.server })}</p>
       {check.state === 'detected' && (
         <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => onTrust(check.server)}>

@@ -30,6 +30,26 @@ function srcdoc(html: string, images: boolean): string {
     + `</head><body>${html}</body></html>`
 }
 
+/** The HTML body: hidden until the frame has laid it out, then it fades in (no white flash of a half-drawn mail). */
+function MailFrame({ title, html }: { title: string; html: string }) {
+  const [ready, setReady] = React.useState(false)
+  React.useEffect(() => {
+    // a frame whose load event was missed still shows
+    const h = window.setTimeout(() => setReady(true), 800)
+    return () => window.clearTimeout(h)
+  }, [])
+  return (
+    <iframe
+      title={title}
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      referrerPolicy="no-referrer"
+      srcDoc={html}
+      onLoad={() => setReady(true)}
+      className={cn('min-h-[24rem] w-full flex-1 transition-opacity duration-200 ease-out', !ready && 'opacity-0')}
+    />
+  )
+}
+
 function IconAction({ label, onClick, children, disabled }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
   return (
     <Tooltip content={label}>
@@ -88,14 +108,14 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
 
   if (isLoading) {
     return (
-      <div className="grid gap-3 p-5">
+      <div className="mx-fade grid gap-3 p-5">
         <Skeleton className="h-6 w-2/3" />
         <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-64" />
       </div>
     )
   }
-  if (error || !m) return <EmptyState compact tone="error" title={t('mail.msg.error')} description={error ? errorMessage(error) : undefined} />
+  if (error || !m) return <EmptyState className="mx-fade" compact tone="error" title={t('mail.msg.error')} description={error ? errorMessage(error) : undefined} />
 
   const inTrash = currentRole === 'trash'
   const inJunk = currentRole === 'junk'
@@ -153,7 +173,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
               <MailOpen />
             </IconAction>
             <IconAction label={flagLabel} onClick={() => onAction(flagAction)}>
-              <Flag className={cn(m.flagged && 'fill-amber-400 text-amber-500')} />
+              <Flag className={cn('transition-[color,fill,scale] duration-200', m.flagged && 'scale-110 fill-amber-400 text-amber-500')} />
             </IconAction>
             <DropdownMenu>
               <Tooltip content={t('mail.act.move')}>
@@ -205,7 +225,8 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {/* each message rises softly into place (a new key per message: its toolbar above stays still) */}
+      <div key={`${folder}/${uid}`} className="mx-rise flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pt-4 pb-3">
           <h2 className="text-lg leading-snug font-semibold break-words">
             <Sensitive length={14}>{m.subject ? <bdi>{clean(m.subject)}</bdi> : t('mail.noSubject')}</Sensitive>
@@ -240,7 +261,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
           <SeenByLine list={m.seen_by} />
           {!!m.attachments.length && (
             <div className="flex flex-wrap gap-2">
-              {m.attachments.map((a) => {
+              {m.attachments.map((a, i) => {
                 const viewable = (a.content_type.startsWith('image/') && a.content_type !== 'image/svg+xml') || a.content_type === 'application/pdf'
                 return (
                   <a
@@ -258,7 +279,8 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
                     }}
                     aria-busy={opening === a.index || undefined}
                     data-testid="mail-attachment"
-                    className="flex max-w-64 items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs hover:bg-muted pointer-coarse:min-h-10"
+                    className="mx-rise flex max-w-64 items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs transition-colors hover:bg-muted pointer-coarse:min-h-10"
+                    style={{ '--i': Math.min(i + 3, 10) } as React.CSSProperties}
                   >
                     {opening === a.index ? <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 truncate" title={presenting ? undefined : clean(a.filename)}>
@@ -272,7 +294,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
           )}
           {!!m.attachments_more && <p className="text-xs text-muted-foreground">{t('mail.msg.moreParts', { count: m.attachments_more })}</p>}
           {m.html && m.remote_images && !images && (
-            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+            <div className="mx-unfold flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
               <ImageOff className="size-4 shrink-0" />
               <span className="flex-1">{t('mail.msg.imagesBlocked')}</span>
               <Button size="sm" variant="outline" onClick={() => setImages(true)}>
@@ -285,14 +307,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
           <Sensitive block className="mx-5 mb-6 min-h-40">{null}</Sensitive>
         ) : m.html ? (
           <div className="mx-3 mb-3 flex min-h-[24rem] flex-1 overflow-hidden rounded-lg border bg-white">
-            <iframe
-              key={`${uid}-${images}`}
-              title={clean(m.subject) || 'message'}
-              sandbox="allow-popups allow-popups-to-escape-sandbox"
-              referrerPolicy="no-referrer"
-              srcDoc={srcdoc(m.html, images)}
-              className="min-h-[24rem] w-full flex-1"
-            />
+            <MailFrame key={`${uid}-${images}`} title={clean(m.subject) || 'message'} html={srcdoc(m.html, images)} />
           </div>
         ) : (
           <pre className="px-5 pb-6 font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">{m.text || t('mail.msg.empty')}</pre>

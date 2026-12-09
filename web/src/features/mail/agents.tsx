@@ -3,7 +3,7 @@
 // owner's OK (the outbox, also "to do" events of the Notifications).
 import * as React from 'react'
 import { Link } from 'react-router'
-import { ChevronDown, ChevronRight, Paperclip, Pencil, Send, ShieldCheck, X } from 'lucide-react'
+import { ChevronRight, Paperclip, Pencil, Send, ShieldCheck, X } from 'lucide-react'
 import { Button, Sensitive, Tooltip } from '@/components/ui'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
 import { fmtBytes } from '@/lib/format'
@@ -130,22 +130,22 @@ export function OutboxBanner({ acc, onEdit }: { acc: string; onEdit: (draft: { f
   const names = [...new Set(items.map((x) => x.agent_name))]
   const title = names.length === 1 ? t('mail.outbox.title', { name: names[0], count: items.length }) : t('mail.outbox.titleMany', { count: items.length })
   return (
-    <div className="shrink-0 border-b bg-warning/10" data-testid="mail-outbox">
+    <div className="mx-unfold shrink-0 border-b bg-warning/10" data-testid="mail-outbox">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-warning/10">
         {items[0].avatar ? <AgentAvatarIcon avatar={items[0].avatar} size={20} /> : <Send className="size-4 text-warning" />}
         <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        {open ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+        <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-90')} />
       </button>
       {open && (
         <ul className="grid max-h-[50vh] grid-cols-[minmax(0,1fr)] gap-2 overflow-y-auto px-3 pb-3">
-          {items.map((x) => <OutboxItem key={x.id} item={x} onEdit={onEdit} />)}
+          {items.map((x, i) => <OutboxItem key={x.id} item={x} onEdit={onEdit} i={i} />)}
         </ul>
       )}
     </div>
   )
 }
 
-function OutboxItem({ item: x, onEdit }: { item: MailOutboxItem; onEdit: (draft: { folder: string; uid: number }) => void }) {
+function OutboxItem({ item: x, onEdit, i }: { item: MailOutboxItem; onEdit: (draft: { folder: string; uid: number }) => void; i: number }) {
   const t = useT()
   const lang = useLang()
   const act = useMailOutboxAct()
@@ -156,7 +156,7 @@ function OutboxItem({ item: x, onEdit }: { item: MailOutboxItem; onEdit: (draft:
   const [all, setAll] = React.useState(false)
   const unread = x.text_cut || (long && !all)
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-1.5 rounded-lg border bg-card p-2.5 text-[13px]" data-testid="mail-outbox-item">
+    <li className="mx-unfold grid grid-cols-[minmax(0,1fr)] gap-1.5 rounded-lg border bg-card p-2.5 text-[13px]" style={{ '--i': Math.min(i, 10) } as React.CSSProperties} data-testid="mail-outbox-item">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <AgentAvatarIcon avatar={x.avatar} size={16} />
         <span className="min-w-0 flex-1 truncate">

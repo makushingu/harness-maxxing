@@ -52,6 +52,12 @@ const split = (s: string) =>
     .filter(Boolean)
 const join = (a: string[]) => a.join(', ')
 
+/** A file's key among the ones picked: removing one does not change the others' (their chip does not pop again). */
+const fileKey = (files: File[], i: number) => {
+  const id = (f: File) => `${f.name}:${f.size}:${f.lastModified}`
+  return `f${id(files[i])}:${files.slice(0, i).filter((f) => id(f) === id(files[i])).length}`
+}
+
 function Field({ label, children, extra }: { label: string; children: React.ReactNode; extra?: React.ReactNode }) {
   return (
     <label className="flex items-center gap-2 border-b py-1.5 text-[13px]">
@@ -201,10 +207,13 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   }, [blocker])
 
   /** The dialog is done with this message (sent, saved and closed, or thrown away): no copy stays in the browser. */
+  const [open, setOpen] = React.useState(true)
   const finish = () => {
     closed.current = true
     forgetCompose()
-    onClose()
+    // the dialog plays its closing animation (sheet down / fade), then the page drops it
+    setOpen(false)
+    window.setTimeout(onClose, 200)
   }
 
   // A draft saved by this dialog whose re-read failed (mailbox busy, network): its attachments are read now. Returns
@@ -379,7 +388,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   const title = { new: t('mail.compose.new'), reply: t('mail.compose.reply'), replyall: t('mail.compose.reply'), forward: t('mail.compose.forward'), draft: t('mail.compose.draft') }[init.mode]
 
   return (
-    <Dialog open onOpenChange={(o) => !o && tryClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && open && tryClose()}>
       <DialogContent
         className="gap-0 md:max-w-3xl md:p-0"
         onInteractOutside={(e) => e.preventDefault()}
@@ -422,14 +431,14 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
             <Input ref={toInput} className={bare} value={to} onChange={(e) => touch(setTo)(e.target.value)} aria-label={t('mail.to')} placeholder="name@example.com" />
           </Field>
           {showCc && (
-            <>
+            <div className="mx-unfold">
               <Field label={t('mail.cc')}>
                 <Input className={bare} value={cc} onChange={(e) => touch(setCc)(e.target.value)} aria-label={t('mail.cc')} />
               </Field>
               <Field label={t('mail.compose.bcc')}>
                 <Input className={bare} value={bcc} onChange={(e) => touch(setBcc)(e.target.value)} aria-label={t('mail.compose.bcc')} />
               </Field>
-            </>
+            </div>
           )}
           <Field label={t('mail.compose.subject')}>
             <Input className={cn(bare, 'font-medium')} value={subject} onChange={(e) => touch(setSubject)(e.target.value)} aria-label={t('mail.compose.subject')} />
@@ -445,9 +454,9 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
             aria-label={t('mail.compose.body')}
           />
           {(kept.length > 0 || files.length > 0) && (
-            <div className="flex flex-wrap gap-2 py-2">
+            <div className="mx-unfold flex flex-wrap gap-2 py-2">
               {kept.map((a) => (
-                <span key={`k${a.index}`} className="flex max-w-64 items-center gap-1.5 rounded-lg border bg-card px-2 py-1 text-xs">
+                <span key={`k${a.index}`} className="mx-pop flex max-w-64 items-center gap-1.5 rounded-lg border bg-card px-2 py-1 text-xs">
                   <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate">{a.filename}</span>
                   <span className="shrink-0 text-muted-foreground">{fmtBytes(a.size)}</span>
@@ -457,7 +466,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
                 </span>
               ))}
               {files.map((f, i) => (
-                <span key={`f${i}`} className="flex max-w-64 items-center gap-1.5 rounded-lg border bg-card px-2 py-1 text-xs">
+                <span key={fileKey(files, i)} className="mx-pop flex max-w-64 items-center gap-1.5 rounded-lg border bg-card px-2 py-1 text-xs">
                   <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate">{f.name}</span>
                   <span className="shrink-0 text-muted-foreground">{fmtBytes(f.size)}</span>
@@ -468,7 +477,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
               ))}
             </div>
           )}
-          {error && <p className="py-2 text-xs text-destructive" role="alert">{error}</p>}
+          {error && <p className="mx-unfold py-2 text-xs text-destructive" role="alert">{error}</p>}
         </div>
         <div className="flex items-center gap-2 px-1 pt-3 md:border-t md:px-5 md:py-3">
           <Button onClick={doSend} disabled={busy} data-testid="mail-send">

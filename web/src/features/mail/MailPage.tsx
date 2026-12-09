@@ -27,6 +27,7 @@ import {
 } from '@/lib/queries'
 import { fmtRelative } from '@/lib/format'
 import { cn, store } from '@/lib/utils'
+import { animateBack, animateIn, animateOut, rise, useEnter, useFlip, useListIntro, usePresence } from '@/lib/presence'
 import { useLang, useT } from '@/i18n'
 import { AccountDialog } from './AccountDialog'
 import { Compose, signatureBlock, type ComposeInit } from './Compose'
@@ -67,22 +68,22 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
   return (
     <nav className={className} aria-label={t('mail.folders')}>
       {loading ? (
-        <div className="grid gap-1.5 p-1">
+        <div className="mx-fade grid gap-1.5 p-1">
           {Array.from({ length: 6 }, (_, i) => (
             <Skeleton key={i} className="h-7" />
           ))}
         </div>
       ) : error ? (
-        <p className="p-2 text-xs text-destructive">{errorMessage(error)}</p>
+        <p className="mx-unfold p-2 text-xs text-destructive">{errorMessage(error)}</p>
       ) : (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-px">
-          {folders.map((f) => {
+          {folders.map((f, i) => {
             const Icon = folderIcon(f)
             const active = f.name === current
             if (renaming?.from === f.name) {
               return (
                 // a folder renamed in place keeps the second sidebar shown over the page (closed) until it ends
-                <li key={f.name} data-holds-list>
+                <li key={f.name} data-holds-list className="mx-fade">
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
@@ -105,8 +106,9 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
               </>
             )
             return (
+              // the folders of a mailbox unfold one after the other when it opens (once: a refresh keeps them)
               <WithContextMenu key={f.name} items={folderItems}>
-                <li className="group relative">
+                <li className="group relative mx-unfold" style={{ '--i': Math.min(i, 10) } as React.CSSProperties}>
                   <button
                     type="button"
                     onClick={() => onPick(f.name)}
@@ -141,7 +143,7 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
             )
           })}
           {newName !== null && (
-            <li>
+            <li className="mx-unfold">
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -176,6 +178,9 @@ function MailboxNav({ acc, all, accounts, folders, loading, error, current, onPi
   const t = useT()
   const mask = useMask()
   const [newName, setNewName] = React.useState<string | null>(null)
+  // the mailboxes rise in on the first visit of the page in this tab
+  const intro = useListIntro('mail-boxes', accounts.length > 0)
+  const lead = accounts.length > 1 ? 1 : 0
   const row = (active: boolean) =>
     cn(
       'flex h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors pointer-coarse:h-10',
@@ -185,13 +190,14 @@ function MailboxNav({ acc, all, accounts, folders, loading, error, current, onPi
     <div className="flex min-h-0 flex-1 flex-col" data-testid="mail-boxes">
       <nav className="min-h-0 flex-1 overflow-y-auto p-2" aria-label={t('mail.account')}>
         {accounts.length > 1 && (
-          <button type="button" className={row(all)} onClick={() => onAccount(ALL)} aria-current={all || undefined}>
+          <button type="button" className={cn(row(all), rise(intro, 0).className)} style={rise(intro, 0).style} onClick={() => onAccount(ALL)} aria-current={all || undefined}>
             <Inbox className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{t('mail.all.title')}</span>
           </button>
         )}
-        {accounts.map((a) => {
+        {accounts.map((a, i) => {
           const open = !all && a.id === acc.id
+          const r = rise(intro, i + lead)
           const accItems = open && (
             <>
               <DropdownMenuItem onSelect={onEditAccount}>
@@ -203,7 +209,7 @@ function MailboxNav({ acc, all, accounts, folders, loading, error, current, onPi
             </>
           )
           return (
-            <div key={a.id} className="mt-0.5">
+            <div key={a.id} className={cn('mt-0.5', r.className)} style={r.style}>
               <WithContextMenu items={accItems}>
                 <div className="group relative">
                   <button type="button" className={cn(row(open), 'pr-9 pointer-coarse:pr-11')} onClick={() => onAccount(a.id)} aria-current={open || undefined} title={mask(a.address, 8)} data-testid="mail-box">
@@ -265,10 +271,10 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
   const t = useT()
   const ctx = useContextMenu()
   return (
-    <li
+    <div
       {...ctx.props}
       className={cn(
-        'group relative flex cursor-pointer items-start gap-2.5 border-b px-3 py-2.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'group relative flex cursor-pointer items-start gap-2.5 border-b px-3 py-2.5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         selected ? 'bg-accent' : checked ? 'bg-primary/5' : 'hover:bg-muted',
       )}
       onClick={onOpen}
@@ -282,7 +288,12 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
       }}
       data-testid="mail-row"
     >
-      {!m.seen && <span className="absolute top-4 left-1 size-1.5 rounded-full bg-primary" aria-label={t('mail.unread')} />}
+      {/* kept mounted: marking a mail read shrinks its dot away, unread brings it back */}
+      <span
+        className={cn('absolute top-4 left-1 size-1.5 rounded-full bg-primary transition-[opacity,scale] duration-200 ease-out', m.seen && 'scale-0 opacity-0')}
+        aria-label={m.seen ? undefined : t('mail.unread')}
+        aria-hidden={m.seen || undefined}
+      />
       {/* on a phone the box is small: a tap just beside it still selects the message instead of opening it */}
       <span
         onClick={(e) => {
@@ -301,8 +312,8 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
           <Verified on={m.from_verified} className="self-center" />
           <span className="flex-1" />
           <SeenByAvatars list={m.seen_by} className="self-center" />
-          {m.answered && <Reply className="size-3 shrink-0 text-muted-foreground" aria-label={t('mail.answered')} />}
-          {m.flagged && <Flag className="size-3 shrink-0 fill-amber-400 text-amber-500" />}
+          {m.answered && <Reply className="mx-pop size-3 shrink-0 text-muted-foreground" aria-label={t('mail.answered')} />}
+          {m.flagged && <Flag className="mx-pop size-3 shrink-0 fill-amber-400 text-amber-500" />}
           {m.attachments && <Paperclip className="size-3 shrink-0 text-muted-foreground" />}
           <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date, lang)}</span>
         </div>
@@ -311,6 +322,47 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
         </span>
       </div>
       {ctx.open && ctx.menu(menu())}
+    </div>
+  )
+}
+
+/** The rows of one list (a folder, a filter, a search, a page: a new list is a new mount). They rise in, staggered,
+ *  when the list arrives; then a mail that leaves (archived, moved, deleted) fades out of the flow while the others
+ *  slide into its place, and a mail that arrives (a check) slides in (lib/presence.ts). */
+function MessageRows({ rows, children }: { rows: MailSummary[]; children: (m: MailSummary) => React.ReactNode }) {
+  const intro = useEnter(true, 900)
+  const list = usePresence(rows, (m) => String(m.uid))
+  const box = React.useRef<HTMLUListElement>(null)
+  useFlip(
+    () => new Map([...(box.current?.querySelectorAll<HTMLElement>(':scope > [data-row]:not([data-leaving])') ?? [])].map((el) => [el.dataset.row!, el])),
+    [rows.map((m) => m.uid).join(' ')],
+    'y',
+  )
+  return (
+    <ul ref={box} className="relative">
+      {list.map((p, i) => (
+        <RowPresence key={p.key} id={p.key} leaving={p.leaving} appear={p.appear} rise={intro ? Math.min(i, 10) : undefined}>
+          {children(p.item)}
+        </RowPresence>
+      ))}
+    </ul>
+  )
+}
+
+function RowPresence({ id, leaving, appear, rise: at, children }: { id: string; leaving: boolean; appear: boolean; rise?: number; children: React.ReactNode }) {
+  const ref = React.useRef<HTMLLIElement>(null)
+  const [stagger] = React.useState(at)
+  React.useLayoutEffect(() => {
+    if (appear && ref.current) animateIn(ref.current, 'y')
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  React.useLayoutEffect(() => {
+    if (!ref.current) return
+    if (leaving) animateOut(ref.current, 'y')
+    else animateBack(ref.current)
+  }, [leaving])
+  return (
+    <li ref={ref} data-row={id} data-leaving={leaving || undefined} className={stagger != null ? 'mx-rise' : undefined} style={stagger != null ? ({ '--i': stagger } as React.CSSProperties) : undefined}>
+      {children}
     </li>
   )
 }
@@ -426,6 +478,21 @@ export default function MailPage() {
       return n.size === s.size ? s : n
     })
   }, [rows])
+
+  // The list shown: a new folder, filter, search or page keeps the previous rows (dimmed) until its own arrive, then
+  // they come in as a new list (MessageRows remounts: its rows rise in instead of sliding in one by one).
+  const listKey = `${acc?.id}|${folder}|${filter}|${query}|${page}`
+  const [shownKey, setShownKey] = React.useState(listKey)
+  if (msgs.data && !msgs.isPlaceholderData && shownKey !== listKey) setShownKey(listKey)
+  // One pane at a time (narrow): the message slides in from the right, the list comes back from the left; not on the
+  // page's first paint.
+  const [paneMoved, setPaneMoved] = React.useState(false)
+  const shownPane = uid ? 'msg' : 'list'
+  const [lastPane, setLastPane] = React.useState(shownPane)
+  if (lastPane !== shownPane) {
+    setLastPane(shownPane)
+    setPaneMoved(true)
+  }
 
   const total = msgs.data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (msgs.data?.size || 50)))
@@ -695,7 +762,7 @@ export default function MailPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <OutboxBanner acc={acc.id} onEdit={(d) => void openCompose('draft', d.folder, d.uid)} />
       {last && !last.ok && (
-        <p className="shrink-0 truncate border-b px-3 py-1.5 text-xs text-destructive" title={last.error}>
+        <p className="mx-unfold shrink-0 truncate border-b px-3 py-1.5 text-xs text-destructive" title={last.error}>
           {t('mail.check.failed', { error: last.error })}
         </p>
       )}
@@ -710,15 +777,15 @@ export default function MailPage() {
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input className="h-8 pr-8 pl-8 text-[13px]" placeholder={t('mail.searchPh')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('mail.search')} />
           {(q || query) && (
-            <button type="button" className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground before:absolute before:-inset-3 before:content-['']" onClick={() => (setQ(''), setQuery(''))} aria-label={t('mail.clearSearch')}>
+            <button type="button" className="mx-fade absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground before:absolute before:-inset-3 before:content-['']" onClick={() => (setQ(''), setQuery(''))} aria-label={t('mail.clearSearch')}>
               <X className="size-4" />
             </button>
           )}
         </form>
         {sel.length ? (
-          <div className="flex h-8 items-center gap-0.5">
+          <div className="mx-unfold flex h-8 items-center gap-0.5">
             <Checkbox checked={sel.length === rows.length ? true : 'indeterminate'} onCheckedChange={(v) => setChecked(v ? new Set(rows.map((r) => r.uid)) : new Set())} aria-label={t('mail.selectAll')} className="mx-1" />
-            <span className="mr-auto text-xs text-muted-foreground">{t('mail.selected', { count: sel.length })}</span>
+            <span key={sel.length} className="mx-fade mr-auto text-xs text-muted-foreground tabular-nums">{t('mail.selected', { count: sel.length })}</span>
             {current?.role !== 'archive' && (
               <Button variant="ghost" size="icon-sm" onClick={() => run(sel, 'archive')} aria-label={t('mail.act.archive')} title={t('mail.act.archive')}>
                 <Archive />
@@ -740,35 +807,36 @@ export default function MailPage() {
             </DropdownMenu>
           </div>
         ) : (
-          <Segmented
-            size="sm"
-            value={filter}
-            onChange={setFilter}
-            aria-label={t('mail.filter')}
-            options={[
-              { value: 'all', label: t('mail.filter.all') },
-              { value: 'unread', label: t('mail.filter.unread') },
-              { value: 'flagged', label: t('mail.filter.flagged') },
-            ]}
-          />
+          <div className="mx-fade grid">
+            <Segmented
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              aria-label={t('mail.filter')}
+              options={[
+                { value: 'all', label: t('mail.filter.all') },
+                { value: 'unread', label: t('mail.filter.unread') },
+                { value: 'flagged', label: t('mail.filter.flagged') },
+              ]}
+            />
+          </div>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cn('min-h-0 flex-1 overflow-y-auto transition-opacity duration-200', msgs.isPlaceholderData && 'opacity-60')} aria-busy={msgs.isPlaceholderData || undefined}>
         {msgs.isLoading ? (
-          <div className="grid gap-2 p-3">
+          <div className="mx-fade grid gap-2 p-3">
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-11" />
             ))}
           </div>
         ) : msgs.error ? (
-          <EmptyState compact tone="error" title={t('mail.listError')} description={errorMessage(msgs.error)} action={<Button variant="outline" size="sm" onClick={() => msgs.refetch()}>{t('common.retry')}</Button>} />
+          <EmptyState className="mx-fade" compact tone="error" title={t('mail.listError')} description={errorMessage(msgs.error)} action={<Button variant="outline" size="sm" onClick={() => msgs.refetch()}>{t('common.retry')}</Button>} />
         ) : !rows.length ? (
-          <EmptyState compact icon={Mail} title={query ? t('mail.noResult') : t('mail.noMessage')} />
+          <EmptyState className="mx-fade" compact icon={Mail} title={query ? t('mail.noResult') : t('mail.noMessage')} />
         ) : (
-          <ul>
-            {rows.map((m) => (
+          <MessageRows key={shownKey} rows={rows}>
+            {(m) => (
               <Row
-                key={m.uid}
                 m={m}
                 selected={m.uid === uid}
                 checked={checked.has(m.uid)}
@@ -783,8 +851,8 @@ export default function MailPage() {
                   })
                 }
               />
-            ))}
-          </ul>
+            )}
+          </MessageRows>
         )}
         {pages > 1 && (
           <div className="flex items-center justify-between gap-2 p-2 text-xs text-muted-foreground">
@@ -812,7 +880,7 @@ export default function MailPage() {
       onCompose={(mode) => void openCompose(mode, folder, uid)}
     />
   ) : (
-    <EmptyState icon={Mail} title={t('mail.pick')} description={t('mail.pickDesc')} />
+    <EmptyState className="mx-fade" icon={Mail} title={t('mail.pick')} description={t('mail.pickDesc')} />
   )
 
   const allPane = (
@@ -842,7 +910,15 @@ export default function MailPage() {
             <section className="flex min-w-0 flex-1 flex-col">{reader}</section>
           </>
         ) : (
-          <section className="flex min-w-0 flex-1 flex-col">{uid ? reader : listPane}</section>
+          <section
+            key={shownPane}
+            className={cn(
+              'flex min-w-0 flex-1 flex-col',
+              paneMoved && (uid ? 'animate-[mx-slide-x-r_240ms_cubic-bezier(0.22,1,0.36,1)]' : 'animate-[mx-slide-x-l_240ms_cubic-bezier(0.22,1,0.36,1)]'),
+            )}
+          >
+            {uid ? reader : listPane}
+          </section>
         )}
       </div>
       {compose && <Compose key={`${compose.mode}-${compose.reply?.uid || compose.draft?.uid || 'new'}-${compose.restored ? 'r' : ''}`} init={compose} accounts={list} onClose={() => setCompose(null)} />}

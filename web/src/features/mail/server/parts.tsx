@@ -125,9 +125,9 @@ export function DomainRecords({ d }: { d: Domain }) {
       {optional.length > 0 && (
         <div className="grid gap-2">
           <button type="button" className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowOptional((v) => !v)} aria-expanded={showOptional}>
-            <ChevronDown className={cn('size-3.5 transition-transform', showOptional && 'rotate-180')} /> {t('mail.srv.dns.optional', { count: optional.length })}
+            <ChevronDown className={cn('size-3.5 transition-transform duration-200', showOptional && 'rotate-180')} /> {t('mail.srv.dns.optional', { count: optional.length })}
           </button>
-          {showOptional && <RecordTable domain={d.name} rows={optional} />}
+          {showOptional && <div className="mx-unfold"><RecordTable domain={d.name} rows={optional} /></div>}
         </div>
       )}
     </div>

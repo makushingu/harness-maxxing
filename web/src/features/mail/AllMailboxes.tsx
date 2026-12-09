@@ -6,6 +6,7 @@ import { errorMessage } from '@/lib/api'
 import { useMailAll } from '@/lib/queries'
 import type { MailAccount, MailAllRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { rise, useEnter } from '@/lib/presence'
 import { useLang, useT } from '@/i18n'
 import { SeenByAvatars, Verified } from './agents'
 import { clean, shortDate, who } from './shared'
@@ -16,9 +17,11 @@ export function AllMailboxes({ accounts, onOpen }: { accounts: MailAccount[]; on
   const { data, isLoading, error, refetch } = useMailAll()
   const label = new Map(accounts.map((a) => [a.id, a.label || a.address]))
   const rows = data?.messages || []
+  // the rows rise in, staggered, when the list arrives (each time the view opens)
+  const intro = useEnter(!isLoading, 900)
   if (isLoading) {
     return (
-      <div className="grid gap-2 p-3">
+      <div className="mx-fade grid gap-2 p-3">
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="h-14" />
         ))}
@@ -26,16 +29,17 @@ export function AllMailboxes({ accounts, onOpen }: { accounts: MailAccount[]; on
     )
   }
   if (error) {
-    return <EmptyState compact tone="error" title={t('mail.listError')} description={errorMessage(error)} action={<Button variant="outline" size="sm" onClick={() => refetch()}>{t('common.retry')}</Button>} />
+    return <EmptyState className="mx-fade" compact tone="error" title={t('mail.listError')} description={errorMessage(error)} action={<Button variant="outline" size="sm" onClick={() => refetch()}>{t('common.retry')}</Button>} />
   }
-  if (!rows.length) return <EmptyState compact icon={Mail} title={t('mail.all.empty')} description={t('mail.all.emptyDesc')} />
+  if (!rows.length) return <EmptyState className="mx-fade" compact icon={Mail} title={t('mail.all.empty')} description={t('mail.all.emptyDesc')} />
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <ul className="mx-auto max-w-4xl" data-testid="mail-all">
-        {rows.map((m) => (
+        {rows.map((m, i) => (
           <li
             key={`${m.account}/${m.folder}/${m.uid}`}
-            className="relative flex cursor-pointer items-start gap-2.5 border-b px-4 py-2.5 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            style={rise(intro, i).style}
+            className={cn(rise(intro, i).className, 'relative flex cursor-pointer items-start gap-2.5 border-b px-4 py-2.5 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset')}
             onClick={() => onOpen(m)}
             tabIndex={0}
             onKeyDown={(e) => {
