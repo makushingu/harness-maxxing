@@ -158,6 +158,24 @@ def test_a_name_that_is_not_utf8_can_be_opened_renamed_and_deleted(client, mx):
     assert client.post("/api/files/delete", json={"path": str(root / "cafe.txt")}).status_code == 200
 
 
+def test_a_preview_script_runs_in_its_sandboxed_page_only(client, tree):  # noqa: F811
+    """Loaded by the interface itself (<script src> from its origin), a preview's script ran with its rights."""
+    site = tree / "jssite"
+    site.mkdir()
+    (site / "index.html").write_text("<script src='a.js'></script>")
+    (site / "a.js").write_text("document.title = 'x'")
+    url = client.get("/api/files/site-url", params={"path": str(site / "index.html")}).json()["url"]
+    base = url.rsplit("/", 1)[0]
+    client.cookies.clear()
+    for dest in ("script", "worker", "serviceworker"):
+        r = client.get(base + "/a.js", headers={"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": dest})
+        assert r.status_code == 403, dest
+    # the sandboxed page (an opaque origin: Chromium sends cross-site), an old browser, the page itself in a frame
+    assert client.get(base + "/a.js", headers={"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "script"}).status_code == 200
+    assert client.get(base + "/a.js").status_code == 200
+    assert client.get(url, headers={"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "iframe"}).status_code == 200
+
+
 def test_site_path_with_a_nul_byte_is_a_404(client, tree):  # noqa: F811
     site = tree / "nulsite"
     site.mkdir()

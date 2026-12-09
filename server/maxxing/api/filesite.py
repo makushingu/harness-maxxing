@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 
 from .. import config, security
@@ -127,11 +127,19 @@ def _hidden(rel: Path) -> bool:
     return any(part.startswith(".") for part in rel.parts)
 
 
+# what a page loads to run: from the interface's own origin, it would run with the interface's rights (its CSP
+# counts this origin as 'self', and the sandbox CSP of the response does not apply to a script another page loads)
+_RUNS = frozenset({"script", "worker", "sharedworker", "serviceworker", "audioworklet", "paintworklet"})
+
+
 @router.get("/{token}/{rel:path}")
-async def site(token: str, rel: str):
+async def site(token: str, rel: str, request: Request):
     tok = read_token(token)
     if tok is None:
         raise _err(403, "expired", "This preview link expired - reopen the file")
+    # the sandboxed page has an opaque origin: its own scripts come "cross-site"; "same-origin" is the interface
+    if request.headers.get("sec-fetch-site") == "same-origin" and request.headers.get("sec-fetch-dest") in _RUNS:
+        raise _err(403, "forbidden", "A preview's scripts run in its sandboxed page only")
     folder, only = tok
     base = folder.resolve()
     root = _root()
