@@ -29,6 +29,7 @@ Improved:
 
 Fixed:
 - **An agent rule with a quote or a backslash now applies.** A rule such as refuse a command containing `rm -rf "/srv/data"` or `C:\Temp` never matched, because it was compared with the action written in an escaped form; it now refuses that action like any other rule.
+- **A notification posted again with the same `--dedupe` key no longer counts twice in a group.** With `--group`, a repeat folded into the group's notification forgot its key, so a script or webhook sending it again raised the count (x3 instead of x2); the key is now remembered and the repeat ignored.
 - **Renaming in a closed second sidebar.** With the second sidebar not pinned (shown over the page on hover), renaming a project, a topic or a mail folder in place no longer loses the name being typed when the pointer leaves the list: the list stays until the rename ends.
 - **A scheduled job that could never run is now refused when you save it.** A command or prompt holding an invisible
   NUL character (pasted from a binary file or a terminal) was saved, then failed on every run with "embedded null
