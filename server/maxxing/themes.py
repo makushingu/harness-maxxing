@@ -446,11 +446,13 @@ def _css(v: Any, warn: list[str]) -> str | None:
 # `content` too, and new ones keep coming
 _PSEUDO = re.compile(r"::[a-z-]|:(?:before|after|first-line|first-letter)\b", re.I)
 # What moves a box over the app without `position`: transforms, offset paths, negative or computed margins, a z-index
-# (a flex or grid item stacks with it) and an explicit grid cell (shared with another item)
+# (a flex or grid item stacks with it), an explicit grid cell (shared with another item), a reflection and `all: inherit`;
+# vendor-prefixed aliases too (-webkit-transform, -webkit-margin-before)
 _MOVED = re.compile(
-    r"(?<![\w-])(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))"
-    r"|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?)\s*:"
+    r"(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))"
+    r"|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:"
     r"(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))"
+    r"|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))"
     r"|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$)))", re.I)
 
 
