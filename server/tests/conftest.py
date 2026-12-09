@@ -12,8 +12,9 @@ from typing import Callable, Iterator
 
 import pytest
 
-# before importing maxxing: never the real state dir (each test then gets its own, see `mx`)
-os.environ.setdefault("MAXXING_STATE", os.path.join(tempfile.gettempdir(), "mx-test-boot-state"))
+# before importing maxxing: never the real state dir, even when the shell (a Harness session) exports it;
+# a test without `mx` would otherwise write the server's own files (each test then gets its own, see `mx`)
+os.environ["MAXXING_STATE"] = os.path.join(tempfile.gettempdir(), "mx-test-boot-state")
 os.environ["MAXXING_SPAWN"] = "direct"
 # the vendors' own model lists and prices (models.dev) come from a small file, never from the network
 os.environ.setdefault("MAXXING_MODELS_DEV_URL", (pathlib.Path(__file__).parent / "data" / "models-dev.json").as_uri())
