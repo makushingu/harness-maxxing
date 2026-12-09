@@ -214,7 +214,22 @@ _ENV_ALL = re.compile(r"os\.environ\b(?!\s*(?:\.get|\.pop)?\s*[\[(]\s*[\"'])|\bp
                       r"|(?:^|[\s;|&(`])printenv\b|(?:^|[;|&(`]\s*)env\s*(?:$|[|>])")
 
 # (code, level, what, pattern): every one is tried on every line of every text file
-_LINE_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
+class _Ordered:
+    """`A.*B` on one line without the regex engine's backtracking, which is quadratic on a line full of A and no B
+    (a 1 MB file of `atob(` took 12 s): for each pair, the earliest end of an A, then one search for a B after it."""
+
+    def __init__(self, *pairs: tuple[list[str], str]) -> None:
+        self.pairs = [([re.compile(a) for a in firsts], re.compile(then)) for firsts, then in pairs]
+
+    def search(self, line: str) -> bool:
+        for firsts, then in self.pairs:
+            ends = [m.end() for rx in firsts if (m := rx.search(line))]
+            if ends and then.search(line, min(ends)):
+                return True
+        return False
+
+
+_LINE_RULES: list[tuple[str, str, str, re.Pattern[str] | _Ordered]] = [
     ("network", INFO, "network call", re.compile(
         r"\burllib\.request\b|\burllib3\b|\burlopen\s*\(|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b"
         r"|\bhttpx\b|\baiohttp\b|\bhttp\.client\b|\bsocket\.(?:socket|create_connection)\b|\bimport\s+socket\b"
@@ -232,12 +247,12 @@ _LINE_RULES: list[tuple[str, str, str, re.Pattern[str]]] = [
         r"|(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
         r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)"
         r"|\b(?:iex|Invoke-Expression)\b.*(?:DownloadString|Invoke-WebRequest|iwr)", re.I)),
-    ("encoded-run", DANGER, "decodes text and runs it", re.compile(
-        r"(?:b(?:64|32|85)decode|fromhex|atob\s*\(|base64\s+(?:-d|--decode|-D)\b|codecs\.decode|zlib\.decompress"
-        r"|Buffer\.from\([^)\n]*base64).*(?:(?<![.\w])(?:exec|eval)\s*\(|\|\s*(?:ba|z)?sh\b|Function\s*\(|subprocess"
-        r"|os\.system|child_process)"
-        r"|(?:(?<![.\w])(?:exec|eval)\s*\(|Function\s*\(|os\.system|subprocess).*(?:b(?:64|32|85)decode|fromhex"
-        r"|atob\s*\(|codecs\.decode|zlib\.decompress|marshal\.loads)")),
+    ("encoded-run", DANGER, "decodes text and runs it", _Ordered(
+        ([r"b(?:64|32|85)decode", r"fromhex", r"atob\s*\(", r"base64\s+(?:-d|--decode|-D)\b", r"codecs\.decode",
+          r"zlib\.decompress", r"Buffer\.from\([^)\n]*?base64"],      # lazy: the earliest end
+         r"(?<![.\w])(?:exec|eval)\s*\(|\|\s*(?:ba|z)?sh\b|Function\s*\(|subprocess|os\.system|child_process"),
+        ([r"(?<![.\w])(?:exec|eval)\s*\(", r"Function\s*\(", r"os\.system", r"subprocess"],
+         r"b(?:64|32|85)decode|fromhex|atob\s*\(|codecs\.decode|zlib\.decompress|marshal\.loads"))),
     ("process", WARN, "starts a process", re.compile(
         r"\bsubprocess\b|\bos\.(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?|fork)\s*\(|\bpty\.spawn\b|child_process"
         r"|\bexecSync\b|\bspawnSync\b|\bshell\s*=\s*True\b|\bPopen\s*\(|\bStart-Process\b")),

@@ -445,3 +445,13 @@ def test_json_nested_too_deep_is_reported_not_a_crash(mx, tmp_path, kind, name):
         community.report(d, kind)
     except community.PackageError:
         pass
+
+
+def test_encoded_run_rule_stays_fast_on_lines_full_of_decoding_calls(mx, tmp_path):
+    import time
+    r = community.report(_ext(tmp_path, {"a.js": ("atob(" * 399 + "\n") * 500}))     # ~1 MB, no exec/eval: took 12 s
+    t = time.monotonic()
+    r = community.report(_ext(tmp_path, {"a.js": ("atob(" * 399 + "\n") * 500}, name="again"))
+    assert time.monotonic() - t < 3 and "encoded-run" not in _codes(r)
+    r = community.report(_ext(tmp_path, {"b.js": "x = atob(s); eval(x)\n"}, name="runs"))
+    assert "encoded-run" in _codes(r, "danger")
