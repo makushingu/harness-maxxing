@@ -541,3 +541,14 @@ def test_upto_marks_a_grouped_event_bumped_after_the_page_loaded(client):
     r = client.post("/api/feed/read", json={"all": True, "upto": upto, "upto_at": upto_at})
     assert r.status_code == 200 and r.json()["unread"] == 1
     assert not feed.get(ida)["read"]                                         # the repeat never seen stays unread
+
+
+def test_dedupe_key_folded_into_a_group_is_kept(mx):
+    # a script reposting the same orders each run: a key that only grew a group row must not grow it again
+    assert feed.post("Order 1", source="shop", dedupe="o1", group="orders", notify=False)
+    assert feed.post("Order 2", source="shop", dedupe="o2", group="orders", notify=False)["count"] == 2
+    assert feed.post("Order 2", source="shop", dedupe="o2", group="orders", notify=False) is None
+    assert feed.post("Order 1", source="shop", dedupe="o1", group="orders", notify=False) is None
+    assert feed.post("Order 2", source="shop", dedupe="o2", notify=False) is None     # without the group too
+    assert feed.post("Order 2", source="other", dedupe="o2", group="orders", notify=False)   # per source
+    assert [e["count"] for e in feed.list_events(source="shop")["events"]] == [2]
