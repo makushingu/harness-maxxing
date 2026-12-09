@@ -1270,6 +1270,12 @@ class Runner:
             head = q[0] if q and isinstance(q[0], dict) else None
             if head is None or not head.get("inject"):
                 return
+            if pr.agents and head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed \
+                    and pr.alive() and not pr.turn_done and not self.stop_flag.is_set():
+                # a sub-agent at work: Claude Code ends it at once (a partial "hand-back") when a message comes in.
+                # The message waits for its result (the reading loop comes back here on each line).
+                self.inject_pending = True
+                return
             ok = (head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive()
                   and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
                   and (self.current or {}).get("kind") not in ("compact", "handoff"))
@@ -1298,7 +1304,7 @@ class Runner:
 
     def _steer_as_inject(self) -> bool:
         """A sub-agent is at work: an interrupt would throw its work away. The steered message is added to the turn
-        instead (as an inject): Claude reads it as soon as the sub-agent has given its result. False when the head of
+        instead (as an inject), written once the sub-agent has given its result (_inject_step waits for it). False when the head of
         the queue cannot be added that way (voice, plan approval): the steer interrupts as before."""
         with store.edit(self.sid) as m:
             q = m.get("queue") or []

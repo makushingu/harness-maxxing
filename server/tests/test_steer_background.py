@@ -328,3 +328,16 @@ def test_a_voice_steer_still_interrupts_a_sub_agent(monkeypatch):
     r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "", "steer": True, "voice": ["a.ogg"]})
     assert r._steer_step(pr) is False
     assert pr.interrupt_at is not None and len(sent) == 1 and meta["queue"][0]["steer"] is True
+
+
+def test_a_message_added_to_the_turn_waits_for_the_sub_agent_result(monkeypatch):
+    # Claude Code ends a sub-agent at once (a partial hand-back) when a message comes in: written after its result
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "inject": "turn1"})
+    r.steer_pending = False
+    monkeypatch.setattr(runner_mod.store, "append_log", lambda *a, **k: None)
+    r.inject_pending = True
+    r._inject_step(pr)
+    assert sent == [] and r.inject_pending and meta["queue"]                          # waits, still queued
+    pr.agents.clear()                                                                 # the sub-agent's result came
+    r._inject_step(pr)
+    assert len(sent) == 1 and not r.inject_pending and meta["queue"] == []
