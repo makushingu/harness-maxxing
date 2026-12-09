@@ -3445,7 +3445,6 @@ export const fr: Record<keyof typeof en, string> = {
   'team.send': "Envoyer",
   'team.loadError': "Impossible de charger Team",
   'team.chatLoadError': "Impossible de charger cette discussion",
-  'team.pick': "Choisissez une discussion",
   'team.openInPage': 'Ouvrir dans Team',
   'team.fullPage': "Ouvrir la page Team",
   'team.poll.question': "Question",

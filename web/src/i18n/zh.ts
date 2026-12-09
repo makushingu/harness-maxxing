@@ -3428,7 +3428,6 @@ export const zh: Record<keyof typeof en, string> = {
   "team.send": "发送",
   "team.loadError": "无法加载团队",
   "team.chatLoadError": "无法加载此聊天",
-  "team.pick": "选择一个聊天",
   "team.openInPage": "在团队中打开",
   "team.fullPage": "打开团队页面",
   "team.poll.question": "问题",

@@ -3475,7 +3475,6 @@ export const en = {
   'team.send': "Send",
   'team.loadError': "Team could not be loaded",
   'team.chatLoadError': "This chat could not be loaded",
-  'team.pick': "Choose a chat",
   'team.openInPage': 'Open in Team',
   'team.fullPage': "Open the Team page",
   'team.poll.question': "Question",

@@ -1,19 +1,19 @@
 // Feature page "Team" (/team, Settings -> Features -> team_page): chats between people - direct messages and groups.
 // Any message (or a summary written by Claude) can be sent to a session, existing or new. Chats go straight to the
 // other people's servers (Friends).
-// The open chat is in the URL (?chat=<id>), the first one when none is (not on touch). The chats are the
+// The open chat is in the URL (?chat=<id>), the newest one when none is (on touch too: the list is the drawer). The chats are the
 // second-level sidebar (PageList; touch: the left drawer, like every page with a list). An open chat's header is the
 // page's header (its name, presence, Summarize, ⋯, then New chat).
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { enter, useEnter } from '@/lib/presence'
 import { useNavigate, useSearchParams } from 'react-router'
-import { MessageCircleMore, MessagesSquare, PictureInPicture2, SquarePen } from 'lucide-react'
+import { MessageCircleMore, PictureInPicture2, SquarePen } from 'lucide-react'
 import { useTeam } from '@/lib/queries'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Tooltip } from '@/components/ui'
 import { PageHeader, useDocumentTitle } from '@/components/shell/Page'
-import { openPageList, TouchListButton } from '@/components/shell/TouchNav'
+import { TouchListButton } from '@/components/shell/TouchNav'
 import { PageList } from '@/components/shell/PageList'
 import { useCompact } from '@/stores/media'
 import { useUI } from '@/stores/ui'
@@ -28,14 +28,9 @@ export default function TeamPage() {
   const t = useT()
   const { data: team, isError, refetch, isFetching } = useTeam()
   const [params, setParams] = useSearchParams()
-  // On touch the chats come first: opening the newest one by itself would also mark it read.
   const compact = useCompact()
-  const chatId = params.get('chat') || (compact ? null : team?.chats[0]?.id) || null
-  // Touch: the first chat picked is a step forward (the phone's back gesture returns to the page without one).
-  const open = (id: string | null) => {
-    const step = compact && !!id && !params.get('chat')
-    setParams(id ? { chat: id } : {}, { replace: !step })
-  }
+  const chatId = params.get('chat') || team?.chats[0]?.id || null
+  const open = (id: string | null) => setParams(id ? { chat: id } : {}, { replace: true })
   // A chat that is not in the loaded list (left, deleted, an old link): the page keeps its header, title and menu
   const known = !chatId || !team || team.chats.some((c) => c.id === chatId)
   const unread = unreadOf(team)
@@ -88,16 +83,7 @@ export default function TeamPage() {
             </div>
           ) : (
             <div className={cn('flex min-w-0 flex-1 items-center justify-center p-6', main.className)} style={main.style}>
-              <EmptyState
-                icon={MessageCircleMore}
-                title={team?.chats.length ? t('team.pick') : t('team.empty')}
-                description={team?.chats.length ? undefined : t('team.emptyDesc')}
-                action={compact && team?.chats.length ? (
-                  <Button variant="outline" onClick={openPageList}>
-                    <MessagesSquare /> {t('team.tab.chats')}
-                  </Button>
-                ) : undefined}
-              />
+              {team && <EmptyState icon={MessageCircleMore} title={t('team.empty')} description={t('team.emptyDesc')} />}
             </div>
           )}
         </div>

@@ -3428,7 +3428,6 @@ export const pt: Record<keyof typeof en, string> = {
   "team.send": "Enviar",
   "team.loadError": "Não foi possível carregar a Equipe",
   "team.chatLoadError": "Não foi possível carregar esta conversa",
-  "team.pick": "Escolha uma conversa",
   "team.openInPage": "Abrir na Equipe",
   "team.fullPage": "Abrir a página da Equipe",
   "team.poll.question": "Pergunta",

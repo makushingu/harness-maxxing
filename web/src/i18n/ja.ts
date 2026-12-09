@@ -3428,7 +3428,6 @@ export const ja: Record<keyof typeof en, string> = {
   "team.send": "送信",
   "team.loadError": "チームを読み込めませんでした",
   "team.chatLoadError": "このチャットを読み込めませんでした",
-  "team.pick": "チャットを選択してください",
   "team.openInPage": "チームで開く",
   "team.fullPage": "チームページを開く",
   "team.poll.question": "質問",

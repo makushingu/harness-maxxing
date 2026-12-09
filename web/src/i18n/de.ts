@@ -3428,7 +3428,6 @@ export const de: Record<keyof typeof en, string> = {
   "team.send": "Senden",
   "team.loadError": "Team konnte nicht geladen werden",
   "team.chatLoadError": "Dieser Chat konnte nicht geladen werden",
-  "team.pick": "Wähle einen Chat",
   "team.openInPage": "In Team öffnen",
   "team.fullPage": "Team-Seite öffnen",
   "team.poll.question": "Frage",
