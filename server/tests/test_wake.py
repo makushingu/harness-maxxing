@@ -21,6 +21,8 @@ from maxxing import voice, voicecall, wake
     ("Hey Harness", "Hey - Harness, what's up", True, "what's up"),       # a lone dash is not a word
     ("Hey Harness", "Hey — Harness, what's up", True, "what's up"),
     ("Hey Harness", "Hey-Harness, what's up", True, "what's up"),
+    ("Hey Harness", "Heyharness, écris un mail à Paul.", True, "écris un mail à Paul"),   # glued: kept as written
+    ("Hey Harness", "Hey Har ness, Écris à Paul", True, "Écris à Paul"),                  # split: kept as written
 ])
 def test_match(phrase, heard, ok, rest):
     assert wake.match(phrase, heard) == (ok, rest)
