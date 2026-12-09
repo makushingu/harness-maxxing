@@ -81,7 +81,8 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
             const active = f.name === current
             if (renaming?.from === f.name) {
               return (
-                <li key={f.name}>
+                // a folder renamed in place keeps the second sidebar shown over the page (closed) until it ends
+                <li key={f.name} data-holds-list>
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()

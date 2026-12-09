@@ -47,8 +47,9 @@ let opening = false
 /** A drag started in the list (a topic or a session moved in the tree): the browser sends the pointer's leave as the
  *  drag starts, and putting the list away would drop the row being dragged. */
 let dragging = false
-/** A menu or dialog opened from the list (a row's ⋯, a context menu) or a drag from it keeps it until it ends. */
-const busy = () => dragging || !!document.querySelector('[role="menu"][data-state="open"], [role="dialog"][data-state="open"]')
+/** A menu or dialog opened from the list (a row's ⋯, a context menu), a name edited in place in it (`data-holds-list`)
+ *  or a drag from it keeps it until it ends. */
+const busy = () => dragging || !!document.querySelector('[role="menu"][data-state="open"], [role="dialog"][data-state="open"], [data-holds-list]')
 
 const peekList = () => {
   window.clearTimeout(timer)
