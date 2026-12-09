@@ -28,6 +28,7 @@ Improved:
 - **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
 
 Fixed:
+- **A notification posted again with the same `--dedupe` key no longer counts twice in a group.** With `--group`, a repeat folded into the group's notification forgot its key, so a script or webhook sending it again raised the count (x3 instead of x2); the key is now remembered and the repeat ignored.
 - **Renaming in a closed second sidebar.** With the second sidebar not pinned (shown over the page on hover), renaming a project, a topic or a mail folder in place no longer loses the name being typed when the pointer leaves the list: the list stays until the rename ends.
 - **A scheduled job that could never run is now refused when you save it.** A command or prompt holding an invisible
   NUL character (pasted from a binary file or a terminal) was saved, then failed on every run with "embedded null
