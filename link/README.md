@@ -85,6 +85,11 @@ The code comes from Settings -> Devices -> Add a device. On Linux, run it inside
 Servers download the apps from a GitHub release `link-v<version>` of this repository, as listed in
 `server/maxxing/link.json` (`{version, url, files: {name: sha256}}`; a file is used only when its sha256 matches).
 
-1. `VERSION=<version> ./build.sh` here, and `android/build.sh` with the release signing key in the environment.
+1. The version of the sources is `link/VERSION` (and `versionName` / `versionCode` in `android/app/build.gradle.kts`):
+   raise them with the first change after a release. `./build.sh` here (it reads `VERSION`), and `android/build.sh`
+   with the release signing key in the environment.
 2. Create the release `link-v<version>` with the 6 files of `dist/`, `harness-link.apk` and `SHA256SUMS`.
 3. Put the version and the sha256 of each file in `server/maxxing/link.json`, then release Harness Maxxing as usual.
+   A Harness Maxxing version is never published while `link.json` is behind `link/VERSION` (`publish.py` refuses it): its
+   servers would hand out the old app, which does not know what the server expects (09/12: a computer paired with a
+   second Harness Maxxing by the 0.2.0 app lost the first pairing).

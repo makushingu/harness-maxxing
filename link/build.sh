@@ -2,7 +2,7 @@
 # Builds Harness Link for every target into dist/ (reproducible: CGO off, -trimpath, no VCS stamp, empty build id).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-$(cat VERSION)}"   # VERSION: the version of these sources (link.json must say it before a release)
 GO="${GO:-go}"
 export CGO_ENABLED=0 GOFLAGS="-trimpath -buildvcs=false"
 LDFLAGS="-s -w -buildid= -X main.version=${VERSION}"

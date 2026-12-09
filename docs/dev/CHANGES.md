@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Harness Link: `link/VERSION` = the version of the `link/` sources (0.3.0; `build.sh` reads it), Android `versionName` 0.3.0 / `versionCode` 5. `publish.py` (cloud) refuses a Harness Maxxing version whose `server/maxxing/link.json` is behind `link/VERSION`: its servers would hand out the 0.2.0 app, which replaces the pairing of a computer with the new server instead of adding it.
 - `engines/claude_code._LIMIT_RE`: the word before `limit` in "You've hit your … limit" may hold a hyphen (`[\w-]+`, e.g. `5-hour`); before, `failure_kind` returned None for that message, so neither `limitretry` (sessions) nor `agents._plan_limit_retry` / `crons.retry_plan` planned a retry. Test: `test_claude_code_usage_limit_messages_are_read_as_the_limit`.
 - Crons: `_clean` refuses `\x00` in `name`, `command`, `topic_path`, `prompt`, `model` and `check` (`CronError`
   `invalid_<field>`, 400 on `POST/PUT /api/crons`). `subprocess.Popen` raised `ValueError: embedded null byte` at
