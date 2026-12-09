@@ -13,9 +13,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   each run (`_run_shell` only catches `OSError`), so such a job was stored and failed forever.
 - Agents' usage-limit retry: `<state>/agents/<key>.json` `limit_retry` is now a list of `{at, session, attempt, fired?}`, one per stopped session (`_limit_entries` still reads the older single dict; `_put_limit_entries` keeps `LIMIT_RETRY_KEEP` = 20, dropping started ones first). `_plan_limit_retry` replaces only the entry of its own session (a second run stopped while the first waited used to overwrite it). `retry_limits` starts the due entries one per agent and pass, oldest `at` first; the next waits while the started run holds the budget (`gate` busy). Tests: `test_agent_limit_retry_keeps_every_session_stopped_while_it_waits`, `..._reads_the_single_entry_of_an_older_state`, `..._keeps_the_waiting_entries_first_past_the_cap`.
 - Backup: `scan()` reads a `customizations/*.patch` in two parts (`_patch_parts`): the head (message, `Why:`, before
-  the first `diff --git`) with every `LEAKS` kind, and the `+` lines of its hunks with every kind but `password`,
-  skipping files matched by `_PATCH_SKIP` (tests, mocks, fixtures, `web/dist`, i18n/locales). A `.patch` without
-  `diff --git` is all head. 887 real patches: 17 flagged -> 0, scan 16.8 s -> 2.3 s.
+  the first `diff --git`) and the `+` lines of its hunks, both with every `LEAKS` kind; context and `-` lines (the
+  product's own) are not read. A `.patch` without `diff --git` is all head.
 - Languages: `it` (Italian, informal "tu") and `pt` (Brazilian Portuguese, "você") join `config.LANGUAGES` and
   `LANGUAGE_IDS` (en, fr, es, de, it, pt, zh, ja). Web: `it.ts`, `pt.ts` written by `scripts/translate_ui.py` (`LANGS`
   entries with the glossary of the public docs), `LANGUAGES` labels Italiano / Português, mock `UI_LANGS`, e2e

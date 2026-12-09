@@ -128,15 +128,13 @@ def _patch(*files: tuple[str, str], why: str = "Why: a better default") -> bytes
 
 
 def test_a_product_patch_is_scanned_on_the_lines_it_adds():
-    """Fake secrets of test fixtures, mocks, built assets and translations, and the product's own lines, blocked every
-    backup of an installation with customizations: a patch is code, only its added lines are the user's."""
-    fake = "+password: Hunter2xyz9\n+ghp_" + "x" * 36
-    clean = _patch(("server/tests/test_login.py", fake), ("server/maxxing/i18n/fr.json", fake), ("web/dist/assets/a.js", fake),
-                   ("web/mock/server.mjs", fake), ("web/src/a.test.ts", fake),
-                   ("server/maxxing/twofactor.py", " ghp_" + "y" * 36 + "\n-password: Hunter2xyz9\n+    secret = base64.b32encode(os.urandom(20))"))
+    """The product's own lines of a patch (context, removed: test fixtures, translations with fake secrets) blocked
+    every backup of an installation with customizations: only its head and the lines it adds are the user's."""
+    fake = " password: Hunter2xyz9\n-ghp_" + "x" * 36
+    clean = _patch(("server/tests/test_login.py", fake), ("server/maxxing/twofactor.py", fake + "\n+x = 1"))
     assert backup.scan({"customizations/0001-custom-x.patch": clean}) == []
     assert backup.scan({"notes/x.patch": clean})                       # not a product patch: scanned whole
-    leak = _patch(("server/maxxing/app.py", "+TOKEN = 'ghp_" + "z" * 36 + "'"))
+    leak = _patch(("server/tests/test_app.py", "+TOKEN = 'ghp_" + "z" * 36 + "'"))   # added, even to a test: read
     assert backup.scan({"customizations/0002-custom-y.patch": leak}) == [
         {"file": "customizations/0002-custom-y.patch", "kinds": ["GitHub token"]}]
     noted = _patch(("server/maxxing/app.py", "+x = 1"), why="Why: the admin password: Hunter2xyz9")   # the head is a note
