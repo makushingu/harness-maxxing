@@ -397,7 +397,7 @@ def _theme_checks(fs: _Findings, root: Path) -> None:
                    "theme.json", n, line)
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):                 # RecursionError: JSON nested too deep
         fs.add(WARN, "theme-invalid", "theme.json is not valid JSON", "theme.json", 1, "")
         return
     if not isinstance(data, dict):
@@ -432,7 +432,7 @@ def _json(path: Path) -> dict:
         if path.stat().st_size > SCAN_MAX:
             return {}
         d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):        # RecursionError: JSON nested too deep
         return {}
     return d if isinstance(d, dict) else {}
 

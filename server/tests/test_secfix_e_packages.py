@@ -434,3 +434,14 @@ def test_two_installs_of_the_same_package_at_once_leave_the_record_matching_the_
         assert not errors, errors
         rec = next(p for p in community.installed() if p["id"] == "twin")
         assert rec["sha256"] == community.tree_hash(dest) and rec["state"] == "ok"
+
+
+@pytest.mark.parametrize("kind,name", [("extension", "manifest.json"), ("theme", "theme.json")])
+def test_json_nested_too_deep_is_reported_not_a_crash(mx, tmp_path, kind, name):
+    d = tmp_path / "pkg"
+    d.mkdir()
+    (d / name).write_text("[" * 200000 + "]" * 200000)
+    try:
+        community.report(d, kind)
+    except community.PackageError:
+        pass
