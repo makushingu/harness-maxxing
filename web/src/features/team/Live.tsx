@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router'
 import { teamPresence, useTeam } from '@/lib/queries'
 import { useUI } from '@/stores/ui'
 import { isCompact } from '@/stores/media'
-import { playChime, showSystemNotification } from '@/features/notify/useDoneNotifier'
+import { playBubble, showSystemNotification } from '@/features/notify/useDoneNotifier'
 import { clip } from '@/lib/format'
 import { chatTitle, personOf } from './people'
 import { useTeamUI } from './store'
@@ -65,7 +65,7 @@ function useMessageNotifier() {
       if (away && showSystemNotification(title, body, open, `mx-team-${c.id}`)) continue
       showMessagePopup(c.id, { at: c.last!.at, text: body }, open)
     }
-    if (rang && useUI.getState().notifySound) playChime()
+    if (rang && useUI.getState().notifySound) playBubble()
   }, [team, enabled, navigate])
 }
 

@@ -18,12 +18,40 @@ export function notificationsSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window
 }
 
+function audio(): AudioContext | null {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  return Ctx ? new Ctx() : null
+}
+
+/** A Team message: one short bubble rising an octave (Web Audio), not the sessions' two notes. */
+export function playBubble() {
+  try {
+    const ctx = audio()
+    if (!ctx) return
+    const t0 = ctx.currentTime
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(620, t0)
+    o.frequency.exponentialRampToValueAtTime(1240, t0 + 0.07)
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.005)
+    g.gain.exponentialRampToValueAtTime(0.008, t0 + 0.14)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16)
+    o.connect(g).connect(ctx.destination)
+    o.start(t0)
+    o.stop(t0 + 0.17)
+    setTimeout(() => void ctx.close().catch(() => {}), 600)
+  } catch {
+    /* audio blocked: silent */
+  }
+}
+
 /** Two soft notes (Web Audio, no file to download). */
 export function playChime() {
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctx) return
-    const ctx = new Ctx()
+    const ctx = audio()
+    if (!ctx) return
     const now = ctx.currentTime
     for (const [i, f] of [880, 1318.5].entries()) {
       const o = ctx.createOscillator()
