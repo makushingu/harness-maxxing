@@ -1368,6 +1368,15 @@ class Runner:
                 if est > a.prev_est:
                     a.prev_est = est
                     a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, est)
+            if a.real_model and ev.get("model") != a.real_model:
+                # the engine may name the costliest model of the turn (sub-agents on another model): the turn's model
+                # is the one its main thread answered with
+                ev["model"] = a.real_model
+                windows = ev.get("windows") if isinstance(ev.get("windows"), dict) else {}
+                if windows.get(a.real_model):
+                    ev["context_window"] = windows[a.real_model]
+                else:
+                    ev.pop("context_window", None)
             if a.turn_cost is not None:
                 ev["cost_usd"] = a.turn_cost           # this turn's own (the thread's total is the engine's figure)
             if a.context_tokens is not None:

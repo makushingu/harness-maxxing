@@ -51,6 +51,16 @@ def test_create_runs_first_turn(client, topic, mx):
     assert client.get(f"/api/sessions/{s['id']}").json()["unread"] is False
 
 
+def test_result_names_the_main_model_not_a_costlier_subagent(client, topic):
+    # Claude Code's result lists every model of the turn; a sub-agent on another model may have cost more
+    s = client.post("/api/sessions", json={"path": topic, "message": "SUBCOSTLY", "model": "claude-opus-5-5"}).json()
+    s = wait_idle(client, s["id"])
+    assert s["real_model"] == "claude-opus-5-5"
+    result = all_events(client, s["id"])[-1]
+    assert result["type"] == "result" and result["model"] == "claude-opus-5-5"
+    assert result["context_window"] == 1000000
+
+
 def test_hide_message_appends_a_hide_event(client, topic):
     s = client.post("/api/sessions", json={"path": topic, "message": "oops NOTOOL"}).json()
     wait_idle(client, s["id"])

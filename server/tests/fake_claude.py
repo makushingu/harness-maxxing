@@ -643,7 +643,11 @@ def turn(o: dict, sid: str, model: str, prompt: str, t0: float) -> int | None:
     emit(last)
     emit({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour"},
           "session_id": sid})
-    emit(result(sid, model, text, t0=t0))
+    r = result(sid, model, text, t0=t0)
+    if "SUBCOSTLY" in prompt:                            # a sub-agent on another model that cost more than the turn
+        r["modelUsage"]["claude-sonnet-x-sub"] = {"inputTokens": 900, "outputTokens": 900, "costUSD": 5.0,
+                                                  "contextWindow": 200000}
+    emit(r)
     return None
 
 
