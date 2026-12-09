@@ -34,6 +34,7 @@ LEVELS = ("info", "success", "warning", "error")
 RULES = ("auto", "off", "silent", "loud")
 PUSH = ("all", "asks", "off")     # what of the feed rings on the phones: requests and alerts, requests only, nothing
 RETENTION_DAYS = 30
+_DEDUPE = "dedupe:"                                # hook_seen keys of post(dedupe=) folded into a group row
 GROUP_WINDOW_S = 24 * 3600
 TITLE_MAX, BODY_MAX = 200, 4000
 SOURCE_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
@@ -281,7 +282,8 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
     now = time.time()
     with _conn() as c:
         if dedupe:
-            if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone():
+            if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone() or \
+                    c.execute("SELECT 1 FROM hook_seen WHERE hook=? AND key=?", (_DEDUPE + source, dedupe)).fetchone():
                 return None
         row = None
         if group:
@@ -289,6 +291,11 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
             row = c.execute("SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND at>? "
                             "AND resolved IS NULL ORDER BY id DESC LIMIT 1", (source, group, level, now - GROUP_WINDOW_S)).fetchone()
         if row is not None:
+            if dedupe:                                 # the row keeps its own key: this one is remembered apart
+                try:
+                    c.execute("INSERT INTO hook_seen(hook, key, at) VALUES (?,?,?)", (_DEDUPE + source, dedupe, now))
+                except sqlite3.IntegrityError:         # the same key folded in by a concurrent request
+                    return None
             c.execute("UPDATE events SET count=count+1, at=?, title=?, body=?, url=? WHERE id=?",
                       (now, title, body, url, row["id"]))
             ev = _row(c.execute("SELECT * FROM events WHERE id=?", (row["id"],)).fetchone())
@@ -307,6 +314,7 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
             grouped = False
             if cur.lastrowid % 50 == 0:
                 c.execute("DELETE FROM events WHERE at<?", (now - RETENTION_DAYS * 86400,))
+                c.execute("DELETE FROM hook_seen WHERE at<?", (now - RETENTION_DAYS * 86400,))
     bus.invalidate("feed", *((f"agents:{agent}",) if agent else ()))
     if notify and not grouped:
         _to_telegram(ev)
