@@ -682,12 +682,25 @@ def add_dirs(path: str, a: dict) -> list[str]:
 
 
 # ---- rules (PreToolUse hook) -----------------------------------------------------------------------
+def _strings(v: object) -> list[str]:
+    """Every string value of a tool's input (nested), as the agent wrote it."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, dict):
+        return [s for x in v.values() for s in _strings(x)]
+    if isinstance(v, (list, tuple)):
+        return [s for x in v for s in _strings(x)]
+    return []
+
+
 def check_rules(rules: list[dict], tool: str, tool_input: object, kind: str | None = None) -> str | None:
     """The reason a tool call breaks one of the rules, else None. A rule watches a kind of tool (`shell`, `write`,
     `edit`, `fetch`, `*`; the names written before kinds - Bash, Write, Edit, WebFetch - count the same): the call's
     `kind` when its engine says it, else the kind of its native name."""
     from .agents import RULE_OLD_NAMES
-    text = json.dumps(tool_input, ensure_ascii=False).lower() if tool_input is not None else ""
+    # the values as written too: in JSON a quote, a backslash or a line break of the command is escaped
+    text = (json.dumps(tool_input, ensure_ascii=False) + "\n" + "\n".join(_strings(tool_input))).lower() \
+        if tool_input is not None else ""
     kind = kind or parse_rule(tool)[0]
     for r in rules:
         watched = str(r.get("tool"))
