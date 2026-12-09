@@ -2336,7 +2336,19 @@ function mockTokenStats() {
       { id: 'anthropic', label: 'Anthropic API', kind: 'key', key: 'ANTHROPIC_WORK', total: 300_000, cost_usd: 4.02, sessions: 2 }],
     days, at: now() }
 }
-R('GET', '/api/stats/tokens', () => mockTokenStats())
+// a period (from / to): every count scaled to the share of the days in it, as the server does per session
+R('GET', '/api/stats/tokens', ({ q }) => {
+  const st = mockTokenStats(), from = q.get('from'), to = q.get('to')
+  st.today = new Date().toISOString().slice(0, 10)
+  st.period = from && to ? { from, to } : null
+  if (!st.period) return st
+  const all = st.days.reduce((a, d) => a + d.tokens, 0) || 1
+  const k = st.days.filter((d) => d.date >= from && d.date <= to).reduce((a, d) => a + d.tokens, 0) / all
+  const scale = (r) => Object.fromEntries(Object.entries(r).map(([f, v]) => [f, typeof v === 'number' && f !== 'sessions' ? (f === 'cost_usd' ? Math.round(v * k * 100) / 100 : Math.round(v * k)) : v]))
+  for (const g of ['projects', 'topics', 'sessions', 'engines', 'billing']) if (Array.isArray(st[g])) st[g] = k ? st[g].map(scale) : []
+  st.totals = k ? scale(st.totals) : { ...scale(st.totals), sessions: 0 }
+  return st
+})
 // Settings -> Usage, CSV / JSON buttons: the same columns as the server (stats.export_rows), from the mock's figures
 const EXPORT_COUNTS = ['total', 'input', 'output', 'cache_read', 'cache_write', 'cost_usd', 'turns']
 const EXPORT_COLUMNS = { days: ['date', 'tokens', 'cost_usd'], projects: ['project', ...EXPORT_COUNTS, 'sessions'],

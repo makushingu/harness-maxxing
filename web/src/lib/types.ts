@@ -1155,6 +1155,9 @@ export type TokenStats = {
   days: { date: string; tokens: number; cost_usd: number }[]
   /** Recent turns: median seconds until Claude Code's first event (start) and its first answer. */
   latency?: { start_s: number | null; first_answer_s: number | null; turns: number }
+  /** The server's day (YYYY-MM-DD, Harness time zone) and the period asked (`from` / `to`), null = every day. */
+  today?: string
+  period?: { from: string; to: string } | null
   at: number
 }
 export type ChangelogEntry = { version: string; label: string; current: boolean; body: string }

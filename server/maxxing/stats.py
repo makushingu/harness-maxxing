@@ -147,7 +147,7 @@ def _add(acc: dict, tk: dict, cost: float, turns: int) -> None:
     acc["sessions"] = acc.get("sessions", 0) + 1
 
 
-def _by_engine(acc: dict, m: dict, total: int, cost: float) -> None:
+def _by_engine(acc: dict, m: dict, total: int, cost: float, st: float = 1.0, sc: float = 1.0) -> None:
     """What each engine used (meta `engine_usage`, written per turn); what was used before it existed is the
     session's own engine (Claude Code for every session older than Engines)."""
     from . import engines
@@ -159,6 +159,7 @@ def _by_engine(acc: dict, m: dict, total: int, cost: float) -> None:
         t, c = parts.get(own, (0, 0.0))
         parts[own] = (t + max(rest[0], 0), c + max(rest[1], 0.0))
     for eid, (t, c) in parts.items():
+        t, c = round(t * st), c * sc                   # a period: this session's share of it
         row = acc.setdefault(eid, {"engine": eid, "label": engines.caps(eid)["label"] if engines.known(eid) else eid,
                                    "total": 0, "cost_usd": 0.0, "sessions": 0})
         row["total"] += t
@@ -178,7 +179,7 @@ def _guess_via(m: dict) -> str:
     return str(sub.get("id") or "") if isinstance(sub, dict) else ""
 
 
-def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict) -> None:
+def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict, st: float = 1.0, sc: float = 1.0) -> None:
     """What each payer used (meta `billing`, written per turn: providers.billing): a subscription (its value at the
     API price, paid by the plan) or a key provider (the real cost of its key). The rest: _guess_via."""
     bl = m.get("billing") if isinstance(m.get("billing"), dict) else {}
@@ -191,6 +192,7 @@ def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict) -> Non
         t, c = parts.get(guess[key], (0, 0.0))
         parts[guess[key]] = (t + max(rest[0], 0), c + max(rest[1], 0.0))
     for via, (t, c) in parts.items():
+        t, c = round(t * st), c * sc
         row = acc.setdefault(via, {"id": via, "total": 0, "cost_usd": 0.0, "sessions": 0})
         row["total"] += t
         row["cost_usd"] = round(row["cost_usd"] + c, 6)
@@ -218,8 +220,34 @@ def _median(values: list[float]) -> float | None:
     return round(v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2, 3)
 
 
-def compute(full: bool = False) -> dict:
-    """The usage payload. `full` (the export) keeps every session instead of the top 100."""
+def _in_period(m: dict, since: str, until: str) -> tuple[int, float]:
+    """(tokens, cost) of a session over the days since..until (YYYY-MM-DD, both included; its meta `days`)."""
+    tok, cost = 0, 0.0
+    for day, d in (m.get("days") if isinstance(m.get("days"), dict) else {}).items():
+        if isinstance(d, dict) and isinstance(day, str) and _DAY.fullmatch(day) and since <= day <= until:
+            tok += _int(d.get("tokens"))
+            cost += _float(d.get("cost"))
+    return tok, cost
+
+
+def _share(tk: dict, tok: int) -> dict:
+    """The counters of a session scaled to `tok` tokens (a period): each kind in the session's own proportions,
+    the rounding left on the largest one so that they add up to `tok` exactly."""
+    total = sum(tk.values())
+    if not total:
+        return {**tk, "input": tok} if tok else dict(tk)
+    out = {k: round(v * tok / total) for k, v in tk.items()}
+    big = max(out, key=lambda k: tk[k])
+    out[big] += tok - sum(out.values())
+    return out
+
+
+def compute(full: bool = False, since: str | None = None, until: str | None = None) -> dict:
+    """The usage payload. `full` (the export) keeps every session instead of the top 100. `since` / `until`
+    (YYYY-MM-DD, Harness time zone, both included): only what was used on those days - tokens and cost exactly
+    (the meta `days`), the rest (input / output / cache, turns, engines, payers) in each session's own proportions
+    (the meta keeps them for the whole session only). `days` (the chart) is never cut."""
+    period = bool(since and until)
     totals: dict = {}
     projects: dict[str, dict] = {}
     topics: dict[str, dict] = {}
@@ -238,6 +266,11 @@ def compute(full: bool = False) -> dict:
         tk = _tokens(sid, m)
         cost = _float(m.get("cost_usd"))
         turns = _int(m.get("turns"))
+        all_tok, all_cost, st, sc = sum(tk.values()), cost, 1.0, 1.0
+        if period:
+            p_tok, p_cost = _in_period(m, since, until)   # type: ignore[arg-type]
+            st = min(1.0, p_tok / all_tok) if all_tok else 0.0
+            sc = min(1.0, p_cost / all_cost) if all_cost > 0 else 0.0
         latency = m.get("latency")
         for pair in latency if isinstance(latency, list) else []:
             if isinstance(pair, list) and pair and _finite(pair[0]):
@@ -245,17 +278,23 @@ def compute(full: bool = False) -> dict:
                 if len(pair) > 1 and _finite(pair[1]):
                     firsts.append(float(pair[1]))
         path = _text(m.get("path"))
-        _add(totals, tk, cost, turns)
-        _add(projects.setdefault(_project_of(path), {"name": _project_of(path)}), tk, cost, turns)
-        _add(topics.setdefault(path, {"path": path}), tk, cost, turns)
         for day, d in (m.get("days") if isinstance(m.get("days"), dict) else {}).items():
             if isinstance(d, dict) and isinstance(day, str) and _DAY.fullmatch(day):   # a hand-made key sorted
                 cur = days.setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})    # after them pushed real days out
                 for cur in (cur, path_days.setdefault(path, {}).setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})):
                     cur["tokens"] += _int(d.get("tokens"))
                     cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
-        _by_engine(by_engine, m, sum(tk.values()), cost)
-        _by_billing(by_billing, m, sum(tk.values()), cost, guess)
+        if period:
+            if not p_tok and p_cost <= 0:              # nothing used in the period: not a row of it
+                continue
+            tk = _share(tk, min(p_tok, all_tok) if all_tok else p_tok)
+            cost = min(p_cost, all_cost) if all_cost > 0 else p_cost
+            turns = max(1, round(turns * st)) if turns and p_tok else 0
+        _add(totals, tk, cost, turns)
+        _add(projects.setdefault(_project_of(path), {"name": _project_of(path)}), tk, cost, turns)
+        _add(topics.setdefault(path, {"path": path}), tk, cost, turns)
+        _by_engine(by_engine, m, all_tok, all_cost, st, sc)
+        _by_billing(by_billing, m, all_tok, all_cost, guess, st, sc)
         title = _text(m.get("title"))
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
                          "archived": bool(m.get("archived")), "updated": _when(m.get("updated")) or _when(m.get("created")),
@@ -279,22 +318,55 @@ def compute(full: bool = False) -> dict:
         "days": [days[k] for k in sorted(days)][-store.DAYS_KEPT:],
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},
+        "today": store.day_of(time.time()),            # the Harness time zone: the presets of the period count from it
+        "period": {"from": since, "to": until} if period else None,
         "at": time.time(),
     }
 
 
+_cache_periods: dict[tuple, dict] = {}     # (full, since, until) -> a cache like the two above
+PERIODS_KEPT = 8
+
+
+def _cache_of(full: bool, since: str | None, until: str | None) -> dict:
+    if not (since and until):
+        return _cache_full if full else _cache
+    key = (full, since, until)
+    with _lock:
+        c = _cache_periods.get(key)
+        if c is None:
+            if len(_cache_periods) >= PERIODS_KEPT:     # the oldest one asked goes
+                _cache_periods.pop(next(iter(_cache_periods)))
+            c = _cache_periods[key] = {"at": 0.0, "data": None, "inflight": None}
+        return c
+
+
+def period(since: str | None, until: str | None) -> tuple[str | None, str | None]:
+    """The `from` / `to` of a request: both real dates (YYYY-MM-DD) with from <= to, or neither. ValueError else."""
+    from datetime import date
+    if not since and not until:
+        return None, None
+    try:
+        a, b = date.fromisoformat(str(since)), date.fromisoformat(str(until))
+    except (TypeError, ValueError):
+        raise ValueError("from and to are two dates YYYY-MM-DD") from None
+    if not (_DAY.fullmatch(str(since)) and _DAY.fullmatch(str(until))) or a > b:
+        raise ValueError("from and to are two dates YYYY-MM-DD, from <= to")
+    return a.isoformat(), b.isoformat()
+
+
 def invalidate() -> None:
     with _lock:
-        for c in (_cache, _cache_full):
+        for c in (_cache, _cache_full, *_cache_periods.values()):
             c["at"], c["data"] = 0.0, None
 
 
-def tokens(force: bool = False, full: bool = False) -> dict:
+def tokens(force: bool = False, full: bool = False, since: str | None = None, until: str | None = None) -> dict:
     """The usage payload, cached CACHE_S seconds. `force` (the Refresh button) recomputes unless the cache is
     under FORCE_MIN_S old. The computation runs outside `_lock`: readers of a cached payload never wait for it,
     and calls that arrive while it runs share its result instead of starting another one. `full`: every session
-    (the export), cached apart with the same rules."""
-    cache = _cache_full if full else _cache
+    (the export), cached apart with the same rules; so is each period (`since` / `until`, see compute)."""
+    cache = _cache_of(full, since, until)
     with _lock:
         age = time.time() - cache["at"]
         if cache["data"] is not None and age < (FORCE_MIN_S if force else CACHE_S):
@@ -311,7 +383,8 @@ def tokens(force: bool = False, full: bool = False) -> dict:
             if cache["data"] is not None:
                 return cache["data"]
     try:
-        data = compute(full=True) if full else compute()
+        data = (compute(full=full, since=since, until=until) if since and until
+                else compute(full=True) if full else compute())
         with _lock:
             cache["data"], cache["at"] = data, time.time()
     finally:
@@ -334,14 +407,17 @@ _COLUMNS = {
 }
 
 
-def export_rows(group: str) -> tuple[tuple[str, ...], list[dict]]:
-    """(columns, rows) of one grouping of the usage, every session included. Raises ValueError on an unknown group."""
+def export_rows(group: str, since: str | None = None, until: str | None = None) -> tuple[tuple[str, ...], list[dict]]:
+    """(columns, rows) of one grouping of the usage, every session included (of the period `since` / `until` when
+    given; the days: only those of the period). Raises ValueError on an unknown group."""
     if group not in EXPORT_GROUPS:
         raise ValueError(group)
-    data = tokens(full=True)        # concurrent exports share one computation, cached CACHE_S seconds
+    data = tokens(full=True, since=since, until=until)        # concurrent exports share one computation, cached CACHE_S seconds
     cols = _COLUMNS[group]
     rows = []
     for r in data[group]:
+        if group == "days" and since and until and not (since <= r["date"] <= until):
+            continue
         r = {**r, "project": r.get("name") or "", "agent": r.get("agent") or r.get("name") or ""} if group != "sessions" else r
         rows.append({c: r.get(c, "") if r.get(c) is not None else "" for c in cols})
     return cols, rows
@@ -358,10 +434,10 @@ def _cell(v) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
-def export_csv(group: str) -> str:
+def export_csv(group: str, since: str | None = None, until: str | None = None) -> str:
     import csv
     import io
-    cols, rows = export_rows(group)
+    cols, rows = export_rows(group, since, until)
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(cols)

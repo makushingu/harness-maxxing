@@ -1,17 +1,18 @@
 import * as React from 'react'
 import { Link } from 'react-router'
 import { BarChart3, Download, RotateCw } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useTokenStats, useUsage } from '@/lib/queries'
+import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useUsage } from '@/lib/queries'
 import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
-import { Chart, compact } from '@/pages/dashboard/charts'
+import { compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
+import { DayBars, PeriodBar, fmtShort, localToday, resolve, usePeriod, useRolling } from './UsagePeriod'
 
 type Group = 'projects' | 'topics' | 'agents' | 'sessions'
 const GROUP_KEY = { projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
@@ -280,7 +281,9 @@ function LimitRetryCard() {
   )
 }
 
-function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Tile({ label, value, hint, num, fmt }: { label: string; value?: string; hint?: string; num?: number; fmt?: (v: number) => string }) {
+  const rolled = useRolling(num ?? 0)
+  if (num != null && fmt) value = fmt(rolled)
   return (
     <div className="grid content-start gap-0.5 rounded-lg border bg-fill-1 px-3 py-2.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -295,7 +298,7 @@ type BillingRow = NonNullable<TokenStats['billing']>[number]
 /** One payer block: the total of its rows (subscriptions, or API keys) and one line per subscription / key. */
 function PayBlock({ title, hint, rows, empty, testid, n }: { title: string; hint: string; rows: BillingRow[]; empty: string; testid: string; n: (v: number) => string }) {
   const t = useT()
-  const sum = rows.reduce((a, r) => a + r.cost_usd, 0)
+  const sum = useRolling(rows.reduce((a, r) => a + r.cost_usd, 0))
   return (
     <div className="col-span-2 grid content-start gap-0.5 rounded-lg border bg-fill-1 px-3 py-2.5 sm:col-span-1" data-testid={testid}>
       <span className="text-xs text-muted-foreground">{title}</span>
@@ -337,20 +340,31 @@ function TokensCard() {
   const defaultEngine = useEngines().data?.default
   const lang = useLang()
   const qc = useQueryClient()
-  const q = useTokenStats()
+  const [period, setPeriod] = usePeriod()
+  const [serverToday, setServerToday] = React.useState<string | null>(null)
+  const today = serverToday || localToday() // the server's day (its time zone) once it answered
+  const range = resolve(period, today)
+  const params = range ? { from: range.from, to: range.to } : {}
+  const key = [...qk.stats.tokens, range?.from ?? '', range?.to ?? '']
+  // (qk.stats.tokens as a prefix: a turn's end still refreshes it; the previous period stays shown while loading)
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<TokenStats>('/api/stats/tokens', params), staleTime: 30_000, placeholderData: keepPreviousData })
+  React.useEffect(() => {
+    if (q.data?.today && q.data.today !== serverToday) setServerToday(q.data.today)
+  }, [q.data?.today, serverToday])
+  const active = React.useMemo(() => new Set((q.data?.days || []).filter((d) => d.tokens > 0).map((d) => d.date)), [q.data?.days])
   const [group, setGroup] = React.useState<Group>('projects')
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async () => {
     setRefreshing(true)
     try {
-      qc.setQueryData(qk.stats.tokens, await api.get<TokenStats>('/api/stats/tokens', { force: true }))
+      qc.setQueryData(key, await api.get<TokenStats>('/api/stats/tokens', { ...params, force: true }))
     } finally {
       setRefreshing(false)
     }
   }
   const n = (v: number) => compact(v, lang)
   const data = q.data
-  const days = data?.days.slice(-30) || []
+  const exportQs = range ? `&from=${range.from}&to=${range.to}` : ''
   return (
     <SettingsCard
       title={t('stats.tokens')}
@@ -366,12 +380,13 @@ function TokensCard() {
           <Skeleton className="h-16" />
           <Skeleton className="h-40" />
         </div>
-      ) : !data || data.totals.sessions === 0 ? (
+      ) : !data || (data.totals.sessions === 0 && !data.days.length) ? (
         <EmptyState compact icon={BarChart3} title={t('stats.empty')} />
       ) : (
-        <div className="grid gap-5">
+        <div className={cn('grid gap-5 transition-opacity duration-300', q.isPlaceholderData && 'opacity-60')}>
+          <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="usage-billing">
-            <Tile label={t('stats.total')} value={n(data.totals.total)} hint={t('stats.turns', { count: data.totals.turns })} />
+            <Tile label={t('stats.total')} num={data.totals.total} fmt={(v) => n(Math.round(v))} hint={t('stats.turns', { count: data.totals.turns })} />
             <Tile label={t('stats.inOut')} value={`${n(data.totals.input)} / ${n(data.totals.output)}`} />
             <Tile label={t('stats.cache')} value={`${n(data.totals.cache_read)} / ${n(data.totals.cache_write)}`} hint={t('stats.cacheHint')} />
             {data.latency?.start_s != null && (
@@ -412,10 +427,20 @@ function TokensCard() {
               </div>
             </div>
           )}
-          {days.length > 1 && (
+          {data.days.length > 0 && (
             <div className="grid gap-1.5">
-              <h4 className="text-[13px] font-medium">{t('stats.perDay')}</h4>
-              <Chart kind="bar" series={[{ name: t('stats.total'), points: days.map((d) => [d.date.slice(5), d.tokens]) }]} height={150} />
+              <h4 className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] font-medium">
+                {t('stats.perDay')}
+                <span className="text-xs font-normal text-muted-foreground">{t('stats.period.barHint')}</span>
+              </h4>
+              <DayBars
+                days={data.days}
+                range={range}
+                today={today}
+                label={(d, v) => `${fmtShort(lang, d, true)} · ${n(v)}`}
+                // a bar: that day alone; the same bar again: back to 30 days
+                onPick={(d) => setPeriod(range && range.from === d && range.to === d ? { p: '30' } : { from: d, to: d })}
+              />
             </div>
           )}
           <div className="grid gap-2">
@@ -444,6 +469,13 @@ function TokensCard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
+                  {data.totals.sessions === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-2 py-6 text-center text-sm text-muted-foreground">
+                        {t('stats.period.none')}
+                      </td>
+                    </tr>
+                  )}
                   {rowsOf(data, group, t('sessions.root'))
                     .slice(0, 50)
                     .map((r) => {
@@ -484,13 +516,13 @@ function TokensCard() {
               <span>{t('stats.export')}</span>
               {(['csv', 'json'] as const).map((f) => (
                 <Button key={f} asChild variant="outline" size="sm">
-                  <a href={`/api/stats/export?group=${group}&format=${f}`} download={`harness-usage-${group}.${f}`} data-testid={`usage-export-${f}`}>
+                  <a href={`/api/stats/export?group=${group}&format=${f}${exportQs}`} download={`harness-usage-${group}.${f}`} data-testid={`usage-export-${f}`}>
                     <Download /> {f.toUpperCase()}
                   </a>
                 </Button>
               ))}
               <Button asChild variant="ghost" size="sm">
-                <a href="/api/stats/export?group=days&format=csv" download="harness-usage-days.csv">
+                <a href={`/api/stats/export?group=days&format=csv${exportQs}`} download="harness-usage-days.csv">
                   <Download /> {t('stats.exportDays')}
                 </a>
               </Button>
