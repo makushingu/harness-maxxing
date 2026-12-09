@@ -755,3 +755,17 @@ def test_maxxing_from_a_walled_topic_turn_runs_only_the_topic_list(mx, monkeypat
     for argv in (["status"], ["cron", "list"], ["tasks", "add", "x"], ["mcp", "load", "x"], ["feed", "post", "x"],
                  ["heavy", "-h"]):
         assert agent_guard.check_cli(argv) is None, argv
+
+
+def test_a_rule_with_a_quote_or_a_backslash_matches(client, topic):
+    from maxxing import agent_guard, agents
+    rules = agents.clean({"rules": [{"tool": "shell", "match": 'rm -rf "/srv/my data"'},
+                                    {"tool": "write", "match": "C:\\Temp"}]})["rules"]
+    assert agent_guard.check_rules(rules, "Bash", {"command": 'rm -rf "/srv/my data"'})
+    assert agent_guard.check_rules(rules, "Write", {"file_path": "c:\\temp\\a.txt", "content": "a"})
+    assert agent_guard.check_rules(rules, "Bash", {"command": "rm -rf /srv/other"}) is None
+    assert agent_guard.check_rules(rules, "Write", {"file_path": "c:\\other\\a.txt", "content": "a"}) is None
+    # nested values (another engine's input) and plain rules keep matching as before
+    assert agent_guard.check_rules(rules, "run_shell", {"argv": ["rm", "-rf", '"/srv/my data"'],
+                                                         "line": 'rm -rf "/srv/my data"'}, kind="shell")
+    assert agent_guard.check_rules([{"tool": "shell", "match": "sendmail"}], "Bash", {"command": "sendmail a"})
