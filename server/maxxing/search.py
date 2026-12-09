@@ -725,7 +725,10 @@ def _excerpt(body: str, q: str, n_words: int) -> str:
     """snippet() of FTS5 for a long text: about n_words words around the first word starting with a word of `q`,
     the hit between \x02 and \x03; the start of the text when no word is found as written (accents...)."""
     hit = None
-    for term in dict.fromkeys(re.findall(r"\w+", q.lower())):
+    terms = list(dict.fromkeys(re.findall(r"\w+", q.lower())))
+    # words of 1-2 letters ("le", "a") only when the query has nothing else: they would win over the word looked for
+    terms = [t for t in terms if len(t) >= 3] or terms
+    for term in terms:
         m = re.search(r"(?<!\w)" + re.escape(term) + r"\w*", body, re.IGNORECASE)
         if m and (hit is None or m.start() < hit.start()):
             hit = m
@@ -736,11 +739,12 @@ def _excerpt(body: str, q: str, n_words: int) -> str:
     keep = (n_words - 1) // 2
     if before and hit.start() > 0 and not body[hit.start() - 1].isspace():
         before = before[:-1]                           # a word glued to the hit (a quote...) is cut with it
-    after = body[hit.end():hit.end() + 1200].split()[:n_words - 1 - min(keep, len(before))]
+    rest = body[hit.end():hit.end() + 1200].split()
+    after = rest[:n_words - 1 - min(keep, len(before))]
     head = before[-keep:] if keep else []
     out = " ".join([*head, "\x02" + hit.group(0) + "\x03", *after])
     return ("…" if len(before) > len(head) or hit.start() > 600 else "") + out + \
-        ("…" if hit.end() + len(" ".join(after)) + 1 < len(body) else "")
+        ("…" if len(rest) > len(after) or body[hit.end() + 1200:].strip() else "")
 
 
 def search(q: str, kinds: list[str] | None = None, limit: int = 30,

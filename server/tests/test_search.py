@@ -108,6 +108,16 @@ def test_a_long_memory_file_answers_fast_with_its_excerpt(client, mx):
     assert search._excerpt("nothing here at all", "zz", 2) == "nothing here…"
 
 
+def test_a_long_text_excerpt_shows_the_word_looked_for_not_a_short_one():
+    body = "le début. " + "rien " * 30_000 + "the zanzibarite rollout"
+    out = search._excerpt(body, "le zanzibarite", 8)
+    assert "\x02zanzibarite\x03" in out and "\x02le\x03" not in out, out
+    assert not out.endswith("…"), out                       # the hit is at the very end of the text
+    assert not search._excerpt("x " * 10 + "zanzibarite\n\nrollout\n", "zanzibarite", 8).endswith("…")
+    assert search._excerpt("a b zanzibarite c d e f g h i j", "zanzibarite", 4).endswith("…")
+    assert "\x02le\x03" in search._excerpt("rien le reste", "le", 4)          # a short word alone is still found
+
+
 def test_query_parsing():
     assert search.fts_query("Fact  client!") == '"Fact"* "client"*'
     assert search.fts_query('a "b') == '"a" "b"'
