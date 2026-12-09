@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Runner: a steer no longer interrupts a turn waiting for a foreground sub-agent (`interrupt` aborted it with its work; Harness asks Claude for foreground sub-agents). `_Proc.agents` = the turn's own `subagent` tool_use ids without tool_result (cleared at `result`); `_steer_step` -> `_steer_as_inject`: the steered head loses `steer`, gets `inject` = turn_id, `_inject_step` writes it to stdin (Claude reads it after the sub-agent's result). Voice / plan approval heads keep the interrupt. Tests in `test_steer_background.py`.
 - Harness Link: `link/VERSION` = the version of the `link/` sources (0.3.0; `build.sh` reads it), Android `versionName` 0.3.0 / `versionCode` 5. `publish.py` (cloud) refuses a Harness Maxxing version whose `server/maxxing/link.json` is behind `link/VERSION`: its servers would hand out the 0.2.0 app, which replaces the pairing of a computer with the new server instead of adding it.
 - `engines/claude_code._LIMIT_RE`: the word before `limit` in "You've hit your … limit" may hold a hyphen (`[\w-]+`, e.g. `5-hour`); before, `failure_kind` returned None for that message, so neither `limitretry` (sessions) nor `agents._plan_limit_retry` / `crons.retry_plan` planned a retry. Test: `test_claude_code_usage_limit_messages_are_read_as_the_limit`.
 - Crons: `_clean` refuses `\x00` in `name`, `command`, `topic_path`, `prompt`, `model` and `check` (`CronError`

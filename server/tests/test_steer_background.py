@@ -272,3 +272,59 @@ def test_the_input_stays_open_a_moment_after_a_background_task_ended(monkeypatch
     _track(pr, {"type": "system", "subtype": "task_notification", "task_id": "other"})   # not one of its tasks
     time.sleep(0.25)
     assert pr.settle() is True
+
+
+def test_the_turn_knows_its_sub_agents_at_work():
+    pr = _proc()
+    use = {"type": "assistant", "message": {"id": "m1", "content": [
+        {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"description": "Review", "prompt": "Review."}}]}}
+    inner = {"type": "assistant", "parent_tool_use_id": "t1", "message": {"id": "m2", "content": [
+        {"type": "tool_use", "id": "t2", "name": "Agent", "input": {"description": "Nested", "prompt": "x"}}]}}
+    done = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+    _track(pr, use)
+    _track(pr, inner)                                    # what the sub-agent itself calls: not the turn's
+    assert pr.agents == {"t1"}
+    _track(pr, done)
+    assert pr.agents == set()
+    _track(pr, use)
+    _track(pr, {"type": "result"})                       # the turn is over: no sub-agent of it can still run
+    assert pr.agents == set()
+
+
+def _steer_runner(monkeypatch, head: dict):
+    from contextlib import contextmanager
+    meta = {"queue": [head]}
+
+    @contextmanager
+    def edit(_sid):
+        yield meta
+    monkeypatch.setattr(runner_mod.store, "edit", edit)
+    r = runner_mod.Runner("x" * 12)
+    r.turn_id, r.steer_pending, r.interrupted = "turn1", True, True
+    monkeypatch.setattr(r, "note", lambda *a, **k: None)
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    sent: list[str] = []
+
+    class P:
+        def poll(self):
+            return None
+    st = runner_mod._Stdin.__new__(runner_mod._Stdin)
+    st.closed = False
+    st.send = lambda line: sent.append(line) or True     # type: ignore[method-assign]
+    pr = runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+    pr.agents = {"t1"}
+    return r, pr, meta, sent
+
+
+def test_a_steer_while_a_sub_agent_works_adds_the_message_without_stopping_it(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    assert r._steer_step(pr) is False
+    assert sent == [] and pr.interrupt_at is None                                    # no interrupt sent
+    assert meta["queue"][0] == {"text": "and also X", "inject": "turn1"}             # written into the turn instead
+    assert r.inject_pending and not r.steer_pending and not r.interrupted and not r.stop_flag.is_set()
+
+
+def test_a_voice_steer_still_interrupts_a_sub_agent(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "", "steer": True, "voice": ["a.ogg"]})
+    assert r._steer_step(pr) is False
+    assert pr.interrupt_at is not None and len(sent) == 1 and meta["queue"][0]["steer"] is True

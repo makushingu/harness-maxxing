@@ -11,6 +11,7 @@ New:
 - **Frame Maxxing for videos, music and sound.** [Frame Maxxing](https://github.com/makushingu/frame-maxxing) (the `fm` command) is installed with the other tools: a film written as one HTML page with its own score, sound effects, voice and captions, checked and measured (loudness, flashes, black frames, cuts) before you see it; it also edits your own footage. Each finished render lands in the Notifications feed with a link that opens it in Files. Videos are still made with Remotion by default (`maxxing video new DIR`); Claude uses Frame Maxxing when you ask for it by name, for music, sound effects, captions or an edit of your footage (`maxxing video new --fm DIR`).
 
 Changed:
+- **Steer no longer stops a sub-agent.** When you steer while Claude waits for a sub-agent, the sub-agent finishes its work and your message is read right after its result, instead of the sub-agent being cut short.
 - **Team has its own sound.** A Team message now rings a short bubble instead of the two notes of a finished session, so you hear which one it is.
 - **Team opens the newest chat on a phone too.** Arriving on the Team page on a phone no longer shows an empty "Choose a chat" screen: the most recent chat is open, as on a computer, and **☰** shows the others.
 - **The anonymous count sees an update right away.** After an update, the server sends its new version within a minute instead of at the next daily signal, so the version counts of the installations stay current.

@@ -210,6 +210,7 @@ class _Proc:
     task_at: float = 0.0                               # (monotonic) a background task ended / such a turn ended:
                                                        # Claude may start a turn by itself right after
     tasks: set[str] = field(default_factory=set)       # background tasks still running (Bash, agents, Monitor...)
+    agents: set[str] = field(default_factory=set)      # sub-agent calls of the turn still waiting for their result
     interrupt_at: float | None = None                  # monotonic time the interrupt request was sent
     inits: int = 0                                     # turns this process started (`init` lines)
 
@@ -217,7 +218,12 @@ class _Proc:
         """Follows the engine's turns and background tasks on its events (contract: init, result, task, tasks)."""
         t = ev.get("type")
         had = len(self.tasks)
+        if t == "tool_use" and ev.get("kind") == "subagent" and not ev.get("sub"):
+            self.agents.add(str(ev.get("id")))         # a sub-agent at work: a steer must not cut it short
+        elif t == "tool_result" and not ev.get("sub"):
+            self.agents.discard(str(ev.get("tool_use_id")))
         if t == "result":
+            self.agents.clear()
             if ev.get("auto"):
                 # the turn Claude started by itself when a background task ended (also one a previous process
                 # left, told at the resume) - not the answer to a prompt written meanwhile: that turn comes next
@@ -1290,6 +1296,24 @@ class Runner:
                                         **({"client_ids": head["client_ids"]} if head.get("client_ids") else {}),
                                         **_sender(head), **_mentions_shown(head), "at": time.time()})
 
+    def _steer_as_inject(self) -> bool:
+        """A sub-agent is at work: an interrupt would throw its work away. The steered message is added to the turn
+        instead (as an inject): Claude reads it as soon as the sub-agent has given its result. False when the head of
+        the queue cannot be added that way (voice, plan approval): the steer interrupts as before."""
+        with store.edit(self.sid) as m:
+            q = m.get("queue") or []
+            head = q[0] if q and isinstance(q[0], dict) else None
+            if head is None or not head.get("steer") or head.get("voice") or head.get("plan_approved"):
+                return False
+            head.pop("steer", None)
+            head["inject"] = self.turn_id
+            m["queue"], m["updated"] = q, time.time()
+        self.steer_pending = self.interrupted = False
+        self.inject_pending = True                     # written by the reading loop (_inject_step)
+        self.note("A sub-agent is at work: your message was added to the task without stopping it. Claude reads it "
+                  "as soon as the sub-agent gives its result.")
+        return True
+
     def _steer_step(self, pr: _Proc) -> bool:
         """One pass of a pending steer: True when the process can take the steered message now (the step it was
         on has ended). Interrupts the running step first; falls back to killing the turn when Claude's input is
@@ -1302,6 +1326,8 @@ class Runner:
         if pr.turn_done:                               # nothing (left) to interrupt: only background tasks run
             self.steer_pending = False
             return True
+        if pr.agents and pr.interrupt_at is None and self._steer_as_inject():
+            return False
         if pr.interrupt_at is None:
             pr.interrupt_at = time.monotonic()
             line = self.driver.encode_interrupt()
