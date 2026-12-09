@@ -441,3 +441,24 @@ def test_a_finding_in_the_overlap_of_two_pieces_of_a_long_line_is_listed_once(mx
     r = community.report(_ext(tmp_path, {"run.py": line + "\n"}))
     hits = [(f["file"], f["line"]) for f in r["findings"] if f["code"] == "process"]
     assert hits == [("run.py", 1)]
+
+
+@pytest.mark.parametrize("kind,name", [("extension", "manifest.json"), ("theme", "theme.json")])
+def test_json_nested_too_deep_is_reported_not_a_crash(mx, tmp_path, kind, name):
+    d = tmp_path / "pkg"
+    d.mkdir()
+    (d / name).write_text("[" * 200000 + "]" * 200000)
+    try:
+        community.report(d, kind)
+    except community.PackageError:
+        pass
+
+
+def test_encoded_run_rule_stays_fast_on_lines_full_of_decoding_calls(mx, tmp_path):
+    import time
+    r = community.report(_ext(tmp_path, {"a.js": ("atob(" * 399 + "\n") * 500}))     # ~1 MB, no exec/eval: took 12 s
+    t = time.monotonic()
+    r = community.report(_ext(tmp_path, {"a.js": ("atob(" * 399 + "\n") * 500}, name="again"))
+    assert time.monotonic() - t < 3 and "encoded-run" not in _codes(r)
+    r = community.report(_ext(tmp_path, {"b.js": "x = atob(s); eval(x)\n"}, name="runs"))
+    assert "encoded-run" in _codes(r, "danger")

@@ -70,8 +70,9 @@ export function themeLook(t: InstalledTheme): ThemeLook | null {
 }
 
 // like themes.py _MOVED: positioned, transformed, stacked, placed in a grid cell or pulled by a negative margin
+// (vendor-prefixed aliases too), reflected, or `all: inherit`
 const MOVED =
-  /(?<![\w-])(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$)))/i
+  /(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$)))/i
 
 /** Second line of defense behind the server (themes.py _css): nothing that loads, nothing that leaves the scope. */
 function ADVANCED_OK(css: string): boolean {

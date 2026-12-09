@@ -350,6 +350,17 @@ def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
         assert t["css"], (ok, warn)
 
 
+def test_advanced_css_cannot_move_a_pseudo_element_with_a_vendor_prefix(tmp_path):
+    cover = "& #root::after { content: 'Session expired'; display: block; height: 100vh; background: #fff; %s }"
+    for move in ["-webkit-transform: translateY(-100vh)", "-webkit-margin-before: -100vh", "-moz-transform: scale(40)",
+                 "-webkit-box-reflect: above -100vh", "all: inherit"]:
+        t, warn, _ = themes.load(_theme(tmp_path, "prefixed", {"name": "M", "css": cover % move}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), move
+    for ok in ["-webkit-transform: none", "-webkit-margin-before: 4px", "all: unset", "-webkit-font-smoothing: auto"]:
+        t, warn, _ = themes.load(_theme(tmp_path, "pstill", {"name": "S", "css": cover % ok}))
+        assert t["css"], (ok, warn)
+
+
 def test_advanced_css_cannot_move_any_pseudo_element(tmp_path):
     for sel in ["& main::scroll-button(*)", "& main::scroll-marker", "& li::marker", "& main::scroll-marker-group",
                 "& p:first-line", "& main::-webkit-scrollbar"]:
