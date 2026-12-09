@@ -1426,6 +1426,20 @@ def test_a_lone_inch_mark_in_a_csv_header_does_not_hide_its_semicolons(tmp_path)
         m.guessDelimiter('"Nom\\ncomplet";"Ville";"Pays"\\nA,B,C,D', 'a.csv')]""")
     assert out == [";", ";", ";"]
 
+
+def test_an_inch_mark_before_a_quoted_csv_header_cell_does_not_hide_its_commas(tmp_path):
+    """The quoted text was cut by a regex that took 5" for an opening quote: the commas up to the next quote went."""
+    src = (WEB / "features" / "files" / "rich.tsx").read_text(encoding="utf-8")
+    part = src[src.index("function guessDelimiter("):src.index("const ROWS_STEP")]
+    (tmp_path / "mod.ts").write_text("const extOf = (n: string) => n.split('.').pop()\nexport " + part, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "mod.ts", """return [
+        m.guessDelimiter('id,size 5",h3,h4,"x;y;z"\\n1,2,3,4,5', 'a.csv'),
+        m.guessDelimiter('a,b 5",c\\n1,2,3', 'a.csv'),
+        m.guessDelimiter('"a;b";c;d\\n1;2;3', 'a.csv'),
+        m.guessDelimiter('"a ""x;y"", z";b;c\\r\\n1;2;3', 'a.csv'),
+        m.guessDelimiter('a|b|c', 'a.csv')]""")
+    assert out == [",", ",", ";", ";", "|"]
+
 def test_a_pdf_page_keeps_its_picture_when_the_sharper_one_fails_after_a_zoom():
     src = (WEB / "features" / "files" / "pdfPages.tsx").read_text(encoding="utf-8")
     assert "const failed = src !== null && failedUrl === src" in src     # not the address wanted after the zoom
