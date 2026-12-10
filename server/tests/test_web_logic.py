@@ -622,6 +622,16 @@ def test_the_space_office_pauses_what_cannot_be_seen():
     assert "> CALM_ABOVE" in src and "calm={calm}" in src
     css = (WEB / "styles" / "globals.css").read_text(encoding="utf-8")
     assert ".mx-wait, .mx-wait * { animation-play-state: paused !important; }" in css
+def test_a_long_project_name_never_widens_its_space_bay():
+    """The bay is w-fit: a wall sized by its sign made a long project name widen the bay (half of it empty, one bay a
+    row) and the sign's max-w-[60%] never cut the name. The wall takes the floor's width instead."""
+    src = (WEB / "features" / "agents" / "OfficeFuture.tsx").read_text(encoding="utf-8")
+    bay = src[src.index("function Bay("):]
+    assert "'relative w-fit max-w-full border-2'" in bay
+    wall = bay[bay.index("<Wall"):bay.index("sign={")]
+    assert re.search(r"className=\{cn\('w-0 min-w-full'", wall)
+
+
 def test_the_demo_server_knows_the_phone_notifications(tmp_path):
     """The demo server (screenshots, UI checks): a phone registered, `push` kept at creation and by PATCH (with
     favorite and effort), so the per-session switch shows as on the real server."""
