@@ -851,6 +851,8 @@ def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict 
                     raise CronError(f"changed since {if_updated} (now {cur.get('updated')}): read it again "
                                     "(maxxing cron show)", "changed")
                 merged = {**DEFAULTS, **cur, **{k: v for k, v in fields.items() if k in DEFAULTS}}
+                if str(fields.get("schedule") or "").strip() and "once_at" not in fields:
+                    merged["once_at"] = ""             # a new schedule alone turns a one-time job into a repeating one
                 j = _clean(merged)
                 j.update(id=cid, created=cur.get("created", time.time()), updated=time.time())
                 new = {**cur, **{k: j[k] for k in _STORED}}
