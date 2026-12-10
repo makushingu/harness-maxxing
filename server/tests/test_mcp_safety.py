@@ -465,7 +465,9 @@ def test_write_cfg_escapes_a_lone_surrogate_instead_of_failing(env):  # noqa: F8
                                   ["mcp-remote", "https://mcp.example.com/mcp;token=letmein42"],
                                   ["server", "-p", "P@ssw0rd!"],
                                   ["curl-mcp", "-u", "bob:hunter2"],
-                                  ["curl-mcp", "--user=bob:hunter2"]])
+                                  ["curl-mcp", "--user=bob:hunter2"],
+                                  ["curl-mcp", "-su", "bob:hunter2"], ["curl-mcp", "-sSu", "bob:hunter2"],
+                                  ["curl-mcp", "-sSubob:hunter2"]])
 def test_secret_argument_forms_are_masked_and_blanked(args):
     from maxxing.engines import claude_mcp as m
     pub = m._public({"type": "stdio", "command": "npx", "args": args})
@@ -476,6 +478,7 @@ def test_secret_argument_forms_are_masked_and_blanked(args):
 @pytest.mark.parametrize("args", [["server", "-p", "8080"], ["docker", "run", "-p", "127.0.0.1:8080:80/tcp", "img"],
                                   ["npx", "-p", "@scope/pkg", "x"], ["server", "-p", "./config"], ["server", "-p8080"],
                                   ["server", "-profile"], ["curl-mcp", "-u", "bob"], ["srv", "-u", "bob:${PASS}"],
+                                  ["curl-mcp", "-sSu", "bob"], ["curl-mcp", "-sSubob"],
                                   ["mcp-remote", "https://mcp.example.com/mcp"], ["srv", "--header=Content-Type: text/plain"]])
 def test_plain_argument_forms_are_kept(args):
     from maxxing.engines import claude_mcp as m

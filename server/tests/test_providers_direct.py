@@ -64,6 +64,17 @@ def test_the_chat_list_of_a_vendor_engine_adds_its_own_api(fresh, monkeypatch):
                                                                "mistral/devstral-2512"]
 
 
+def test_a_catalogue_entry_with_odd_pricing_does_not_break_the_list(fresh, monkeypatch):
+    import io
+    body = json.dumps({"data": [{"id": "a/b", "pricing": "free"}, {"id": "c/d", "pricing": None},
+                                {"id": "e/f", "pricing": {"prompt": "0", "completion": "0"}}]}).encode()
+    monkeypatch.setattr(providers.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    monkeypatch.delitem(providers._cache, "catalog:openrouter", raising=False)   # noqa: SLF001
+    got = providers.catalog("openrouter")
+    assert [(m["id"], m["free"]) for m in got] == [("openrouter/a/b", False), ("openrouter/c/d", False),
+                                                   ("openrouter/e/f", True)]
+
+
 def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     from maxxing import config, vault
     vault.put("MY_MISTRAL", "sk-mistral")

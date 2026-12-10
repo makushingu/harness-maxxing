@@ -56,9 +56,7 @@ def select_key(pid: str, name: str) -> dict:
     name = name.strip()
     if name and vault.get(name) is None:
         raise ValueError("no_key", f"No key named {name} in Settings -> Keys")
-    cur = dict(config.load_config().get("providers") or {})
-    cur[pid] = {**(cur.get(pid) or {}), "key": name}
-    config.update_config(providers=cur)
+    config.update_config(providers={pid: {"key": name}})   # merged under the config lock: only this entry changes
     bus.invalidate("engines")
     return p
 

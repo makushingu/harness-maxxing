@@ -117,7 +117,9 @@ def get(pid: str) -> dict | None:
 
 def chosen_key(cfg: dict, pid: str) -> str:
     """The name of the vault entry selected for a key provider ("" = none)."""
-    return str(((cfg.get("providers") or {}).get(pid) or {}).get("key") or "")
+    e = cfg.get("providers")
+    e = e.get(pid) if isinstance(e, dict) else None     # config.json edited by hand: a string is no selection
+    return str(e.get("key") or "") if isinstance(e, dict) else ""
 
 
 def key_value(cfg: dict, pid: str) -> str:
@@ -187,7 +189,9 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     out = {k: "" for k in (credentials() if drops is None else drops)}
     for p in for_engine(engine):
         if p["kind"] == "key" and p["id"] in need:
-            out[p["env"]] = key_value(cfg, p["id"])
+            v = key_value(cfg, p["id"])      # providers sharing a variable (an API and its plan): the one chosen wins
+            if v or not out.get(p["env"]):
+                out[p["env"]] = v
     via = engines.provider_of(model) if engines.caps(engine)["models"] != "provider" else ""
     p = get(via) if via else None
     through = getattr(mod, "through_provider", None)
@@ -295,7 +299,8 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
     got = []
     for m in data:
         if isinstance(m, dict) and isinstance(m.get("id"), str):
-            pr = m.get("pricing") or {}
+            pr = m.get("pricing")
+            pr = pr if isinstance(pr, dict) else {}      # an external answer: a price that is not an object is none
             free = m["id"].endswith(":free") or (str(pr.get("prompt")) == "0" and str(pr.get("completion")) == "0")
             got.append({"id": f"{pid}/{m['id']}", "name": str(m.get("name") or m["id"])[:120], "free": free})
     _cache["catalog:" + pid] = (time.time(), {"list": got})

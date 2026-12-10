@@ -215,6 +215,8 @@ PLAIN_SHORT_VALUE_RE = re.compile(r"(?:[\d.]+:)?\d+(?:-\d+)?(?::\d+(?:-\d+)?)?(?
                                   r"|[a-z]+(?:-[a-z]+)+|@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*(?:@[\w.^~-]+)?"
                                   r"|(?:\.{1,2}/|/|~/)\S*|[a-z][a-z0-9+.-]*://\S+")    # an address: judged by _url_secret
 USER_FLAGS = ("-u", "--user")           # curl-style -u user:password
+USER_GROUP_FLAG_RE = re.compile(r"-[a-zA-Z]+u")  # curl short options grouped with -u last: -su / -sSu user:password
+USER_GROUP_RE = re.compile(r"-[a-zA-Z]*u(.+)")  # same, the value glued: -sSubob:hunter2
 
 
 def _user_secret(v: str) -> bool:
@@ -259,6 +261,8 @@ def _secret_args(args: Any) -> list[bool]:
             secret = _user_secret(value)
         elif a[:2] == "-u" and len(a) > 2:                           # -ubob:hunter2 (curl)
             secret = _user_secret(a[2:])
+        elif (grouped := USER_GROUP_RE.fullmatch(a)) and _user_secret(grouped.group(1)):  # -sSubob:hunter2 (curl)
+            secret = True
         elif a[:2] in SHORT_SECRET_FLAGS and len(a) > 2 and not eq and not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", a[2:]):
             secret = not PLAIN_SHORT_VALUE_RE.fullmatch(a[2:]) and not _only_refs(a[2:])  # -pHunter2pw (not -profile)
         elif after == "env" or (eq and ENV_ARG_RE.match(name)):     # docker -e NAME=value, env NAME=value
@@ -278,7 +282,7 @@ def _secret_args(args: Any) -> list[bool]:
                                                                      or SECRET_FLAG_FULL_RE.match(a))
         after = ("header" if a in ("-H", "--header") else "env" if a in ("-e", "--env")
                  else "value" if value_flag else "short" if a in SHORT_SECRET_FLAGS
-                 else "user" if a in USER_FLAGS else "")
+                 else "user" if a in USER_FLAGS or USER_GROUP_FLAG_RE.fullmatch(a) else "")
     return out
 
 

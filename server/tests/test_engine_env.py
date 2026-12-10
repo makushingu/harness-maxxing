@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import threading
 import time
 
@@ -45,6 +46,14 @@ def test_codex_gets_only_the_key_of_its_models_provider(mx):
         assert k not in env                                   # Claude Code's sign-in, other providers: never
     env = _apply(BASE, providers.engine_env(cfg, "codex", "openrouter/openai/gpt-6"))
     assert env["OPENROUTER_API_KEY"] == "sk-or" and "OPENAI_API_KEY" not in env
+
+
+def test_a_plan_without_a_key_does_not_erase_the_key_of_its_api_sharing_the_variable(mx):
+    cfg = _keys(mx, zai=("MY_ZAI", "zai-secret"), minimax=("MY_MM", "mm-secret"))
+    env = providers.engine_env(cfg, "maxxing-code", "")       # no model (a question on the side): every key provider
+    assert env["ZHIPU_API_KEY"] == "zai-secret" and env["MINIMAX_API_KEY"] == "mm-secret"
+    cfg = _keys(mx, **{"zai-coding-plan": ("MY_ZAI_PLAN", "zai-plan")})
+    assert providers.engine_env(cfg, "maxxing-code", "")["ZHIPU_API_KEY"] == "zai-plan"
 
 
 def test_a_key_not_selected_is_never_taken_even_if_exposed(mx):
@@ -151,6 +160,55 @@ def test_one_function_selects_a_providers_key_for_the_api_and_the_cli(client, mx
     assert rc == 0 and providers.chosen_key(config.load_config(), "openrouter") == "MY_OR" and calls == [("engines",)]
     rc = cmd_engines._handler(argparse.Namespace(engines_cmd="provider", provider="nope", key=""))
     assert rc == 2 and "Unknown key provider" in capsys.readouterr().err
+
+
+def test_a_providers_entry_edited_into_a_string_is_no_key_and_no_error(client, mx):
+    vault.put("MY_OR", "sk-or")
+    cfg = config.load_config()
+    cfg["providers"] = {"openrouter": "MY_OR"}                # config.json edited by hand
+    config.save_config(cfg)
+    assert providers.chosen_key(cfg, "openrouter") == "" and not providers.connected(cfg, "openrouter")
+    assert providers.engine_env(cfg, "codex", "openrouter/openai/gpt-6")["OPENROUTER_API_KEY"] == ""
+    r = client.get("/api/providers")
+    assert r.status_code == 200 and next(p for p in r.json()["providers"] if p["id"] == "openrouter")["key"] == ""
+    assert client.put("/api/providers/openrouter", json={"key": "MY_OR"}).status_code == 200
+    assert providers.chosen_key(config.load_config(), "openrouter") == "MY_OR"
+
+
+def test_two_keys_selected_at_once_both_stay(mx, monkeypatch):
+    from maxxing.api import providers as api
+    vault.put("K_OR", "sk-or")
+    vault.put("K_OA", "sk-oa")
+    api.select_key("openrouter", "K_OR")
+    barrier, seen, real, cleared = threading.Barrier(2), threading.local(), config.load_config, threading.Event()
+
+    def load(*a, **k):                     # both read the config before either writes; the clearing one writes first
+        cfg = real(*a, **k)
+        if getattr(seen, "pid", "") and not getattr(seen, "done", False) \
+                and sys._getframe(1).f_code.co_name in ("select_key", "update_config"):  # the read written back
+            seen.done = True
+            try:
+                barrier.wait(timeout=1)
+            except threading.BrokenBarrierError:
+                pass
+            if seen.pid == "openai":
+                cleared.wait(timeout=5)
+        return cfg
+
+    def run(pid, name):
+        seen.pid = pid
+        api.select_key(pid, name)
+        if pid == "openrouter":
+            cleared.set()
+
+    monkeypatch.setattr(config, "load_config", load)
+    ts = [threading.Thread(target=run, args=a) for a in (("openrouter", ""), ("openai", "K_OA"))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    cfg = real()
+    assert providers.chosen_key(cfg, "openrouter") == "" and providers.chosen_key(cfg, "openai") == "K_OA"
 
 
 def test_the_sidebar_names_what_pays_codex(mx):

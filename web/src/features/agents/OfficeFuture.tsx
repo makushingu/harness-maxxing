@@ -257,13 +257,14 @@ function Bay({ project, agents, index, layout, s, phone, onStart, focus, calm, f
       data-project={project}
     >
       <DropBar side={dnd.side} vertical={false} />
-      {/* The wall is the handle that moves the bay. */}
+      {/* The wall is the handle that moves the bay. Its width follows the floor (w-0 min-w-full): a long project
+          name is cut by the sign instead of widening the bay. */}
       <Wall
         s={s}
         color={c}
         seed={hash(project)}
         handle={{ ...dnd.source, title: dnd.on ? t('agents.layout.dragProject') : undefined }}
-        className={cn(dnd.on && 'cursor-grab active:cursor-grabbing')}
+        className={cn('w-0 min-w-full', dnd.on && 'cursor-grab active:cursor-grabbing')}
         sign={
           <>
             {emoji && <span aria-hidden>{emoji}</span>}
