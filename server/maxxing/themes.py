@@ -332,23 +332,30 @@ def _mode_tokens(raw: Any, mode: str, warn: list[str]) -> dict[str, str]:
         out[name] = val
     # readable text: a pair below its minimum loses the theme's values (back to the built-in ones), then the
     # surface levels if the built-in text is still unreadable on them
-    for fg, bg, need in PAIRS:
-        eff = _effective(mode, out)
-        c = contrast(eff[fg], eff[bg], eff.get("sidebar"))
-        if c is None or c >= need:
-            continue
-        dropped = [k for k in (fg, bg) if k in out]
-        for k in dropped:
-            out.pop(k)
-        eff = _effective(mode, out)
-        c2 = contrast(eff[fg], eff[bg], eff.get("sidebar"))
-        if c2 is not None and c2 < need:
-            lv = [k for k in out if k in _LEVELS[mode]]
-            for k in lv:
+    # a later pair may drop a value an earlier pair was checked with: check again until nothing drops
+    again = True
+    while again:
+        again = False
+        for fg, bg, need in PAIRS:
+            eff = _effective(mode, out)
+            c = contrast(eff[fg], eff[bg], eff.get("sidebar"))
+            if c is None or c >= need:
+                continue
+            dropped = [k for k in (fg, bg) if k in out]
+            for k in dropped:
                 out.pop(k)
-            dropped += lv
-        warn.append(f"{mode}: {fg} on {bg} reads badly (contrast {c:.1f}, needs {need:g}): "
-                    f"{', '.join(dropped) or 'nothing'} back to the built-in value")
+            eff = _effective(mode, out)
+            c2 = contrast(eff[fg], eff[bg], eff.get("sidebar"))
+            if c2 is not None and c2 < need:
+                lv = [k for k in out if k in _LEVELS[mode]]
+                for k in lv:
+                    out.pop(k)
+                dropped += lv
+            again = again or bool(dropped)
+            msg = (f"{mode}: {fg} on {bg} reads badly (contrast {c:.1f}, needs {need:g}): "
+                   f"{', '.join(dropped) or 'nothing'} back to the built-in value")
+            if msg not in warn:
+                warn.append(msg)
     return out
 
 
