@@ -527,14 +527,45 @@ def commit(repo: Path, message: str, paths: list[str] | None = None) -> dict:
     return {"sha": _git(repo, "rev-parse", "HEAD").strip(), **repo_head(repo)}
 
 
+_AUTH_FAILED = re.compile(r"Authentication failed|could not read (Username|Password)|terminal prompts disabled|"
+                          r"Permission to .* denied|Invalid username or password|returned error: 40[13]", re.I)
+
+
+def _push_tokens(repo: Path) -> list[str]:
+    """GitHub tokens of Settings -> Keys to push with when the repository's own credentials fail: only for an https
+    remote `origin` on github.com (an SSH remote has its own key, a token would not reach it)."""
+    from . import gitview
+    url = _run(repo, "remote", "get-url", "origin", check=False).stdout.strip()
+    full = gitview.github_name(url) if url.lower().startswith("https://") else None
+    try:
+        return gitview._repo_tokens(full) if full else []
+    except Exception:                                   # the vault unreadable: the first error is the answer
+        return []
+
+
 def push(repo: Path) -> dict:
+    """The repository's own credentials first, else each GitHub token of Settings -> Keys (passed as an http header
+    in the environment, never on the command line nor written into the repository's config)."""
     head = repo_head(repo)
     if not head["branch"]:
         raise GitError(400, "detached", "not on a branch: create a branch first")
-    if head["upstream"]:
-        _git(repo, "push", write=True, timeout=WRITE_TIMEOUT)
-    else:
-        _git(repo, "push", "-u", "origin", f"HEAD:refs/heads/{head['branch']}", write=True, timeout=WRITE_TIMEOUT)
+    args = ("push",) if head["upstream"] else ("push", "-u", "origin", f"HEAD:refs/heads/{head['branch']}")
+    try:
+        _git(repo, *args, write=True, timeout=WRITE_TIMEOUT)
+    except GitError as first:
+        if not _AUTH_FAILED.search(first.message):
+            raise                                       # refused (hook, not fast-forward): a token changes nothing
+        from .cmd_core import auth_header
+        for tok in _push_tokens(repo):
+            env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraHeader",
+                   "GIT_CONFIG_VALUE_0": auth_header(tok), "GIT_ASKPASS": "true"}
+            try:
+                _git(repo, *args, env=env, write=True, timeout=WRITE_TIMEOUT)
+                break
+            except GitError:
+                continue
+        else:
+            raise first
     return repo_head(repo)
 
 

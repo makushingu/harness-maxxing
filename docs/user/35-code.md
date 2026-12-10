@@ -55,7 +55,8 @@ At the bottom of each repository block:
 - **Open a pull request** (GitHub only): pushes first if needed, then opens it against the default branch, titled
   after the commits; it then shows as the repository's badge with its checks.
 - Your repository's hooks run as usual (a `commit-msg` or `pre-push` hook can refuse). Push and pull requests use
-  the repository's own credentials, else a GitHub token of **Settings → Keys** that can write.
+  the repository's own credentials; when they are refused (an `https://github.com` remote), each GitHub token of
+  **Settings → Keys** is tried, passed to git for that push only (never written into the repository).
 
 Claude never commits or pushes through these buttons: they only run when you click them.
 

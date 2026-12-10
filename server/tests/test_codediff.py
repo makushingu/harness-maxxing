@@ -543,3 +543,29 @@ def test_restoring_a_renamed_dangling_link(repo, tmp_path):
     res = codediff.restore(repo, pre)
     assert os.path.islink(repo / "link") and not os.path.lexists(repo / "link2")
     assert codediff.restore(repo, pre)["undo"] != res["undo"]
+
+
+def test_push_falls_back_on_a_github_token_only_when_credentials_are_refused(repo, monkeypatch):
+    calls = []
+
+    def fake_git(r, *args, env=None, **kw):
+        calls.append(env)
+        if len(calls) == 1:
+            raise codediff.GitError(400, "git_failed", "fatal: could not read Username for 'https://github.com'")
+        return ""
+    monkeypatch.setattr(codediff, "repo_head", lambda r, counts=True: {"branch": "main", "upstream": "origin/main"})
+    monkeypatch.setattr(codediff, "_git", fake_git)
+    monkeypatch.setattr(codediff, "_push_tokens", lambda r: ["tok-a"])
+    codediff.push(repo)
+    assert calls[0] is None and calls[1]["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraHeader"
+    assert "tok-a" not in calls[1]["GIT_CONFIG_VALUE_0"]          # base64 in the header, never the bare token
+
+    calls.clear()
+
+    def refused(r, *args, env=None, **kw):
+        calls.append(env)
+        raise codediff.GitError(400, "git_failed", "! [rejected] main -> main (non-fast-forward)")
+    monkeypatch.setattr(codediff, "_git", refused)
+    with pytest.raises(codediff.GitError):
+        codediff.push(repo)
+    assert len(calls) == 1                                         # a refusal that is not about credentials: no retry
