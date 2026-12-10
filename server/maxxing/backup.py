@@ -483,20 +483,49 @@ def _is_patch(rel: str) -> bool:
     return rel.startswith("customizations/") and rel.endswith(".patch")
 
 
+_HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+_GIT_HEADER = re.compile(rb"(?:diff --git |index |--- |\+\+\+ |(?:old|new|deleted file|new file) mode |(?:dis)?similarity "
+                         rb"index |(?:rename|copy) (?:from|to) |Binary files |\\ )|---\Z|-- \Z")
+
+
 def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
-    """A unified diff -> (its head: message and why, everything before the first `diff --git`; the lines its hunks
-    add). Not a diff: all of it is the head."""
+    """A unified diff -> (its head: every line outside its hunks that is not a git header - the message and why,
+    wherever they quote a `diff --git` line; the lines its hunks add). Hunks are read by their counts, binary data
+    is skipped. Not a diff: all of it is the head."""
     lines = data.split(b"\n")
-    first = next((i for i, line in enumerate(lines) if line.startswith(b"diff --git ")), len(lines))
-    out, hunk = [], False
-    for line in lines[first:]:
+    if not any(line.startswith(b"diff --git ") for line in lines):
+        return data, b""
+    head, out = [], []
+    old = new = 0
+    diff = binary = False
+    for line in lines:
+        if old > 0 or new > 0:                   # inside a hunk
+            if line.startswith(b"+"):
+                new -= 1
+                out.append(line[1:])
+                continue
+            if line.startswith(b"-"):
+                old -= 1
+                continue
+            if line.startswith(b" ") or line == b"":
+                old, new = old - 1, new - 1
+                continue
+            if line.startswith(b"\\"):
+                continue
+            old = new = 0                        # not a hunk line: read below
         if line.startswith(b"diff --git "):
-            hunk = False
-        elif line.startswith(b"@@"):
-            hunk = True
-        elif hunk and line.startswith(b"+"):
-            out.append(line[1:])
-    return b"\n".join(lines[:first]), b"\n".join(out)
+            diff, binary = True, False
+        elif binary:
+            continue
+        elif diff and (m := _HUNK.match(line)):
+            old, new = (int(n) if n is not None else 1 for n in m.groups())
+            continue
+        elif diff and line == b"GIT binary patch":
+            binary = True
+            continue
+        if not (diff and _GIT_HEADER.match(line)):
+            head.append(line)
+    return b"\n".join(head), b"\n".join(out)
 
 
 def scan(files: dict[str, bytes]) -> list[dict]:

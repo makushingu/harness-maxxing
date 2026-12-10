@@ -143,6 +143,17 @@ def test_a_product_patch_is_scanned_on_the_lines_it_adds():
     assert backup.scan({"customizations/0004-notes.patch": plain})[0]["kinds"] == ["GitHub token", "password"]
 
 
+def test_a_product_patch_message_quoting_a_diff_is_still_scanned():
+    """A Why: quoting a `diff --git` line cut the head there: the rest of the message escaped the scanner."""
+    why = "Why: pasted diff:\ndiff --git a/n b/n\nthe admin password: Hunter2xyz9"
+    noted = _patch(("server/maxxing/app.py", "+x = 1"), why=why)
+    assert backup.scan({"customizations/0001-custom-x.patch": noted})[0]["kinds"] == ["password"]
+    fake = " password: Hunter2xyz9\n-ghp_" + "x" * 36 + "\n\\ No newline at end of file\n+x = 1"
+    tail = "diff --git a/w.png b/w.png\nGIT binary patch\nliteral 4\nLcmZ?wbmeM0X+-\n\nliteral 0\nHcmV?d00001\n\n"
+    clean = _patch(("server/tests/test_login.py", fake), why=why.replace("password: Hunter2xyz9", "ok")).replace(
+        b"-- \n", tail.encode() + b"-- \n")
+    assert backup.scan({"customizations/0002-custom-y.patch": clean}) == []
+
 
 def test_collect_whitelist(ws):
     files = backup.collect()
