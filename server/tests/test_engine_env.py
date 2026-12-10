@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import threading
 import time
 
@@ -172,6 +173,42 @@ def test_a_providers_entry_edited_into_a_string_is_no_key_and_no_error(client, m
     assert r.status_code == 200 and next(p for p in r.json()["providers"] if p["id"] == "openrouter")["key"] == ""
     assert client.put("/api/providers/openrouter", json={"key": "MY_OR"}).status_code == 200
     assert providers.chosen_key(config.load_config(), "openrouter") == "MY_OR"
+
+
+def test_two_keys_selected_at_once_both_stay(mx, monkeypatch):
+    from maxxing.api import providers as api
+    vault.put("K_OR", "sk-or")
+    vault.put("K_OA", "sk-oa")
+    api.select_key("openrouter", "K_OR")
+    barrier, seen, real, cleared = threading.Barrier(2), threading.local(), config.load_config, threading.Event()
+
+    def load(*a, **k):                     # both read the config before either writes; the clearing one writes first
+        cfg = real(*a, **k)
+        if getattr(seen, "pid", "") and not getattr(seen, "done", False) \
+                and sys._getframe(1).f_code.co_name in ("select_key", "update_config"):  # the read written back
+            seen.done = True
+            try:
+                barrier.wait(timeout=1)
+            except threading.BrokenBarrierError:
+                pass
+            if seen.pid == "openai":
+                cleared.wait(timeout=5)
+        return cfg
+
+    def run(pid, name):
+        seen.pid = pid
+        api.select_key(pid, name)
+        if pid == "openrouter":
+            cleared.set()
+
+    monkeypatch.setattr(config, "load_config", load)
+    ts = [threading.Thread(target=run, args=a) for a in (("openrouter", ""), ("openai", "K_OA"))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    cfg = real()
+    assert providers.chosen_key(cfg, "openrouter") == "" and providers.chosen_key(cfg, "openai") == "K_OA"
 
 
 def test_the_sidebar_names_what_pays_codex(mx):
