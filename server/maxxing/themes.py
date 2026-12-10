@@ -158,7 +158,8 @@ def _clean(kind: str, name: str, v: Any) -> str | None:
     if kind == SHADOW:
         if low == "none":
             return "none"
-        if not re.fullmatch(r"[0-9a-z.,%\s()/#+-]+", low) or not set(re.findall(r"[a-z]+", low)) <= _SHADOW_WORDS:
+        words = re.findall(r"[a-z]+", re.sub(r"#[0-9a-f]{3,8}\b", "", low))     # a hex color is no word (#e5e5e5)
+        if not re.fullmatch(r"[0-9a-z.,%\s()/#+-]+", low) or not set(words) <= _SHADOW_WORDS:
             return None
         depth = 0                       # an open "(" would swallow the rest of the theme's rules
         for c in low:
