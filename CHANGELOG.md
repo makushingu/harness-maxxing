@@ -45,6 +45,7 @@ Fixed:
 - **No more dots on every app on a computer.** The Apps panel marked each app of the sidebar with a blue dot, read as an unread notification; it is gone (the app's menu says whether it is in the sidebar), and the real counters (agents, Team, notifications) now show there as on a phone.
 - **Short session titles in the tabs bar.** A tab whose title has one or two letters kept the width of a long one, with an empty gap after its cross; it is now as wide as its content.
 - **A new schedule turns a one-time job into a repeating one.** `maxxing cron edit ID --schedule "0 9 * * *"` (or `maxxing agents cron AGENT --job ID --schedule`) on a job set to run once printed `changed: schedule` but kept the date and threw the schedule away. The job now repeats on the schedule you give.
+- **A theme can no longer leave unreadable text.** When a theme's text color failed on one surface (the sidebar) after passing on another (the background), only the text color went back to the built-in one, leaving the built-in text on the theme's background (for example dark on dark). Every pair is now checked again until all read well.
 
 ## 2.1.1 - 2026-12-06
 
