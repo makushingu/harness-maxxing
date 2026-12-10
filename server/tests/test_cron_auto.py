@@ -336,6 +336,18 @@ def test_once_at_out_of_range_is_a_clean_error(org, client):
     assert crons.create_job({"name": "Ok", "command": "true", "once_at": soon})["once_at"] == soon
 
 
+def test_a_new_schedule_alone_turns_a_one_time_job_into_a_repeating_one(org, client):
+    when = dt.datetime.fromtimestamp(time.time() + 1800, crons.tz()).strftime("%Y-%m-%dT%H:%M")
+    j = crons.create_job({"name": "Once", "command": "true", "once_at": when})
+    j2 = crons.update_job(j["id"], {"schedule": "0 9 * * *"})       # `maxxing cron edit ID --schedule ...`
+    assert j2["schedule"] == "0 9 * * *" and j2["once_at"] == "" and not j2["once_ts"]
+    k = crons.create_job({"name": "Once 2", "command": "true", "once_at": when})
+    r = client.patch(f"/api/crons/{k['id']}", json={"schedule": "30 8 * * 1"})
+    assert r.status_code == 200 and (r.json()["schedule"], r.json()["once_at"]) == ("30 8 * * 1", "")
+    both = crons.update_job(k["id"], {"schedule": "0 9 * * *", "once_at": when})   # both given: the date wins
+    assert (both["schedule"], both["once_at"]) == ("", when)
+
+
 def test_one_time_job_fires_once_then_is_disabled(org, monkeypatch):
     when = dt.datetime.fromtimestamp(time.time() + 1800, crons.tz()).strftime("%Y-%m-%dT%H:%M")
     j = crons.create_job({"name": "Remind me", "command": "echo hey", "once_at": when, "notify": "never"})
