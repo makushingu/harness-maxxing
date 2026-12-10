@@ -117,7 +117,9 @@ def get(pid: str) -> dict | None:
 
 def chosen_key(cfg: dict, pid: str) -> str:
     """The name of the vault entry selected for a key provider ("" = none)."""
-    return str(((cfg.get("providers") or {}).get(pid) or {}).get("key") or "")
+    e = cfg.get("providers")
+    e = e.get(pid) if isinstance(e, dict) else None     # config.json edited by hand: a string is no selection
+    return str(e.get("key") or "") if isinstance(e, dict) else ""
 
 
 def key_value(cfg: dict, pid: str) -> str:

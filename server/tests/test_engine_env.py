@@ -161,6 +161,19 @@ def test_one_function_selects_a_providers_key_for_the_api_and_the_cli(client, mx
     assert rc == 2 and "Unknown key provider" in capsys.readouterr().err
 
 
+def test_a_providers_entry_edited_into_a_string_is_no_key_and_no_error(client, mx):
+    vault.put("MY_OR", "sk-or")
+    cfg = config.load_config()
+    cfg["providers"] = {"openrouter": "MY_OR"}                # config.json edited by hand
+    config.save_config(cfg)
+    assert providers.chosen_key(cfg, "openrouter") == "" and not providers.connected(cfg, "openrouter")
+    assert providers.engine_env(cfg, "codex", "openrouter/openai/gpt-6")["OPENROUTER_API_KEY"] == ""
+    r = client.get("/api/providers")
+    assert r.status_code == 200 and next(p for p in r.json()["providers"] if p["id"] == "openrouter")["key"] == ""
+    assert client.put("/api/providers/openrouter", json={"key": "MY_OR"}).status_code == 200
+    assert providers.chosen_key(config.load_config(), "openrouter") == "MY_OR"
+
+
 def test_the_sidebar_names_what_pays_codex(mx):
     from maxxing.engines import codex
     config.update_config(engine="codex")
