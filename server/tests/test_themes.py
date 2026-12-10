@@ -74,6 +74,17 @@ def test_unreadable_text_goes_back_to_the_built_in_values(tmp_path):
     assert sum("reads badly" in w for w in warn) >= 2
 
 
+def test_a_pair_is_checked_again_when_a_later_pair_drops_its_partner(tmp_path):
+    # foreground on background passes, then foreground on the built-in sidebar fails and drops foreground: the
+    # built-in dark text would be left on the theme's #111 background
+    d = _theme(tmp_path, "night", {"name": "Night", "light": {"foreground": "#ffffff", "background": "#111111"}})
+    t, warn, _ = themes.load(d)
+    eff = themes._effective("light", t["light"])
+    for fg, bg, need in themes.PAIRS:
+        assert themes.contrast(eff[fg], eff[bg], eff.get("sidebar")) >= need, (fg, bg, t["light"])
+    assert len(warn) == len(set(warn))
+
+
 def test_colors_are_parsed_for_the_contrast():
     assert themes.contrast("#000", "#fff") > 20
     assert round(themes.contrast("oklch(1 0 0)", "rgb(0 0 0)"), 0) == 21
