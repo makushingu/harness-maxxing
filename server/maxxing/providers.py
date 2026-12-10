@@ -187,7 +187,9 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     out = {k: "" for k in (credentials() if drops is None else drops)}
     for p in for_engine(engine):
         if p["kind"] == "key" and p["id"] in need:
-            out[p["env"]] = key_value(cfg, p["id"])
+            v = key_value(cfg, p["id"])      # providers sharing a variable (an API and its plan): the one chosen wins
+            if v or not out.get(p["env"]):
+                out[p["env"]] = v
     via = engines.provider_of(model) if engines.caps(engine)["models"] != "provider" else ""
     p = get(via) if via else None
     through = getattr(mod, "through_provider", None)

@@ -47,6 +47,14 @@ def test_codex_gets_only_the_key_of_its_models_provider(mx):
     assert env["OPENROUTER_API_KEY"] == "sk-or" and "OPENAI_API_KEY" not in env
 
 
+def test_a_plan_without_a_key_does_not_erase_the_key_of_its_api_sharing_the_variable(mx):
+    cfg = _keys(mx, zai=("MY_ZAI", "zai-secret"), minimax=("MY_MM", "mm-secret"))
+    env = providers.engine_env(cfg, "maxxing-code", "")       # no model (a question on the side): every key provider
+    assert env["ZHIPU_API_KEY"] == "zai-secret" and env["MINIMAX_API_KEY"] == "mm-secret"
+    cfg = _keys(mx, **{"zai-coding-plan": ("MY_ZAI_PLAN", "zai-plan")})
+    assert providers.engine_env(cfg, "maxxing-code", "")["ZHIPU_API_KEY"] == "zai-plan"
+
+
 def test_a_key_not_selected_is_never_taken_even_if_exposed(mx):
     cfg = config.load_config()                                # nothing selected in Settings -> Providers
     env = _apply(BASE, providers.engine_env(cfg, "codex", "gpt-6"))
