@@ -267,7 +267,8 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
     got = []
     for m in data:
         if isinstance(m, dict) and isinstance(m.get("id"), str):
-            pr = m.get("pricing") or {}
+            pr = m.get("pricing")
+            pr = pr if isinstance(pr, dict) else {}      # an external answer: a price that is not an object is none
             free = m["id"].endswith(":free") or (str(pr.get("prompt")) == "0" and str(pr.get("completion")) == "0")
             got.append({"id": f"{pid}/{m['id']}", "name": str(m.get("name") or m["id"])[:120], "free": free})
     _cache["catalog:" + pid] = (time.time(), {"list": got})
