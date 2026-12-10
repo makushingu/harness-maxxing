@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Crons: `update_job` with `schedule` but no `once_at` on a one-time job kept the stored `once_at`, and `_clean` then blanked `schedule` (no error). A non-empty `schedule` given alone now clears `once_at`; both given: `once_at` still wins.
 - Code: `codediff.push` falls back on `gitview._repo_tokens` (http.extraHeader in `GIT_CONFIG_*`, `GIT_ASKPASS=true`) only when the plain push fails on credentials (`_AUTH_FAILED`) and `origin` is an https github.com remote; a refusal (hook, non-fast-forward) is raised as is. Matches docs/user/35-code.md.
 - Agent rules: `agent_guard.check_rules` searched `match` only in `json.dumps(tool_input)`, where `"` and `\` are escaped: a rule containing either never matched. It now also searches the input's string values as written (`_strings`, nested dicts / lists), so existing rules keep matching. Newlines cannot occur (`agents.clean` folds whitespace). Test: `test_a_rule_with_a_quote_or_a_backslash_matches`.
 - Feed: `post(dedupe=, group=)` folded into an open group row kept only that row's own `dedupe`, so the folded key was posted again. The folded key is now stored in `hook_seen` (`hook = "dedupe:<source>"`, insert = atomic claim) and the dedupe check reads both; those rows are purged with old events (RETENTION_DAYS). Test: `test_dedupe_key_folded_into_a_group_is_kept`.
