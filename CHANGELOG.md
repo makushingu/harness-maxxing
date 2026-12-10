@@ -46,6 +46,7 @@ Fixed:
 - **Short session titles in the tabs bar.** A tab whose title has one or two letters kept the width of a long one, with an empty gap after its cross; it is now as wide as its content.
 - **A new schedule turns a one-time job into a repeating one.** `maxxing cron edit ID --schedule "0 9 * * *"` (or `maxxing agents cron AGENT --job ID --schedule`) on a job set to run once printed `changed: schedule` but kept the date and threw the schedule away. The job now repeats on the schedule you give.
 - **A theme can no longer leave unreadable text.** When a theme's text color failed on one surface (the sidebar) after passing on another (the background), only the text color went back to the built-in one, leaving the built-in text on the theme's background (for example dark on dark). Every pair is now checked again until all read well.
+- **Shadows with a hex color in a theme.** A theme shadow such as `0 4px 12px #e5e5e5` or `0 1px 2px #fff` was refused as "not a valid shadow" whenever its hex color had a letter in it; it now applies.
 
 ## 2.1.1 - 2026-12-06
 
