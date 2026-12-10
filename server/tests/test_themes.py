@@ -74,6 +74,13 @@ def test_unreadable_text_goes_back_to_the_built_in_values(tmp_path):
     assert sum("reads badly" in w for w in warn) >= 2
 
 
+def test_a_shadow_may_use_a_hex_color_with_letters():
+    for v in ("0 4px 12px #e5e5e5", "0 1px 2px #fff", "0 0 0 1px #0a0a0aCC, 0 8px 24px #00000040"):
+        assert themes._clean(themes.SHADOW, "shadow-pop", v) == v, v
+    for v in ("0 0 4px #e5e5e5url(x)", "0 0 4px #fffexpression(1)", "0 0 4px #abcdefabc"):
+        assert themes._clean(themes.SHADOW, "shadow-pop", v) is None, v
+
+
 def test_colors_are_parsed_for_the_contrast():
     assert themes.contrast("#000", "#fff") > 20
     assert round(themes.contrast("oklch(1 0 0)", "rgb(0 0 0)"), 0) == 21
