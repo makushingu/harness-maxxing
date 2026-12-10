@@ -1237,13 +1237,14 @@ def _keep_local_chains(data: bytes, dest: Path) -> tuple[bytes, bool]:
         local = json.loads(dest.read_text()) if dest.is_file() else {}
     except (OSError, ValueError, RecursionError):
         local = {}
-    here = {t.get("id"): t for t in (local.get("tasks") if isinstance(local, dict) else None) or []
-            if isinstance(t, dict) and t.get("chain")}
+    # only text ids: a list or a dict in a hand-edited tasks.json is not hashable (it would stop the restore midway)
+    here = {t["id"]: t for t in (local.get("tasks") if isinstance(local, dict) else None) or []
+            if isinstance(t, dict) and t.get("chain") and isinstance(t.get("id"), str)}
     changed = False
     for t in d["tasks"]:
         if not isinstance(t, dict) or not t.get("chain"):
             continue
-        mine = here.get(t.get("id"))
+        mine = here.get(t["id"]) if isinstance(t.get("id"), str) else None
         if mine is None or any(mine.get(k) != t.get(k) for k in _CHAIN_KEYS):
             t["chain"] = False
             changed = True

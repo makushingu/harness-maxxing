@@ -143,6 +143,7 @@ def test_a_product_patch_is_scanned_on_the_lines_it_adds():
     assert backup.scan({"customizations/0004-notes.patch": plain})[0]["kinds"] == ["GitHub token", "password"]
 
 
+
 def test_collect_whitelist(ws):
     files = backup.collect()
     assert set(files) == {"CLAUDE.md", "memory.md", "projects/acme/CLAUDE.md",
@@ -894,6 +895,18 @@ def test_restore_on_a_server_in_use_never_chains_a_task_that_is_not_chained_here
     r = backup._apply({"tasks.json": json.dumps(pushed).encode()})
     got = {x["id"]: x.get("chain") for x in json.loads((ws / "tasks.json").read_text())["tasks"]}
     assert got == {"t1": True, "t2": False} and "tasks.json" in r["held"]["rules"]
+
+
+def test_restore_on_a_server_in_use_survives_a_task_id_that_is_not_text(ws, mx_state):
+    """A chained task whose id is a list or a dict (hand-edited tasks.json) is not hashable: it stopped the restore
+    midway. The files after it are written and that task comes back unchained."""
+    _in_use()
+    t = {"title": "Ship", "status": "todo", "topic_path": "projects/acme/topics/blog", "after": [], "chain": True}
+    (ws / "tasks.json").write_text(json.dumps({"version": 1, "projects": [], "tasks": [{**t, "id": {"x": 1}}]}))
+    pushed = {"version": 1, "projects": [], "tasks": [{**t, "id": ["t1"]}, {**t, "id": {"x": 1}}]}
+    backup._apply({"tasks.json": json.dumps(pushed).encode(), "zz/memory.md": b"x"})
+    assert (ws / "zz" / "memory.md").read_bytes() == b"x"
+    assert [x.get("chain") for x in json.loads((ws / "tasks.json").read_text())["tasks"]] == [False, False]
 
 
 def test_restore_on_a_server_in_use_through_a_linked_folder_or_new_settings_keeps_them_aside(ws, mx_state):
