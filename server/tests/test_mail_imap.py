@@ -724,3 +724,21 @@ def test_a_date_header_in_utc_is_read_as_utc_whatever_the_servers_zone(zone, mon
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_samples_read_before_a_check_are_not_kept_after_it(mx, monkeypatch):
+    import contextlib
+    store._samples.clear()
+    row = {"uid": 1, "from": {"email": "a@x.org"}, "auth_server": "mx.old", "received": 1.0}
+    store.remember("a", "INBOX", [row])
+    real = store.conn
+
+    @contextlib.contextmanager
+    def racing():                     # the query is done; a check lands before the reader stores its copy
+        with real() as c:
+            yield c
+        monkeypatch.setattr(store, "conn", real)
+        store.remember("a", "INBOX", [{**row, "uid": 2, "auth_server": "mx.new"}])
+    monkeypatch.setattr(store, "conn", racing)
+    assert store.auth_samples("a")[0][0] == "mx.old"
+    assert store.auth_samples("a")[0][0] == "mx.new"

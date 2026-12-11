@@ -202,11 +202,16 @@ SAMPLES_TTL_S = 30
 # the checks change them (remember, forget_*), which drop the entry
 _samples: dict[tuple[str, str], tuple[float, list[tuple[str, str, float | None]]]] = {}
 _samples_lock = threading.Lock()
+# (mail.db, account) -> how many times its samples were dropped: a read that started before a drop never stores its
+# (old) answer after it
+_samples_gen: dict[tuple[str, str], int] = {}
 
 
 def _drop_samples(account: str) -> None:
+    key = (str(path()), account)
     with _samples_lock:
-        _samples.pop((str(path()), account), None)
+        _samples.pop(key, None)
+        _samples_gen[key] = _samples_gen.get(key, 0) + 1
 
 
 def auth_samples(account: str) -> list[tuple[str, str, float | None]]:
@@ -216,6 +221,7 @@ def auth_samples(account: str) -> list[tuple[str, str, float | None]]:
     key = (str(path()), account)
     with _samples_lock:
         hit = _samples.get(key)
+        gen = _samples_gen.get(key, 0)
     if hit and time.monotonic() - hit[0] < SAMPLES_TTL_S:
         return list(hit[1])
     at = time.monotonic()
@@ -224,7 +230,8 @@ def auth_samples(account: str) -> list[tuple[str, str, float | None]]:
                          "AND auth_server IS NOT NULL ORDER BY uid DESC LIMIT ?", (account, AUTH_SAMPLES)).fetchall()
     out = [(r["auth_server"] or "", r["from_email"] or "", r["received"]) for r in rows]
     with _samples_lock:
-        _samples[key] = (at, out)
+        if _samples_gen.get(key, 0) == gen:
+            _samples[key] = (at, out)
     return list(out)
 
 
