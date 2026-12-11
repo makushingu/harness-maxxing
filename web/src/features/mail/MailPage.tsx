@@ -329,8 +329,10 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
 /** The rows of one list (a folder, a filter, a search, a page: a new list is a new mount). They rise in, staggered,
  *  when the list arrives; then a mail that leaves (archived, moved, deleted) fades out of the flow while the others
  *  slide into its place, and a mail that arrives (a check) slides in (lib/presence.ts). */
-function MessageRows({ rows, children }: { rows: MailSummary[]; children: (m: MailSummary) => React.ReactNode }) {
-  const intro = useEnter(true, 900)
+function MessageRows({ rows, rise, children }: { rows: MailSummary[]; rise: boolean; children: (m: MailSummary) => React.ReactNode }) {
+  // `rise` false: the same list mounted again (narrow, back from a message): its rows are there at once
+  const [rises] = React.useState(rise)
+  const intro = useEnter(true, 900) && rises
   const list = usePresence(rows, (m) => String(m.uid))
   const box = React.useRef<HTMLUListElement>(null)
   useFlip(
@@ -489,6 +491,19 @@ export default function MailPage() {
   // the rows kept from another mailbox or folder are only a picture: their uids mean other mails here (an action on
   // one would hit the message with that uid in the folder now open)
   const staleRows = msgs.isPlaceholderData && (shown.acc !== acc?.id || shown.folder !== folder)
+  // A new list starts at its top. The same list shown again (narrow: back from a message, the pane is a new mount)
+  // comes back where it was scrolled to, at once: its rows do not rise in again.
+  const [scrollEl, setScrollEl] = React.useState<HTMLDivElement | null>(null)
+  const listScroll = React.useRef({ key: shownKey, top: 0 })
+  const roseFor = React.useRef<string | null>(null)
+  React.useLayoutEffect(() => {
+    if (!scrollEl) return
+    if (listScroll.current.key !== shownKey) listScroll.current = { key: shownKey, top: 0 }
+    scrollEl.scrollTop = listScroll.current.top
+  }, [scrollEl, shownKey])
+  React.useEffect(() => {
+    roseFor.current = shownKey
+  }, [shownKey])
   // One pane at a time (narrow): the message slides in from the right, the list comes back from the left; not on the
   // page's first paint.
   const [paneMoved, setPaneMoved] = React.useState(false)
@@ -833,6 +848,10 @@ export default function MailPage() {
         className={cn('min-h-0 flex-1 overflow-y-auto transition-opacity duration-200', msgs.isPlaceholderData && 'opacity-60', staleRows && 'pointer-events-none')}
         aria-busy={msgs.isPlaceholderData || undefined}
         inert={staleRows || undefined}
+        ref={setScrollEl}
+        onScroll={(e) => {
+          if (listScroll.current.key === shownKey) listScroll.current.top = e.currentTarget.scrollTop
+        }}
       >
         {msgs.isLoading ? (
           <div className="mx-fade grid gap-2 p-3">
@@ -845,7 +864,7 @@ export default function MailPage() {
         ) : !rows.length ? (
           <EmptyState className="mx-fade" compact icon={Mail} title={query ? t('mail.noResult') : t('mail.noMessage')} />
         ) : (
-          <MessageRows key={shownKey} rows={rows}>
+          <MessageRows key={shownKey} rows={rows} rise={roseFor.current !== shownKey}>
             {(m) => (
               <Row
                 m={m}
