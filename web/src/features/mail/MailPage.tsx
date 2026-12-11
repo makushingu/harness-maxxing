@@ -501,6 +501,8 @@ export default function MailPage() {
 
   const total = msgs.data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (msgs.data?.size || 50)))
+  // the last mail of the last page deleted or moved: back to the page that is now the last (the pager is gone at 1 page)
+  if (msgs.data && !msgs.isPlaceholderData && page > 0 && page >= pages) setPaged({ scope, page: pages - 1 })
 
   const run = async (uids: number[], a: MailAction, target?: string) => {
     if (!acc || !uids.length) return
