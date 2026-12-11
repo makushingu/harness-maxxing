@@ -43,3 +43,16 @@ def test_report_buckets_rewrites_tools_and_simulation(tmp_path):
     assert sims[(400_000, True)] <= sims[(400_000, False)] <= 0
     text = tokenreport.render(r)
     assert "cache rewritten mid-session" in text and "between and inside turns" in text
+
+
+def test_odd_tool_result_lines_are_skipped_not_fatal(tmp_path):
+    p = tmp_path / "s.jsonl"
+    p.write_text("\n".join([
+        '[{"role":"user","type":"tool_result"}]',                                   # a list, not an object
+        '{"role":"user","type":"tool_result","message":"text"}',                     # message as text
+        json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": ["x"], "content": "abc"}]}}, separators=(",", ":")),
+        json.dumps(_assistant("msg_1", 0, 1000), separators=(",", ":")),
+    ]) + "\n")
+    calls, tools = tokenreport.read_calls(p)
+    assert len(calls) == 1 and tools == {"?": 3}

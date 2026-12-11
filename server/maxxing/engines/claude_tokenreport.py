@@ -52,9 +52,11 @@ def read_calls(path: Path) -> tuple[list[dict], dict[str, int]]:
             if b'"role":"user"' in line:
                 if b'"tool_result"' in line:
                     try:
-                        content = json.loads(line).get("message", {}).get("content") or []
+                        row = json.loads(line)
                     except ValueError:
-                        content = []
+                        row = None
+                    msg = row.get("message") if isinstance(row, dict) else None    # a line of another shape: skipped
+                    content = (msg.get("content") if isinstance(msg, dict) else None) or []
                     for b in content if isinstance(content, list) else []:
                         if isinstance(b, dict) and b.get("type") == "tool_result":
                             c = b.get("content")
@@ -65,7 +67,8 @@ def read_calls(path: Path) -> tuple[list[dict], dict[str, int]]:
                                 if part.get("type") == "image":
                                     tools["(images)"] += IMAGE_CHARS
                                 else:
-                                    tools[names.get(b.get("tool_use_id") or "", "?")] += len(str(part.get("text") or ""))
+                                    tid = b.get("tool_use_id")
+                                    tools[names.get(tid if isinstance(tid, str) else "", "?")] += len(str(part.get("text") or ""))
                 elif b'"isMeta":true' not in line:
                     new_turn = True
                 continue
