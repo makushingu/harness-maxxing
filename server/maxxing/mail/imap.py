@@ -36,6 +36,7 @@ MAX_WAITING = 2         # callers waiting on one account's lock (more -> mail_bu
 DOWN_S = 60             # a server that timed out is not tried again before this
 IDLE_S = 240            # a pooled connection older than this is closed instead of reused
 CHECK_S = 20            # NOOP before reusing a connection idle for longer than this
+QUICK_S = 5             # that NOOP, and the LOGOUT of a connection dropped: a healthy server answers at once
 MAX_FETCH = 50 * 1024 * 1024
 MAX_INLINE = 3 * 1024 * 1024
 PAGE = 50
@@ -193,6 +194,7 @@ def _shut(conn: imaplib.IMAP4) -> None:
 def _close(slot: _Slot) -> None:
     if slot.conn is not None:
         try:
+            slot.conn.sock.settimeout(QUICK_S)
             slot.conn.logout()
         except Exception:  # noqa: BLE001 - imaplib's logout() leaves the socket open when LOGOUT fails
             pass
@@ -244,11 +246,14 @@ def session(acc: dict) -> Iterator[imaplib.IMAP4]:
         if s.down and s.down[0] > now and s.conn is None:
             raise MailError("unreachable", s.down[1])
         if s.conn is not None and (s.stale or s.key != key or now - s.used > IDLE_S):
-            _close(s)
+            _shut(s.conn)                       # no LOGOUT round trip under the lock (an old one is often dead)
+            s.conn = None
         s.stale = False
         if s.conn is not None and now - s.used > CHECK_S:
             try:
+                s.conn.sock.settimeout(QUICK_S)  # a dead connection must not hold the account TIMEOUT_S
                 s.conn.noop()
+                s.conn.sock.settimeout(TIMEOUT_S)
             except Exception:  # noqa: BLE001 - dead connection: open a new one
                 _shut(s.conn)
                 s.conn = None
