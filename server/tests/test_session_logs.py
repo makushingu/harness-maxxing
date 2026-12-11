@@ -580,3 +580,16 @@ def test_a_turn_the_api_refused_says_so_in_its_events():
     assert result["ok"] is False
     assert end["failed"] is True and end["level"] == "error" and end["text"].startswith("Turn failed: ")
     assert "error" not in answer and "failed" not in note
+
+
+def test_a_stopped_turn_marks_its_note_stopped():
+    """A turn cut after its result line (a background task it waited on, a restart): the note says so, so the
+    result line above it is not shown as a clean end - new journals carry the flag, older ones by their fixed text."""
+    from maxxing.sessions.normalize import normalize_lines
+    lines = [{"type": "mx_note", "text": "Stopped.", "level": "warn", "stopped": True},
+             {"type": "mx_note", "text": "Stopped.", "level": "warn"},
+             {"type": "mx_note", "text": "Turn stopped after 600 s (timeout).", "level": "warn"},
+             {"type": "mx_note", "text": "Stopped.", "level": "info"},
+             {"type": "mx_note", "text": "Compacted.", "level": "warn"}]
+    flags = [n.get("stopped") for n in normalize_lines([json.dumps(e) for e in lines])]
+    assert flags == [True, True, True, None, None]

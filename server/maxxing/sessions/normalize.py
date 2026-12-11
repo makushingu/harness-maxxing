@@ -116,7 +116,11 @@ def normalize(ev: dict) -> list[dict]:
                  for r in ev.get("repos") or [] if isinstance(r, dict) and r.get("root")]
         return [{"type": "changes", "n": ev.get("n"), "repos": repos, "at": at}] if repos else []
     if t == "mx_note":
-        return [{"type": "note", "text": ev.get("text") or "", "level": ev.get("level") or "info", "at": at}]
+        text, level = ev.get("text") or "", ev.get("level") or "info"
+        # The turn was cut (Stop, timeout, a restart): its result line, if one came, must not read as a clean end.
+        # Journals written before the flag: the fixed texts of runner.py / service.py.
+        stopped = ev.get("stopped") is True or (level == "warn" and (text == "Stopped." or text.startswith("Turn stopped after ")))
+        return [{"type": "note", "text": text, "level": level, **({"stopped": True} if stopped else {}), "at": at}]
     if t == "mx_done":
         if ev.get("code") not in (0, None) and not ev.get("stopped") and not ev.get("timed_out"):
             tail = (ev.get("stderr") or "").strip()

@@ -113,10 +113,10 @@ export const ItemRow = React.memo(function ItemRow({
     case 'result':
       return item.cut ? (
         <CutCard cut={item.cut} last={!!last}>
-          <ResultRow ev={item.ev} changes={item.changes} />
+          <ResultRow ev={item.ev} changes={item.changes} stopped={item.stopped} />
         </CutCard>
       ) : (
-        <ResultRow ev={item.ev} changes={item.changes} />
+        <ResultRow ev={item.ev} changes={item.changes} stopped={item.stopped} />
       )
     case 'changes':
       return <LoneChanges ev={item.ev} />
@@ -982,7 +982,7 @@ function LoneChanges({ ev }: { ev: ChangesEvent }) {
   ) : null
 }
 
-function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev']; changes?: ChangesEvent }) {
+function ResultRow({ ev, changes, stopped }: { ev: Extract<Item, { kind: 'result' }>['ev']; changes?: ChangesEvent; stopped?: boolean }) {
   const t = useT()
   const lang = useLang()
   const { models, sid } = React.useContext(ItemContext)
@@ -1005,7 +1005,11 @@ function ResultRow({ ev, changes }: { ev: Extract<Item, { kind: 'result' }>['ev'
   )
   return (
     <div className="group/result flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums" data-testid="result-line">
-      {ev.ok ? <Check className="size-3 text-success" /> : <AlertTriangle className="size-3 text-destructive" />}
+      {ev.ok && !stopped ? (
+        <Check className="size-3 text-success" />
+      ) : (
+        <AlertTriangle className="size-3 text-destructive" aria-label={stopped ? t('msg.st.stopped') : undefined} data-stopped={stopped || undefined} />
+      )}
       {[
         ev.model && show('model') ? part('m', t('sessions.result.modelTip'), modelLabel(ev.model, models)) : null,
         ev.duration_ms > 0 && show('duration') ? part('d', t('sessions.result.durationTip'), fmtMs(ev.duration_ms)) : null,

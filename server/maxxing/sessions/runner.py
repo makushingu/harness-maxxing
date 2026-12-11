@@ -341,8 +341,8 @@ class Runner:
         threading.Thread(target=hard_kill, daemon=True).start()
 
     # ---- log helpers ---------------------------------------------------------------------
-    def note(self, text: str, level: str = "info") -> None:
-        store.append_log(self.sid, {"type": "mx_note", "text": text, "level": level, "at": time.time()})
+    def note(self, text: str, level: str = "info", **extra) -> None:
+        store.append_log(self.sid, {"type": "mx_note", "text": text, "level": level, **extra, "at": time.time()})
 
     # ---- main loop -------------------------------------------------------------------------
     def run(self) -> int:
@@ -836,7 +836,7 @@ class Runner:
                       + (" Background tasks keep running." if a.handover else ""))
         elif a.stopped:
             self.note("Stopped." if not a.timed_out else f"Turn stopped after {timeout_s} s (timeout).",
-                      "warn")
+                      "warn", stopped=True)                 # the answer above, if any, did not end the turn
         if code is not None:
             self._code_end(code, a.touched, cwd)
         store.append_log(self.sid, {"type": "mx_done", "code": a.rc, "stderr": a.stderr[-STDERR_TAIL:],
@@ -1003,7 +1003,7 @@ class Runner:
         if self.stop_flag.is_set():
             store.append_log(self.sid, {"type": "mx_voice", "text": "", "error": None, "stopped": True,
                                         "at": time.time()})
-            self.note("Stopped.", "warn")
+            self.note("Stopped.", "warn", stopped=True)
             return None, None
         texts, errors = [], []
         for j in ids:

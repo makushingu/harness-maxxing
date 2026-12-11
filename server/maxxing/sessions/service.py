@@ -712,7 +712,8 @@ def stop(sid: str) -> None:
     with store.edit(sid) as m:
         if m.get("state") == "running" and not store.runner_alive(sid, {}):
             m.update(state="idle", pid=None, spawned_at=None, updated=time.time())
-            store.append_log(sid, {"type": "mx_note", "text": "Stopped.", "level": "warn", "at": time.time()})
+            store.append_log(sid, {"type": "mx_note", "text": "Stopped.", "level": "warn", "stopped": True,
+                                        "at": time.time()})
     bus.invalidate("sessions", "workspace")
 
 

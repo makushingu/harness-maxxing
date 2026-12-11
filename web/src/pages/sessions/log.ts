@@ -24,7 +24,7 @@ export type Item =
   | { kind: 'thinking'; key: string; ev: Ev<'thinking'> }
   | { kind: 'tool'; key: string; use: Ev<'tool_use'>; result: Ev<'tool_result'> | null; /** The background work it started. */ task?: Task }
   | { kind: 'init'; key: string; ev: Ev<'init'> }
-  | { kind: 'result'; key: string; ev: Ev<'result'>; /** What the turn changed in git repositories. */ changes?: Ev<'changes'>; /** The turn failed: shown as one card. */ cut?: Cut }
+  | { kind: 'result'; key: string; ev: Ev<'result'>; /** What the turn changed in git repositories. */ changes?: Ev<'changes'>; /** The turn failed: shown as one card. */ cut?: Cut; /** The turn was stopped after this line (it waited on a background task...): not a clean end. */ stopped?: boolean }
   | { kind: 'note'; key: string; ev: Ev<'note'>; /** The turn failed before any result line: shown as one card. */ cut?: Cut }
   /** Changes of a turn that ended without a result line (stopped): shown alone. */
   | { kind: 'changes'; key: string; ev: Ev<'changes'> }
@@ -228,6 +228,17 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       case 'note': {
         // The end of a failed turn joins what the turn already said about it (one card, not three rows).
         const end = items[items.length - 1]
+        // A turn stopped after its result line (a background task it waited on, a restart): that line is no clean end.
+        if (ev.stopped) {
+          for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i]
+            if (it.kind === 'user') break
+            if (it.kind === 'result') {
+              items[i] = { ...it, stopped: true }
+              break
+            }
+          }
+        }
         // "Compacting…" then "Compacted" (or "Compaction failed"): one row, the outcome.
         if (!ev.failed && end?.kind === 'note' && end.ev.compacting && !ev.compacting) items[items.length - 1] = { kind: 'note', key, ev }
         else if (!ev.failed) items.push({ kind: 'note', key, ev })
