@@ -558,6 +558,20 @@ def test_a_media_position_cleared_in_one_tab_is_not_brought_back_by_another(tmp_
     assert out == [120, None, None]
 
 
+def test_a_tab_already_open_resumes_where_another_tab_left_the_file(tmp_path):
+    # tab A read the key once at load: a position B saved afterwards was unknown to A until A wrote something
+    out = _run_ts_stubbed(tmp_path, WEB / "features/files/mediaMemory.ts", """
+      const flush = () => globalThis.window.dispatchEvent(new Event('pagehide'))
+      const b = await load('?tab-b')
+      const before = m.resumePos('x', 600)                    // A already loaded
+      b.setMediaPos('x', 300); flush()                        // watched up to 300 s in B
+      return [before, m.resumePos('x', 600)]""",
+                          prelude="const s = new Map()\nglobalThis.S = { get: (k) => s.get(k) ?? null, "
+                                  "set: (k, v) => s.set(k, v) }\nglobalThis.window = new EventTarget()\n",
+                          swap={"import { store } from '@/lib/utils'": "const store = globalThis.S"})
+    assert out == [None, 300]
+
+
 def test_a_long_pasted_quick_add_normalizes_each_project_name_once(tmp_path):
     """The quick add is parsed at every key: the project names are normalized once per parse, not per @word."""
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", """let reads = 0

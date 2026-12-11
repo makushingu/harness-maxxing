@@ -59,16 +59,21 @@ function load() {
   return cache
 }
 
+/** This tab's positions with what other tabs stored since (the newest of each file wins). */
+function merge(mine: Map<string, Pos>) {
+  const merged = new Map(mine)
+  for (const [k, v] of stored()) {
+    const own = merged.get(k)
+    if (!own || v.at > own.at) merged.set(k, v)
+  }
+  return byAge([...merged])
+}
+
 function write() {
   if (timer) clearTimeout(timer)
   timer = null
   if (!cache) return
-  const merged = new Map(cache)
-  for (const [k, v] of stored()) {
-    const mine = merged.get(k)
-    if (!mine || v.at > mine.at) merged.set(k, v)
-  }
-  cache = byAge([...merged])
+  cache = merge(cache)
   store.set(POS, JSON.stringify(Object.fromEntries(cache)))
 }
 
@@ -82,7 +87,8 @@ export const mediaPosKey = (path: string, version?: number | null) => `${path}|$
 
 /** Where to resume this file, or null (never played, or left in its first 3 s / last 5 s). */
 export function resumePos(key: string, duration: number): number | null {
-  const p = load().get(key)
+  cache = merge(load()) // another tab may have played it since this one read the key
+  const p = cache.get(key)
   if (!p || p.t < 3 || !Number.isFinite(duration) || duration <= 0 || p.t > duration - 5) return null
   return p.t
 }
