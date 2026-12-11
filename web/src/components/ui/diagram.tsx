@@ -1,9 +1,11 @@
 import * as React from 'react'
-import { Code2, Maximize2, Workflow } from 'lucide-react'
+import { Code2, Download, FileCode2, FileImage, Maximize2, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { openFileViewer, threadFiles, useFileViewer } from '@/features/files/viewerStore'
 import { CodeBlock, CopyButton } from './code-block'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './dropdown-menu'
+import { toast } from './toast'
 
 // ```mermaid blocks drawn as diagrams (flowcharts, sequences, states, timelines…). Mermaid is only downloaded
 // the first time a diagram shows up; until it renders - or while a streamed block is still incomplete - the
@@ -90,24 +92,26 @@ async function refuseImages(mermaid: Mermaid, code: string) {
 
 /** Second net, on what mermaid drew: nothing in it loads from elsewhere (a request would carry what its URL says
  *  the moment the message shows). */
-export function noRemote(svg: string): string {
-  const doc = new DOMParser().parseFromString(svg, 'text/html')
+export function noRemote(svg: string, xml = false): string {
+  const doc = xml ? new DOMParser().parseFromString(svg, 'image/svg+xml') : new DOMParser().parseFromString(svg, 'text/html')
+  const top = xml ? doc.documentElement : doc.body
   const urls = (el: Element) => ['src', 'href', 'xlink:href'].map((a) => el.getAttribute(a)).filter((v): v is string => v !== null)
-  for (const el of doc.body.querySelectorAll(LOADS)) {
+  if (xml && top.querySelector('parsererror')) throw new Error('svg')
+  for (const el of top.querySelectorAll(LOADS)) {
     const src = urls(el)
     if (!/^(image|feImage|img)$/i.test(el.tagName) || !src.length || !src.every((u) => /^\s*data:image\//i.test(u)) || el.hasAttribute('srcset')) el.remove()
   }
   // <use> of another file (not `#id` of this drawing)
-  for (const el of doc.body.querySelectorAll('use')) if (urls(el).some((u) => !u.trim().startsWith('#'))) el.remove()
-  for (const el of doc.body.querySelectorAll('[style]')) {
+  for (const el of top.querySelectorAll('use')) if (urls(el).some((u) => !u.trim().startsWith('#'))) el.remove()
+  for (const el of top.querySelectorAll('[style]')) {
     const css = cssNoRemote(el.getAttribute('style') || '')
     if (css !== null) el.setAttribute('style', css)
   }
-  for (const el of doc.body.querySelectorAll('style')) {
+  for (const el of top.querySelectorAll('style')) {
     const css = cssNoRemote(el.textContent || '')
     if (css !== null) el.textContent = css
   }
-  return doc.body.innerHTML
+  return xml ? new XMLSerializer().serializeToString(top) : doc.body.innerHTML
 }
 
 async function render(code: string, dark: boolean): Promise<string> {
@@ -150,6 +154,153 @@ export function useDiagramSvg(code: string, debounce = 250) {
     }
   }, [code, dark, debounce])
   return { svg, failed }
+}
+
+/* ------------------------------------------------------------------ export */
+// A diagram saved as a file: a PNG image, an SVG, or its code (.mmd, opened again as a diagram by the file viewer
+// and drawn again from a ```mermaid block). The export is drawn again without HTML labels (plain SVG text, which an
+// image and other apps read), in the page's font embedded in the file, on the page's background.
+
+/** The page's font, as `@font-face` rules with the font files inside (an SVG shown as an image loads nothing). */
+async function embeddedFont(family: string): Promise<string> {
+  const first = family.split(',')[0].trim().replace(/^["']|["']$/g, '')
+  const out: string[] = []
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList
+    try {
+      rules = sheet.cssRules
+    } catch {
+      continue // another origin's sheet
+    }
+    for (const r of Array.from(rules)) {
+      if (!(r instanceof CSSFontFaceRule)) continue
+      const fam = r.style.getPropertyValue('font-family').trim().replace(/^["']|["']$/g, '')
+      const range = r.style.getPropertyValue('unicode-range')
+      if (fam !== first || (range && !/U\+0(000)?-/i.test(range) && !/latin-ext/.test(r.cssText))) continue
+      const url = /url\(["']?([^"')]+)["']?\)/.exec(r.style.getPropertyValue('src'))?.[1]
+      if (!url) continue
+      try {
+        const blob = await (await fetch(new URL(url, sheet.href || location.href))).blob()
+        const data = await new Promise<string>((ok, ko) => {
+          const fr = new FileReader()
+          fr.onload = () => ok(String(fr.result))
+          fr.onerror = () => ko(fr.error)
+          fr.readAsDataURL(blob)
+        })
+        out.push(r.cssText.replace(/src:[^;]+;/, `src: url("${data}");`))
+      } catch {
+        /* the drawing keeps a system font */
+      }
+    }
+  }
+  return out.join('\n')
+}
+
+/** The diagram as a standalone SVG file: its size in pixels, the page's font and background. */
+async function exportSvg(code: string, dark: boolean): Promise<{ svg: string; w: number; h: number }> {
+  const run = queue.then(async () => {
+    const mermaid = await load()
+    const family = getComputedStyle(document.body).fontFamily || 'sans-serif'
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: family, htmlLabels: false, flowchart: { htmlLabels: false }, ...LABELS })
+    configured = null // the next drawing on screen sets the page's settings again
+    try {
+      await mermaid.parse(code)
+      await refuseImages(mermaid, code)
+      return { raw: (await mermaid.render(`mx-diagram-export-${++seq}`, code)).svg, family }
+    } finally {
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit', htmlLabels: true, flowchart: { htmlLabels: true }, ...LABELS })
+      configured = dark
+    }
+  })
+  queue = run.catch(() => undefined)
+  const { raw, family } = await run
+  const doc = new DOMParser().parseFromString(noRemote(raw, true), 'image/svg+xml')
+  const root = doc.documentElement
+  const vb = (root.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number)
+  const w = Math.ceil(vb[2] || 800)
+  const h = Math.ceil(vb[3] || 600)
+  root.setAttribute('width', String(w))
+  root.setAttribute('height', String(h))
+  const bg = getComputedStyle(document.body).backgroundColor || (dark ? '#111' : '#fff')
+  root.setAttribute('style', `background-color: ${bg}`)
+  const style = doc.createElementNS('http://www.w3.org/2000/svg', 'style')
+  style.textContent = `${await embeddedFont(family)}\nsvg, text, tspan { font-family: ${family}; }`
+  root.insertBefore(style, root.firstChild)
+  const rect = doc.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  for (const [k, v] of [['x', vb[0] || 0], ['y', vb[1] || 0], ['width', w], ['height', h], ['fill', bg]] as const) rect.setAttribute(k, String(v))
+  root.insertBefore(rect, style.nextSibling)
+  return { svg: new XMLSerializer().serializeToString(root).replace(/font-family:\s*inherit/g, `font-family:${family}`), w, h }
+}
+
+/** The SVG drawn into a PNG, twice its size (sharp on a high-density screen), at most 8000 px a side. */
+async function toPng(svg: string, w: number, h: number): Promise<Blob> {
+  const scale = Math.max(1, Math.min(2, 8000 / Math.max(w, h)))
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  try {
+    const img = new Image()
+    img.decoding = 'sync'
+    await new Promise<void>((ok, ko) => {
+      img.onload = () => ok()
+      img.onerror = () => ko(new Error('image'))
+      img.src = url
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(w * scale)
+    canvas.height = Math.round(h * scale)
+    const g = canvas.getContext('2d')!
+    g.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return await new Promise<Blob>((ok, ko) => canvas.toBlob((b) => (b ? ok(b) : ko(new Error('png'))), 'image/png'))
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function save(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+export type DiagramFormat = 'png' | 'svg' | 'mmd'
+/** Save a diagram as an image (PNG, SVG) or as its code (.mmd). */
+export async function saveDiagram(code: string, format: DiagramFormat, dark: boolean) {
+  const name = diagramId(code).slice(DIAGRAM_PREFIX.length)
+  if (format === 'mmd') return save(new Blob([code.endsWith('\n') ? code : code + '\n'], { type: 'text/plain' }), `diagram-${name}.mmd`)
+  const { svg, w, h } = await exportSvg(code, dark)
+  if (format === 'svg') return save(new Blob([svg], { type: 'image/svg+xml' }), `diagram-${name}.svg`)
+  save(await toPng(svg, w, h), `diagram-${name}.png`)
+}
+
+/** The "Download" menu of a diagram: PNG, SVG, code. */
+export function DiagramSave({ code, className }: { code: string; className?: string }) {
+  const t = useT()
+  const dark = useDark()
+  const run = (f: DiagramFormat) => saveDiagram(code, f, dark).catch(() => toast.error(t('diagram.saveFailed')))
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={t('diagram.save')} title={t('diagram.save')} data-testid="diagram-save" className={cn('inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground', className)}>
+          <Download className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => void run('png')} data-testid="diagram-save-png">
+          <FileImage /> {t('diagram.savePng')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void run('svg')} data-testid="diagram-save-svg">
+          <FileImage /> {t('diagram.saveSvg')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void run('mmd')} data-testid="diagram-save-mmd">
+          <FileCode2 /> {t('diagram.saveCode')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 /** Open in the viewer: with the files of the conversation around it, or next to the file being viewed. */
@@ -201,6 +352,7 @@ export function Diagram({ code, className }: { code: string; className?: string 
         <button type="button" onClick={() => setShowCode(true)} aria-label={t('diagram.code')} title={t('diagram.code')} className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
           <Code2 className="size-3.5" />
         </button>
+        <DiagramSave code={code} />
         <CopyButton text={code} />
       </div>
     </figure>

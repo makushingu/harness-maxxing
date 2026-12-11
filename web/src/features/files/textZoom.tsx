@@ -8,6 +8,7 @@ import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/comp
 import { cn } from '@/lib/utils'
 import { useTouchZoom } from '@/lib/touch-zoom'
 import { MarkdownView } from './viewers'
+import { isDiagramFile } from './kinds'
 import { fromHeading, getReadPos, headingAt, setReadPos, useTextZoom, type ReadPos } from './readPos'
 
 /** Ctrl/⌘ + wheel (a trackpad pinch sends the same) or a two-finger pinch on a touch screen over `ref` zooms the
@@ -193,7 +194,7 @@ export function MarkdownReader({ content, path, className, testId, image }: { co
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid={testId}>
       <div ref={inner} style={zoom === 1 ? undefined : { zoom }}>
-        <MarkdownView content={content} path={path} className={className} image={image} />
+        <MarkdownView content={isDiagramFile(path) ? '````mermaid\n' + content.replace(/\n$/, '') + '\n````\n' : content} path={path} className={className} image={image} />
       </div>
     </div>
   )

@@ -48,7 +48,9 @@ export const isSheets = (name: string) => SHEETS.has(extOf(name))
 export const isTextDoc = (name: string) => DOCUMENT.has(extOf(name)) && !isSheets(name)
 const VIDEO = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv'])
 const AUDIO = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus'])
-const MARKDOWN = new Set(['md', 'markdown', 'mdx'])
+const MARKDOWN = new Set(['md', 'markdown', 'mdx', 'mmd', 'mermaid'])
+/** A Mermaid file (a diagram saved from a conversation, or made elsewhere): its preview is the diagram. */
+export const isDiagramFile = (name: string) => /\.(mmd|mermaid)$/i.test(name)
 const ARCHIVE = new Set(['zip', 'gz', 'tgz', 'tar', 'bz2', 'xz', '7z', 'rar', 'zst'])
 const CODE = new Set([
   'py', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'sh', 'bash', 'zsh',

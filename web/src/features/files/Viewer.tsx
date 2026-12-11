@@ -26,7 +26,7 @@ import { DiagramView, warmCodeEditor, warmMarkdown } from './viewers'
 import { FileSkeleton } from './skeletons'
 import { videoInfoQuery } from './videoQuality'
 import { CodeBlock, CopyButton } from '@/components/ui/code-block'
-import { DIAGRAM_PREFIX, diagramCode } from '@/components/ui/diagram'
+import { DIAGRAM_PREFIX, DiagramSave, diagramCode } from '@/components/ui/diagram'
 import { useFileViewer } from './viewerStore'
 import { downloadProps, useDownloadZip } from './download'
 import { CopyTextItems } from './copyText'
@@ -349,6 +349,7 @@ function DiagramPane({ id, index, count, fullscreen, canFull, onFull }: { id: st
                 { value: 'source', label: <span className="sr-only">{t('files.source')}</span>, icon: <Code2 /> },
               ]}
             />
+            <DiagramSave code={code} className="size-8" />
             <CopyButton text={code} className="size-8" />
           </>
         )}
