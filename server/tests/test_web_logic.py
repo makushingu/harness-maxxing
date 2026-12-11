@@ -1536,3 +1536,18 @@ def test_a_hidden_browser_line_stays_hidden_at_the_end_of_its_turn(tmp_path):
         return [m.lineHidden('s', true, 3, true), m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false),
                 m.lineHidden('s', true, 4, true)]""")
     assert out == [True, True, True, False]
+
+
+def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "mail" / "localDraft.ts", """
+        const store = new Map()
+        globalThis.localStorage = {getItem: (k) => store.has(k) ? store.get(k) : null,
+                                   setItem: (k, v) => { store.set(k, String(v)) }, removeItem: (k) => store.delete(k)}
+        const res = []
+        for (const bad of ['{"u|INBOX|1":null,"u|INBOX|2":{"folder":"INBOX"}}', '[1,2]', '"x"']) {
+          store.set('mx-mail-replies', bad)
+          m.rememberReply('u', {folder: 'Drafts', uid: 9}, {folder: 'INBOX', uid: 4})
+          res.push(m.replyOf('u', {folder: 'Drafts', uid: 9}))
+        }
+        return res""")
+    assert out == [{"folder": "INBOX", "uid": 4}] * 3

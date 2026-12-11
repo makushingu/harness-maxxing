@@ -172,12 +172,21 @@ type Ref = { folder: string; uid: number }
 const replyKey = (acc: string, d: Ref) => `${acc}|${d.folder}|${d.uid}`
 
 function replies(): Record<string, Ref & { at: number }> {
+  let v: unknown
   try {
-    const v = JSON.parse(localStorage.getItem(REPLIES) || '{}')
-    return v && typeof v === 'object' ? v : {}
+    v = JSON.parse(localStorage.getItem(REPLIES) || '{}')
   } catch {
     return {}
   }
+  // a damaged value (an array, `null` entries, an older shape) never stops a reply from being saved
+  const out: Record<string, Ref & { at: number }> = {}
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out
+  for (const [k, r] of Object.entries(v as Record<string, unknown>)) {
+    const e = r as Partial<Ref & { at: number }> | null
+    if (e && typeof e === 'object' && typeof e.folder === 'string' && typeof e.uid === 'number' && typeof e.at === 'number')
+      out[k] = { folder: e.folder, uid: e.uid, at: e.at }
+  }
+  return out
 }
 /** A reply was saved as `draft`: remember the message it answers (the previous version of the draft is dropped). */
 export function rememberReply(acc: string, draft: Ref, reply: Ref, previous?: Ref) {
