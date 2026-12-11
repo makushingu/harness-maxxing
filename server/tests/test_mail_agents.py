@@ -808,3 +808,25 @@ def test_a_new_uidvalidity_forgets_what_agents_did_with_mails_known_by_their_uid
     keys = ["INBOX#3", "INBOX#4", "<a@example.com>", "INBOX2#3", "Archive#3"]
     assert set(store.seen_by("box", keys)) == {"<a@example.com>", "INBOX2#3", "Archive#3"}
     assert set(store.seen_by("other", ["INBOX#3"])) == {"INBOX#3"}
+
+
+def test_a_slow_mail_server_never_holds_back_the_other_mailboxes(client, monkeypatch):
+    _mail_on()
+    accs = [{"id": f"box{i}", "address": f"box{i}@example.com"} for i in range(4)]
+    monkeypatch.setattr(mail, "list_accounts", lambda: accs)
+    monkeypatch.setattr(poll, "due", lambda acc, now=None: True)
+    monkeypatch.setattr(poll, "retry_pending", lambda: 0)
+    done = {}
+
+    def check(acc, fire=True):
+        if acc["id"] == "box0":
+            time.sleep(1.5)                                              # its server is slow
+        if acc["id"] == "box1":
+            raise RuntimeError("broken")                                 # logged, the others go on
+        done[acc["id"]] = time.monotonic()
+        return {"account": acc["id"], "ok": True}
+    monkeypatch.setattr(poll, "poll_account", check)
+    t0 = time.monotonic()
+    out = poll.poll_due()
+    assert sorted(r["account"] for r in out) == ["box0", "box2", "box3"]
+    assert done["box2"] - t0 < 1 and done["box3"] - t0 < 1

@@ -13,6 +13,7 @@ agent's budget is held by a run in progress stays there and is tried again by th
 """
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import fcntl
 import logging
@@ -36,6 +37,7 @@ MAX_NEW = 200               # mails looked at by one check of a folder
 TEXT_MAILS = 10             # mails of one turn given with their text (the others: headers, `maxxing mail read`)
 TEXT_CHARS = 2500
 SNIPPET = 200
+PARALLEL = 3                # mailboxes checked at once by one tick
 STALE_S = 6 * 3600          # a folder not looked at for longer (trigger or E-mail page off): looked at as new again
 
 
@@ -546,13 +548,19 @@ def poll_due() -> list[dict]:
     from . import enabled, list_accounts
     if not enabled():
         return []
-    out = []
     now = time.time()
-    for acc in list_accounts():
-        if due(acc, now):
-            try:
-                out.append(poll_account(acc))
-            except Exception:  # noqa: BLE001 - one mailbox never stops the others
-                log.exception("mail: check of %s failed", acc.get("id"))
+    todo = [acc for acc in list_accounts() if due(acc, now)]
+
+    def one(acc: dict) -> dict | None:
+        try:
+            return poll_account(acc)
+        except Exception:  # noqa: BLE001 - one mailbox never stops the others
+            log.exception("mail: check of %s failed", acc.get("id"))
+            return None
+    out: list[dict] = []
+    if todo:
+        # a few at once: a slow mail server never holds back the check of the other mailboxes
+        with concurrent.futures.ThreadPoolExecutor(min(PARALLEL, len(todo)), thread_name_prefix="mail-poll") as ex:
+            out = [r for r in ex.map(one, todo) if r is not None]
     retry_pending()
     return out
