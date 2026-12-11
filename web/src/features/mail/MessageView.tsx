@@ -13,7 +13,7 @@ import { errorMessage, isApiError } from '@/lib/api'
 import { toast } from '@/components/ui/toast'
 import { openFileViewer } from '@/features/files/viewerStore'
 import { fmtBytes, fmtDate } from '@/lib/format'
-import type { MailAction, MailComposeMode, MailFolder } from '@/lib/types'
+import type { MailAction, MailComposeMode, MailFolder, MailSummary } from '@/lib/types'
 import { mailAttachmentUrl, useMailMessage, viewMailAttachments } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
@@ -60,10 +60,13 @@ function IconAction({ label, onClick, children, disabled }: { label: string; onC
   )
 }
 
-export function MessageView({ acc, folder, uid, folders, currentRole, onBack, onAction, onCompose, composing }: {
+export function MessageView({ acc, folder, uid, row, folders, currentRole, onBack, onAction, onCompose, composing }: {
   acc: string
   folder: string
   uid: number
+  /** this message's row in the list shown, when it is there: its flags are fresher than the message loaded once
+   *  (kept, never loaded again: that would mark it read), e.g. flagged from another device or by an agent */
+  row?: MailSummary
   folders: MailFolder[]
   currentRole: string | null
   onBack?: () => void
@@ -128,8 +131,10 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
 
   const junkAction: MailAction = inTrash || inJunk ? 'inbox' : 'junk'
   const junkLabel = inTrash || inJunk ? t('mail.act.inbox') : t('mail.act.junk')
-  const flagAction: MailAction = m.flagged ? 'unflag' : 'flag'
-  const flagLabel = m.flagged ? t('mail.act.unflag') : t('mail.act.flag')
+  const flagged = row ? row.flagged : m.flagged
+  const seenBy = row ? row.seen_by : m.seen_by
+  const flagAction: MailAction = flagged ? 'unflag' : 'flag'
+  const flagLabel = flagged ? t('mail.act.unflag') : t('mail.act.flag')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -178,7 +183,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
               <MailOpen />
             </IconAction>
             <IconAction label={flagLabel} onClick={() => onAction(flagAction)}>
-              <Flag className={cn('transition-[color,fill,scale] duration-200', m.flagged && 'scale-110 fill-amber-400 text-amber-500')} />
+              <Flag className={cn('transition-[color,fill,scale] duration-200', flagged && 'scale-110 fill-amber-400 text-amber-500')} />
             </IconAction>
             <DropdownMenu>
               <Tooltip content={t('mail.act.move')}>
@@ -263,7 +268,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
               )}
             </div>
           </div>
-          <SeenByLine list={m.seen_by} />
+          <SeenByLine list={seenBy} />
           {!!m.attachments.length && (
             <div className="flex flex-wrap gap-2">
               {m.attachments.map((a, i) => {

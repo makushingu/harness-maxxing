@@ -962,6 +962,7 @@ export default function MailPage() {
       acc={acc.id}
       folder={folder}
       uid={uid}
+      row={staleRows ? undefined : rows.find((r) => r.uid === uid)}
       folders={folders.data || []}
       currentRole={current?.role || null}
       onBack={wide ? undefined : () => go({ m: null })}
