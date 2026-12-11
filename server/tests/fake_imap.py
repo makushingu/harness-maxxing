@@ -29,6 +29,7 @@ class Folder:
         self.validity = 1
         self.next_uid = 1
         self.messages: dict[int, dict] = {}
+        self.readonly = False                   # SELECT answers [READ-ONLY] (a shared or archived folder)
 
 
 class FakeIMAP:
@@ -174,7 +175,7 @@ class FakeIMAP:
             return ok()
         if cmd in ("SELECT", "EXAMINE"):
             f = self._folder(args[0])
-            state["folder"], state["readonly"] = f.name, cmd == "EXAMINE"
+            state["folder"], state["readonly"] = f.name, cmd == "EXAMINE" or f.readonly
             h.send(f"* {len(f.messages)} EXISTS")
             h.send(f"* OK [UIDVALIDITY {f.validity}] UIDs valid")
             h.send(f"* OK [UIDNEXT {f.next_uid}] next")

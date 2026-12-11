@@ -459,7 +459,10 @@ _IDATE = re.compile(rb'INTERNALDATE "([^"]+)"')
 
 
 def _select(m: imaplib.IMAP4, folder: str, readonly: bool) -> int:
-    typ, data = m.select(_q(folder), readonly=readonly)
+    try:
+        typ, data = m.select(_q(folder), readonly=readonly)
+    except imaplib.IMAP4.readonly:      # a subclass of abort: caught here, so the healthy connection is kept
+        raise MailError("invalid", f"folder {folder} is read-only") from None
     if typ != "OK":
         raise MailError("no_folder", f"folder {folder}: {_text(data)}")
     try:

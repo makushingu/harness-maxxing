@@ -622,3 +622,14 @@ def test_a_command_the_server_refuses_is_a_mail_error_and_keeps_the_connection(c
     assert r["ok"] and r["new"] == 1
     assert not store.position(acc["id"], "Gone")["ok"]
     assert len(srv.sent("AUTHENTICATE")) == 1                             # the connection was kept
+
+
+def test_a_read_only_folder_says_so_and_keeps_the_connection(client, acc, srv):
+    uid = srv.add("INBOX", _raw("bob@x.org", "hi"))
+    srv.folders["INBOX"].readonly = True
+    srv.commands.clear()
+    with pytest.raises(imap.MailError) as e:
+        imap.act(acc, "INBOX", [uid], "flag")
+    assert e.value.code == "invalid" and "read-only" in e.value.message
+    assert imap.messages(acc, "INBOX")["messages"][0]["uid"] == uid
+    assert len(srv.sent("AUTHENTICATE")) == 1                             # not "connection lost", no new sign-in
