@@ -30,11 +30,15 @@ export function useLineSelection() {
   return { sel, setSel, pick }
 }
 
-/** The lines of a selection, and "12" / "12-18" (new numbers, else old ones). */
+/** The lines of a selection, and "12" / "12-18": its new line numbers, or its old ones when it has only removed
+ *  lines (never a mix of both: "40-31"). */
 export function selected(rows: Row[], sel: Sel) {
   const lines = rows.slice(sel.a, sel.b + 1).flatMap((r) => (r.kind === 'line' ? [r.l] : []))
-  const nums = lines.map((l) => l.n ?? l.o).filter((x): x is number => x != null)
-  const range = nums.length ? (nums[0] === nums[nums.length - 1] ? `${nums[0]}` : `${nums[0]}-${nums[nums.length - 1]}`) : ''
+  const news = lines.map((l) => l.n).filter((x): x is number => x != null)
+  const nums = news.length ? news : lines.map((l) => l.o).filter((x): x is number => x != null)
+  const lo = Math.min(...nums)
+  const hi = Math.max(...nums)
+  const range = nums.length ? (lo === hi ? `${lo}` : `${lo}-${hi}`) : ''
   return { lines, range, last: lines[lines.length - 1] }
 }
 
