@@ -20,7 +20,8 @@ export function resolveLayout(saved: AppGroup[] | undefined, pages: string[], ex
   const known = new Set([...pages, ...exts])
   const seen = new Set<string>()
   const clean = (saved || []).map((g) => {
-    const kind: Kind = g.kind === 'extensions' || g.id === BASE.extensions ? 'extensions' : 'features'
+    // a base group keeps to its own section, whatever kind it was saved with (it would show twice otherwise)
+    const kind: Kind = g.id === BASE.features ? 'features' : g.kind === 'extensions' || g.id === BASE.extensions ? 'extensions' : 'features'
     const items = g.items.filter((r) => known.has(r) && kindOf(r) === kind && !seen.has(r))
     items.forEach((r) => seen.add(r))
     return { ...g, kind, items }

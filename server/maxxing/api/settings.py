@@ -140,6 +140,7 @@ def apps_layout(raw: object) -> list[dict]:
         items = [r for r in sidebar_order(g.get("items")) if r not in seen]
         title = g.get("title") if isinstance(g.get("title"), str) else ""
         kind = "extensions" if g.get("kind") == "extensions" or g["id"] == "extensions" else "features"
+        kind = g["id"] if g["id"] in ("features", "extensions") else kind   # a base group keeps to its own section
         items = [r for r in items if r.startswith("/x/") == (kind == "extensions")]   # an app stays in its section
         seen.update(items)
         out.append({"id": g["id"][:40], "title": title.strip()[:60], "kind": kind, "items": items})

@@ -1588,3 +1588,10 @@ def test_enter_in_the_enterprise_key_field_sends_one_activation_at_a_time():
     src = (WEB / "features" / "license" / "LicenseKey.tsx").read_text(encoding="utf-8")
     assert "const submit = () => validKey(value) && !save.isPending && save.mutate(" in src
     assert "e.key === 'Enter' && submit()" in src
+
+
+def test_a_base_group_saved_with_the_other_kind_shows_once_in_its_own_section(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components" / "shell" / "appsLayout.ts",
+                  "return m.resolveLayout([{id: 'features', title: '', kind: 'extensions', items: ['/x/a']}],"
+                  " ['/files', '/git'], ['/x/a']).map((g) => [g.id, g.kind, g.items])")
+    assert out == [["features", "features", ["/files", "/git"]], ["extensions", "extensions", ["/x/a"]]]
