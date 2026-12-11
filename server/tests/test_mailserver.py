@@ -550,6 +550,58 @@ def test_a_new_domain_never_drops_a_check_made_meanwhile(ms, monkeypatch):
     assert doms["example.com"]["checked"] and doms["example.org"]["cloudflare"] is True
 
 
+def _meanwhile(monkeypatch, marker: str, other) -> list:
+    """Run other() in a thread right when a statement containing marker starts (it may have to wait for it)."""
+    import threading
+    real, threads = store.db, []
+
+    def db():
+        c = real()
+
+        def trace(sql):
+            if marker in sql and not threads:
+                t = threading.Thread(target=other)
+                threads.append(t)
+                t.start()
+                t.join(0.5)
+        c.set_trace_callback(trace)
+        return c
+    monkeypatch.setattr(store, "db", db)
+    return threads
+
+
+def test_a_mailbox_and_an_alias_of_one_address_are_never_both_made(ms, monkeypatch):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    errors = []
+
+    def alias():
+        try:
+            store.set_alias("bob@example.com", ["ann@example.com"])
+        except store.MailServerError as e:
+            errors.append(e.code)
+    threads = _meanwhile(monkeypatch, "INSERT INTO mailboxes", alias)
+    store.add_mailbox("bob@example.com", "a-long-password")
+    threads[0].join()
+    assert errors == ["exists"] and "bob@example.com" not in [a["source"] for a in store.list_aliases()]
+
+
+def test_the_same_mailbox_twice_at_once_is_a_conflict(ms, monkeypatch):
+    mailserver.install("example.com")
+    got = []
+
+    def add():
+        try:
+            store.add_mailbox("bob@example.com", "a-long-password")
+            got.append("ok")
+        except store.MailServerError as e:
+            got.append(e.code)
+    threads = _meanwhile(monkeypatch, "INSERT INTO mailboxes", add)
+    add()
+    threads[0].join()
+    assert sorted(got) == ["exists", "ok"]
+
+
 def test_changes_at_the_same_time_never_break_the_maps(ms):
     from concurrent.futures import ThreadPoolExecutor
     mailserver.install("example.com")

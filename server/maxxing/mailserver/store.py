@@ -86,6 +86,25 @@ def db() -> sqlite3.Connection:
     return c
 
 
+@contextlib.contextmanager
+def tx():
+    """A write transaction (BEGIN IMMEDIATE): what is checked in it stays true until it is written, against the page,
+    the CLI and another tab. A row that exists after all is `409 exists`, never a raw database error."""
+    c = db()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            yield c
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+        c.execute("COMMIT")
+    except sqlite3.IntegrityError as e:
+        raise MailServerError("exists", f"already exists ({e})", 409) from None
+    finally:
+        c.close()
+
+
 def now() -> int:
     return int(time.time())
 
@@ -167,7 +186,7 @@ def dkim_public(domain: str, selector: str) -> str:
 def add_domain(name: str) -> dict:
     name = clean_domain(name)
     selector = "mx" + time.strftime("%Y%m")
-    with db() as c:
+    with tx() as c:
         if c.execute("SELECT 1 FROM domains WHERE name=?", (name,)).fetchone():
             raise MailServerError("exists", f"{name} is already a domain of this server", 409)
         dkim_dir().mkdir(parents=True, exist_ok=True)
@@ -273,7 +292,7 @@ def add_mailbox(address: str, password: str | None = None, name: str = "") -> di
                               "make it an alias")
     password = password or new_password()
     h = hash_password(password)
-    with db() as c:
+    with tx() as c:
         _need_domain(c, dom)
         if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (address,)).fetchone():
             raise MailServerError("exists", f"{address} already exists", 409)
@@ -301,7 +320,7 @@ def set_password(address: str, password: str) -> dict:
 def remove_mailbox(address: str, purge: bool = False) -> None:
     """Remove the mailbox; its mail stays on disk unless purge."""
     address, local, dom = clean_address(address)
-    with db() as c:
+    with tx() as c:
         if not c.execute("DELETE FROM mailboxes WHERE address=?", (address,)).rowcount:
             raise MailServerError("not_found", f"{address} does not exist", 404)
         for r in c.execute("SELECT source, targets FROM aliases").fetchall():
@@ -334,7 +353,7 @@ def set_alias(source: str, targets: list[str]) -> dict:
     targets = list(dict.fromkeys(clean_email(t) for t in targets if t and t.strip()))
     if not targets:
         raise MailServerError("invalid", "an alias needs at least one target address")
-    with db() as c:
+    with tx() as c:
         _need_domain(c, dom)
         if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (source,)).fetchone():
             raise MailServerError("exists", f"{source} is a mailbox", 409)
