@@ -260,6 +260,22 @@ def test_a_tilde_or_long_fence_is_opened_as_it_is_closed_and_reopened_when_cut(f
     assert parts[-1].endswith("end") and not any(fence in p for p in parts)
 
 
+@pytest.mark.parametrize("fence", ["~~~", "````"])
+def test_a_backtick_line_inside_a_tilde_or_long_fence_stays_in_the_block(fence):
+    out = mfmt.convert(f"{fence}\n```py\n@everyone **bold**\n{fence}\nafter", "markdown")
+    lines = out.split("\n")
+    assert [ln for ln in lines if ln.startswith("```")] == ["```", "```"], out   # one block: opened, closed
+    assert lines[-1] == "after" and "@everyone **bold**" in lines[1:-2]
+    parts = mfmt.render(f"{fence}\n```\n" + "\n".join(f"line {k}" for k in range(150)) + f"\n{fence}\nend", "markdown", 400)
+    for p in parts:                                     # each cut part: every line of code inside a block
+        inside = False
+        for ln in p.split("\n"):
+            if ln.startswith("```"):
+                inside = not inside
+            elif ln.startswith("line"):
+                assert inside, parts
+
+
 def test_api_lists_the_apps(client):
     r = client.get("/api/messaging")
     assert r.status_code == 200
