@@ -151,7 +151,8 @@ function OutboxItem({ item: x, onEdit, i }: { item: MailOutboxItem; onEdit: (dra
   const act = useMailOutboxAct()
   const busy = act.isPending ? act.variables?.action : null
   const to = [...x.to, ...x.cc]
-  // a long text shows its first lines: it is sent only once read in full (an agent may hide orders after them)
+  // a long text shows its first lines: it is sent only once read in full (an agent may hide orders after them). A
+  // short one is never cut: what is not shown could not be sent unread
   const long = x.text.length > 280 || x.text.split('\n').length > 3
   const [all, setAll] = React.useState(false)
   const unread = x.text_cut || (long && !all)
@@ -179,7 +180,7 @@ function OutboxItem({ item: x, onEdit, i }: { item: MailOutboxItem; onEdit: (dra
           <Sensitive length={10}>{x.subject || t('mail.noSubject')}</Sensitive>
         </span>
         {x.text && (
-          <p className={cn('text-xs wrap-anywhere whitespace-pre-line text-muted-foreground', !all && 'line-clamp-3')}>
+          <p className={cn('text-xs wrap-anywhere whitespace-pre-line text-muted-foreground', long && !all && 'line-clamp-3')}>
             <Sensitive block>{x.text}</Sensitive>
           </p>
         )}
