@@ -88,6 +88,10 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
   const [confirmDel, setConfirmDel] = React.useState(false)
   // the security a well-known port replaced, given back when the user types on through it (portTls.ts)
   const keptTls = React.useRef<Partial<Record<'imap' | 'smtp', KeptTls<MailTls>>>>({})
+  // the address the server settings were last looked up for (one lookup per address, not per focus), and the
+  // server fields typed by hand (a lookup never overwrites them)
+  const detectedFor = React.useRef<string | null>(null)
+  const edited = React.useRef(new Set<keyof Form>())
 
   React.useEffect(() => {
     if (!open) return
@@ -97,6 +101,8 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
     setDetected(null)
     setConfirmDel(false)
     keptTls.current = {}
+    detectedFor.current = null
+    edited.current = new Set()
     add.reset()
     update.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -107,24 +113,39 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
     const key = `${kind}_tls` as const
     const { tls, kept } = portTls(v, f[key], keptTls.current[kind], PORT_TLS[kind])
     keptTls.current[kind] = kept
+    edited.current.add(`${kind}_port`)
     setF((x) => ({ ...x, [`${kind}_port`]: v, [key]: tls }))
   }
   const setTls = (kind: 'imap' | 'smtp', v: MailTls) => {
     delete keptTls.current[kind]                     // picked by hand: kept
+    edited.current.add(`${kind}_tls`)
     set(`${kind}_tls`, v)
+  }
+  const setHost = (k: 'imap_host' | 'smtp_host', v: string) => {
+    edited.current.add(k)
+    set(k, v)
   }
 
   const runDetect = () => {
-    if (editing || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.address.trim())) return
-    detect.mutate(f.address.trim(), {
+    const address = f.address.trim()
+    const key = address.toLowerCase()
+    if (editing || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) || detectedFor.current === key) return
+    detectedFor.current = key
+    detect.mutate(address, {
       onSuccess: (d) => {
+        if (detectedFor.current !== key) return       // the address changed since: its own lookup fills the fields
         setDetected(d)
-        keptTls.current = {}
-        setF((x) => ({
-          ...x, imap_host: d.imap_host, imap_port: String(d.imap_port), imap_tls: d.imap_tls,
+        const found: Partial<Form> = {
+          imap_host: d.imap_host, imap_port: String(d.imap_port), imap_tls: d.imap_tls,
           smtp_host: d.smtp_host, smtp_port: String(d.smtp_port), smtp_tls: d.smtp_tls,
-        }))
+        }
+        const kept = Object.fromEntries(Object.entries(found).filter(([k]) => !edited.current.has(k as keyof Form))) as Partial<Form>
+        for (const kind of ['imap', 'smtp'] as const) if (!edited.current.has(`${kind}_port`)) delete keptTls.current[kind]
+        setF((x) => ({ ...x, ...kept }))
         if (d.source === 'guess') setServers(true)
+      },
+      onError: () => {
+        if (detectedFor.current === key) detectedFor.current = null  // tried again on the next blur / focus
       },
     })
   }
@@ -225,13 +246,13 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
             <div className="mx-unfold grid gap-3 rounded-lg border p-3">
               <p className="text-xs font-medium text-muted-foreground">{t('mail.acc.incoming')}</p>
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_8rem]">
-                <Input aria-label="IMAP" className="max-sm:col-span-2" value={f.imap_host} onChange={(e) => set('imap_host', e.target.value)} placeholder="imap.example.com" required />
+                <Input aria-label="IMAP" className="max-sm:col-span-2" value={f.imap_host} onChange={(e) => setHost('imap_host', e.target.value)} placeholder="imap.example.com" required />
                 <Input aria-label={t('mail.acc.port')} inputMode="numeric" value={f.imap_port} onChange={(e) => setPort('imap', e.target.value)} />
                 <Select aria-label={t('mail.acc.security')} value={f.imap_tls} onValueChange={(v) => setTls('imap', v as MailTls)} options={tlsOptions} />
               </div>
               <p className="text-xs font-medium text-muted-foreground">{t('mail.acc.outgoing')}</p>
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_8rem]">
-                <Input aria-label="SMTP" className="max-sm:col-span-2" value={f.smtp_host} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.example.com" required />
+                <Input aria-label="SMTP" className="max-sm:col-span-2" value={f.smtp_host} onChange={(e) => setHost('smtp_host', e.target.value)} placeholder="smtp.example.com" required />
                 <Input aria-label={t('mail.acc.port')} inputMode="numeric" value={f.smtp_port} onChange={(e) => setPort('smtp', e.target.value)} />
                 <Select aria-label={t('mail.acc.security')} value={f.smtp_tls} onValueChange={(v) => setTls('smtp', v as MailTls)} options={tlsOptions} />
               </div>
