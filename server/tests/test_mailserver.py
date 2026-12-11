@@ -409,6 +409,39 @@ def test_removing_a_domain_or_the_server_removes_its_records_on_cloudflare(ms, m
         srv.httpd.shutdown()
 
 
+def test_removing_a_domain_keeps_the_records_of_a_hosted_subdomain(ms, monkeypatch):
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    mailserver.add_domain("shop.example.org")
+    c = mailserver.CF_COMMENT
+    zone = [{"id": "m1", "type": "MX", "name": "example.org", "content": "mail.example.com", "comment": c},
+            {"id": "d1", "type": "TXT", "name": "mx1._domainkey.example.org", "content": "v=DKIM1", "comment": c},
+            {"id": "m2", "type": "MX", "name": "shop.example.org", "content": "mail.example.com", "comment": c},
+            {"id": "d2", "type": "TXT", "name": "mx1._domainkey.shop.example.org", "content": "v=DKIM1", "comment": c},
+            {"id": "r2", "type": "TXT", "name": "_dmarc.shop.example.org", "content": "v=DMARC1", "comment": c}]
+    deleted = []
+
+    def cf(method, path, headers, body):
+        p = path.split("?")[0]
+        if p == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.org"}],
+                         "result_info": {"total_pages": 1}}, "application/json"
+        if method == "DELETE":
+            deleted.append(p.split("/")[-1])
+            return 200, {"success": True, "result": {}}, "application/json"
+        return 200, {"success": True, "result": zone, "result_info": {"total_pages": 1}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    try:
+        assert mailserver.remove_domain("shop.example.org")["errors"] == [] and deleted == ["m2", "d2", "r2"]
+        mailserver.add_domain("shop.example.org")           # the parent staying does not keep the subdomain's
+        deleted.clear()
+        assert mailserver.remove_domain("example.org")["errors"] == [] and deleted == ["m1", "d1"]
+    finally:
+        srv.httpd.shutdown()
+
+
 LOG = """\
 2026-01-02T10:00:00+00:00 box postfix/smtpd[1]: connect from mail.example.net[203.0.113.9]
 2026-01-02T10:00:01+00:00 box postfix/qmgr[2]: 3D74D3D79A1: from=<bob@example.net>, size=634, nrcpt=1 (queue active)
