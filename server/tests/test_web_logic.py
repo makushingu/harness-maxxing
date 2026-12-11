@@ -1611,3 +1611,10 @@ def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp
         }
         return res""")
     assert out == [{"folder": "INBOX", "uid": 4}] * 3
+
+
+def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        return [m.pageWindow(1, 12), m.pageWindow(1, 50000), m.pageWindow(25000, 50000), m.pageWindow(50000, 50000),
+                m.pageWindow(5, 201)]""")
+    assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
