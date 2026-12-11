@@ -1536,3 +1536,53 @@ def test_a_hidden_browser_line_stays_hidden_at_the_end_of_its_turn(tmp_path):
         return [m.lineHidden('s', true, 3, true), m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false),
                 m.lineHidden('s', true, 4, true)]""")
     assert out == [True, True, True, False]
+
+
+def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_took(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "mail" / "localDraft.ts", """
+        const store = new Map()
+        globalThis.localStorage = {getItem: (k) => store.has(k) ? store.get(k) : null, get length() { return store.size },
+          key: (i) => [...store.keys()][i] ?? null, setItem: (k, v) => { store.set(k, String(v)) },
+          removeItem: (k) => store.delete(k)}
+        globalThis.document = {addEventListener() {}}
+        globalThis.indexedDB = {open() { const r = {}; setTimeout(() => r.onerror && r.onerror()); return r }}
+        const held = new Map(), queue = []
+        const grant = (name, cb) => { held.set(name, true); Promise.resolve(cb({name})).then(() => {
+          held.delete(name); const i = queue.findIndex((q) => q.name === name)
+          if (i >= 0) { const [q] = queue.splice(i, 1); grant(q.name, q.cb) } }) }
+        Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {locks: {
+          request(name, opts, cb) { if (!held.has(name)) grant(name, cb); else if (opts.ifAvailable) cb(null)
+            else queue.push({name, cb}); return Promise.resolve() },
+          query: async () => ({held: [...held.keys()].map((name) => ({name})), pending: queue.map((q) => ({name: q.name}))})}}})
+        const win = () => { const l = {}; return {setInterval: () => 0, clearInterval() {},
+          addEventListener(t, f) { (l[t] ||= []).push(f) }, removeEventListener(t, f) { l[t] = (l[t] || []).filter((x) => x !== f) },
+          fire(t) { for (const f of [...(l[t] || [])]) f() }} }
+        const tick = () => new Promise((r) => setTimeout(r, 5))
+        const wa = win(); globalThis.window = wa
+        const A = await import('./mod.ts?tab=A')
+        const wb = win(); globalThis.window = wb
+        const B = await import('./mod.ts?tab=B')
+        const msg = {mode: 'new', acc: 'x', to: ['bob@example.com'], cc: [], bcc: [], subject: 's', text: 'hi', kept: [],
+                     showCc: false, files: 0}
+        let lostA = 0
+        globalThis.window = wa
+        const slot = A.newSlot()
+        A.holdCompose(slot, false, () => lostA++)
+        A.saveCompose(slot, msg)
+        await tick()
+        wa.fire('pagehide'); await tick()                     // A leaves; B opens the page and takes the message
+        globalThis.window = wb
+        const got = B.loadCompose()
+        B.holdCompose(slot, true, () => {})
+        await tick()
+        globalThis.window = wa
+        wa.fire('pageshow'); await tick()                     // Back in A: B holds the message, A is told
+        if (!lostA) A.saveCompose(slot, {...msg, text: 'edited in A'})   // (Compose: a closed dialog writes nothing)
+        // an untouched dialog (no copy left) comes back as it was
+        let lostC = 0
+        const other = A.newSlot()
+        A.holdCompose(other, false, () => lostC++)
+        wa.fire('pagehide'); wa.fire('pageshow'); await tick()
+        return [got && got.slot === slot, lostA, JSON.parse(store.get('mx-mail-compose:' + slot)).text, lostC,
+                held.has('mx-mail-compose:' + other)]""")
+    assert out == [True, 1, "hi", 0, True]

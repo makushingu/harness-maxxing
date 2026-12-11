@@ -75,6 +75,8 @@ if (locks()) {
   document.addEventListener('visibilitychange', lookAtLocks)
 }
 
+// the slots this tab left a copy of (saveCompose): another tab may open that copy while this page is away
+const written = new Set<string>()
 // the slots this tab holds (a dialog open on them); `ok`: its lock is held (a left message is written to only then)
 const mine = new Map<string, { n: number; unlock: () => void; ok: boolean }>()
 
@@ -123,12 +125,14 @@ export function holdCompose(slot: string, restored = false, lost?: () => void): 
     let unlock = () => {}
     const p = new Promise<void>((r) => (unlock = r))
     const l = locks()
+    // without Web Locks, another tab that took the message says so in its live mark
+    const elsewhere = restored && !l && held(slot)
     const entry = { n: 1, unlock, ok: !restored || !l }
     mine.set(slot, entry)
     if (!l) {
       let there = true
       try {
-        there = !restored || !!localStorage.getItem(slotKey(slot))
+        there = !restored || (!elsewhere && !!localStorage.getItem(slotKey(slot)))
       } catch {
         /* private mode */
       }
@@ -166,18 +170,29 @@ export function holdCompose(slot: string, restored = false, lost?: () => void): 
     m.unlock()
     drop(liveKey(slot))
   }
+  // a page left (pagehide) gave its message up: another tab may have opened its copy meanwhile, so coming back (Back
+  // gesture, page kept in the browser's cache) takes it again as a left message - only if nobody holds it and the
+  // copy is still there (not sent nor dropped), else `lost`
+  let left = false
+  const hide = () => {
+    left = true
+    release()
+  }
   const back = () => {
+    if (gone) return
+    restored = restored || (left && written.has(slot))
+    left = false
     take()
+    restored = false
     beat()
   }
   back()
-  restored = false
   const id = window.setInterval(beat, LIVE_MS)
-  window.addEventListener('pagehide', release)
+  window.addEventListener('pagehide', hide)
   window.addEventListener('pageshow', back)
   return () => {
     window.clearInterval(id)
-    window.removeEventListener('pagehide', release)
+    window.removeEventListener('pagehide', hide)
     window.removeEventListener('pageshow', back)
     gone = true
     release()
@@ -253,6 +268,7 @@ export function saveCompose(slot: string, c: Omit<LocalCompose, 'at' | 'slot'>) 
   if (waiting(slot)) return
   try {
     localStorage.setItem(slotKey(slot), JSON.stringify({ ...c, at: Date.now() }))
+    written.add(slot)
   } catch {
     // private mode, full storage: the dialog still works, only the copy is missing. An older copy must not stay:
     // opened after a reload it would pass for the message as it was last written
@@ -261,6 +277,7 @@ export function saveCompose(slot: string, c: Omit<LocalCompose, 'at' | 'slot'>) 
 }
 /** The dialog is done with the message of `slot` (sent, saved, thrown away): its copy and files go, no other one. */
 export function forgetCompose(slot: string) {
+  written.delete(slot)
   drop(slotKey(slot))
   void saveFiles(slot, [])
 }
