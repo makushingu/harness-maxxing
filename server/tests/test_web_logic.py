@@ -1328,6 +1328,16 @@ def test_a_shortcut_with_shift_on_a_driven_computer_keeps_its_shift(tmp_path):
                    {"a": "key", "keys": "shift+tab"}, None]
 
 
+def test_altgr_or_option_on_a_driven_computer_types_the_character(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
+        return [k('@', { ctrlKey: true, altKey: true }), k('€', { altGraph: true, ctrlKey: true, altKey: true }),
+                k('~', { altKey: true }), k('t', { ctrlKey: true, altKey: true }), k('e', { altGraph: true }),
+                k('@', { metaKey: true, altKey: true })]""")
+    assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "~"},
+                   {"a": "key", "keys": "ctrl+alt+t"}, {"a": "type", "text": "e"}, {"a": "key", "keys": "alt+cmd+@"}]
+
+
 def test_the_device_view_ignores_the_late_close_of_the_previous_devices_socket():
     src = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
     assert "if (ws.current === s) ws.current = null" in src

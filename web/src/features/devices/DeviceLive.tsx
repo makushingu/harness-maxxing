@@ -139,7 +139,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!online || android) return
-    const m = keyInput(e)
+    const m = keyInput({ key: e.key, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altGraph: e.getModifierState('AltGraph') })
     if (!m) return
     input(m)
     e.preventDefault()
