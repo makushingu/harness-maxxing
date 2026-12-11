@@ -478,3 +478,15 @@ def test_a_deeply_nested_draft_is_a_400_not_a_500(client, acc):
     deep = "[" * 100000 + "]" * 100000
     for path in ("send", "draft"):
         assert client.post(f"/api/mail/{acc['id']}/{path}", data={"data": deep}).status_code == 400
+
+
+def test_account_routes_read_the_vault_and_the_mx_off_the_event_loop(client, acc, monkeypatch):
+    import threading
+    from maxxing import vault
+    seen: list[str] = []
+    real_public, real_get = mail.public, vault.get
+    monkeypatch.setattr(mail, "public", lambda a: seen.append(threading.current_thread().name) or real_public(a))
+    assert client.patch(f"/api/mail/accounts/{acc['id']}", json={"label": "Work"}).status_code == 200
+    monkeypatch.setattr(vault, "get", lambda *a, **k: seen.append(threading.current_thread().name) or real_get(*a, **k))
+    assert client.post(f"/api/mail/accounts/{acc['id']}/test").status_code == 200
+    assert seen and all(n.startswith("mail") for n in seen), seen

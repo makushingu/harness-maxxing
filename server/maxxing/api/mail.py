@@ -170,15 +170,21 @@ async def post_account(body: AccountIn):
     data = body.model_dump(exclude={"password"})
     if not data.get("username"):
         data["username"] = body.address.strip()
-    acc, result = await _run(mail.add_account, data, body.password)
-    return {"account": mail.public(acc), "test": result}
+
+    def added() -> dict:            # public() reads the vault and mail.db, may look up the MX: never on the event loop
+        acc, result = mail.add_account(data, body.password)
+        return {"account": mail.public(acc), "test": result}
+    return await _run(added)
 
 
 @router.patch("/accounts/{acc_id}")
 async def patch_account(acc_id: str, body: AccountPatch):
     data = body.model_dump(exclude={"password"}, exclude_none=True)
-    acc, result = await _run(mail.update_account, acc_id, data, body.password or None)
-    return {"account": mail.public(acc), "test": result}
+
+    def updated() -> dict:          # public() off the event loop, as in post_account
+        acc, result = mail.update_account(acc_id, data, body.password or None)
+        return {"account": mail.public(acc), "test": result}
+    return await _run(updated)
 
 
 @router.delete("/accounts/{acc_id}")
@@ -191,7 +197,7 @@ async def delete_account(acc_id: str):
 async def test_account(acc_id: str):
     from .. import vault
     acc = _acc(acc_id)
-    return await _run(mail.test, acc, vault.get(acc.get("password_key") or "") or "")
+    return await _run(lambda: mail.test(acc, vault.get(acc.get("password_key") or "") or ""))    # the vault: in the pool
 
 
 @router.get("/{acc_id}/folders")
