@@ -297,3 +297,17 @@ def test_an_attachment_name_held_by_a_dangling_link_is_not_used(tmp_path):
     assert dest.name == "invoice-2.pdf"
     dest.write_text("chat file")                        # what a bridge writing through the path does
     assert not outside.exists()
+
+
+def test_an_agent_turn_cannot_link_or_switch_a_messaging_app(mx, monkeypatch):
+    """A link code makes whoever sends it to the bot the owner of the app: an agent turn never gets one, nor turns an
+    app on or off (radar re58a6572)."""
+    from maxxing import agent_guard
+    monkeypatch.setattr(agent_guard, "agent_turn", lambda: {"path": "agents/a", "tampered": False})
+    monkeypatch.setattr(agent_guard, "sandboxed_turn", lambda: None)
+    for argv in (["messaging", "link", "discord"], ["messaging", "on", "slack"], ["messaging", "off", "whatsapp"],
+                 ["messaging", "restart", "discord"]):
+        assert "not allowed" in (agent_guard.check_cli(argv) or ""), argv
+    assert agent_guard.check_cli(["messaging", "status"]) is None
+    monkeypatch.setattr(agent_guard, "agent_turn", lambda: {"path": "", "tampered": False})
+    assert agent_guard.check_cli(["messaging", "link", "discord"]) is None        # the owner

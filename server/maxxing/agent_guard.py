@@ -813,6 +813,8 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                                           "first. Give the `maxxing community check` report in your answer."),
     "keys": (frozenset({"check-set", "check"}), "a key's check runs a command with the owner's key and rights. Say "
                                                  "what should be checked in your answer."),
+    "messaging": (frozenset({"link", "on", "off", "restart"}), "the messaging apps belong to the owner: a link code "
+                  "makes whoever sends it to the bot the owner of that app. Say what should change in your answer."),
     "webhooks": (WEBHOOKS_OWNER_ONLY, "webhooks and events run commands and calls with the owner's rights, without "
                                       "an agent's budget or guards. Say what should be done in your answer."),
 }
