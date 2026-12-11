@@ -364,8 +364,16 @@ def set_alias(source: str, targets: list[str]) -> dict:
 
 
 def remove_alias(source: str) -> None:
-    with db() as c:
-        if not c.execute("DELETE FROM aliases WHERE source=?", ((source or "").strip().lower(),)).rowcount:
+    """Remove an alias. postmaster@ and abuse@ of a domain with a mailbox stay (RFC 2142): they can be pointed
+    elsewhere (set_alias), not removed."""
+    source = (source or "").strip().lower()
+    local, _, dom = source.rpartition("@")
+    with tx() as c:
+        if local in RESERVED and c.execute("SELECT 1 FROM mailboxes WHERE domain=?", (dom,)).fetchone() \
+                and c.execute("SELECT 1 FROM aliases WHERE source=?", (source,)).fetchone():
+            raise MailServerError("in_use", f"{source} must exist (mail servers write to it about problems): change "
+                                  "where it goes instead of removing it", 409)
+        if not c.execute("DELETE FROM aliases WHERE source=?", (source,)).rowcount:
             raise MailServerError("not_found", f"no alias {source}", 404)
     apply()
 

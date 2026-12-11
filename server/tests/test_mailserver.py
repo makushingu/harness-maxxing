@@ -395,6 +395,17 @@ def test_a_catch_all_never_takes_the_mail_of_a_mailbox(ms):
     assert lines.index("bob@example.com bob@example.com") < lines.index("@example.com ann@example.com")
 
 
+def test_postmaster_and_abuse_cannot_be_removed(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    for src in ("postmaster@example.com", "Abuse@example.com"):
+        with pytest.raises(store.MailServerError) as e:
+            store.remove_alias(src)
+        assert e.value.code == "in_use"
+    store.set_alias("abuse@example.com", ["out@example.net"])           # pointed elsewhere: fine
+    assert "abuse@example.com out@example.net" in _etc("aliases").splitlines()
+
+
 def test_postmaster_and_abuse_stay_when_their_mailbox_goes(ms):
     mailserver.install("example.com")
     store.add_mailbox("ann@example.com", "a-long-password")
