@@ -532,11 +532,30 @@ def test_media_positions_of_two_tabs_are_merged_not_erased(tmp_path):
       m.setMediaPos('a', 40); await new Promise((r) => setTimeout(r, 1100))
       b.setMediaPos('b', 50); await new Promise((r) => setTimeout(r, 1100))
       m.clearMediaPos('a'); await new Promise((r) => setTimeout(r, 1100))
-      return Object.keys(JSON.parse(globalThis.S.get('mx-media-pos'))).sort()""",
+      return Object.entries(JSON.parse(globalThis.S.get('mx-media-pos'))).filter(([, v]) => v.t >= 0).map(([k]) => k)""",
                           prelude="const s = new Map()\nglobalThis.S = { get: (k) => s.get(k) ?? null, "
                                   "set: (k, v) => s.set(k, v) }\n",
                           swap={"import { store } from '@/lib/utils'": "const store = globalThis.S"})
     assert out == ["b"]                                   # b's position kept, the one cleared in a stays cleared
+
+
+def test_a_media_position_cleared_in_one_tab_is_not_brought_back_by_another(tmp_path):
+    # tab B still held the position cleared in A (the video watched to its end): B's next write stored it again
+    out = _run_ts_stubbed(tmp_path, WEB / "features/files/mediaMemory.ts", """
+      const flush = () => globalThis.window.dispatchEvent(new Event('pagehide'))
+      const b = await load('?tab-b')
+      m.setMediaPos('v', 120); flush()
+      const before = b.resumePos('v', 600)                    // B opens the video: reads the key
+      await new Promise((r) => setTimeout(r, 5))
+      m.clearMediaPos('v'); flush()                           // watched to the end in A
+      await new Promise((r) => setTimeout(r, 5))
+      b.setMediaPos('other', 50); flush()                     // B saves another file
+      const c = await load('?tab-c')                          // a tab opened afterwards
+      return [before, c.resumePos('v', 600), b.resumePos('v', 600)]""",
+                          prelude="const s = new Map()\nglobalThis.S = { get: (k) => s.get(k) ?? null, "
+                                  "set: (k, v) => s.set(k, v) }\nglobalThis.window = new EventTarget()\n",
+                          swap={"import { store } from '@/lib/utils'": "const store = globalThis.S"})
+    assert out == [120, None, None]
 
 
 def test_a_long_pasted_quick_add_normalizes_each_project_name_once(tmp_path):
