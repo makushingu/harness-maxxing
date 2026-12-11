@@ -170,6 +170,8 @@ async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
                 off += len(data)
                 if not data:
                     break
+    if off != size:                             # the device stopped answering half way: never a cut video
+        raise RuntimeError(f"the device sent {off} of {size} bytes of the video")
 
 
 async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncIterator[str]:

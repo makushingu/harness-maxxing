@@ -517,6 +517,14 @@ def test_a_malformed_device_answer_ends_the_render_with_an_error_line(monkeypatc
     assert not (proj / "out" / "video.mp4").exists()
 
 
+def test_a_video_the_device_sends_only_in_part_ends_the_render_with_an_error(monkeypatch, tmp_path):
+    proj = _video_proj(tmp_path)
+    data = base64.b64encode(b"MP4").decode()
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 10, "data": data if msg["offset"] == 0 else ""})
+    assert lines[-1] == "error the device sent 3 of 10 bytes of the video", lines
+    assert not (proj / "out" / "video.mp4").exists()
+
+
 def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
     import asyncio
     import os
