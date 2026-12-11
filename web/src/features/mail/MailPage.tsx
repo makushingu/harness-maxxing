@@ -571,7 +571,39 @@ export default function MailPage() {
     }
   }
 
-  // opening an unread message marks it read on the server: refresh the counts once it is loaded
+  // Opening an unread message marks it read on the server when it is loaded: the lists and counts are fetched again
+  // once that load succeeded (not after a guessed delay), together when several open in a row.
+  const unreadOpened = React.useRef(new Set<string>())
+  React.useEffect(() => {
+    const accs = new Set<string>()
+    let timer = 0
+    const off = qc.getQueryCache().subscribe((e) => {
+      if (e.type !== 'updated' || e.action.type !== 'success') return
+      const k = e.query.queryKey
+      if (k[0] !== 'mail' || k[1] !== 'message' || !unreadOpened.current.delete(JSON.stringify(k))) return
+      accs.add(String(k[2]))
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        for (const a of accs) {
+          qc.invalidateQueries({ queryKey: mailKeys.folders(a) })
+          qc.invalidateQueries({ queryKey: mailKeys.list(a) })
+        }
+        accs.clear()
+        qc.invalidateQueries({ queryKey: mailKeys.everything })
+      }, 300)
+    })
+    return () => {
+      off()
+      window.clearTimeout(timer)
+    }
+  }, [qc])
+  const openedUnread = (accId: string, f: string, u: number) => {
+    const key = mailKeys.message(accId, f, u)
+    unreadOpened.current.add(JSON.stringify(key))
+    // already loaded once (then marked unread): loading it again marks it read on the server
+    if (qc.getQueryData(key)) qc.invalidateQueries({ queryKey: key })
+  }
+
   const openMsg = (m: MailSummary) => {
     if (current?.role === 'drafts') {
       void openCompose('draft', folder, m.uid)
@@ -584,12 +616,7 @@ export default function MailPage() {
       action.mutate({ folder, uids: [m.uid], action: 'seen' })
       return
     }
-    if (!m.seen && acc) {
-      setTimeout(() => {
-        qc.invalidateQueries({ queryKey: mailKeys.folders(acc.id) })
-        qc.invalidateQueries({ queryKey: mailKeys.list(acc.id) })
-      }, 1200)
-    }
+    if (!m.seen && acc) unreadOpened.current.add(JSON.stringify(mailKeys.message(acc.id, folder, m.uid)))
   }
 
   // The link of a Notification (?account=&folder=&draft=): that mailbox and folder, the draft open in Compose.
@@ -917,6 +944,7 @@ export default function MailPage() {
     <AllMailboxes
       accounts={list}
       onOpen={(r) => {
+        if (!r.seen) openedUnread(r.account, r.folder, r.uid)
         go({ a: r.account, f: r.folder, m: r.uid })
       }}
     />
