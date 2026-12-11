@@ -1,1 +1,0 @@
-var e={"diagram.show":`查看图表`,"diagram.drawing":`绘制中…`,"diagram.enlarge":`放大`,"diagram.code":`查看代码`,"diagram.title":`图表`,"diagram.error":`无法绘制此图表。`,"diagram.gone":`此图表已不再显示。`,"presentation.on":`开启演示模式`,"presentation.off":`关闭演示模式`,"presentation.hidden":`已隐藏（演示模式）`};export{e as default};

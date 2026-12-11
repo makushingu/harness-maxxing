@@ -1,1 +1,0 @@
-var e={"diagram.show":`図を表示`,"diagram.drawing":`描画中…`,"diagram.enlarge":`拡大`,"diagram.code":`コードを表示`,"diagram.title":`図`,"diagram.error":`この図を描画できませんでした。`,"diagram.gone":`この図は表示されなくなりました。`,"presentation.on":`プレゼンテーションモードをオンにする`,"presentation.off":`プレゼンテーションモードをオフにする`,"presentation.hidden":`非表示（プレゼンテーションモード）`};export{e as default};
