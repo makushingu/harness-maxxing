@@ -351,6 +351,20 @@ def _forwarded(acc: dict, folder: str, uid: int, indexes: list[int]) -> list[tup
     return [imap.part_at(msg, i) for i in indexes]
 
 
+def take_forwarded(acc: dict, draft: dict) -> tuple[dict, list[tuple[str, str, bytes]]]:
+    """The draft without its `forward` + the forwarded attachments, downloaded now: a message kept to be sent later
+    (outbox) carries its own copies, the original may be filed or deleted by then."""
+    _check_refs(draft)
+    fwd = draft.get("forward") or None
+    rest = {k: v for k, v in draft.items() if k != "forward"}
+    if not (fwd and fwd.get("indexes")):
+        return rest, []
+    if len(fwd["indexes"]) > MAX_FORWARDED:
+        raise MailError("limit", f"at most {MAX_FORWARDED} forwarded attachments per message "
+                                 f"({len(fwd['indexes'])} chosen): remove some, or forward it in two messages")
+    return rest, _forwarded(acc, str(fwd.get("folder") or "INBOX"), int(fwd["uid"]), [int(i) for i in fwd["indexes"]])
+
+
 def _auto_sent(acc: dict) -> bool:
     h = (acc.get("smtp_host") or "").lower()
     return any(h == d or h.endswith("." + d) for d in AUTO_SENT)

@@ -71,24 +71,27 @@ def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]
     """File the agent's message in Drafts and ask the owner. -> {id, folder, uid, waiting: True}."""
     from . import send
     from .. import feed
-    saved = send.save_draft(acc, draft, files)
+    fwd = draft.get("forward") or {}
+    # the forwarded attachments are copied now, like the uploaded ones: the original may be filed or deleted before
+    # the owner allows it (a download at that time would fail every time)
+    draft, forwarded = send.take_forwarded(acc, draft)
+    saved = send.save_draft(acc, draft, files + forwarded)
     oid = "o_" + secrets.token_hex(6)
     d = _dir(oid)
     d.mkdir(parents=True, exist_ok=True)
     names = []
-    for i, (name, ctype, data) in enumerate(files):
+    for i, (name, ctype, data) in enumerate(files + forwarded):
         (d / f"{i}.bin").write_bytes(data)
-        names.append({"name": name, "type": ctype, "size": len(data)})
+        names.append({"name": name, "type": ctype, "size": len(data), **({"forwarded": True} if i >= len(files) else {})})
     data = {"draft": {k: v for k, v in draft.items() if k != "draft"}, "files": names, "saved": saved, "why": why}
     row = {"id": oid, "account": acc["id"], "agent": agent, "at": time.time(), "status": "waiting", "data": data}
     store.outbox_put(row)
     to = ", ".join((draft.get("to") or []) + (draft.get("cc") or []) + (draft.get("bcc") or []))
     subject = str(draft.get("subject") or "")
     text = str(draft.get("text") or "").strip()
-    fwd = draft.get("forward") or {}
     fnames = list(fwd.get("names") or [])
-    fnames += [f"part {i}" for i in (fwd.get("indexes") or [])[len(fnames):]]
-    shown = [n["name"] for n in names] + [f"{x} (forwarded)" for x in fnames]
+    fnames += [n["name"] for n in names[len(files):]][len(fnames):]
+    shown = [n["name"] for n in names[:len(files)]] + [f"{x} (forwarded)" for x in fnames]
     listed = ", ".join(shown)
     # the subject and the recipients of a reply come from the incoming mail: a long one must not push the agent's
     # text out of the card while Send stays one tap away

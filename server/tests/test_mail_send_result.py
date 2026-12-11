@@ -309,6 +309,21 @@ def test_forwarding_more_than_50_attachments_is_refused_not_cut(acc, srv, smtp):
     assert len(list(_p(smtp.messages[-1]["data"]).iter_attachments())) == 50     # 50: all of them go
 
 
+def test_an_allowed_forward_goes_out_after_the_original_was_filed(acc, srv, smtp, monkeypatch):
+    """The forwarded attachments are copied when the message is queued: the agent may archive the original before
+    the owner allows it."""
+    monkeypatch.setattr(outbox, "_agent_name", lambda path: "Writer")
+    uid = _many(srv, 2)
+    fw = send.compose(acc, "forward", "INBOX", uid)
+    q = outbox.queue(acc, "acme/blog/writer", {**fw, "to": ["b@x.org"], "forward": {
+        "folder": "INBOX", "uid": uid, "indexes": [a["index"] for a in fw["attachments"]]}}, [], "new recipient")
+    assert "Attachments (2): p0.jpg (forwarded), p1.jpg (forwarded)" in feed.find(f"mailsend:{q['id']}")["body"]
+    srv.folders["INBOX"].messages.pop(uid)                  # filed by the agent meanwhile
+    assert outbox.approve(q["id"])["status"] == "sent"
+    got = [(a.get_filename(), a.get_content()) for a in _p(smtp.messages[-1]["data"]).iter_attachments()]
+    assert got == [("p0.jpg", b"photo 0"), ("p1.jpg", b"photo 1")]
+
+
 def test_a_reply_to_a_huge_mail_quotes_a_part_and_can_be_sent(acc, srv, smtp):
     uid = srv.add("INBOX", _raw("bob@x.org", "Logs", "line of log\n" * 300_000))      # 3.6 M characters
     for mode in ("reply", "forward"):
