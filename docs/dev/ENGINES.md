@@ -964,7 +964,9 @@ agent's daily limit, `TurnSpec.budget_usd`) needs a cost: `engines.unsupported(b
 
 `engines/pricelist.py` is the same price list for any engine (`pricelist.cost(model, usage)`, the catalogue's model
 id, cached a day in `<state>/engines/prices.json`, `MAXXING_PRICES_URL` in tests): an engine that says tokens calls it
-at each model call and passes the running cost to `Turn.spend`. Codex still has its own copy.
+at each model call and passes the running cost to `Turn.spend`. A failed fetch is written in the same file (`failed`,
+also `direct.json`): the next helper process does not ask the network again for `RETRY_S` (10 min). Codex still has
+its own copy.
 
 ### 7.5 The installer
 

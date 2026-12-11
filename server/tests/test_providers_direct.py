@@ -143,3 +143,25 @@ def test_copilot_on_its_plan_gets_the_token_and_nothing_else_of_github(fresh):
     assert env["COPILOT_GITHUB_TOKEN"] == "t-plan" and env["COPILOT_MODEL"] == "gpt-6-sol"
     assert "COPILOT_OFFLINE" not in env and "COPILOT_PROVIDER_BASE_URL" not in env
     assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env
+
+
+@pytest.mark.parametrize("mem,url,call,key,data", [
+    ("_mem", "URL", "table", "models",
+     {"data": [{"id": "x/y", "pricing": {"prompt": "0.001", "completion": "0.002"}}]}),
+    ("_dmem", "DIRECT_URL", "direct", "providers",
+     {"mistral": {"models": {"m": {"name": "M", "tool_call": True, "cost": {"input": 1, "output": 2}}}}}),
+])
+def test_a_failed_price_fetch_is_kept_for_the_next_process(fresh, monkeypatch, tmp_path, mem, url, call, key, data):
+    """Each turn of a helper engine is a new process: a failed fetch of the prices is kept in the cache file, the next
+    process does not wait for the network again before RETRY_S (radar ref2d047b)."""
+    good = tmp_path / "catalogue.json"
+    good.write_text(json.dumps(data))
+    monkeypatch.setattr(pricelist, mem, {"at": 0.0, key: None, "failed": 0.0})
+    monkeypatch.setattr(pricelist, url, (tmp_path / "missing.json").as_uri())
+    assert getattr(pricelist, call)() == {}                          # offline
+    monkeypatch.setattr(pricelist, mem, {"at": 0.0, key: None, "failed": 0.0})      # a new process
+    monkeypatch.setattr(pricelist, url, good.as_uri())
+    assert getattr(pricelist, call)() == {}                          # not asked again before RETRY_S
+    monkeypatch.setattr(pricelist, mem, {"at": 0.0, key: None, "failed": 0.0})
+    monkeypatch.setattr(pricelist, "RETRY_S", 0)
+    assert getattr(pricelist, call)()                                # asked again after it
