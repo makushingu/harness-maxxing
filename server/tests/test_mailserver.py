@@ -101,6 +101,18 @@ def test_a_new_mail_name_never_keeps_the_certificate_of_the_old_one(ms, tmp_path
     assert system.link_cert("mail.other.com")["changed"]                          # nor the self-signed one of another
 
 
+def test_a_line_break_before_the_at_is_refused(ms):
+    """`$` lets a final "\\n" through: "ann\\n@example.com" would write a `@example.com` catch-all line into Postfix's
+    map and Dovecot's passwd (radar r4fa1c3df)."""
+    mailserver.install("example.com")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    before = _etc("mailboxes"), _etc("passwd")
+    for bad in ("ann\n@example.com", "ann\r\n@example.com"):
+        with pytest.raises(store.MailServerError) as e:
+            store.add_mailbox(bad, "a-long-password")
+        assert e.value.code == "invalid"
+    assert (_etc("mailboxes"), _etc("passwd")) == before
+
 def test_mailboxes_aliases_and_the_maps(ms):
     mailserver.install("example.com")
     a = store.add_mailbox("Ann@Example.com", name="Ann")

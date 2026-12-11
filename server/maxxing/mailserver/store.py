@@ -110,7 +110,7 @@ def host() -> str:
 
 def clean_domain(d: str) -> str:
     d = (d or "").strip().lower().rstrip(".")
-    if not DOMAIN_RE.match(d):
+    if not DOMAIN_RE.fullmatch(d):     # fullmatch: `$` alone lets a final "\n" through
         raise MailServerError("invalid", f"not a domain name: {d!r}")
     return d
 
@@ -120,7 +120,7 @@ def clean_address(a: str) -> tuple[str, str, str]:
     if "@" not in a:
         raise MailServerError("invalid", f"not an e-mail address: {a!r}")
     local, domain = a.rsplit("@", 1)
-    if not LOCAL_RE.match(local):
+    if not LOCAL_RE.fullmatch(local):
         raise MailServerError("invalid", f"the part before @ uses a-z, 0-9, . _ + - : {a!r}")
     domain = clean_domain(domain)
     return f"{local}@{domain}", local, domain
@@ -128,7 +128,7 @@ def clean_address(a: str) -> tuple[str, str, str]:
 
 def clean_email(a: str) -> str:
     a = (a or "").strip()
-    if not EMAIL_RE.match(a) or any(ch in a for ch in "\r\n,;"):
+    if not EMAIL_RE.fullmatch(a) or any(ch in a for ch in "\r\n,;"):
         raise MailServerError("invalid", f"not an e-mail address: {a!r}")
     return a.lower()
 
