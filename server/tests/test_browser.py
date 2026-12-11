@@ -1259,6 +1259,63 @@ def test_an_http_proxy_with_endless_headers_marks_its_exit_down(monkeypatch):
     asyncio.run(go())
 
 
+def _fake_http_proxy(answer):
+    """A proxy on 127.0.0.1 that reads the CONNECT then calls answer(conn); returns its port."""
+    import socket
+    lsn = socket.socket()
+    lsn.bind(("127.0.0.1", 0))
+    lsn.listen()
+
+    def run():
+        while True:
+            c, _ = lsn.accept()
+
+            def one(c=c):
+                with contextlib.suppress(OSError):
+                    c.recv(4096)
+                    answer(c)
+                c.close()
+            threading.Thread(target=one, daemon=True).start()
+    threading.Thread(target=run, daemon=True).start()
+    return lsn.getsockname()[1]
+
+
+def _exit_test_in_thread(exits, port, monkeypatch, wait=10.0):
+    """_test_sync through the fake proxy (no DNS, no network); None when it is still running after `wait`."""
+    import socket
+    real = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda h, *a, **k: real("127.0.0.1" if h == "ip-api.com" else h, *a, **k))
+    got: list = []
+    t = threading.Thread(target=lambda: got.append(exits._test_sync(exits.Upstream("http", "127.0.0.1", port), speed=False)),
+                         daemon=True)
+    t.start()
+    t.join(wait)
+    return got[0] if got else None
+
+
+def test_the_exit_test_gives_up_on_an_http_proxy_with_endless_headers(monkeypatch):
+    from maxxing.browser import exits
+
+    def endless(c):
+        c.sendall(b"HTTP/1.1 200 OK\r\n")
+        while True:
+            c.sendall(b"X-A: " + b"a" * 8000 + b"\r\n")
+    out = _exit_test_in_thread(exits, _fake_http_proxy(endless), monkeypatch)
+    assert out is not None and out["ok"] is False and "too long" in out["error"]
+
+
+def test_the_exit_test_gives_up_on_an_http_proxy_that_drips_its_answer(monkeypatch):
+    from maxxing.browser import exits
+
+    def drip(c):
+        for b in b"HTTP/1.1 200 OK\r\n" + b"X" * 1000:
+            c.sendall(bytes([b]))
+            time.sleep(0.1)
+    monkeypatch.setattr(exits, "CONNECT_TIMEOUT", 1.0)
+    out = _exit_test_in_thread(exits, _fake_http_proxy(drip), monkeypatch, wait=6.0)
+    assert out is not None and out["ok"] is False and out["error"]
+
+
 def test_a_tool_waits_for_its_exit_then_says_it_is_offline(client, topic, mx, monkeypatch):
     """Down exit: the tool waits `exit_wait_s`, answers that the exit is offline, the session keeps a card and the user
     gets one notification; when it comes back, a session that asked to go on gets a message."""
