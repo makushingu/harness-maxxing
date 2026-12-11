@@ -100,8 +100,8 @@ def test_only_a_link_of_the_app_types_a_prompt_in_a_new_session():
 
 def test_the_outbox_shows_every_recipient():
     src = _src("features", "mail", "agents.tsx")
-    card = src[src.index('data-testid="mail-outbox-item"'):src.index("x.subject || t('mail.noSubject')")]
-    for who in ("{to.join(', ')}", "{x.bcc.join(', ')}"):
+    card = src[src.index('data-testid="mail-outbox-item"'):src.index("t('mail.noSubject')")]
+    for who in ("{addresses(to)}", "{addresses(x.bcc)}"):
         line = card[:card.index(who)].rsplit("<span className=", 2)[1]
         assert line.startswith('"wrap-anywhere"'), who
     assert card.count('className="truncate') == 1                             # the subject only
