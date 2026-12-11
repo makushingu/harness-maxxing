@@ -482,8 +482,12 @@ export default function MailPage() {
   // The list shown: a new folder, filter, search or page keeps the previous rows (dimmed) until its own arrive, then
   // they come in as a new list (MessageRows remounts: its rows rise in instead of sliding in one by one).
   const listKey = `${acc?.id}|${folder}|${filter}|${query}|${page}`
-  const [shownKey, setShownKey] = React.useState(listKey)
-  if (msgs.data && !msgs.isPlaceholderData && shownKey !== listKey) setShownKey(listKey)
+  const [shown, setShown] = React.useState({ key: listKey, acc: acc?.id, folder })
+  if (msgs.data && !msgs.isPlaceholderData && shown.key !== listKey) setShown({ key: listKey, acc: acc?.id, folder })
+  const shownKey = shown.key
+  // the rows kept from another mailbox or folder are only a picture: their uids mean other mails here (an action on
+  // one would hit the message with that uid in the folder now open)
+  const staleRows = msgs.isPlaceholderData && (shown.acc !== acc?.id || shown.folder !== folder)
   // One pane at a time (narrow): the message slides in from the right, the list comes back from the left; not on the
   // page's first paint.
   const [paneMoved, setPaneMoved] = React.useState(false)
@@ -822,7 +826,11 @@ export default function MailPage() {
           </div>
         )}
       </div>
-      <div className={cn('min-h-0 flex-1 overflow-y-auto transition-opacity duration-200', msgs.isPlaceholderData && 'opacity-60')} aria-busy={msgs.isPlaceholderData || undefined}>
+      <div
+        className={cn('min-h-0 flex-1 overflow-y-auto transition-opacity duration-200', msgs.isPlaceholderData && 'opacity-60', staleRows && 'pointer-events-none')}
+        aria-busy={msgs.isPlaceholderData || undefined}
+        inert={staleRows || undefined}
+      >
         {msgs.isLoading ? (
           <div className="mx-fade grid gap-2 p-3">
             {Array.from({ length: 8 }, (_, i) => (
