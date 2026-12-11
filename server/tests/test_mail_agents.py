@@ -335,6 +335,7 @@ def test_an_agent_sending_alone_makes_no_contact(client, box, monkeypatch, capsy
     _as_agent(monkeypatch)
     assert _cli(capsys, "write", "--to", "eve@z.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)[0] == 0
     assert len(smtp.messages) == 1 and store.unknown("me-example", ["eve@z.org"]) == ["eve@z.org"]
+    assert b"\nAuto-Submitted: auto-generated" in smtp.messages[0]["data"].replace(b"\r\n", b"\n")   # robots: no reply
 
 
 def test_senders_also_limit_the_recipients(client, box, monkeypatch, capsys, smtp):

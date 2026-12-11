@@ -101,10 +101,17 @@ def grants_of(acc_id: str, listed: list[dict] | None = None) -> list[dict]:
     return out
 
 
+ROBOTS = {"mailer-daemon", "postmaster"}      # bounces: never answered (they would bounce again)
+
+
 def _matches(acc: dict, grant: dict, row: dict) -> bool:
     t = grant.get("trigger") or {}
     sender = (row.get("from") or {}).get("email") or ""
     if sender.lower() == (acc.get("address") or "").lower():       # its own mail (a copy, a note to self)
+        return False
+    # an out-of-office, a bounce, a list or another agent (imap._automatic): answering it would start a loop; the
+    # mail is still in the mailbox
+    if row.get("auto") or sender.rsplit("@", 1)[0].lower() in ROBOTS:
         return False
     if not access.sender_ok(grant, sender, bool(row.get("from_verified"))):
         return False
@@ -443,7 +450,7 @@ def _pending_file():
 
 
 PENDING_MAILS = 200            # mails kept for one agent, mailbox and folder (the newest)
-ROW_KEYS = ("uid", "from", "to", "subject", "date", "attachments", "from_verified", "message_id")
+ROW_KEYS = ("uid", "from", "to", "subject", "date", "attachments", "from_verified", "message_id", "auto")
 _pending_lock = config.ProcessLock("mail-pending")
 
 

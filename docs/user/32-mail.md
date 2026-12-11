@@ -104,7 +104,9 @@ An agent (Settings -> Features -> Agents) sees **no mailbox** until you give it 
   limits of 20 recipients a message and 100 a day stay in every case.
 - **Start the agent on each new mail** (optional): a folder (Inbox by default), a word in the subject. All the new mail
   of one check goes into one run. The mail is handed to the agent as data from outside: its run asks before risky
-  actions, as for a webhook.
+  actions, as for a webhook. Mail sent by a program never starts it (an out-of-office, a bounce, a newsletter or list
+  mail, another agent: `Auto-Submitted`, `Precedence: bulk`, `MAILER-DAEMON`), so two robots never answer each other
+  forever; that mail stays in the mailbox. What an agent sends alone is marked `Auto-Submitted` for the same reason.
 
 A message waiting for your OK is in the mailbox's Drafts and shows as a card at the top of the list and in
 **Notifications** (and on Telegram when its alerts are on): **Allow** sends it, **Open** shows the draft (change it and

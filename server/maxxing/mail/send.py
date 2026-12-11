@@ -420,6 +420,8 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
     written are "not sent": the count is given back."""
     from . import open_smtp
     msg, rcpts = build(acc, draft, files)
+    if not contacts:                    # an agent's own send: other robots do not answer it (RFC 3834), nor ours
+        msg["Auto-Submitted"] = "auto-replied" if _is_reply(draft) else "auto-generated"
     if not rcpts:
         raise MailError("invalid", "no recipient")
     if len(rcpts) > MAX_RECIPIENTS:

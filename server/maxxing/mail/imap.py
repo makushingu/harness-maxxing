@@ -487,7 +487,7 @@ def rename_folder(acc: dict, name: str, new: str) -> str:
 
 # ---------------------------------------------------------------- messages
 
-HEADERS = "FROM TO CC SUBJECT DATE MESSAGE-ID CONTENT-TYPE AUTHENTICATION-RESULTS"
+HEADERS = "FROM TO CC SUBJECT DATE MESSAGE-ID CONTENT-TYPE AUTHENTICATION-RESULTS AUTO-SUBMITTED PRECEDENCE"
 _UID = re.compile(rb"UID (\d+)")
 _FLAGS = re.compile(rb"FLAGS \(([^)]*)\)")
 _SIZE = re.compile(rb"RFC822\.SIZE (\d+)")
@@ -629,6 +629,16 @@ def _flags(raw: bytes | None) -> list[str]:
     return [f.lower() for f in (raw or b"").decode().split()]
 
 
+_BULK = {"bulk", "junk", "list", "auto_reply"}
+
+
+def _automatic(msg: Any) -> bool:
+    """Sent by a program, not a person (RFC 3834): an out-of-office, a bounce, a newsletter, another agent. An
+    agent's turn never starts for it: two robots answering each other would never stop."""
+    a = _hdr(msg, "auto-submitted").split(";", 1)[0].strip().lower()
+    return bool(a and a != "no") or _hdr(msg, "precedence").strip().lower() in _BULK
+
+
 _NO_FILES = ("multipart/alternative", "multipart/related")    # texts, and the images shown inside an HTML text
 
 
@@ -681,6 +691,7 @@ def _fetch_summaries(m: imaplib.IMAP4, uids: list[int]) -> list[dict]:
                 "subject": _hdr(msg, "subject"),
                 "date": _date(msg, internal),
                 "attachments": _has_files(_hdr(msg, "content-type")),
+                "auto": _automatic(msg),
                 "message_id": _hdr(msg, "message-id").strip(),
                 "auth": access.top_result(msg),          # replaced by from_verified (with_trust)
             })

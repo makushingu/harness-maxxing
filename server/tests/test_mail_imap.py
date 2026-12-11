@@ -664,3 +664,30 @@ def test_the_texts_of_a_check_come_in_one_fetch_and_one_bad_mail_holds_none_back
     assert len(bodies) == 1 and len(srv.sent("EXAMINE")) == 3            # samples, headers, then every text at once
     text = fired[0]["text"]
     assert all(f"text number {i}" in text for i in (0, 1, 3)) and "text number 2" not in text and "Subject: n2" in text
+
+
+def test_out_of_office_bounces_and_lists_never_start_an_agent(client, acc, srv, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True})
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda path, **kw: fired.append(kw) or {"started": True})
+    poll.poll_account(acc)
+
+    def add(sender: str, subject: str, **headers):
+        m = email.message.EmailMessage()
+        m["From"], m["To"], m["Subject"] = sender, "me@example.com", subject
+        for k, v in headers.items():
+            m[k.replace("_", "-")] = v
+        m.set_content("x")
+        srv.add("INBOX", m.as_bytes())
+    add("bob@x.org", "Out of office", Auto_Submitted="auto-replied")
+    add("agent@y.org", "From a robot", Auto_Submitted="auto-generated; type=agent")
+    add("news@z.org", "Weekly", Precedence="bulk")
+    add("MAILER-DAEMON@mx.x.org", "Undelivered Mail Returned to Sender")
+    add("bob@x.org", "A person", Auto_Submitted="no")
+    add("ann@x.org", "Another person")
+    r = poll.poll_account(acc)
+    assert r["new"] == 6 and r["started"] == 1
+    assert "Subject: A person" in fired[0]["text"] and "Subject: Another person" in fired[0]["text"]
+    assert not any(s in fired[0]["text"] for s in ("Out of office", "robot", "Weekly", "Undelivered"))
+    assert any("AUTO-SUBMITTED" in c.upper() for c in srv.sent("FETCH"))
+    assert len(imap.messages(acc, "INBOX")["messages"]) == 6              # still in the mailbox
