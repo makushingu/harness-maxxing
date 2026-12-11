@@ -427,6 +427,28 @@ def test_a_stuck_import_is_not_started_again_by_each_hot_reload(client, org, mon
     assert extensions.get("hang").error is None
 
 
+def test_a_stuck_import_is_not_started_again_by_each_full_scan(client, org, monkeypatch):
+    """The Reload button, startup and the update run a full scan: an api.py still stuck past the deadline is not
+    imported again by each one (one more stuck thread and the deadline waited every time)."""
+    import threading
+    monkeypatch.setattr(extensions, "IMPORT_TIMEOUT_S", 0.3)
+    gate = org.ws / "release-full.flag"
+    _ext(org, "hang", {"type": "widget"},
+         f"import os, time\nend = time.monotonic() + 20\nwhile not os.path.exists({str(gate)!r}) and time.monotonic() < end:\n"
+         "    time.sleep(0.02)\ndef card(ctx):\n    return {}\n")
+    try:
+        assert "to load" in (extensions.get("hang").error or "")
+        for _ in range(4):
+            extensions.scan()
+            assert "to load" in (extensions.get("hang").error or "")
+        assert len([t for t in threading.enumerate() if t.name == "mx-ext-import-hang" and t.is_alive()]) == 1
+    finally:
+        gate.write_text("1")
+    extensions._stuck_imports["hang"].join(5)
+    extensions.scan()
+    assert extensions.get("hang").error is None
+
+
 def test_a_folder_name_ending_with_a_newline_is_refused(client, org):
     _ext(org, "abc\n", {"type": "widget"}, "def card(ctx):\n    return {}\n")
     ext = next(e for e in extensions.all_extensions() if e.id == "abc\n")

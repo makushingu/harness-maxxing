@@ -466,10 +466,12 @@ def scan(only_if_stale: bool = False) -> list[Extension]:
         with _lock:
             if only_if_stale and _scanned and sig == _last_sig:
                 return list(_registry.values())
-            same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if only_if_stale and _scanned else set()
+            same = {e for e in set(sig) & set(_last_sig) if e[0] in _registry} if _scanned else set()
             # one in error is loaded again: a failure may have passed (an import over the deadline, a missing file),
-            # except while its import over the deadline is still running
-            keep = {e[0]: _registry[e[0]] for e in same if not _registry[e[0]].error or _still_importing(e[0])}
+            # except while its import over the deadline is still running (a full scan too: each one would wait the
+            # deadline again and leave one more stuck thread)
+            keep = {e[0]: _registry[e[0]] for e in same
+                    if (only_if_stale and not _registry[e[0]].error) or _still_importing(e[0])}
         if r.is_dir():
             for d in _folders(r):
                 exts[d.name] = keep.get(d.name) or _load_one(d)
