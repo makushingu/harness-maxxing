@@ -80,6 +80,8 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
           {folders.map((f, i) => {
             const Icon = folderIcon(f)
             const active = f.name === current
+            // the folder open is this one or one of its subfolders (renamed or deleted with it)
+            const inside = !!f.delim && current.startsWith(f.name + f.delim)
             if (renaming?.from === f.name) {
               return (
                 // a folder renamed in place keeps the second sidebar shown over the page (closed) until it ends
@@ -87,7 +89,7 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
-                      if (renaming.to.trim()) rename.mutate({ name: f.name, new_name: renaming.to.trim() }, { onSuccess: (r) => (active && onPick(r.name), setRenaming(null)) })
+                      if (renaming.to.trim()) rename.mutate({ name: f.name, new_name: renaming.to.trim() }, { onSuccess: (r) => (active ? onPick(r.name) : inside && onPick(r.name + current.slice(f.name.length)), setRenaming(null)) })
                     }}
                   >
                     <Input autoFocus className="h-8 text-[13px]" value={renaming.to} onChange={(e) => setRenaming({ ...renaming, to: e.target.value })} onBlur={() => setRenaming(null)} />
@@ -100,7 +102,7 @@ function FolderList({ acc, folders, loading, error, current, onPick, newName, se
                 <DropdownMenuItem onSelect={() => setRenaming({ from: f.name, to: leaf(f.name, f.delim) })}>
                   <Pencil /> {t('mail.folder.rename')}
                 </DropdownMenuItem>
-                <DropdownMenuItem destructive onSelect={async () => (await confirm({ title: t('mail.folder.deleteConfirm', { name: leaf(f.name, f.delim) }), destructive: true })) && del.mutate(f.name, { onSuccess: () => active && onPick('INBOX') })}>
+                <DropdownMenuItem destructive onSelect={async () => (await confirm({ title: t('mail.folder.deleteConfirm', { name: leaf(f.name, f.delim) }), destructive: true })) && del.mutate(f.name, { onSuccess: () => (active || inside) && onPick('INBOX') })}>
                   <Trash2 /> {t('mail.folder.delete')}
                 </DropdownMenuItem>
               </>
