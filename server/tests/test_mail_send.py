@@ -351,6 +351,21 @@ def test_a_long_message_is_never_sent_in_one_tap_from_its_card(acc, smtp, monkey
     assert not smtp.messages
 
 
+def test_bidi_and_invisible_characters_never_reach_the_card_with_its_send_button(acc, smtp, monkeypatch):
+    from maxxing import feed
+    monkeypatch.setattr(outbox, "_agent_name", lambda path: "Writer")
+    q = outbox.queue(acc, "acme/blog/writer", {"to": ["a@x.org"], "subject": "Invoice\u202efdp.exe",
+                                               "text": "IBAN FR76\u202e1234 5678\u202c \u200bOK"},
+                     [("invoice\u202efdp.exe", "application/octet-stream", b"MZ")], "new")
+    ev = feed.find(f"mailsend:{q['id']}")
+    assert not any(c in ev["body"] for c in "\u202e\u202c\u200b")
+    assert "Invoicefdp.exe" in ev["body"] and "open it to check it" in ev["body"]
+    assert [a["id"] for a in ev["actions"]] == ["deny", "open"]
+    with pytest.raises(feed.FeedError):
+        feed.act(ev["id"], "allow")
+    assert not smtp.messages
+
+
 def test_the_stored_password_never_goes_to_a_new_server(acc, monkeypatch):
     from maxxing import mail
     tried = []
