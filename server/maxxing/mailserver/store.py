@@ -277,15 +277,29 @@ def _need_domain(c: sqlite3.Connection, d: str) -> None:
         raise MailServerError("not_found", f"{d} is not a domain of this server: add it first", 404)
 
 
-def _public_box(r: sqlite3.Row) -> dict:
-    local, dom = r["address"].split("@")
+SIZE_TTL_S = 60
+_sizes: dict[str, tuple[float, int]] = {}
+
+
+def _size(folder: Path) -> int:
+    """Bytes in a mailbox's folder, read again at most every SIZE_TTL_S (a big Maildir has many files)."""
+    hit = _sizes.get(str(folder))
+    if hit and time.monotonic() - hit[0] < SIZE_TTL_S:
+        return hit[1]
     size = 0
-    for base, _dirs, files in os.walk(mail_dir() / dom / local):
+    for base, _dirs, files in os.walk(folder):
         for f in files:
             try:
                 size += os.path.getsize(os.path.join(base, f))
             except OSError:
                 pass
+    _sizes[str(folder)] = (time.monotonic(), size)
+    return size
+
+
+def _public_box(r: sqlite3.Row) -> dict:
+    local, dom = r["address"].split("@")
+    size = _size(mail_dir() / dom / local)
     return {"address": r["address"], "domain": r["domain"], "name": r["name"], "quota_mb": r["quota_mb"],
             "enabled": bool(r["enabled"]), "created": r["created"], "used_mb": round(size / 1048576, 1)}
 
@@ -357,6 +371,7 @@ def remove_mailbox(address: str, purge: bool = False) -> None:
         _reserved(c, dom)                                 # postmaster@ / abuse@ led to it: they go to another mailbox
     if purge:
         shutil.rmtree(mail_dir() / dom / local, ignore_errors=True)
+    _sizes.pop(str(mail_dir() / dom / local), None)
     apply()
 
 

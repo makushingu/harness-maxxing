@@ -442,6 +442,22 @@ def test_the_status_runs_no_program_and_no_schema_twice(ms, monkeypatch):
     assert not any("CREATE TABLE" in x or "journal_mode" in x for x in sql)
 
 
+def test_the_size_of_a_mailbox_is_read_once_a_minute(ms, monkeypatch):
+    mailserver.install("example.com")
+    new = store.mail_dir() / "example.com" / "ann" / "Maildir" / "new"          # mail kept from an earlier install
+    new.mkdir(parents=True)
+    (new / "1").write_bytes(b"x" * 2 * 1048576)
+    store.add_mailbox("ann@example.com", "a-long-password")
+    walks = []
+    real = store.os.walk
+    monkeypatch.setattr(store.os, "walk", lambda p, *a, **k: walks.append(p) or real(p, *a, **k))
+    assert [b["used_mb"] for b in store.list_mailboxes()] == [2.0]
+    assert [b["used_mb"] for b in store.list_mailboxes()] == [2.0] and len(walks) <= 1
+    monkeypatch.setattr(store, "SIZE_TTL_S", 0)
+    (new / "2").write_bytes(b"x" * 1048576)
+    assert [b["used_mb"] for b in store.list_mailboxes()] == [3.0]
+
+
 def test_the_dkim_check_compares_the_key(ms, monkeypatch):
     rec = {"v=DKIM1; k=rsa; p=AAAB CCC": True, "v=DKIM1; k=rsa; p=OTHER": False}
     for txt, ok in rec.items():
