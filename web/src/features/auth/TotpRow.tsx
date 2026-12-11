@@ -101,7 +101,7 @@ export function TotpRow() {
           </Button>
         </SettingRow>
       )}
-      <Dialog open={!!step} onOpenChange={(o) => !o && close()}>
+      <Dialog open={!!step} onOpenChange={(o) => !o && !busy && close()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t(step === 'off' ? 'security.appOffTitle' : step === 'renew' ? 'security.recovery' : 'security.app')}</DialogTitle>
@@ -132,7 +132,7 @@ export function TotpRow() {
               </>
             )}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
+              <Button type="button" variant="outline" onClick={close} disabled={busy}>
                 {t('common.cancel')}
               </Button>
               <Button type="submit" variant={step === 'off' ? 'destructive' : 'default'} loading={busy}>
