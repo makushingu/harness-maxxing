@@ -530,7 +530,7 @@ def _for_smtp(s: smtplib.SMTP, msg: EmailMessage, rcpts: list[str]) -> tuple[Ema
     An international message (SMTPUTF8) gets BODY=8BITMIME from smtplib itself."""
     if not any(p.get("content-transfer-encoding", "").lower() == "8bit" for p in msg.walk()):
         return msg, ()
-    if not all(a.isascii() for a in rcpts + [str(msg.get("from") or "")]):
+    if not all(a.isascii() for a in rcpts + [email.utils.parseaddr(str(msg.get("from") or ""))[1]]):   # the address, not its name
         return msg, ()
     s.ehlo_or_helo_if_needed()
     if s.has_extn("8bitmime"):
