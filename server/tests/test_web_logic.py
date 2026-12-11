@@ -1571,3 +1571,13 @@ def test_a_dashboard_link_that_the_browser_reads_as_another_host_is_not_followed
     src = (WEB / "pages" / "dashboard" / "blocks.tsx").read_text(encoding="utf-8")
     link = src[src.index("export function SmartLink"):]
     assert link.index("if (isInternalPath(href))") < link.index("<Link to={href}")
+
+
+def test_the_authenticator_dialog_closed_while_its_secret_is_asked_for_does_not_reopen():
+    # the answer arriving after Escape set step='scan': the dialog came back with the QR code and the secret
+    src = (WEB / "features" / "auth" / "TotpRow.tsx").read_text(encoding="utf-8")
+    close = src[src.index("const close = () => {"):src.index("const fail =")]
+    assert "round.current++" in close
+    begin = src[src.index("begin.mutate(password, {"):src.index("setStep('scan')")]
+    assert src.index("const sent = round.current") < src.index("begin.mutate(password, {")
+    assert "if (sent !== round.current) return" in begin and begin.index("if (sent") < begin.index("setEnrol(r)")

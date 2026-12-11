@@ -24,7 +24,10 @@ export function TotpRow() {
   const [error, setError] = React.useState<string>()
   const [enrol, setEnrol] = React.useState<TotpEnrol | null>(null)
   const [codes, setCodes] = React.useState<string[] | null>(null)
+  // bumped by close(): an answer to a request sent before the dialog was closed must not reopen it
+  const round = React.useRef(0)
   const close = () => {
+    round.current++
     setStep(null)
     setPassword('')
     setCode('')
@@ -37,9 +40,11 @@ export function TotpRow() {
     e.preventDefault()
     setError(undefined)
     if (step !== 'scan' && !password) return setError(t('security.currentRequired'))
+    const sent = round.current
     if (step === 'password')
       begin.mutate(password, {
         onSuccess: (r) => {
+          if (sent !== round.current) return
           setEnrol(r)
           setPassword('')
           setStep('scan')
