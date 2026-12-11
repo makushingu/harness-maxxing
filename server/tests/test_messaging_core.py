@@ -270,3 +270,14 @@ def test_api_lists_the_apps(client):
 def test_relay_needs_the_key(client):
     r = client.post("/api/messaging/relay", json={"what": "report"}, headers={"X-Maxxing": "1"})
     assert r.status_code == 403
+
+
+def test_an_attachment_name_held_by_a_dangling_link_is_not_used(tmp_path):
+    outside = tmp_path / "outside.txt"
+    folder = tmp_path / "attachments"
+    folder.mkdir()
+    (folder / "invoice.pdf").symlink_to(outside)        # a link planted where the next file would land
+    dest = mcore._unique(folder / "invoice.pdf")
+    assert dest.name == "invoice-2.pdf"
+    dest.write_text("chat file")                        # what a bridge writing through the path does
+    assert not outside.exists()
