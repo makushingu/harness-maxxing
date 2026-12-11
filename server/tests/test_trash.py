@@ -948,3 +948,21 @@ def test_an_item_trashed_while_the_clock_was_ahead_is_purged(client, mx, monkeyp
     monkeypatch.setattr(trash.time, "time", lambda: now + (trash.KEEP_DAYS + 1) * 86400)
     assert trash.purge_old() == 1
     assert trash.list_items(purge=False) == []
+
+
+def test_a_restore_across_disks_whose_source_cannot_be_removed_succeeds_once(client, topic, mx, monkeypatch):
+    item = _trash_file(mx, topic, "ro.txt")
+    src = item.with_suffix("")
+    _across_disks(monkeypatch)
+    real_unlink = Path.unlink
+
+    def unlink(self, *a, **k):
+        if self == src:                                 # the trash is on a read-only disk
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_unlink(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    r = client.post(f"/api/trash/{item.stem}/restore")
+    assert r.status_code == 200, r.text
+    assert not item.exists()                            # the sidecar went: the item is not offered again
+    client.post(f"/api/trash/{item.stem}/restore")
+    assert sorted(q.name for q in (mx["ws"] / topic).glob("ro*")) == ["ro.txt"]

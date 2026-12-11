@@ -288,7 +288,10 @@ def _move_back(p: Path, dest: Path) -> None:
     except OSError:                                         # a copy that stopped half way: no partial copy left
         _rm(tmp)
         raise
-    _rm(p)
+    try:                                                    # it is back in place: a source left behind is no failure
+        _rm(p)
+    except OSError:
+        log.warning("restored %s, but its copy in the trash could not be removed", dest, exc_info=True)
 
 
 def _free(dest: Path) -> Path:
