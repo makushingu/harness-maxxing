@@ -41,6 +41,7 @@ CF_ADDR_FIX = "Add the permission Account → Email Routing Addresses → Read t
 
 _ODD = (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
 _lock = threading.Lock()
+_dns_lock = threading.Lock()        # the DNS cache: read, merged and written by one view at a time
 
 
 def _cache_path():
@@ -577,10 +578,12 @@ def domains_health(wanted: dict[str, dict], refresh: bool = False, rua_of: dict[
     own_host, own = _own_mail()
     if todo:
         with ThreadPoolExecutor(max_workers=DOMAIN_WORKERS) as ex:
-            for d, facts in zip(todo, ex.map(lambda d: dns_facts(d, (own[d],) if d in own else ()), todo)):
-                cache[d] = facts
-        cache = {d: f for d, f in cache.items() if now - ((f or {}).get("checked") or 0) < 7 * 86400}
-        config.write_json(_dns_path(), cache)
+            found = dict(zip(todo, ex.map(lambda d: dns_facts(d, (own[d],) if d in own else ()), todo)))
+        with _dns_lock:             # what another view wrote meanwhile stays
+            cache = config.read_json(_dns_path(), {}) or {}
+            cache = {**(cache if isinstance(cache, dict) else {}), **found}
+            cache = {d: f for d, f in cache.items() if now - ((f or {}).get("checked") or 0) < 7 * 86400}
+            config.write_json(_dns_path(), cache)
     out = []
     for d in names:
         f, w = cache.get(d) or {}, wanted[d]

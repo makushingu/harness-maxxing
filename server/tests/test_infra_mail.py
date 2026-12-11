@@ -424,3 +424,19 @@ def test_an_include_read_only_in_part_deep_down_is_counted_in_full_higher_up(mon
         return mailinfo._spf_count(None, top, {"budget": 10, "seen": {}}, ("d",))[0]
     assert lookups("v=spf1 include:x4 -all") == 10
     assert lookups("v=spf1 include:x1 include:x4 -all") == lookups("v=spf1 include:x4 include:x1 -all") == 23
+
+
+def test_two_views_at_the_same_time_keep_both_dns_answers(org, monkeypatch):  # noqa: F811
+    import threading
+    done = []
+
+    def facts(d, selectors=()):
+        if d == "a.example" and not done:               # meanwhile another view checks another domain
+            done.append(1)
+            t = threading.Thread(target=mailinfo.domains_health, args=({"b.example": {}},), kwargs={"refresh": True})
+            t.start()
+            t.join()
+        return {"checked": int(time.time()), "mx": [], "spf": [], "dmarc": [], "dkim": []}
+    monkeypatch.setattr(mailinfo, "dns_facts", facts)
+    mailinfo.domains_health({"a.example": {}}, refresh=True)
+    assert set(config.read_json(mailinfo._dns_path(), {})) == {"a.example", "b.example"}
