@@ -81,14 +81,17 @@ export function useMailAddAccount() {
     errorToast: false,
   })
 }
+// Everything of the page but the messages: loading a message again marks it read on the server (it would undo a
+// "Mark as unread" made since).
+const ACCOUNT_VIEWS = [mailKeys.accounts, mailKeys.lists, mailKeys.foldersAll, mailKeys.outboxAll, mailKeys.everything]
 export function useMailUpdateAccount() {
   return useMut(({ id, ...b }: Partial<MailAccountIn> & { id: string }) => api.patch<{ account: MailAccount; test: MailTest | null }>(`/api/mail/accounts/${id}`, b), {
-    invalidate: [mailKeys.all],
+    invalidate: ACCOUNT_VIEWS,
     errorToast: false,
   })
 }
 export function useMailDeleteAccount() {
-  return useMut((id: string) => api.del(`/api/mail/accounts/${id}`), { invalidate: [mailKeys.all] })
+  return useMut((id: string) => api.del(`/api/mail/accounts/${id}`), { invalidate: ACCOUNT_VIEWS })
 }
 export function useMailAction(acc: string) {
   return useMut((b: { folder: string; uids: number[]; action: MailAction; target?: string }) =>
