@@ -70,9 +70,9 @@ export function themeLook(t: InstalledTheme): ThemeLook | null {
 }
 
 // like themes.py _MOVED: positioned, transformed, stacked, placed in a grid cell or pulled by a negative margin
-// (vendor-prefixed aliases too), reflected, or `all: inherit`
+// (vendor-prefixed aliases too), reflected, `all: inherit`, offset (inset, top...) or given a text (`content`)
 const MOVED =
-  /(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$)))/i
+  /(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))|content\s*:(?!\s*(?:none|normal|"")\s*(?:!important\s*)?(?:;|$)))/i
 
 /** Second line of defense behind the server (themes.py _css): nothing that loads, nothing that leaves the scope. */
 function ADVANCED_OK(css: string): boolean {
@@ -81,7 +81,7 @@ function ADVANCED_OK(css: string): boolean {
   // like themes.py _moves_a_pseudo_element: a positioned or moved pseudo-element (::before, ::scroll-button()...) could cover the app, whatever its selector
   const pseudo = [false]
   let seg = ''
-  for (const c of css.replace(/"[^"\n]*"|'[^'\n]*'/g, '""')) {
+  for (const c of css.replace(/"[^"\n]*"|'[^'\n]*'/g, (m) => (m.length > 2 ? '"x"' : '""'))) {
     if (c !== '{' && c !== '}' && c !== ';') {
       seg += c
       continue

@@ -57,6 +57,7 @@ RETEST_EVERY = 3600.0                              # ... and its address tested 
 UPSTREAM_KEEP = 20.0
 DOWN_KEEP = 5.0                 # an exit found down answers so for this long before it is asked again
 CONNECT_TIMEOUT = 15.0
+HEAD_MAX = 65536                                  # the answer of an HTTP proxy to CONNECT
 TEST_IP_URL = "http://ip-api.com/json/?fields=status,message,country,countryCode,city,isp,org,as,mobile,proxy,hosting,query"
 TEST_SPEED = ("speed.cloudflare.com", "/__down?bytes=2000000")
 TAILSCALE_VERSION = "1.104.7"
@@ -275,8 +276,17 @@ def _socks5_sync(sock: socket.socket, up: Upstream, ip: str, port: int) -> None:
             auth = "Proxy-Authorization: Basic " + base64.b64encode(f"{up.user}:{up.password}".encode()).decode() + "\r\n"
         sock.sendall(f"CONNECT {ip}:{port} HTTP/1.1\r\nHost: {ip}:{port}\r\n{auth}\r\n".encode())
         head = b""
-        while b"\r\n\r\n" not in head:
+        end = time.monotonic() + CONNECT_TIMEOUT    # a total deadline: a proxy dripping one byte at a time
+        was = sock.gettimeout()
+        while not head.endswith(b"\r\n\r\n"):
+            if len(head) >= HEAD_MAX:
+                raise ConnectionError("the proxy sent an answer too long")
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ConnectionError("the proxy did not answer in time")
+            sock.settimeout(min(left, was) if was else left)
             head += recv(1)
+        sock.settimeout(was)
         if head.split(b" ", 2)[1:2] != [b"200"]:
             raise ConnectionError("the proxy refused")
         return
@@ -856,6 +866,8 @@ def _test_sync(up: Upstream | None, speed: bool = True) -> dict:
             s.sendall(f"GET {u.path}?{u.query} HTTP/1.1\r\nHost: ip-api.com\r\nConnection: close\r\n\r\n".encode())
             body = _read_all(s, 65536).split(b"\r\n\r\n", 1)[-1]
         d = json.loads(body or b"{}")
+        if not isinstance(d, dict):
+            raise ConnectionError("no answer")
         if d.get("status") != "success":
             raise ConnectionError(d.get("message") or "no answer")
         out.update(ok=True, ip=d.get("query"), country=d.get("country"), country_code=d.get("countryCode"),

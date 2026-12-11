@@ -224,10 +224,13 @@ class _Ordered:
     """`A.*B` on one line without the regex engine's backtracking, which is quadratic on a line full of A and no B
     (a 1 MB file of `atob(` took 12 s): for each pair, the earliest end of an A, then one search for a B after it."""
 
-    def __init__(self, *pairs: tuple[list[str], str]) -> None:
-        self.pairs = [([re.compile(a) for a in firsts], re.compile(then)) for firsts, then in pairs]
+    def __init__(self, *pairs: tuple[list[str], str], also: str = "", flags: int = 0) -> None:
+        self.pairs = [([re.compile(a, flags) for a in firsts], re.compile(then, flags)) for firsts, then in pairs]
+        self.also = re.compile(also, flags) if also else None      # a plain pattern tried as well
 
     def search(self, line: str) -> bool:
+        if self.also and self.also.search(line):
+            return True
         for firsts, then in self.pairs:
             ends = [m.end() for rx in firsts if (m := rx.search(line))]
             if ends and then.search(line, min(ends)):
@@ -248,14 +251,15 @@ _LINE_RULES: list[tuple[str, str, str, re.Pattern[str] | _Ordered]] = [
         r"|authorized_keys|\.netrc\b|\.aws/credentials|\.git-credentials|/etc/shadow|\.config/gh\b|vault\.json"
         r"|/var/lib/claude-maxxing|\.gnupg\b|\.kube/config|\.docker/config\.json")),
     ("secret-file", WARN, "refers to a .env file", re.compile(r"(?<![\w.])\.env\b(?![\w(])")),
-    ("download-run", DANGER, "downloads a script and runs it", re.compile(
-        r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"
-        r"|(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
-        r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)"
-        r"|\b(?:iex|Invoke-Expression)\b.*(?:DownloadString|Invoke-WebRequest|iwr)", re.I)),
+    ("download-run", DANGER, "downloads a script and runs it", _Ordered(
+        ([r"(?:curl|wget)\b"], r"\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"),
+        ([r"\b(?:iex|Invoke-Expression)\b"], r"DownloadString|Invoke-WebRequest|iwr"),
+        also=r"(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
+        r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)", flags=re.I)),
     ("encoded-run", DANGER, "decodes text and runs it", _Ordered(
         ([r"b(?:64|32|85)decode", r"fromhex", r"atob\s*\(", r"base64\s+(?:-d|--decode|-D)\b", r"codecs\.decode",
-          r"zlib\.decompress", r"Buffer\.from\([^)\n]*?base64"],      # lazy: the earliest end
+          r"zlib\.decompress", r"Buffer\.from\((?:[^)\nB]|B(?!uffer\.from\())*?base64"],      # lazy: the earliest end;
+         # stops at the next Buffer.from( (a later start would match there too): linear on a line full of them
          r"(?<![.\w])(?:exec|eval)\s*\(|\|\s*(?:ba|z)?sh\b|Function\s*\(|subprocess|os\.system|child_process"),
         ([r"(?<![.\w])(?:exec|eval)\s*\(", r"Function\s*\(", r"os\.system", r"subprocess"],
          r"b(?:64|32|85)decode|fromhex|atob\s*\(|codecs\.decode|zlib\.decompress|marshal\.loads"))),
@@ -366,6 +370,10 @@ def _scan_text(fs: _Findings, kind: str, rel: str, text: str, role: str) -> None
         # a long line is read in overlapping pieces (the rules stay cheap, nothing past a column is missed)
         for start in range(0, max(1, len(raw) - LINE_OVERLAP), LINE_MAX - LINE_OVERLAP):
             _scan_line(fs, kind, rel, n, raw[start:start + LINE_MAX], role, code)
+        # "A then B" rules are linear: they read a long line whole, its two parts may be far apart
+        for rcode, level, what, rx in _LINE_RULES:
+            if isinstance(rx, _Ordered) and rx.search(raw):
+                fs.add(level, rcode, what, rel, n, raw[:LINE_MAX])
 
 
 def _scan_line(fs: _Findings, kind: str, rel: str, n: int, line: str, role: str, code: bool) -> None:
@@ -397,7 +405,8 @@ def _scan_line(fs: _Findings, kind: str, rel: str, n: int, line: str, role: str,
     if _ENV_ALL.search(line) and (code or "os.environ" in line or "process.env" in line):
         fs.add(WARN, "env", "reads the whole environment (the keys exposed to sessions are in it)", rel, n, line)
     for rcode, level, what, rx in _LINE_RULES:
-        if rx.search(line):
+        # "A then B" rules read the line whole (see _scan_text), the others the piece
+        if not isinstance(rx, _Ordered) and rx.search(line):
             fs.add(level, rcode, what, rel, n, line)
     if code and _BLOB.search(line):
         fs.add(WARN, "unreadable", "long encoded text: not readable by eye", rel, n, line[:120])

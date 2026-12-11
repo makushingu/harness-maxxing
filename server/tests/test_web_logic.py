@@ -1528,3 +1528,11 @@ def test_flicking_through_heavy_videos_queues_no_copy_only_one_left_open_does(tm
                                 "import { api } from '@/lib/api'":
                                     "const api = { post: (u, b) => (globalThis.asked.push(b.path), Promise.resolve({})) }"})
     assert out == ["kept.mp4"]
+
+
+def test_a_hidden_browser_line_stays_hidden_at_the_end_of_its_turn(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
+        m.hideLine('s', true, 3)
+        return [m.lineHidden('s', true, 3, true), m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false),
+                m.lineHidden('s', true, 4, true)]""")
+    assert out == [True, True, True, False]

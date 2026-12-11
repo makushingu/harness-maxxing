@@ -444,8 +444,9 @@ def _css(v: Any, warn: list[str]) -> str | None:
             warn.append(f"css: {why}, ignored")
             return None
     if _moves_a_pseudo_element(bare):
-        warn.append("css: no position other than static, transform, z-index, grid cell nor negative margin on "
-                    "a pseudo-element (::before, ::after, ::backdrop...: nothing may cover the app), ignored")
+        warn.append("css: no position other than static, offset (inset, top...), transform, z-index, grid cell, "
+                    "negative margin nor text (content) on a pseudo-element (::before, ::after, ::backdrop...: nothing may "
+                    "cover the app), ignored")
         return None
     return bare.strip() or None
 
@@ -461,7 +462,11 @@ _MOVED = re.compile(
     r"|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:"
     r"(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))"
     r"|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))"
-    r"|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$)))", re.I)
+    r"|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
+    # the app already positions some pseudo-elements (fixed or absolute): an offset stretches one over the app, a text
+    # writes a fake message on it (strings reach here as "" when empty, "x" otherwise)
+    r"|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))"
+    r"|content\s*:(?!\s*(?:none|normal|\"\")\s*(?:!important\s*)?(?:;|$)))", re.I)
 
 
 def _moves_a_pseudo_element(css: str) -> bool:
@@ -472,11 +477,15 @@ def _moves_a_pseudo_element(css: str) -> bool:
     app with a fake message whatever its parent."""
     stack, seg, quote = [False], [], ""
     for c in css:
-        if quote:                               # a string is text: `content: "position: absolute"` is fine
-            quote = "" if c in (quote, "\n") else quote
+        if quote:                               # a string is text: `font-family: "position: absolute"` is fine
+            if c in (quote, "\n"):
+                quote = ""
+                seg.append('"')
+            elif seg[-1] == '"':
+                seg.append("x")                 # only whether it is empty matters (`content`)
         elif c in "\"'":
             quote = c
-            seg.append('""')
+            seg.append('"')
         elif c in "{};":
             text = "".join(seg)
             seg = []
