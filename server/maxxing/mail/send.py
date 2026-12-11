@@ -7,6 +7,7 @@ what was shown. Sending is capped per mailbox and per day
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import email
 import email.policy
@@ -539,9 +540,20 @@ def _for_smtp(s: smtplib.SMTP, msg: EmailMessage, rcpts: list[str]) -> tuple[Ema
     for p in out.walk():
         if not p.is_multipart() and p.get_content_maintype() == "text" \
                 and p.get("content-transfer-encoding", "").lower() == "8bit":
-            p.set_content(p.get_content(), subtype=p.get_content_subtype(), cte="quoted-printable",
-                          disposition=p.get_content_disposition(), filename=p.get_filename())
+            try:
+                p.set_content(p.get_content(), subtype=p.get_content_subtype(), cte="quoted-printable",
+                              disposition=p.get_content_disposition(), filename=p.get_filename())
+            except (LookupError, UnicodeError, ValueError):     # a charset Python does not know (a forwarded .eml)
+                _base64(p)
     return out, ()
+
+
+def _base64(p: EmailMessage) -> None:
+    """The part's bytes as they are, in base64: its headers (charset...) unchanged, nothing 8-bit left."""
+    data = p.get_payload(decode=True) or b""
+    del p["content-transfer-encoding"]
+    p["Content-Transfer-Encoding"] = "base64"
+    p.set_payload(base64.encodebytes(data).decode("ascii"))
 
 
 def _is_reply(draft: dict) -> bool:

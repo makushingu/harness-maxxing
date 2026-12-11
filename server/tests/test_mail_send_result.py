@@ -384,3 +384,19 @@ def test_a_reply_to_a_huge_mail_quotes_a_part_and_can_be_sent(acc, srv, smtp):
     small = srv.add("INBOX", _raw("bob@x.org", "Hi", "short body"))     # negative: a normal mail is quoted whole
     c = send.compose(acc, "reply", "INBOX", small)
     assert "> short body" in c["text"] and "[... cut" not in c["text"]
+
+
+_UNKNOWN_CHARSET_EML = (b"From: a@b.c\r\nSubject: t\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=x-bogus\r\n"
+                        b"Content-Transfer-Encoding: 8bit\r\n\r\ncaf\xe9\r\n")
+
+
+def test_a_forwarded_eml_in_an_unknown_charset_goes_as_7bit(acc, srv, mk):
+    """No 8BITMIME and a .eml whose text is in a charset Python does not know: its bytes go in base64, unchanged
+    (no raw LookupError, no daily count lost - radar ra594443b)."""
+    s = mk(eight=False)
+    assert send.send(_on(acc, s), {"to": ["a@x.org"], "subject": "s", "text": "hello"},
+                     [("m.eml", "message/rfc822", _UNKNOWN_CHARSET_EML)])["ok"]
+    [raw] = s.messages
+    assert raw.isascii() and send.sent_today(acc["id"]) == 1
+    [inner] = [p for p in _p(raw).walk() if p.get_content_type() == "text/plain" and p.get_param("charset") == "x-bogus"]
+    assert inner.get_payload(decode=True).rstrip(b"\r\n") == b"caf\xe9"
