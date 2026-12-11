@@ -227,6 +227,11 @@ the report of `maxxing community check` below; nothing is installed until you co
 red asks you to tick that you read them. We review and scan each listing as well as we can, but a check can miss
 things: you are responsible for what you install, and Harness Maxxing is not liable for what a listing does.
 
+A theme can be tried first: **Try**, on its card in the Themes tab, paints it over the whole interface while you move
+through the pages. A bar at the top stops the trial (**Stop**, or Escape) or opens the check to install it. Nothing is
+installed or saved, a reload ends the trial, and only the theme's colors and sizes are shown (not its images nor its
+advanced CSS, which come with the install).
+
 > **Not made by the Harness Maxxing maintainers: install them at your own risk.** We check that a listing looks right
 > before it appears, not the code. An extension's `api.py` runs inside the Harness server, with the server's rights
 > (root on a standard install): it can read your files, your keys and your sessions. Listings with an `api.py` say

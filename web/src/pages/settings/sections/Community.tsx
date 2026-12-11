@@ -4,12 +4,14 @@
 // `maxxing community check`), then installs exactly that content once the owner confirms.
 import * as React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Download, ExternalLink, RefreshCw, Server, Star, Users } from 'lucide-react'
+import { AlertTriangle, Check, Download, ExternalLink, Eye, RefreshCw, Server, Star, Users } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useT } from '@/i18n'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EmptyState, Segmented, Skeleton, toast } from '@/components/ui'
 import { SettingsCard, SectionStack } from './ui'
 import { COMMUNITY_URL } from './About'
+import { themeLook, type InstalledTheme } from '@/lib/themes'
+import { useThemePreview } from '@/stores/themePreview'
 
 type Tab = 'extension' | 'theme' | 'skill'
 const KINDS = ['widget', 'page', 'view']    // the kinds of extension that have a label
@@ -30,6 +32,14 @@ export function CommunitySection() {
   const items = cat.data?.items ?? []
   const has = (it: Listing) => !!inst.data?.packages.some((p) => p.state !== 'removed' && p.source.startsWith(`${it.url} @`))
   const list = items.filter((x) => x.tab === tab)
+  // "Install" of the bar of a theme being tried: its check opens here
+  const pending = useThemePreview((s) => s.install)
+  React.useEffect(() => {
+    if (!pending || (!cat.data && !cat.isError)) return
+    const it = items.find((x) => x.slug === pending)
+    useThemePreview.getState().clearInstall()
+    if (it) { setTab(it.tab); setOpen(it) }
+  }, [pending, cat.data, cat.isError]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <SectionStack>
       <SettingsCard
@@ -85,7 +95,10 @@ export function CommunitySection() {
                     {has(it) ? (
                       <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground"><Check className="size-3.5" /> {t('pkg.installed')}</span>
                     ) : (
-                      <Button variant="outline" size="sm" className="w-fit" onClick={() => setOpen(it)}><Download /> {t('pkg.checkInstall')}</Button>
+                      <div className="flex flex-wrap gap-2">
+                        {it.tab === 'theme' && <TryButton listing={it} />}
+                        <Button variant="outline" size="sm" className="w-fit" onClick={() => setOpen(it)}><Download /> {t('pkg.checkInstall')}</Button>
+                      </div>
                     )}
                   </div>
                 </li>
@@ -97,6 +110,21 @@ export function CommunitySection() {
       {open && <InstallDialog listing={open} onClose={() => setOpen(null)} />}
     </SectionStack>
   )
+}
+
+/** Try a theme of the catalogue on the whole interface, without installing it (stores/themePreview.ts). */
+function TryButton({ listing }: { listing: Listing }) {
+  const t = useT()
+  const m = useMutation({
+    mutationFn: () => api.post<{ theme: InstalledTheme }>(`/api/community/catalogue/${listing.slug}/preview`),
+    onSuccess: ({ theme }) => {
+      const look = themeLook(theme)
+      if (look) useThemePreview.getState().start({ slug: listing.slug, title: listing.title, look })
+      else toast.error(t('trial.failed'))
+    },
+    onError: (e) => toast.error((e as Error).message),
+  })
+  return <Button variant="outline" size="sm" className="w-fit" loading={m.isPending} onClick={() => m.mutate()}><Eye /> {t('trial.try')}</Button>
 }
 
 function InstallDialog({ listing, onClose }: { listing: Listing; onClose: () => void }) {

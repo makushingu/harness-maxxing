@@ -2,13 +2,15 @@ import { cn } from '@/lib/utils'
 import { logoSrc } from '@/lib/accent'
 import * as React from 'react'
 import { resolveTheme, useUI } from '@/stores/ui'
+import { useShownTheme } from '@/stores/themePreview'
 
 /** `boot`: where the boot logo of index.html lands (the first visible one). The theme in use may bring its own logo
  *  (per mode); one that cannot load (signed out: theme files need a session) falls back to the Harness logo. */
 export function LogoMark({ className, boot }: { className?: string; boot?: boolean }) {
   const accent = useUI((s) => s.accent)
-  const logo = useUI((s) => s.customTheme?.logo)
-  const mode = useUI((s) => s.customTheme?.mode ?? resolveTheme(s.theme))
+  const shown = useShownTheme()
+  const logo = shown?.logo
+  const mode = useUI((s) => shown?.mode ?? resolveTheme(s.theme))
   const own = logo ? logo[mode] : null
   const [failed, setFailed] = React.useState<string | null>(null)
   return (

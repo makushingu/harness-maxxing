@@ -11,6 +11,7 @@ import { useGlobalBus } from '@/lib/sse'
 import { api } from '@/lib/api'
 import { startIdlePrefetch } from '@/lib/prefetchIdle'
 import { ConnectionBanner } from './ConnectionBanner'
+import { ThemeTrialBar } from './ThemeTrialBar'
 import { useAuthState, useSettings } from '@/lib/queries'
 import { useDoneNotifier } from '@/features/notify/useDoneNotifier'
 import { checkVersion, useWhatsNew } from '@/features/whatsnew/store'
@@ -313,6 +314,7 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:shadow-pop">
         Skip to content
       </a>
+      <ThemeTrialBar />
       {!touch && !desktop && <Sidebar />}
       {desktop ? (
         <React.Suspense fallback={null}>

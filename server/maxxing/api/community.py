@@ -45,6 +45,11 @@ async def check(slug: str):
     return await _run(community.check_listing, slug)
 
 
+@router.post("/catalogue/{slug}/preview")
+async def preview(slug: str):
+    return await _run(community.preview_listing, slug)
+
+
 @router.post("/catalogue/{slug}/install")
 async def install(slug: str, body: InstallBody):
     r = await _run(community.install_listing, slug, body.sha256, read_it=body.read_it, force=body.force)

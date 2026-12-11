@@ -333,6 +333,7 @@ its reviewed commit: `check` then `install` with the `sha256` of that report. Th
 | GET | `/api/community/installed` | - | `{packages: [{kind: extension\|skill\|theme, id, name, version, sha256, source, installed_at, counts: {danger, warn, info}, runs_on_server, state: ok\|modified\|removed}]}` (`modified`: its files changed since the install) |
 | GET | `/api/community/catalogue` | `?fresh=1` | `{items: [{slug, type: widget\|page\|view\|skill\|theme, tab: extension\|theme\|skill, title, description, repo, path, sha, server_code, stars, author, banner, reviewed_at, url}]}` (kept 60 s; 400 when the website cannot be reached) |
 | POST | `/api/community/catalogue/{slug}/check` | - | the report of `maxxing community check --json` + `listing`; nothing is installed |
+| POST | `/api/community/catalogue/{slug}/preview` | - | `{theme, listing}`: a theme listing as `GET /api/themes` shows an installed one, to try it on the interface without installing; its images and advanced CSS are removed (`css_state: none`); nothing is written; 400 when the listing is not a theme or cannot be used |
 | POST | `/api/community/catalogue/{slug}/install` | `{sha256, read_it?, force?}` | `{kind, id, record}`; 409 when the content is not the one of `sha256`, or has points to read first without `read_it` |
 
 ## Webhooks & events (Settings -> Automate, `maxxing/webhooks.py`)

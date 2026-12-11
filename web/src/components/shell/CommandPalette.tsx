@@ -8,6 +8,7 @@ import { AGENT_PATH_RE, GROUP_PATH_RE, agentRoute, agentRunRoute, groupRoute, us
 import { openMyBrowser } from '@/features/browser/open'
 import type { FileSearchHit, SearchHit, SearchResult } from '@/lib/types'
 import { useUI, resolveTheme } from '@/stores/ui'
+import { useShownTheme } from '@/stores/themePreview'
 import { useCompact } from '@/stores/media'
 import { cn, fold } from '@/lib/utils'
 import { tDyn, useT, type TKey } from '@/i18n'
@@ -43,7 +44,7 @@ export function CommandPalette() {
   const chip: Chip = q.trim() ? picked : 'all'
   const logout = useLogout()
   const theme = useUI((s) => s.theme)
-  const forcedMode = useUI((s) => s.customTheme?.mode ?? null)
+  const forcedMode = useShownTheme()?.mode ?? null
   const setTheme = useUI((s) => s.setTheme)
   const setPresentation = useUI((s) => s.setPresentation)
   const openShortcuts = useShortcutsDialog((s) => s.setOpen)

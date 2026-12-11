@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from maxxing import community, extensions
+from maxxing import community, extensions, themes
 
 SHA = "a" * 40
 MANIFEST = json.dumps({"id": "demo", "name": "Demo", "version": "1.0", "type": "page", "api": 1})
@@ -181,3 +181,34 @@ def test_an_unreadable_catalogue_is_a_clear_error(mx, monkeypatch, body):
     community._cache.update(at=0.0, items=[])
     with pytest.raises(community.PackageError, match="unreadable"):
         community.catalogue()
+
+
+THEME = json.dumps({"schema": 1, "id": "sunset", "name": "Sunset", "base": "glass", "wallpaper": "bg.png",
+                    "light": {"primary": "#c2410c"}, "dark": {"primary": "#fb923c"}, "css": ".x{color:red}"})
+
+
+def _theme_listing():
+    return [{"slug": "sunset", "type": "theme", "title": "Sunset", "description": "d", "repo": "someone/repo", "path": "",
+             "sha": SHA, "author": {"login": "someone"}}]
+
+
+def test_a_theme_is_tried_without_installing_it(client, monkeypatch, mx):
+    _site(monkeypatch, {"theme.json": THEME, "bg.png": "not really an image"}, _theme_listing())
+    r = client.post("/api/community/catalogue/sunset/preview")
+    assert r.status_code == 200
+    t = r.json()["theme"]
+    assert t["id"] == "sunset" and t["base"] == "glass" and t["light"]["primary"] == "#c2410c"
+    # values only: no file of the package is served and none of its CSS runs
+    assert t["css"] is None and t["css_state"] == "none" and t["preview"] is None
+    assert t["wallpaper"] == {"light": None, "dark": None} and t["logo"] == {"light": None, "dark": None}
+    assert not (themes.root() / "sunset").exists() and client.get("/api/themes").json()["themes"] == []
+    assert client.get("/api/community/installed").json()["packages"] == []
+
+
+def test_only_a_usable_theme_can_be_tried(client, monkeypatch, mx):
+    asked = _site(monkeypatch, {"manifest.json": MANIFEST, "page.js": "export default {}\n"})
+    assert client.post("/api/community/catalogue/demo-page/preview").status_code == 400    # an extension
+    assert not [u for u in asked if "zip" in u or "archive" in u]        # refused before the repository is downloaded
+    _site(monkeypatch, {"theme.json": "{not json"}, _theme_listing())
+    r = client.post("/api/community/catalogue/sunset/preview")
+    assert r.status_code == 400 and "cannot be used" in str(r.json())

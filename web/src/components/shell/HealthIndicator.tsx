@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { useLang, useT, type TKey } from '@/i18n'
 import type { CpuSnapshot, Health, HealthIssue } from '@/lib/types'
 import { shownMode, useUI } from '@/stores/ui'
+import { useShownTheme } from '@/stores/themePreview'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Popover, PopoverContent, PopoverTrigger, ProgressBar, Sensitive, Skeleton, Tooltip } from '@/components/ui'
 import { iconBtn } from './nav'
 import { MeterBar, MeterIcon, MeterValue, MiniMeter, type MeterTone } from './Meter'
@@ -308,7 +309,7 @@ function SidebarLook({ collapsed, lead, tail }: { collapsed?: boolean; lead?: Re
   const setTheme = useUI((s) => s.setTheme)
   const presentation = useUI((s) => s.presentation)
   const setPresentation = useUI((s) => s.setPresentation)
-  const forced = useUI((s) => s.customTheme?.mode ?? null)
+  const forced = useShownTheme()?.mode ?? null
   const dark = shownMode(theme, { mode: forced }) === 'dark'
   const themeLabel = `${t('shell.theme')} · ${t(dark ? 'theme.dark' : 'theme.light')}${forced ? ` · ${t('shell.themeForced')}` : ''}`
   const presLabel = presentation ? t('presentation.off') : t('presentation.on')

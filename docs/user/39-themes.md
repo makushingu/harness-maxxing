@@ -17,6 +17,9 @@ Themes are installed by Harness, never by a click: ask in any session ("make me 
 "install the theme `nord` from Community") or use **Ask Harness** under the themes. Harness uses the skill
 `maxxing-theme`: it writes or reads the theme, checks it, installs it, and you pick it in Settings -> Appearance.
 
+To see a Community theme on real pages first, use **Try** in Settings -> Community -> Themes: it is painted over the
+interface until you press **Stop** (nothing is installed or saved).
+
 A theme is **data, never code**: a `theme.json` file of values (colors, sizes, shadows, fonts) and, optionally, images.
 No script, no font or image loaded from the internet. That is why a theme cannot break the interface nor leak
 anything, and why it keeps working after an update. The one exception is optional and kept apart: a single field of

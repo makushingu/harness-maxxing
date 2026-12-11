@@ -607,6 +607,74 @@ def j_logs_search(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_theme_trial(r: Run, phone: bool = False) -> None:
+    """A community theme is tried on the whole interface without installing it: a bar follows every page, stops it,
+    and "Install" opens the check of that listing. Nothing of the trial is kept by a reload."""
+    r.mock.scenario("ready")
+    pg = r.page(PHONE if phone else DESKTOP)
+    r.go(pg, "/settings/community")
+    pg.get_by_role("radio", name=re.compile("^Themes")).click()
+    box = pg.locator('[data-testid="community-list"]')
+    box.get_by_text("Neon sunset").wait_for()
+    box.get_by_role("button", name="Try").click()
+    bar = pg.locator('[data-testid="theme-trial-bar"]')
+    bar.wait_for()
+    theme_id = "() => document.documentElement.dataset.themeId || ''"
+    pg.wait_for_function("() => document.documentElement.dataset.themeId === 'neon-sunset'")
+    primary = pg.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim().toLowerCase()")
+    if primary not in ("#c2410c", "#fb923c"):
+        raise Failure(f"the colors of the tried theme are not applied (--primary is {primary!r})")
+    if "neon-sunset" in (pg.evaluate("() => localStorage.getItem('mx-ui') || ''")):
+        raise Failure("a theme being tried was saved in the browser's settings")
+    pg.evaluate("() => { history.pushState({}, '', '/tasks'); dispatchEvent(new PopStateEvent('popstate')) }")
+    pg.wait_for_url("**/tasks")                            # another page, no reload: the bar follows
+    bar.wait_for()
+    if not pg.evaluate("() => document.documentElement.dataset.themeId === 'neon-sunset'"):
+        raise Failure("the tried theme is gone after changing page")
+    if phone:
+        b = bar.locator("> div").bounding_box()
+        if b["x"] < 0 or b["x"] + b["width"] > 361:
+            raise Failure("the trial bar goes past the phone screen")
+    bar.get_by_role("button", name="Stop").click()
+    bar.wait_for(state="detached")
+    if pg.evaluate(theme_id):
+        raise Failure("the tried theme is still on after Stop")
+    pg.evaluate("() => { history.pushState({}, '', '/settings/community'); dispatchEvent(new PopStateEvent('popstate')) }")
+    pg.get_by_role("radio", name=re.compile("^Themes")).click()
+    box.get_by_text("Neon sunset").wait_for()
+    box.get_by_role("button", name="Try").click()          # Escape closes a dialog first, and ends the trial otherwise
+    bar.wait_for()
+    box.get_by_role("button", name="Check and install").click()
+    pg.get_by_role("dialog").wait_for()
+    pg.keyboard.press("Escape")
+    pg.get_by_role("dialog").wait_for(state="detached")
+    if not bar.is_visible():
+        raise Failure("Escape that closed a dialog also ended the trial")
+    pg.keyboard.press("Escape")
+    bar.wait_for(state="detached")
+    pg.evaluate("() => { history.pushState({}, '', '/settings/community'); dispatchEvent(new PopStateEvent('popstate')) }")
+    pg.get_by_role("radio", name=re.compile("^Themes")).click()                 # try again, then Install: the check of the listing opens
+    box.get_by_text("Neon sunset").wait_for()
+    box.get_by_role("button", name="Try").click()
+    bar.get_by_role("button", name="Install").click()
+    pg.locator('[data-testid="community-report"]').wait_for()
+    if pg.evaluate(theme_id):
+        raise Failure("the tried theme stayed on while its check is shown")
+    pg.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    box.get_by_role("button", name="Try").click()          # a reload ends the trial
+    pg.wait_for_function("() => document.documentElement.dataset.themeId === 'neon-sunset'")
+    pg.reload()
+    r.settle(pg)
+    if pg.evaluate(theme_id):
+        raise Failure("a reload kept the theme being tried")
+    r.healthy(pg, phone)
+
+
+def j_theme_trial_phone(r: Run) -> None:
+    """The same on a phone: the bar fits the screen."""
+    j_theme_trial(r, True)
+
+
 def j_community(r: Run) -> None:
     """Settings -> Community: three tabs, a listing shows what it would do, and installs only once that was read."""
     r.mock.scenario("ready")
@@ -907,7 +975,7 @@ JOURNEYS = {
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
-    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "theme-trial": j_theme_trial, "theme-trial-phone": j_theme_trial_phone, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
 }
 

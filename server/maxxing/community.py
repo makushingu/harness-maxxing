@@ -910,6 +910,27 @@ def check_listing(slug: str) -> dict:
         return {**report(folder, None if it["tab"] == "extension" else it["tab"]), "listing": it}
 
 
+def preview_listing(slug: str) -> dict:
+    """What a theme listing looks like, to try it in the interface without installing it: the theme as `themes._load`
+    reads it at the reviewed commit, with no image and no advanced CSS (its values only), plus `listing`. Nothing is
+    written to the workspace."""
+    from . import themes
+    it = next((x for x in catalogue() if x["slug"] == slug), None)
+    if it and it["tab"] != "theme":                 # said before the repository is downloaded
+        raise PackageError("only a theme can be tried without installing it")
+    with _fetched(slug) as (folder, it):
+        with snapshot(folder) as (root, _skipped):
+            try:
+                t, _warn, err = themes._load(root)      # not `load`: its cache would keep this temporary folder
+            except Exception as e:  # noqa: BLE001 - odd input must be a clear error, not a 500 (as list_themes does)
+                t, err = None, type(e).__name__
+        if t is None:
+            raise PackageError(f"this theme cannot be used: {err}")
+        t.update(wallpaper={"light": None, "dark": None}, logo={"light": None, "dark": None}, preview=None,
+                 css=None, css_state="none")
+        return {"theme": t, "listing": it}
+
+
 def install_listing(slug: str, sha256: str, *, read_it: bool = False, force: bool = False) -> dict:
     """`install` of a catalogue listing: downloaded again, refused when it is not what `check_listing` showed."""
     with _fetched(slug) as (folder, it):

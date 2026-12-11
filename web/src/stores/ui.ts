@@ -5,6 +5,7 @@ import { persist } from 'zustand/middleware'
 import { LANGUAGE_IDS, type Language } from '@/lib/types'
 import { applyFavicon } from '@/lib/accent'
 import { applyFonts, MONO_FONTS, SANS_FONTS, type MonoFont, type SansFont } from '@/lib/fonts'
+import { useThemePreview } from '@/stores/themePreview'
 import { applyThemeCss, isThemeFile, type InstalledTheme, type ThemeLook, themeLook, uiBuild } from '@/lib/themes'
 
 export type Theme = 'dark' | 'light' | 'system'
@@ -145,14 +146,18 @@ export const useUI = create<UIState>()(
       notifySound: true,
       badgePulse: false,
       lookChosen: false,
-      setTheme: (theme) => set({ theme, lookChosen: true }),
-      setAccent: (accent) => set({ accent, lookChosen: true }),
+      setTheme: (theme) => (useThemePreview.getState().stop(), set({ theme, lookChosen: true })),
+      setAccent: (accent) => (useThemePreview.getState().stop(), set({ accent, lookChosen: true })),
       setDensity: (density) => set({ density }),
       setTint: (tint) => set({ tint, lookChosen: true }),
-      setMaterial: (material) => set({ material, customTheme: null }),
+      setMaterial: (material) => {
+        useThemePreview.getState().stop()     // a choice made in Appearance is seen at once, not under a trial
+        set({ material, customTheme: null })
+      },
       pickTheme: (t) => {
         const look = themeLook(t)
         if (!look) return
+        useThemePreview.getState().stop()
         const o = t.options
         set((s) => ({
           material: t.base,
@@ -238,13 +243,14 @@ export function bindUIToDocument() {
   const apply = () => {
     const s = useUI.getState()
     const r = document.documentElement
-    const ct = s.customTheme
+    const trial = useThemePreview.getState().trial?.look ?? null   // a theme being tried: over the one in use
+    const ct = trial ?? s.customTheme
     const dark = shownMode(s.theme, ct) === 'dark'
     r.classList.toggle('dark', dark)
     r.dataset.accent = s.accent
     r.dataset.density = s.density
     r.dataset.tint = s.tint
-    r.dataset.material = s.material
+    r.dataset.material = trial ? trial.base : s.material
     if (ct) r.dataset.themeId = ct.id
     else delete r.dataset.themeId
     applyThemeCss(ct, s.themeCssOff)
@@ -256,5 +262,6 @@ export function bindUIToDocument() {
   }
   apply()
   useUI.subscribe(apply)
+  useThemePreview.subscribe(apply)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply)
 }
