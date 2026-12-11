@@ -753,6 +753,11 @@ def test_a_message_given_up_after_days_is_failed_in_the_log():
                                     "to": "", "detail": "expired, returned to sender"}]
 
 
+def test_dovecot_finds_one_maildir_whatever_the_case_of_the_address():
+    for name, line in (("dovecot-2.3.conf", "auth_username_format = %Lu"), ("dovecot-2.4.conf", "auth_username_format = %{user | lower}")):
+        assert line in (system.CONF / name).read_text().splitlines(), name     # top level: %d/%n, %{user} lowercase too
+
+
 def test_mail_apps_that_say_a_short_name_may_send():
     sub = (system.CONF / "master.cf").read_text().split("submission inet")[1].split("\npickup")[0]
     assert "-o smtpd_helo_restrictions=\n" in sub          # Outlook says EHLO DESKTOP-AB12C: not a reason to refuse
