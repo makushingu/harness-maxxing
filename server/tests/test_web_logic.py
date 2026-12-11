@@ -1616,3 +1616,12 @@ def test_a_character_typed_with_altgr_or_option_on_a_driven_computer_is_typed_no
     assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "@"},
                    {"a": "type", "text": "["}, {"a": "type", "text": "{"}, {"a": "key", "keys": "ctrl+c"},
                    {"a": "key", "keys": "alt+f"}, {"a": "key", "keys": "ctrl+alt+t"}, {"a": "key", "keys": "alt+cmd+@"}]
+
+
+def test_asking_about_removed_then_added_diff_lines_quotes_a_range_of_one_numbering(tmp_path):
+    # removed lines 40-49 then added 30-31 were quoted as "file:40-31"
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "lineRange.ts", """
+        const del = (o) => ({ t: '-', o, n: null, s: '' }), add = (n) => ({ t: '+', o: null, n, s: '' })
+        const removed = Array.from({ length: 10 }, (_, i) => del(40 + i))
+        return [m.lineRange([...removed, add(30), add(31)]), m.lineRange(removed), m.lineRange([add(7)]), m.lineRange([])]""")
+    assert out == ["30-31", "40-49", "7", ""]

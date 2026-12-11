@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { DiffLine } from './api'
+import { lineRange } from './lineRange'
 
 type Hunk = { head: string; o: number; n: number; lines: DiffLine[] }
 type Row = { kind: 'head'; text: string } | { kind: 'line'; l: DiffLine }
@@ -33,9 +34,7 @@ export function useLineSelection() {
 /** The lines of a selection, and "12" / "12-18" (new numbers, else old ones). */
 export function selected(rows: Row[], sel: Sel) {
   const lines = rows.slice(sel.a, sel.b + 1).flatMap((r) => (r.kind === 'line' ? [r.l] : []))
-  const nums = lines.map((l) => l.n ?? l.o).filter((x): x is number => x != null)
-  const range = nums.length ? (nums[0] === nums[nums.length - 1] ? `${nums[0]}` : `${nums[0]}-${nums[nums.length - 1]}`) : ''
-  return { lines, range, last: lines[lines.length - 1] }
+  return { lines, range: lineRange(lines), last: lines[lines.length - 1] }
 }
 
 export function DiffRows({ rows, sel, onPick, below, footer }: { rows: Row[]; sel: Sel | null; onPick: (i: number, ext: boolean) => void; below?: (l: DiffLine, i: number) => React.ReactNode; footer?: React.ReactNode }) {
