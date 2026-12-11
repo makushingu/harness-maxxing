@@ -3,7 +3,7 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react'
 import type { Block, StatBlock, TimelineBlock, Tone } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, safeNext } from '@/lib/utils'
 import { useLang } from '@/i18n'
 import { NamedIcon, ProgressBar, Sensitive, Skeleton, StatusDot } from '@/components/ui'
 import { reducedMotion } from '@/lib/presence'
@@ -59,9 +59,10 @@ function useCountUp(value: string | number, ms = 600): string | number {
 /** Rows of a list / tiles of a grid: they rise in one after the other when they first show (28 ms apart). */
 const rise = (i: number) => ({ className: 'mx-rise', style: { '--i': Math.min(i, 10) } as React.CSSProperties })
 
-/** Internal links stay in the SPA; external ones open in a new tab. */
+/** Internal links stay in the SPA; external ones open in a new tab. A path that a browser reads as another site
+ *  ("/\\site.com", a tab or a line break after the "/") is neither: plain text. */
 export function SmartLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
-  if (href.startsWith('/') && !href.startsWith('//'))
+  if (href.startsWith('/') && safeNext(href) === href)
     return (
       <Link to={href} className={className} onClick={() => armPrompt(href)}>
         {children}
