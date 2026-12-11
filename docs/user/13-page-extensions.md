@@ -229,7 +229,7 @@ things: you are responsible for what you install, and Harness Maxxing is not lia
 
 A theme can be tried first: **Try**, on its card in the Themes tab, paints it over the whole interface while you move
 through the pages. A bar at the top stops the trial (**Stop**, or Escape) or opens the check to install it. Nothing is
-installed or saved, a reload ends the trial, and only the theme's colors and sizes are shown (not its images nor its
+installed or saved, a reload ends the trial, and only the theme's colors, sizes, fonts, density, accent and mode are shown (not its images nor its
 advanced CSS, which come with the install).
 
 > **Not made by the Harness Maxxing maintainers: install them at your own risk.** We check that a listing looks right

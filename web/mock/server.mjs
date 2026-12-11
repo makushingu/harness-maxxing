@@ -1262,7 +1262,7 @@ R('POST', '/api/community/catalogue/:slug/preview', ({ params }) => {
   if (!listing || listing.tab !== 'theme') fail(400, 'package', 'only a theme can be tried without installing it')
   const none = { light: null, dark: null }
   return { listing, theme: { id: listing.slug, schema: 1, name: listing.title, description: '', author: 'someone', version: '1.0', homepage: '', base: 'solid', modes: ['light', 'dark'],
-    light: { primary: '#c2410c' }, dark: { primary: '#fb923c' }, options: {}, own_accent: true, own_surfaces: false, wallpaper: none, logo: none, preview: null, css: null, css_state: 'none', warnings: [] } }
+    light: { primary: '#c2410c' }, dark: { primary: '#fb923c' }, options: { font: 'outfit', density: 'compact', accent: 'rose' }, own_accent: true, own_surfaces: false, wallpaper: none, logo: none, preview: null, css: null, css_state: 'none', warnings: [] } }
 })
 R('POST', '/api/community/catalogue/:slug/install', ({ params, body }) => {
   if (body?.sha256 !== 'c'.repeat(64) || !body?.read_it) fail(409, 'changed', 'the content is not the one that was checked')

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { useLang, useT, type TKey } from '@/i18n'
 import type { CpuSnapshot, Health, HealthIssue } from '@/lib/types'
 import { shownMode, useUI } from '@/stores/ui'
-import { useShownTheme } from '@/stores/themePreview'
+import { useShownModeSetting, useShownTheme } from '@/stores/themePreview'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Popover, PopoverContent, PopoverTrigger, ProgressBar, Sensitive, Skeleton, Tooltip } from '@/components/ui'
 import { iconBtn } from './nav'
 import { MeterBar, MeterIcon, MeterValue, MiniMeter, type MeterTone } from './Meter'
@@ -305,7 +305,7 @@ export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /*
  *  (Help and Settings keep their rows above). */
 function SidebarLook({ collapsed, lead, tail }: { collapsed?: boolean; lead?: React.ReactNode; tail?: React.ReactNode }) {
   const t = useT()
-  const theme = useUI((s) => s.theme)
+  const theme = useShownModeSetting()
   const setTheme = useUI((s) => s.setTheme)
   const presentation = useUI((s) => s.presentation)
   const setPresentation = useUI((s) => s.setPresentation)

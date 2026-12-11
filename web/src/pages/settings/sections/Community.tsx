@@ -119,7 +119,7 @@ function TryButton({ listing }: { listing: Listing }) {
     mutationFn: () => api.post<{ theme: InstalledTheme }>(`/api/community/catalogue/${listing.slug}/preview`),
     onSuccess: ({ theme }) => {
       const look = themeLook(theme)
-      if (look) useThemePreview.getState().start({ slug: listing.slug, title: listing.title, look })
+      if (look) useThemePreview.getState().start({ slug: listing.slug, title: listing.title, look, options: theme.options ?? {} })
       else toast.error(t('trial.failed'))
     },
     onError: (e) => toast.error((e as Error).message),

@@ -1,12 +1,13 @@
 import type * as React from 'react'
 import { Toaster as Sonner, toast as sonner } from 'sonner'
-import { useUI, resolveTheme } from '@/stores/ui'
+import { resolveTheme } from '@/stores/ui'
+import { useShownModeSetting } from '@/stores/themePreview'
 import { useIsMobile } from '@/stores/media'
 
 /** Mounted once in App. Bottom-right on desktop, bottom-center on a phone: within thumb reach, and clear of the
  * header buttons a toast at the top covered (a swipe down dismisses it). */
 export function Toaster() {
-  const theme = useUI((s) => s.theme)
+  const theme = useShownModeSetting()
   const mobile = useIsMobile()
   // A tap on a toast stays on it: an open dialog or sheet (the file viewer...) takes a pointerdown outside it for a
   // dismissal (Radix listens on the document, which this stops short of), and its pointer-events: none on the body

@@ -626,7 +626,16 @@ def j_theme_trial(r: Run, phone: bool = False) -> None:
         raise Failure(f"the colors of the tried theme are not applied (--primary is {primary!r})")
     if "neon-sunset" in (pg.evaluate("() => localStorage.getItem('mx-ui') || ''")):
         raise Failure("a theme being tried was saved in the browser's settings")
-    pg.evaluate("() => { history.pushState({}, '', '/tasks'); dispatchEvent(new PopStateEvent('popstate')) }")
+    for key, want in (("density", "compact"), ("accent", "rose")):     # what the theme sets besides its colors is shown too
+        got = pg.evaluate(f"() => document.documentElement.dataset.{key}")
+        if got != want:
+            raise Failure(f"the {key} set by the tried theme is not applied ({got!r})")
+    if "Outfit" not in pg.evaluate("() => document.documentElement.style.getPropertyValue('--mx-font-sans')"):
+        raise Failure("the font set by the tried theme is not applied")
+    if phone:
+        pg.evaluate("() => { history.pushState({}, '', '/tasks'); dispatchEvent(new PopStateEvent('popstate')) }")
+    else:
+        pg.locator("aside").get_by_text("Tasks", exact=True).first.click()      # a real click in the menu: the trial stays
     pg.wait_for_url("**/tasks")                            # another page, no reload: the bar follows
     bar.wait_for()
     if not pg.evaluate("() => document.documentElement.dataset.themeId === 'neon-sunset'"):
@@ -639,6 +648,8 @@ def j_theme_trial(r: Run, phone: bool = False) -> None:
     bar.wait_for(state="detached")
     if pg.evaluate(theme_id):
         raise Failure("the tried theme is still on after Stop")
+    if pg.evaluate("() => document.documentElement.dataset.density") == "compact":
+        raise Failure("the density of the tried theme stayed after Stop")
     pg.evaluate("() => { history.pushState({}, '', '/settings/community'); dispatchEvent(new PopStateEvent('popstate')) }")
     pg.get_by_role("radio", name=re.compile("^Themes")).click()
     box.get_by_text("Neon sunset").wait_for()

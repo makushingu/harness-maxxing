@@ -243,20 +243,24 @@ export function bindUIToDocument() {
   const apply = () => {
     const s = useUI.getState()
     const r = document.documentElement
-    const trial = useThemePreview.getState().trial?.look ?? null   // a theme being tried: over the one in use
+    const tried = useThemePreview.getState().trial       // a theme being tried: over the one in use, with the options it sets
+    const trial = tried?.look ?? null
     const ct = trial ?? s.customTheme
-    const dark = shownMode(s.theme, ct) === 'dark'
+    const o = tried?.options ?? {}                         // what pickTheme would store, painted without storing it
+    const theme = trial && !trial.mode ? (o.mode ?? s.theme) : s.theme
+    const accent = o.accent ?? s.accent
+    const dark = shownMode(theme, ct) === 'dark'
     r.classList.toggle('dark', dark)
-    r.dataset.accent = s.accent
-    r.dataset.density = s.density
-    r.dataset.tint = s.tint
+    r.dataset.accent = accent
+    r.dataset.density = o.density ?? s.density
+    r.dataset.tint = o.tint ?? s.tint
     r.dataset.material = trial ? trial.base : s.material
     if (ct) r.dataset.themeId = ct.id
     else delete r.dataset.themeId
     applyThemeCss(ct, s.themeCssOff)
     r.lang = s.language
-    applyFavicon(s.accent, ct?.logo ? ct.logo[dark ? 'dark' : 'light'] : null)
-    applyFonts(s.font, s.monoFont)
+    applyFavicon(accent, ct?.logo ? ct.logo[dark ? 'dark' : 'light'] : null)
+    applyFonts(o.font && o.font in SANS_FONTS ? o.font : s.font, o.mono && o.mono in MONO_FONTS ? o.mono : s.monoFont)
     // The app theme may differ from the OS one: every theme-color meta (dark/light media variants) follows it.
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', dark ? '#09090b' : '#ffffff'))
   }
