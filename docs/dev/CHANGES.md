@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Mail: `imap._date` used `parsedate_to_datetime(...).timestamp()`; a `-0000` zone (or none) gives a naive datetime, read as server-local time. A naive result is now taken as UTC (RFC 5322 3.3).
 - Crons: `update_job` with `schedule` but no `once_at` on a one-time job kept the stored `once_at`, and `_clean` then blanked `schedule` (no error). A non-empty `schedule` given alone now clears `once_at`; both given: `once_at` still wins.
 - Themes: `_mode_tokens` checked `PAIRS` in one pass; a later pair dropping a shared key (`foreground` on `sidebar`) could leave an earlier, already checked pair unreadable (built-in `foreground` on the theme's `background`). The pass now repeats until nothing is dropped (terminates: each pass only removes keys); repeated warnings are not added twice.
 - Themes: `_clean` SHADOW split `#e5e5e5` into the words `e`, `e`, `e` (not in `_SHADOW_WORDS`), so a hex color with a letter made the shadow invalid. Hex colors (`#[0-9a-f]{3,8}\b`) are removed before the word check; the charset and parenthesis checks are unchanged.
