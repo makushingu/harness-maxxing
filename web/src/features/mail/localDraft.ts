@@ -4,15 +4,19 @@
 // - for a reply saved as a draft, the message it answers (`mx-mail-replies`): the draft holds no trace of it, and
 //   sending it later must still flag that message "answered".
 // Signing out clears both (lib/drafts.ts forgetAllDrafts).
-// The tab whose dialog holds the message says so every few seconds (`mx-mail-compose-live`): another tab opened
-// meanwhile does not open the same message again (it could be sent twice). A crashed tab stops saying it: its message
-// opens again a few seconds later.
+// The tab whose dialog holds the message holds a Web Lock (`mx-mail-compose:<tab>`) and says so in `mx-mail-compose-live`:
+// another tab opened meanwhile does not open the same message again (it could be sent twice). A lock lasts as long as
+// the tab, even a background tab whose timers the browser slows down to once a minute; a closed or crashed tab loses
+// it at once, and its message opens again. Without Web Locks the tab says so every few seconds, and only a message
+// not heard of for a long while (more than a throttled background tab's minute) counts as left.
 import type { MailAttachment } from '@/lib/types'
 import type { ComposeInit } from './Compose'
 
 const KEY = 'mx-mail-compose'
 const LIVE = 'mx-mail-compose-live'
 const LIVE_MS = 5_000
+// no Web Locks (or no recent view of them): a holder not heard of for this long is gone
+const STALE_MS = 90_000
 // one id per page load: a reload of the same tab gives the hold up on pagehide, so the message opens again at once
 const TAB = Math.random().toString(36).slice(2) + Date.now().toString(36)
 const REPLIES = 'mx-mail-replies'
@@ -23,15 +27,66 @@ const MAX_REPLIES = 200
 /** The message being written: a ComposeInit with what the user changed, plus what only the open dialog had. */
 type LocalCompose = ComposeInit & { at: number; showCc: boolean; kept: MailAttachment[]; files: number }
 
+// ------------------------------------------------------------------ who holds the message (Web Locks)
+
+const lockName = (tab: string) => `${KEY}:${tab}`
+const locks = (): LockManager | undefined => (typeof navigator !== 'undefined' ? navigator.locks : undefined)
+// the locks held or asked for in this browser, as last seen (`at`: when the question was asked)
+let seen: { at: number; names: Set<string> } | null = null
+function lookAtLocks() {
+  const l = locks()
+  if (!l) return
+  const at = Date.now()
+  l.query()
+    .then((s) => {
+      const names = new Set([...(s.held || []), ...(s.pending || [])].map((x) => x.name || ''))
+      if (!seen || at >= seen.at) seen = { at, names }
+    })
+    .catch(() => {})
+}
+if (locks()) {
+  lookAtLocks()
+  window.setInterval(lookAtLocks, LIVE_MS)
+  window.addEventListener('storage', (e) => {
+    if (e.key === LIVE) lookAtLocks()
+  })
+  document.addEventListener('visibilitychange', lookAtLocks)
+}
+
+/** The tab `tab`, which said it holds the message at `at`, still does. */
+function holderLives(tab: string, at: number): boolean {
+  // the locks seen lately: held (or being taken) = alive; not held and seen after the tab spoke = gone
+  if (seen && Date.now() - seen.at < LIVE_MS * 3) return seen.names.has(lockName(tab)) || at >= seen.at
+  return Date.now() - at < STALE_MS
+}
+
 /** Another tab holds the message being written right now (its dialog is open). */
 export function composeHeldElsewhere(): boolean {
   try {
     const v = JSON.parse(localStorage.getItem(LIVE) || 'null') as { tab?: string; at?: number } | null
-    return !!v && v.tab !== TAB && Date.now() - (v.at || 0) < LIVE_MS * 3
+    lookAtLocks()
+    return !!v && !!v.tab && v.tab !== TAB && holderLives(v.tab, v.at || 0)
   } catch {
     return false
   }
 }
+
+// the dialogs of this tab holding the message (one at a time, but the next one opens while the last one closes)
+let holds = 0
+let unlock: (() => void) | null = null
+function takeLock() {
+  const l = locks()
+  if (!l || unlock) return
+  let release = () => {}
+  const p = new Promise<void>((r) => (release = r))
+  unlock = release
+  l.request(lockName(TAB), () => p).catch(() => {})
+}
+function dropLock() {
+  unlock?.()
+  unlock = null
+}
+
 /** This tab's dialog holds the message: refreshed while it is open; returns the function that gives it up. */
 export function holdCompose(): () => void {
   const beat = () => {
@@ -42,6 +97,7 @@ export function holdCompose(): () => void {
     }
   }
   const release = () => {
+    dropLock()
     try {
       const v = JSON.parse(localStorage.getItem(LIVE) || 'null') as { tab?: string } | null
       if (v?.tab === TAB) localStorage.removeItem(LIVE)
@@ -49,15 +105,23 @@ export function holdCompose(): () => void {
       /* private mode */
     }
   }
-  beat()
+  const back = () => {
+    takeLock()
+    beat()
+  }
+  holds++
+  back()
   const id = window.setInterval(beat, LIVE_MS)
   window.addEventListener('pagehide', release)
-  window.addEventListener('pageshow', beat)
+  window.addEventListener('pageshow', back)
   return () => {
     window.clearInterval(id)
     window.removeEventListener('pagehide', release)
-    window.removeEventListener('pageshow', beat)
-    release()
+    window.removeEventListener('pageshow', back)
+    if (--holds <= 0) {
+      holds = 0
+      release()
+    } else beat()
   }
 }
 
