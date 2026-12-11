@@ -408,6 +408,16 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
     setDirty(true)
     set(v)
   }
+  // the attachments taken from a message are read from its mailbox: another From cannot send them, so they leave
+  // the message (asked first) rather than stay shown and be dropped at the send
+  const changeFrom = async (v: string) => {
+    if (v === acc) return
+    const drops = !!source && kept.length > 0 && v !== source.acc
+    if (drops && !(await confirm({ title: t('mail.compose.from'), description: t('mail.compose.fromDropsFiles', { count: kept.length }), confirmText: t('common.change') }))) return
+    if (closed.current) return
+    if (drops) setKept([])
+    touch(setAcc)(v)
+  }
 
   const title = { new: t('mail.compose.new'), reply: t('mail.compose.reply'), replyall: t('mail.compose.reply'), forward: t('mail.compose.forward'), draft: t('mail.compose.draft') }[init.mode]
 
@@ -437,7 +447,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
                 aria-label={t('mail.compose.from')}
                 value={acc}
                 disabled={busy}
-                onValueChange={touch(setAcc)}
+                onValueChange={(v) => void changeFrom(v)}
                 options={accounts.map((a) => ({ value: a.id, label: a.name ? `${a.name} <${a.address}>` : a.address }))}
               />
             </Field>

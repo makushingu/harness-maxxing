@@ -4325,6 +4325,8 @@ export const pt: Record<keyof typeof en, string> = {
   "mail.compose.saving": "Salvando…",
   "mail.compose.saved": "Rascunho salvo",
   "mail.compose.unreadDraft": "Ainda não é possível ler os anexos do rascunho salvo. Tente novamente em instantes.",
+  "mail.compose.fromDropsFiles": "Os {count} anexos da mensagem original ficam na caixa dela e não podem ser enviados de outra: trocar o remetente e removê-los?",
+  "mail.compose.fromDropsFiles#one": "O anexo da mensagem original fica na caixa dela e não pode ser enviado de outra: trocar o remetente e removê-lo?",
   "mail.compose.sent": "Mensagem enviada",
   "mail.compose.sentPartly": "Mensagem enviada, mas recusada para: {list}",
   "mail.compose.discard": "Fechar sem enviar",

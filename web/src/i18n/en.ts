@@ -4375,6 +4375,8 @@ export const en = {
   'mail.compose.saving': "Saving…",
   'mail.compose.saved': "Draft saved",
   'mail.compose.unreadDraft': "The attachments of the saved draft cannot be read yet. Try again in a moment.",
+  'mail.compose.fromDropsFiles': "The {count} attachments of the original message stay in its mailbox and cannot be sent from another one: change the sender and remove them?",
+  'mail.compose.fromDropsFiles#one': "The attachment of the original message stays in its mailbox and cannot be sent from another one: change the sender and remove it?",
   'mail.compose.sent': "Message sent",
   'mail.compose.sentPartly': "Message sent, but refused for: {list}",
   'mail.compose.discard': "Close without sending",

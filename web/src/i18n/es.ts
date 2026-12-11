@@ -4325,6 +4325,8 @@ export const es: Record<keyof typeof en, string> = {
   "mail.compose.saving": "Guardando…",
   "mail.compose.saved": "Borrador guardado",
   "mail.compose.unreadDraft": "Aún no se pueden leer los adjuntos del borrador guardado. Inténtalo de nuevo en un momento.",
+  "mail.compose.fromDropsFiles": "Los {count} adjuntos del mensaje original se quedan en su buzón y no se pueden enviar desde otro: ¿cambiar el remitente y quitarlos?",
+  "mail.compose.fromDropsFiles#one": "El adjunto del mensaje original se queda en su buzón y no se puede enviar desde otro: ¿cambiar el remitente y quitarlo?",
   "mail.compose.sent": "Mensaje enviado",
   "mail.compose.sentPartly": "Mensaje enviado, pero rechazado para: {list}",
   "mail.compose.discard": "Cerrar sin enviar",

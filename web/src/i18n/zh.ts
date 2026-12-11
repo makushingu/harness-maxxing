@@ -4325,6 +4325,8 @@ export const zh: Record<keyof typeof en, string> = {
   "mail.compose.saving": "保存中…",
   "mail.compose.saved": "草稿已保存",
   "mail.compose.unreadDraft": "暂时无法读取已保存草稿的附件，请稍后再试。",
+  "mail.compose.fromDropsFiles": "原邮件的 {count} 个附件保留在其邮箱中，无法从其他邮箱发送：更改发件人并移除这些附件吗？",
+  "mail.compose.fromDropsFiles#one": "原邮件的附件保留在其邮箱中，无法从其他邮箱发送：更改发件人并移除该附件吗？",
   "mail.compose.sent": "邮件已发送",
   "mail.compose.sentPartly": "邮件已发送，但以下收件人被拒收：{list}",
   "mail.compose.discard": "不发送并关闭",

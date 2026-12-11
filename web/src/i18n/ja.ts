@@ -4325,6 +4325,8 @@ export const ja: Record<keyof typeof en, string> = {
   "mail.compose.saving": "保存中…",
   "mail.compose.saved": "下書きを保存しました",
   "mail.compose.unreadDraft": "保存した下書きの添付ファイルをまだ読み込めません。しばらくしてからもう一度お試しください。",
+  "mail.compose.fromDropsFiles": "元のメッセージの添付ファイル {count} 件はそのメールボックスにあり、別のメールボックスからは送信できません。差出人を変更して添付ファイルを外しますか？",
+  "mail.compose.fromDropsFiles#one": "元のメッセージの添付ファイルはそのメールボックスにあり、別のメールボックスからは送信できません。差出人を変更して添付ファイルを外しますか？",
   "mail.compose.sent": "メッセージを送信しました",
   "mail.compose.sentPartly": "メッセージを送信しましたが、次の宛先は拒否されました：{list}",
   "mail.compose.discard": "送信せずに閉じる",

@@ -4345,6 +4345,8 @@ export const fr: Record<keyof typeof en, string> = {
   'mail.compose.saving': "Enregistrement…",
   'mail.compose.saved': "Brouillon enregistré",
   'mail.compose.unreadDraft': "Les pièces jointes du brouillon enregistré ne peuvent pas encore être lues. Réessayez dans un instant.",
+  'mail.compose.fromDropsFiles': "Les {count} pièces jointes du message d'origine restent dans sa boîte et ne peuvent pas partir d'une autre : changer d'expéditeur et les retirer ?",
+  'mail.compose.fromDropsFiles#one': "La pièce jointe du message d'origine reste dans sa boîte et ne peut pas partir d'une autre : changer d'expéditeur et la retirer ?",
   'mail.compose.sent': "Message envoyé",
   'mail.compose.sentPartly': "Message envoyé, mais refusé pour : {list}",
   'mail.compose.discard': "Fermer sans envoyer",

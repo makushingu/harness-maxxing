@@ -4325,6 +4325,8 @@ export const de: Record<keyof typeof en, string> = {
   "mail.compose.saving": "Wird gespeichert…",
   "mail.compose.saved": "Entwurf gespeichert",
   "mail.compose.unreadDraft": "Die Anhänge des gespeicherten Entwurfs können noch nicht gelesen werden. Versuch es gleich noch einmal.",
+  "mail.compose.fromDropsFiles": "Die {count} Anhänge der ursprünglichen Nachricht bleiben in ihrem Postfach und können nicht aus einem anderen gesendet werden: Absender ändern und sie entfernen?",
+  "mail.compose.fromDropsFiles#one": "Der Anhang der ursprünglichen Nachricht bleibt in ihrem Postfach und kann nicht aus einem anderen gesendet werden: Absender ändern und ihn entfernen?",
   "mail.compose.sent": "Nachricht gesendet",
   "mail.compose.sentPartly": "Nachricht gesendet, aber abgelehnt für: {list}",
   "mail.compose.discard": "Schließen ohne zu senden",

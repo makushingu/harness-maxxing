@@ -4325,6 +4325,8 @@ export const it: Record<keyof typeof en, string> = {
   "mail.compose.saving": "Salvataggio…",
   "mail.compose.saved": "Bozza salvata",
   "mail.compose.unreadDraft": "Gli allegati della bozza salvata non possono ancora essere letti. Riprova tra un attimo.",
+  "mail.compose.fromDropsFiles": "I {count} allegati del messaggio originale restano nella sua casella e non possono essere inviati da un'altra: cambiare mittente e rimuoverli?",
+  "mail.compose.fromDropsFiles#one": "L'allegato del messaggio originale resta nella sua casella e non può essere inviato da un'altra: cambiare mittente e rimuoverlo?",
   "mail.compose.sent": "Messaggio inviato",
   "mail.compose.sentPartly": "Messaggio inviato, ma rifiutato per: {list}",
   "mail.compose.discard": "Chiudi senza inviare",

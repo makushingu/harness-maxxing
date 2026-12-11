@@ -3442,6 +3442,8 @@
 "mail.compose.editDraft": "13402fa1c9",
 "mail.compose.forward": "f1c65e1481",
 "mail.compose.from": "2181976934",
+"mail.compose.fromDropsFiles": "40a7908cbb",
+"mail.compose.fromDropsFiles#one": "8261315262",
 "mail.compose.leaveAction": "fc6e4a408d",
 "mail.compose.leaveConfirm": "e2cb7a6e89",
 "mail.compose.leaveTitle": "4b74252d19",
