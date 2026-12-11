@@ -60,7 +60,7 @@ function IconAction({ label, onClick, children, disabled }: { label: string; onC
   )
 }
 
-export function MessageView({ acc, folder, uid, folders, currentRole, onBack, onAction, onCompose }: {
+export function MessageView({ acc, folder, uid, folders, currentRole, onBack, onAction, onCompose, composing }: {
   acc: string
   folder: string
   uid: number
@@ -69,6 +69,8 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
   onBack?: () => void
   onAction: (action: MailAction, target?: string) => void
   onCompose: (mode: MailComposeMode) => void
+  /** a reply / forward / draft is being prepared (its text is fetched) */
+  composing?: boolean
 }) {
   const t = useT()
   const lang = useLang()
@@ -140,20 +142,20 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
             </Button>
           )}
           {currentRole === 'drafts' ? (
-            <Button size="sm" variant="outline" className="mr-1" onClick={() => onCompose('draft')} data-testid="mail-edit-draft">
+            <Button size="sm" variant="outline" className="mr-1" onClick={() => onCompose('draft')} loading={composing} data-testid="mail-edit-draft">
               <Pencil /> {t('mail.compose.editDraft')}
             </Button>
           ) : (
             <>
-              <IconAction label={t('mail.compose.reply')} onClick={() => onCompose('reply')}>
+              <IconAction label={t('mail.compose.reply')} onClick={() => onCompose('reply')} disabled={composing}>
                 <Reply />
               </IconAction>
               {m.to.length + m.cc.length > 1 && (
-                <IconAction label={t('mail.compose.replyAll')} onClick={() => onCompose('replyall')}>
+                <IconAction label={t('mail.compose.replyAll')} onClick={() => onCompose('replyall')} disabled={composing}>
                   <ReplyAll />
                 </IconAction>
               )}
-              <IconAction label={t('mail.compose.forward')} onClick={() => onCompose('forward')}>
+              <IconAction label={t('mail.compose.forward')} onClick={() => onCompose('forward')} disabled={composing}>
                 <Forward />
               </IconAction>
             </>

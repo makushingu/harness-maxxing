@@ -554,11 +554,23 @@ export default function MailPage() {
     })
   }
 
-  const newMessage = () => acc && setCompose({ mode: 'new', acc: acc.id, to: [], cc: [], bcc: [], subject: '', text: signatureBlock(acc) })
+  // The latest compose asked for wins: a reply / forward whose text arrives after another compose was opened (a new
+  // message, another reply) is dropped instead of replacing it.
+  const composeReq = React.useRef(0)
+  const [composing, setComposing] = React.useState(false)
+  const newMessage = () => {
+    if (!acc) return
+    composeReq.current++
+    setComposing(false)
+    setCompose({ mode: 'new', acc: acc.id, to: [], cc: [], bcc: [], subject: '', text: signatureBlock(acc) })
+  }
   const openCompose = async (mode: MailComposeMode, f: string, u: number, accId = acc?.id) => {
     if (!accId) return
+    const req = ++composeReq.current
+    setComposing(true)
     try {
       const c = await fetchMailCompose(accId, mode, f, u)
+      if (req !== composeReq.current) return
       setCompose({
         mode,
         acc: accId,
@@ -575,7 +587,9 @@ export default function MailPage() {
         draft: mode === 'draft' ? { folder: f, uid: u } : undefined,
       })
     } catch (e) {
-      toast.error(errorMessage(e))
+      if (req === composeReq.current) toast.error(errorMessage(e))
+    } finally {
+      if (req === composeReq.current) setComposing(false)
     }
   }
 
@@ -668,6 +682,7 @@ export default function MailPage() {
       const { at: _at, showCc, kept, files: _n, ...init } = c
       // a copy kept before `replyAcc` existed cannot tell which mailbox its reply is in: no "answered" flag then
       if (!init.replyAcc) init.reply = undefined
+      composeReq.current++
       setCompose({ ...init, restored: { showCc, kept, files } })
       toast.info(t('mail.compose.restored'))
     })
@@ -950,6 +965,7 @@ export default function MailPage() {
       onBack={wide ? undefined : () => go({ m: null })}
       onAction={(a, target) => run([uid], a, target)}
       onCompose={(mode) => void openCompose(mode, folder, uid)}
+      composing={composing}
     />
   ) : (
     <EmptyState className="mx-fade" icon={Mail} title={t('mail.pick')} description={t('mail.pickDesc')} />
@@ -994,7 +1010,7 @@ export default function MailPage() {
           </section>
         )}
       </div>
-      {compose && <Compose key={`${compose.mode}-${compose.reply?.uid || compose.draft?.uid || 'new'}-${compose.restored ? 'r' : ''}`} init={compose} accounts={list} onClose={() => setCompose(null)} />}
+      {compose && <Compose key={`${compose.mode}-${compose.reply?.uid || compose.draft?.uid || 'new'}-${compose.restored ? 'r' : ''}`} init={compose} accounts={list} onClose={() => setCompose((c) => (c === compose ? null : c))} />}
       <AccountDialog
         open={!!dialog}
         onOpenChange={(o) => { if (!o) { setDialog(null); setAddAddress('') } }}
