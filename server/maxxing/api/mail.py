@@ -9,6 +9,7 @@ import contextlib
 import contextvars
 import functools
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -418,6 +419,10 @@ async def get_compose(acc_id: str, mode: str, uid: int, folder: str = "INBOX"):
 
 
 MAX_FILES = 30
+# the `data` field holds the whole text: Starlette's default limit for a form field (1 MB) refused texts `send` allows
+# (MAX_TEXT characters) with a bare 400. At most 6 bytes a character in JSON (\u00XX) + the other fields
+_FORM = {"form_limits": {"max_part_size": send.MAX_TEXT * 6 + 1024 * 1024}} \
+    if "form_limits" in inspect.signature(APIRouter.post).parameters else {}
 
 
 async def _draft_and_files(data: str, files: list[UploadFile]) -> tuple[dict, list[tuple[str, str, bytes]]]:
@@ -438,7 +443,7 @@ async def _draft_and_files(data: str, files: list[UploadFile]) -> tuple[dict, li
     return draft, out
 
 
-@router.post("/{acc_id}/send")
+@router.post("/{acc_id}/send", **_FORM)
 async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] = File(default=[])):
     """multipart: `data` = JSON {to, cc, bcc, subject, text, in_reply_to, references, reply: {folder, uid},
     forward: {folder, uid, indexes}, draft: {folder, uid}} + `files` (attachments)."""
@@ -460,7 +465,7 @@ async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] 
     return res
 
 
-@router.post("/{acc_id}/draft")
+@router.post("/{acc_id}/draft", **_FORM)
 async def post_draft(acc_id: str, data: str = Form(...), files: list[UploadFile] = File(default=[])):
     """Same body as /send: files the message in Drafts (replacing `draft` when given). Returns {folder, uid}."""
     _need_on()

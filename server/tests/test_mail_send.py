@@ -461,6 +461,19 @@ def test_an_agent_mail_queued_keeps_a_decision_made_while_its_notification_was_p
     assert row["status"] == "sending" and row["event_id"]
 
 
+def test_a_text_over_a_megabyte_is_sent_and_one_over_the_limit_is_too_large(client, acc, smtp):
+    import json
+    for path in ("send", "draft"):
+        r = client.post(f"/api/mail/{acc['id']}/{path}", data={"data": json.dumps(
+            {"to": ["x@example.org"], "subject": "Log", "text": "é" * 1_500_000})},     # 3 MB of JSON
+            files=[("files", ("a.txt", b"a", "text/plain"))])                       # multipart, as the page sends it
+        assert r.status_code == 200, r.text
+        r = client.post(f"/api/mail/{acc['id']}/{path}", data={"data": json.dumps(
+            {"to": ["x@example.org"], "subject": "Log", "text": "x" * (send.MAX_TEXT + 1)})},
+            files=[("files", ("a.txt", b"a", "text/plain"))])
+        assert r.status_code == 413 and r.json()["error"] == "too_large"
+
+
 def test_a_deeply_nested_draft_is_a_400_not_a_500(client, acc):
     deep = "[" * 100000 + "]" * 100000
     for path in ("send", "draft"):
