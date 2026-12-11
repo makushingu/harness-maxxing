@@ -1117,6 +1117,11 @@ class Driver(C.Engine):
                 p.wait()
             out.update(error=f"No answer from {self.label} after {int(timeout)} s", timeout=True)
             return out
+        if p.pid > 0:                                    # claude ended: what it left in its group goes with it
+            try:                                         # (never 0: killpg(0) would be our own group)
+                _os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
         r = subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
         try:
             data = _json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}

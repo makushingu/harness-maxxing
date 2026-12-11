@@ -763,6 +763,33 @@ def test_one_shot_answer_is_kept_when_a_detached_child_keeps_stdout_open(tmp_pat
     assert time.monotonic() - t0 < 5
 
 
+def test_one_shot_kills_what_claude_left_in_its_process_group(tmp_path):
+    """Claude answered and exited while a child of its own group (an MCP server, a shell) still holds stdout: the
+    answer is returned and that child does not outlive the call."""
+    import os
+    pidf = tmp_path / "pid"
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!/bin/sh\nsleep 20 & echo $! > {pidf}\n"
+                    "echo '{\"type\":\"result\",\"result\":\"hello\",\"total_cost_usd\":0.01}'\n")
+    fake.chmod(0o755)
+    r = claude_code.Driver()._oneshot([str(fake)], "q", str(tmp_path), dict(os.environ), 6)
+    pid = int(pidf.read_text())
+    try:
+        assert r["ok"] and r["text"] == "hello"
+
+        def gone():
+            try:
+                return " Z" in open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1][:3]      # (a zombie is gone)
+            except OSError:
+                return True
+        wait_for(gone, 3)
+    finally:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
 def test_move_session_to_another_topic(client, topic, mx):
     from pathlib import Path
     from maxxing import workspace
