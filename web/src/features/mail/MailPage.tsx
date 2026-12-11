@@ -268,7 +268,19 @@ function MailboxNav({ acc, all, accounts, folders, loading, error, current, onPi
   )
 }
 
-function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; selected: boolean; checked: boolean; onOpen: () => void; onCheck: (v: boolean) => void; menu: () => React.ReactNode }) {
+/** One message of the list. Memoized: its callbacks are stable (they take the message), so a change elsewhere on the
+ *  page does not render the 50 rows again. */
+const Row = React.memo(function Row({ m, selected, checked, onOpen: openRow, onCheck: checkRow, menu: menuOf }: {
+  m: MailSummary
+  selected: boolean
+  checked: boolean
+  onOpen: (m: MailSummary) => void
+  onCheck: (uid: number, v: boolean) => void
+  menu: (m: MailSummary) => React.ReactNode
+}) {
+  const onOpen = () => openRow(m)
+  const onCheck = (v: boolean) => checkRow(m.uid, v)
+  const menu = () => menuOf(m)
   const lang = useLang()
   const t = useT()
   const ctx = useContextMenu()
@@ -325,6 +337,30 @@ function Row({ m, selected, checked, onOpen, onCheck, menu }: { m: MailSummary; 
       </div>
       {ctx.open && ctx.menu(menu())}
     </div>
+  )
+})
+
+/** The search field: what is typed stays here (a keystroke renders this field only, not the page with its list and
+ *  message); the search runs on Enter. */
+function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => void }) {
+  const t = useT()
+  const [q, setQ] = React.useState('')
+  return (
+    <form
+      className="relative"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onQuery(q.trim())
+      }}
+    >
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input className="h-8 pr-8 pl-8 text-[13px]" placeholder={t('mail.searchPh')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('mail.search')} />
+      {(q || query) && (
+        <button type="button" className="mx-fade absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground before:absolute before:-inset-3 before:content-['']" onClick={() => (setQ(''), onQuery(''))} aria-label={t('mail.clearSearch')}>
+          <X className="size-4" />
+        </button>
+      )}
+    </form>
   )
 }
 
@@ -438,7 +474,6 @@ export default function MailPage() {
   const aParam = params.get('a')
   const accKnown = !aParam || aParam === ALL || list.some((a) => a.id === aParam)
   const uid = (accKnown && Number(params.get('m'))) || null
-  const [q, setQ] = React.useState('')
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState<Filter>('all')
   // the page belongs to one list (mailbox, folder, filter, search): another list starts on its first page in the same
@@ -448,6 +483,17 @@ export default function MailPage() {
   const page = paged.scope === scope ? paged.page : 0
   const setPage = (fn: (p: number) => number) => setPaged((s) => ({ scope, page: fn(s.scope === scope ? s.page : 0) }))
   const [checked, setChecked] = React.useState<Set<number>>(new Set())
+  const rowFns = React.useRef<{ openMsg: (m: MailSummary) => void; rowItems: (m: MailSummary) => React.ReactNode }>({ openMsg: () => {}, rowItems: () => null })
+  const openRow = React.useCallback((m: MailSummary) => rowFns.current.openMsg(m), [])
+  const rowMenu = React.useCallback((m: MailSummary) => rowFns.current.rowItems(m), [])
+  const checkRow = React.useCallback((uid: number, v: boolean) => {
+    setChecked((s) => {
+      const n = new Set(s)
+      if (v) n.add(uid)
+      else n.delete(uid)
+      return n
+    })
+  }, [])
   const [dialog, setDialog] = React.useState<'add' | 'edit' | null>(null)
   // the kind of the dialog last opened: it stays while the dialog closes (else "Mailbox settings" turns into "Add a
   // mailbox" during its close animation)
@@ -847,6 +893,8 @@ export default function MailPage() {
       </>
     )
   }
+  // stable callbacks for the memoized rows: they call the latest openMsg / rowItems of this render
+  rowFns.current = { openMsg, rowItems }
   const listPane = (
     <div className="flex min-h-0 flex-1 flex-col">
       <OutboxBanner acc={acc.id} onEdit={(d) => void openCompose('draft', d.folder, d.uid)} />
@@ -856,21 +904,7 @@ export default function MailPage() {
         </p>
       )}
       <div className="grid shrink-0 gap-2 border-b p-2">
-        <form
-          className="relative"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setQuery(q.trim())
-          }}
-        >
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="h-8 pr-8 pl-8 text-[13px]" placeholder={t('mail.searchPh')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('mail.search')} />
-          {(q || query) && (
-            <button type="button" className="mx-fade absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground before:absolute before:-inset-3 before:content-['']" onClick={() => (setQ(''), setQuery(''))} aria-label={t('mail.clearSearch')}>
-              <X className="size-4" />
-            </button>
-          )}
-        </form>
+        <SearchBox query={query} onQuery={setQuery} />
         {sel.length ? (
           <div className="mx-unfold flex h-8 items-center gap-0.5">
             <Checkbox checked={sel.length === rows.length ? true : 'indeterminate'} onCheckedChange={(v) => setChecked(v ? new Set(rows.map((r) => r.uid)) : new Set())} aria-label={t('mail.selectAll')} className="mx-1" />
@@ -933,21 +967,7 @@ export default function MailPage() {
         ) : (
           <MessageRows key={shownKey} rows={rows} rise={roseFor.current !== shownKey}>
             {(m) => (
-              <Row
-                m={m}
-                selected={m.uid === uid}
-                checked={checked.has(m.uid)}
-                onOpen={() => openMsg(m)}
-                menu={() => rowItems(m)}
-                onCheck={(v) =>
-                  setChecked((s) => {
-                    const n = new Set(s)
-                    if (v) n.add(m.uid)
-                    else n.delete(m.uid)
-                    return n
-                  })
-                }
-              />
+              <Row m={m} selected={m.uid === uid} checked={checked.has(m.uid)} onOpen={openRow} menu={rowMenu} onCheck={checkRow} />
             )}
           </MessageRows>
         )}

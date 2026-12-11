@@ -84,6 +84,8 @@ export function MessageView({ acc, folder, uid, row, folders, currentRole, onBac
   const [imagesFor, setImagesFor] = React.useState<string | null>(null)
   const images = imagesFor === here
   const presenting = usePresentation()
+  // the frame's document is built once per message and image choice, not on every render of the page
+  const doc = React.useMemo(() => (m?.html ? srcdoc(m.html, images) : ''), [m?.html, images])
   const mask = useMask()
   const [opening, setOpening] = React.useState<number | null>(null)
   React.useEffect(() => setOpening(null), [uid, folder, acc])
@@ -317,7 +319,7 @@ export function MessageView({ acc, folder, uid, row, folders, currentRole, onBac
           <Sensitive block className="mx-5 mb-6 min-h-40">{null}</Sensitive>
         ) : m.html ? (
           <div className="mx-3 mb-3 flex min-h-[24rem] flex-1 overflow-hidden rounded-lg border bg-white">
-            <MailFrame key={`${acc}/${folder}/${uid}-${images}`} title={clean(m.subject) || 'message'} html={srcdoc(m.html, images)} />
+            <MailFrame key={`${acc}/${folder}/${uid}-${images}`} title={clean(m.subject) || 'message'} html={doc} />
           </div>
         ) : (
           <pre className="px-5 pb-6 font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">{m.text || t('mail.msg.empty')}</pre>
