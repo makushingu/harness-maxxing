@@ -470,6 +470,21 @@ def test_a_catch_all_never_takes_the_mail_of_a_mailbox(ms):
     assert lines.index("bob@example.com bob@example.com") < lines.index("@example.com ann@example.com")
 
 
+def test_an_alias_never_loops_nor_leads_nowhere(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    for src, to, code in (("hi@example.com", ["hi@example.com"], "invalid"), ("hi@example.com", ["nobody@example.com"], "not_found"),
+                          ("hi@example.com", ["ann@example.com", "gone@example.com"], "not_found")):
+        with pytest.raises(store.MailServerError) as e:
+            store.set_alias(src, to)
+        assert e.value.code == code, (src, to)
+    store.set_alias("a@example.com", ["ann+a@example.com"])
+    store.set_alias("b@example.com", ["a@example.com", "out@example.net"])
+    with pytest.raises(store.MailServerError) as e:
+        store.set_alias("a@example.com", ["b@example.com"])                  # a -> b -> a
+    assert e.value.code == "invalid" and "hi@example.com" not in [a["source"] for a in store.list_aliases()]
+
+
 def test_postmaster_and_abuse_cannot_be_removed(ms):
     mailserver.install("example.com")
     store.add_mailbox("ann@example.com", "a-long-password")

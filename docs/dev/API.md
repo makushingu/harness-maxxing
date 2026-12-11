@@ -1253,7 +1253,7 @@ answers of the last `POST /checks`. Errors `{error, message}`: `400 invalid`, `4
 | POST | `/api/mailserver/mailboxes` | `{address, name?, password?, add_to_page?: true}` | the mailbox + `password` (once; generated when absent), `account` (id on the E-mail page) or `account_error`, `connection` |
 | GET / POST | `/api/mailserver/mailboxes/{address}/password` | POST `{password?}` | `{password}`: the one Harness keeps (vault key of the E-mail page), or a new one set everywhere |
 | DELETE | `/api/mailserver/mailboxes/{address}` | – (`?purge=true` deletes its mail) | `{ok}`; leaves the E-mail page too |
-| GET / POST | `/api/mailserver/aliases` | POST `{source, targets: [address]}` | `[{source, domain, targets, created}]` / the alias; `source` `@example.com` = every address that is not a mailbox |
+| GET / POST | `/api/mailserver/aliases` | POST `{source, targets: [address]}` | `[{source, domain, targets, created}]` / the alias; `source` `@example.com` = every address that is not a mailbox; a target on a domain of this server must be a mailbox or an alias (`404 not_found`), and an alias that would lead back to itself is `400 invalid` |
 | DELETE | `/api/mailserver/aliases/{source}` | – | `{ok}`; `409 in_use` for postmaster@ / abuse@ of a domain with a mailbox (RFC 2142: point them elsewhere instead) |
 | GET | `/api/mailserver/queue` | – | `[{id, queue, from, arrived, size, to: [{address, reason}]}]` |
 | POST | `/api/mailserver/queue/flush` | – | the queue after asking Postfix to try now |

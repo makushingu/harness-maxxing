@@ -393,14 +393,42 @@ def set_alias(source: str, targets: list[str]) -> dict:
     targets = list(dict.fromkeys(clean_email(t) for t in targets if t and t.strip()))
     if not targets:
         raise MailServerError("invalid", "an alias needs at least one target address")
+    if source in targets:
+        raise MailServerError("invalid", f"{source} cannot forward to itself")
     with tx() as c:
         _need_domain(c, dom)
         if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (source,)).fetchone():
             raise MailServerError("exists", f"{source} is a mailbox", 409)
+        _check_targets(c, source, targets)
         c.execute("INSERT INTO aliases(source,domain,targets,created) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE "
                   "SET targets=excluded.targets", (source, dom, ",".join(targets), now()))
     apply()
     return {"source": source, "domain": dom, "targets": targets}
+
+
+def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> None:
+    """A target on a domain of this server must exist (a mailbox or an alias; ann+news@ is ann@), and no chain of
+    aliases may lead back to the source: else the server would accept mail it then bounces to strangers, or loop."""
+    hosted = {r["name"] for r in c.execute("SELECT name FROM domains")}
+    boxes = {r["address"] for r in c.execute("SELECT address FROM mailboxes")}
+    aliases = {r["source"]: r["targets"].split(",") for r in c.execute("SELECT source, targets FROM aliases")}
+    aliases[source] = targets
+
+    def base(a: str) -> str:
+        local, _, d = a.partition("@")
+        return f"{local.split('+')[0]}@{d}"
+    for t in targets:
+        if t.rpartition("@")[2] in hosted and t not in boxes and t not in aliases and base(t) not in boxes \
+                and base(t) not in aliases:
+            raise MailServerError("not_found", f"{t} is neither a mailbox nor an alias of this server: create it first", 404)
+    seen, todo = set(), list(targets)
+    while todo:
+        t = todo.pop()
+        if t == source:
+            raise MailServerError("invalid", f"{source} would forward to itself through other aliases (a loop)")
+        if t not in seen:
+            seen.add(t)
+            todo += aliases.get(t, []) + aliases.get(base(t), [])
 
 
 def remove_alias(source: str) -> None:
