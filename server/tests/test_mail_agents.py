@@ -831,3 +831,16 @@ def test_a_slow_mail_server_never_holds_back_the_other_mailboxes(client, monkeyp
     out = poll.poll_due()
     assert sorted(r["account"] for r in out) == ["box0", "box2", "box3"]
     assert done["box2"] - t0 < 1 and done["box3"] - t0 < 1
+
+
+def test_turns_kept_for_busy_agents_are_never_dropped_silently(client, monkeypatch):
+    row = [{"uid": 1, "from": {"email": "a@b.c"}, "subject": "News"}]
+    for k in range(60):                                                  # 60 agents busy at once: all kept
+        poll._keep(f"p/t/agent{k}", "acc", "INBOX", row, {}, "p")
+    assert len(config.read_json(poll._pending_file(), default=[])) == 60
+    monkeypatch.setattr(poll, "PENDING_TURNS", 60, raising=False)
+    poll._keep("p/t/late", "acc", "INBOX", row, {}, "p")
+    kept = config.read_json(poll._pending_file(), default=[])
+    assert len(kept) == 60 and kept[-1]["agent"] == "p/t/late" and kept[0]["agent"] == "p/t/agent1"
+    [ev] = feed.list_events(source="mail")["events"]                     # said, not lost silently
+    assert "dropped" in ev["title"] and "p/t/agent0" in ev["body"]

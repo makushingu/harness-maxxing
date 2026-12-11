@@ -463,6 +463,7 @@ def _pending_file():
 
 
 PENDING_MAILS = 200            # mails kept for one agent, mailbox and folder (the newest)
+PENDING_TURNS = 500            # turns kept (one per agent, mailbox and folder): past it the oldest go, and it is said
 ROW_KEYS = ("uid", "from", "to", "subject", "date", "attachments", "from_verified", "message_id", "auto")
 _pending_lock = config.ProcessLock("mail-pending")
 
@@ -475,6 +476,7 @@ def _keep(path: str, acc_id: str, folder: str, mails: list[dict], bodies: dict[i
     # a turn shows at most TEXT_CHARS of a text (one more char: event_text still marks it cut), of TEXT_MAILS mails
     mails = [{k: m.get(k) for k in ROW_KEYS} | ({"body": bodies[int(m["uid"])][:TEXT_CHARS + 1]}
                                                  if int(m["uid"]) in bodies else {}) for m in mails]
+    dropped: list[dict] = []
     with _pending_lock:
         rows = config.read_json(f, default=[]) or []
         rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []   # a damaged row is dropped
@@ -497,7 +499,22 @@ def _keep(path: str, acc_id: str, folder: str, mails: list[dict], bodies: dict[i
             rows.append({"agent": path, "account": acc_id, "folder": folder, "mails": mails,
                          "prompt": prompt, "at": time.time() if at is None else at})
         f.parent.mkdir(parents=True, exist_ok=True)
-        config.write_json(f, rows[-50:])
+        if len(rows) > PENDING_TURNS:
+            dropped, rows = rows[:-PENDING_TURNS], rows[-PENDING_TURNS:]
+        config.write_json(f, rows)
+    if dropped:                                 # these mails are noted "seen": they will never start their agent
+        _dropped(dropped)
+
+
+def _dropped(rows: list[dict]) -> None:
+    from .. import feed
+    lines = [f"{r.get('agent')}: {len(r.get('mails') or [])} mail(s) of {r.get('account')}/{r.get('folder')}" for r in rows]
+    log.warning("mail: %d kept turn(s) dropped (more than %d waiting): %s", len(rows), PENDING_TURNS, "; ".join(lines))
+    with contextlib.suppress(Exception):
+        feed.post(f"{len(rows)} e-mail turn{'s' if len(rows) > 1 else ''} of busy agents dropped",
+                  f"More than {PENDING_TURNS} turns were waiting for busy agents: the oldest never start. Their mail is "
+                  "still in the mailbox.\n\n" + "\n".join(lines[:20]) + (f"\n... and {len(lines) - 20} more" if len(lines) > 20 else ""),
+                  level="warning", source="mail")
 
 
 def retry_pending() -> int:
