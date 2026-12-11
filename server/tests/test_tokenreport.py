@@ -43,3 +43,16 @@ def test_report_buckets_rewrites_tools_and_simulation(tmp_path):
     assert sims[(400_000, True)] <= sims[(400_000, False)] <= 0
     text = tokenreport.render(r)
     assert "cache rewritten mid-session" in text and "between and inside turns" in text
+
+
+def test_a_line_of_another_shape_is_skipped_not_fatal(tmp_path):
+    """Valid JSON of an unexpected shape (radar r335c988e): the line is ignored, the report goes on."""
+    rows = [{"type": "user", "message": "x", "role": "user", "k": "tool_result"},           # message as text
+            [{"role": "user", "k": "tool_result"}],                                          # a list
+            {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": ["t1"], "content": "abc"}]}},         # a list as tool id
+            _assistant("msg_1", 0, 30_000)]
+    _write(tmp_path / "proj" / "s1.jsonl", rows)
+    calls, tools = tokenreport.read_calls(tmp_path / "proj" / "s1.jsonl")
+    assert len(calls) == 1 and tools == {"?": 3}
+    assert tokenreport.report(tmp_path)["calls"] == 1
