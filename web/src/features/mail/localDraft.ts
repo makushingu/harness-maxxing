@@ -1,14 +1,17 @@
 // What this browser keeps of the E-mail page between two loads:
-// - the message being written (`mx-mail-compose` in localStorage, its new files in IndexedDB `mx-mail`): a reload, a
-//   tab closed or a Back gesture no longer loses it; it opens again on the next visit of the page;
+// - the messages being written (one slot each: `mx-mail-compose:<slot>` in localStorage, its new files in IndexedDB
+//   `mx-mail` under `compose:<slot>`): a reload, a tab closed or a Back gesture no longer loses one; it opens again
+//   on the next visit of the page. Each tab writes and forgets its own slot only: two tabs writing two messages keep
+//   both. A copy from an older build (`mx-mail-compose`, files under `compose`) is read as one more slot;
 // - for a reply saved as a draft, the message it answers (`mx-mail-replies`): the draft holds no trace of it, and
 //   sending it later must still flag that message "answered".
 // Signing out clears both (lib/drafts.ts forgetAllDrafts).
-// The tab whose dialog holds the message holds a Web Lock (`mx-mail-compose:<tab>`) and says so in `mx-mail-compose-live`:
-// another tab opened meanwhile does not open the same message again (it could be sent twice). A lock lasts as long as
-// the tab, even a background tab whose timers the browser slows down to once a minute; a closed or crashed tab loses
-// it at once, and its message opens again. Without Web Locks the tab says so every few seconds, and only a message
-// not heard of for a long while (more than a throttled background tab's minute) counts as left.
+// The dialog writing a slot holds a Web Lock (`mx-mail-compose:<slot>`) and says so in `mx-mail-compose-live:<slot>`:
+// another tab does not open the same message again (it could be sent twice); a tab that opens a left message takes
+// its lock first, so two tabs never both get it. A lock lasts as long as the tab, even a background tab whose timers
+// the browser slows down to once a minute; a closed or crashed tab loses it at once, and its message opens again.
+// Without Web Locks the dialog says so every few seconds, and only a message not heard of for a long while (more
+// than a throttled background tab's minute) counts as left.
 import type { MailAttachment } from '@/lib/types'
 import type { ComposeInit } from './Compose'
 
@@ -17,8 +20,6 @@ const LIVE = 'mx-mail-compose-live'
 const LIVE_MS = 5_000
 // no Web Locks (or no recent view of them): a holder not heard of for this long is gone
 const STALE_MS = 90_000
-// one id per page load: a reload of the same tab gives the hold up on pagehide, so the message opens again at once
-const TAB = Math.random().toString(36).slice(2) + Date.now().toString(36)
 const REPLIES = 'mx-mail-replies'
 const DB = 'mx-mail'
 const MAX_AGE = 30 * 86400_000
@@ -27,9 +28,30 @@ const MAX_REPLIES = 200
 /** The message being written: a ComposeInit with what the user changed, plus what only the open dialog had. */
 type LocalCompose = ComposeInit & { at: number; showCc: boolean; kept: MailAttachment[]; files: number }
 
-// ------------------------------------------------------------------ who holds the message (Web Locks)
+/** A new slot, for a dialog that starts a message ('' is the slot of an older build). */
+export const newSlot = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
+const slotKey = (slot: string) => (slot ? `${KEY}:${slot}` : KEY)
+const liveKey = (slot: string) => `${LIVE}:${slot}`
+const filesKey = (slot: string) => (slot ? `compose:${slot}` : 'compose')
+const lockName = (slot: string) => `${KEY}:${slot}`
 
-const lockName = (tab: string) => `${KEY}:${tab}`
+const read = (k: string): unknown => {
+  try {
+    return JSON.parse(localStorage.getItem(k) || 'null')
+  } catch {
+    return undefined /* not JSON */
+  }
+}
+const drop = (k: string) => {
+  try {
+    localStorage.removeItem(k)
+  } catch {
+    /* private mode */
+  }
+}
+
+// ------------------------------------------------------------------ who holds a message (Web Locks)
+
 const locks = (): LockManager | undefined => (typeof navigator !== 'undefined' ? navigator.locks : undefined)
 // the locks held or asked for in this browser, as last seen (`at`: when the question was asked)
 let seen: { at: number; names: Set<string> } | null = null
@@ -48,69 +70,108 @@ if (locks()) {
   lookAtLocks()
   window.setInterval(lookAtLocks, LIVE_MS)
   window.addEventListener('storage', (e) => {
-    if (e.key === LIVE) lookAtLocks()
+    if (e.key?.startsWith(LIVE)) lookAtLocks()
   })
   document.addEventListener('visibilitychange', lookAtLocks)
 }
 
-/** The tab `tab`, which said it holds the message at `at`, still does. */
-function holderLives(tab: string, at: number): boolean {
-  // the locks seen lately: held (or being taken) = alive; not held and seen after the tab spoke = gone
-  if (seen && Date.now() - seen.at < LIVE_MS * 3) return seen.names.has(lockName(tab)) || at >= seen.at
+// the slots this tab holds (a dialog open on them); `ok`: its lock is held (a left message is written to only then)
+const mine = new Map<string, { n: number; unlock: () => void; ok: boolean }>()
+
+/** A dialog (of this tab or another one) holds `slot` right now. */
+function held(slot: string): boolean {
+  if (mine.has(slot)) return true
+  const v = read(liveKey(slot)) as { at?: number } | null | undefined
+  const at = typeof v?.at === 'number' ? v.at : 0
+  // an older build said so in `mx-mail-compose-live` ({tab, at}), without a lock
+  if (!slot) {
+    const old = read(LIVE) as { at?: number } | null | undefined
+    if (typeof old?.at === 'number' && Date.now() - old.at < STALE_MS) return true
+  }
+  // the locks seen lately: held (or being taken) = alive; not held and seen after the dialog spoke = gone
+  if (seen && Date.now() - seen.at < LIVE_MS * 3) return seen.names.has(lockName(slot)) || (!!at && at >= seen.at)
   return Date.now() - at < STALE_MS
 }
 
-/** Another tab holds the message being written right now (its dialog is open). */
+// the slot loadCompose gave last (its files are read by loadFiles)
+let loaded: string | null = null
+
+/** The message given by loadCompose is held by another tab right now (it took it meanwhile). */
 export function composeHeldElsewhere(): boolean {
-  try {
-    const v = JSON.parse(localStorage.getItem(LIVE) || 'null') as { tab?: string; at?: number } | null
-    lookAtLocks()
-    return !!v && !!v.tab && v.tab !== TAB && holderLives(v.tab, v.at || 0)
-  } catch {
-    return false
-  }
+  lookAtLocks()
+  return loaded !== null && !mine.has(loaded) && held(loaded)
 }
 
-// the dialogs of this tab holding the message (one at a time, but the next one opens while the last one closes)
-let holds = 0
-let unlock: (() => void) | null = null
-function takeLock() {
-  const l = locks()
-  if (!l || unlock) return
-  let release = () => {}
-  const p = new Promise<void>((r) => (release = r))
-  unlock = release
-  l.request(lockName(TAB), () => p).catch(() => {})
-}
-function dropLock() {
-  unlock?.()
-  unlock = null
-}
-
-/** This tab's dialog holds the message: refreshed while it is open; returns the function that gives it up. */
-export function holdCompose(): () => void {
+/** The dialog writing `slot` holds it while it is open; returns the function that gives it up. `restored`: the slot
+ *  was left by another dialog and is taken now; `lost` is called when another tab took it first (or it is gone). */
+export function holdCompose(slot: string, restored = false, lost?: () => void): () => void {
+  let gone = false
   const beat = () => {
+    if (gone) return
     try {
-      localStorage.setItem(LIVE, JSON.stringify({ tab: TAB, at: Date.now() }))
+      localStorage.setItem(liveKey(slot), JSON.stringify({ at: Date.now() }))
     } catch {
       /* private mode */
     }
+  }
+  const take = () => {
+    const m = mine.get(slot)
+    if (m) {
+      m.n++
+      return
+    }
+    let unlock = () => {}
+    const p = new Promise<void>((r) => (unlock = r))
+    const l = locks()
+    const entry = { n: 1, unlock, ok: !restored || !l }
+    mine.set(slot, entry)
+    if (!l) {
+      let there = true
+      try {
+        there = !restored || !!localStorage.getItem(slotKey(slot))
+      } catch {
+        /* private mode */
+      }
+      if (!there) {
+        mine.delete(slot)
+        gone = true
+        lost?.()
+      }
+      return
+    }
+    // a left message: taken only if no other tab holds it, and only if it is still there (sent or dropped meanwhile)
+    void l
+      .request(lockName(slot), { ifAvailable: restored }, (lock) => {
+        let ok = !!lock
+        try {
+          ok = ok && (!restored || !!localStorage.getItem(slotKey(slot)))
+        } catch {
+          /* private mode */
+        }
+        if (!ok) {
+          if (mine.get(slot) === entry) mine.delete(slot)
+          gone = true
+          lost?.()
+          return
+        }
+        entry.ok = true
+        return p
+      })
+      .catch(() => {})
   }
   const release = () => {
-    dropLock()
-    try {
-      const v = JSON.parse(localStorage.getItem(LIVE) || 'null') as { tab?: string } | null
-      if (v?.tab === TAB) localStorage.removeItem(LIVE)
-    } catch {
-      /* private mode */
-    }
+    const m = mine.get(slot)
+    if (!m || --m.n > 0) return
+    mine.delete(slot)
+    m.unlock()
+    drop(liveKey(slot))
   }
   const back = () => {
-    takeLock()
+    take()
     beat()
   }
-  holds++
   back()
+  restored = false
   const id = window.setInterval(beat, LIVE_MS)
   window.addEventListener('pagehide', release)
   window.addEventListener('pageshow', back)
@@ -118,10 +179,8 @@ export function holdCompose(): () => void {
     window.clearInterval(id)
     window.removeEventListener('pagehide', release)
     window.removeEventListener('pageshow', back)
-    if (--holds <= 0) {
-      holds = 0
-      release()
-    } else beat()
+    gone = true
+    release()
   }
 }
 
@@ -130,59 +189,80 @@ const attachments = (v: unknown) =>
   Array.isArray(v) &&
   v.every((a) => !!a && typeof a === 'object' && typeof a.size === 'number' && typeof a.filename === 'string')
 const place = (v: unknown) => v === undefined || (!!v && typeof v === 'object' && typeof (v as { uid?: unknown }).uid === 'number')
+const valid = (v: LocalCompose | null): v is LocalCompose =>
+  !!v &&
+  typeof v === 'object' &&
+  typeof v.acc === 'string' &&
+  typeof v.mode === 'string' &&
+  strings(v.to) &&
+  strings(v.cc) &&
+  strings(v.bcc) &&
+  typeof v.subject === 'string' &&
+  typeof v.text === 'string' &&
+  attachments(v.kept) &&
+  place(v.reply) &&
+  place(v.draft) &&
+  place(v.source) &&
+  (v.source === undefined || attachments(v.source.attachments))
 
-/** The kept message, or null; a copy of another shape (written by hand, an older build, cut by a full storage) is
- *  dropped: opened as is it would break the page on every visit. */
+/** The last message left by a dialog no tab holds (with its `slot`), or null. A copy of another shape (written by
+ *  hand, an older build, cut by a full storage) is dropped: opened as is it would break the page on every visit; so
+ *  is a copy older than a month, and a "live" mark nobody refreshes. */
 export function loadCompose(): LocalCompose | null {
+  loaded = null
+  let best: LocalCompose | null = null
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || 'null') as LocalCompose | null
-    if (!v) return null
-    const ok =
-      typeof v === 'object' &&
-      typeof v.acc === 'string' &&
-      typeof v.mode === 'string' &&
-      strings(v.to) &&
-      strings(v.cc) &&
-      strings(v.bcc) &&
-      typeof v.subject === 'string' &&
-      typeof v.text === 'string' &&
-      attachments(v.kept) &&
-      place(v.reply) &&
-      place(v.draft) &&
-      place(v.source) &&
-      (v.source === undefined || attachments(v.source.attachments))
-    if (!ok) localStorage.removeItem(KEY)
-    if (!ok || Date.now() - (v.at || 0) > MAX_AGE) return null
-    return v
-  } catch {
-    try {
-      localStorage.removeItem(KEY) /* not JSON */
-    } catch {
-      /* private mode */
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k) keys.push(k)
     }
-    return null
-  }
-}
-export function saveCompose(c: Omit<LocalCompose, 'at'>) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ ...c, at: Date.now() }))
-  } catch {
-    // private mode, full storage: the dialog still works, only the copy is missing. An older copy must not stay:
-    // opened after a reload it would pass for the message as it was last written
-    try {
-      localStorage.removeItem(KEY)
-    } catch {
-      /* private mode */
+    for (const k of keys) {
+      if (k === LIVE) {
+        const old = read(k) as { at?: number } | null | undefined
+        if (!(typeof old?.at === 'number' && Date.now() - old.at < STALE_MS)) drop(k)
+        continue
+      }
+      if (k.startsWith(`${LIVE}:`)) {
+        const slot = k.slice(LIVE.length + 1)
+        if (!keys.includes(slotKey(slot)) && !held(slot)) drop(k)
+        continue
+      }
+      if (k !== KEY && !k.startsWith(`${KEY}:`)) continue
+      const slot = k === KEY ? '' : k.slice(KEY.length + 1)
+      const v = read(k) as LocalCompose | null
+      if (!valid(v) || Date.now() - (v.at || 0) > MAX_AGE) {
+        if (held(slot)) continue
+        drop(k)
+        void saveFiles(slot, [])
+        continue
+      }
+      if (held(slot) || (best && best.at >= v.at)) continue
+      best = { ...v, slot }
     }
-  }
-}
-export function forgetCompose() {
-  try {
-    localStorage.removeItem(KEY)
   } catch {
     /* private mode */
   }
-  void saveFiles([])
+  if (best) loaded = best.slot!
+  return best
+}
+// a left message being taken: written only once this tab has it (another tab may be writing it)
+const waiting = (slot: string) => mine.get(slot)?.ok === false
+
+export function saveCompose(slot: string, c: Omit<LocalCompose, 'at' | 'slot'>) {
+  if (waiting(slot)) return
+  try {
+    localStorage.setItem(slotKey(slot), JSON.stringify({ ...c, at: Date.now() }))
+  } catch {
+    // private mode, full storage: the dialog still works, only the copy is missing. An older copy must not stay:
+    // opened after a reload it would pass for the message as it was last written
+    drop(slotKey(slot))
+  }
+}
+/** The dialog is done with the message of `slot` (sent, saved, thrown away): its copy and files go, no other one. */
+export function forgetCompose(slot: string) {
+  drop(slotKey(slot))
+  void saveFiles(slot, [])
 }
 
 // ------------------------------------------------------------------ the attached files (Blobs: IndexedDB only)
@@ -199,14 +279,15 @@ function db(): Promise<IDBDatabase | null> {
     }
   })
 }
-export async function saveFiles(files: File[]): Promise<void> {
+export async function saveFiles(slot: string, files: File[]): Promise<void> {
+  if (waiting(slot)) return
   const d = await db()
   if (!d) return
   await new Promise<void>((resolve) => {
     try {
       const tx = d.transaction('files', 'readwrite')
-      if (files.length) tx.objectStore('files').put(files, 'compose')
-      else tx.objectStore('files').delete('compose')
+      if (files.length) tx.objectStore('files').put(files, filesKey(slot))
+      else tx.objectStore('files').delete(filesKey(slot))
       tx.oncomplete = tx.onerror = tx.onabort = () => resolve()
     } catch {
       resolve()
@@ -214,12 +295,15 @@ export async function saveFiles(files: File[]): Promise<void> {
   })
   d.close()
 }
+/** The files of the message loadCompose gave last. */
 export async function loadFiles(): Promise<File[]> {
+  if (loaded === null) return []
+  const key = filesKey(loaded)
   const d = await db()
   if (!d) return []
   const out = await new Promise<File[]>((resolve) => {
     try {
-      const r = d.transaction('files').objectStore('files').get('compose')
+      const r = d.transaction('files').objectStore('files').get(key)
       r.onsuccess = () => resolve(Array.isArray(r.result) ? r.result.filter((f): f is File => f instanceof File) : [])
       r.onerror = () => resolve([])
     } catch {

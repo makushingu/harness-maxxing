@@ -14,7 +14,7 @@ import { fetchMailCompose, useMailSaveDraft, useMailSend } from '@/lib/queries'
 import { busyEnd, busyStart } from '@/lib/busy'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { forgetCompose, forgetReply, holdCompose, rememberReply, saveCompose, saveFiles } from './localDraft'
+import { forgetCompose, forgetReply, holdCompose, newSlot, rememberReply, saveCompose, saveFiles } from './localDraft'
 
 export type ComposeInit = {
   mode: 'new' | MailComposeMode
@@ -36,6 +36,8 @@ export type ComposeInit = {
   source?: { folder: string; uid: number; attachments: MailAttachment[]; acc?: string; unread?: { skip: number; order: number[] } }
   /** the draft this message replaces (dropped once sent or saved again); `acc` when not `acc` above */
   draft?: { folder: string; uid: number; acc?: string }
+  /** the slot of the kept copy this message was opened from (localDraft.ts); a new one when absent */
+  slot?: string
   /** a message this browser kept (localStorage + IndexedDB) and opens again after a reload */
   restored?: { showCc: boolean; kept: MailAttachment[]; files: File[] }
 }
@@ -162,10 +164,12 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   })
 
   // ---- the copy kept in this browser (a reload, a closed tab or Back does not lose the message)
+  // its own slot: another tab's message is never written over nor forgotten from here
+  const [slot] = React.useState(() => init.slot ?? newSlot())
   const snapshot = React.useRef<() => void>(() => {})
   snapshot.current = () => {
     if (closed.current || !dirty) return
-    saveCompose({
+    saveCompose(slot, {
       mode: init.mode, acc, to: split(to), cc: split(cc), bcc: split(bcc), subject, text,
       in_reply_to: init.in_reply_to, references: init.references, reply: init.reply, replyAcc, source, draft,
       showCc, kept, files: files.length,
@@ -177,10 +181,18 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
     return () => window.clearTimeout(id)
   }, [dirty, acc, to, cc, bcc, showCc, subject, text, kept, source, draft])
   React.useEffect(() => {
-    if (dirty && !closed.current) void saveFiles(files)
-  }, [dirty, files])
-  // while the dialog is open, other tabs leave its kept copy alone
-  React.useEffect(() => holdCompose(), [])
+    if (dirty && !closed.current) void saveFiles(slot, files)
+  }, [slot, dirty, files])
+  // while the dialog is open, other tabs leave its kept copy alone; a kept copy another tab opened first is left to it
+  React.useEffect(
+    () =>
+      holdCompose(slot, init.slot !== undefined, () => {
+        closed.current = true
+        onClose()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slot],
+  )
   React.useEffect(() => {
     const flush = () => snapshot.current()
     window.addEventListener('pagehide', flush)
@@ -233,7 +245,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   React.useEffect(() => () => window.clearTimeout(closing.current), [])
   const finish = () => {
     closed.current = true
-    forgetCompose()
+    forgetCompose(slot)
     // the dialog plays its closing animation (sheet down / fade), then the page drops it; nothing is sent or saved
     // again meanwhile (Ctrl+Enter still reaches the closing dialog)
     setOpen(false)
@@ -393,7 +405,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
         return
       }
       setDirty(false)
-      forgetCompose()
+      forgetCompose(slot)
       if (close) finish()
       else toast.success(t('mail.compose.saved'))
     }
