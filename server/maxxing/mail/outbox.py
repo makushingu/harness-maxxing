@@ -312,12 +312,15 @@ def draft_saved(acc_id: str, old: dict, new: dict) -> None:
 
 
 def draft_done(acc_id: str, folder: str, uid: int, how: str) -> None:
-    """The owner sent (or deleted) a waiting draft from the E-mail page: its request ends there."""
+    """The owner sent (or deleted) a waiting draft from the E-mail page: its request ends there. how: "sent",
+    "sent_unknown" (the connection broke after the message: probably sent, never offered again) or "deleted"."""
     for row in store.outbox_list("waiting", acc_id):
         saved = row["data"].get("saved") or {}
         if saved.get("folder") == folder and int(saved.get("uid") or 0) == int(uid):
             if store.outbox_claim(row["id"], how, "from the E-mail page"):
-                _end(row, "Sent from the E-mail page" if how == "sent" else "Draft deleted")
+                _end(row, {"sent": "Sent from the E-mail page",
+                           "sent_unknown": "Probably sent from the E-mail page (connection cut): check the Sent folder"}
+                     .get(how, "Draft deleted"))
                 if how == "sent":
                     _note_sent(acc_id, row["agent"], row["data"]["draft"], "sent", "changed by the owner")
 

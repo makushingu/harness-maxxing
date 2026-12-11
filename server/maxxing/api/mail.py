@@ -444,8 +444,16 @@ async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] 
     forward: {folder, uid, indexes}, draft: {folder, uid}} + `files` (attachments)."""
     _need_on()
     draft, fs = await _draft_and_files(data, files)
-    res = await _run(send.send, _acc(acc_id), draft, fs)
     d = draft.get("draft") or {}
+    try:
+        res = await _run(send.send, _acc(acc_id), draft, fs)
+    except HTTPException as e:
+        # probably sent (the connection broke after the message): an agent's request for this draft ends too, its
+        # Send button would send it a second time
+        if isinstance(d, dict) and d.get("uid") and isinstance(e.detail, dict) and e.detail.get("error") == "sent_unknown":
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent_unknown")
+        raise
     if d.get("uid"):                                    # a draft an agent wrote, sent by the owner from the page
         with contextlib.suppress(Exception):
             await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent")

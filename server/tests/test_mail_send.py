@@ -160,6 +160,20 @@ def test_an_allowed_message_cut_after_sending_is_not_offered_again(acc, smtp, mo
     assert outbox.approve(q["id"])["status"] == "sent_unknown" and len(smtp.messages) == 1    # never twice
 
 
+def test_an_agent_draft_sent_from_the_page_and_cut_ends_its_request(client, acc, smtp, monkeypatch):
+    import json
+    from maxxing import feed
+    monkeypatch.setattr(outbox, "_agent_name", lambda path: "Writer")
+    q = outbox.queue(acc, "acme/blog/writer", {"to": ["a@x.org"], "subject": "Hello", "text": "t"}, [], "new recipient")
+    smtp.messages = _Cut()
+    r = client.post(f"/api/mail/{acc['id']}/send", data={"data": json.dumps({
+        "to": ["a@x.org"], "subject": "Hello", "text": "t", "draft": {"folder": q["folder"], "uid": q["uid"]}})})
+    assert r.status_code == 409 and r.json()["error"] == "sent_unknown"
+    assert store.outbox_get(q["id"])["status"] == "sent_unknown" and not outbox.pending()
+    assert feed.find(f"mailsend:{q['id']}") is None                         # no Send button left
+    assert outbox.approve(q["id"])["status"] == "sent_unknown" and len(smtp.messages) == 1    # never twice
+
+
 # ---------------------------------------------------------------- Bcc, names
 
 def test_bcc_is_kept_in_the_draft_and_sent_copy_never_transmitted(acc, srv, smtp):
