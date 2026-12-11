@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import codecs
 import contextlib
+import datetime
 import email
 import email.header
 import email.parser
@@ -635,7 +636,8 @@ def _date(msg: Any, internal: bytes | None) -> float | None:
     try:
         d = email.utils.parsedate_to_datetime(_hdr(msg, "date"))
         if d is not None:
-            return d.timestamp()
+            # "-0000" (and a Date with no zone) parses naive: it means UTC (RFC 5322 3.3), not the server's zone
+            return (d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)).timestamp()
     except Exception:  # noqa: BLE001
         pass
     return _idate(internal)
