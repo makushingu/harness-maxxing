@@ -246,13 +246,14 @@ _LINE_RULES: list[tuple[str, str, str, re.Pattern[str] | _Ordered]] = [
         r"|/var/lib/claude-maxxing|\.gnupg\b|\.kube/config|\.docker/config\.json")),
     ("secret-file", WARN, "refers to a .env file", re.compile(r"(?<![\w.])\.env\b(?![\w(])")),
     ("download-run", DANGER, "downloads a script and runs it", _Ordered(
+        ([r"(?:curl|wget)\b"], r"\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"),
         ([r"\b(?:iex|Invoke-Expression)\b"], r"DownloadString|Invoke-WebRequest|iwr"),
-        also=r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"
-        r"|(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
+        also=r"(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
         r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)", flags=re.I)),
     ("encoded-run", DANGER, "decodes text and runs it", _Ordered(
         ([r"b(?:64|32|85)decode", r"fromhex", r"atob\s*\(", r"base64\s+(?:-d|--decode|-D)\b", r"codecs\.decode",
-          r"zlib\.decompress", r"Buffer\.from\([^)\n]*?base64"],      # lazy: the earliest end
+          r"zlib\.decompress", r"Buffer\.from\((?:[^)\nB]|B(?!uffer\.from\())*?base64"],      # lazy: the earliest end;
+         # stops at the next Buffer.from( (a later start would match there too): linear on a line full of them
          r"(?<![.\w])(?:exec|eval)\s*\(|\|\s*(?:ba|z)?sh\b|Function\s*\(|subprocess|os\.system|child_process"),
         ([r"(?<![.\w])(?:exec|eval)\s*\(", r"Function\s*\(", r"os\.system", r"subprocess"],
          r"b(?:64|32|85)decode|fromhex|atob\s*\(|codecs\.decode|zlib\.decompress|marshal\.loads"))),
@@ -378,7 +379,8 @@ def _scan_text(fs: _Findings, kind: str, rel: str, text: str, role: str) -> None
         if _ENV_ALL.search(line) and (code or "os.environ" in line or "process.env" in line):
             fs.add(WARN, "env", "reads the whole environment (the keys exposed to sessions are in it)", rel, n, line)
         for rcode, level, what, rx in _LINE_RULES:
-            if rx.search(line):
+            # "A then B" rules are linear: they read a long line whole, its two parts may be far apart
+            if rx.search(raw if isinstance(rx, _Ordered) else line):
                 fs.add(level, rcode, what, rel, n, line)
         if code and _BLOB.search(line):
             fs.add(WARN, "unreadable", "long encoded text: not readable by eye", rel, n, line[:120])
