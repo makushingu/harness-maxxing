@@ -1316,6 +1316,17 @@ def test_the_exit_test_gives_up_on_an_http_proxy_that_drips_its_answer(monkeypat
     assert out is not None and out["ok"] is False and out["error"]
 
 
+def test_the_exit_test_fails_cleanly_on_an_answer_that_is_not_a_json_object(monkeypatch):
+    from maxxing.browser import exits
+
+    def json_list(c):
+        c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 200 OK\r\n\r\n[]")
+    out = _exit_test_in_thread(exits, _fake_http_proxy(json_list), monkeypatch)
+    assert out is not None and out["ok"] is False and out["error"] == "no answer"
+
+
 def test_a_tool_waits_for_its_exit_then_says_it_is_offline(client, topic, mx, monkeypatch):
     """Down exit: the tool waits `exit_wait_s`, answers that the exit is offline, the session keeps a card and the user
     gets one notification; when it comes back, a session that asked to go on gets a message."""

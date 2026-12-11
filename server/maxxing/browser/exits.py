@@ -866,6 +866,8 @@ def _test_sync(up: Upstream | None, speed: bool = True) -> dict:
             s.sendall(f"GET {u.path}?{u.query} HTTP/1.1\r\nHost: ip-api.com\r\nConnection: close\r\n\r\n".encode())
             body = _read_all(s, 65536).split(b"\r\n\r\n", 1)[-1]
         d = json.loads(body or b"{}")
+        if not isinstance(d, dict):
+            raise ConnectionError("no answer")
         if d.get("status") != "success":
             raise ConnectionError(d.get("message") or "no answer")
         out.update(ok=True, ip=d.get("query"), country=d.get("country"), country_code=d.get("countryCode"),
