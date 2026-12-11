@@ -608,6 +608,17 @@ def _flags(raw: bytes | None) -> list[str]:
     return [f.lower() for f in (raw or b"").decode().split()]
 
 
+_NO_FILES = ("multipart/alternative", "multipart/related")    # texts, and the images shown inside an HTML text
+
+
+def _has_files(ctype: str) -> bool:
+    """Whether a message holds files, from its top Content-Type only (the list never downloads the body):
+    multipart/mixed, a lone file (application/pdf, image/png), a signed / encrypted / report message; not a text,
+    nor text + HTML, nor an HTML text with its images."""
+    t = ctype.split(";", 1)[0].strip().lower()
+    return bool(t) and not t.startswith("text/") and t not in _NO_FILES
+
+
 def _fetch_summaries(m: imaplib.IMAP4, uids: list[int]) -> list[dict]:
     if not uids:
         return []
@@ -648,7 +659,7 @@ def _fetch_summaries(m: imaplib.IMAP4, uids: list[int]) -> list[dict]:
                 "to": _addrs(msg, "to"),
                 "subject": _hdr(msg, "subject"),
                 "date": _date(msg, internal),
-                "attachments": _hdr(msg, "content-type").lower().startswith("multipart/mixed"),
+                "attachments": _has_files(_hdr(msg, "content-type")),
                 "message_id": _hdr(msg, "message-id").strip(),
                 "auth": access.top_result(msg),          # replaced by from_verified (with_trust)
             })

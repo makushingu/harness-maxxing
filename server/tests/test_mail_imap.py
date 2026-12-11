@@ -633,3 +633,16 @@ def test_a_read_only_folder_says_so_and_keeps_the_connection(client, acc, srv):
     assert e.value.code == "invalid" and "read-only" in e.value.message
     assert imap.messages(acc, "INBOX")["messages"][0]["uid"] == uid
     assert len(srv.sent("AUTHENTICATE")) == 1                             # not "connection lost", no new sign-in
+
+
+def test_the_list_flags_every_kind_of_mail_with_files(client, acc, srv):
+    def mk(ctype: str) -> bytes:
+        return (f"From: a@x.fr\r\nTo: me@example.com\r\nSubject: {ctype}\r\nContent-Type: {ctype}\r\n\r\nx\r\n").encode()
+    want = {"application/pdf; name=a.pdf": True, "image/png": True, "multipart/mixed; boundary=b": True,
+            "multipart/signed; boundary=b": True, "multipart/report; report-type=delivery-status": True,
+            "text/plain; charset=utf-8": False, "text/html": False, "multipart/alternative; boundary=b": False,
+            "multipart/related; boundary=b": False}
+    for ct in want:
+        srv.add("INBOX", mk(ct))
+    got = {r["subject"]: r["attachments"] for r in imap.messages(acc, "INBOX")["messages"]}
+    assert got == want
