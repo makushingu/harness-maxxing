@@ -769,3 +769,15 @@ def test_a_rule_with_a_quote_or_a_backslash_matches(client, topic):
     assert agent_guard.check_rules(rules, "run_shell", {"argv": ["rm", "-rf", '"/srv/my data"'],
                                                          "line": 'rm -rf "/srv/my data"'}, kind="shell")
     assert agent_guard.check_rules([{"tool": "shell", "match": "sendmail"}], "Bash", {"command": "sendmail a"})
+
+
+def test_an_agent_turn_cannot_change_messaging_backup_or_engines(mx, monkeypatch):
+    from maxxing import agent_guard
+    monkeypatch.setattr(agent_guard, "agent_turn", lambda: {"path": "projects/p/topics/t/agents/a", "tampered": False})
+    for argv in (["messaging", "link", "discord"], ["messaging", "on", "slack"], ["messaging", "off", "slack"],
+                 ["messaging", "restart", "matrix"], ["backup", "release"], ["backup", "restore", "--ref", "abc123"],
+                 ["engines", "use", "codex"], ["engines", "install", "codex"], ["engines", "provider", "openai", "K"],
+                 ["engines", "accounts", "use", "claude", "a1"]):
+        assert "not allowed" in agent_guard.check_cli(argv), argv
+    for argv in (["messaging", "status"], ["backup", "status"], ["engines", "list"], ["engines", "accounts"]):
+        assert agent_guard.check_cli(argv) is None, argv

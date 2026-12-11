@@ -870,6 +870,13 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                                                  "what should be checked in your answer."),
     "webhooks": (WEBHOOKS_OWNER_ONLY, "webhooks and events run commands and calls with the owner's rights, without "
                                       "an agent's budget or guards. Say what should be done in your answer."),
+    "messaging": (frozenset({"link", "on", "off", "restart"}), "the messaging apps are the owner's: a link code lets "
+                                                               "someone talk to Harness. Say what should change in "
+                                                               "your answer."),
+    "backup": (frozenset({"restore", "release"}), "restoring the memory or turning on what a restore kept off is the "
+                                                  "owner's call. Say what should be done in your answer."),
+    "engines": (frozenset({"use", "install", "provider"}), "the engine of the whole of Harness and its keys are the "
+                                                          "owner's. Say what should change in your answer."),
 }
 
 
@@ -897,6 +904,8 @@ def check_cli(argv: list[str]) -> str | None:
     subs, why = OWNER_SUBS.get(cmd, ((), ""))
     if turn["path"] and sub in subs:
         return f"`maxxing {cmd} {sub}` is not allowed in an agent turn: {why}"
+    if turn["path"] and words[:3] == ["engines", "accounts", "use"]:
+        return f"`maxxing engines accounts use` is not allowed in an agent turn: {OWNER_SUBS['engines'][1]}"
     kept, why = OWNER_KEPT.get(cmd, ((), ""))
     if turn["path"] and not turn.get("manager") and sub in kept:
         return f"`maxxing {cmd} {sub}` is not allowed in an agent run: {why}"
