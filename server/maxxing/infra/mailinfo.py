@@ -311,9 +311,22 @@ def _spf_count(c: httpx.Client, record: str, st: dict, path: tuple[str, ...]) ->
     return got
 
 
-def dns_facts(domain: str) -> dict:
+def _own_mail() -> tuple[str, dict[str, str]]:
+    """(mail name, {domain: DKIM selector}) of this installation's mail server (mailserver/), ("", {}) without one."""
+    try:
+        from ..mailserver import store
+        if not store.ready():
+            return "", {}
+        return store.host(), {d["name"]: d["selector"] for d in store.list_domains()}
+    except Exception:  # noqa: BLE001 - the view never fails for the mail server
+        return "", {}
+
+
+def dns_facts(domain: str, selectors: tuple[str, ...] = ()) -> dict:
     """{mx: [{prio, host}], spf: [records], spf_lookups, spf_loop, spf_redirect, spf_redirect_all, dmarc: [records],
-    dmarc_parent, dkim: [selectors found], checked} or {error, checked}."""
+    dmarc_parent, dkim: [selectors found], checked} or {error, checked}. selectors: tried on top of DKIM_SELECTORS
+    (the one of this installation's mail server for its domains)."""
+    sels = DKIM_SELECTORS + tuple(x for x in selectors if x not in DKIM_SELECTORS)
     from .build import registrable
     out: dict[str, Any] = {"checked": int(time.time())}
     until = time.time() + DNS_FACTS_S
@@ -345,9 +358,9 @@ def dns_facts(domain: str) -> dict:
                     if rec:
                         out["dmarc_parent"] = {"domain": parent, "records": rec}
                         break
-            with ThreadPoolExecutor(max_workers=len(DKIM_SELECTORS)) as ex:          # at once, not 8 x 8 s
-                keys = list(ex.map(lambda s: _txt(c, f"{s}._domainkey.{domain}"), DKIM_SELECTORS))
-            out["dkim"] = [s for s, txts in zip(DKIM_SELECTORS, keys)
+            with ThreadPoolExecutor(max_workers=len(sels)) as ex:                    # at once, not 8 x 8 s
+                keys = list(ex.map(lambda s: _txt(c, f"{s}._domainkey.{domain}"), sels))
+            out["dkim"] = [s for s, txts in zip(sels, keys)
                            if any(re.search(r"(^|;)p=[^;]+", t.replace(" ", "")) for t in txts)]   # "p=" alone: a revoked key
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         return {"error": str(e)[:120] or type(e).__name__, "checked": out["checked"]}
@@ -558,8 +571,9 @@ def domains_health(wanted: dict[str, dict], refresh: bool = False, rua_of: dict[
     names = sorted(wanted)[:MAX_DOMAINS]
     todo = [d for d in names if refresh or now - ((cache.get(d) or {}).get("checked") or 0) > DNS_TTL_S]
     if todo:
+        own = _own_mail()[1]
         with ThreadPoolExecutor(max_workers=DOMAIN_WORKERS) as ex:
-            for d, facts in zip(todo, ex.map(dns_facts, todo)):
+            for d, facts in zip(todo, ex.map(lambda d: dns_facts(d, (own[d],) if d in own else ()), todo)):
                 cache[d] = facts
         cache = {d: f for d, f in cache.items() if now - ((f or {}).get("checked") or 0) < 7 * 86400}
         config.write_json(_dns_path(), cache)

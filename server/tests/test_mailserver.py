@@ -416,6 +416,16 @@ def test_the_spf_check_reads_records_as_receivers_do(monkeypatch):
         assert checks.dns("example.com", "mail.example.com", ip, "mx1")["spf"]["ok"] is ok, (spf, ip)
 
 
+def test_infra_finds_the_dkim_key_of_this_mail_server(ms, monkeypatch):
+    from maxxing.infra import dnsinfo, mailinfo
+    mailserver.install("example.com")
+    sel = store.domain("example.com")["selector"]
+    monkeypatch.setattr(dnsinfo, "_query", lambda c, name, rtype: [{"type": 16, "data": '"v=DKIM1; k=rsa; p=MIIB"'}]
+                        if name == f"{sel}._domainkey.example.com" and rtype == "TXT" else [])
+    [h] = mailinfo.domains_health({"example.com": {"expects": True, "sources": ["mail_page"]}}, refresh=True)
+    assert h["dkim"] == [sel] and "no_dkim" not in [p["code"] for p in h["problems"]]
+
+
 def test_the_zone_file_cuts_long_txt_records(ms):
     from maxxing import cmd_mailserver
     mailserver.install("example.com")
