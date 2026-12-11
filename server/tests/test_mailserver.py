@@ -511,6 +511,45 @@ def test_refresh_waits_for_a_change_of_the_maps(ms, monkeypatch):
     assert order == ["refresh", "refresh done", "apply"]
 
 
+def _ok_dns(*a, **k):
+    return {k: {"ok": True, "found": ""} for k in ("a", "mx", "spf", "dkim", "dmarc")}
+
+
+def test_two_checks_at_the_same_time_keep_both_answers(ms, monkeypatch):
+    import threading
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+
+    def dns(domain, *a, **k):
+        if domain == "example.com":                 # meanwhile another tab checks the other domain
+            t = threading.Thread(target=mailserver.check, args=("example.org",))
+            t.start()
+            t.join()
+        return _ok_dns()
+    monkeypatch.setattr(checks, "dns", dns)
+    st = mailserver.check("example.com")
+    assert all(d["checked"] for d in st["domains"])
+
+
+def test_a_new_domain_never_drops_a_check_made_meanwhile(ms, monkeypatch):
+    import threading
+    mailserver.install("example.com")
+    monkeypatch.setattr(checks, "dns", _ok_dns)
+    seen = []
+
+    def zones(names):
+        if names == ["example.org"] and not seen:     # the Cloudflare question of add_domain takes a moment
+            seen.append(1)
+            t = threading.Thread(target=mailserver.check, args=("example.com",))
+            t.start()
+            t.join()
+        return {n: n for n in names}
+    monkeypatch.setattr(providers, "cf_zones_of", zones)
+    mailserver.add_domain("example.org")
+    doms = {d["name"]: d for d in mailserver.status()["domains"]}
+    assert doms["example.com"]["checked"] and doms["example.org"]["cloudflare"] is True
+
+
 def test_changes_at_the_same_time_never_break_the_maps(ms):
     from concurrent.futures import ThreadPoolExecutor
     mailserver.install("example.com")

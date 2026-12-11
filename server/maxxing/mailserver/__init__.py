@@ -47,6 +47,15 @@ def _save(last: dict) -> None:
     store.set_setting("checks", json.dumps(last))
 
 
+def _merge(change) -> None:
+    """Read the kept answers again, change(last) them, save: under the lock, so that two checks (or a check and a new
+    domain) at the same time each keep what they found."""
+    with store.lock():
+        last = _last()
+        change(last)
+        _save(last)
+
+
 def connection() -> dict:
     """What a mail app (phone, Thunderbird, Outlook) needs."""
     h = store.host()
@@ -213,9 +222,9 @@ def check(domain: str | None = None) -> dict:
     Returns status()."""
     from ..infra import providers
     _need()
-    host, last = store.host(), _last()
+    host = store.host()
     public = checks.public_ipv4()
-    ip = public or last.get("ip")
+    ip = public or _last().get("ip")
     doms = [d for d in store.list_domains() if not domain or d["name"] == domain]
     if domain and not doms:
         raise MailServerError("not_found", f"{domain} is not a domain of this server", 404)
@@ -225,17 +234,22 @@ def check(domain: str | None = None) -> dict:
         f_zone = ex.submit(providers.cf_zones_of, [d["name"] for d in doms])
         f_send = None if domain else (ex.submit(checks.outbound25), ex.submit(checks.ptr, ip, host))
         now = int(time.time())
-        for name, f in f_dns.items():
-            last.setdefault("dns", {})[name] = {**f.result(), "checked": now}
+        found = {name: {**f.result(), "checked": now} for name, f in f_dns.items()}
         zones = f_zone.result()
+        sending = receiving = None
+        if f_send:
+            sending = {"checked": now, "outbound25": f_send[0].result(), "ptr": f_send[1].result()}
+            receiving = {"checked": now, "public": bool(public), "ports": system.listening(),
+                         "last": journal.last_received(system.logs(3000), [d["name"] for d in store.list_domains()])}
+
+    def change(last: dict) -> None:                       # only what this check found
+        last.setdefault("dns", {}).update(found)
         for d in doms:
             last.setdefault("cloudflare", {})[d["name"]] = bool(zones.get(d["name"]))
-        if f_send:
-            last["sending"] = {"checked": now, "outbound25": f_send[0].result(), "ptr": f_send[1].result()}
-            last["receiving"] = {"checked": now, "public": bool(public), "ports": system.listening(),
-                                 "last": journal.last_received(system.logs(3000), [d["name"] for d in store.list_domains()])}
-    last["ip"] = ip
-    _save(last)
+        if sending:
+            last["sending"], last["receiving"] = sending, receiving
+        last["ip"] = ip
+    _merge(change)
     return status()
 
 
@@ -252,9 +266,8 @@ def add_domain(name: str) -> dict:
     from ..infra import providers
     _need()
     d = store.add_domain(name)
-    last = _last()
-    last.setdefault("cloudflare", {})[d["name"]] = bool(providers.cf_zones_of([d["name"]]).get(d["name"]))
-    _save(last)
+    on_cf = bool(providers.cf_zones_of([d["name"]]).get(d["name"]))
+    _merge(lambda last: last.setdefault("cloudflare", {}).__setitem__(d["name"], on_cf))
     return d
 
 
