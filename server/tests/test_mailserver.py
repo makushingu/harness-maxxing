@@ -758,6 +758,23 @@ def test_dovecot_finds_one_maildir_whatever_the_case_of_the_address():
         assert line in (system.CONF / name).read_text().splitlines(), name     # top level: %d/%n, %{user} lowercase too
 
 
+def test_each_mailbox_has_a_quota_dovecot_enforces(ms, monkeypatch):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    with store.db() as c:
+        c.execute("UPDATE mailboxes SET quota_mb=500 WHERE address='ann@example.com'")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    lines = dict(x.split(":", 1) for x in _etc("passwd").splitlines())
+    assert lines["ann@example.com"].endswith("::userdb_quota_rule=*:storage=500M")
+    assert lines["bob@example.com"].endswith(f"::userdb_quota_rule=*:storage={store.DEFAULT_QUOTA_MB}M")
+    monkeypatch.setattr(system, "dovecot_version", lambda: (2, 4))
+    store.apply(reload=False)
+    assert _etc("passwd").splitlines()[0].endswith("::userdb_quota_storage_size=500M")
+    c23, c24 = ((system.CONF / f"dovecot-{v}.conf").read_text() for v in ("2.3", "2.4"))
+    assert "mail_plugins = $mail_plugins quota" in c23 and "quota = count:User quota" in c23 and "imap_quota" in c23
+    assert "quota = yes" in c24 and "imap_quota = yes" in c24 and "\nquota_storage_size = 10G" in c24
+
+
 def test_mail_apps_that_say_a_short_name_may_send():
     sub = (system.CONF / "master.cf").read_text().split("submission inet")[1].split("\npickup")[0]
     assert "-o smtpd_helo_restrictions=\n" in sub          # Outlook says EHLO DESKTOP-AB12C: not a reason to refuse

@@ -23,6 +23,7 @@ DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 LOCAL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$")
 EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{3,253}$")
 RESERVED = ("postmaster", "abuse")
+DEFAULT_QUOTA_MB = 10240                                  # a mailbox's limit when quota_mb is 0 (Dovecot's quota)
 
 
 class MailServerError(Exception):
@@ -497,10 +498,14 @@ def _apply(reload: bool) -> dict:
         owners = [t for t in a["targets"].split(",") if t in live]
         if owners and not a["source"].startswith("@"):
             senders[a["source"]] = owners
+    from . import system
+    # the limit of each mailbox, in the field its Dovecot version reads (2.3 quota_rule, 2.4 quota_storage_size)
+    field = "quota_storage_size=" if system.dovecot_version() >= (2, 4) else "quota_rule=*:storage="
     passwd = []
     for b in boxes:
         local, dom = b["address"].split("@")
-        passwd.append(f"{b['address']}:{b['hash']}::::{mail_dir()}/{dom}/{local}::")
+        passwd.append(f"{b['address']}:{b['hash']}::::{mail_dir()}/{dom}/{local}::"
+                      f"userdb_{field}{int(b['quota_mb'] or 0) or DEFAULT_QUOTA_MB}M")
     e = etc()
     changed = False
     changed |= _write(e / "domains", "".join(f"{d['name']} OK\n" for d in domains))
@@ -533,7 +538,6 @@ def _apply(reload: bool) -> dict:
             except (LookupError, PermissionError):
                 pass
     if reload:
-        from . import system
         if undo:
             changed |= system.set_postfix(undo)
         if changed:

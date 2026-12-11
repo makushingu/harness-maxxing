@@ -189,7 +189,8 @@ domains as you want, each with its own records and signature.
 **Mailboxes.** **New mailbox**: type the part before the `@`; the password is made for you and the mailbox is on the
 E-mail page at once. Open a mailbox for the settings of a mail app: user name (the full address), password (shown on
 request), incoming IMAP port 993 (SSL/TLS), outgoing SMTP port 587 (STARTTLS), each with a copy button; **New
-password** (the E-mail page follows) and **Delete** (with its mail) are there too.
+password** (the E-mail page follows) and **Delete** (with its mail) are there too. Each mailbox holds up to 10 GB:
+past it, new mail waits on the sender's side and the mail app says the mailbox is full.
 
 **Aliases & forwards.** Another address that delivers to a mailbox (`contact@` -> `you@`), or mail sent on to an
 outside address or to several people; `@example.com` alone catches every address that does not exist.
