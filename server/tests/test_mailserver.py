@@ -418,6 +418,30 @@ def test_postmaster_and_abuse_stay_when_their_mailbox_goes(ms):
     assert not any(x.startswith("postmaster@example.com ") for x in _etc("aliases").splitlines())                       # no mailbox left: nowhere to send it
 
 
+def test_the_status_runs_no_program_and_no_schema_twice(ms, monkeypatch):
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    for f in ("selfsigned.crt", "selfsigned.key"):                      # what openssl writes (dry here)
+        (store.root() / "certs" / f).write_text("x")
+    ran, sql = [], []
+    getattr(system, "_memo", {}).clear()
+    monkeypatch.setattr(system, "_sh", lambda *cmd, **k: ran.append(cmd[0]) or (0, "2.3.21 (47349e2482)"))
+    real_run, real_connect = store.subprocess.run, store.sqlite3.connect
+    monkeypatch.setattr(store.subprocess, "run", lambda cmd, **k: ran.append(" ".join(cmd[:2])) or real_run(cmd, **k))
+
+    def connect(*a, **k):
+        c = real_connect(*a, **k)
+        c.set_trace_callback(sql.append)
+        return c
+    monkeypatch.setattr(store.sqlite3, "connect", connect)
+    first = mailserver.status()
+    ran.clear()
+    sql.clear()
+    assert mailserver.status() == first and first["versions"]["dovecot"] == "2.3.21"
+    assert ran == [], ran
+    assert not any("CREATE TABLE" in x or "journal_mode" in x for x in sql)
+
+
 def test_the_dkim_check_compares_the_key(ms, monkeypatch):
     rec = {"v=DKIM1; k=rsa; p=AAAB CCC": True, "v=DKIM1; k=rsa; p=OTHER": False}
     for txt, ok in rec.items():

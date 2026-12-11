@@ -73,16 +73,28 @@ def create() -> None:
     path = root() / "email.db"
     os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
     os.chmod(path, 0o600)
+    _schema.clear()
+    db().close()                                          # its tables, now (another process may read it first)
+
+
+_schema: set = set()                                      # database files whose tables this process made sure of
 
 
 def db() -> sqlite3.Connection:
     path = root() / "email.db"
-    if not path.is_file():
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        st = None
+    if st is None or not path.is_file():
         raise MailServerError("not_installed", "the mail server is not installed", 404)
     c = sqlite3.connect(path, timeout=30, isolation_level=None)
     c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    c.executescript(SCHEMA)
+    key = (str(path), st.st_dev, st.st_ino)
+    if key not in _schema:                                # once per file and process: the page asks every 30 s
+        c.execute("PRAGMA journal_mode=WAL")
+        c.executescript(SCHEMA)
+        _schema.add(key)
     return c
 
 
@@ -177,10 +189,22 @@ def _dkim_key(domain: str, selector: str) -> Path:
     return dkim_dir() / f"{domain}.{selector}.key"
 
 
+_public: dict[str, tuple] = {}
+
+
 def dkim_public(domain: str, selector: str) -> str:
-    out = subprocess.run(["openssl", "rsa", "-in", str(_dkim_key(domain, selector)), "-pubout", "-outform", "DER"],
+    """The public key of a domain's DKIM key (base64 DER), kept while the key file stays the same."""
+    path = _dkim_key(domain, selector)
+    st = path.stat()
+    key = (st.st_ino, st.st_mtime_ns, st.st_size)
+    hit = _public.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    out = subprocess.run(["openssl", "rsa", "-in", str(path), "-pubout", "-outform", "DER"],
                          capture_output=True, check=True, timeout=30).stdout
-    return base64.b64encode(out).decode()
+    value = base64.b64encode(out).decode()
+    _public[str(path)] = (key, value)
+    return value
 
 
 def add_domain(name: str) -> dict:

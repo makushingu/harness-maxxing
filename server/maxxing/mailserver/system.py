@@ -145,9 +145,36 @@ def install_packages() -> None:
             raise MailServerError("install_failed", "the user vmail was not created: " + out[-200:], 500)
 
 
+_memo: dict[str, tuple] = {}
+
+
+def _bin_key(*names: str) -> tuple:
+    """Where each program is and when it was installed: what a cached answer about it depends on."""
+    out = []
+    for n in names:
+        p = shutil.which(n, path=_path())
+        try:
+            out.append((p, os.stat(p).st_mtime_ns) if p else None)
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def _cached(name: str, key, compute):
+    """compute(), again only when key changed (the page asks every 30 s: no program run each time)."""
+    hit = _memo.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    value = compute()
+    _memo[name] = (key, value)
+    return value
+
+
 def dovecot_version() -> tuple[int, int]:
-    m = re.match(r"(\d+)\.(\d+)", _sh("dovecot", "--version", timeout=30)[1])
-    return (int(m.group(1)), int(m.group(2))) if m else (2, 3)
+    def ask() -> tuple[int, int]:
+        m = re.match(r"(\d+)\.(\d+)", _sh("dovecot", "--version", timeout=30)[1])
+        return (int(m.group(1)), int(m.group(2))) if m else (2, 3)
+    return _cached("dovecot_version", _bin_key("dovecot"), ask)
 
 
 OURS = "Harness Maxxing mail server"                  # in the first line of every file we write
@@ -289,11 +316,16 @@ def signature() -> str:
     """What the configuration files were written for: the templates and the Dovecot version (2.3 and 2.4 do not read
     the same file). When it changes, they are written again."""
     import hashlib
-    h = hashlib.sha256()
-    for f in sorted(CONF.iterdir()):
-        h.update(f.name.encode() + f.read_bytes())
     major, minor = dovecot_version()
-    return f"{major}.{minor}-{h.hexdigest()[:16]}"
+    files = sorted(CONF.iterdir())
+
+    def digest() -> str:
+        h = hashlib.sha256()
+        for f in files:
+            h.update(f.name.encode() + f.read_bytes())
+        return h.hexdigest()[:16]
+    key = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    return f"{major}.{minor}-{_cached('templates', key, digest)}"
 
 
 def install_timer() -> None:
@@ -406,6 +438,23 @@ def queue() -> list[dict]:
     return out
 
 
+QUEUES = ("maildrop", "incoming", "active", "deferred", "hold")
+
+
+def queue_count() -> int:
+    """How many messages wait (what queue() lists), from the files of Postfix's queue folders: no program to run."""
+    if dry():
+        return 0
+    spool = Path(os.environ.get("MAXXING_POSTFIX_SPOOL", "/var/spool/postfix"))
+    if not spool.is_dir():
+        return len(queue())
+    n = 0
+    for q in QUEUES:
+        for _base, _dirs, files in os.walk(spool / q):
+            n += len(files)
+    return n
+
+
 def flush() -> None:
     _sh("postqueue", "-f", timeout=30)
 
@@ -416,10 +465,12 @@ def logs(tail: int = 200) -> str:
 
 
 def versions() -> dict[str, str]:
-    out = {}
-    for name, cmd in (("postfix", ["postconf", "-h", "mail_version"]), ("dovecot", ["dovecot", "--version"])):
-        out[name] = (_sh(*cmd, timeout=30)[1].split() or [""])[0]
-    return out
+    def ask() -> dict[str, str]:
+        out = {}
+        for name, cmd in (("postfix", ["postconf", "-h", "mail_version"]), ("dovecot", ["dovecot", "--version"])):
+            out[name] = (_sh(*cmd, timeout=30)[1].split() or [""])[0]
+        return out
+    return dict(_cached("versions", _bin_key("postconf", "dovecot"), ask))
 
 
 # ---- removal --------------------------------------------------------------------------------------------------------

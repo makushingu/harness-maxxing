@@ -97,7 +97,7 @@ def status() -> dict:
             "sending": {"mode": mode, "outbound25": sending.get("outbound25"), "ptr": sending.get("ptr"),
                         "checked": sending.get("checked")},
             "receiving": {"public": None, "ports": None, "last": None, "checked": None, **(last.get("receiving") or {})},
-            "queue": len(system.queue()), "domains": domains, "connection": connection(), "needs_refresh": stale}
+            "queue": system.queue_count(), "domains": domains, "connection": connection(), "needs_refresh": stale}
 
 
 def install(domain: str, host: str | None = None, replace: bool = False) -> dict:
