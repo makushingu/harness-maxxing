@@ -691,3 +691,22 @@ def test_out_of_office_bounces_and_lists_never_start_an_agent(client, acc, srv, 
     assert not any(s in fired[0]["text"] for s in ("Out of office", "robot", "Weekly", "Undelivered"))
     assert any("AUTO-SUBMITTED" in c.upper() for c in srv.sent("FETCH"))
     assert len(imap.messages(acc, "INBOX")["messages"]) == 6              # still in the mailbox
+
+
+def test_a_refused_password_is_not_sent_again_at_every_check(client, acc, srv, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True, "folder": "Archive"})
+    imap.forget(acc["id"])
+    srv.password = "changed at the provider"
+    srv.commands.clear()
+    for _ in range(3):
+        r = poll.poll_account(acc)
+        assert not r["ok"] and "refused" in r["error"]
+    assert len(srv.sent("AUTHENTICATE")) == 1                             # one try, then a pause
+    assert "refused" in store.position(acc["id"], "INBOX")["error"]       # shown as before
+    s = imap._slot(acc["id"])
+    s.auth = (time.time() - 1, *s.auth[1:])                               # the pause is over: tried again, longer pause
+    poll.poll_account(acc)
+    assert len(srv.sent("AUTHENTICATE")) == 2 and s.auth[2] == 2 * imap.AUTH_BACKOFF_S
+    srv.password = PW
+    assert client.patch(f"/api/mail/accounts/{acc['id']}", json={}).status_code == 200   # the owner fixed it
+    assert poll.poll_account(acc)["ok"] and imap.auth_failed(acc["id"]) is None

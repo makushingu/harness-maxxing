@@ -34,6 +34,8 @@ TIMEOUT_S = 25          # each read or write on an open connection
 LOCK_WAIT_S = 30        # another call on the same account: longer than this -> mail_busy
 MAX_WAITING = 2         # callers waiting on one account's lock (more -> mail_busy at once)
 DOWN_S = 60             # a server that timed out is not tried again before this
+AUTH_BACKOFF_S = 1800   # a refused sign-in: the checks leave the account alone this long (doubled on each new refusal)
+AUTH_BACKOFF_MAX_S = 6 * 3600
 IDLE_S = 240            # a pooled connection older than this is closed instead of reused
 CHECK_S = 20            # NOOP before reusing a connection idle for longer than this
 QUICK_S = 5             # that NOOP, and the LOGOUT of a connection dropped: a healthy server answers at once
@@ -174,6 +176,7 @@ class _Slot:
         self.waiting = 0
         self.stale = False                      # forget() could not get the lock: close before the next use
         self.down: tuple[float, str] | None = None   # (until, message): the server timed out a moment ago
+        self.auth: tuple[float, str, float] | None = None   # (until, message, delay): the sign-in was refused
 
 
 _slots: dict[str, _Slot] = {}
@@ -206,7 +209,7 @@ def _close(slot: _Slot) -> None:
 def forget(acc_id: str) -> None:
     """Drop the pooled connection (account changed or deleted)."""
     s = _slot(acc_id)
-    s.down = None
+    s.down = s.auth = None
     if s.lock.acquire(timeout=LOCK_WAIT_S):
         try:
             _close(s)
@@ -215,6 +218,16 @@ def forget(acc_id: str) -> None:
             s.lock.release()
     else:                                       # a call is stuck on it: the next one starts afresh
         s.stale = True
+
+
+def auth_failed(acc_id: str) -> str | None:
+    """The message of a sign-in refused a moment ago (the checks of the mailboxes do not try again before its
+    backoff is over, so a wrong password is not sent every few minutes); None otherwise. A sign-in that works, or
+    forget() (the account changed), clears it."""
+    with _slots_lock:
+        s = _slots.get(acc_id)
+    a = s.auth if s else None
+    return a[1] if a and a[0] > time.time() else None
 
 
 def _busy(acc: dict) -> MailError:
@@ -263,9 +276,12 @@ def session(acc: dict) -> Iterator[imaplib.IMAP4]:
             except MailError as e:
                 if e.timed_out:
                     s.down = (time.time() + DOWN_S, e.message)
+                if e.code == "auth":            # a wrong or expired password: the checks back off (auth_failed)
+                    delay = min(AUTH_BACKOFF_MAX_S, s.auth[2] * 2) if s.auth else AUTH_BACKOFF_S
+                    s.auth = (time.time() + delay, e.message, delay)
                 raise
             s.key = key
-            s.down = None
+            s.down = s.auth = None
         try:
             yield s.conn
         except (imaplib.IMAP4.abort, OSError) as e:

@@ -311,7 +311,15 @@ def poll_account(acc: dict, fire: bool = True) -> dict:
         _again.discard(acc["id"])
         with contextlib.suppress(OSError):
             _request_file(acc["id"]).unlink()
+        refused = imap.auth_failed(acc["id"])
+        if refused:                             # its password was refused a moment ago: not sent again before long
+            return {**out, "ok": False, "error": refused}
         _sample(acc)
+        refused = imap.auth_failed(acc["id"])
+        if refused:                             # refused just now: the folders would send it again
+            store.set_position(acc["id"], "INBOX", ok=False, error=refused)
+            log.warning("mail: sign-in to %s refused, checks paused: %s", acc["id"], refused)
+            return {**out, "ok": False, "error": refused}
         watching = watchers(acc["id"]) if fire else []
         folders = ["INBOX"] + sorted({g["trigger"]["folder"] for _, g in watching} - {"INBOX"})
         for folder in folders:
@@ -329,8 +337,13 @@ def poll_account(acc: dict, fire: bool = True) -> dict:
                 if e.code == "mail_busy":           # held by a page or a send: this folder waits for the next check
                     continue
                 store.set_position(acc["id"], folder, ok=False, error=e.message)
-                if folder == "INBOX":
+                if folder == "INBOX" or e.code == "auth":
                     out.update(ok=False, error=e.message)
+                if e.code == "auth":                # the other folders would only send the refused password again
+                    if folder != "INBOX":
+                        store.set_position(acc["id"], "INBOX", ok=False, error=e.message)
+                    log.warning("mail: sign-in to %s refused, checks paused: %s", acc["id"], e.message)
+                    break
                 continue
             first = stale or not known or (pos.get("uidvalidity") or 0) != res["uidvalidity"]
             if known and (pos.get("uidvalidity") or 0) != res["uidvalidity"]:    # UIDVALIDITY changed: positions are void
