@@ -298,3 +298,18 @@ def test_cli_list_never_passes_a_negative_page(acc, monkeypatch, capsys):
     monkeypatch.setattr(imap, "messages", fake)
     assert cli.main(["mail", "list", "--page", "-2"]) == 0
     assert seen == [0]
+
+
+def test_the_cache_keeps_mail_by_arrival_not_by_its_date_header(mx, monkeypatch):
+    """A spam dated 2099 never stays on top of "All mailboxes" nor pushes real mail out of the cache."""
+    import time
+    from maxxing.mail import store
+    monkeypatch.setattr(store, "KEEP_MESSAGES", 3)
+    now = time.time()
+    store.remember("a", "INBOX", [{"uid": 1, "subject": "spam", "date": 4_070_908_800.0, "received": now - 3600}])
+    store.remember("a", "INBOX", [{"uid": u, "subject": f"real {u}", "date": now - 100 + u, "received": now - 100 + u}
+                                  for u in (2, 3, 4)])
+    assert [r["subject"] for r in store.recent(["a"])] == ["real 4", "real 3", "real 2"]     # the spam was the oldest
+    store.remember("a", "INBOX", [{"uid": 5, "subject": "no internaldate", "date": 4_070_908_800.0}])
+    assert [r["subject"] for r in store.recent(["a"])][0] == "no internaldate"     # its Date: capped at when it was seen
+    assert [r["subject"] for r in store.recent(["a"], before=now - 96.5)] == ["real 3"]          # real 2 pruned

@@ -165,6 +165,11 @@ def forget_account(account: str) -> None:
 
 # ---------------------------------------------------------------- messages cache and contacts
 
+# when a mail arrived: the server's INTERNALDATE, else its Date: header never later than when the check noted it. The
+# Date: header alone is the sender's: a spam dated 2099 would stay on top and push real mail out of the cache
+ARRIVED = "COALESCE(received, MIN(COALESCE(date, at), at))"
+
+
 def remember(account: str, folder: str, rows: list[dict], snippets: dict[int, str] | None = None) -> None:
     now = time.time()
     with conn() as c:
@@ -183,7 +188,7 @@ def remember(account: str, folder: str, rows: list[dict], snippets: dict[int, st
                        r.get("date"), (snippets or {}).get(int(r["uid"]), ""), 1 if r.get("seen") else 0,
                        1 if r.get("attachments") else 0, now, str(r.get("auth_server") or "")[:200], r.get("received")))
         c.execute("DELETE FROM messages WHERE account=? AND rowid NOT IN (SELECT rowid FROM messages WHERE account=? "
-                  "ORDER BY COALESCE(date, at) DESC LIMIT ?)", (account, account, KEEP_MESSAGES))
+                  f"ORDER BY {ARRIVED} DESC LIMIT ?)", (account, account, KEEP_MESSAGES))
 
 
 AUTH_SAMPLES = 50
@@ -215,17 +220,17 @@ def unknown(account: str, addresses: list[str]) -> list[str]:
 
 
 def recent(accounts: list[str], limit: int = 100, before: float | None = None) -> list[dict]:
-    """The newest cached mails of these mailboxes ("All mailboxes")."""
+    """The newest cached mails of these mailboxes ("All mailboxes"), by arrival (ARRIVED; `before`: the same)."""
     if not accounts:
         return []
     q = ",".join("?" * len(accounts))
     args: list[Any] = list(accounts)
     extra = ""
     if before:
-        extra = " AND COALESCE(date, at) < ?"
+        extra = f" AND {ARRIVED} < ?"
         args.append(before)
     with conn() as c:
-        rows = c.execute(f"SELECT * FROM messages WHERE account IN ({q}){extra} ORDER BY COALESCE(date, at) DESC "
+        rows = c.execute(f"SELECT * FROM messages WHERE account IN ({q}){extra} ORDER BY {ARRIVED} DESC "
                          "LIMIT ?", (*args, max(1, min(500, limit)))).fetchall()
     return [dict(r) for r in rows]
 
