@@ -1603,3 +1603,16 @@ def test_removing_two_added_machines_quickly_never_brings_the_first_one_back():
     engines = src[src.index("export function Engines"):src.index("export function Keys")]
     remove = engines[engines.rindex("<Button", 0, engines.index("t('local.engines.remove')")):]
     assert "disabled={save.isPending}" in remove[:remove.index("</Button>")]
+
+
+def test_a_character_typed_with_altgr_or_option_on_a_driven_computer_is_typed_not_a_shortcut(tmp_path):
+    # AltGr arrives as Ctrl+Alt on Windows, Option is Alt on a Mac: "@" went out as the shortcut "ctrl+alt+@"
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
+        return [k('@', { ctrlKey: true, altKey: true }), k('€', { ctrlKey: true, altKey: true }), k('@', { altKey: true }),
+                k('[', { altKey: true, shiftKey: true }), k('{', { getModifierState: (s) => s === 'AltGraph' }),
+                k('c', { ctrlKey: true }), k('f', { altKey: true }), k('t', { ctrlKey: true, altKey: true }),
+                k('@', { metaKey: true, altKey: true })]""")
+    assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "@"},
+                   {"a": "type", "text": "["}, {"a": "type", "text": "{"}, {"a": "key", "keys": "ctrl+c"},
+                   {"a": "key", "keys": "alt+f"}, {"a": "key", "keys": "ctrl+alt+t"}, {"a": "key", "keys": "alt+cmd+@"}]
