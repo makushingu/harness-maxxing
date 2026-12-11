@@ -915,3 +915,16 @@ def test_the_old_mail_server_is_still_known_after_a_purge(ms, monkeypatch):
     system._was_on().write_text('["postfix"]')
     mailserver.uninstall(purge=True)
     assert system._was_on().read_text() == '["postfix"]' and not store.installed()
+
+
+@pytest.mark.parametrize("bad", ["ann\n@example.com", "ann@example.com\nx", "ann@example.co\n.uk"])
+def test_addresses_with_a_line_break_are_refused(bad):
+    with pytest.raises(store.MailServerError):
+        store.clean_address(bad)
+
+
+def test_a_domain_with_a_trailing_line_break_inside_is_refused():
+    with pytest.raises(store.MailServerError):
+        store.clean_domain("example.com\n.")
+    with pytest.raises(store.MailServerError):
+        store.clean_email("ann\n@example.com")

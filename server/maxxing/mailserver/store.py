@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+DOMAIN_RE = re.compile(r"^(?=.{3,253}\Z)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 LOCAL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$")
 EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{3,253}$")
 RESERVED = ("postmaster", "abuse")
@@ -143,7 +143,7 @@ def host() -> str:
 
 def clean_domain(d: str) -> str:
     d = (d or "").strip().lower().rstrip(".")
-    if not DOMAIN_RE.match(d):
+    if not DOMAIN_RE.fullmatch(d):
         raise MailServerError("invalid", f"not a domain name: {d!r}")
     return d
 
@@ -153,7 +153,7 @@ def clean_address(a: str) -> tuple[str, str, str]:
     if "@" not in a:
         raise MailServerError("invalid", f"not an e-mail address: {a!r}")
     local, domain = a.rsplit("@", 1)
-    if not LOCAL_RE.match(local):
+    if not LOCAL_RE.fullmatch(local):
         raise MailServerError("invalid", f"the part before @ uses a-z, 0-9, . _ + - : {a!r}")
     domain = clean_domain(domain)
     return f"{local}@{domain}", local, domain
@@ -161,7 +161,7 @@ def clean_address(a: str) -> tuple[str, str, str]:
 
 def clean_email(a: str) -> str:
     a = (a or "").strip()
-    if not EMAIL_RE.match(a) or any(ch in a for ch in "\r\n,;"):
+    if not EMAIL_RE.fullmatch(a) or any(ch in a for ch in "\r\n,;"):
         raise MailServerError("invalid", f"not an e-mail address: {a!r}")
     return a.lower()
 
