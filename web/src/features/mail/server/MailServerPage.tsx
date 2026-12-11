@@ -347,7 +347,9 @@ function Boxes({ s }: { s: Status }) {
     <>
       <Head title={t('mail.srv.nav.boxes')} desc={t('mail.srv.box.desc')} action={!adding && <Button onClick={() => setAdding(true)} data-testid="mailsrv-box-new"><Plus /> {t('mail.srv.box.new')}</Button>} />
       {adding && <BoxForm domains={domains} onShown={created} onCancel={() => setAdding(false)} />}
-      {boxes.isLoading ? <Skeleton className="h-24" /> : !boxes.data?.length ? (
+      {boxes.isLoading ? <Skeleton className="h-24" /> : boxes.error && !boxes.data ? (
+        <EmptyState tone="error" title={t('mail.srv.error')} description={errorMessage(boxes.error)} action={<Button variant="outline" onClick={() => boxes.refetch()}>{t('common.retry')}</Button>} />
+      ) : !boxes.data?.length ? (
         !adding && <EmptyState icon={Inbox} title={t('mail.srv.box.none')} description={t('mail.srv.box.noneDesc')} action={<Button onClick={() => setAdding(true)}><Plus /> {t('mail.srv.box.new')}</Button>} />
       ) : (
         <Card className="divide-y">
@@ -438,6 +440,8 @@ function Aliases({ domain }: { domain: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Head title={t('mail.srv.nav.aliases')} desc={t('mail.srv.alias.desc', { domain })} />
+      {list.isLoading && <Skeleton className="h-16" />}
+      {list.error && !list.data && <EmptyState tone="error" title={t('mail.srv.error')} description={errorMessage(list.error)} action={<Button variant="outline" onClick={() => list.refetch()}>{t('common.retry')}</Button>} />}
       {list.data && !list.data.length && <p className="rounded-lg border border-dashed p-4 text-center text-[13px] text-muted-foreground">{t('mail.srv.alias.none')}</p>}
       {!!list.data?.length && (
         <Card className="divide-y">
