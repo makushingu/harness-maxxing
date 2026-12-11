@@ -12,6 +12,7 @@ import fcntl
 import hashlib
 import logging
 import os
+import re
 import secrets
 import shutil
 import threading
@@ -67,6 +68,10 @@ def agent_lock(agent: str):
         os.close(fd)
 
 
+# bidi marks, embeddings, overrides, isolates and zero-width characters (imap._BIDI plus the invisible ones)
+_HIDDEN = re.compile(r"[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+
+
 def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]], why: str) -> dict:
     """File the agent's message in Drafts and ask the owner. -> {id, folder, uid, waiting: True}."""
     from . import send
@@ -96,6 +101,10 @@ def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]
     # the subject and the recipients of a reply come from the incoming mail: a long one must not push the agent's
     # text out of the card while Send stays one tap away
     cut = len(text) > TEXT_SHOWN or len(to) > RCPTS_SHOWN or len(subject) > SUBJECT_SHOWN or len(listed) > FILES_SHOWN
+    # bidi controls and invisible characters make the card read otherwise than what goes out ("facture\u202efdp.exe"
+    # shows "facture exe.pdf", a reversed IBAN): they are taken out of the card and Send is never one tap away
+    hidden = any(_HIDDEN.search(s) for s in (to, subject, text, listed))
+    to, subject, text, listed = (_HIDDEN.sub("", s) for s in (to, subject, text, listed))
 
     def short(s: str, n: int) -> str:
         return s if len(s) <= n else s[:n] + " [...]"
@@ -103,6 +112,10 @@ def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]
         text = text[:TEXT_SHOWN] + " [...]"
     if cut:
         text += "\n\n(Longer than shown: open it to read it all before sending it.)"
+    if hidden:
+        text += "\n\n(Hidden or reversing characters were taken out of what is shown: open it to check it before " \
+                "sending it.)"
+    cut = cut or hidden
     body = f"From: {acc['address']}\nTo: {short(to, RCPTS_SHOWN)}\nSubject: {short(subject, SUBJECT_SHOWN)}\n"
     if shown:                                       # every file that goes out, the forwarded ones too
         body += f"Attachments ({len(shown)}): {short(listed, FILES_SHOWN)}\n"

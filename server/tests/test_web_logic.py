@@ -1586,3 +1586,18 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
         return [got && got.slot === slot, lostA, JSON.parse(store.get('mx-mail-compose:' + slot)).text, lostC,
                 held.has('mx-mail-compose:' + other)]""")
     assert out == [True, 1, "hi", 0, True]
+
+
+def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "mail" / "localDraft.ts", """
+        const store = new Map()
+        globalThis.localStorage = {getItem: (k) => store.has(k) ? store.get(k) : null,
+                                   setItem: (k, v) => { store.set(k, String(v)) }, removeItem: (k) => store.delete(k)}
+        const res = []
+        for (const bad of ['{"u|INBOX|1":null,"u|INBOX|2":{"folder":"INBOX"}}', '[1,2]', '"x"']) {
+          store.set('mx-mail-replies', bad)
+          m.rememberReply('u', {folder: 'Drafts', uid: 9}, {folder: 'INBOX', uid: 4})
+          res.push(m.replyOf('u', {folder: 'Drafts', uid: 9}))
+        }
+        return res""")
+    assert out == [{"folder": "INBOX", "uid": 4}] * 3

@@ -59,12 +59,23 @@ def _open(p: Path) -> sqlite3.Connection:
         os.close(os.open(p, os.O_CREAT | os.O_WRONLY, 0o600))
     c = sqlite3.connect(p, timeout=10)
     c.row_factory = sqlite3.Row
-    if str(p) not in _ready:
-        with _lock:
-            c.execute("PRAGMA journal_mode=WAL")
-            c.executescript(SCHEMA)
-            _migrate(c)
-            _ready.add(str(p))
+    try:
+        if str(p) in _ready:
+            # the file may have been replaced or deleted since: an unreadable one goes to conn(), a new empty one
+            # gets its tables again
+            try:
+                c.execute("SELECT 1 FROM outbox LIMIT 0")
+            except sqlite3.DatabaseError:
+                _ready.discard(str(p))
+        if str(p) not in _ready:
+            with _lock:
+                c.execute("PRAGMA journal_mode=WAL")
+                c.executescript(SCHEMA)
+                _migrate(c)
+                _ready.add(str(p))
+    except BaseException:
+        c.close()
+        raise
     return c
 
 
