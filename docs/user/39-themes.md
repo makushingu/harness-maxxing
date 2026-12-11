@@ -56,7 +56,8 @@ rules in **one field**, `"css"` of `theme.json`: a string, or a list of lines, a
   `@font-face` and every at-rule except `@media`, `@supports` and `@container`, `position: fixed`, `if()`, `attr()`,
   `::before` / `::after` on the page itself (`&`, `html`, `body`, `:root`), on any pseudo-element (`::before`,
   `::after`, `::backdrop`, `::scroll-button()`...) a `position` other than `static`, a `transform` (or `translate`,
-  `rotate`, `scale`, `offset`), a `z-index`, a grid cell, a negative or computed margin, `-webkit-box-reflect` or
+  `rotate`, `scale`, `offset`), a `z-index`, a grid cell, a negative or computed margin, an offset (`inset`, `top`,
+  `right`, `bottom`, `left` other than `auto`), a text (`content` other than `''` or `none`), `-webkit-box-reflect` or
   `all: inherit` (vendor-prefixed names such as `-webkit-transform` count too), a `z-index` over 9, `<`,
   backslashes, control characters, unbalanced braces or quotes.
 - **Unlike the values, these rules may look wrong after an update** (the interface they style changes). So an update

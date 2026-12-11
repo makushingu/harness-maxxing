@@ -328,14 +328,14 @@ def test_advanced_css_cannot_cover_the_app(tmp_path):
         assert t["css"] is None and any(w.startswith("css:") for w in warn), bad
     for ok in ["& aside { z-index: 2; opacity: .9 }", "& aside { z-index: auto !important }",
                "& aside::before { content: '' }", "& .body::after, & tbody::after { content: '' }",
-               "& aside::before { content: 'position: absolute'; position: static; background-position: 0 0 }",
+               "& aside::before { font-family: 'position: absolute'; position: static; background-position: 0 0 }",
                "& aside { position: relative } & aside::after { content: '' }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "fine", {"name": "F", "css": ok}))
         assert t["css"], (ok, warn)
 
 
 def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
-    cover = "& #root::after { content: 'Session expired'; display: block; height: 100vh; background: #fff; %s }"
+    cover = "& #root::after { content: ''; display: block; height: 100vh; background: #fff; %s }"
     for move in ["transform: translateY(-100vh)", "translate: 0 -100vh", "rotate: 180deg", "scale: 40",
                  "offset-path: path('M0 0'); offset-distance: 100%", "z-index: 9", "z-index: -1",
                  "margin-top: -100vh", "margin: 0 0 0 -50vw", "margin-block-start: calc(0px - 100vh)",
@@ -351,7 +351,7 @@ def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
 
 
 def test_advanced_css_cannot_move_a_pseudo_element_with_a_vendor_prefix(tmp_path):
-    cover = "& #root::after { content: 'Session expired'; display: block; height: 100vh; background: #fff; %s }"
+    cover = "& #root::after { content: ''; display: block; height: 100vh; background: #fff; %s }"
     for move in ["-webkit-transform: translateY(-100vh)", "-webkit-margin-before: -100vh", "-moz-transform: scale(40)",
                  "-webkit-box-reflect: above -100vh", "all: inherit"]:
         t, warn, _ = themes.load(_theme(tmp_path, "prefixed", {"name": "M", "css": cover % move}))
@@ -367,17 +367,34 @@ def test_advanced_css_cannot_move_any_pseudo_element(tmp_path):
         bad = f"{sel} {{ content: 'FAKE'; position: absolute; inset: 0; z-index: 9; background: #fff }}"
         t, warn, _ = themes.load(_theme(tmp_path, "pseudo", {"name": "P", "css": bad}))
         assert t["css"] is None and any(w.startswith("css:") for w in warn), sel
-    for ok in ["& main::scroll-button(*) { content: '>'; color: var(--primary) }",
+    for ok in ["& main::scroll-button(*) { content: ''; color: var(--primary) }",
                "& main::-webkit-scrollbar { width: 8px }", "& ::selection { background: #fc0 }",
                "& aside:hover { position: relative }", "& a:is(:hover, :focus) { transform: scale(1.1) }"]:
         t, warn, _ = themes.load(_theme(tmp_path, "pfine", {"name": "F", "css": ok}))
         assert t["css"], (ok, warn)
 
 
+def test_advanced_css_cannot_offset_or_write_on_a_pseudo_element(tmp_path):
+    """The app already positions some pseudo-elements (fixed or absolute): an offset stretches one over the app and a
+    text writes a fake message on it, without any `position` in the theme."""
+    for bad in ['& [data-radix-popper-content-wrapper]:has(> .mx-sheet)::before { content: "Password expired: type it" }',
+                "& .a::before { inset: -100vh }", "& .mx-liquid::after { top: -100vh; height: 300vh }",
+                "& .a::before { inset-block-start: -100vh }", "& .a::after { left: 0 !important }",
+                "& .a::before { content: 'x' }", "& .a::before { content: counter(item) }",
+                "& .a { &::after { right: -50vw } }"]:
+        t, warn, _ = themes.load(_theme(tmp_path, "offset", {"name": "O", "css": bad}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), bad
+    for ok in ["& .a::before { content: ''; top: auto; inset: auto }", "& .a::after { content: none }",
+               "& .a::before { content: \"\"; border-top: 1px solid; margin-left: 4px; padding-top: 2px }",
+               "& .a { top: -4px; content: 'x' }", "& .a::before { font-family: 'top: -100vh' }"]:
+        t, warn, _ = themes.load(_theme(tmp_path, "ofine", {"name": "F", "css": ok}))
+        assert t["css"], (ok, warn)
+
+
 def test_comments_are_removed_but_never_inside_a_string(tmp_path):
-    css = '& aside::before { content: "/*" }\n& aside { opacity: .9 } /* it\'s a note */'
+    css = '& aside::before { font-family: "/*" }\n& aside { opacity: .9 } /* it\'s a note */'
     t, warn, _ = themes.load(_theme(tmp_path, "str", {"name": "S", "css": css}))
-    assert t["css"] == '& aside::before { content: "/*" }\n& aside { opacity: .9 }', warn
+    assert t["css"] == '& aside::before { font-family: "/*" }\n& aside { opacity: .9 }', warn
     t, warn, _ = themes.load(_theme(tmp_path, "open", {"name": "O", "css": '& aside { content: "x" } /* never closed'}))
     assert t["css"] is None and "css: unclosed comment, ignored" in warn
 
