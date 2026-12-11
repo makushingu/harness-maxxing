@@ -294,10 +294,12 @@ def build(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = N
     text = text.replace("\r\n", "\n")
     # a non-ASCII address (before the @): headers in UTF-8 (RFC 6532), the only valid form; the default policy would
     # RFC 2047-encode the address itself, which no server reads. Sending it needs SMTPUTF8 (`send`)
-    msg = EmailMessage(policy=email.policy.SMTPUTF8) if not all(a.isascii() for a in to + cc + bcc) else EmailMessage()
+    me = _idna(acc["address"])          # info@münchen.de: its ASCII form (formataddr and Message-ID need it)
+    msg = EmailMessage(policy=email.policy.SMTPUTF8) if not all(a.isascii() for a in to + cc + bcc + [me]) else EmailMessage()
     if acc.get("name") and _bad_header(str(acc["name"])):   # saved before names were checked
         raise MailError("invalid", "invalid account name (Settings of the mailbox)")
-    msg["From"] = email.utils.formataddr((acc.get("name") or "", acc["address"])) if acc.get("name") else acc["address"]
+    msg["From"] = email.utils.formataddr((acc["name"], me)) if acc.get("name") and me.isascii() else \
+        _fmt({"name": acc.get("name") or "", "email": me})
     if to:
         msg["To"] = ", ".join(to)
     if cc:
@@ -306,7 +308,7 @@ def build(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = N
         msg["Bcc"] = ", ".join(bcc)
     msg["Subject"] = subject
     msg["Date"] = email.utils.formatdate(localtime=True)
-    msg["Message-ID"] = email.utils.make_msgid(domain=acc["address"].split("@", 1)[1])
+    msg["Message-ID"] = email.utils.make_msgid(domain=me.rsplit("@", 1)[1])
     irt = str(draft.get("in_reply_to") or "").strip()
     if irt and not _bad_header(irt):
         msg["In-Reply-To"] = irt

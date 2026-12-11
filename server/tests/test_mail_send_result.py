@@ -287,6 +287,14 @@ def test_a_non_ascii_domain_is_encoded_as_idna_2008(acc, addr, out):
     assert send.build(acc, {"to": [addr], "subject": "s", "text": "t"})[1] == [out]
 
 
+def test_a_mailbox_with_a_non_ascii_domain_sends_and_saves_drafts(acc, srv, smtp):
+    me = {**acc, "address": "info@münchen.de", "name": "Info"}
+    send.send(me, {"to": ["a@x.org"], "subject": "s", "text": "t"})
+    m = _p(smtp.messages[-1]["data"])
+    assert m["From"] == "Info <info@xn--mnchen-3ya.de>" and m["Message-ID"].endswith("@xn--mnchen-3ya.de>")
+    assert send.save_draft({**me, "name": ""}, {"to": ["a@x.org"], "subject": "d", "text": "t"})["uid"]
+
+
 def test_a_non_ascii_local_part_needs_smtputf8(acc, mk):
     s = mk()
     with pytest.raises(MailError) as e:                     # the server does not support it: a clear error
