@@ -426,6 +426,18 @@ def test_infra_finds_the_dkim_key_of_this_mail_server(ms, monkeypatch):
     assert h["dkim"] == [sel] and "no_dkim" not in [p["code"] for p in h["problems"]]
 
 
+def test_infra_advises_the_spf_of_an_extra_domain_of_this_mail_server(ms, monkeypatch):
+    from maxxing.infra import dnsinfo, mailinfo
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    monkeypatch.setattr(dnsinfo, "_query", lambda c, name, rtype: [{"type": 15, "data": "10 mail.example.com."}]
+                        if (name, rtype) == ("example.org", "MX") else [])
+    [h] = mailinfo.domains_health({"example.org": {"expects": True}}, refresh=True,
+                                  smtp_of={"example.org": ["mail.example.com"]})
+    [p] = [p for p in h["problems"] if "spf" in p["code"]]
+    assert p["code"] == "no_spf" and p["params"]["record"] == "v=spf1 mx a:mail.example.com ~all"
+
+
 def test_the_zone_file_cuts_long_txt_records(ms):
     from maxxing import cmd_mailserver
     mailserver.install("example.com")

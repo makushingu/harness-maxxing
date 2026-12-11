@@ -354,6 +354,14 @@ def test_spf_suggestion_covers_the_mailbox_smtp_server_and_says_when_the_sender_
     assert no_spf(["mx1.hostinger.com"]) == ("no_spf", "v=spf1 include:_spf.mail.hostinger.com ~all", None)
 
 
+
+def test_an_extra_domain_of_this_mail_server_is_told_its_spf():
+    facts = {"mx": [{"prio": 10, "host": "mail.ex.com"}], "spf": [], "dkim": ["mx1"], "dmarc": ["v=DMARC1; p=reject"]}
+    [p] = [p for p in mailinfo.problems("other.org", facts, True, False, "x@other.org", ["mail.ex.com"], "mail.ex.com")
+           if "spf" in p["code"]]
+    assert (p["code"], p["params"]["record"]) == ("no_spf", "v=spf1 mx a:mail.ex.com ~all")
+
+
 def test_api_and_cli(client, org, monkeypatch, capsys):  # noqa: F811
     from maxxing import cli
     servers, *_ = setup(monkeypatch)
