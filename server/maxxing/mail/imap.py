@@ -262,6 +262,8 @@ def session(acc: dict) -> Iterator[imaplib.IMAP4]:
                 err.timed_out = True
                 raise err from None
             raise MailError("connection", f"connection to {acc['imap_host']} lost: {e}") from None
+        except imaplib.IMAP4.error as e:        # a tagged BAD (a command the server refused): the connection is fine
+            raise MailError("imap", f"{acc['imap_host']} refused a command: {_text(e)}") from None
         finally:
             s.used = time.time()
     finally:

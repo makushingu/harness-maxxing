@@ -604,3 +604,21 @@ def test_a_huge_subject_is_cut_before_it_is_parsed(client, acc, srv):
     assert m["subject"] == row["subject"] and m["message_id"] == "<big@x.fr>"
     refs = m["references"].split()                                       # message ids: never parsed nor cut
     assert len(refs) == 3000 and refs[0] == "<r0@x.fr>" and refs[-1] == "<r2999@x.fr>"
+
+
+# ---------------------------------------------------------------- refused commands, read-only folders, auth errors
+
+def test_a_command_the_server_refuses_is_a_mail_error_and_keeps_the_connection(client, acc, srv, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True, "folder": "Gone"})   # a folder deleted since
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda path, **kw: fired.append(kw) or {"started": True})
+    srv.commands.clear()
+    with pytest.raises(imap.MailError) as e:                              # tagged BAD: no folder Gone
+        imap.messages(acc, "Gone")
+    assert e.value.code == "imap"
+    poll.poll_account(acc)
+    srv.add("INBOX", _raw("bob@x.org", "new"))
+    r = poll.poll_account(acc)                                            # the other folders are still checked
+    assert r["ok"] and r["new"] == 1
+    assert not store.position(acc["id"], "Gone")["ok"]
+    assert len(srv.sent("AUTHENTICATE")) == 1                             # the connection was kept
