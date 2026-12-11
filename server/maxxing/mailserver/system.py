@@ -283,6 +283,17 @@ def _linked_name(d: Path, full: Path) -> str:
     return m.group(1) if m else ""
 
 
+def _expiring(crt: Path) -> bool:
+    """The temporary certificate ends within 10 days (it is made for 90): asked of openssl at most once an hour."""
+    import time
+    try:
+        key = (crt.stat().st_mtime_ns, int(time.time() // 3600))
+    except OSError:
+        return False
+    return _cached("selfsigned_expiring", key,
+                   lambda: _sh("openssl", "x509", "-checkend", "864000", "-noout", "-in", str(crt))[0] == 1)
+
+
 def link_cert(host: str) -> dict:
     """Point certs/fullchain.pem and privkey.pem to Caddy's certificate of the mail name (the daemons open them as
     root, and Caddy renews in place); a self-signed one until Caddy has it. {real, changed}."""
@@ -292,7 +303,7 @@ def link_cert(host: str) -> dict:
     src = _caddy_cert(host)
     changed = False
     if not src:
-        if full.exists() and priv.exists() and _linked_name(d, full) == host:
+        if full.exists() and priv.exists() and _linked_name(d, full) == host and not _expiring(d / "selfsigned.crt"):
             return {"real": False, "changed": False}
         code, out = _sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90", "-subj",
                         f"/CN={host}", "-keyout", str(d / "selfsigned.key"), "-out", str(d / "selfsigned.crt"))

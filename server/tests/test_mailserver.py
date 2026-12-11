@@ -76,6 +76,21 @@ def test_the_certificate_of_caddy_is_used_as_soon_as_it_exists(ms, monkeypatch, 
     assert os.readlink(store.root() / "certs" / "privkey.pem") == str(certs / "mail.example.com.key")
 
 
+def test_the_temporary_certificate_is_made_again_before_it_ends(ms, monkeypatch):
+    d = store.root() / "certs"
+    assert system.link_cert("mail.example.com")["changed"]
+    (d / "selfsigned.crt").write_text("crt")                                   # what openssl writes (dry here)
+    (d / "selfsigned.key").write_text("key")
+    ran = []
+
+    def sh(*cmd, **k):
+        ran.append(cmd[:2])
+        return (1, "Certificate will expire") if "-checkend" in cmd else (0, "")
+    monkeypatch.setattr(system, "_sh", sh)
+    assert system.link_cert("mail.example.com") == {"real": False, "changed": True}
+    assert ("openssl", "req") in ran
+
+
 def test_the_certificate_found_while_waiting_reloads_the_daemons(ms, monkeypatch):
     calls = iter([{"real": False, "changed": False}, {"real": True, "changed": True}, {"real": True, "changed": False}])
     monkeypatch.setattr(system, "link_cert", lambda host: next(calls))
