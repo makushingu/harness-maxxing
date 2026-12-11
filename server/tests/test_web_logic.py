@@ -1558,3 +1558,16 @@ def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_w
     src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")
     assert "tabIndex={active || (at < 0 && i === 0) ? 0 : -1}" in src
     assert "const at = options.findIndex((o) => o.value === value)" in src
+
+
+def test_a_dashboard_link_that_the_browser_reads_as_another_host_is_not_followed_in_place(tmp_path):
+    # '/\\site' and '/<tab>/site' are '//site' for the browser: react-router failed then loaded that site in the tab
+    out = _run_ts_stubbed(tmp_path, WEB / "lib" / "utils.ts", r"""
+        return ['/tasks', '/sessions/x?y=1', '/\\example.org/login', '/\t/example.org', '//example.org', 'https://x.org', '']
+          .map((p) => m.isInternalPath(p))""",
+                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "",
+                                "import { twMerge } from 'tailwind-merge'\n": ""})
+    assert out == [True, True, False, False, False, False, False]
+    src = (WEB / "pages" / "dashboard" / "blocks.tsx").read_text(encoding="utf-8")
+    link = src[src.index("export function SmartLink"):]
+    assert link.index("if (isInternalPath(href))") < link.index("<Link to={href}")

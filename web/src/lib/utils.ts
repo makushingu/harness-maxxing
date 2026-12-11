@@ -21,11 +21,16 @@ export function slugify(label: string): string {
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,47}$/
 
-/** A `?next=` target we may navigate to: a same-site path only. A backslash or a control
- *  character after the slash ('/\evil', '/<tab>/evil') is read as another host by the
- *  browser and makes react-router throw, so those fall back to '/'. */
+/** A same-site path the router may navigate to. A backslash or a control character after the
+ *  slash ('/\evil', '/<tab>/evil') is read as another host by the browser and makes react-router
+ *  throw then load that host in place, so those are not internal. */
+export function isInternalPath(path: string | null | undefined): path is string {
+  return !!path && /^\/(?![/\\])[^\x00-\x1f\\]*$/.test(path)
+}
+
+/** A `?next=` target we may navigate to: a same-site path only, else '/'. */
 export function safeNext(next: string | null | undefined): string {
-  return next && /^\/(?![/\\])[^\x00-\x1f\\]*$/.test(next) ? next : '/'
+  return isInternalPath(next) ? next : '/'
 }
 
 

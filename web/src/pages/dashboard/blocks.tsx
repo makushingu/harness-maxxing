@@ -3,7 +3,7 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react'
 import type { Block, StatBlock, TimelineBlock, Tone } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, isInternalPath } from '@/lib/utils'
 import { useLang } from '@/i18n'
 import { NamedIcon, ProgressBar, Sensitive, Skeleton, StatusDot } from '@/components/ui'
 import { reducedMotion } from '@/lib/presence'
@@ -61,7 +61,7 @@ const rise = (i: number) => ({ className: 'mx-rise', style: { '--i': Math.min(i,
 
 /** Internal links stay in the SPA; external ones open in a new tab. */
 export function SmartLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
-  if (href.startsWith('/') && !href.startsWith('//'))
+  if (isInternalPath(href))
     return (
       <Link to={href} className={className} onClick={() => armPrompt(href)}>
         {children}
