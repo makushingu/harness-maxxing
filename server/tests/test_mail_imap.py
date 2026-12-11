@@ -646,3 +646,21 @@ def test_the_list_flags_every_kind_of_mail_with_files(client, acc, srv):
         srv.add("INBOX", mk(ct))
     got = {r["subject"]: r["attachments"] for r in imap.messages(acc, "INBOX")["messages"]}
     assert got == want
+
+
+def test_the_texts_of_a_check_come_in_one_fetch_and_one_bad_mail_holds_none_back(client, acc, srv, monkeypatch):
+    _grant(client, rights=["read"], trigger={"enabled": True})
+    fired = []
+    monkeypatch.setattr(agents, "fire", lambda path, **kw: fired.append(kw) or {"started": True})
+    poll.poll_account(acc)
+    for i in range(4):
+        srv.add("INBOX", _raw("bob@x.org", f"n{i}", body=f"text number {i}"))
+    real = imap._parse
+    monkeypatch.setattr(imap, "_parse", lambda raw: (_ for _ in ()).throw(LookupError("x-bogus"))
+                        if b"text number 2" in raw else real(raw))
+    srv.commands.clear()
+    assert poll.poll_account(acc)["started"] == 1
+    bodies = [c for c in srv.sent("FETCH") if "BODY.PEEK[]<" in c.upper()]
+    assert len(bodies) == 1 and len(srv.sent("EXAMINE")) == 3            # samples, headers, then every text at once
+    text = fired[0]["text"]
+    assert all(f"text number {i}" in text for i in (0, 1, 3)) and "text number 2" not in text and "Subject: n2" in text

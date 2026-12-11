@@ -115,16 +115,28 @@ def _matches(acc: dict, grant: dict, row: dict) -> bool:
 
 # ---------------------------------------------------------------- a check
 
-def _body(acc: dict, folder: str, uid: int) -> str:
+def _bodies(acc: dict, folder: str, uids: list[int]) -> dict[int, str]:
+    """The texts of these mails ("" for one that cannot be read), in one IMAP fetch: the text only, never the
+    attachments of the mail."""
     from ..cmd_mail import _html_text
+    out = {u: "" for u in uids}
+    if not uids:
+        return out
     try:
-        m = imap.excerpt(acc, folder, uid)            # the text only: never the attachments of the mail
-        return (m.get("text") or (_html_text(m["html"]) if m.get("html") else "") or "").strip()
+        got = imap.excerpts(acc, folder, uids)
     except MailError:
-        return ""
-    except Exception:  # noqa: BLE001 - one mail that cannot be read never stops the check
-        log.exception("mail: text of %s/%s uid %s unreadable", acc.get("id"), folder, uid)
-        return ""
+        return out
+    except Exception:  # noqa: BLE001 - mails that cannot be read never stop the check
+        log.exception("mail: texts of %s/%s unreadable", acc.get("id"), folder)
+        return out
+    for u, m in got.items():
+        if u not in out:
+            continue
+        try:
+            out[u] = (m.get("text") or (_html_text(m["html"]) if m.get("html") else "") or "").strip()
+        except Exception:  # noqa: BLE001 - one mail that cannot be read never stops the check
+            log.exception("mail: text of %s/%s uid %s unreadable", acc.get("id"), folder, u)
+    return out
 
 
 def _hits(acc: dict, grant: dict, rows: list[dict]) -> list[dict]:
@@ -331,7 +343,7 @@ def poll_account(acc: dict, fire: bool = True) -> dict:
                     _again.add(acc["id"])
                     log.info("mail: %s/%s has more than %d new mails, the rest comes with the next check",
                              acc["id"], folder, MAX_NEW)
-            bodies: dict[int, str] = {}
+            need: list[int] = []
             turns: list[tuple[str, dict, list[dict]]] = []
             if not first and rows:
                 out["new"] += len(rows)
@@ -342,9 +354,10 @@ def poll_account(acc: dict, fire: bool = True) -> dict:
                     if not hit:
                         continue
                     for r in hit[:body_slots(acc, folder, hit)]:     # only the texts the turn has room for
-                        if int(r["uid"]) not in bodies:
-                            bodies[int(r["uid"])] = _body(acc, folder, int(r["uid"]))
+                        if int(r["uid"]) not in need:
+                            need.append(int(r["uid"]))
                     turns.append((path, grant, hit))
+            bodies = _bodies(acc, folder, need)
             _remember(acc["id"], folder, rows, {u: b[:SNIPPET] for u, b in bodies.items()})
             # the turns are written down (pending.json) and the position moved BEFORE any agent starts: a restart
             # in the middle never starts an agent twice with the same mails, and never loses the turns not started

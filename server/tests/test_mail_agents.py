@@ -181,6 +181,8 @@ def box(client, topic, smtp, monkeypatch):
                 "text": f"text of {uid}", "html": None, "attachments": [], "remote_images": False}
     monkeypatch.setattr(imap, "message", message)
     monkeypatch.setattr(imap, "excerpt", lambda acc, folder, uid, limit=0: message(acc, folder, uid, mark_seen=False))
+    monkeypatch.setattr(imap, "excerpts", lambda acc, folder, uids, limit=0: {u: imap.excerpt(acc, folder, u) for u in uids
+                                                                              if u in rows})
 
     def messages(acc, folder="INBOX", page=0, size=50, q=None, unread=False, flagged=False, senders=None):
         got = [dict(r) for r in rows.values() if access.sender_ok({"senders": senders or []}, r["from"]["email"], r["from_verified"])]
@@ -554,13 +556,9 @@ def test_one_unreadable_mail_never_blocks_the_check(client, box, monkeypatch):
     rows, uids = _poll_box(client, box, monkeypatch)
     fired = []
     monkeypatch.setattr(agents, "fire", lambda path, **kw: fired.append(kw) or {"started": True})
-    good = imap.excerpt
-
-    def excerpt(acc, folder, uid, limit=0):
-        if uid == 4:
-            raise LookupError("unknown encoding: x-bogus")          # anything the parser may still raise
-        return good(acc, folder, uid, limit)
-    monkeypatch.setattr(imap, "excerpt", excerpt)
+    good = imap.excerpts
+    monkeypatch.setattr(imap, "excerpts", lambda acc, folder, uids, limit=0:      # uid 4 cannot be read
+                        {u: b for u, b in good(acc, folder, uids).items() if u != 4})
     r = poll.poll_account(box["acc"])
     assert r["started"] == 1 and store.position("me-example", "INBOX")["last_uid"] == 5
     assert "UID: 4" in fired[0]["text"] and "text of 5" in fired[0]["text"]

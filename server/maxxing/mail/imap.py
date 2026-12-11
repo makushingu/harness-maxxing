@@ -1200,10 +1200,38 @@ def excerpt(acc: dict, folder: str, uid: int, limit: int = EXCERPT_BYTES) -> dic
     raw = next((x[1] for x in data if isinstance(x, tuple)), None)
     if raw is None:
         raise MailError("not_found", f"message {uid} not found (moved or deleted)")
+    return _excerpt_of(raw)
+
+
+def _excerpt_of(raw: bytes) -> dict:
     msg = _parse(raw)
     plain, html = _body_of(msg, "plain"), _body_of(msg, "html")
     return {"text": _part_text(plain) if plain is not None else None,
             "html": strip_blocks(_part_text(html)) if html is not None else None}
+
+
+def excerpts(acc: dict, folder: str, uids: list[int], limit: int = EXCERPT_BYTES) -> dict[int, dict]:
+    """excerpt() of several messages of a folder in one SELECT and one FETCH -> {uid: {text, html}}; a message gone
+    or that cannot be read is left out (the others are not held back by it)."""
+    uids = sorted({int(u) for u in uids})
+    if not uids:
+        return {}
+    with session(acc) as m:
+        _select(m, folder, readonly=True)
+        typ, data = m.uid("FETCH", ",".join(map(str, uids)), f"(UID BODY.PEEK[]<0.{int(limit)}>)")
+        _ok(typ, data, "FETCH")
+    out: dict[int, dict] = {}
+    for item in data:
+        if not isinstance(item, tuple):
+            continue
+        u = _UID.search(item[0])
+        if not u or int(u.group(1)) not in uids:
+            continue
+        try:
+            out[int(u.group(1))] = _excerpt_of(item[1] if isinstance(item[1], bytes) else b"")
+        except Exception:  # noqa: BLE001 - one mail the parser cannot read
+            pass
+    return out
 
 
 def attachment(acc: dict, folder: str, uid: int, index: int) -> tuple[str, str, bytes]:
