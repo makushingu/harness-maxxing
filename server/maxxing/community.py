@@ -218,10 +218,13 @@ class _Ordered:
     """`A.*B` on one line without the regex engine's backtracking, which is quadratic on a line full of A and no B
     (a 1 MB file of `atob(` took 12 s): for each pair, the earliest end of an A, then one search for a B after it."""
 
-    def __init__(self, *pairs: tuple[list[str], str]) -> None:
-        self.pairs = [([re.compile(a) for a in firsts], re.compile(then)) for firsts, then in pairs]
+    def __init__(self, *pairs: tuple[list[str], str], also: str = "", flags: int = 0) -> None:
+        self.pairs = [([re.compile(a, flags) for a in firsts], re.compile(then, flags)) for firsts, then in pairs]
+        self.also = re.compile(also, flags) if also else None      # a plain pattern tried as well
 
     def search(self, line: str) -> bool:
+        if self.also and self.also.search(line):
+            return True
         for firsts, then in self.pairs:
             ends = [m.end() for rx in firsts if (m := rx.search(line))]
             if ends and then.search(line, min(ends)):
@@ -242,11 +245,11 @@ _LINE_RULES: list[tuple[str, str, str, re.Pattern[str] | _Ordered]] = [
         r"|authorized_keys|\.netrc\b|\.aws/credentials|\.git-credentials|/etc/shadow|\.config/gh\b|vault\.json"
         r"|/var/lib/claude-maxxing|\.gnupg\b|\.kube/config|\.docker/config\.json")),
     ("secret-file", WARN, "refers to a .env file", re.compile(r"(?<![\w.])\.env\b(?![\w(])")),
-    ("download-run", DANGER, "downloads a script and runs it", re.compile(
-        r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"
+    ("download-run", DANGER, "downloads a script and runs it", _Ordered(
+        ([r"\b(?:iex|Invoke-Expression)\b"], r"DownloadString|Invoke-WebRequest|iwr"),
+        also=r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby)\b"
         r"|(?:(?:ba|z)?sh|python[0-9.]*|source|\.)\s+<\(\s*(?:curl|wget)"
-        r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)"
-        r"|\b(?:iex|Invoke-Expression)\b.*(?:DownloadString|Invoke-WebRequest|iwr)", re.I)),
+        r"|(?:(?:ba|z)?sh|python[0-9.]*)\s+-c\s+[\"']?\$\(\s*(?:curl|wget)", flags=re.I)),
     ("encoded-run", DANGER, "decodes text and runs it", _Ordered(
         ([r"b(?:64|32|85)decode", r"fromhex", r"atob\s*\(", r"base64\s+(?:-d|--decode|-D)\b", r"codecs\.decode",
           r"zlib\.decompress", r"Buffer\.from\([^)\n]*?base64"],      # lazy: the earliest end
