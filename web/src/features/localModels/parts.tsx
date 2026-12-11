@@ -261,7 +261,7 @@ export function Engines({ st }: { st: LocalModelsStatus }) {
                 </span>
                 {s.ok ? <Badge variant="success">{t('local.engines.models', { count: s.count })}</Badge> : <Badge variant="warning">{t('local.engines.down')}</Badge>}
                 {s.added && (
-                  <Button size="sm" variant="ghost" aria-label={t('local.engines.remove')} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>
+                  <Button size="sm" variant="ghost" aria-label={t('local.engines.remove')} disabled={save.isPending} onClick={() => save.mutate(st.backends!.filter((b) => b !== s.base))}><Trash2 /></Button>
                 )}
               </div>
             ))}

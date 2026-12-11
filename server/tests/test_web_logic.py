@@ -1595,3 +1595,11 @@ def test_a_base_group_saved_with_the_other_kind_shows_once_in_its_own_section(tm
                   "return m.resolveLayout([{id: 'features', title: '', kind: 'extensions', items: ['/x/a']}],"
                   " ['/files', '/git'], ['/x/a']).map((g) => [g.id, g.kind, g.items])")
     assert out == [["features", "features", ["/files", "/git"]], ["extensions", "extensions", ["/x/a"]]]
+
+
+def test_removing_two_added_machines_quickly_never_brings_the_first_one_back():
+    # each Remove sends the whole list read at the last load: a second click before the reload put the first one back
+    src = (WEB / "features" / "localModels" / "parts.tsx").read_text(encoding="utf-8")
+    engines = src[src.index("export function Engines"):src.index("export function Keys")]
+    remove = engines[engines.rindex("<Button", 0, engines.index("t('local.engines.remove')")):]
+    assert "disabled={save.isPending}" in remove[:remove.index("</Button>")]
