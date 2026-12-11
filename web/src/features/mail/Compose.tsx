@@ -208,12 +208,15 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
 
   /** The dialog is done with this message (sent, saved and closed, or thrown away): no copy stays in the browser. */
   const [open, setOpen] = React.useState(true)
+  const closing = React.useRef(0)
+  React.useEffect(() => () => window.clearTimeout(closing.current), [])
   const finish = () => {
     closed.current = true
     forgetCompose()
-    // the dialog plays its closing animation (sheet down / fade), then the page drops it
+    // the dialog plays its closing animation (sheet down / fade), then the page drops it; nothing is sent or saved
+    // again meanwhile (Ctrl+Enter still reaches the closing dialog)
     setOpen(false)
-    window.setTimeout(onClose, 200)
+    closing.current = window.setTimeout(onClose, 200)
   }
 
   // A draft saved by this dialog whose re-read failed (mailbox busy, network): its attachments are read now. Returns
@@ -256,7 +259,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   )
 
   const doSend = async () => {
-    if (inFlight.current || busy) return
+    if (closed.current || inFlight.current || busy) return
     setError(null)
     if (!recipients) return setError(t('mail.compose.noRecipient'))
     if (recipients > MAX_RECIPIENTS) return setError(t('mail.compose.tooMany', { max: MAX_RECIPIENTS }))
@@ -264,7 +267,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
     const sendText = t('mail.compose.send')
     if (unsure && !(await confirm({ title: sendText, description: t('mail.compose.resendConfirm'), confirmText: sendText }))) return
     if (!subject.trim() && !(await confirm({ title: t('mail.compose.noSubjectConfirm'), confirmText: sendText }))) return
-    if (inFlight.current) return
+    if (closed.current || inFlight.current) return
     inFlight.current = true
     hold()
     const sent = draft
@@ -300,7 +303,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
     )
   }
   const doSave = async (close: boolean) => {
-    if (inFlight.current || busy) return
+    if (closed.current || inFlight.current || busy) return
     setError(null)
     inFlight.current = true
     hold()
@@ -375,7 +378,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
     }
   }
   const tryClose = async () => {
-    if (busy || inFlight.current) return
+    if (closed.current || busy || inFlight.current) return
     if (dirty && !(await confirm({ title: t('mail.compose.discard'), description: t('mail.compose.discardConfirm'), confirmText: t('common.close') }))) return
     finish()
   }
