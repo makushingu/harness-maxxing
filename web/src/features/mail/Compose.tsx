@@ -45,11 +45,32 @@ const MAX_TOTAL = 25 * 1024 * 1024
 
 export const signatureBlock = (a: MailAccount | undefined) => (a?.signature?.trim() ? `\n\n-- \n${a.signature.trim()}` : '')
 
-const split = (s: string) =>
-  s
-    .split(/[,;\n]/)
-    .map((x) => x.trim())
-    .filter(Boolean)
+/** The addresses of a To / Cc / Bcc field: cut at a comma, a semicolon or a line break, but not inside a quoted name
+ *  or <...> (`"Doe, John" <j@x.com>` is one recipient). */
+const split = (s: string) => {
+  const out: string[] = []
+  let cur = ''
+  let quoted = false
+  let angle = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (quoted && c === '\\' && i + 1 < s.length) {
+      cur += c + s[++i]
+      continue
+    }
+    if (c === '"' && !angle) quoted = !quoted
+    else if (c === '<' && !quoted) angle = true
+    else if (c === '>' && !quoted) angle = false
+    else if (!quoted && !angle && (c === ',' || c === ';' || c === '\n')) {
+      out.push(cur)
+      cur = ''
+      continue
+    }
+    cur += c
+  }
+  out.push(cur)
+  return out.map((x) => x.trim()).filter(Boolean)
+}
 const join = (a: string[]) => a.join(', ')
 
 /** A file's key among the ones picked: removing one does not change the others' (their chip does not pop again). */
