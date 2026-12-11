@@ -184,10 +184,20 @@ def _slot(acc_id: str) -> _Slot:
         return _slots.setdefault(acc_id, _Slot())
 
 
+def _shut(conn: imaplib.IMAP4) -> None:
+    """Close the socket, never an error (already closed by a LOGOUT that went through: nothing to do)."""
+    with contextlib.suppress(Exception):
+        conn.shutdown()
+
+
 def _close(slot: _Slot) -> None:
     if slot.conn is not None:
-        with contextlib.suppress(Exception):
+        try:
             slot.conn.logout()
+        except Exception:  # noqa: BLE001 - imaplib's logout() leaves the socket open when LOGOUT fails
+            pass
+        finally:
+            _shut(slot.conn)
     slot.conn = None
 
 
@@ -240,6 +250,7 @@ def session(acc: dict) -> Iterator[imaplib.IMAP4]:
             try:
                 s.conn.noop()
             except Exception:  # noqa: BLE001 - dead connection: open a new one
+                _shut(s.conn)
                 s.conn = None
         if s.conn is None:
             try:
@@ -253,8 +264,7 @@ def session(acc: dict) -> Iterator[imaplib.IMAP4]:
         try:
             yield s.conn
         except (imaplib.IMAP4.abort, OSError) as e:
-            with contextlib.suppress(Exception):
-                s.conn.shutdown()
+            _shut(s.conn)
             s.conn = None
             if isinstance(e, TimeoutError):
                 s.down = (time.time() + DOWN_S, f"{acc['imap_host']} stopped answering (more than {TIMEOUT_S} s)")

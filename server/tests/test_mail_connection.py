@@ -415,3 +415,20 @@ def test_copies_reused_from_the_cache_are_not_pruned_right_after(mx, monkeypatch
     monkeypatch.setattr(mail_api.time, "time", lambda: later)
     mail_api._save_for_view("acc1", "INBOX", 9, [(1, "b.pdf", "application/pdf", b"pdf")], "<m9@b.co>")
     assert Path(out[1]).is_file()
+
+
+def test_a_connection_dropped_after_a_failed_logout_or_noop_closes_its_socket(acc, srv, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("broken pipe")
+    with imap.session(acc) as m:
+        old = m
+    monkeypatch.setattr(old, "logout", boom)
+    imap.forget(acc["id"])                                               # LOGOUT fails: the socket is closed anyway
+    assert old.sock.fileno() == -1
+    with imap.session(acc) as m:
+        old = m
+    monkeypatch.setattr(old, "noop", boom)
+    imap._slot(acc["id"]).used -= imap.CHECK_S + 1                       # checked before reuse: dead
+    with imap.session(acc) as m:
+        assert m is not old
+    assert old.sock.fileno() == -1
