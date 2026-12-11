@@ -73,10 +73,13 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
   const t = useT()
   const lang = useLang()
   const { data: m, isLoading, error } = useMailMessage(acc, folder, uid)
-  const [images, setImages] = React.useState(false)
+  // "Show images" is for this message only: kept with its address, so the next message never loads them, not even
+  // for one render
+  const here = `${acc}\n${folder}\n${uid}`
+  const [imagesFor, setImagesFor] = React.useState<string | null>(null)
+  const images = imagesFor === here
   const presenting = usePresentation()
   const mask = useMask()
-  React.useEffect(() => setImages(false), [uid, folder, acc])
   const [opening, setOpening] = React.useState<number | null>(null)
   React.useEffect(() => setOpening(null), [uid, folder, acc])
   /** All the attachments of the mail copied where the viewer reads them (one IMAP fetch), opened at `index`, ← / →
@@ -297,7 +300,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
             <div className="mx-unfold flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
               <ImageOff className="size-4 shrink-0" />
               <span className="flex-1">{t('mail.msg.imagesBlocked')}</span>
-              <Button size="sm" variant="outline" onClick={() => setImages(true)}>
+              <Button size="sm" variant="outline" onClick={() => setImagesFor(here)}>
                 {t('mail.msg.showImages')}
               </Button>
             </div>
@@ -307,7 +310,7 @@ export function MessageView({ acc, folder, uid, folders, currentRole, onBack, on
           <Sensitive block className="mx-5 mb-6 min-h-40">{null}</Sensitive>
         ) : m.html ? (
           <div className="mx-3 mb-3 flex min-h-[24rem] flex-1 overflow-hidden rounded-lg border bg-white">
-            <MailFrame key={`${uid}-${images}`} title={clean(m.subject) || 'message'} html={srcdoc(m.html, images)} />
+            <MailFrame key={`${acc}/${folder}/${uid}-${images}`} title={clean(m.subject) || 'message'} html={srcdoc(m.html, images)} />
           </div>
         ) : (
           <pre className="px-5 pb-6 font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">{m.text || t('mail.msg.empty')}</pre>
