@@ -402,6 +402,20 @@ def test_the_dkim_check_compares_the_key(ms, monkeypatch):
         assert checks.dns("example.com", "mail.example.com", None, "mx1", "AAABCCC")["dkim"]["ok"] is ok
 
 
+def test_the_spf_check_reads_records_as_receivers_do(monkeypatch):
+    for spf, ip, ok in (("v=spf1 +mx ~all", "203.0.113.7", True), ("v=spf1 MX -all", None, True),
+                        ("v=spf1 ip4:203.0.113.7/32 -all", "203.0.113.7", True),
+                        ("v=spf1 ip4:203.0.113.0/24 -all", "203.0.113.7", True),
+                        ("v=spf1 a ~all", "203.0.113.7", True),                      # the domain points here too
+                        ("v=spf1 A:mail.example.com ~all", None, True), ("v=spf1 mx:example.com ~all", None, True),
+                        ("v=spf1 -mx ~all", "203.0.113.7", False), ("v=spf1 ~a:mail.example.com -all", None, False),
+                        ("v=spf1 ip4:198.51.100.1 ~all", "203.0.113.7", False),
+                        ("v=spf1 ip4:None ~all", None, False), ("v=spf1 a ~all", "198.51.100.1", False)):
+        monkeypatch.setattr(checks, "_q", lambda c, name, rtype: ["203.0.113.7"] if rtype == "A" else [])
+        monkeypatch.setattr(checks, "_txt", lambda c, name, spf=spf: [spf] if name == "example.com" else [])
+        assert checks.dns("example.com", "mail.example.com", ip, "mx1")["spf"]["ok"] is ok, (spf, ip)
+
+
 def test_the_zone_file_cuts_long_txt_records(ms):
     from maxxing import cmd_mailserver
     mailserver.install("example.com")

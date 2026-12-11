@@ -64,6 +64,31 @@ def _dkim_p(record: str) -> str:
     return ""
 
 
+def spf_covers(record: str, domain: str, host: str, ip: str | None, a_of=lambda name: []) -> bool:
+    """Does this SPF record let the server send? A pass term (no qualifier or +, any case) among: mx (of the domain),
+    a (of the mail name, or of a name whose A records hold the server's address: a_of(name)), ip4 holding the address.
+    include: and redirect= are not followed (the record the page gives never needs them)."""
+    for term in record.lower().split()[1:]:
+        if term[:1] in "-~?":
+            continue
+        base = term.lstrip("+").split("/", 1)[0]
+        mech, _, target = base.partition(":")
+        target = target.rstrip(".")
+        if mech == "mx" and target in ("", domain):
+            return True
+        if mech == "a":
+            name = target or domain
+            if name == host or (ip and ip in a_of(name)):
+                return True
+        if mech == "ip4" and ip and target:
+            try:
+                if ipaddress.ip_address(ip) in ipaddress.ip_network(term.lstrip("+")[4:], strict=False):
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
 def dns(domain: str, host: str, ip: str | None, selector: str, dkim_key: str = "") -> dict[str, dict]:
     """{a, mx, spf, dkim, dmarc: {ok, found}}: is each record of the domain published as the server needs it?
     dkim_key: the public key the server signs with (a record with another key fails). ok None = DNS could not be read."""
@@ -75,7 +100,7 @@ def dns(domain: str, host: str, ip: str | None, selector: str, dkim_key: str = "
             mx = sorted({m.split()[-1].rstrip(".").lower() for m in _q(c, domain, "MX")})
             out["mx"] = {"ok": host in mx, "found": ", ".join(mx)}
             spf = [t for t in _txt(c, domain) if t.lower().startswith("v=spf1")]
-            ok = len(spf) == 1 and any(k in spf[0].split() for k in ("mx", f"a:{host}", f"ip4:{ip}"))
+            ok = len(spf) == 1 and spf_covers(spf[0], domain, host, ip, lambda n: a if n == host else _q(c, n, "A"))
             out["spf"] = {"ok": ok, "found": " | ".join(spf)}
             dk = [t for t in _txt(c, f"{selector}._domainkey.{domain}") if "p=" in t]
             out["dkim"] = {"ok": bool(dk) and (not dkim_key or any(_dkim_p(t) == dkim_key for t in dk)),
