@@ -8,6 +8,7 @@ import { PDF_PAGE_WIDTHS, pdfPageUrl } from '@/lib/queries/files'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
+import { pdfWindow } from './pdfWindow'
 
 const ZOOMS = [1, 1.5, 2, 3, 4]
 const MAX_ZOOM = 4
@@ -211,15 +212,21 @@ export function PdfPages({
 
   const need = width * sharp * Math.min(window.devicePixelRatio || 1, 3)
   const w = PDF_PAGE_WIDTHS.find((x) => x >= need * 0.9) ?? PDF_PAGE_WIDTHS[PDF_PAGE_WIDTHS.length - 1]
-  const list = React.useMemo(() => Array.from({ length: pages }, (_, i) => i + 1), [pages])
+  const { first, last } = pdfWindow(pages, page)
+  const list = React.useMemo(() => Array.from({ length: last - first + 1 }, (_, i) => first + i), [first, last])
+  // the pages not built keep their place: k pages of the usual shape and the k - 1 gaps between them
+  const space = (k: number) =>
+    k > 0 && <div aria-hidden style={{ aspectRatio: `1 / ${k * ratio}`, marginBottom: `calc(${k - 1} * var(--pg))` }} />
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', className)} data-testid="pdf-pages">
       <div ref={box} className="min-h-0 flex-1 overflow-auto overscroll-contain bg-sunken" data-zoomed={zoom > 1.01 ? '' : undefined} data-testid="pdf-scroll">
-        <div className="mx-auto grid gap-2 p-2 md:gap-3 md:p-4" style={{ width: `${zoom * 100}%`, maxWidth: PAGE_MAX * zoom }}>
+        <div className="mx-auto grid gap-(--pg) p-2 [--pg:0.5rem] md:p-4 md:[--pg:0.75rem]" style={{ width: `${zoom * 100}%`, maxWidth: PAGE_MAX * zoom }}>
+          {space(first - 1)}
           {list.map((n) => (
             <Page key={n} path={path} n={n} w={w} version={version} ratio={ratio} root={box} />
           ))}
+          {space(pages - last)}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1 md:px-3">

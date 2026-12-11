@@ -1625,3 +1625,18 @@ def test_asking_about_removed_then_added_diff_lines_quotes_a_range_of_one_number
         const removed = Array.from({ length: 10 }, (_, i) => del(40 + i))
         return [m.lineRange([...removed, add(30), add(31)]), m.lineRange(removed), m.lineRange([add(7)]), m.lineRange([])]""")
     assert out == ["30-31", "40-49", "7", ""]
+
+
+def test_a_pdf_of_tens_of_thousands_of_pages_builds_only_the_pages_around_the_one_on_screen(tmp_path):
+    # one box per page of a 50,000-page file: 15 s and 500 MB before the first page showed on a phone
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        return [m.pdfWindow(20, 1), m.pdfWindow(50000, 1), m.pdfWindow(50000, 25000), m.pdfWindow(50000, 50000),
+                m.PDF_WINDOW]""")
+    span = out[-1]
+    assert out[0] == {"first": 1, "last": 20}
+    assert out[1] == {"first": 1, "last": 2 * span + 1}
+    assert out[2] == {"first": 25000 - span, "last": 25000 + span}
+    assert out[3] == {"first": 50000 - 2 * span, "last": 50000} and span <= 50
+    src = (WEB / "features" / "files" / "pdfPages.tsx").read_text(encoding="utf-8")
+    assert "pdfWindow(pages, page)" in src and "Array.from({ length: pages }" not in src
+    assert "{space(first - 1)}" in src and "{space(pages - last)}" in src
