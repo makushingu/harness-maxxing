@@ -325,6 +325,18 @@ def test_a_non_ascii_text_is_announced_as_8bit_or_sent_as_7bit(acc, srv, mk, eig
     assert b"Content-Transfer-Encoding: 8bit" in sent["raw"]
 
 
+@pytest.mark.parametrize("eight", [True, False])
+def test_an_accented_account_name_still_announces_8bit_or_sends_7bit(acc, srv, mk, eight):
+    s = mk(eight=eight)
+    send.send({**_on(acc, s), "name": "José Müller"}, {"to": ["a@x.org"], "subject": "s", "text": "Grüße aus München\n"})
+    [raw] = s.messages
+    if eight:                                               # the name in From is not the envelope: still 8BITMIME
+        assert "BODY=8BITMIME" in s.mail_from
+    else:
+        assert "BODY=8BITMIME" not in s.mail_from and raw.isascii()
+    assert _p(raw).get_body(("plain",)).get_content().replace("\r\n", "\n") == "Grüße aus München\n"
+
+
 # ---------------------------------------------------------------- forward of many attachments, huge quote
 
 def _many(srv, n: int) -> int:
