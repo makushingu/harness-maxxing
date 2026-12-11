@@ -152,10 +152,21 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
 
   const err = (add.error || update.error) as Error | null
   const note = editing ? null : providerNote(f.address, detected, f.imap_host)
-  const busy = add.isPending || update.isPending
+  const saving = add.isPending || update.isPending
+  // the server settings are still being looked up: nothing to sign in to yet
+  const busy = saving || detect.isPending
 
-  const submit = (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (busy) return
+    if (!f.imap_host.trim() || !f.smtp_host.trim()) {
+      // no server (not found, or not typed): the server fields open and the browser points at the empty one
+      const form = e.currentTarget
+      setServers(true)
+      setF((x) => ({ ...x, imap_host: x.imap_host.trim(), smtp_host: x.smtp_host.trim() }))
+      requestAnimationFrame(() => form.reportValidity())
+      return
+    }
     const imapPort = portNumber(f.imap_port), smtpPort = portNumber(f.smtp_port)
     if (imapPort === null || smtpPort === null) {     // never replaced by a default its security does not match
       toast.error(t('mail.acc.badPort'))
@@ -353,7 +364,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
                 {t('common.cancel')}
               </Button>
               <Button type="submit" loading={busy}>
-                {busy ? t('mail.acc.testing') : editing ? t('common.save') : t('mail.acc.add')}
+                {saving ? t('mail.acc.testing') : editing ? t('common.save') : t('mail.acc.add')}
               </Button>
             </div>
           </DialogFooter>
