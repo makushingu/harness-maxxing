@@ -336,7 +336,7 @@ one action). Harness creates them from a session; the definition is JSON (see th
 | `maxxing mail move UID... --to FOLDER` / `mkdir NAME [--parent F]` | move / create a folder |
 | `maxxing mail attachment UID INDEX OUT [--force]` | save an attachment: into a folder under its name (`name (2).pdf` when taken), or as the file OUT (replaced only with `--force`) |
 | `maxxing mail write [--to A,B] [--cc ..] [--bcc ..] [-s SUBJECT] [--reply UID\|--reply-all UID\|--forward UID] [--attach FILE]... [--send] < body.txt` | write a message: saved as a **draft** for you to check and send, or sent with `--send` |
-| `maxxing mail refresh [-a A]` | check the mailboxes now (new mail starts the agents watching them; from an agent's run: asks the server for a check) |
+| `maxxing mail refresh [-a A]` | check the mailboxes now (new mail starts the agents watching them; from an agent's run: asks the server for a check; exit code 1 when a check failed) |
 | `maxxing mail outbox [-a A]` | messages written by agents waiting for your OK (an agent sees its own) |
 | `maxxing mailserver status [--json]` | your own mail server: services, receiving, how mail is sent, domains and their DNS |
 | `maxxing mailserver install DOMAIN [--host mail.DOMAIN] [--replace]` | install it for a domain (Debian / Ubuntu, as root); `--replace` takes over mail programs already there |

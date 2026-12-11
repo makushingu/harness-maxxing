@@ -521,7 +521,7 @@ def _handler(a) -> int:
                                             "a check is already running" if r.get("skipped") else
                                             f"{r['new']} new, {r['started']} agent run(s) started" if r["ok"]
                                             else f"error: {r.get('error')}"))
-            return 0
+            return 0 if all(r.get("ok") for r in res) else 1        # a script or a cron sees a failed check
         g: dict | None = None
         if guard:
             acc, g = guard.account(a.account)

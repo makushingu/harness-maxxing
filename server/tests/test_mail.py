@@ -313,3 +313,13 @@ def test_the_cache_keeps_mail_by_arrival_not_by_its_date_header(mx, monkeypatch)
     store.remember("a", "INBOX", [{"uid": 5, "subject": "no internaldate", "date": 4_070_908_800.0}])
     assert [r["subject"] for r in store.recent(["a"])][0] == "no internaldate"     # its Date: capped at when it was seen
     assert [r["subject"] for r in store.recent(["a"], before=now - 96.5)] == ["real 3"]          # real 2 pruned
+
+
+def test_cli_refresh_fails_when_a_check_failed(acc, monkeypatch, capsys):
+    from maxxing import cli
+    from maxxing.mail import poll
+    res = {"account": acc["id"], "ok": False, "error": "login refused", "new": 0, "started": 0}
+    monkeypatch.setattr(poll, "poll_account", lambda a: res)
+    assert cli.main(["mail", "refresh"]) == 1 and "error: login refused" in capsys.readouterr().out
+    res.update(ok=True)
+    assert cli.main(["mail", "refresh"]) == 0
