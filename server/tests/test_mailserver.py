@@ -283,6 +283,7 @@ def test_api(ms, client):
     assert "hi@example.com" in [a["source"] for a in client.get("/api/mailserver/aliases").json()]
     assert client.delete("/api/mailserver/aliases/hi@example.com").json() == {"ok": True}
     assert client.put("/api/mailserver/relay", json={"host": "smtp.relay.example"}).status_code in (404, 405)
+    assert client.post("/api/mailserver/refresh").json()["needs_refresh"] is False
     assert client.get("/api/mailserver/queue").json() == [] and client.get("/api/mailserver/logs").json() == {"logs": "", "events": []}
     assert client.post("/api/mailserver/domains", json={"name": "example.org"}).json()["name"] == "example.org"
     assert client.delete("/api/mailserver/domains/example.org").json() == {"ok": True}
@@ -487,6 +488,29 @@ def test_behind_a_cloud_address_translation_the_public_address_is_found(monkeypa
     assert checks.public_ipv4() == "93.184.216.34"
 
 
+def test_refresh_waits_for_a_change_of_the_maps(ms, monkeypatch):
+    import threading
+    mailserver.install("example.com")
+    inside, order = threading.Event(), []
+    real = system.link_cert
+
+    def slow(host):
+        order.append("refresh")
+        inside.set()
+        import time
+        time.sleep(0.3)
+        order.append("refresh done")
+        return real(host)
+    monkeypatch.setattr(system, "link_cert", slow)
+    t = threading.Thread(target=mailserver.refresh)
+    t.start()
+    inside.wait(5)
+    store.apply(reload=False)                                            # waits for refresh() to finish
+    order.append("apply")
+    t.join()
+    assert order == ["refresh", "refresh done", "apply"]
+
+
 def test_changes_at_the_same_time_never_break_the_maps(ms):
     from concurrent.futures import ThreadPoolExecutor
     mailserver.install("example.com")
@@ -521,7 +545,12 @@ def test_the_configuration_is_written_again_when_harness_or_dovecot_changes(ms, 
     main.write_text("# an old version\n")
     assert mailserver.refresh()["rewritten"] is False and main.read_text() == "# an old version\n"
     monkeypatch.setattr(system, "dovecot_version", lambda: (2, 4))   # a release upgrade brought Dovecot 2.4
-    assert mailserver.status()["installed"] and "myhostname = mail.example.com" in main.read_text()
+    restarts = []
+    monkeypatch.setattr(system, "start", lambda: restarts.append(1))
+    st = mailserver.status()                                         # the page only says so: it asks every 30 s
+    assert st["needs_refresh"] is True and main.read_text() == "# an old version\n" and not restarts
+    assert mailserver.refresh()["rewritten"] is True and restarts == [1]
+    assert mailserver.status()["needs_refresh"] is False and "myhostname = mail.example.com" in main.read_text()
     assert "dovecot_config_version" in (system.etc() / "dovecot" / "dovecot.conf").read_text()
     assert mailserver.refresh()["rewritten"] is False
 

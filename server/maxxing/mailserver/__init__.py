@@ -60,8 +60,9 @@ def status() -> dict:
         return {"installed": False, "unsupported": system.unsupported(), "reason": system.unsupported_reason(),
                 "public": bool(checks.public_ipv4()), "unfinished": store.installed()}
     host = store.host()
-    if store.setting("rendered") != system.signature():  # Harness or Dovecot changed: the files are written again
-        refresh()
+    # Harness or Dovecot changed: the files are written again by refresh() (the daily timer, the CLI, the page's
+    # button), never here: the page asks every 30 s, from several tabs
+    stale = store.setting("rendered") != system.signature()
     cert = system.link_cert(host)
     if cert["changed"]:                                   # Caddy got the certificate since the last look
         system.reload("postfix")
@@ -87,7 +88,7 @@ def status() -> dict:
             "sending": {"mode": mode, "outbound25": sending.get("outbound25"), "ptr": sending.get("ptr"),
                         "checked": sending.get("checked")},
             "receiving": {"public": None, "ports": None, "last": None, "checked": None, **(last.get("receiving") or {})},
-            "queue": len(system.queue()), "domains": domains, "connection": connection()}
+            "queue": len(system.queue()), "domains": domains, "connection": connection(), "needs_refresh": stale}
 
 
 def install(domain: str, host: str | None = None, replace: bool = False) -> dict:
@@ -173,17 +174,18 @@ def refresh() -> dict:
     """Run every day (and by `maxxing mailserver refresh`): point to the certificate Caddy holds now, and write the
     configuration again when Dovecot or Harness changed since. {certificate, rewritten}."""
     _need()
-    host = store.host()
-    rewritten = store.setting("rendered") != system.signature()
-    if rewritten:
-        system.render(host)
-        system.start()
-        system.install_timer()
-        store.set_setting("rendered", system.signature())
-    cert = system.link_cert(host)
-    if cert["changed"] or not rewritten:                  # a renewed certificate is read again
-        system.reload("postfix")
-        system.reload("dovecot")
+    with store.lock():                                    # one at a time: the page, the CLI and the timer
+        host = store.host()
+        rewritten = store.setting("rendered") != system.signature()
+        if rewritten:
+            system.render(host)
+            system.start()
+            system.install_timer()
+            store.set_setting("rendered", system.signature())
+        cert = system.link_cert(host)
+        if cert["changed"] or not rewritten:              # a renewed certificate is read again
+            system.reload("postfix")
+            system.reload("dovecot")
     return {"certificate": "valid" if cert["real"] else "temporary", "rewritten": rewritten}
 
 

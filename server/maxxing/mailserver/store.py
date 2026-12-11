@@ -7,6 +7,7 @@ certs/, www/. It is outside the state folder because the mail daemons, which run
 from __future__ import annotations
 
 import base64
+import contextlib
 import fcntl
 import os
 import re
@@ -386,12 +387,34 @@ def _drop_relay() -> dict[str, str]:
             "smtp_tls_security_level": "may"}
 
 
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def lock():
+    """One change of the files at a time, across threads and processes (the page, the CLI, the daily timer).
+    Re-entrant within a thread (refresh() writes the maps under it)."""
+    if getattr(_held, "n", 0):
+        _held.n += 1
+        try:
+            yield
+        finally:
+            _held.n -= 1
+        return
+    etc().mkdir(parents=True, exist_ok=True)
+    with open(etc() / ".apply.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        _held.n = 1
+        try:
+            yield
+        finally:
+            _held.n = 0
+
+
 def apply(reload: bool = True) -> dict:
     """Write the maps from the database and tell the daemons that read them. {postfix, dkim}: what changed.
     One at a time, across processes too (the page and the CLI): else the older maps could be written last."""
-    etc().mkdir(parents=True, exist_ok=True)
-    with open(etc() / ".apply.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with lock():
         return _apply(reload)
 
 

@@ -66,6 +66,13 @@ async def post_install(body: InstallIn):
         return await _run(mailserver.install, body.domain, body.host)
 
 
+@router.post("/refresh", dependencies=[Depends(_installed)])
+async def post_refresh():
+    """Write the configuration again (after an upgrade of Harness or Dovecot) and read the certificate again."""
+    await _run(mailserver.refresh)
+    return await _run(mailserver.status)
+
+
 @router.post("/checks")
 async def post_checks(domain: Optional[str] = None):
     """Check now: `?domain=` the DNS of that domain (1-2 s); without, every domain and sending (about 10 s)."""

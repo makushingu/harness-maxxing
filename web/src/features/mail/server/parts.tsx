@@ -29,6 +29,7 @@ export type Status = {
   receiving: { public: boolean | null; ports: Record<string, boolean> | null; last: { at: string; from: string } | null; checked: number | null }
   queue: number
   domains: Domain[]
+  needs_refresh?: boolean
 }
 export type Box = { address: string; domain: string; name: string; used_mb: number; created: number }
 export type Shown = { address: string; password: string }

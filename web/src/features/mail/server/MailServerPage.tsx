@@ -287,8 +287,21 @@ function Advice({ s, go }: { s: Status; go: (id: Section) => void }) {
   const problem = receivingProblem(s)
   const { mode, ptr } = s.sending
   const pending = s.domains.filter((d) => d.ok !== true)
+  const qc = useQueryClient()
+  const refresh = useMutation({
+    mutationFn: () => api.post<Status>('/api/mailserver/refresh'),
+    onSuccess: (n) => qc.setQueryData(K, n),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const test = <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending} data-testid="mailsrv-check-sending">{check.isPending ? <Spinner /> : <RefreshCw />} {t('mail.srv.send.test')}</Button>
   const items: React.ReactNode[] = []
+  if (s.needs_refresh) {
+    items.push(
+      <Notice key="refresh" testid="mailsrv-todo-refresh" title={t('mail.srv.reco.refresh')} why={t('mail.srv.reco.refreshWhy')}>
+        <div><Button size="sm" variant="outline" onClick={() => refresh.mutate()} disabled={refresh.isPending} data-testid="mailsrv-refresh">{refresh.isPending ? <Spinner /> : <RefreshCw />} {t('mail.srv.reco.refreshGo')}</Button></div>
+      </Notice>,
+    )
+  }
   if (problem === 'down') items.push(<Notice key="down" tone="bad" testid="mailsrv-todo-down" title={t('mail.srv.reco.down')} why={t('mail.srv.todo.downWhy')}><div><Button size="sm" variant="outline" onClick={() => go('settings')}>{t('mail.srv.recv.openLog')}</Button></div></Notice>)
   if (problem === 'private') items.push(<Notice key="private" tone="bad" testid="mailsrv-private" title={t('mail.srv.reco.private')} why={t('mail.srv.recv.privateWhy')} />)
   if (problem === 'ports') items.push(<Notice key="ports" tone="bad" testid="mailsrv-ports" title={t('mail.srv.reco.ports')} why={t('mail.srv.recv.closedWhy')}><div><Button size="sm" variant="outline" onClick={() => go('settings')}>{t('mail.srv.recv.openLog')}</Button></div></Notice>)
