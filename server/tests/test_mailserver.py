@@ -175,6 +175,7 @@ def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
     with pytest.raises(store.MailServerError) as e:
         mailserver.check("example.org")
     assert e.value.code == "not_found"
+    assert mailserver.check("Example.COM.")["domains"][0]["checked"]   # as typed, or as read in a mail address
 
 
 def test_a_mailbox_is_on_the_email_page_with_its_password(ms):

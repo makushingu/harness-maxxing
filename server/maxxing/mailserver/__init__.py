@@ -222,6 +222,7 @@ def check(domain: str | None = None) -> dict:
     Returns status()."""
     from ..infra import providers
     _need()
+    domain = store.clean_domain(domain) if domain else None
     host = store.host()
     public = checks.public_ipv4()
     ip = public or _last().get("ip")
