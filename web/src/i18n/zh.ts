@@ -247,6 +247,7 @@ export const zh: Record<keyof typeof en, string> = {
   "sessions.result.costTotal": "本会话 {count} 个回合按 Anthropic API 价格计算的费用（由 Claude Code 计算）。",
   "sessions.result.costEstimate": "使用 Claude 订阅登录时不会计费：这里只显示用量。",
   "sessions.result.costBilled": "使用 API 密钥登录时，费用会计入你的 Anthropic 账户。",
+  "sessions.result.stopped": "在结束前已停止",
   "sessions.result.costTurnAny": "本次回答的费用。",
   "sessions.result.costTotalAny": "本会话 {count} 个回合的费用。",
   "sessions.result.costReported": "由引擎给出：由其模型的提供商计费。",

@@ -247,6 +247,7 @@ export const it: Record<keyof typeof en, string> = {
   "sessions.result.costTotal": "Costo di questa sessione su {count} turni ai prezzi dell’API Anthropic (calcolato da Claude Code).",
   "sessions.result.costEstimate": "Con l’accesso tramite abbonamento Claude non viene fatturato: indica solo il consumo.",
   "sessions.result.costBilled": "Con l’accesso tramite chiave API viene fatturato sul tuo account Anthropic.",
+  "sessions.result.stopped": "Interrotto prima della fine",
   "sessions.result.costTurnAny": "Costo di questa risposta.",
   "sessions.result.costTotalAny": "Costo di questa sessione su {count} turni.",
   "sessions.result.costReported": "Come indicato dal motore: fatturato dal fornitore del suo modello.",

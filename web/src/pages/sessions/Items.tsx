@@ -1008,7 +1008,7 @@ function ResultRow({ ev, changes, stopped }: { ev: Extract<Item, { kind: 'result
       {ev.ok && !stopped ? (
         <Check className="size-3 text-success" />
       ) : (
-        <AlertTriangle className="size-3 text-destructive" aria-label={stopped ? t('msg.st.stopped') : undefined} data-stopped={stopped || undefined} />
+        <AlertTriangle className="size-3 text-destructive" aria-label={stopped ? t('sessions.result.stopped') : undefined} data-stopped={stopped || undefined} />
       )}
       {[
         ev.model && show('model') ? part('m', t('sessions.result.modelTip'), modelLabel(ev.model, models)) : null,

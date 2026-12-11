@@ -250,6 +250,7 @@ export const en = {
   'sessions.result.costTotal': 'Cost of this session over {count} turns at Anthropic API prices (computed by Claude Code).',
   'sessions.result.costEstimate': 'Signed in with a Claude subscription, it is not billed: it only shows how much was used.',
   'sessions.result.costBilled': 'Signed in with an API key, it is billed to your Anthropic account.',
+  'sessions.result.stopped': 'Stopped before the end',
   'sessions.result.costTurnAny': 'Cost of this answer.',
   'sessions.result.costTotalAny': 'Cost of this session over {count} turns.',
   'sessions.result.costReported': 'As said by the engine: billed by the provider of its model.',

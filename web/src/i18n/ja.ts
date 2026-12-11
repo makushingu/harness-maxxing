@@ -247,6 +247,7 @@ export const ja: Record<keyof typeof en, string> = {
   "sessions.result.costTotal": "Anthropic APIの料金で計算した、{count}ターン分のこのセッションのコストです（Claude Codeによる計算）。",
   "sessions.result.costEstimate": "Claudeのサブスクリプションでサインインしている場合は課金されません。使用量の目安として表示されます。",
   "sessions.result.costBilled": "APIキーでサインインしている場合は、Anthropicアカウントに課金されます。",
+  "sessions.result.stopped": "完了前に停止しました",
   "sessions.result.costTurnAny": "この回答のコスト。",
   "sessions.result.costTotalAny": "このセッションの{count}ターン分のコスト。",
   "sessions.result.costReported": "エンジンの報告値です。モデルの提供元から請求されます。",

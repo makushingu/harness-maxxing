@@ -247,6 +247,7 @@ export const de: Record<keyof typeof en, string> = {
   "sessions.result.costTotal": "Kosten dieser Sitzung über {count} Durchläufe zu Anthropic-API-Preisen (von Claude Code berechnet).",
   "sessions.result.costEstimate": "Bei Anmeldung mit einem Claude-Abo wird nichts abgerechnet: Es zeigt nur den Verbrauch.",
   "sessions.result.costBilled": "Bei Anmeldung mit einem API-Schlüssel wird es deinem Anthropic-Konto berechnet.",
+  "sessions.result.stopped": "Vor dem Ende angehalten",
   "sessions.result.costTurnAny": "Kosten dieser Antwort.",
   "sessions.result.costTotalAny": "Kosten dieser Sitzung über {count} Durchläufe.",
   "sessions.result.costReported": "Laut Engine: vom Anbieter ihres Modells abgerechnet.",
