@@ -429,7 +429,12 @@ export default function MailPage() {
   const [q, setQ] = React.useState('')
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState<Filter>('all')
-  const [page, setPage] = React.useState(0)
+  // the page belongs to one list (mailbox, folder, filter, search): another list starts on its first page in the same
+  // render, never fetching the old page number of the new folder first
+  const scope = `${acc?.id}|${folder}|${filter}|${query}`
+  const [paged, setPaged] = React.useState({ scope, page: 0 })
+  const page = paged.scope === scope ? paged.page : 0
+  const setPage = (fn: (p: number) => number) => setPaged((s) => ({ scope, page: fn(s.scope === scope ? s.page : 0) }))
   const [checked, setChecked] = React.useState<Set<number>>(new Set())
   const [dialog, setDialog] = React.useState<'add' | 'edit' | null>(null)
   const [compose, setCompose] = React.useState<ComposeInit | null>(null)
@@ -463,12 +468,8 @@ export default function MailPage() {
     if (next.m !== undefined) (next.m ? p.set('m', String(next.m)) : p.delete('m'))
     setParams(p, { replace: next.m === undefined })
   }
-  React.useEffect(() => {
-    setPage(0)
-    setChecked(new Set())
-  }, [acc?.id, folder, query, filter])
-  // another page, or mails gone from the list after a refresh: nothing hidden stays selected for a bulk action
-  React.useEffect(() => setChecked(new Set()), [page])
+  // another list or page, or mails gone from the list after a refresh: nothing hidden stays selected for a bulk action
+  React.useEffect(() => setChecked(new Set()), [acc?.id, folder, query, filter, page])
   const rows = React.useMemo(() => msgs.data?.messages || [], [msgs.data])
   React.useEffect(() => {
     setChecked((s) => {
