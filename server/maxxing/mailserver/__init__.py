@@ -321,6 +321,7 @@ def set_password(address: str, password: str | None = None) -> dict:
     _need()
     pw = password or store.new_password()
     box = store.set_password(address, pw)
+    system.kick(box["address"])                           # signed in with the old password: signed out
     acc = _account_of(box["address"])
     if acc:
         vault.put(mail.password_key(acc["id"]), pw, expose=False)
@@ -338,6 +339,7 @@ def delete_mailbox(address: str, purge: bool = False) -> None:
     from .. import mail
     _need()
     store.remove_mailbox(address, purge)
+    system.kick((address or "").strip().lower())
     acc = _account_of((address or "").strip().lower())
     if acc:
         mail.delete_account(acc["id"])

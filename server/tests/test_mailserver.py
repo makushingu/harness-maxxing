@@ -190,6 +190,16 @@ def test_a_mailbox_is_on_the_email_page_with_its_password(ms):
     assert not mail.list_accounts() and store.list_mailboxes() == []
 
 
+def test_a_new_password_or_a_removed_mailbox_signs_its_apps_out(ms, monkeypatch):
+    mailserver.install("example.com")
+    mailserver.create_mailbox("ann@example.com", password="a-long-password")
+    ran = []
+    monkeypatch.setattr(system, "_sh", lambda *cmd, **k: ran.append(" ".join(cmd)) or (75, "no such user"))
+    mailserver.set_password("ann@example.com")
+    mailserver.delete_mailbox("Ann@example.com")
+    assert [c for c in ran if c.startswith("doveadm")] == ["doveadm kick ann@example.com"] * 2
+
+
 def test_domains(ms):
     mailserver.install("example.com")
     mailserver.add_domain("example.org")

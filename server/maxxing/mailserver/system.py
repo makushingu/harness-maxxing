@@ -364,6 +364,12 @@ def restart(service: str) -> None:
     _sh("systemctl", "restart", service, timeout=120)
 
 
+def kick(user: str) -> None:
+    """Close the IMAP sessions of a mailbox (after a new password or its removal): an app already signed in would
+    else go on reading it. Errors are ignored (nobody connected, Dovecot stopped)."""
+    _sh("doveadm", "kick", user, timeout=30)
+
+
 def services() -> dict[str, bool]:
     if dry():
         return {s: True for s in SERVICES}
