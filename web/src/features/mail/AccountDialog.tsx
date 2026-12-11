@@ -205,7 +205,11 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
               disabled={editing}
               autoComplete="off"
               placeholder="contact@example.com"
-              onChange={(e) => set('address', e.target.value)}
+              // the user name prefilled with the address follows it while it was not changed by hand
+              onChange={(e) => {
+                const v = e.target.value
+                setF((x) => ({ ...x, address: v, username: x.username && x.username === x.address ? v : x.username }))
+              }}
               onBlur={runDetect}
               required
             />
