@@ -96,11 +96,11 @@ def _safe_name(name: str, default: str) -> str:
 
 def _unique(p: Path) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
-    if not p.exists():
+    if not os.path.lexists(p):                     # a dangling link is taken: writing through it lands elsewhere
         return p
     for k in range(2, 1000):
         q = p.with_name(f"{p.stem}-{k}{p.suffix}")
-        if not q.exists():
+        if not os.path.lexists(q):
             return q
     return p.with_name(f"{p.stem}-{secrets.token_hex(3)}{p.suffix}")
 

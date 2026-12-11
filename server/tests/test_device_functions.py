@@ -517,6 +517,27 @@ def test_a_malformed_device_answer_ends_the_render_with_an_error_line(monkeypatc
     assert not (proj / "out" / "video.mp4").exists()
 
 
+def test_a_video_the_device_sends_only_in_part_ends_the_render_with_an_error(monkeypatch, tmp_path):
+    proj = _video_proj(tmp_path)
+    data = base64.b64encode(b"MP4").decode()
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 10, "data": data if msg["offset"] == 0 else ""})
+    assert lines[-1] == "error the device sent 3 of 10 bytes of the video", lines
+    assert not (proj / "out" / "video.mp4").exists()
+
+
+def test_a_link_at_the_name_of_the_partial_video_is_never_written_through(monkeypatch, tmp_path):
+    proj = _video_proj(tmp_path)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    (proj / "out").mkdir()
+    (proj / "out" / ".video.mp4.part").symlink_to(victim)   # planted by a cloned project
+    data = base64.b64encode(b"MP4").decode()
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": 3, "data": data})
+    assert lines[-1].startswith("done "), lines
+    assert victim.read_text() == "keep me"
+    assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" and not (proj / "out" / "video.mp4").is_symlink()
+
+
 def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
     import asyncio
     import os

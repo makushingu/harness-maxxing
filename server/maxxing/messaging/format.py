@@ -95,6 +95,9 @@ def convert(md: str, flavour: str) -> str:
                 if flavour != "plain":
                     out.append("```")
             else:
+                if flavour != "plain" and ln.lstrip().startswith("```"):   # inside the ``` it is reopened as: no closer
+                    cut = ln.index("`") + 1
+                    ln = ln[:cut] + "\u200b" + ln[cut:]
                 out.append(_esc(ln, flavour))
             k += 1
             continue
