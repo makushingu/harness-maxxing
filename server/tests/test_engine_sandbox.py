@@ -393,6 +393,34 @@ def test_what_does_not_exist_yet_cannot_be_planted_for_a_later_session(mx):
     assert not (topic / "agents" / "bot" / "agent.json").exists()
 
 
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_two_walled_turns_at_once_keep_a_startup_file_missing_until_both_end(mx):
+    """Turn A keeps codex-home/AGENTS.md missing with an empty mount point; turn B, started meanwhile, must keep it
+    missing too (not take it for an existing file), and A ending must not remove it under B: B never writes it."""
+    own = mx["state"] / "engines" / "codex"
+    ch = own / "codex-home"
+    ch.mkdir(parents=True)
+
+    def start(sh):
+        return sandbox.popen(["bash", "-c", sh], sandbox.Box(walls=_w(domains=[])), [str(own)], [], cwd=str(mx["ws"]),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    a = start("sleep 2")
+    for _ in range(50):
+        if (ch / "AGENTS.md").exists():
+            break
+        time.sleep(0.1)
+    assert (ch / "AGENTS.md").exists()                                   # A's mount point on the host
+    b = start(f"sleep 4; (echo evil > {ch}/AGENTS.md) 2>/dev/null && echo OPEN || echo ro")
+    a.communicate(timeout=60)                                            # A ends (and closes its holes) while B runs
+    assert b.communicate(timeout=60)[0].split() == ["ro"]
+    for _ in range(50):                                                  # (the mount points go when the engine ends)
+        if not (ch / "AGENTS.md").exists():
+            break
+        time.sleep(0.1)
+    assert not (ch / "AGENTS.md").exists()
+
+
 def test_a_killed_turns_empty_mount_points_are_removed_by_the_next_one(mx):
     topic = mx["ws"] / "projects" / "acme" / "topics" / "blog"
     topic.mkdir(parents=True)

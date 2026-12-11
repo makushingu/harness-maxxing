@@ -673,13 +673,15 @@ def holes(write: list[str]) -> list[tuple[str, bool]]:
     names = _harness_dirs()
     ws = names.get("@workspace")
     out: list[tuple[str, bool]] = []
+    held = _held()
     for p in PERSIST:
         if not p.startswith("@workspace/") or ws is None:
             continue
         pat = ws + p[len("@workspace"):]
         for parent in sorted(glob.glob(os.path.dirname(pat))):
             path = os.path.join(parent, os.path.basename(pat))
-            if os.path.lexists(path) or os.path.islink(parent) or not _under(parent, write):
+            if (os.path.lexists(path) and not _held_hole(path, held)) or os.path.islink(parent) \
+                    or not _under(parent, write):
                 continue
             out.append((path, os.path.basename(pat) in DIR_NAMES))
     return list(dict.fromkeys(out))
@@ -712,7 +714,8 @@ class Holes:
         return out
 
     def close(self) -> None:
-        _remove_empty([p for p, _ in self.found])
+        held = _held(self.ledger)             # a hole another running turn keeps too: removing it would unmount it there
+        _remove_empty([p for p, _ in self.found if p not in held])
         if self.empty:
             shutil.rmtree(self.empty, ignore_errors=True)
         if self.ledger is not None:
@@ -729,6 +732,33 @@ def _holes_dir() -> Path | None:
     except OSError:
         return None
     return d
+
+
+def _held(skip: Path | None = None) -> set[str]:
+    """The paths kept missing by the walled turns still running (their ledgers, but `skip`)."""
+    d = _holes_dir()
+    out: set[str] = set()
+    if d is None:
+        return out
+    for f in d.glob("*.json"):
+        if f == skip:
+            continue
+        try:
+            data = json.loads(f.read_text())
+            if Path(f"/proc/{int(data['pid'])}").exists():
+                out.update(str(x) for x in data.get("paths") or [])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return out
+
+
+def _held_hole(p: str, held: set[str]) -> bool:
+    """`p` is the empty mount point of another running turn's hole: still a hole, not an entry that exists."""
+    try:
+        return p in held and not os.path.islink(p) and (
+            (os.path.isdir(p) and not os.listdir(p)) or (os.path.isfile(p) and os.path.getsize(p) == 0))
+    except OSError:
+        return False
 
 
 def _remove_empty(paths: list[str]) -> None:
@@ -807,6 +837,7 @@ def own_ro(own: list[str]) -> tuple[list[str], list[tuple[str, bool]]]:
     of those that do not: kept missing for the turn by `Holes`)."""
     args: list[str] = []
     gaps: list[tuple[str, bool]] = []
+    held = _held()
     for p in own:
         if not os.path.isdir(p) or os.path.islink(p):
             continue
@@ -815,6 +846,8 @@ def own_ro(own: list[str]) -> tuple[list[str], list[tuple[str, bool]]]:
             parent = os.path.dirname(q)
             if any(ch in pat for ch in "*?["):
                 args += [a for g in sorted(glob.glob(q)) if os.path.exists(g) for a in ("--ro-bind", g, g)]
+            elif _held_hole(q, held):                          # another running turn's hole: one for this turn too
+                gaps.append((q, os.path.basename(q) in OWN_DIRS))
             elif os.path.exists(q):
                 args += ["--ro-bind", q, q]
             elif os.path.isdir(parent) and not os.path.islink(parent) and not os.path.lexists(q):
