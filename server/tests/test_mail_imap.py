@@ -4,6 +4,7 @@ running twice, mail lost past one check, a send cut in the middle, the page swit
 from __future__ import annotations
 
 import email.message
+import email.policy
 import email.utils
 import os
 import threading
@@ -710,3 +711,16 @@ def test_a_refused_password_is_not_sent_again_at_every_check(client, acc, srv, m
     srv.password = PW
     assert client.patch(f"/api/mail/accounts/{acc['id']}", json={}).status_code == 200   # the owner fixed it
     assert poll.poll_account(acc)["ok"] and imap.auth_failed(acc["id"]) is None
+
+
+@pytest.mark.parametrize("zone", ["-0000", "+0000", ""])
+def test_a_date_header_in_utc_is_read_as_utc_whatever_the_servers_zone(zone, monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    time.tzset()
+    try:
+        msg = email.message_from_bytes(f"Date: Mon, 01 Jan 2024 10:00:00 {zone}\r\n\r\n".encode(),
+                                       policy=email.policy.default)
+        assert imap._date(msg, None) == 1704103200       # 10:00 UTC: "-0000" or no zone is UTC, not Paris
+    finally:
+        monkeypatch.undo()
+        time.tzset()
