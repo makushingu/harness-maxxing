@@ -198,9 +198,10 @@ def refresh() -> dict:
     return {"certificate": "valid" if cert["real"] else "temporary", "rewritten": rewritten}
 
 
-def unpublish_dns(domains: list[str], host: str = "") -> dict | None:
+def unpublish_dns(domains: list[str], host: str = "", keep: list[str] | None = None) -> dict | None:
     """Delete from Cloudflare the records publish_dns made (comment CF_COMMENT) for these domains (their names and
-    the names under them, except the mail name) and, when given, the mail name's own. None without a Cloudflare key;
+    the names under them, except the mail name and the names of `keep`, hosted domains that stay, such as a
+    subdomain) and, when given, the mail name's own. None without a Cloudflare key;
     else {removed: [..], errors: [..]}: a failure is told, never blocking."""
     from ..infra import providers
     _, token = providers._key(providers.CF_TOKEN_KEYS)
@@ -217,7 +218,8 @@ def unpublish_dns(domains: list[str], host: str = "") -> dict | None:
                 continue
             for r in cf.all(f"/zones/{zone['id']}/dns_records", 100):
                 n = str(r.get("name") or "").rstrip(".").lower()
-                mine = n == name if name == host else (n == name or n.endswith("." + name)) and n != host
+                mine = n == name if name == host else (n == name or n.endswith("." + name)) and n != host \
+                    and not any(n == k or n.endswith("." + k) for k in keep or [] if k.endswith("." + name))
                 if r.get("comment") != CF_COMMENT or not mine:
                     continue
                 label = f"{r.get('type')} {n}"
@@ -322,7 +324,7 @@ def remove_domain(name: str) -> dict | None:
     if doms and doms[0]["name"] == name:
         raise MailServerError("in_use", "the first domain of the server stays: its name is the server's", 409)
     store.remove_domain(name)
-    return unpublish_dns([name], "")
+    return unpublish_dns([name], "", [d["name"] for d in doms if d["name"] != name])   # a hosted subdomain keeps its own
 
 
 # ---- mailboxes: here and on the E-mail page -----------------------------------------------------------------------
