@@ -1473,3 +1473,25 @@ def test_clip_never_ends_on_half_an_emoji(tmp_path):
                   ".map((c) => { try { encodeURIComponent(c); return c.length } catch { return -1 } })")
     assert out == [58, 89]
 
+
+
+def test_flicking_through_heavy_videos_queues_no_copy_only_one_left_open_does(tmp_path):
+    # each preview opened then left at once asked the server for an encode (never cancelled): 20 queued, then refused
+    out = _run_ts_stubbed(tmp_path, WEB / "features/files/preloadCopy.ts", """
+      const info = { auto: 1080, qualities: [{ q: 1080, state: 'none' }] }
+      for (let i = 0; i < 25; i++) {
+        m.usePreloadCopy(`clip${i}.mp4`, info, true)
+        globalThis.left.splice(0).forEach((f) => f())     // the next video replaces this preview
+      }
+      m.usePreloadCopy('kept.mp4', info, true)
+      await new Promise((r) => setTimeout(r, 5200))
+      return globalThis.asked""",
+                          prelude="globalThis.asked = []\nglobalThis.left = []\n"
+                                  "globalThis.R = { useRef: (v) => ({ current: v }), "
+                                  "useEffect: (f) => { const c = f(); if (c) globalThis.left.push(c) } }\n",
+                          swap={"import * as React from 'react'": "const React = globalThis.R",
+                                "import { useQueryClient } from '@tanstack/react-query'":
+                                    "const useQueryClient = () => ({ setQueryData() {} })",
+                                "import { api } from '@/lib/api'":
+                                    "const api = { post: (u, b) => (globalThis.asked.push(b.path), Promise.resolve({})) }"})
+    assert out == ["kept.mp4"]
