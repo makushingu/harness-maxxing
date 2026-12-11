@@ -704,17 +704,21 @@ export default function MailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addParam])
 
-  // Refresh = a check of the mailbox now (new mail starts its agents), then the list again.
+  // Refresh = a check of the mailbox now (new mail starts its agents), then the lists and folders again (useMailRefresh
+  // refreshes them once the check is over: not also before, which fetched them twice).
   const refresh = () => {
     check.mutate(all ? undefined : acc?.id, {
       onSuccess: (r) => {
         const bad = r.find((x) => !x.ok)
         if (bad) toast.error(t('mail.check.failed', { error: bad.error || '' }))
       },
+      // the check could not run: the list and folders are still read again
+      onError: () => {
+        if (!acc || all) return
+        qc.invalidateQueries({ queryKey: mailKeys.list(acc.id) })
+        qc.invalidateQueries({ queryKey: mailKeys.folders(acc.id) })
+      },
     })
-    if (!acc || all) return
-    qc.invalidateQueries({ queryKey: mailKeys.list(acc.id) })
-    qc.invalidateQueries({ queryKey: mailKeys.folders(acc.id) })
   }
   const last = all ? null : acc?.last_check
   const checkedTip = last ? (last.ok ? t('mail.check.at', { when: fmtRelative(last.at, lang) }) : t('mail.check.failed', { error: last.error })) : t('mail.check.never')
