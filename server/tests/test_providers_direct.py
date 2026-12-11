@@ -143,3 +143,19 @@ def test_copilot_on_its_plan_gets_the_token_and_nothing_else_of_github(fresh):
     assert env["COPILOT_GITHUB_TOKEN"] == "t-plan" and env["COPILOT_MODEL"] == "gpt-6-sol"
     assert "COPILOT_OFFLINE" not in env and "COPILOT_PROVIDER_BASE_URL" not in env
     assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env
+
+
+def test_a_failed_price_fetch_is_remembered_by_the_next_process(fresh, monkeypatch, tmp_path):
+    import urllib.request
+    calls = []
+
+    def offline(*a, **k):
+        calls.append(1)
+        raise OSError("offline")
+    monkeypatch.setattr(urllib.request, "urlopen", offline)
+    for mem, key, fn in ((pricelist._mem, "models", pricelist.table), (pricelist._dmem, "providers", pricelist.direct)):
+        for _ in range(2):                         # each time a "new process": nothing kept in memory
+            monkeypatch.setitem(mem, key, None)
+            monkeypatch.setitem(mem, "failed", 0.0)
+            fn()
+    assert len(calls) == 2                         # one fetch per list, the second process read the failure

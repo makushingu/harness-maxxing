@@ -28,6 +28,23 @@ def _file() -> Path:
     return config.state_dir("engines") / "prices.json"
 
 
+def _failed(f: Path, hit: dict, mem: dict) -> None:
+    """A failed fetch, kept in the file too: every process (a turn, a CLI) waits RETRY_S, not only this one."""
+    mem["failed"] = time.time()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({**hit, "failed": mem["failed"]}))
+    except OSError:
+        pass
+
+
+def _last_failure(hit: dict, mem: dict) -> float:
+    try:
+        return max(mem["failed"], float(hit.get("failed") or 0))
+    except (TypeError, ValueError):
+        return mem["failed"]
+
+
 def table() -> dict[str, dict]:
     """{model id: {prompt, completion, cache_read} dollars per token}; {} when unknown."""
     if _mem["models"] is not None and time.time() - _mem["at"] < RETRY_S:
@@ -35,11 +52,12 @@ def table() -> dict[str, dict]:
     f = _file()
     try:
         hit = json.loads(f.read_text())
+        hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
     got = hit.get("models") or {}
     fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S
-    if not fresh and time.time() - _mem["failed"] >= RETRY_S:
+    if not fresh and time.time() - _last_failure(hit, _mem) >= RETRY_S:
         try:
             import urllib.request
             with urllib.request.urlopen(urllib.request.Request(URL, headers={"User-Agent": "harness"}),
@@ -62,7 +80,7 @@ def table() -> dict[str, dict]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else no estimate; asked again in RETRY_S
-            _mem["failed"] = time.time()
+            _failed(f, hit, _mem)
     _mem.update(at=time.time(), models=got)
     return got
 
@@ -90,12 +108,13 @@ def direct() -> dict[str, dict[str, dict]]:
     f = _file().with_name("direct.json")
     try:
         hit = json.loads(f.read_text())
+        hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
     got = hit.get("providers") or {}
     want = _direct_ids()
     fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S and all(p in got for p in want)
-    if not fresh and time.time() - _dmem["failed"] >= RETRY_S:
+    if not fresh and time.time() - _last_failure(hit, _dmem) >= RETRY_S:
         try:
             import urllib.request
             with urllib.request.urlopen(urllib.request.Request(DIRECT_URL, headers={"User-Agent": "harness"}),
@@ -126,7 +145,7 @@ def direct() -> dict[str, dict[str, dict]]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else none; asked again in RETRY_S
-            _dmem["failed"] = time.time()
+            _failed(f, hit, _dmem)
     _dmem.update(at=time.time(), providers=got)
     return got
 
