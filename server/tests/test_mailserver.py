@@ -305,6 +305,22 @@ def test_api(ms, client):
     assert client.get("/api/mailserver").status_code == 401
 
 
+def test_the_log_is_read_off_the_event_loop(ms, client, monkeypatch):
+    import asyncio
+    mailserver.install("example.com")
+    on_loop = []
+
+    def events(text):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return []
+    monkeypatch.setattr(journal, "events", events)
+    assert client.get("/api/mailserver/logs").status_code == 200 and on_loop == [False]
+
+
 def test_cloudflare_records_are_created_and_only_our_own_updated(mx, monkeypatch):
     zone = [{"id": "r1", "type": "MX", "name": "example.com", "content": "mx.elsewhere.example", "priority": 10, "comment": ""},
             {"id": "r2", "type": "TXT", "name": "example.com", "content": "v=spf1 mx ~all", "comment": "ours"}]

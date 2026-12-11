@@ -154,4 +154,4 @@ async def post_flush():
 @router.get("/logs", dependencies=[Depends(_installed)])
 async def get_logs(tail: int = 300):
     text = await _run(system.logs, max(10, min(tail, 5000)))
-    return {"logs": text, "events": journal.events(text)}
+    return {"logs": text, "events": await asyncio.to_thread(journal.events, text)}   # 5000 lines: off the event loop
