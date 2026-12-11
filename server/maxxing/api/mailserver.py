@@ -86,8 +86,8 @@ async def post_domain(body: DomainIn):
 
 @router.delete("/domains/{name}")
 async def delete_domain(name: str):
-    await _run(mailserver.remove_domain, name)
-    return {"ok": True}
+    dns = await _run(mailserver.remove_domain, name)
+    return {"ok": True, **({"dns": dns} if dns else {})}
 
 
 @router.post("/domains/{name}/publish")

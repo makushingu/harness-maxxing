@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import checks, journal, store, system
 from .store import MailServerError
 
-__all__ = ["MailServerError", "status", "install", "uninstall", "check", "publish_dns", "add_domain",
+__all__ = ["MailServerError", "status", "install", "uninstall", "check", "publish_dns", "unpublish_dns", "add_domain",
            "remove_domain", "refresh", "create_mailbox", "set_password", "mailbox_password", "delete_mailbox", "connection"]
 
 CF_COMMENT = "Harness Maxxing mail server"
@@ -198,14 +198,52 @@ def refresh() -> dict:
     return {"certificate": "valid" if cert["real"] else "temporary", "rewritten": rewritten}
 
 
-def uninstall(purge: bool = False) -> None:
-    """Stop the mail server and remove its address from Caddy. The mail stays on disk unless purge; the mailboxes
-    leave the E-mail page."""
+def unpublish_dns(domains: list[str], host: str = "") -> dict | None:
+    """Delete from Cloudflare the records publish_dns made (comment CF_COMMENT) for these domains (their names and
+    the names under them, except the mail name) and, when given, the mail name's own. None without a Cloudflare key;
+    else {removed: [..], errors: [..]}: a failure is told, never blocking."""
+    from ..infra import providers
+    _, token = providers._key(providers.CF_TOKEN_KEYS)
+    if not token:
+        return None
+    out: dict = {"removed": [], "errors": []}
+    cf = providers._CF(token)
+    try:
+        zones = cf.all("/zones", 50)
+        for name in [*domains, *([host] if host else [])]:
+            zone = next((z for z in sorted(zones, key=lambda z: -len(z["name"]))
+                         if name == z["name"] or name.endswith("." + z["name"])), None)
+            if not zone:
+                continue
+            for r in cf.all(f"/zones/{zone['id']}/dns_records", 100):
+                n = str(r.get("name") or "").rstrip(".").lower()
+                mine = n == name if name == host else (n == name or n.endswith("." + name)) and n != host
+                if r.get("comment") != CF_COMMENT or not mine:
+                    continue
+                label = f"{r.get('type')} {n}"
+                try:
+                    j = cf.c.delete(f"{providers.cf_api()}/zones/{zone['id']}/dns_records/{r['id']}").json()
+                    (out["removed"] if j.get("success") else out["errors"]).append(label)
+                except Exception as e:  # noqa: BLE001 - told, never blocking
+                    out["errors"].append(f"{label}: {type(e).__name__}")
+    except providers.ProviderError as e:
+        out["errors"].append(e.message)
+    except Exception as e:  # noqa: BLE001 - Cloudflare never blocks a removal
+        out["errors"].append(f"Cloudflare unreachable: {type(e).__name__}")
+    finally:
+        cf.c.close()
+    return out
+
+
+def uninstall(purge: bool = False) -> dict | None:
+    """Stop the mail server and remove its address from Caddy, and the DNS records it published on Cloudflare
+    (unpublish_dns, returned). The mail stays on disk unless purge; the mailboxes leave the E-mail page."""
     from .. import mail
     from ..infra import caddy
     if not store.installed():
         raise MailServerError("not_installed", "the mail server is not installed", 404)
     mine, host = {b["address"] for b in store.list_mailboxes()}, store.host()
+    names = [d["name"] for d in store.list_domains()]
     try:
         caddy.remove_site(system.SITE)
     except caddy.CaddyError:
@@ -214,6 +252,7 @@ def uninstall(purge: bool = False) -> None:
     for a in mail.list_accounts():
         if a.get("address") in mine and (a.get("imap_host") or "").lower() == host:   # the same address read elsewhere stays
             mail.delete_account(a["id"])
+    return unpublish_dns(names, host)
 
 
 def check(domain: str | None = None) -> dict:
@@ -275,12 +314,15 @@ def add_domain(name: str) -> dict:
     return d
 
 
-def remove_domain(name: str) -> None:
+def remove_domain(name: str) -> dict | None:
+    """Remove a domain, and the DNS records published for it on Cloudflare (unpublish_dns, returned)."""
     _need()
     doms = store.list_domains()
-    if doms and doms[0]["name"] == store.clean_domain(name):
+    name = store.clean_domain(name)
+    if doms and doms[0]["name"] == name:
         raise MailServerError("in_use", "the first domain of the server stays: its name is the server's", 409)
     store.remove_domain(name)
+    return unpublish_dns([name], "")
 
 
 # ---- mailboxes: here and on the E-mail page -----------------------------------------------------------------------

@@ -376,6 +376,39 @@ def test_cloudflare_records_are_created_and_only_our_own_updated(mx, monkeypatch
     assert [(m, last) for m, last, _ in sent] == [("PATCH", "r2"), ("POST", "dns_records")]
 
 
+def test_removing_a_domain_or_the_server_removes_its_records_on_cloudflare(ms, monkeypatch):
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    zone = {"z1": [{"id": "a1", "type": "A", "name": "mail.example.com", "content": "203.0.113.7", "comment": mailserver.CF_COMMENT},
+                   {"id": "m1", "type": "MX", "name": "example.com", "content": "mail.example.com", "comment": mailserver.CF_COMMENT},
+                   {"id": "w1", "type": "A", "name": "www.example.com", "content": "203.0.113.8", "comment": ""}],
+            "z2": [{"id": "m2", "type": "MX", "name": "example.org", "content": "mail.example.com", "comment": mailserver.CF_COMMENT},
+                   {"id": "d2", "type": "TXT", "name": "mx1._domainkey.example.org", "content": "v=DKIM1", "comment": mailserver.CF_COMMENT},
+                   {"id": "o2", "type": "TXT", "name": "example.org", "content": "v=spf1 -all", "comment": "someone else"}]}
+    deleted = []
+
+    def cf(method, path, headers, body):
+        p = path.split("?")[0]
+        if p == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.com"}, {"id": "z2", "name": "example.org"}],
+                         "result_info": {"total_pages": 1}}, "application/json"
+        z = p.split("/")[2]
+        if method == "DELETE":
+            deleted.append(p.split("/")[-1])
+            return 200, {"success": True, "result": {}}, "application/json"
+        return 200, {"success": True, "result": zone[z], "result_info": {"total_pages": 1}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    try:
+        out = mailserver.remove_domain("example.org")
+        assert deleted == ["m2", "d2"] and out["removed"] == ["MX example.org", "TXT mx1._domainkey.example.org"]
+        deleted.clear()
+        assert mailserver.uninstall()["errors"] == [] and deleted == ["m1", "a1"]   # never a record of someone else
+    finally:
+        srv.httpd.shutdown()
+
+
 LOG = """\
 2026-01-02T10:00:00+00:00 box postfix/smtpd[1]: connect from mail.example.net[203.0.113.9]
 2026-01-02T10:00:01+00:00 box postfix/qmgr[2]: 3D74D3D79A1: from=<bob@example.net>, size=634, nrcpt=1 (queue active)

@@ -9,6 +9,14 @@ import sys
 from . import cli
 
 
+def _unpublished(dns: dict | None) -> None:
+    """What was deleted from Cloudflare with a domain or the server."""
+    if dns and dns["removed"]:
+        print("DNS records removed from Cloudflare: " + ", ".join(dns["removed"]))
+    if dns and dns["errors"]:
+        print("DNS records left on Cloudflare (remove them there): " + "; ".join(dns["errors"]), file=sys.stderr)
+
+
 def _configure(p) -> None:
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("status", help="installed? services, sending, domains")
@@ -136,8 +144,9 @@ def _handler(a) -> int:
                 print("mailserver uninstall: add --yes (every mailbox stops working" +
                       (" and its mail is deleted)" if a.purge else "; the mail stays on disk)"), file=sys.stderr)
                 return 2
-            mailserver.uninstall(a.purge)
+            dns = mailserver.uninstall(a.purge)
             print("mail server stopped" + (" and its data deleted" if a.purge else f"; its data stays in {store.root()}"))
+            _unpublished(dns)
             return 0
         if a.action == "check":
             st = mailserver.check(a.domain)
@@ -157,8 +166,9 @@ def _handler(a) -> int:
                 d = mailserver.add_domain(a.name)
                 _json(d) if a.json else print(f"{d['name']} added: publish its records (maxxing mailserver dns {d['name']})")
             else:
-                mailserver.remove_domain(a.name)
+                dns = mailserver.remove_domain(a.name)
                 print(f"{a.name} removed")
+                _unpublished(dns)
             return 0
         if a.action == "dns":
             if a.publish:

@@ -1247,7 +1247,7 @@ answers of the last `POST /checks`. Errors `{error, message}`: `400 invalid`, `4
 | POST | `/api/mailserver/refresh` | – | `MailServer`: writes the configuration again when Harness or Dovecot changed (the services restart) and reads the certificate again; what the daily timer and `maxxing mailserver refresh` do. One at a time with every change of the maps |
 | POST | `/api/mailserver/checks` | – (`?domain=`) | `MailServer`. With `domain`: its DNS records (1-2 s); without: every domain, outgoing port 25, the reverse DNS and receiving |
 | POST | `/api/mailserver/domains` | `{name}` | `{name, selector, mailboxes, aliases}` (a DKIM key is made) |
-| DELETE | `/api/mailserver/domains/{name}` | – | `{ok}`; `409 in_use` with mailboxes left, or for the first domain |
+| DELETE | `/api/mailserver/domains/{name}` | – | `{ok, dns?: {removed: [str], errors: [str]}}`: with a Cloudflare key, the records `publish` made for the domain are deleted there too (a failure is told in `errors`, never blocking); `409 in_use` with mailboxes left, or for the first domain |
 | POST | `/api/mailserver/domains/{name}/publish` | – | `{done, updated, same, conflicts: [{record, why}], message}`: creates the records on Cloudflare; one already there with another value is reported, never changed, unless this tool created it |
 | GET | `/api/mailserver/mailboxes` | – | `[{address, domain, name, used_mb, created}]` |
 | POST | `/api/mailserver/mailboxes` | `{address, name?, password?, add_to_page?: true}` | the mailbox + `password` (once; generated when absent), `account` (id on the E-mail page) or `account_error`, `connection` |

@@ -184,7 +184,8 @@ when you press **Check now**, **Check** or **Test again**.
 domain on your Cloudflare account (key in Settings -> Keys), **Add them on Cloudflare** does it; otherwise **Copy all**
 gives them as a zone file to paste at your registrar, or copy them one by one. **Check** says which ones are in place.
 Harness never changes a record that is already there with another value, except the ones it added itself. Add as many
-domains as you want, each with its own records and signature.
+domains as you want, each with its own records and signature. Removing a domain (or the mail server) also
+deletes from Cloudflare the records Harness added there; the others stay.
 
 **Mailboxes.** **New mailbox**: type the part before the `@`; the password is made for you and the mailbox is on the
 E-mail page at once. Open a mailbox for the settings of a mail app: user name (the full address), password (shown on
