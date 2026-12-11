@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { api, request } from '../api'
 import type {
   MailAccount, MailAction, MailAll, MailCompose, MailComposeMode, MailDetect, MailDraft, MailFolder, MailList, MailMessage, MailOutboxItem, MailPollMin, MailRefreshResult, MailSent, MailTest,
@@ -94,10 +94,16 @@ export function useMailDeleteAccount() {
   return useMut((id: string) => api.del(`/api/mail/accounts/${id}`), { invalidate: ACCOUNT_VIEWS })
 }
 export function useMailAction(acc: string) {
+  const qc = useQueryClient()
   return useMut((b: { folder: string; uids: number[]; action: MailAction; target?: string }) =>
     api.post<{ ok: boolean; moved_to: string | null }>(`/api/mail/${acc}/actions`, b), {
-    // deleting a draft an agent wrote ends its request
-    invalidate: [mailKeys.list(acc), mailKeys.folders(acc), mailKeys.outboxAll],
+    // only what the action changes: a flag changes no folder count; deleting a draft an agent wrote ends its request
+    onSuccess: (_r, b) => {
+      const keys: QueryKey[] = [mailKeys.list(acc)]
+      if (b.action !== 'flag' && b.action !== 'unflag') keys.push(mailKeys.folders(acc))
+      if (b.action === 'delete' || b.action === 'trash') keys.push(mailKeys.outboxAll)
+      return Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k })))
+    },
   })
 }
 export function useMailCreateFolder(acc: string) {
