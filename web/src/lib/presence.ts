@@ -152,7 +152,9 @@ export function animateBack(el: HTMLElement) {
 }
 
 /** Elements that moved since the last layout (reorder, or the others arriving / leaving) slide from where
- * they were (FLIP, transform only). `els` = key → element; new elements animate themselves. */
+ * they were (FLIP, transform only). `els` = key → element; new elements animate themselves. Positions are read
+ * against the elements' positioned parent (the list, `relative`), not the viewport: scrolling between two changes
+ * moves nothing. */
 export function useFlip(els: () => Map<string, HTMLElement>, deps: React.DependencyList, axis: 'x' | 'y' = 'x', ms = PRESENCE_MS) {
   // (ms = 0: positions are still recorded, nothing moves)
   const last = React.useRef(new Map<string, number>())
@@ -161,7 +163,8 @@ export function useFlip(els: () => Map<string, HTMLElement>, deps: React.Depende
     const map = els()
     for (const [k, el] of map) {
       const r = el.getBoundingClientRect()
-      now.set(k, axis === 'x' ? r.left : r.top)
+      const p = el.offsetParent?.getBoundingClientRect()
+      now.set(k, axis === 'x' ? r.left - (p?.left ?? 0) : r.top - (p?.top ?? 0))
     }
     if (ms > 0 && !reducedMotion())
       for (const [k, x] of now) {
