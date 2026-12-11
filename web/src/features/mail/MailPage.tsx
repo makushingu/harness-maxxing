@@ -371,13 +371,17 @@ function RowPresence({ id, leaving, appear, rise: at, children }: { id: string; 
   )
 }
 
-/** Width of an element (0 until it is mounted), followed as it changes. */
+/** Width of an element (0 until it is mounted), followed as it changes, rounded down to a step of WIDTH_STEP px: the page
+ *  renders again only when it crosses a step, not on every frame of a resize or of the sidebar sliding open (the
+ *  thresholds used, 760 and 1200, are multiples of the step; the list is at most one step narrower than it could be). */
+const WIDTH_STEP = 40
+const step = (w: number) => Math.floor(w / WIDTH_STEP) * WIDTH_STEP
 function useWidth(el: HTMLElement | null): number {
-  const [w, setW] = React.useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth))
+  const [w, setW] = React.useState(() => (typeof window === 'undefined' ? 0 : step(window.innerWidth)))
   React.useLayoutEffect(() => {
     if (!el) return
-    setW(el.getBoundingClientRect().width)
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
+    setW(step(el.getBoundingClientRect().width))
+    const ro = new ResizeObserver(([e]) => setW(step(e.contentRect.width)))
     ro.observe(el)
     return () => ro.disconnect()
   }, [el])
