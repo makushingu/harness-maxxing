@@ -232,6 +232,18 @@ def test_uninstall_puts_back_what_was_there_and_removes_what_was_not(ms):
     assert not main.exists() and master.read_text() == "# the distribution's own\n"
 
 
+def test_the_configuration_files_are_replaced_whole_with_their_mode(ms):
+    main = system.etc() / "postfix" / "main.cf"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    main.write_text("# the distribution's own\n")
+    main.chmod(0o640)
+    seen = main.with_name("seen-by-a-daemon")
+    os.link(main, seen)                                     # what a daemon that opened it meanwhile reads
+    mailserver.install("example.com")
+    assert seen.read_text() == "# the distribution's own\n" and system.OURS in main.read_text()
+    assert stat.S_IMODE(main.stat().st_mode) == 0o640 and not list(main.parent.glob(".*.tmp"))
+
+
 def test_a_file_of_ours_left_behind_is_never_kept_as_the_original(ms):
     main = system.etc() / "postfix" / "main.cf"
     main.parent.mkdir(parents=True, exist_ok=True)

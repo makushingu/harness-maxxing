@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 from pathlib import Path
 
@@ -174,6 +175,27 @@ def config_files() -> dict[Path, str]:
             e / "dovecot" / "dovecot.conf": dovecot, e / "opendkim.conf": "opendkim.conf"}
 
 
+def _put(dst: Path, text: str) -> None:
+    """Write a daemon's file atomically (a daemon that reads it meanwhile never gets half of it), keeping the mode and
+    owner the file had."""
+    try:
+        st = dst.stat()
+        mode, owner = stat.S_IMODE(st.st_mode), (st.st_uid, st.st_gid)
+    except FileNotFoundError:
+        mode, owner = 0o644, None
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner:
+        try:
+            os.chown(tmp, *owner)
+        except PermissionError:
+            pass
+    os.replace(tmp, dst)
+
+
 def render(host: str) -> None:
     """Write the configuration of the three daemons for this mail name, and the folders they use."""
     r = store.root()
@@ -188,9 +210,9 @@ def render(host: str) -> None:
     for dst, name in config_files().items():
         _backup(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text((CONF / name).read_text().replace("__HOST__", host).replace("__ROOT__", str(r)))
+        _put(dst, (CONF / name).read_text().replace("__HOST__", host).replace("__ROOT__", str(r)))
     _backup(etc() / "mailname")
-    (etc() / "mailname").write_text(host + "\n")
+    _put(etc() / "mailname", host + "\n")
     store.apply(reload=False)
 
 
