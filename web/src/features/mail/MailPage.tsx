@@ -443,6 +443,10 @@ export default function MailPage() {
   const setPage = (fn: (p: number) => number) => setPaged((s) => ({ scope, page: fn(s.scope === scope ? s.page : 0) }))
   const [checked, setChecked] = React.useState<Set<number>>(new Set())
   const [dialog, setDialog] = React.useState<'add' | 'edit' | null>(null)
+  // the kind of the dialog last opened: it stays while the dialog closes (else "Mailbox settings" turns into "Add a
+  // mailbox" during its close animation)
+  const [dialogKind, setDialogKind] = React.useState<'add' | 'edit'>('add')
+  if (dialog && dialog !== dialogKind) setDialogKind(dialog)
   const [compose, setCompose] = React.useState<ComposeInit | null>(null)
   const mask = useMask()
   // the panes follow the width the page really has (the sidebar open or not), not the window: three panes leave
@@ -994,8 +998,8 @@ export default function MailPage() {
       <AccountDialog
         open={!!dialog}
         onOpenChange={(o) => { if (!o) { setDialog(null); setAddAddress('') } }}
-        account={dialog === 'edit' ? acc : null}
-        address={dialog === 'add' ? addAddress : undefined}
+        account={(dialog || dialogKind) === 'edit' ? acc : null}
+        address={(dialog || dialogKind) === 'add' ? addAddress : undefined}
         onSaved={(a) => dialog === 'add' && go({ a: a.id, f: 'INBOX', m: null })}
         onDeleted={(id) => go({ a: list.find((a) => a.id !== id)?.id || '', f: 'INBOX', m: null })}
       />
