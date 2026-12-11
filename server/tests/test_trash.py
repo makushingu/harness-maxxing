@@ -655,13 +655,19 @@ def test_a_failed_move_of_a_session_to_the_trash_leaves_it_in_the_store(client, 
 
 
 def _across_disks(monkeypatch):
-    real = os.rename
+    real, real_link = os.rename, os.link
 
     def rename(src, dst, *a, **k):
         if Path(src).parent == trash.trash_dir():
             raise OSError(errno.EXDEV, "cross-device")
         return real(src, dst, *a, **k)
+
+    def link(src, dst, *a, **k):
+        if Path(src).parent == trash.trash_dir():
+            raise OSError(errno.EXDEV, "cross-device")
+        return real_link(src, dst, *a, **k)
     monkeypatch.setattr(trash.os, "rename", rename)
+    monkeypatch.setattr(trash.os, "link", link)
 
 
 def test_a_failed_restore_leaves_no_partial_copy(client, topic, mx, monkeypatch):
@@ -966,3 +972,24 @@ def test_a_restore_across_disks_whose_source_cannot_be_removed_succeeds_once(cli
     assert not item.exists()                            # the sidecar went: the item is not offered again
     client.post(f"/api/trash/{item.stem}/restore")
     assert sorted(q.name for q in (mx["ws"] / topic).glob("ro*")) == ["ro.txt"]
+
+
+@pytest.mark.parametrize("across", [False, True])
+def test_a_file_written_at_the_place_during_a_restore_is_never_overwritten(client, topic, mx, monkeypatch, across):
+    item = _trash_file(mx, topic, "race.txt")
+    if across:
+        _across_disks(monkeypatch)
+    real_free = trash._free
+
+    def free(dest):                                     # another program writes the name _free just chose
+        got = real_free(dest)
+        if got == dest:
+            got.write_text("new")
+        return got
+    monkeypatch.setattr(trash, "_free", free)
+    r = client.post(f"/api/trash/{item.stem}/restore")
+    assert r.status_code == 200, r.text
+    d = mx["ws"] / topic
+    assert (d / "race.txt").read_text() == "new"
+    assert r.json()["restored_to"].endswith("race (restored).txt")
+    assert (d / "race (restored).txt").read_text() == "a"

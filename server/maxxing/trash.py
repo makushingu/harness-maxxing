@@ -14,6 +14,7 @@ Item sizes are cached per item, keyed by the (inode, mtime) of the item and of i
 """
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import math
@@ -269,12 +270,35 @@ def _item(item_id: str) -> Path:
 _restore_lock = threading.Lock()
 
 
+def _place(src: Path, dest: Path) -> None:
+    """Rename src to dest, never over something another program put at dest since _free chose it
+    (FileExistsError then). A file is linked then unlinked: os.rename would replace what is there."""
+    if src.is_dir() and not src.is_symlink():
+        os.rename(src, dest)                                # a folder never replaces a file or a non-empty folder
+        return
+    try:
+        os.link(src, dest, follow_symlinks=False)
+    except OSError as e:
+        if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK):
+            raise
+        if os.path.lexists(dest):                           # no hard links on this disk: rename, still never over
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dest)) from None
+        os.rename(src, dest)
+        return
+    try:
+        src.unlink()
+    except OSError:
+        log.warning("restored %s, but its copy in the trash could not be removed", dest, exc_info=True)
+
+
 def _move_back(p: Path, dest: Path) -> None:
     """Put p at dest. Across disks the item is copied to a temporary name next to dest and renamed in place
     before the source is removed, so a source that cannot be removed completely never costs the copy."""
     try:
-        os.rename(p, dest)
+        _place(p, dest)
         return
+    except FileExistsError:
+        raise
     except OSError:
         pass
     short = dest.name.encode(errors="surrogateescape")[:180].decode(errors="ignore")   # bytes, not characters: 255 is a byte limit
@@ -284,7 +308,7 @@ def _move_back(p: Path, dest: Path) -> None:
             shutil.copytree(p, tmp, symlinks=True)
         else:
             shutil.copy2(p, tmp, follow_symlinks=False)
-        os.rename(tmp, dest)
+        _place(tmp, dest)
     except OSError:                                         # a copy that stopped half way: no partial copy left
         _rm(tmp)
         raise
@@ -423,9 +447,15 @@ def restore(item_id: str) -> dict[str, Any]:
             raise TrashError(409, "topic_in_trash", "Its topic is in the trash: restore the topic first")
     try:
         with _restore_lock:                                 # two restores of the same name must not pick the same free one
-            dest = _free_dir_name(original) if kind in ("project", "topic", "agent") else _free(original)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            _move_back(p, dest)
+            for left in range(9, -1, -1):
+                dest = _free_dir_name(original) if kind in ("project", "topic", "agent") else _free(original)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    _move_back(p, dest)
+                    break
+                except OSError as e:                        # something else took the name meanwhile: the next free one
+                    if not left or e.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not os.path.lexists(dest):
+                        raise
     except OSError as e:                                    # the folder it was in is now a file, a read-only disk...
         raise TrashError(409, "not_restorable", f"Cannot put it back there: {e.strerror or e}") from None
     n = 0
