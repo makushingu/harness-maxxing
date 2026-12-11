@@ -24,11 +24,12 @@ from test_mail_send import _p, _raw, acc, smtp, srv  # noqa: F401 - fixtures
 class _SMTP:
     """A one-purpose SMTP server. data_reply: the answer to the final "." (None = close without answering);
     rate: bytes/s it reads the message at; stall: stops reading the message after that many bytes;
-    utf8: announces SMTPUTF8; mail_reply: the answer to MAIL FROM."""
+    utf8: announces SMTPUTF8; eight: announces 8BITMIME; mail_reply: the answer to MAIL FROM."""
 
     def __init__(self, data_reply: str | None = "250 queued", rate: float = 0, stall: int = 0, utf8: bool = False,
-                 mail_reply: str = "250 ok"):
+                 mail_reply: str = "250 ok", eight: bool = True):
         self.data_reply, self.rate, self.stall, self.utf8, self.mail_reply = data_reply, rate, stall, utf8, mail_reply
+        self.eight = eight
         self.got_end = False
         self.messages: list[bytes] = []
         self.mail_from = ""
@@ -64,7 +65,8 @@ class _SMTP:
                     w("250-test")
                     if self.utf8:
                         w("250-SMTPUTF8")
-                    w("250-8BITMIME")
+                    if self.eight:
+                        w("250-8BITMIME")
                     w("250 AUTH PLAIN")
                 elif cmd.startswith(b"AUTH"):
                     w("235 ok")
@@ -303,6 +305,24 @@ def test_a_non_ascii_local_part_needs_smtputf8(acc, mk):
     u = mk(utf8=True)
     assert send.send(_on(acc, u), {"to": ["Jürgen <jürgen@müller.de>"], "subject": "s", "text": "t"})["ok"]
     assert "SMTPUTF8" in u.mail_from and "To: Jürgen <jürgen@xn--mller-kva.de>".encode() in u.messages[0]
+
+
+# ---------------------------------------------------------------- 8-bit text
+
+@pytest.mark.parametrize("eight", [True, False])
+def test_a_non_ascii_text_is_announced_as_8bit_or_sent_as_7bit(acc, srv, mk, eight):
+    s = mk(eight=eight)
+    text = "Grüße aus München, à bientôt\n" * 3
+    send.send(_on(acc, s), {"to": ["a@x.org"], "subject": "s", "text": text}, [("n.txt", "text/plain", b"x")])
+    [raw] = s.messages
+    if eight:                                               # RFC 6152: an 8bit body is announced
+        assert "BODY=8BITMIME" in s.mail_from
+    else:                                                   # no 8BITMIME: every byte 7-bit, same text
+        assert "BODY=8BITMIME" not in s.mail_from and raw.isascii()
+    m = _p(raw)
+    assert m.get_body(("plain",)).get_content().replace("\r\n", "\n") == text and [a.get_filename() for a in m.iter_attachments()] == ["n.txt"]
+    [sent] = srv.folders["Sent"].messages.values()          # the Sent copy is the message as built
+    assert b"Content-Transfer-Encoding: 8bit" in sent["raw"]
 
 
 # ---------------------------------------------------------------- forward of many attachments, huge quote

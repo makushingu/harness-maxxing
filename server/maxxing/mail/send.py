@@ -467,8 +467,9 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
     try:
         s = open_smtp(acc["smtp_host"], int(acc["smtp_port"]), acc["smtp_tls"], acc["username"], imap._password(acc))
         try:
+            out_msg, opts = _for_smtp(s, msg, rcpts)
             w = _Watch(s)
-            refused = s.send_message(msg, to_addrs=rcpts)
+            refused = s.send_message(out_msg, to_addrs=rcpts, mail_options=opts)
         finally:
             if w is not None:
                 w.stopped = True
@@ -521,6 +522,26 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
             imap.act(acc, target[0], [target[1]], "answered")
     _drop_draft(acc, draft)
     return out
+
+
+def _for_smtp(s: smtplib.SMTP, msg: EmailMessage, rcpts: list[str]) -> tuple[EmailMessage, tuple[str, ...]]:
+    """A non-ASCII text goes as 8bit: announced with BODY=8BITMIME (RFC 6152) when the server takes it, else sent
+    as quoted-printable (7bit). Only the copy for SMTP changes: drafts and the Sent copy keep the message as built.
+    An international message (SMTPUTF8) gets BODY=8BITMIME from smtplib itself."""
+    if not any(p.get("content-transfer-encoding", "").lower() == "8bit" for p in msg.walk()):
+        return msg, ()
+    if not all(a.isascii() for a in rcpts + [str(msg.get("from") or "")]):
+        return msg, ()
+    s.ehlo_or_helo_if_needed()
+    if s.has_extn("8bitmime"):
+        return msg, ("BODY=8BITMIME",)
+    out = email.message_from_bytes(msg.as_bytes(), policy=msg.policy)
+    for p in out.walk():
+        if not p.is_multipart() and p.get_content_maintype() == "text" \
+                and p.get("content-transfer-encoding", "").lower() == "8bit":
+            p.set_content(p.get_content(), subtype=p.get_content_subtype(), cte="quoted-printable",
+                          disposition=p.get_content_disposition(), filename=p.get_filename())
+    return out, ()
 
 
 def _is_reply(draft: dict) -> bool:
