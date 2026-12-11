@@ -1551,3 +1551,10 @@ def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp
         }
         return res""")
     assert out == [{"folder": "INBOX", "uid": 4}] * 3
+
+
+def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():
+    # Usage -> Tokens with a custom period passes value='': every option had tabIndex=-1 and Tab skipped the group
+    src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")
+    assert "tabIndex={active || (at < 0 && i === 0) ? 0 : -1}" in src
+    assert "const at = options.findIndex((o) => o.value === value)" in src
