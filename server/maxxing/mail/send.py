@@ -91,13 +91,16 @@ def _addr_list(values: Any) -> list[str]:
 
 def _idna(addr: str) -> str:
     """`user@例え.jp` -> `user@xn--r8jz45g.jp`: a non-ASCII domain goes out in its ASCII form (every mail server
-    takes it). A non-ASCII part before the @ stays: it needs SMTPUTF8 (`send`)."""
+    takes it). A non-ASCII part before the @ stays: it needs SMTPUTF8 (`send`). IDNA 2008 (UTS 46, non-transitional),
+    as browsers and registries: Python's own `idna` codec is IDNA 2003 and turns `straße.de` into `strasse.de`,
+    another domain."""
     local, _, domain = addr.rpartition("@")
     if domain.isascii():
         return addr
+    import idna
     try:
-        return f"{local}@{domain.encode('idna').decode('ascii')}"
-    except UnicodeError:
+        return f"{local}@{idna.encode(domain, uts46=True, transitional=False).decode('ascii')}"
+    except (UnicodeError, ValueError):          # idna.IDNAError (a disallowed character: an emoji...)
         raise MailError("invalid", f"invalid address: {addr}") from None
 
 

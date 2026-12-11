@@ -276,6 +276,17 @@ def test_a_non_ascii_domain_goes_out_in_its_ascii_form(acc, smtp):
     assert smtp.messages[-1]["to"] == ["user@xn--r8jz45g.jp"]
 
 
+@pytest.mark.parametrize("addr, out", [("user@straße.de", "user@xn--strae-oqa.de"),     # not strasse.de: another domain
+                                       ("a@MÜLLER.de", "a@xn--mller-kva.de"), ("a@☃.net", None)])
+def test_a_non_ascii_domain_is_encoded_as_idna_2008(acc, addr, out):
+    if out is None:                                         # IDNA 2008 has no symbols: refused, never guessed
+        with pytest.raises(MailError) as e:
+            send.build(acc, {"to": [addr], "subject": "s", "text": "t"})
+        assert e.value.code == "invalid"
+        return
+    assert send.build(acc, {"to": [addr], "subject": "s", "text": "t"})[1] == [out]
+
+
 def test_a_non_ascii_local_part_needs_smtputf8(acc, mk):
     s = mk()
     with pytest.raises(MailError) as e:                     # the server does not support it: a clear error
