@@ -14,7 +14,7 @@ export function LicenseKeyField({ value, onChange, error, withButton }: { value:
   const save = useSaveLicense()
   const bad = !!value.trim() && !validKey(value)
   const shown = error || (save.error ? errorMessage(save.error) : '')
-  const submit = () => validKey(value) && save.mutate(value.trim(), { onSuccess: () => onChange('') })
+  const submit = () => validKey(value) && !save.isPending && save.mutate(value.trim(), { onSuccess: () => onChange('') })
   return (
     <div className="grid gap-1.5">
       <Label htmlFor="license-key">{t('license.key')}</Label>

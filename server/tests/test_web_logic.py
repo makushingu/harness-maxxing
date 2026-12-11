@@ -1581,3 +1581,10 @@ def test_the_authenticator_dialog_closed_while_its_secret_is_asked_for_does_not_
     begin = src[src.index("begin.mutate(password, {"):src.index("setStep('scan')")]
     assert src.index("const sent = round.current") < src.index("begin.mutate(password, {")
     assert "if (sent !== round.current) return" in begin and begin.index("if (sent") < begin.index("setEnrol(r)")
+
+
+def test_enter_in_the_enterprise_key_field_sends_one_activation_at_a_time():
+    # each Enter was a PUT /api/settings/license, i.e. one activation on the license server (20 an hour)
+    src = (WEB / "features" / "license" / "LicenseKey.tsx").read_text(encoding="utf-8")
+    assert "const submit = () => validKey(value) && !save.isPending && save.mutate(" in src
+    assert "e.key === 'Enter' && submit()" in src
