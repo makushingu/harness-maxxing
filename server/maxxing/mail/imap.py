@@ -325,7 +325,25 @@ def _unquote(b: bytes) -> str:
     return s
 
 
-def _list_raw(m: imaplib.IMAP4) -> list[dict]:
+LIST_TTL_S = 60         # the folder list of a connection is asked again after this (or when we change a folder)
+
+
+def _list_raw(m: imaplib.IMAP4, fresh: bool = False) -> list[dict]:
+    """The folders of the account: LIST once per LIST_TTL_S on a connection (role lookups, moves, appends ask for
+    it on every call); fresh=True asks the server (the folder list of the page)."""
+    got = getattr(m, "_mx_folders", None)
+    if not fresh and got and time.time() - got[0] < LIST_TTL_S:
+        return [dict(f) for f in got[1]]
+    folders = _list_server(m)
+    m._mx_folders = (time.time(), [dict(f) for f in folders])
+    return folders
+
+
+def _folders_changed(m: imaplib.IMAP4) -> None:
+    m._mx_folders = None
+
+
+def _list_server(m: imaplib.IMAP4) -> list[dict]:
     out = []
     for item in _ok(*m.list(), "LIST"):
         if isinstance(item, tuple):                  # name sent as a literal
@@ -379,7 +397,7 @@ def _roles(fs: list[dict]) -> dict[str, dict]:
 
 def folders(acc: dict, counts: bool = True) -> list[dict]:
     with session(acc) as m:
-        fs = _list_raw(m)
+        fs = _list_raw(m, fresh=True)
         by = {id(f): r for r, f in _roles(fs).items()}
         for f in fs:
             f["role"] = by.get(id(f))
@@ -438,6 +456,7 @@ def create_folder(acc: dict, name: str, parent: str | None = None) -> str:
     with session(acc) as m:
         prefix, delim = _prefix(m)
         full = (parent + delim + name) if parent else (prefix + name if not name.startswith(prefix) else name)
+        _folders_changed(m)
         _ok(*m.create(_q(full)), f"create {full}")
         m.subscribe(_q(full))
     return full
@@ -447,6 +466,7 @@ def delete_folder(acc: dict, name: str) -> None:
     if name.upper() == "INBOX":
         raise MailError("invalid", "INBOX cannot be deleted")
     with session(acc) as m:
+        _folders_changed(m)
         _ok(*m.delete(_q(name)), f"delete {name}")
 
 
@@ -460,6 +480,7 @@ def rename_folder(acc: dict, name: str, new: str) -> str:
         _, delim = _prefix(m)
         parent = name.rsplit(delim, 1)[0] + delim if delim and delim in name else ""
         full = new if (parent and new.startswith(parent)) else parent + new
+        _folders_changed(m)
         _ok(*m.rename(_q(name), _q(full)), f"rename {name}")
     return full
 
@@ -1304,6 +1325,7 @@ def act(acc: dict, folder: str, uids: list[int], action: str, target: str | None
                         raise MailError("no_folder", f"this account has no {action} folder")
                     prefix, _ = _prefix(m)
                     moved_to = prefix + "Archive"
+                    _folders_changed(m)
                     _ok(*m.create(_q(moved_to)), f"create {moved_to}")
                     m.subscribe(_q(moved_to))
                     _select(m, folder, readonly=False)

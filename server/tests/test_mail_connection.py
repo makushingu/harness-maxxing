@@ -468,3 +468,20 @@ def test_a_healthy_connection_keeps_its_timeout_after_the_check(acc, srv):
         assert m.sock.gettimeout() == imap.TIMEOUT_S
     with imap.session(acc) as m:
         assert m is old
+
+
+def test_the_folder_list_is_asked_once_for_a_run_of_moves(acc, srv, monkeypatch):
+    uids = [srv.add("INBOX", _raw(f"m{i}")) for i in range(4)]
+    srv.commands.clear()
+    imap.act(acc, "INBOX", [uids[0]], "archive")
+    imap.act(acc, "INBOX", [uids[1]], "trash")
+    imap.act(acc, "INBOX", [uids[2]], "move", "Archive")
+    assert len(srv.sent("LIST")) == 1
+    imap.create_folder(acc, "Invoices")                                  # our own change: asked again
+    assert imap.act(acc, "INBOX", [uids[3]], "move", "invoices")["moved_to"] == "Invoices"
+    assert len(srv.sent("LIST")) == 2
+    monkeypatch.setattr(imap, "LIST_TTL_S", 0, raising=False)            # too old: asked again
+    imap.append(acc, "sent", _raw("copy"))
+    assert len(srv.sent("LIST")) == 3
+    assert {f["name"] for f in imap.folders(acc, counts=False)} >= {"INBOX", "Invoices"}   # the page: always fresh
+    assert len(srv.sent("LIST")) == 4

@@ -200,6 +200,8 @@ class FakeIMAP:
             f.next_uid += 1
             f.messages[uid] = {"raw": raw, "flags": set(map(str, flags)), "date": time.time()}
             return ok(f"[APPENDUID {f.validity} {uid}] appended")
+        if cmd in ("SUBSCRIBE", "UNSUBSCRIBE"):
+            return ok()
         if cmd == "CLOSE":
             state["folder"] = None
             return ok()
