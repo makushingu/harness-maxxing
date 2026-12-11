@@ -157,7 +157,9 @@ async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
     if size > room:
         raise RuntimeError(f"the video is too large to copy back ({size / 1e9:.1f} GB, at most "
                            f"{max(room, 0) / 1e9:.1f} GB here)")
-    with dest.open("wb") as f:
+    dest.unlink(missing_ok=True)                # a link left at its name is removed, never written through
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    with os.fdopen(fd, "wb") as f:
         data = chunk(first, 0)
         await asyncio.to_thread(f.write, data)
         off = len(data)
