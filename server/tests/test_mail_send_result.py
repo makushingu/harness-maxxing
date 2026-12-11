@@ -226,6 +226,23 @@ def test_a_send_interrupted_before_the_server_took_it_waits_again(acc, smtp, mon
     assert store.outbox_get(q["id"])["status"] == "waiting" and not smtp.messages
 
 
+def test_a_slow_send_still_running_is_never_offered_again(acc, smtp, monkeypatch):
+    """The 30 s tick runs `unstick` while a long send passes STUCK_S: the row stays `sending` (a second Allow would
+    send it twice)."""
+    q = _queued(acc, monkeypatch)
+    real = send.send
+    seen = []
+
+    def slow(*a, **k):
+        with store.conn() as c:
+            c.execute("UPDATE outbox SET done_at=done_at-? WHERE id=?", (outbox.STUCK_S + 1, q["id"]))
+        seen.append((outbox.unstick(), store.outbox_get(q["id"])["status"]))
+        return real(*a, **k)
+    monkeypatch.setattr(send, "send", slow)
+    outbox.approve(q["id"])
+    assert seen == [(0, "sending")] and store.outbox_get(q["id"])["status"] == "sent" and len(smtp.messages) == 1
+
+
 def test_approvals_run_on_the_mail_pool(acc, smtp, monkeypatch):
     q = _queued(acc, monkeypatch)
     seen = []

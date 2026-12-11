@@ -14,6 +14,7 @@ import logging
 import os
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -189,7 +190,6 @@ def _finish(row: dict, status: str, by: str, done: bool = True) -> None:
 
 def approve(oid: str, by: str = "web") -> dict:
     """Send the waiting message (once). The draft it came from is dropped by the send."""
-    from . import get_account, send
     row = store.outbox_get(oid)
     if not row:
         raise MailError("not_found", "no such message waiting")
@@ -200,6 +200,17 @@ def approve(oid: str, by: str = "web") -> dict:
                         "and send it from there")
     if not store.outbox_claim(oid, "sending"):
         return store.outbox_get(oid) or row
+    with _sending_lock:
+        _sending.add(oid)
+    try:
+        return _approve(oid, row, by)
+    finally:
+        with _sending_lock:
+            _sending.discard(oid)
+
+
+def _approve(oid: str, row: dict, by: str) -> dict:
+    from . import get_account, send
     row = store.outbox_get(oid) or row                  # as claimed: the owner may have just changed the draft
     data = row["data"]
     done = _marked(oid)
@@ -331,6 +342,10 @@ def pending(acc_id: str | None = None) -> list[dict]:
 
 
 STUCK_S = 600
+# sends running in this process: a slow one (25 MB on a slow uplink, a server scanning it) can pass STUCK_S, and
+# `unstick` must not offer it again while it is still going (a second Allow would send it twice)
+_sending: set[str] = set()
+_sending_lock = threading.Lock()
 
 
 def unstick() -> int:
@@ -340,6 +355,8 @@ def unstick() -> int:
     with store.conn() as c:
         stuck = [r[0] for r in c.execute("SELECT id FROM outbox WHERE status='sending' AND done_at<?",
                                          (time.time() - STUCK_S,))]
+    with _sending_lock:
+        stuck = [oid for oid in stuck if oid not in _sending]
     n = 0
     for oid in stuck:
         done = _marked(oid)
