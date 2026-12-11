@@ -323,3 +323,32 @@ def test_cli_refresh_fails_when_a_check_failed(acc, monkeypatch, capsys):
     assert cli.main(["mail", "refresh"]) == 1 and "error: login refused" in capsys.readouterr().out
     res.update(ok=True)
     assert cli.main(["mail", "refresh"]) == 0
+
+
+def test_the_sender_check_samples_are_read_once_until_a_check_changes_them(mx, monkeypatch):
+    """Every page and message asks for them (imap.trust): mail.db is read once per SAMPLES_TTL_S, a new check or a
+    forgotten mailbox drops the copy."""
+    import contextlib
+    from maxxing.mail import store
+    row = {"uid": 1, "from": {"email": "a@x.org"}, "auth_server": "mx.google.com", "received": 1.0}
+    store.remember("a", "INBOX", [row])
+    opened = []
+    real = store.conn
+
+    @contextlib.contextmanager
+    def counted():
+        opened.append(1)
+        with real() as c:
+            yield c
+    monkeypatch.setattr(store, "conn", counted)
+    assert store.auth_samples("a") == store.auth_samples("a") == [("mx.google.com", "a@x.org", 1.0)]
+    assert len(opened) == 1
+    store.remember("a", "INBOX", [{**row, "uid": 2}])
+    assert len(store.auth_samples("a")) == 2                # the check's new mail is seen at once
+    monkeypatch.setattr(store, "SAMPLES_TTL_S", 0)
+    n = len(opened)
+    store.auth_samples("a")
+    assert len(opened) == n + 1                             # past the TTL: read again
+    monkeypatch.setattr(store, "SAMPLES_TTL_S", 30)
+    store.forget_account("a")
+    assert store.auth_samples("a") == []

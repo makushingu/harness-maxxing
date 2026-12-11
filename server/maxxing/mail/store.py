@@ -147,6 +147,7 @@ def forget_folder(account: str, folder: str) -> None:
                                           (account, len(pre), pre))
                if r["mkey"][len(pre):].isdigit()]
         c.executemany("DELETE FROM seen_by WHERE id=?", [(i,) for i in old])
+    _drop_samples(account)
 
 
 def last_check(account: str) -> dict | None:
@@ -161,6 +162,7 @@ def forget_account(account: str) -> None:
     with conn() as c:
         for t in ("poll", "messages", "contacts", "seen_by", "outbox"):
             c.execute(f"DELETE FROM {t} WHERE account=?", (account,))
+    _drop_samples(account)
 
 
 # ---------------------------------------------------------------- messages cache and contacts
@@ -189,18 +191,41 @@ def remember(account: str, folder: str, rows: list[dict], snippets: dict[int, st
                        1 if r.get("attachments") else 0, now, str(r.get("auth_server") or "")[:200], r.get("received")))
         c.execute("DELETE FROM messages WHERE account=? AND rowid NOT IN (SELECT rowid FROM messages WHERE account=? "
                   f"ORDER BY {ARRIVED} DESC LIMIT ?)", (account, account, KEEP_MESSAGES))
+    _drop_samples(account)
 
 
 AUTH_SAMPLES = 50
 
 
+SAMPLES_TTL_S = 30
+# (mail.db, account) -> (read at, samples): every page of a mailbox and every message opened asks (imap.trust); only
+# the checks change them (remember, forget_*), which drop the entry
+_samples: dict[tuple[str, str], tuple[float, list[tuple[str, str, float | None]]]] = {}
+_samples_lock = threading.Lock()
+
+
+def _drop_samples(account: str) -> None:
+    with _samples_lock:
+        _samples.pop((str(path()), account), None)
+
+
 def auth_samples(account: str) -> list[tuple[str, str, float | None]]:
     """(authserv-id of the topmost Authentication-Results, sender, received at) of the newest INBOX mails the checks
-    noted (access.detect), newest first by UID - the order the server received them, not their Date: header."""
+    noted (access.detect), newest first by UID - the order the server received them, not their Date: header.
+    Kept SAMPLES_TTL_S seconds."""
+    key = (str(path()), account)
+    with _samples_lock:
+        hit = _samples.get(key)
+    if hit and time.monotonic() - hit[0] < SAMPLES_TTL_S:
+        return list(hit[1])
+    at = time.monotonic()
     with conn() as c:
         rows = c.execute("SELECT auth_server, from_email, received FROM messages WHERE account=? AND folder='INBOX' "
                          "AND auth_server IS NOT NULL ORDER BY uid DESC LIMIT ?", (account, AUTH_SAMPLES)).fetchall()
-    return [(r["auth_server"] or "", r["from_email"] or "", r["received"]) for r in rows]
+    out = [(r["auth_server"] or "", r["from_email"] or "", r["received"]) for r in rows]
+    with _samples_lock:
+        _samples[key] = (at, out)
+    return list(out)
 
 
 def add_contacts(account: str, addresses: list[str]) -> None:
