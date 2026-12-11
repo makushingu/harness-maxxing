@@ -93,23 +93,37 @@ def dns(domain: str, host: str, ip: str | None, selector: str, dkim_key: str = "
     """{a, mx, spf, dkim, dmarc: {ok, found}}: is each record of the domain published as the server needs it?
     dkim_key: the public key the server signs with (a record with another key fails). ok None = DNS could not be read."""
     out: dict[str, dict] = {}
-    try:
-        with httpx.Client(timeout=8) as c:
+    with httpx.Client(timeout=8) as c:
+        def a_rec() -> dict:
             a = _q(c, host, "A")
-            out["a"] = {"ok": bool(a) and (ip is None or ip in a), "found": ", ".join(a)}
+            return {"ok": bool(a) and (ip is None or ip in a), "found": ", ".join(a)}
+
+        def mx_rec() -> dict:
             mx = sorted({m.split()[-1].rstrip(".").lower() for m in _q(c, domain, "MX")})
-            out["mx"] = {"ok": host in mx, "found": ", ".join(mx)}
+            return {"ok": host in mx, "found": ", ".join(mx)}
+
+        def spf_rec() -> dict:
             spf = [t for t in _txt(c, domain) if t.lower().startswith("v=spf1")]
-            ok = len(spf) == 1 and spf_covers(spf[0], domain, host, ip, lambda n: a if n == host else _q(c, n, "A"))
-            out["spf"] = {"ok": ok, "found": " | ".join(spf)}
+            ok = len(spf) == 1 and spf_covers(spf[0], domain, host, ip, lambda n: _q(c, n, "A"))
+            return {"ok": ok, "found": " | ".join(spf)}
+
+        def dkim_rec() -> dict:
             dk = [t for t in _txt(c, f"{selector}._domainkey.{domain}") if "p=" in t]
-            out["dkim"] = {"ok": bool(dk) and (not dkim_key or any(_dkim_p(t) == dkim_key for t in dk)),
-                           "found": (dk[0][:60] + "...") if dk else ""}
+            return {"ok": bool(dk) and (not dkim_key or any(_dkim_p(t) == dkim_key for t in dk)),
+                    "found": (dk[0][:60] + "...") if dk else ""}
+
+        def dmarc_rec() -> dict:
             dm = [t for t in _txt(c, f"_dmarc.{domain}") if t.upper().startswith("V=DMARC1")]
-            out["dmarc"] = {"ok": bool(dm), "found": dm[0] if dm else ""}
-    except (httpx.HTTPError, ValueError) as e:
-        for k in ("a", "mx", "spf", "dkim", "dmarc"):
-            out.setdefault(k, {"ok": None, "found": f"DNS not readable: {type(e).__name__}"})
+            return {"ok": bool(dm), "found": dm[0] if dm else ""}
+
+        jobs = {"a": a_rec, "mx": mx_rec, "spf": spf_rec, "dkim": dkim_rec, "dmarc": dmarc_rec}
+        with ThreadPoolExecutor(max_workers=len(jobs)) as ex:            # at once: 1-2 s, not 5 answers in a row
+            futures = {k: ex.submit(f) for k, f in jobs.items()}
+            for k, f in futures.items():
+                try:
+                    out[k] = f.result()
+                except (httpx.HTTPError, ValueError) as e:
+                    out[k] = {"ok": None, "found": f"DNS not readable: {type(e).__name__}"}
     return out
 
 

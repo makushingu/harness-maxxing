@@ -502,6 +502,25 @@ def test_infra_advises_the_spf_of_an_extra_domain_of_this_mail_server(ms, monkey
     assert p["code"] == "no_spf" and p["params"]["record"] == "v=spf1 mx a:mail.example.com ~all"
 
 
+def test_the_dns_of_a_domain_is_asked_at_once(monkeypatch):
+    import time as t
+    monkeypatch.setattr(checks, "_q", lambda c, name, rtype: t.sleep(0.3) or [])
+    monkeypatch.setattr(checks, "_txt", lambda c, name: t.sleep(0.3) or [])
+    start = t.monotonic()
+    out = checks.dns("example.com", "mail.example.com", "203.0.113.7", "mx1")
+    assert t.monotonic() - start < 0.9 and set(out) == {"a", "mx", "spf", "dkim", "dmarc"}    # not 5 x 0.3 s
+
+
+def test_the_ports_and_the_log_are_read_while_dns_answers(ms, monkeypatch):
+    import threading
+    mailserver.install("example.com")
+    asked, seen = threading.Event(), []
+    monkeypatch.setattr(system, "listening", lambda: asked.set() or {"25": True, "587": True, "993": True})
+    monkeypatch.setattr(checks, "dns", lambda *a, **k: seen.append(asked.wait(3)) or _ok_dns())
+    mailserver.check()
+    assert seen == [True]
+
+
 def test_the_zone_file_cuts_long_txt_records(ms):
     from maxxing import cmd_mailserver
     mailserver.install("example.com")

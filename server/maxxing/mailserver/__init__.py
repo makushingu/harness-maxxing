@@ -229,19 +229,22 @@ def check(domain: str | None = None) -> dict:
     doms = [d for d in store.list_domains() if not domain or d["name"] == domain]
     if domain and not doms:
         raise MailServerError("not_found", f"{domain} is not a domain of this server", 404)
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        f_dns = {d["name"]: ex.submit(checks.dns, d["name"], host, ip, d["selector"],
-                                      store.dkim_public(d["name"], d["selector"])) for d in doms}
-        f_zone = ex.submit(providers.cf_zones_of, [d["name"] for d in doms])
+    def one(d: dict) -> dict:
+        return checks.dns(d["name"], host, ip, d["selector"], store.dkim_public(d["name"], d["selector"]))
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        # everything at once: the ports and the log while DNS answers
+        f_recv = None if domain else (ex.submit(system.listening), ex.submit(system.logs, 3000))
         f_send = None if domain else (ex.submit(checks.outbound25), ex.submit(checks.ptr, ip, host))
+        f_zone = ex.submit(providers.cf_zones_of, [d["name"] for d in doms])
+        f_dns = {d["name"]: ex.submit(one, d) for d in doms}
         now = int(time.time())
         found = {name: {**f.result(), "checked": now} for name, f in f_dns.items()}
         zones = f_zone.result()
         sending = receiving = None
-        if f_send:
+        if f_send and f_recv:
             sending = {"checked": now, "outbound25": f_send[0].result(), "ptr": f_send[1].result()}
-            receiving = {"checked": now, "public": bool(public), "ports": system.listening(),
-                         "last": journal.last_received(system.logs(3000), [d["name"] for d in store.list_domains()])}
+            receiving = {"checked": now, "public": bool(public), "ports": f_recv[0].result(),
+                         "last": journal.last_received(f_recv[1].result(), [d["name"] for d in store.list_domains()])}
 
     def change(last: dict) -> None:                       # only what this check found
         last.setdefault("dns", {}).update(found)
