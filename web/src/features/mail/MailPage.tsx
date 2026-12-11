@@ -427,7 +427,11 @@ export default function MailPage() {
   const all = params.get('a') === ALL && list.length > 1
   const acc = list.find((a) => a.id === params.get('a')) || list[0] || null
   const folder = params.get('f') || 'INBOX'
-  const uid = Number(params.get('m')) || null
+  // a message of a mailbox that is not there (deleted, a stale link): its uid means another mail in the one shown
+  // instead (opening it would mark that one read)
+  const aParam = params.get('a')
+  const accKnown = !aParam || aParam === ALL || list.some((a) => a.id === aParam)
+  const uid = (accKnown && Number(params.get('m'))) || null
   const [q, setQ] = React.useState('')
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState<Filter>('all')
@@ -618,6 +622,13 @@ export default function MailPage() {
     }
     if (!m.seen && acc) unreadOpened.current.add(JSON.stringify(mailKeys.message(acc.id, folder, m.uid)))
   }
+
+  React.useEffect(() => {
+    if (!accounts.data || accKnown || !params.has('m')) return
+    const p = new URLSearchParams(params)
+    p.delete('m')
+    setParams(p, { replace: true })
+  }, [accounts.data, accKnown, params, setParams])
 
   // The link of a Notification (?account=&folder=&draft=): that mailbox and folder, the draft open in Compose.
   const linked = params.get('account')
@@ -986,6 +997,7 @@ export default function MailPage() {
         account={dialog === 'edit' ? acc : null}
         address={dialog === 'add' ? addAddress : undefined}
         onSaved={(a) => dialog === 'add' && go({ a: a.id, f: 'INBOX', m: null })}
+        onDeleted={(id) => go({ a: list.find((a) => a.id !== id)?.id || '', f: 'INBOX', m: null })}
       />
     </div>
   )

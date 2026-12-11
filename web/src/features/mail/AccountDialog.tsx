@@ -67,11 +67,12 @@ function providerNote(address: string, d: MailDetect | null, imapHost: string): 
   return null
 }
 
-export function AccountDialog({ open, onOpenChange, account, onSaved, address }: {
+export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted, address }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   account?: MailAccount | null
   onSaved?: (a: MailAccount) => void
+  onDeleted?: (id: string) => void
   address?: string // a new mailbox prefilled with this address (Infra -> E-mail: "Add to the E-mail page")
 }) {
   const t = useT()
@@ -315,7 +316,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, address }:
                 type="button"
                 variant={confirmDel ? 'destructive' : 'ghost'}
                 loading={del.isPending}
-                onClick={() => (confirmDel ? del.mutate(account.id, { onSuccess: () => onOpenChange(false) }) : setConfirmDel(true))}
+                onClick={() => (confirmDel ? del.mutate(account.id, { onSuccess: () => (onDeleted?.(account.id), onOpenChange(false)) }) : setConfirmDel(true))}
               >
                 <Trash2 /> {confirmDel ? t('mail.acc.deleteConfirm') : t('mail.acc.delete')}
               </Button>
