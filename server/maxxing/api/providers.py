@@ -47,7 +47,8 @@ class ProviderIn(BaseModel):
 
 def select_key(pid: str, name: str) -> dict:
     """Select (or clear, "") the vault entry of a key provider - the API and `maxxing engines provider`.
-    ValueError(code, message): bad_provider (unknown or not a key provider), no_key (no such vault entry)."""
+    ValueError(code, message): bad_provider (unknown or not a key provider), no_key (no such vault entry),
+    scoped_key (an entry limited to some topics)."""
     from .. import vault
     p = providers.get(pid)
     if not p or p["kind"] != "key":
@@ -56,6 +57,9 @@ def select_key(pid: str, name: str) -> dict:
     name = name.strip()
     if name and vault.get(name) is None:
         raise ValueError("no_key", f"No key named {name} in Settings -> Keys")
+    if name and vault.get_in_scope(name, "") is None:      # a provider's key reaches every session using it
+        raise ValueError("scoped_key", f"{name} is limited to some topics in Settings -> Keys: a provider's key "
+                                       "is given to every session using that provider")
     config.update_config(providers={pid: {"key": name}})   # merged under the config lock: only this entry changes
     bus.invalidate("engines")
     return p

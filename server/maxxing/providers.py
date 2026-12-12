@@ -127,7 +127,7 @@ def key_value(cfg: dict, pid: str) -> str:
     if not name:
         return ""
     from maxxing import vault
-    return vault.get(name) or ""
+    return vault.get_in_scope(name, "") or ""             # an entry limited to some topics is never everyone's key
 
 
 def connected(cfg: dict, pid: str) -> bool:
