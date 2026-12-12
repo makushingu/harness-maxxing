@@ -962,6 +962,19 @@ def test_restore_on_a_server_in_use_survives_a_task_id_that_is_not_text(ws, mx_s
     assert [x.get("chain") for x in json.loads((ws / "tasks.json").read_text())["tasks"]] == [False, False]
 
 
+def test_restore_on_a_server_in_use_survives_local_tasks_that_are_not_a_list(ws, mx_state):
+    """A hand-edited local tasks.json whose "tasks" is a number or true stopped the restore midway (TypeError)."""
+    _in_use()
+    t = {"id": "t1", "title": "Ship", "status": "todo", "topic_path": "projects/acme/topics/blog", "after": [],
+         "chain": True}
+    for bad in (5, True):
+        (ws / "tasks.json").write_text(json.dumps({"version": 1, "projects": [], "tasks": bad}))
+        pushed = {"version": 1, "projects": [], "tasks": [t]}
+        backup._apply({"tasks.json": json.dumps(pushed).encode(), "zz/memory.md": b"x"})
+        assert (ws / "zz" / "memory.md").read_bytes() == b"x"
+        assert [x.get("chain") for x in json.loads((ws / "tasks.json").read_text())["tasks"]] == [False]
+
+
 def test_restore_on_a_server_in_use_through_a_linked_folder_or_new_settings_keeps_them_aside(ws, mx_state):
     """A folder of the workspace linked to `.claude`: a file written through it would escape the rules that go by its
     name; it is kept aside. Settings that run commands and the local model servers stay this server's."""

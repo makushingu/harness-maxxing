@@ -1280,7 +1280,8 @@ def _keep_local_chains(data: bytes, dest: Path) -> tuple[bytes, bool]:
     except (OSError, ValueError, RecursionError):
         local = {}
     # only text ids: a list or a dict in a hand-edited tasks.json is not hashable (it would stop the restore midway)
-    here = {t["id"]: t for t in (local.get("tasks") if isinstance(local, dict) else None) or []
+    lt = local.get("tasks") if isinstance(local, dict) else None     # {"tasks": 5} or true: no list, nothing chained
+    here = {t["id"]: t for t in (lt if isinstance(lt, list) else [])
             if isinstance(t, dict) and t.get("chain") and isinstance(t.get("id"), str)}
     changed = False
     for t in d["tasks"]:
