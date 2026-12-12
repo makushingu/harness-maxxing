@@ -109,6 +109,16 @@ def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     assert providers.missing_for(cfg, "grok", "xai/grok-4.3").startswith("no key selected for xAI API")
 
 
+def test_a_selected_key_deleted_from_the_vault_is_named_in_the_reason(fresh):
+    from maxxing import vault
+    vault.put("MY_XAI", "sk-xai")
+    cfg = {"providers": {"xai": {"key": "MY_XAI"}}}
+    assert providers.missing_for(cfg, "grok", "xai/grok-4.3") == ""
+    vault.delete("MY_XAI")
+    why = providers.missing_for(cfg, "grok", "xai/grok-4.3")
+    assert "MY_XAI" in why and "no longer in Settings -> Keys" in why and not why.startswith("no key selected")
+
+
 def test_qwen_on_alibabas_own_api_is_sent_there_and_priced_at_its_prices(fresh):
     mx = fresh
     store = mx["tmp"] / "fake-qwen"
