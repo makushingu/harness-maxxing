@@ -264,6 +264,8 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
             data = (json.loads(r.read()) or {}).get("data") or []
     except Exception:  # noqa: BLE001
         return list(hit[1]["list"]) if hit and hit[1] else []
+    if not isinstance(data, list):           # an external answer: `data` that is not a list carries no model
+        data = []
     got = []
     for m in data:
         if isinstance(m, dict) and isinstance(m.get("id"), str):

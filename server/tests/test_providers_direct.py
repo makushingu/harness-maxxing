@@ -75,6 +75,15 @@ def test_a_catalogue_entry_with_odd_pricing_does_not_break_the_list(fresh, monke
                                                    ("openrouter/e/f", True)]
 
 
+@pytest.mark.parametrize("data", [5, True, "x", {"a": 1}])
+def test_a_catalogue_whose_data_is_not_a_list_is_empty_not_an_error(fresh, monkeypatch, data):
+    import io
+    body = json.dumps({"data": data}).encode()
+    monkeypatch.setattr(providers.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    monkeypatch.delitem(providers._cache, "catalog:openrouter", raising=False)   # noqa: SLF001
+    assert providers.catalog("openrouter") == []
+
+
 def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     from maxxing import config, vault
     vault.put("MY_MISTRAL", "sk-mistral")
