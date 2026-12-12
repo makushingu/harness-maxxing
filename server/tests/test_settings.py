@@ -189,6 +189,10 @@ def test_apps_panel_layout(client, org):
     assert bad(id="Bad Id") == 422 and bad(title="x" * 61) == 422 and bad(kind="other") == 422
     assert client.put("/api/settings", json={"apps_layout": [{"id": f"g{i}"} for i in range(31)]}).status_code == 422
 
+    # a base group keeps to its own section whatever kind it is sent with
+    r = client.put("/api/settings", json={"apps_layout": [{"id": "features", "kind": "extensions", "items": ["/x/a", "/git"]}]})
+    assert r.json()["apps_layout"] == [{"id": "features", "title": "", "kind": "features", "items": ["/git"]}]
+
 
 def test_a_broken_saved_apps_layout_never_breaks_the_settings(client, org):
     config.update_config(apps_layout={"no": "list"}, app_icons=["no"], sidebar_hidden="no")

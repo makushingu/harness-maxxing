@@ -1618,3 +1618,27 @@ def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
         return [m.pageWindow(1, 12), m.pageWindow(1, 50000), m.pageWindow(25000, 50000), m.pageWindow(50000, 50000),
                 m.pageWindow(5, 201)]""")
     assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
+
+
+def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():
+    # Usage -> Tokens with a custom period passes value='': every option had tabIndex=-1 and Tab skipped the group
+    src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")
+    assert "tabIndex={active || (at < 0 && i === 0) ? 0 : -1}" in src
+    assert "const at = options.findIndex((o) => o.value === value)" in src
+
+
+def test_a_path_that_the_browser_reads_as_another_host_is_not_internal(tmp_path):
+    # '/\\site' and '/<tab>/site' are '//site' for the browser: react-router failed then loaded that site in the tab
+    out = _run_ts_stubbed(tmp_path, WEB / "lib" / "utils.ts", r"""
+        return ['/tasks', '/sessions/x?y=1', '/\\example.org/login', '/\t/example.org', '//example.org', 'https://x.org', '']
+          .map((p) => m.isInternalPath(p))""",
+                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "",
+                                "import { twMerge } from 'tailwind-merge'\n": ""})
+    assert out == [True, True, False, False, False, False, False]
+
+
+def test_a_base_group_saved_with_the_other_kind_shows_once_in_its_own_section(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components" / "shell" / "appsLayout.ts",
+                  "return m.resolveLayout([{id: 'features', title: '', kind: 'extensions', items: ['/x/a']}],"
+                  " ['/files', '/git'], ['/x/a']).map((g) => [g.id, g.kind, g.items])")
+    assert out == [["features", "features", ["/files", "/git"]], ["extensions", "extensions", ["/x/a"]]]
