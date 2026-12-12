@@ -50,9 +50,10 @@ export function useSheetDrag(onDismiss: () => void, active: () => boolean, overl
         if (e.touches.length !== 1 || !active()) return
         const target = e.target as Element
         // An unfocused one-line field (a search at the top of a sheet) is where a finger grabs the sheet: it drags;
-        // focused, the finger moves the caret.
+        // focused, the finger moves the caret. Never inside a [data-no-drag] area.
         const field = target.closest(NO_DRAG)
-        if (field && !(field instanceof HTMLInputElement && field.type !== 'range' && field !== document.activeElement)) return
+        if (field && !(field instanceof HTMLInputElement && field.type !== 'range' && field !== document.activeElement
+          && !field.parentElement?.closest('[data-no-drag]'))) return
         scrollers = scrollersAbove(target, node)
         y0 = e.touches[0].clientY
         x0 = e.touches[0].clientX

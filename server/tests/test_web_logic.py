@@ -1687,3 +1687,51 @@ def test_a_drawer_pushed_back_fast_towards_its_place_stays_open(tmp_path):
     slow = [[10, 0], [30, 300], [60, 600], [96, 900]]            # slowly to 90 px (under 30 % of 320 px)...
     assert _drawer_release(tmp_path, slow + [[46, 940]]) is False   # ...then fast back to 40 px: no close
     assert _drawer_release(tmp_path, slow[:3] + [[90, 640]]) is True   # a fast flick towards the edge closes
+
+
+def _sheet_follows(tmp_path: Path, chain: str) -> bool:
+    """A finger put on the innermost element of `chain` (sheet > ... > input, `!` = data-no-drag) then moved down:
+    True when the sheet follows it (sheet-drag.ts on a small fake DOM)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "components" / "ui" / "sheet-drag.ts").read_text(encoding="utf-8")
+    (tmp_path / "drag.ts").write_text(src.replace("from 'react'", "from './react.mjs'")
+                                      .replace("from '@/stores/media'", "from './media.mjs'"), encoding="utf-8")
+    (tmp_path / "react.mjs").write_text("export const useRef = (v) => ({ current: v })\n"
+                                        "export const useCallback = (f) => f\nexport const useMemo = (f) => f()\n")
+    (tmp_path / "media.mjs").write_text("export const isCompact = () => true\n")
+    (tmp_path / "main.mjs").write_text(f"""
+globalThis.HTMLElement = class {{
+  constructor(tag, noDrag, parent) {{ this.tag = tag; this.noDrag = noDrag; this.parentElement = parent; this.style = {{}} }}
+  matches(sel) {{ return sel.split(',').map((s) => s.trim()).some((s) => s === this.tag || (s === '[data-no-drag]' && this.noDrag)) }}
+  closest(sel) {{ for (let e = this; e; e = e.parentElement) if (e.matches(sel)) return e; return null }}
+}}
+globalThis.HTMLInputElement = class extends HTMLElement {{ type = 'text' }}
+globalThis.document = {{ activeElement: null }}
+globalThis.getComputedStyle = () => ({{ overflowY: 'visible' }})
+globalThis.MutationObserver = class {{ observe() {{}} disconnect() {{}} }}
+const on = {{}}
+let el = new HTMLElement('div', false, null)
+const sheet = Object.assign(el, {{ offsetHeight: 400, addEventListener: (k, f) => {{ on[k] = f }}, getAttribute: () => 'open' }})
+for (const part of {json.dumps(chain.split(">")[1:])}) {{
+  const tag = part.replace('!', '')
+  el = tag === 'input' ? new HTMLInputElement(tag, part.includes('!'), el) : new HTMLElement(tag, part.includes('!'), el)
+}}
+const {{ useSheetDrag }} = await import('./drag.ts')
+useSheetDrag(() => {{}}, () => true)(sheet)
+const t = (y) => ({{ touches: [{{ clientX: 0, clientY: y }}], target: el, preventDefault() {{}} }})
+on.touchstart(t(0)); on.touchmove(t(20)); on.touchmove(t(60))
+console.log(JSON.stringify(!!sheet.style.transform))
+""", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_an_unfocused_field_in_a_no_drag_area_never_drags_the_sheet(tmp_path):
+    assert _sheet_follows(tmp_path, "sheet>div>input") is True          # a search at the top of a sheet: it drags
+    assert _sheet_follows(tmp_path, "sheet>div!>div>form>input") is False   # the address bar of a no-drag panel
