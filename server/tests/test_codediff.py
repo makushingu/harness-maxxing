@@ -336,6 +336,17 @@ def test_api_restore_then_undo(client, worked):
     assert (folder / "b.txt").exists()
 
 
+def test_api_undo_of_a_file_restore_leaves_files_changed_since(client, worked):
+    # Restore after undoing b.txt put c.txt back too: what was written to it after the undo was lost.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes").json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"], "paths": ["b.txt"]}).json()
+    (folder / "c.txt").write_text("written after the undo\n")
+    client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"], "paths": ["b.txt"]}]})
+    assert (folder / "b.txt").exists()
+    assert (folder / "c.txt").read_text() == "written after the undo\n"
+
+
 def test_api_revert_before_a_message(client, worked):
     sid, folder = worked
     out = client.post(f"/api/sessions/{sid}/revert", json={"n": 1}).json()

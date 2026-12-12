@@ -1735,3 +1735,10 @@ console.log(JSON.stringify(!!sheet.style.transform))
 def test_an_unfocused_field_in_a_no_drag_area_never_drags_the_sheet(tmp_path):
     assert _sheet_follows(tmp_path, "sheet>div>input") is True          # a search at the top of a sheet: it drags
     assert _sheet_follows(tmp_path, "sheet>div!>div>form>input") is False   # the address bar of a no-drag panel
+
+
+def test_the_restore_of_an_undone_file_sends_only_its_paths():
+    # Without paths, /api/code/undo put back every file changed since the undo, not only the undone one.
+    src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
+    body = src[src.index("function useRestore()"):src.index("function UndoBarView()")]
+    assert "undo: out.undo, paths }" in body

@@ -161,7 +161,7 @@ function useRestore() {
       try {
         const out = await codeApi.restore(repo.root, repo.pre, paths)
         refresh()
-        useUndoBar.getState().set({ id: Date.now(), label, back: [{ root: repo.root, undo: out.undo }] })
+        useUndoBar.getState().set({ id: Date.now(), label, back: [{ root: repo.root, undo: out.undo, paths }] })
       } catch (e) {
         toast.error(t('code.failed'), errorMessage(e))
       }
