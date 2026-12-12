@@ -366,6 +366,23 @@ def test_bidi_and_invisible_characters_never_reach_the_card_with_its_send_button
     assert not smtp.messages
 
 
+@pytest.mark.parametrize("hidden", [
+    "".join(chr(0xE0000 + ord(c)) for c in "IBAN FR76"),     # tag characters: invisible ASCII
+    "\ufe0f", "\U000e0100", "\u00ad", "\u034f", "\u180e", "\u2061", "\u206a", "\u3164", "\u115f", "\uffa0",
+    "\u17b4", "\ue000",
+])
+def test_every_invisible_character_takes_the_one_tap_send_away(acc, smtp, monkeypatch, hidden):
+    from maxxing import feed
+    monkeypatch.setattr(outbox, "_agent_name", lambda path: "Writer")
+    q = outbox.queue(acc, "acme/blog/writer", {"to": ["a@x.org"], "subject": "Hi", "text": "Merci !" + hidden}, [], "new")
+    ev = feed.find(f"mailsend:{q['id']}")
+    assert hidden not in ev["body"] and "open it to check it" in ev["body"]
+    assert [a["id"] for a in ev["actions"]] == ["deny", "open"]
+    with pytest.raises(feed.FeedError):
+        feed.act(ev["id"], "allow")
+    assert not smtp.messages
+
+
 def test_the_stored_password_never_goes_to_a_new_server(acc, monkeypatch):
     from maxxing import mail
     tried = []

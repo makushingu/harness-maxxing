@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
@@ -68,7 +69,22 @@ def agent_lock(agent: str):
 
 
 # bidi marks, embeddings, overrides, isolates and zero-width characters (imap._BIDI plus the invisible ones)
-_HIDDEN = re.compile(r"[\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+# Invisible on the card: every format (Cf: bidi, zero-width, tags U+E0000-E007F, soft hyphen...) and private-use (Co)
+# character, plus the invisible marks and fillers of other categories (variation selectors, grapheme joiner, Hangul
+# and Khmer fillers).
+_INVISIBLE_EXTRA = re.compile(r"[\u034f\u115f\u1160\u17b4\u17b5\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
+
+def _is_hidden(c: str) -> bool:
+    return unicodedata.category(c) in ("Cf", "Co", "Cs") or bool(_INVISIBLE_EXTRA.match(c))
+
+
+def _has_hidden(s: str) -> bool:
+    return any(_is_hidden(c) for c in s)
+
+
+def _strip_hidden(s: str) -> str:
+    return "".join(c for c in s if not _is_hidden(c))
 
 
 def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]], why: str) -> dict:
@@ -99,8 +115,8 @@ def queue(acc: dict, agent: str, draft: dict, files: list[tuple[str, str, bytes]
     cut = len(text) > TEXT_SHOWN or len(to) > RCPTS_SHOWN or len(subject) > SUBJECT_SHOWN or len(listed) > FILES_SHOWN
     # bidi controls and invisible characters make the card read otherwise than what goes out ("facture\u202efdp.exe"
     # shows "facture exe.pdf", a reversed IBAN): they are taken out of the card and Send is never one tap away
-    hidden = any(_HIDDEN.search(s) for s in (to, subject, text, listed))
-    to, subject, text, listed = (_HIDDEN.sub("", s) for s in (to, subject, text, listed))
+    hidden = any(_has_hidden(s) for s in (to, subject, text, listed))
+    to, subject, text, listed = (_strip_hidden(s) for s in (to, subject, text, listed))
 
     def short(s: str, n: int) -> str:
         return s if len(s) <= n else s[:n] + " [...]"
