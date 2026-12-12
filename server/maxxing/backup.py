@@ -486,18 +486,31 @@ def _is_patch(rel: str) -> bool:
 _HUNK = re.compile(rb"@@ -\d+(?:,(\d{1,9}))? \+\d+(?:,(\d{1,9}))? @@")   # a giant count: no hunk, read as head
 _GIT_HEADER = re.compile(rb"(?:diff --git |index |--- |\+\+\+ |(?:old|new|deleted file|new file) mode |(?:dis)?similarity "
                          rb"index |(?:rename|copy) (?:from|to) |Binary files |\\ )|---\Z|-- \Z")
+_INDEX = re.compile(rb"index [0-9a-f]{4,64}\.\.[0-9a-f]{4,64}(?: [0-7]{6})?")
+_BINARY_HUNK = re.compile(rb"(?:literal|delta) \d{1,12}")
+_B85 = re.compile(rb"[A-Za-z][0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+")
+
+
+def _base85_line(line: bytes) -> bool:
+    """A line of a `GIT binary patch` block: its first letter gives the byte count, the length must match."""
+    if len(line) < 6 or not _B85.fullmatch(line):
+        return False
+    c = line[0]
+    n = c - 64 if c <= 90 else c - 70                # A-Z = 1-26, a-z = 27-52
+    return len(line) == 1 + (n + 3) // 4 * 5
 
 
 def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
     """A unified diff -> (its head: every line outside its hunks that is not a git header - the message and why,
-    wherever they quote a `diff --git` line; the lines its hunks add). Hunks are read by their counts, binary data
-    is skipped. Not a diff: all of it is the head."""
+    wherever they quote a `diff --git` line; the lines its hunks add). Hunks are read by their counts; git headers are
+    only dropped between a `diff --git` line and its first hunk, and a binary block only skips its own lines
+    (`literal N` / `delta N` and base85 data). Not a diff: all of it is the head."""
     lines = data.split(b"\n")
     if not any(line.startswith(b"diff --git ") for line in lines):
         return data, b""
     head, out = [], []
     old = new = 0
-    diff = binary = False
+    header = binary = False
     for line in lines:
         if old > 0 or new > 0:                   # inside a hunk
             if line.startswith(b"+"):
@@ -513,18 +526,24 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
             if line.startswith(b"\\"):
                 continue
             old = new = 0                        # not a hunk line: read below
+        if binary:
+            if line == b"" or _BINARY_HUNK.fullmatch(line) or _base85_line(line):
+                continue
+            binary = False                       # not binary data: read below
         if line.startswith(b"diff --git "):
-            diff, binary = True, False
-        elif binary:
+            header = True
             continue
-        elif diff and (m := _HUNK.match(line)):
+        if header and (m := _HUNK.match(line)):
+            header = False
             old, new = (int(n) if n is not None else 1 for n in m.groups())
             continue
-        elif diff and line == b"GIT binary patch":
-            binary = True
+        if header and line == b"GIT binary patch":
+            header, binary = False, True
             continue
-        if not (diff and _GIT_HEADER.match(line)):
-            head.append(line)
+        if header and _GIT_HEADER.match(line) and not (line.startswith(b"index ") and not _INDEX.fullmatch(line)):
+            continue
+        header = False
+        head.append(line)
     return b"\n".join(head), b"\n".join(out)
 
 

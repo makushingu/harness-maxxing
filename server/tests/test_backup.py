@@ -155,6 +155,21 @@ def test_a_product_patch_message_quoting_a_diff_is_still_scanned():
     assert backup.scan({"customizations/0002-custom-y.patch": clean}) == []
 
 
+def test_a_product_patch_text_after_a_binary_block_or_shaped_like_a_header_is_scanned():
+    """After `GIT binary patch` every line up to the next `diff --git` was skipped, and a header-shaped line
+    outside the headers (`index ghp_...`, `--- ...`) too: a token there was pushed to GitHub."""
+    tok = "ghp_" + "x" * 36
+    binary = "diff --git a/w.png b/w.png\nGIT binary patch\nliteral 0\nHcmV?d00001\n\n"
+    after = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"-- \n", (binary + tok + "\n-- \n").encode())
+    assert backup.scan({"customizations/0001-custom-x.patch": after})[0]["kinds"] == ["GitHub token"]
+    header = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"-- \n", ("index " + tok + "\n-- \n").encode())
+    assert backup.scan({"customizations/0002-custom-y.patch": header})[0]["kinds"] == ["GitHub token"]
+    in_head = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"\n@@ ", ("\nindex " + tok + "\n@@ ").encode(), 1)
+    assert backup.scan({"customizations/0003-custom-z.patch": in_head})[0]["kinds"] == ["GitHub token"]
+    assert backup.scan({"customizations/0004-custom-w.patch": _patch(("server/maxxing/app.py", "+x = 1")).replace(
+        b"-- \n", (binary + "-- \n").encode())}) == []
+
+
 def test_a_product_patch_with_a_giant_hunk_count_is_scanned_not_a_crash():
     """A hunk header with a count past Python's int limit (4300 digits) made every backup fail ('internal')."""
     bad = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"@@ -1,2 +1,2 @@", b"@@ -1," + b"9" * 5000 + b" +1,2 @@")
