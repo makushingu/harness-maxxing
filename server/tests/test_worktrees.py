@@ -141,6 +141,17 @@ def test_merge_into_the_base_then_the_copy_goes(client, code):
     assert not (clone / "y.txt").exists()                                  # back in the topic folder
 
 
+def test_a_branch_on_a_relative_origin_is_seen_on_origin(tmp_path):
+    """An origin named by a relative path (../up.git) was asked from /: the pushed branch was seen missing and
+    renamed by the title."""
+    repo = _init(tmp_path / "repo")
+    subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "up.git")], check=True, capture_output=True)
+    _git(repo, "remote", "add", "origin", "../up.git")
+    _git(repo, "push", "-q", "origin", "main:session/x")
+    assert worktrees._on_origin(repo, "session/x") is True
+    assert worktrees._on_origin(repo, "session/y") is False
+
+
 def test_merge_from_origin_main_drops_the_branch_too(client, code, tmp_path):
     topic, clone = code
     bare = tmp_path / "o.git"

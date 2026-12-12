@@ -510,6 +510,9 @@ def _on_origin(folder: Path, branch: str) -> bool:
     url = codediff._run(folder, "config", "--get", "remote.origin.url", check=False).stdout.strip()
     if not url or url.startswith("-") or not url.isprintable():
         return False
+    head = url.split("/", 1)[0]
+    if "://" not in url and ":" not in head and not os.path.isabs(url):   # a path relative to the copy (../up.git):
+        url = os.path.normpath(folder / url)                               # git resolves it there, not from /
     try:
         r = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", url, f"refs/heads/{branch}"], cwd="/",
                            capture_output=True, timeout=10,
