@@ -217,7 +217,9 @@ def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str
     if via and (get(via) or {}).get("kind") == "key" and key_value(cfg, via):
         return via
     env = engine_env(cfg, engine, model, agent)
-    used = [p["id"] for p in for_engine(engine) if p["kind"] == "key" and env.get(p["env"])]
+    # a variable shared by an API and its plan (ZHIPU_API_KEY: zai, zai-coding-plan) is paid by the one whose key it holds
+    used = [p["id"] for p in for_engine(engine)
+            if p["kind"] == "key" and env.get(p["env"]) and env.get(p["env"]) == key_value(cfg, p["id"])]
     if not sub_id:
         return used[0] if used else ""
     if sub_id == "claude":

@@ -56,6 +56,15 @@ def test_a_plan_without_a_key_does_not_erase_the_key_of_its_api_sharing_the_vari
     assert providers.engine_env(cfg, "maxxing-code", "")["ZHIPU_API_KEY"] == "zai-plan"
 
 
+def test_a_plan_sharing_its_apis_variable_is_billed_to_the_plan(mx):
+    """Only the Z.AI / MiniMax coding plan key chosen: the shared variable holds the plan's key, the turn is the
+    plan's (not counted at the API's price in Settings -> Usage)."""
+    cfg = _keys(mx, **{"zai-coding-plan": ("MY_ZAI_PLAN", "zai-plan"), "minimax-coding-plan": ("MY_MM_PLAN", "mm-plan")})
+    only = lambda pid: {**cfg, "providers": {pid: cfg["providers"][pid]}}   # noqa: E731
+    assert providers.billing(only("zai-coding-plan"), "maxxing-code", "") == "zai-coding-plan"
+    assert providers.billing(only("minimax-coding-plan"), "maxxing-code", "") == "minimax-coding-plan"
+
+
 def test_a_key_not_selected_is_never_taken_even_if_exposed(mx):
     cfg = config.load_config()                                # nothing selected in Settings -> Providers
     env = _apply(BASE, providers.engine_env(cfg, "codex", "gpt-6"))
