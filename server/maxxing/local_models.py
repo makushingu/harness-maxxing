@@ -256,6 +256,13 @@ def clean_backend(url: str) -> str:
     return u
 
 
+def _shown(url: str) -> str:
+    """An engine's address without the login written in it (`http://user:pass@host`): what key holders may see."""
+    from urllib.parse import urlsplit, urlunsplit
+    p = urlsplit(url)
+    return urlunsplit(p._replace(netloc=p.netloc.rsplit("@", 1)[1])) if "@" in p.netloc else url
+
+
 def _origin(url: str) -> str:
     from urllib.parse import urlsplit
     p = urlsplit(url)
@@ -427,7 +434,7 @@ async def discover(fresh: bool = False) -> dict:
         return _cache["data"]
     own = config.local_port()
     probes = [(f"http://127.0.0.1:{p}", f"{n} (port {p})") for p, n in PROBE_PORTS.items() if p != own]
-    added = [(u, u) for u in backends()]
+    added = [(u, _shown(u)) for u in backends()]     # source: shown to every key holder (owned_by, errors)
     devs = await device_servers()
     async with client(httpx.Timeout(4.0, connect=0.8), devs) as cl:
         results = await asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added])

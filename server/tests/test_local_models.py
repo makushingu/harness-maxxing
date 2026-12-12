@@ -568,3 +568,20 @@ def test_odd_model_lists_from_a_server_never_break_the_discovery(caps_body, tags
     assert {m["id"]: m["kind"] for m in models} == {"m1": "text", "nomic-embed": "embeddings"}
     assert info["running"] and ollama_models == []
     assert lm.kind_of("m1", 5) == "text"
+
+
+def test_the_login_of_an_added_engine_never_reaches_key_holders(on, localai, monkeypatch):
+    monkeypatch.setattr(lm, "PROBE_PORTS", {})
+    url = f"http://admin:S3CRET@127.0.0.1:{localai.server_port}"
+    assert on.put("/api/local-models/backends", json={"urls": [url]}).status_code == 200
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    r = anon.get("/api/local-models/v1/models", headers=h)
+    owned = {m["id"]: m["owned_by"] for m in r.json()["data"]}
+    assert owned["sd-1.5-ggml"] == f"http://127.0.0.1:{localai.server_port}"
+    assert "S3CRET" not in r.text and "S3CRET" not in anon.get("/api/local-models/v1/models/sd-1.5-ggml", headers=h).text
+    localai.shutdown()
+    localai.server_close()
+    r = anon.post("/api/local-models/v1/images/generations", headers=h, json={"model": "sd-1.5-ggml"})
+    assert r.status_code == 502 and "S3CRET" not in r.text and "admin" not in r.text
