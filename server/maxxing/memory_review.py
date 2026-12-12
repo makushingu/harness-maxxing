@@ -148,12 +148,13 @@ def _seen(d: dict, key: str) -> dict:
 
 
 def load() -> list[dict]:
-    """The proposals; an entry without its id, state, level, action, path or text, or with a date that is not a
-    number (a hand edit), is left out."""
+    """The proposals; an entry without its id, state, level, action, path or text, with a date that is not a number
+    or a skill that is not an object (a hand edit), is left out."""
     items = _data().get("proposals")
     return [x for x in items if isinstance(x, dict) and x.get("id")
             and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path", "text"))
-            and isinstance(x.get("old", ""), str) and _num(x.get("at", 0))] if isinstance(items, list) else []
+            and isinstance(x.get("old", ""), str) and _num(x.get("at", 0))
+            and isinstance(x.get("skill") or {}, dict)] if isinstance(items, list) else []
 
 
 def _save(items: list[dict]) -> None:

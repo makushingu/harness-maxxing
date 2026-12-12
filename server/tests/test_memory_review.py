@@ -478,6 +478,16 @@ def test_a_state_file_nested_too_deep_reads_as_empty(client):
     assert r.status_code == 200 and r.json()["items"] == []
 
 
+@pytest.mark.parametrize("skill", ["oops", ["a"], 3])
+def test_a_proposal_whose_skill_is_not_an_object_is_left_out(client, skill):
+    (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
+        {"id": "a", "state": "applied", "level": "skill", "action": "add", "path": "", "text": "skill x", "at": 1,
+         "skill": skill}]}))
+    r = client.get("/api/memory/review")
+    assert r.status_code == 200 and r.json()["items"] == [] and mr.history() == []
+    assert client.post("/api/memory/review/a/undo").json() == {"result": "unknown or not written"}
+
+
 def test_known_survives_an_entry_without_text(mx):
     (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
         {"id": "a", "state": "new", "level": "global", "action": "add", "path": ""}]}))
