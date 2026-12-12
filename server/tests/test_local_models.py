@@ -617,3 +617,37 @@ def test_an_odd_keys_entry_never_breaks_the_page_or_the_gateway(on, keys):
 def test_engines_written_by_hand_are_read_as_a_list(client, raw, want):
     config.update_config(local_models_backends=raw)
     assert lm.backends() == want
+
+
+def test_calls_at_once_share_one_scan_and_devices_are_scanned_with_the_engines(monkeypatch):
+    import asyncio
+    import time as _time
+    scans = []
+
+    async def slow(*a, **k):
+        await asyncio.sleep(0.3)
+        return None
+
+    async def ollama(*a, **k):
+        scans.append(1)
+        await asyncio.sleep(0.3)
+        return {"installed": False, "running": False, "version": "", "url": "x"}, []
+
+    async def devs():
+        return [{"name": "pc", "device": "d1", "server": "openai", "base": "http://pc", "source": "PC"}]
+    monkeypatch.setattr(lm, "_ollama", ollama)
+    monkeypatch.setattr(lm, "_openai", slow)
+    monkeypatch.setattr(lm, "_device", slow)
+    monkeypatch.setattr(lm, "device_servers", devs)
+    monkeypatch.setattr(lm, "client", lambda *a, **k: __import__("httpx").AsyncClient())
+    monkeypatch.setattr(lm, "harness_models", lambda: [])
+    lm.forget()
+
+    async def run():
+        t = _time.monotonic()
+        out = await asyncio.gather(*[lm.discover() for _ in range(10)])
+        return _time.monotonic() - t, out
+    took, out = asyncio.run(run())
+    lm.forget()
+    assert len(scans) == 1 and all(o is out[0] for o in out)
+    assert took < 0.55

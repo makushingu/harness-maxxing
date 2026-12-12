@@ -458,16 +458,31 @@ async def _device(client: httpx.AsyncClient, srv: dict) -> list[dict] | None:
 
 
 async def discover(fresh: bool = False) -> dict:
-    """{ollama: {...}, models: [...], servers: [{source, base, ok, count, added}]} (cached LIST_TTL seconds)."""
+    """{ollama: {...}, models: [...], servers: [{source, base, ok, count, added}]} (cached LIST_TTL seconds). Calls
+    at once share one scan (pages, gateway requests when the cache runs out)."""
     if not fresh and _cache["data"] and time.monotonic() - _cache["at"] < LIST_TTL:
         return _cache["data"]
+    loop = asyncio.get_running_loop()
+    task = _scans.get(loop)
+    if task is None:
+        task = _scans[loop] = loop.create_task(_scan(_gen))
+        task.add_done_callback(lambda t: _scans.pop(loop, None) if _scans.get(loop) is t else None)
+    return await asyncio.shield(task)        # one caller gone (a closed page) never stops the scan of the others
+
+
+_scans: dict[asyncio.AbstractEventLoop, asyncio.Task] = {}
+_gen = 0                             # forget() bumps it: a scan started before never fills the cache
+
+
+async def _scan(gen: int) -> dict:
     own = config.local_port()
     probes = [(f"http://127.0.0.1:{p}", f"{n} (port {p})") for p, n in PROBE_PORTS.items() if p != own]
     added = [(u, _shown(u)) for u in backends()]     # source: shown to every key holder (owned_by, errors)
     devs = await device_servers()
     async with client(httpx.Timeout(4.0, connect=0.8), devs) as cl:
-        results = await asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added])
-        on_devices = await asyncio.gather(*[_device(cl, d) for d in devs], return_exceptions=True)
+        results, on_devices = await asyncio.gather(            # engines and devices at the same time
+            asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added]),
+            asyncio.gather(*[_device(cl, d) for d in devs], return_exceptions=True))
     for i, (srv, found) in enumerate(zip(devs, on_devices)):    # one odd device never hides every other model
         if isinstance(found, BaseException):
             log.warning("local models: device %s: %r", srv.get("device"), found)
@@ -498,13 +513,16 @@ async def discover(fresh: bool = False) -> dict:
         models += own_voice
         servers.append({"source": "Harness", "base": "", "ok": True, "count": len(own_voice), "added": False})
     data = {"ollama": info, "models": models, "servers": servers}
-    _cache.update(at=time.monotonic(), data=data)
+    if gen == _gen:
+        _cache.update(at=time.monotonic(), data=data)
     return data
 
 
 def forget() -> None:
-    global _rescanned
+    global _rescanned, _gen
     _cache.update(at=0.0, data=None)
+    _scans.clear()
+    _gen += 1
     _rescanned = 0.0
 
 
