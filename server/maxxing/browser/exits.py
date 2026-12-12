@@ -57,6 +57,7 @@ RETEST_EVERY = 3600.0                              # ... and its address tested 
 UPSTREAM_KEEP = 20.0
 DOWN_KEEP = 5.0                 # an exit found down answers so for this long before it is asked again
 CONNECT_TIMEOUT = 15.0
+READ_BUDGET = 30.0                                # a whole test answer (address or speed): a dripping exit times out
 HEAD_MAX = 65536                                  # the answer of an HTTP proxy to CONNECT
 TEST_IP_URL = "http://ip-api.com/json/?fields=status,message,country,countryCode,city,isp,org,as,mobile,proxy,hosting,query"
 TEST_SPEED = ("speed.cloudflare.com", "/__down?bytes=2000000")
@@ -884,7 +885,7 @@ def _test_sync(up: Upstream | None, speed: bool = True) -> dict:
         t1 = time.monotonic()
         with _sock(up, ip, 443) as raw, ssl.create_default_context().wrap_socket(raw, server_hostname=host) as s:
             s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
-            n = len(_read_all(s, 3_000_000))
+            n = len(_read_all(s, 3_000_000, partial=True))   # a slow exit: the speed over what came in time
         secs = max(time.monotonic() - t1, 0.001)
         out["mbps"] = round(n * 8 / secs / 1e6, 1)
     except (OSError, ConnectionError, ssl.SSLError):
@@ -904,10 +905,22 @@ def _sock(up: Upstream | None, ip: str, port: int):
         s.close()
 
 
-def _read_all(s: socket.socket, cap: int) -> bytes:
+def _read_all(s: socket.socket, cap: int, partial: bool = False) -> bytes:
+    """Up to `cap` bytes until the peer closes, within READ_BUDGET in all (not per recv). Past it: what came so far
+    when `partial` (a speed measure), else TimeoutError."""
     out = bytearray()
+    end = time.monotonic() + READ_BUDGET
     while len(out) < cap:
-        chunk = s.recv(65536)
+        try:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("timed out")
+            s.settimeout(left)
+            chunk = s.recv(65536)
+        except TimeoutError:
+            if partial:
+                break
+            raise
         if not chunk:
             break
         out += chunk
