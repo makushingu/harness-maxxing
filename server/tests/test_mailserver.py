@@ -928,3 +928,15 @@ def test_a_domain_with_a_trailing_line_break_inside_is_refused():
         store.clean_domain("example.com\n.")
     with pytest.raises(store.MailServerError):
         store.clean_email("ann\n@example.com")
+
+
+def test_removing_a_mailbox_drops_the_aliases_to_its_plus_addresses(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.set_alias("news@example.com", ["ann+news@example.com"])             # accepted: ann+news@ is ann@
+    store.set_alias("team@example.com", ["ann+team@example.com", "bob@example.com"])
+    store.remove_mailbox("ann@example.com")
+    aliases = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert "news@example.com" not in aliases and aliases["team@example.com"] == ["bob@example.com"]
+    assert "ann" not in _etc("aliases")

@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Mail server: `store.remove_mailbox` dropped alias targets equal to the address only; a plus target (`ann+news@`, accepted by `_check_targets` as `ann@`) stayed and `postfix` accepted then bounced its mail. A target whose `_base()` is the removed address goes too, unless it is itself an alias source. `base` moved out of `_check_targets` as `_base`. Test: `test_removing_a_mailbox_drops_the_aliases_to_its_plus_addresses`.
 - Mail: `imap._date` used `parsedate_to_datetime(...).timestamp()`; a `-0000` zone (or none) gives a naive datetime, read as server-local time. A naive result is now taken as UTC (RFC 5322 3.3).
 - Mail: `send._for_smtp` tested `str(msg["from"])` for ASCII, display name included; an accented account name returned early (no `BODY=8BITMIME`, no quoted-printable fallback). It now tests the bare address (`parseaddr`), as smtplib does for SMTPUTF8.
 - Mail server: `unpublish_dns` matched every record named `*.<domain>` with our comment, so `remove_domain` also deleted those of a hosted subdomain. New `keep` argument (hosted domains that stay): a record equal to or under one of them is skipped; `remove_domain` passes the other domains, `uninstall` none.
