@@ -840,8 +840,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             except OSError:
                 pass
             t = trash / rel_trash
-            t.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(dest), str(t))
+            try:
+                t.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dest), str(t))
+            except OSError as e:                   # a full disk: the file in place stays, the rest goes on
+                log.warning("restore: %s skipped: %s", rel_trash, e)
+                skipped.append(rel_trash)
+                return False
             moved = t
         tmp = dest.with_name(dest.name + ".restore-tmp")
         try:
@@ -875,8 +880,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             continue
         if allowed is not None and not any(r.match(rel) for r in allowed):
             aside = trash / "outside" / rel
-            aside.parent.mkdir(parents=True, exist_ok=True)
-            aside.write_bytes(data)
+            try:
+                aside.parent.mkdir(parents=True, exist_ok=True)
+                aside.write_bytes(data)
+            except OSError as e:                   # a full disk: not kept aside, the rest goes on
+                log.warning("restore: %s not kept aside: %s", rel, e)
+                skipped.append("workspace/" + rel)
+                continue
             outside.append(rel)
             continue
         todo.append((rel, dest, data))
