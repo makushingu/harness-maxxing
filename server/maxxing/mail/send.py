@@ -527,7 +527,8 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
 
 def _for_smtp(s: smtplib.SMTP, msg: EmailMessage, rcpts: list[str]) -> tuple[EmailMessage, tuple[str, ...]]:
     """A non-ASCII text goes as 8bit: announced with BODY=8BITMIME (RFC 6152) when the server takes it, else sent
-    as quoted-printable (7bit). Only the copy for SMTP changes: drafts and the Sent copy keep the message as built.
+    as quoted-printable (7bit), any other 8bit part in base64. Only the copy for SMTP changes: drafts and the Sent
+    copy keep the message as built.
     An international message (SMTPUTF8) gets BODY=8BITMIME from smtplib itself."""
     if not any(p.get("content-transfer-encoding", "").lower() == "8bit" for p in msg.walk()):
         return msg, ()
@@ -538,13 +539,16 @@ def _for_smtp(s: smtplib.SMTP, msg: EmailMessage, rcpts: list[str]) -> tuple[Ema
         return msg, ("BODY=8BITMIME",)
     out = email.message_from_bytes(msg.as_bytes(), policy=msg.policy)
     for p in out.walk():
-        if not p.is_multipart() and p.get_content_maintype() == "text" \
-                and p.get("content-transfer-encoding", "").lower() == "8bit":
-            try:
-                p.set_content(p.get_content(), subtype=p.get_content_subtype(), cte="quoted-printable",
-                              disposition=p.get_content_disposition(), filename=p.get_filename())
-            except (LookupError, UnicodeError, ValueError):     # a charset Python does not know (a forwarded .eml)
-                _base64(p)
+        if p.is_multipart() or p.get("content-transfer-encoding", "").lower() != "8bit":
+            continue
+        if p.get_content_maintype() != "text":                  # 8-bit bytes of a file (a forwarded .eml): base64
+            _base64(p)
+            continue
+        try:
+            p.set_content(p.get_content(), subtype=p.get_content_subtype(), cte="quoted-printable",
+                          disposition=p.get_content_disposition(), filename=p.get_filename())
+        except (LookupError, UnicodeError, ValueError):         # a charset Python does not know (a forwarded .eml)
+            _base64(p)
     return out, ()
 
 

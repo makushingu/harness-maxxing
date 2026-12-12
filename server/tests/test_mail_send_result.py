@@ -400,3 +400,20 @@ def test_a_forwarded_eml_in_an_unknown_charset_goes_as_7bit(acc, srv, mk):
     assert raw.isascii() and send.sent_today(acc["id"]) == 1
     [inner] = [p for p in _p(raw).walk() if p.get_content_type() == "text/plain" and p.get_param("charset") == "x-bogus"]
     assert inner.get_payload(decode=True).rstrip(b"\r\n") == b"caf\xe9"
+
+
+_BINARY_8BIT_EML = (b"From: a@b.c\r\nSubject: t\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
+                    b"--B\r\nContent-Type: text/plain\r\n\r\nhi\r\n--B\r\nContent-Type: application/octet-stream\r\n"
+                    b"Content-Transfer-Encoding: 8bit\r\n\r\n\xff\xfe\x80data\r\n--B--\r\n")
+
+
+def test_an_8bit_file_of_a_forwarded_eml_goes_as_7bit(acc, srv, mk):
+    """No 8BITMIME: an 8bit part that is not text (a file in a forwarded .eml) goes in base64, its bytes unchanged
+    (radar r0908484a)."""
+    s = mk(eight=False)
+    send.send(_on(acc, s), {"to": ["a@x.org"], "subject": "s", "text": "hello"},
+              [("m.eml", "message/rfc822", _BINARY_8BIT_EML)])
+    [raw] = s.messages
+    assert raw.isascii() and "BODY=8BITMIME" not in s.mail_from
+    [part] = [p for p in _p(raw).walk() if p.get_content_type() == "application/octet-stream"]
+    assert part.get_payload(decode=True).rstrip(b"\r\n") == b"\xff\xfe\x80data"
