@@ -1229,3 +1229,21 @@ def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
     second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
     assert first["queued"] is True and second["queued"] is False and len(queued) == 1
+
+
+@pytest.mark.parametrize("bad", [{"queue": "abc"}, {"queue": ["x"]}, {"turns": "abc"}, {"pid": "abc"}])
+def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
+    """A hand-edited or damaged meta (queue not a list of objects, turns/pid not numbers) no longer makes Stop and
+    Delete fail with a 500 while the session stays running: the turn is stopped and the session deleted."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()
+    sid = s["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, **bad)
+    service.stop(sid)
+    m = store.read(sid)
+    assert m["state"] == "idle" and m["queue"] == []
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, **bad)
+    service.delete_session(sid)
+    assert store.read(sid) is None
