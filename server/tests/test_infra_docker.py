@@ -54,6 +54,10 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: x/y:1\n    secrets: [k]\nsecrets:\n  k: {file: ../../root/.ssh/id_rsa}\n", "secrets k"),
     ("services:\n  a:\n    image: x/y:1\n    networks: [hn]\nnetworks:\n  hn: {external: true, name: host}\n", "host network"),
     ("services:\n  a:\n    image: x/y:1\n    networks: [host]\nnetworks:\n  host: {external: true}\n", "host network"),
+    ("services:\n  a:\n    image: x/y:1\n    device_cgroup_rules: ['b *:* rwm']\n", "device_cgroup_rules"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes_from: ['container:other']\n", "volumes_from"),
+    ("services:\n  a:\n    image: x/y:1\n    cgroup_parent: /\n", "cgroup_parent"),
+    ("services:\n  a:\n    image: x/y:1\n    gpus: all\n", "gpus"),
     ("not: [compose\n", "YAML"),
     ("services: {}\n", "no services"),
 ])

@@ -95,7 +95,8 @@ Rules of the compose file (the check refuses or rewrites):
 - data in **bind mounts under `./data/<x>`** - no named volume, no top-level `volumes:`, no absolute host path (except
   `/etc/localtime:/etc/localtime:ro`). Convert the app's named volumes to `./data/<volume>`;
 - **pinned image tags** (the current release from the app's docs or registry, never `latest`), no `build:`;
-- no `network_mode: host`, `privileged`, `devices`, host pid/ipc, `cap_add` SYS_ADMIN/NET_ADMIN/ALL, unconfined
+- no `network_mode: host` (nor a network named `host`), `privileged`, `devices`, `device_cgroup_rules`, `gpus`,
+  `volumes_from`, `cgroup_parent`, host pid/ipc, `cap_add` SYS_ADMIN/NET_ADMIN/ALL, unconfined
   profiles; the Docker socket only with `--allow-socket` after telling the user it gives full control of the server;
 - secrets: `--secret NAME` (generated, in Keys as `APP_<APP>_<NAME>`, written to `.env`) and `${NAME}` in the compose
   file; plain settings with `--env`. Never write a secret into the compose file or the chat;

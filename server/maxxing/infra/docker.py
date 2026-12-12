@@ -283,8 +283,9 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         for k in ("pid", "ipc", "userns_mode", "uts", "cgroup"):
             if s.get(k) == "host":
                 problems.append(f"{svc}: {k}: host is refused")
-        if s.get("devices"):
-            problems.append(f"{svc}: devices are refused")
+        for k in ("devices", "device_cgroup_rules", "gpus", "volumes_from", "cgroup_parent"):
+            if s.get(k):
+                problems.append(f"{svc}: {k} is refused")
         caps = {str(c).upper().removeprefix("CAP_") for c in s.get("cap_add") or []}
         if caps & BAD_CAPS:
             problems.append(f"{svc}: capability {', '.join(sorted(caps & BAD_CAPS))} refused")
