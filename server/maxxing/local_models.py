@@ -128,6 +128,7 @@ def _load() -> dict:
 
 def _save(data: dict) -> None:
     global _seen
+    config.keep_damaged(_path())         # a file that did not parse was read as empty: keep its keys first
     config.write_json(_path(), data, mode=0o600)
     _seen = (None, [])
 

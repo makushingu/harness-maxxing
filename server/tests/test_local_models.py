@@ -585,3 +585,13 @@ def test_the_login_of_an_added_engine_never_reaches_key_holders(on, localai, mon
     localai.server_close()
     r = anon.post("/api/local-models/v1/images/generations", headers=h, json={"model": "sd-1.5-ggml"})
     assert r.status_code == 502 and "S3CRET" not in r.text and "admin" not in r.text
+
+
+def test_a_damaged_keys_file_is_kept_before_it_is_written_again(on):
+    on.get("/api/local-models")
+    on.post("/api/local-models/keys", json={"name": "laptop"})
+    path = config.STATE / "local_models.json"
+    path.write_bytes(path.read_bytes()[:-5])                      # cut by a full disk
+    assert on.get("/api/local-models").status_code == 200
+    [copy] = config.damaged_copies(path)
+    assert b"laptop" in copy.read_bytes() and copy.stat().st_mode & 0o077 == 0
