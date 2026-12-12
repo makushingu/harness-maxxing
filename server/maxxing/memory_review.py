@@ -495,6 +495,8 @@ def _undo(pid: str) -> str:
         return "restore it from Settings -> Trash"
     if it["level"] == "skill":
         f = skill_file(it["path"], it.get("skill") or {})
+        if not _safe(f):
+            return "not removed: the skill folder is now a link, remove it by hand"
         if f.exists():
             f.unlink()
             if not any(f.parent.iterdir()):
@@ -591,14 +593,36 @@ def skill_file(path: str, skill: dict) -> Path:
 def write_skill(path: str, skill: dict, asked: bool = True) -> Path:
     """A skill -> <folder>/.claude/skills/<name>/SKILL.md (says where it comes from)."""
     name = skill_name(skill)
-    d = skill_file(path, skill).parent
+    f = skill_file(path, skill)
+    if not _safe(f):
+        raise ValueError(f"{path!r}: its skill folder goes through a link")
+    d = f.parent
     d.mkdir(parents=True, exist_ok=True)
     steps = "\n".join(f"{n}. {' '.join(str(s).split())}" for n, s in enumerate(skill.get("steps") or [], 1))
     desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'").replace("\\", "/")   # YAML-safe
-    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"{desc}\"\n---\n\n# {name}\n\n"
-                                f"({'Proposed by Harness from repeated sessions and accepted by the owner' if asked else 'Written by Harness from repeated sessions'} on "
-                                f"{time.strftime('%Y-%m-%d')}.)\n\n{steps}\n")
-    return d / "SKILL.md"
+    text = (f"---\nname: {name}\ndescription: \"{desc}\"\n---\n\n# {name}\n\n"
+            f"({'Proposed by Harness from repeated sessions and accepted by the owner' if asked else 'Written by Harness from repeated sessions'} on "
+            f"{time.strftime('%Y-%m-%d')}.)\n\n{steps}\n")
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)  # never a linked SKILL.md
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
+    return f
+
+
+def _safe(f: Path) -> bool:
+    """No link between the workspace and `f` (a skill folder swapped for a link to another folder of the workspace
+    would make Undo delete, or a write change, that folder's file)."""
+    ws = config.workspace()
+    try:
+        rel = f.relative_to(ws)
+    except ValueError:
+        return False
+    p = ws
+    for part in rel.parts:
+        p = p / part
+        if p.is_symlink():
+            return False
+    return True
 
 
 # ---- the product's own use: proposals as notifications ------------------------------------------------

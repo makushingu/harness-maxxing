@@ -240,9 +240,11 @@ def _pr_text(r, subjects: list[str]) -> str:
     (the user fills it in on the PR, as on GitHub)."""
     text = "\n".join(f"- {s}" for s in reversed(subjects))
     for name in PR_TEMPLATES:
-        f = r / name
         try:
-            if f.is_file() and not f.is_symlink() and f.stat().st_size < 20000:
+            root = Path(r).resolve()
+            f = (root / name).resolve()            # a linked folder (.github -> elsewhere) leaves the repository
+            if (not (root / name).is_symlink() and f.is_relative_to(root) and f.is_file()
+                    and f.stat().st_size < 20000):
                 tpl = f.read_text(errors="replace").strip()
                 if tpl:
                     return f"{text}\n\n{tpl}" if text else tpl

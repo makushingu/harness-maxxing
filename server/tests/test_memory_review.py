@@ -578,3 +578,21 @@ def test_write_skill_stays_in_the_workspace_through_a_symlinked_claude_dir(mx, t
     with pytest.raises(ValueError):
         mr.write_skill(T, {"name": "x", "steps": ["a"]})
     assert not any(outside.rglob("SKILL.md"))
+
+
+def test_undo_of_a_skill_never_follows_its_folder_swapped_for_a_link(mx):
+    ws = config.workspace()
+    pid = _stored(level="skill", path=T, text="skill x", skill={"name": "x", "steps": ["a"]})
+    assert mr.apply(pid) == "skill written"
+    d = ws / T / ".claude" / "skills" / "x"
+    (d / "SKILL.md").unlink()
+    d.rmdir()
+    victim = ws / "victim"
+    victim.mkdir()
+    (victim / "SKILL.md").write_text("mine\n")
+    d.symlink_to(victim, target_is_directory=True)
+    assert mr.undo(pid).startswith("not removed")
+    assert (victim / "SKILL.md").read_text() == "mine\n"
+    with pytest.raises(ValueError):
+        mr.write_skill(T, {"name": "x", "steps": ["b"]})
+    assert (victim / "SKILL.md").read_text() == "mine\n"

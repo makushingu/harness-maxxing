@@ -890,8 +890,8 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                                                                "your answer."),
     "backup": (frozenset({"restore", "release"}), "restoring the memory or turning on what a restore kept off is the "
                                                   "owner's call. Say what should be done in your answer."),
-    "engines": (frozenset({"use", "install", "provider"}), "the engine of the whole of Harness and its keys are the "
-                                                          "owner's. Say what should change in your answer."),
+    "engines": (frozenset({"use", "install", "provider", "model", "favorite"}), "the engine of the whole of Harness, "
+                "its models and its keys are the owner's. Say what should change in your answer."),
 }
 
 

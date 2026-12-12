@@ -1802,3 +1802,22 @@ def test_commit_and_push_waits_for_the_verification_even_before_it_is_loaded():
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
     line = re.search(r"const guarded = (.*)\n", src)[1]
     assert line == "then !== 'commit' && (!verify.data || !!verify.data.command)"
+
+
+def test_the_repo_header_of_the_changes_pane_stays_on_one_line():
+    # At 360 px the header wrapped: the "undo all" button fell alone onto a second line, at the left.
+    src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
+    block = src[src.index("function RepoBlock("):src.index("{repo.error && <p")]
+    assert "flex-wrap" not in block
+    right = block[block.index('<div className="ml-auto flex shrink-0 items-center gap-1">'):]
+    assert "+{repo.add}" in right and "aria-label={t('code.undoAll')}" in right
+    chip = src[src.index("function BranchChip("):src.index("function PrBadge(")]
+    assert 'inline-flex min-w-0 ' in chip and '<span className="min-w-0 truncate">' in chip
+
+
+def test_the_terminal_shortcut_of_the_small_session_menu_is_hidden_on_touch_screens():
+    # "Ctrl J" showed next to "Open a terminal" on touch screens, where there is no keyboard shortcut.
+    src = (WEB / "pages" / "sessions" / "SessionOptions.tsx").read_text(encoding="utf-8")
+    row = src[src.index("function MiniRow("):]
+    line = next(l for l in row.splitlines() if "{kbd &&" in l)
+    assert "pointer-coarse:hidden" in line
