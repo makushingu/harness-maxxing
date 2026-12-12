@@ -1327,6 +1327,19 @@ def test_the_exit_test_fails_cleanly_on_an_answer_that_is_not_a_json_object(monk
     assert out is not None and out["ok"] is False and out["error"] == "no answer"
 
 
+def test_the_exit_test_survives_a_number_where_the_operator_is_expected(monkeypatch):
+    """An answer whose "as" is a number (misconfigured or hostile proxy) gives a clean result, not an uncaught
+    AttributeError (a 500 on POST /exits/{id}/test, the exit neither tested nor marked offline)."""
+    from maxxing.browser import exits
+
+    def as_number(c):
+        c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+        c.recv(4096)
+        c.sendall(b'HTTP/1.1 200 OK\r\n\r\n{"status":"success","query":"1.2.3.4","as":123}')
+    out = _exit_test_in_thread(exits, _fake_http_proxy(as_number), monkeypatch)
+    assert out is not None and out["ok"] is True and out["asn"] == "123"
+
+
 def test_a_tool_waits_for_its_exit_then_says_it_is_offline(client, topic, mx, monkeypatch):
     """Down exit: the tool waits `exit_wait_s`, answers that the exit is offline, the session keeps a card and the user
     gets one notification; when it comes back, a session that asked to go on gets a message."""
