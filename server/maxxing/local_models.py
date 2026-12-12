@@ -271,28 +271,49 @@ def _shown(url: str) -> str:
     return urlunsplit(p._replace(netloc=p.netloc.rsplit("@", 1)[1])) if "@" in p.netloc else url
 
 
-def _origin(url: str) -> str:
+def _where(url: str) -> tuple[str, int]:
+    """(host, port) of an address: lower case, without a login or a final dot, the scheme's port when none."""
     from urllib.parse import urlsplit
     p = urlsplit(url)
-    return f"{p.scheme}://{p.netloc}".lower()
+    try:
+        port = p.port or (443 if p.scheme == "https" else 80)
+    except ValueError:
+        port = -1
+    return (p.hostname or "").rstrip(".").lower(), port
 
 
-def _own_origins() -> set[str]:
-    """This server's own addresses: an engine there would be the gateway calling itself."""
-    port = config.local_port()
-    own = {f"http://{h}:{port}" for h in (config.local_host(), "127.0.0.1", "localhost", "0.0.0.0", "[::1]")}
+def _loopback(host: str) -> bool:
+    """`host` is this machine (127.x, ::1, 0.0.0.0, an IPv4 written short or mapped in IPv6, a name that resolves so)."""
+    import ipaddress
+    import socket
+    if not host:
+        return False
+    try:
+        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    for a in addrs:
+        ip = ipaddress.ip_address(a.split("%", 1)[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if ip.is_loopback or ip.is_unspecified:
+            return True
+    return False
+
+
+def _is_own(url: str) -> bool:
+    """An engine at this address would be the gateway calling itself (this server's port here, or its public URL)."""
+    host, port = _where(url)
     public = (config.load_config().get("public_url") or "").strip()
-    if public:
-        own.add(_origin(public))
-    return {o.lower() for o in own}
+    if public and (host, port) == _where(public):
+        return True
+    return port == config.local_port() and (host == config.local_host().lower() or _loopback(host))
 
 
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
-    own = _own_origins()
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
-        if _origin(c) in own:
+        if _is_own(c):
             raise ValueError("bad_url")
         if c not in out:
             out.append(c)

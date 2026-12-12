@@ -320,7 +320,10 @@ def test_backends_are_checked_and_listed(on):
 
 def test_the_gateway_itself_cannot_be_added_as_an_engine(on, capsys):
     from maxxing import cli
-    own = [f"http://127.0.0.1:{config.local_port()}/api/local-models/v1", "https://ui.example.com/api/local-models"]
+    port = config.local_port()
+    own = [f"http://127.0.0.1:{port}/api/local-models/v1", "https://ui.example.com/api/local-models",
+           f"http://x@127.0.0.1:{port}", f"http://127.0.0.2:{port}", f"http://LOCALHOST.:{port}",
+           f"http://[::ffff:127.0.0.1]:{port}", f"http://127.1:{port}", "https://UI.example.com.:443"]
     for url in own:
         r = on.put("/api/local-models/backends", json={"urls": [url]})
         assert r.status_code == 400, url
