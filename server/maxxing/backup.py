@@ -483,7 +483,7 @@ def _is_patch(rel: str) -> bool:
     return rel.startswith("customizations/") and rel.endswith(".patch")
 
 
-_HUNK = re.compile(rb"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+_HUNK = re.compile(rb"@@ -\d+(?:,(\d{1,9}))? \+\d+(?:,(\d{1,9}))? @@")   # a giant count: no hunk, read as head
 _GIT_HEADER = re.compile(rb"(?:diff --git |index |--- |\+\+\+ |(?:old|new|deleted file|new file) mode |(?:dis)?similarity "
                          rb"index |(?:rename|copy) (?:from|to) |Binary files |\\ )|---\Z|-- \Z")
 

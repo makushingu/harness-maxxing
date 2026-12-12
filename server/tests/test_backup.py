@@ -155,6 +155,14 @@ def test_a_product_patch_message_quoting_a_diff_is_still_scanned():
     assert backup.scan({"customizations/0002-custom-y.patch": clean}) == []
 
 
+def test_a_product_patch_with_a_giant_hunk_count_is_scanned_not_a_crash():
+    """A hunk header with a count past Python's int limit (4300 digits) made every backup fail ('internal')."""
+    bad = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"@@ -1,2 +1,2 @@", b"@@ -1," + b"9" * 5000 + b" +1,2 @@")
+    assert backup.scan({"customizations/0001-custom-x.patch": bad}) == []
+    leak = bad.replace(b"+x = 1", b"+TOKEN = 'ghp_" + b"z" * 36 + b"'")
+    assert backup.scan({"customizations/0002-custom-y.patch": leak})[0]["kinds"] == ["GitHub token"]
+
+
 def test_collect_whitelist(ws):
     files = backup.collect()
     assert set(files) == {"CLAUDE.md", "memory.md", "projects/acme/CLAUDE.md",
