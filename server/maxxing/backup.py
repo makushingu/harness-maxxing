@@ -854,7 +854,10 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
         tmp = dest.with_name(dest.name + ".restore-tmp")
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(data)
+            tmp.unlink(missing_ok=True)            # a link planted there is removed, never followed
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
             os.replace(tmp, dest)
         except OSError as e:                       # a folder where the file goes, a read-only disk...: the rest goes on
             log.warning("restore: %s skipped: %s", rel_trash, e)
