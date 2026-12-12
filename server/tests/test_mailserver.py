@@ -113,6 +113,15 @@ def test_a_line_break_before_the_at_is_refused(ms):
         assert e.value.code == "invalid"
     assert (_etc("mailboxes"), _etc("passwd")) == before
 
+
+@pytest.mark.parametrize("bad", ["x\x00y@example.net", "x\x7fy@example.net", "xy@exa\x00mple.net",
+                                 "xy@exa\x7fmple.net", "x\x1by@example.net"])
+def test_a_control_character_in_an_address_is_refused(bad):
+    """A NUL or DEL would be written as-is into the aliases map Postfix reads (radar rdc50fd37)."""
+    with pytest.raises(store.MailServerError) as e:
+        store.clean_email(bad)
+    assert e.value.code == "invalid"
+
 def test_mailboxes_aliases_and_the_maps(ms):
     mailserver.install("example.com")
     a = store.add_mailbox("Ann@Example.com", name="Ann")
