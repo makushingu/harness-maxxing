@@ -781,3 +781,26 @@ def test_an_agent_turn_cannot_change_messaging_backup_or_engines(mx, monkeypatch
         assert "not allowed" in agent_guard.check_cli(argv), argv
     for argv in (["messaging", "status"], ["backup", "status"], ["engines", "list"], ["engines", "accounts"]):
         assert agent_guard.check_cli(argv) is None, argv
+
+
+def test_check_cli_reads_the_turn_session_once(client, topic, mx, monkeypatch):
+    """agent_turn() and sandboxed_turn() both need the turn's session: check_cli walks the sessions once."""
+    from maxxing import agent_guard
+    from maxxing.sessions import store
+    _on(client)
+    _create(client)
+    run = _run("NOTOOL hi")
+    sid = run["session"]["id"]
+    wait_idle(client, sid)
+    monkeypatch.setattr(agent_guard, "_unit", lambda: agent_guard.UNIT_RE.search(
+        f"0::/system.slice/maxxing-{sid[:8]}.service"))
+    monkeypatch.setenv("MAXXING_AGENT", A)
+    monkeypatch.setenv("MAXXING_AGENT_DEPTH", str((store.read(sid).get("env") or {}).get("MAXXING_AGENT_DEPTH") or 0))
+    calls = []
+    real = store.list_ids
+    monkeypatch.setattr(store, "list_ids", lambda *a, **k: calls.append(1) or real(*a, **k))
+    assert agent_guard.check_cli(["cron", "add", "x"])
+    assert len(calls) == 1
+    assert agent_guard.check_cli(["status"]) is None
+    assert len(calls) == 2
+    assert agent_guard.turn_meta()["id"] == sid and len(calls) == 3   # outside check_cli: read again, never cached

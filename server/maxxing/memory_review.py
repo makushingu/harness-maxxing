@@ -17,6 +17,7 @@ level (global|project|topic|agent|skill), action, text, old, why, source, at, st
 "learned": {path: newest session seen}, "reviewed": {session id: turns it had when read}, "learned_at": when}."""
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -118,7 +119,40 @@ LEARN_MIN, LEARN_DAYS, LEARN_TOPICS = 3, 14, 10   # a topic is read when it has 
 REVIEW_TURNS, REVIEW_IDLE_S, REVIEW_DAYS, REVIEW_SESSIONS, REVIEW_KEEP = 3, 2 * 3600, 7, 10, 2
 SKILL_IDLE_DAYS, SKILL_EMPTY, SKILL_ASKS = 30, 40, 3      # days without a use; characters of an "empty" skill; asked a day
 ACCEPT, REFUSE, UNDO = "accept", "refuse", "undo"
-_lock = threading.RLock()
+
+
+class _StateLock:
+    """Read, change, write the state file in one step: against the other threads (RLock) and the other processes
+    (flock on memory_proposals.lock: the server and `maxxing memory` write it). Re-entrant, like the RLock."""
+
+    def __init__(self) -> None:
+        self._threads = threading.RLock()
+        self._depth = 0
+        self._fd: int | None = None
+
+    def __enter__(self) -> "_StateLock":
+        self._threads.acquire()
+        if not self._depth:
+            try:
+                config.state_dir().mkdir(parents=True, exist_ok=True)
+                fd = os.open(config.state_dir() / "memory_proposals.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            except OSError:
+                fd = None                                  # no state folder to write in: the writes fail anyway
+            if fd is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            self._fd = fd
+        self._depth += 1
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._depth -= 1
+        if not self._depth and self._fd is not None:
+            os.close(self._fd)                             # releases the flock
+            self._fd = None
+        self._threads.release()
+
+
+_lock = _StateLock()
 
 
 def _file() -> Path:
@@ -129,15 +163,20 @@ def _data() -> dict:
     try:
         d = json.loads(_file().read_text())
         return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: a damaged file nested too deep for json
         return {}
 
 
 def _write(d: dict) -> None:
     p = _file()
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
-    tmp.replace(p)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".memory_proposals.", suffix=".tmp")   # its own: never another's
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(d, indent=1, ensure_ascii=False))
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def _num(v) -> bool:
@@ -151,12 +190,13 @@ def _seen(d: dict, key: str) -> dict:
 
 
 def load() -> list[dict]:
-    """The proposals; an entry without its id, state, level, action, path or text, or with a date that is not a
-    number (a hand edit), is left out."""
+    """The proposals; an entry without its id, state, level, action, path or text, with a date that is not a number
+    or a skill that is not an object (a hand edit), is left out."""
     items = _data().get("proposals")
     return [x for x in items if isinstance(x, dict) and x.get("id")
             and all(isinstance(x.get(k), str) for k in ("state", "level", "action", "path", "text"))
-            and isinstance(x.get("old", ""), str) and _num(x.get("at", 0))] if isinstance(items, list) else []
+            and isinstance(x.get("old", ""), str) and _num(x.get("at", 0))
+            and isinstance(x.get("skill") or {}, dict)] if isinstance(items, list) else []
 
 
 def _save(items: list[dict]) -> None:

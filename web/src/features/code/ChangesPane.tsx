@@ -17,8 +17,9 @@ import { DiffRows, STATUS_TONE, diffRows, selected, useLineSelection } from './D
 import { prPath } from './prApi'
 import { VerifyRow, useVerifyFlow } from './Verify'
 import {
-  changesPath, codeApi, parseChangesPath, quoteInSession, useChanges, useFileDiff, useRepoStatus, type ChangedFile, type ChangesRef, type ChangesScope, type RepoChanges, type Undo,
+  changesPath, codeApi, parseChangesPath, quoteInSession, useChanges, useFileDiff, useRepoStatus, type ChangedFile, type ChangesRef, type ChangesScope, type RepoChanges,
 } from './api'
+import { stackUndo, type UndoBar } from './undoStack'
 
 const SCOPES: ChangesScope[] = ['turn', 'session', 'uncommitted', 'branch']
 /** How long "Undone · Restore" stays (Romain's choice: no confirmation, a way back instead). */
@@ -149,7 +150,7 @@ function useRefresh() {
 
 // "Undone · Restore" bar at the bottom of the view for 10 s (no confirmation, Romain 12/11). A toast's button cannot
 // be clicked while the viewer (a modal dialog) is open, and the bar survives ← / → (the pane remounts per path).
-type UndoBar = { id: number; label: string; back: Undo[] }
+// A second undo within the 10 s joins the bar (stackUndo): Restore puts both back.
 const useUndoBar = create<{ bar: UndoBar | null; set: (b: UndoBar | null) => void }>((set) => ({ bar: null, set: (bar) => set({ bar }) }))
 
 /** Puts files back, then offers the bar. */
@@ -161,7 +162,9 @@ function useRestore() {
       try {
         const out = await codeApi.restore(repo.root, repo.pre, paths)
         refresh()
-        useUndoBar.getState().set({ id: Date.now(), label, back: [{ root: repo.root, undo: out.undo }] })
+        const files = Math.max(1, out.restored.length + out.removed.length)
+        const { bar, set } = useUndoBar.getState()
+        set(stackUndo(bar, { id: Date.now(), label, files, back: [{ root: repo.root, undo: out.undo, paths }] }))
       } catch (e) {
         toast.error(t('code.failed'), errorMessage(e))
       }
@@ -184,7 +187,7 @@ function UndoBarView() {
     <div role="status" className="flex items-center gap-2 border-t bg-muted px-3 py-1.5 text-[13px]" data-testid="undo-bar">
       <Undo2 className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">
-        {t('code.undone')} · <Sensitive>{bar.label}</Sensitive>
+        {t('code.undone')} · <Sensitive>{bar.back.length > 1 ? t('sessions.changes.files', { count: bar.files }) : bar.label}</Sensitive>
       </span>
       <Button
         size="sm"
@@ -378,7 +381,8 @@ function GitActions({ sid, repo, st }: { sid: string; scope: ChangesScope; repo:
   }
   const commit = async (then: Act) => {
     if (!msg.trim()) return void propose()
-    const guarded = then !== 'commit' && !!verify.data?.command
+    // Not loaded yet (or failed to load): through the check too, ensure() reads the verification itself.
+    const guarded = then !== 'commit' && (!verify.data || !!verify.data.command)
     const ok = await run('commit', () => codeApi.commit(repo.root, msg.trim(), then !== 'commit' && !guarded), then === 'commit' || guarded ? t('code.committed') : t('code.committedPushed'))
     if (!ok) return
     setMsg('')

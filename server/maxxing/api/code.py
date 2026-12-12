@@ -393,12 +393,14 @@ class UndoIn(BaseModel):
 
 @router.post("/api/code/undo")
 async def undo(body: UndoIn):
-    """Put back what a restore or a revert replaced: [{root, undo}]."""
+    """Put back what a restore or a revert replaced: [{root, undo, paths?}]. With `paths` (the files a restore put
+    back), only those: a file changed since the restore keeps its new version."""
     def run():
         done = []
         for r in body.repos[:20]:
             repo = codediff.checked_repo(str(r.get("root") or ""))
-            done.append({"root": str(repo), **codediff.restore(repo, _rev(repo, str(r.get("undo") or "")))})
+            paths = [str(p) for p in r.get("paths") or [] if isinstance(p, str) and p] or None
+            done.append({"root": str(repo), **codediff.restore(repo, _rev(repo, str(r.get("undo") or "")), paths)})
         return {"repos": done}
     return await _call(run)
 

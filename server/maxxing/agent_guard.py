@@ -20,6 +20,7 @@ AppArmor profile allowing them (`APPARMOR_PROFILE`), or every sandboxed command 
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -745,8 +746,22 @@ def _unit() -> re.Match | None:
         return None
 
 
+_held: contextvars.ContextVar[list | None] = contextvars.ContextVar("turn_meta_held", default=None)
+
+
 def turn_meta() -> dict | None:
-    """The session of the turn this process belongs to (its systemd unit maxxing-<sid8>), else None."""
+    """The session of the turn this process belongs to (its systemd unit maxxing-<sid8>), else None. Read once per
+    check_cli (it walks every session), whatever asks for it there."""
+    held = _held.get()
+    if held:
+        return held[0]
+    meta = _turn_meta()
+    if held is not None:
+        held.append(meta)
+    return meta
+
+
+def _turn_meta() -> dict | None:
     if not (m := _unit()):
         return None
     from .sessions import store
@@ -882,6 +897,14 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
 
 def check_cli(argv: list[str]) -> str | None:
     """Why `maxxing <argv>` is refused in an agent turn, else None."""
+    token = _held.set([])                   # agent_turn() and sandboxed_turn() share one read of the turn's session
+    try:
+        return _check_cli(argv)
+    finally:
+        _held.reset(token)
+
+
+def _check_cli(argv: list[str]) -> str | None:
     words = [a for a in argv if not a.startswith("-")]
     head = argv[:argv.index("--")] if "--" in argv else argv    # after `--`, a "-h" is a value, not help
     if words and words[0] == "heavy" and len(words) > 1:        # its command takes the rest (REMAINDER): a "-h"

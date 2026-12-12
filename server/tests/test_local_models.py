@@ -320,7 +320,10 @@ def test_backends_are_checked_and_listed(on):
 
 def test_the_gateway_itself_cannot_be_added_as_an_engine(on, capsys):
     from maxxing import cli
-    own = [f"http://127.0.0.1:{config.local_port()}/api/local-models/v1", "https://ui.example.com/api/local-models"]
+    port = config.local_port()
+    own = [f"http://127.0.0.1:{port}/api/local-models/v1", "https://ui.example.com/api/local-models",
+           f"http://x@127.0.0.1:{port}", f"http://127.0.0.2:{port}", f"http://LOCALHOST.:{port}",
+           f"http://[::ffff:127.0.0.1]:{port}", f"http://127.1:{port}", "https://UI.example.com.:443"]
     for url in own:
         r = on.put("/api/local-models/backends", json={"urls": [url]})
         assert r.status_code == 400, url
@@ -568,3 +571,83 @@ def test_odd_model_lists_from_a_server_never_break_the_discovery(caps_body, tags
     assert {m["id"]: m["kind"] for m in models} == {"m1": "text", "nomic-embed": "embeddings"}
     assert info["running"] and ollama_models == []
     assert lm.kind_of("m1", 5) == "text"
+
+
+def test_the_login_of_an_added_engine_never_reaches_key_holders(on, localai, monkeypatch):
+    monkeypatch.setattr(lm, "PROBE_PORTS", {})
+    url = f"http://admin:S3CRET@127.0.0.1:{localai.server_port}"
+    assert on.put("/api/local-models/backends", json={"urls": [url]}).status_code == 200
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = _anon(on)
+    r = anon.get("/api/local-models/v1/models", headers=h)
+    owned = {m["id"]: m["owned_by"] for m in r.json()["data"]}
+    assert owned["sd-1.5-ggml"] == f"http://127.0.0.1:{localai.server_port}"
+    assert "S3CRET" not in r.text and "S3CRET" not in anon.get("/api/local-models/v1/models/sd-1.5-ggml", headers=h).text
+    localai.shutdown()
+    localai.server_close()
+    r = anon.post("/api/local-models/v1/images/generations", headers=h, json={"model": "sd-1.5-ggml"})
+    assert r.status_code == 502 and "S3CRET" not in r.text and "admin" not in r.text
+
+
+def test_a_damaged_keys_file_is_kept_before_it_is_written_again(on):
+    on.get("/api/local-models")
+    on.post("/api/local-models/keys", json={"name": "laptop"})
+    path = config.STATE / "local_models.json"
+    path.write_bytes(path.read_bytes()[:-5])                      # cut by a full disk
+    assert on.get("/api/local-models").status_code == 200
+    [copy] = config.damaged_copies(path)
+    assert b"laptop" in copy.read_bytes() and copy.stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("keys", [None, "x", [{"name": "no id"}, 3, None], [{"id": "d1", "default": True}],
+                                  [{"id": "d1", "default": True, "hash": 7}]])
+def test_an_odd_keys_entry_never_breaks_the_page_or_the_gateway(on, keys):
+    path = config.STATE / "local_models.json"
+    path.write_text(json.dumps({"keys": keys}))
+    assert lm.check_key(lm.KEY_PREFIX + "x") is None
+    assert lm.default_key_value() == ""
+    assert on.get("/api/local-models").status_code == 200
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    assert _anon(on).get("/api/local-models/v1/models", headers=h).status_code == 200
+
+
+@pytest.mark.parametrize("raw, want", [("http://10.0.0.5:8080", ["http://10.0.0.5:8080"]), ({"a": 1}, []), (5, []),
+                                       (["http://a:1", 3], ["http://a:1"])])
+def test_engines_written_by_hand_are_read_as_a_list(client, raw, want):
+    config.update_config(local_models_backends=raw)
+    assert lm.backends() == want
+
+
+def test_calls_at_once_share_one_scan_and_devices_are_scanned_with_the_engines(monkeypatch):
+    import asyncio
+    import time as _time
+    scans = []
+
+    async def slow(*a, **k):
+        await asyncio.sleep(0.3)
+        return None
+
+    async def ollama(*a, **k):
+        scans.append(1)
+        await asyncio.sleep(0.3)
+        return {"installed": False, "running": False, "version": "", "url": "x"}, []
+
+    async def devs():
+        return [{"name": "pc", "device": "d1", "server": "openai", "base": "http://pc", "source": "PC"}]
+    monkeypatch.setattr(lm, "_ollama", ollama)
+    monkeypatch.setattr(lm, "_openai", slow)
+    monkeypatch.setattr(lm, "_device", slow)
+    monkeypatch.setattr(lm, "device_servers", devs)
+    monkeypatch.setattr(lm, "client", lambda *a, **k: __import__("httpx").AsyncClient())
+    monkeypatch.setattr(lm, "harness_models", lambda: [])
+    lm.forget()
+
+    async def run():
+        t = _time.monotonic()
+        out = await asyncio.gather(*[lm.discover() for _ in range(10)])
+        return _time.monotonic() - t, out
+    took, out = asyncio.run(run())
+    lm.forget()
+    assert len(scans) == 1 and all(o is out[0] for o in out)
+    assert took < 0.55

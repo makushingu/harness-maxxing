@@ -45,7 +45,8 @@ type RepoStatus = {
   checks: { total: number; ok: number; failed: number; pending: number } | null
   github_error?: string
 }
-export type Undo = { root: string; undo: string }
+/** `paths`: only these files go back (a restore of some files), not every file changed since. */
+export type Undo = { root: string; undo: string; paths?: string[] }
 /** A run of the repository's verification command (server: maxxing/verify.py). `fresh`: nothing moved since. */
 export type VerifyRun = { state: 'running' | 'passed' | 'failed' | 'stopped'; command: string; sha: string | null; clean: boolean; started: number; ended?: number; exit?: number | null; fresh: boolean; tail?: string }
 export type Verify = { command: string; suggest: string[]; run: VerifyRun | null; /** The repository holds its merges (gate.py). */ gate: boolean; /** ...and merges by itself once verified and reviewed. */ automerge?: boolean }

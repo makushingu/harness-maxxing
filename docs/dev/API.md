@@ -1017,7 +1017,7 @@ not_github|no_base`, `403 no_write`, `409 running`.
 | GET | `/api/code/commits?repo=&base=` | – | `[{sha, short, subject, author, at}]` (HEAD not in base, 100) |
 | GET | `/api/code/status?repo=` | – | `{root, name, branch, upstream, ahead, behind, remote, dirty (files a commit would take), github, pr:{number, url, title, draft, base}\|null (open), merged_pr:{number, url, title, merged_at, head_sha, base}\|null (no open one: the last merged PR of the branch), checks:{total, ok, failed, pending}\|null, github_error?}`; `remote` = `remote.origin.url` as configured (no `insteadOf` rewrite) |
 | POST | `/api/code/restore` | `{repo, source, paths?}` | `{undo, restored, removed}` — files back as in `source` (all that differ when no `paths`); `undo` = photo taken first |
-| POST | `/api/code/undo` | `{repos:[{root, undo}]}` | `{repos:[...]}` — puts back what a restore / revert replaced |
+| POST | `/api/code/undo` | `{repos:[{root, undo, paths?}]}` | `{repos:[...]}` — puts back what a restore / revert replaced (with `paths`: only those files) |
 | POST | `/api/sessions/{id}/revert` | `{n}` | `{n, repos:[{root, name, undo, restored, removed, commits_kept}]}` — every repository changed by turn `n` or later back to its photo from before (files only; `409 running` during a turn) |
 | POST | `/api/code/commit` | `{repo, message, paths?, push}` | `{sha, branch, upstream, ahead, behind, ..., pushed?}` (`git add -A` of `paths` or everything) |
 | POST | `/api/code/push` | `{repo}` | head info (sets the upstream `origin/<branch>` the first time) |

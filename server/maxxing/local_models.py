@@ -122,12 +122,18 @@ def _load() -> dict:
     data = config.read_json(_path(), {}) or {}
     if not isinstance(data, dict):
         data = {}
-    data.setdefault("keys", [])
+    keys = data.get("keys")              # edited by hand or an old format: an odd entry never breaks the gateway
+    data["keys"] = [k for k in keys if isinstance(k, dict) and isinstance(k.get("id"), str)] \
+        if isinstance(keys, list) else []
+    for k in data["keys"]:
+        if not isinstance(k.get("hash"), str):
+            k["hash"] = ""
     return data
 
 
 def _save(data: dict) -> None:
     global _seen
+    config.keep_damaged(_path())         # a file that did not parse was read as empty: keep its keys first
     config.write_json(_path(), data, mode=0o600)
     _seen = (None, [])
 
@@ -187,7 +193,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
 def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
     with _lock:                          # two first uses at once (page + CLI) make one default key
-        if not any(k.get("default") for k in _load()["keys"]):
+        if not any(k.get("default") and k["hash"] for k in _load()["keys"]):     # no hash: no key, made again
             create_key("default", default=True)
 
 
@@ -243,7 +249,9 @@ def _flush_used() -> None:
 # ---- other servers ------------------------------------------------------------------------------
 def backends() -> list[str]:
     raw = config.load_config().get("local_models_backends") or []
-    return [str(u) for u in raw if isinstance(u, str)][:MAX_BACKENDS]
+    if isinstance(raw, str):                 # one address written by hand as text, not a list
+        raw = [raw]
+    return [u for u in raw if isinstance(u, str)][:MAX_BACKENDS] if isinstance(raw, list) else []
 
 
 def clean_backend(url: str) -> str:
@@ -256,28 +264,56 @@ def clean_backend(url: str) -> str:
     return u
 
 
-def _origin(url: str) -> str:
+def _shown(url: str) -> str:
+    """An engine's address without the login written in it (`http://user:pass@host`): what key holders may see."""
+    from urllib.parse import urlsplit, urlunsplit
+    p = urlsplit(url)
+    return urlunsplit(p._replace(netloc=p.netloc.rsplit("@", 1)[1])) if "@" in p.netloc else url
+
+
+def _where(url: str) -> tuple[str, int]:
+    """(host, port) of an address: lower case, without a login or a final dot, the scheme's port when none."""
     from urllib.parse import urlsplit
     p = urlsplit(url)
-    return f"{p.scheme}://{p.netloc}".lower()
+    try:
+        port = p.port or (443 if p.scheme == "https" else 80)
+    except ValueError:
+        port = -1
+    return (p.hostname or "").rstrip(".").lower(), port
 
 
-def _own_origins() -> set[str]:
-    """This server's own addresses: an engine there would be the gateway calling itself."""
-    port = config.local_port()
-    own = {f"http://{h}:{port}" for h in (config.local_host(), "127.0.0.1", "localhost", "0.0.0.0", "[::1]")}
+def _loopback(host: str) -> bool:
+    """`host` is this machine (127.x, ::1, 0.0.0.0, an IPv4 written short or mapped in IPv6, a name that resolves so)."""
+    import ipaddress
+    import socket
+    if not host:
+        return False
+    try:
+        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    for a in addrs:
+        ip = ipaddress.ip_address(a.split("%", 1)[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if ip.is_loopback or ip.is_unspecified:
+            return True
+    return False
+
+
+def _is_own(url: str) -> bool:
+    """An engine at this address would be the gateway calling itself (this server's port here, or its public URL)."""
+    host, port = _where(url)
     public = (config.load_config().get("public_url") or "").strip()
-    if public:
-        own.add(_origin(public))
-    return {o.lower() for o in own}
+    if public and (host, port) == _where(public):
+        return True
+    return port == config.local_port() and (host == config.local_host().lower() or _loopback(host))
 
 
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
-    own = _own_origins()
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
-        if _origin(c) in own:
+        if _is_own(c):
             raise ValueError("bad_url")
         if c not in out:
             out.append(c)
@@ -422,16 +458,31 @@ async def _device(client: httpx.AsyncClient, srv: dict) -> list[dict] | None:
 
 
 async def discover(fresh: bool = False) -> dict:
-    """{ollama: {...}, models: [...], servers: [{source, base, ok, count, added}]} (cached LIST_TTL seconds)."""
+    """{ollama: {...}, models: [...], servers: [{source, base, ok, count, added}]} (cached LIST_TTL seconds). Calls
+    at once share one scan (pages, gateway requests when the cache runs out)."""
     if not fresh and _cache["data"] and time.monotonic() - _cache["at"] < LIST_TTL:
         return _cache["data"]
+    loop = asyncio.get_running_loop()
+    task = _scans.get(loop)
+    if task is None:
+        task = _scans[loop] = loop.create_task(_scan(_gen))
+        task.add_done_callback(lambda t: _scans.pop(loop, None) if _scans.get(loop) is t else None)
+    return await asyncio.shield(task)        # one caller gone (a closed page) never stops the scan of the others
+
+
+_scans: dict[asyncio.AbstractEventLoop, asyncio.Task] = {}
+_gen = 0                             # forget() bumps it: a scan started before never fills the cache
+
+
+async def _scan(gen: int) -> dict:
     own = config.local_port()
     probes = [(f"http://127.0.0.1:{p}", f"{n} (port {p})") for p, n in PROBE_PORTS.items() if p != own]
-    added = [(u, u) for u in backends()]
+    added = [(u, _shown(u)) for u in backends()]     # source: shown to every key holder (owned_by, errors)
     devs = await device_servers()
     async with client(httpx.Timeout(4.0, connect=0.8), devs) as cl:
-        results = await asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added])
-        on_devices = await asyncio.gather(*[_device(cl, d) for d in devs], return_exceptions=True)
+        results, on_devices = await asyncio.gather(            # engines and devices at the same time
+            asyncio.gather(_ollama(cl), *[_openai(cl, b, s) for b, s in probes + added]),
+            asyncio.gather(*[_device(cl, d) for d in devs], return_exceptions=True))
     for i, (srv, found) in enumerate(zip(devs, on_devices)):    # one odd device never hides every other model
         if isinstance(found, BaseException):
             log.warning("local models: device %s: %r", srv.get("device"), found)
@@ -462,13 +513,16 @@ async def discover(fresh: bool = False) -> dict:
         models += own_voice
         servers.append({"source": "Harness", "base": "", "ok": True, "count": len(own_voice), "added": False})
     data = {"ollama": info, "models": models, "servers": servers}
-    _cache.update(at=time.monotonic(), data=data)
+    if gen == _gen:
+        _cache.update(at=time.monotonic(), data=data)
     return data
 
 
 def forget() -> None:
-    global _rescanned
+    global _rescanned, _gen
     _cache.update(at=0.0, data=None)
+    _scans.clear()
+    _gen += 1
     _rescanned = 0.0
 
 
