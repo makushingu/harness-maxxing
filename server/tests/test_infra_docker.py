@@ -52,6 +52,8 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: x/y:1\n    env_file: /etc/secrets\n", "env_file"),
     ("services:\n  a:\n    image: x/y:1\n    configs: [c]\nconfigs:\n  c: {file: /etc/shadow}\n", "configs c"),
     ("services:\n  a:\n    image: x/y:1\n    secrets: [k]\nsecrets:\n  k: {file: ../../root/.ssh/id_rsa}\n", "secrets k"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [hn]\nnetworks:\n  hn: {external: true, name: host}\n", "host network"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [host]\nnetworks:\n  host: {external: true}\n", "host network"),
     ("not: [compose\n", "YAML"),
     ("services: {}\n", "no services"),
 ])
@@ -67,6 +69,7 @@ def test_rules_allow_what_is_safe():
     docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['/var/run/docker.sock:/s:ro']\n", allow_socket=True)
     docker.validate("services:\n  a:\n    image: x/y:1\n    configs: [c]\n    secrets: [k]\n"
                     "configs:\n  c: {file: ./conf/app.ini}\nsecrets:\n  k: {environment: TOKEN}\n")
+    docker.validate("services:\n  a:\n    image: x/y:1\n    networks: [back]\nnetworks:\n  back: {}\n")
 
 
 @pytest.fixture

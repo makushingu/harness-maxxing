@@ -255,6 +255,11 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             f = c.get("file") if isinstance(c, dict) else None
             if f is not None and (str(f).startswith(("/", "~")) or os.path.normpath(str(f)).startswith("..")):
                 problems.append(f"{key} {cname}: file {f} must be in the app folder")
+    nets = doc.get("networks") if isinstance(doc.get("networks"), dict) else {}
+    for nname, n in nets.items():
+        n = n if isinstance(n, dict) else {}
+        if "host" in (str(nname), str(n.get("name")), str(n.get("driver"))):
+            problems.append(f"network {nname}: the host network exposes every port: refused")
     if "version" in doc:
         doc.pop("version")
     for svc, s in doc["services"].items():
