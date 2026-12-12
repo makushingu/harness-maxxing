@@ -50,6 +50,7 @@ Fixed:
 - **A mail dated in UTC shows the right time.** A mail whose `Date` header ends in `-0000` (what many scripts and servers send) or has no time zone was read in the server's own time zone, so on a server outside UTC its date, the date an agent reads and the quote line of a reply were off by the difference (an hour in Paris).
 - **Accented text sent from a mailbox with an accented name.** When the mailbox's name had an accent (José), a mail with accented text was sent as raw 8-bit without telling the server (`BODY=8BITMIME`), and without switching to 7-bit for a server that does not take 8-bit: such a server could refuse or garble it. The name no longer matters, only the address.
 - **Removing a mail domain keeps its subdomain's records.** With both `example.org` and `shop.example.org` on the mail server, removing `example.org` also deleted on Cloudflare the MX, SPF, DKIM and DMARC records of `shop.example.org`, which then stopped receiving mail. Only the removed domain's own records go now.
+- **Removing a mailbox drops the aliases to its plus addresses.** An alias pointing at `ann+news@example.com` was kept after the mailbox `ann@example.com` was removed, so the server still accepted mail for the alias and then bounced it. Such targets now go with the mailbox, as `ann@example.com` itself already did.
 
 ## 2.1.1 - 2026-12-06
 
