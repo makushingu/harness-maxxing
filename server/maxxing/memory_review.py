@@ -126,7 +126,7 @@ def _data() -> dict:
     try:
         d = json.loads(_file().read_text())
         return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: a damaged file nested too deep for json
         return {}
 
 

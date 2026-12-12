@@ -472,6 +472,12 @@ def test_history_survives_a_damaged_state_file(mx, state):
     assert mr.history() == [] and mr.load() == []
 
 
+def test_a_state_file_nested_too_deep_reads_as_empty(client):
+    (config.state_dir() / "memory_proposals.json").write_text("[" * 100000 + "]" * 100000)
+    r = client.get("/api/memory/review")
+    assert r.status_code == 200 and r.json()["items"] == []
+
+
 def test_known_survives_an_entry_without_text(mx):
     (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
         {"id": "a", "state": "new", "level": "global", "action": "add", "path": ""}]}))
