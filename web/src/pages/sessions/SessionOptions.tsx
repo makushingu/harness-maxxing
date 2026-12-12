@@ -242,7 +242,7 @@ function MiniRow({ icon: Icon, label, kbd, disabled, onClick }: { icon: LucideIc
       className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
     >
       <Icon className="size-[15px] shrink-0 text-muted-foreground" /> <span className="min-w-0 flex-1 truncate">{label}</span>
-      {kbd && <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{kbd}</span>}
+      {kbd && <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground pointer-coarse:hidden">{kbd}</span>}
     </button>
   )
 }
