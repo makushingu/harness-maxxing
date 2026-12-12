@@ -270,6 +270,19 @@ def test_a_pr_gets_the_repository_template(tmp_path):
     assert _pr_text(tmp_path, ["one"]) == "- one\n\n## Why\n\n## Tests"
 
 
+def test_a_pr_template_behind_a_linked_folder_is_not_read(tmp_path):
+    from maxxing.api.code import _pr_text
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    (outside / "pull_request_template.md").write_text("SECRET from outside the repository\n")
+    (repo / ".github").symlink_to(outside, target_is_directory=True)
+    assert _pr_text(repo, ["one"]) == "- one"
+    (repo / "docs").mkdir()
+    (repo / "docs" / "pull_request_template.md").write_text("## Inside\n")
+    assert _pr_text(repo, ["one"]) == "- one\n\n## Inside"
+
+
 def _said(sid: str) -> list[dict]:
     from maxxing.sessions import store
     out = []
