@@ -1753,3 +1753,10 @@ def test_a_second_undo_keeps_the_restore_of_the_first(tmp_path):
     assert out == [["A"], ["B", "A"], 2, 2]
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
     assert "set(stackUndo(bar, " in src
+
+
+def test_commit_and_push_waits_for_the_verification_even_before_it_is_loaded():
+    # guarded was false while useVerify loaded (or failed): commit(push=true) went out without the check.
+    src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
+    line = re.search(r"const guarded = (.*)\n", src)[1]
+    assert line == "then !== 'commit' && (!verify.data || !!verify.data.command)"
