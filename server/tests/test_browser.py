@@ -2873,3 +2873,32 @@ def test_a_tools_list_with_an_item_left_out_is_written_once(monkeypatch):
         assert len(writes) == 1 and cdm.shipped_tools() == [{"name": "click"}]
     finally:
         f.unlink(missing_ok=True)
+
+
+def test_an_exit_test_answer_dripping_byte_by_byte_times_out(monkeypatch):
+    """The exit test reads its answer within READ_BUDGET in all, not 30 s per byte."""
+    import socket as _socket
+    from maxxing.browser import exits
+    monkeypatch.setattr(exits, "READ_BUDGET", 0.5)
+
+    def drip(w):
+        with contextlib.suppress(OSError):
+            for _ in range(30):
+                w.sendall(b"x")
+                time.sleep(0.1)
+        w.close()
+
+    for partial in (False, True):
+        r, w = _socket.socketpair()
+        threading.Thread(target=drip, args=(w,), daemon=True).start()
+        t0 = time.monotonic()
+        try:
+            if partial:
+                got = exits._read_all(r, 65536, partial=True)
+                assert 0 < len(got) < 30
+            else:
+                with pytest.raises(TimeoutError):
+                    exits._read_all(r, 65536)
+        finally:
+            r.close()
+        assert time.monotonic() - t0 < 2

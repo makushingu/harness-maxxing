@@ -319,3 +319,17 @@ def test_a_helper_engine_gets_only_the_key_of_its_models_provider_in_its_environ
             assert k not in env, (eid, k)
         assert json.loads(plan.first)["cmd"] == "start" and plan.cwd == str(mx["ws"])
         assert plan.argv[-3:] == [plan.argv[-3], "maxxing.engines", eid] or plan.argv[-1].endswith(f"{eid}.py")
+
+
+def test_a_key_limited_to_some_topics_is_never_a_providers_key(mx):
+    """A provider's key goes to every session using that provider: an entry of Settings -> Keys limited to some
+    topics cannot be chosen, and one limited after it was chosen is no longer given."""
+    from maxxing.api import providers as api
+    vault.put("SCOPED", "sk-scoped", create=True, topics=["projects/acme/topics/blog"])
+    with pytest.raises(ValueError) as e:
+        api.select_key("openrouter", "SCOPED")
+    assert e.value.args[0] == "scoped_key"
+    assert providers.key_value({"providers": {"openrouter": {"key": "SCOPED"}}}, "openrouter") == ""
+    vault.put("OPEN", "sk-open", create=True)
+    api.select_key("openrouter", "OPEN")
+    assert providers.key_value(config.load_config(), "openrouter") == "sk-open"

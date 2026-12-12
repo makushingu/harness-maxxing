@@ -774,3 +774,43 @@ def test_a_kept_file_cannot_be_moved_away_with_its_folder(mx):
     out = _box(_w(write=[str(topic)], domains=[]), sh, topic)
     assert out == ["git-kept", "lib-kept", "libgit-kept", "deep-kept", "cfg-ro", "index-ok"], out
     assert (topic / "lib" / ".git" / "config").read_text() == "orig"
+
+
+def test_persist_and_holes_follow_a_symlinked_workspace(mx, tmp_path, monkeypatch):
+    """A workspace reached through a link: the writable folders are resolved, so the PERSIST entries must be too,
+    or a walled turn could write a topic's .mcp.json, .git/hooks or .claude/settings.json."""
+    from pathlib import Path
+
+    from maxxing import config
+    real = tmp_path / "real-ws"
+    topic = real / "projects" / "p" / "topics" / "t"
+    (topic / ".git" / "hooks").mkdir(parents=True)
+    (topic / ".mcp.json").write_text("{}")
+    (topic / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+    link = tmp_path / "link-ws"
+    link.symlink_to(real)
+    monkeypatch.setattr(config, "workspace", lambda: Path(link))
+    write = [str(topic.resolve())]
+    there, _ = sandbox.persist_paths()
+    kept = [p for p in there if sandbox._under(p, write)]
+    assert str(topic / ".mcp.json") in kept
+    assert str(topic / ".git" / "hooks") in kept or str(topic / ".git" / "hooks" / "pre-commit") in kept
+    assert str(topic / ".claude") in [h[0] for h in sandbox.holes(write)]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap")
+def test_a_workspace_with_many_topics_keeps_a_short_command_line(mx, monkeypatch):
+    """One bind per topic's PERSIST entry: thousands of topics made bwrap's command line pass the kernel's limit
+    (E2BIG); its options go through `--args FD`, so the command line no longer grows with the workspace."""
+    for i in range(300):
+        topic = mx["ws"] / "projects" / "p" / "topics" / (f"t{i}-" + "x" * 200)
+        topic.mkdir(parents=True)
+        (topic / ".mcp.json").write_text("{}")
+    seen, real = [], subprocess.Popen
+
+    def spy(argv, **kw):
+        seen.append(argv)
+        return real(argv, **kw)
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    assert _box(_w(write=[str(mx["ws"])]), "echo started", mx["ws"]) == ["started"]
+    assert sum(len(a) + 1 for a in seen[-1]) < 16384, "bwrap's options stay out of the command line"

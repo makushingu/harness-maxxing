@@ -168,9 +168,17 @@ def _write_daemon_defaults() -> bool:
 
 
 # ---- the rules ----------------------------------------------------------------------------------
+def _has_var(value) -> bool:
+    """True when compose would substitute a variable in `value` ($X or ${X}; $$ is a literal $)."""
+    return "$" in str(value).replace("$$", "")
+
+
 def _port(spec, svc: str, notes: list[str], problems: list[str]):
     """One entry of `ports:`, returned bound to 127.0.0.1 (or None when refused)."""
     if isinstance(spec, dict):
+        if _has_var(spec.get("published")):
+            problems.append(f"{svc}: port {spec.get('published')} uses a variable: write the numbers")
+            return None
         if spec.get("published") in (None, ""):
             problems.append(f"{svc}: port {spec.get('target')} has no host port: give one (e.g. 127.0.0.1:8080:{spec.get('target')})")
             return None
@@ -178,7 +186,7 @@ def _port(spec, svc: str, notes: list[str], problems: list[str]):
             notes.append(f"{svc}: port {spec.get('published')} bound to 127.0.0.1 (was {spec.get('host_ip') or 'every address'})")
         return {**spec, "host_ip": "127.0.0.1"}
     s = str(spec)
-    if "${" in s:
+    if _has_var(s):
         problems.append(f"{svc}: port '{s}' uses a variable: write the numbers")
         return None
     body, _, proto = s.partition("/")
@@ -215,6 +223,9 @@ def _mount(spec, svc: str, name: str, allow_socket: bool, problems: list[str]):
             problems.append(f"{svc}: anonymous volume {spec}: use a folder, ./data/<x>:{spec}")
             return None
         src, ro = parts[0], len(parts) > 2 and "ro" in parts[2].split(",")
+    if _has_var(src):
+        problems.append(f"{svc}: volume '{src}' uses a variable: write the path")
+        return None
     if src in ("/var/run/docker.sock", "/run/docker.sock"):
         if not allow_socket:
             problems.append(f"{svc}: mounts the Docker socket (full control of the server): refused without --allow-socket")
@@ -250,6 +261,16 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             problems.append(f"'{key}' is not supported: one self-contained file")
     if doc.get("volumes"):
         problems.append("named volumes (top-level 'volumes:') are not used: keep data in ./data/<x> folders")
+    for key in ("configs", "secrets"):
+        for cname, c in (doc.get(key) or {}).items() if isinstance(doc.get(key), dict) else ():
+            f = c.get("file") if isinstance(c, dict) else None
+            if f is not None and (_has_var(f) or str(f).startswith(("/", "~")) or os.path.normpath(str(f)).startswith("..")):
+                problems.append(f"{key} {cname}: file {f} must be in the app folder")
+    nets = doc.get("networks") if isinstance(doc.get("networks"), dict) else {}
+    for nname, n in nets.items():
+        n = n if isinstance(n, dict) else {}
+        if "host" in (str(nname), str(n.get("name")), str(n.get("driver"))):
+            problems.append(f"network {nname}: the host network exposes every port: refused")
     if "version" in doc:
         doc.pop("version")
     for svc, s in doc["services"].items():
@@ -264,7 +285,7 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         elif "@sha256:" not in str(img):
             last = str(img).rsplit("/", 1)[-1]
             tag = last.split(":", 1)[1] if ":" in last else ""
-            if not tag or tag == "latest" or "${" in tag:
+            if not tag or tag == "latest" or _has_var(img):
                 problems.append(f"{svc}: image {img} is not pinned: give a version tag (not latest)")
         if s.get("network_mode") == "host":
             problems.append(f"{svc}: network_mode host exposes every port: refused")
@@ -273,8 +294,9 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         for k in ("pid", "ipc", "userns_mode", "uts", "cgroup"):
             if s.get(k) == "host":
                 problems.append(f"{svc}: {k}: host is refused")
-        if s.get("devices"):
-            problems.append(f"{svc}: devices are refused")
+        for k in ("devices", "device_cgroup_rules", "gpus", "volumes_from", "cgroup_parent"):
+            if s.get(k):
+                problems.append(f"{svc}: {k} is refused")
         caps = {str(c).upper().removeprefix("CAP_") for c in s.get("cap_add") or []}
         if caps & BAD_CAPS:
             problems.append(f"{svc}: capability {', '.join(sorted(caps & BAD_CAPS))} refused")
@@ -282,7 +304,7 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             problems.append(f"{svc}: an unconfined security profile is refused")
         for f in ([s["env_file"]] if isinstance(s.get("env_file"), (str, dict)) else s.get("env_file") or []):
             p = f.get("path") if isinstance(f, dict) else f
-            if str(p).startswith("/") or os.path.normpath(str(p)).startswith(".."):
+            if _has_var(p) or str(p).startswith("/") or os.path.normpath(str(p)).startswith(".."):
                 problems.append(f"{svc}: env_file {p} must be in the app folder")
         if s.get("ports"):
             s["ports"] = [x for x in (_port(p, svc, notes, problems) for p in s["ports"]) if x is not None]

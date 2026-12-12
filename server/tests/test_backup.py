@@ -1058,3 +1058,19 @@ def test_history_written_from_several_threads_at_once_keeps_every_line(mx_state)
         t.join()
     assert errors == []
     assert len(backup.history(1000)) == min(160, backup.HISTORY_MAX)
+
+
+def test_restore_does_not_follow_a_link_at_the_temp_file(gh, ws, mx_state):
+    """A link planted at `<file>.restore-tmp` is replaced, never written through (nothing lands outside)."""
+    bare = gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    assert backup.run()["ok"]
+    _push_extra(bare, mx_state / "pusher", {b"memory.md": b"- PUSHED\n"})
+    outside = mx_state / "outside.txt"
+    outside.write_text("ORIGINAL\n")
+    os.symlink(outside, ws / "memory.md.restore-tmp")
+    assert backup.restore()["ok"]
+    assert outside.read_text() == "ORIGINAL\n"
+    assert not (ws / "memory.md").is_symlink()
+    assert (ws / "memory.md").read_bytes() == b"- PUSHED\n"
+    assert not (ws / "memory.md.restore-tmp").exists()

@@ -404,7 +404,8 @@ Store API keys and tokens your projects need (for example `OPENAI_API_KEY`, `SHO
   (`--topics ""` for every topic again). An agent gets only the keys of its own list, and a limited key
   only when the agent's topic is among the ticked ones. It decides
   what a session receives at its start; a session with full access can still run `maxxing keys get`, so combine
-  it with the sandbox mode for the topics you do not trust;
+  it with the sandbox mode for the topics you do not trust. A limited key cannot be the key of a provider (that key
+  goes to every session using the provider);
 - some names are reserved (system variables, variables that make shells, Node, Python or git load
   code or send credentials elsewhere - `NODE_OPTIONS`, `BASH_ENV`, `SHELLOPTS`, `CLAUDE_CONFIG_DIR`,
   `ANTHROPIC_BASE_URL`, `SSH_AUTH_SOCK`... -, anything starting with `MAXXING_`, `GIT_`, `LD_`, `DYLD_`,

@@ -50,6 +50,21 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: x/y:1\n    ports: ['80']\n", "no host port"),
     ("services:\n  a:\n    image: x/y:1\n    ports: ['${P}:80']\n", "variable"),
     ("services:\n  a:\n    image: x/y:1\n    env_file: /etc/secrets\n", "env_file"),
+    ("services:\n  a:\n    image: x/y:1\n    configs: [c]\nconfigs:\n  c: {file: /etc/shadow}\n", "configs c"),
+    ("services:\n  a:\n    image: x/y:1\n    secrets: [k]\nsecrets:\n  k: {file: ../../root/.ssh/id_rsa}\n", "secrets k"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [hn]\nnetworks:\n  hn: {external: true, name: host}\n", "host network"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [host]\nnetworks:\n  host: {external: true}\n", "host network"),
+    ("services:\n  a:\n    image: x/y:1\n    device_cgroup_rules: ['b *:* rwm']\n", "device_cgroup_rules"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes_from: ['container:other']\n", "volumes_from"),
+    ("services:\n  a:\n    image: x/y:1\n    cgroup_parent: /\n", "cgroup_parent"),
+    ("services:\n  a:\n    image: x/y:1\n    gpus: all\n", "gpus"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes: ['./$X:/host']\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes: [{type: bind, source: ./data/$X, target: /x}]\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    ports: ['127.0.0.1:$P:80']\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    ports: [{target: 80, published: $P}]\n", "variable"),
+    ("services:\n  a:\n    image: nginx:$T\n", "not pinned"),
+    ("services:\n  a:\n    image: x/y:1\n    env_file: ./$E\n", "env_file"),
+    ("services:\n  a:\n    image: x/y:1\n    configs: [c]\nconfigs:\n  c: {file: ./$F}\n", "configs c"),
     ("not: [compose\n", "YAML"),
     ("services: {}\n", "no services"),
 ])
@@ -63,6 +78,10 @@ def test_rules_allow_what_is_safe():
     docker.validate("services:\n  a:\n    image: x/y@sha256:" + "a" * 64 + "\n"
                     "    volumes: ['/etc/localtime:/etc/localtime:ro', './data/a:/a', {type: tmpfs, target: /tmp}]\n")
     docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['/var/run/docker.sock:/s:ro']\n", allow_socket=True)
+    docker.validate("services:\n  a:\n    image: x/y:1\n    configs: [c]\n    secrets: [k]\n"
+                    "configs:\n  c: {file: ./conf/app.ini}\nsecrets:\n  k: {environment: TOKEN}\n")
+    docker.validate("services:\n  a:\n    image: x/y:1\n    networks: [back]\nnetworks:\n  back: {}\n")
+    docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['./data/a$$b:/a']\n")
 
 
 @pytest.fixture
