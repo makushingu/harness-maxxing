@@ -447,3 +447,23 @@ def test_a_document_of_too_many_parts_is_refused_before_zipfile_reads_them(tmp_p
             with z.open(f"p{i}.xml", "w", force_zip64=True) as f:
                 f.write(b"x")
     assert documents._entries(tmp_path / "z64.docx") == 3
+
+
+def test_a_part_count_that_lies_does_not_open_the_way_to_zipfile(tmp_path):
+    """zipfile ignores the count of the end record and reads the whole central directory: a document that says it
+    holds 1 part but holds 150 000 is refused from its central directory, fast, before zipfile reads it."""
+    p = tmp_path / "liar.docx"
+    with zipfile.ZipFile(p, "w") as z:
+        for i in range(150_000):
+            z.writestr(zipfile.ZipInfo(f"p{i}"), b"")
+    raw = bytearray(p.read_bytes())
+    i = raw.rfind(b"PK\x05\x06")
+    raw[i + 8:i + 12] = (1).to_bytes(2, "little") * 2                # "1 part" on this disk and in all
+    j = raw.rfind(b"PK\x06\x06")                                    # its zip64 record (past 65 535 parts) too
+    if j >= 0:
+        raw[j + 24:j + 40] = (1).to_bytes(8, "little") * 2
+    p.write_bytes(bytes(raw))
+    t = time.monotonic()
+    with pytest.raises(documents.Unreadable) as e:
+        documents.read(p)
+    assert e.value.code == "too_large" and time.monotonic() - t < 3

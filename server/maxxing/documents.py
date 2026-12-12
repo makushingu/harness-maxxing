@@ -153,22 +153,38 @@ ENTRIES_MAX = 100_000      # parts of a document's archive: zipfile reads all of
 
 
 def _entries(path: Path) -> int:
-    """The number of parts a zip says it holds (end of central directory, zip64 too); 0 if it cannot tell (zipfile
-    then says what is wrong)."""
+    """The number of parts of a zip (end of central directory, zip64 too), at most ENTRIES_MAX + 1; 0 if it cannot
+    tell (zipfile then says what is wrong). zipfile ignores the count written there and reads the whole central
+    directory: when that directory is bigger than the count says, its headers are counted instead."""
     try:
         with path.open("rb") as f:
             size = f.seek(0, os.SEEK_END)
             f.seek(max(0, size - 65558))
+            base = f.tell()
             tail = f.read()
             i = tail.rfind(b"PK\x05\x06")
             if i < 0 or len(tail) - i < 22:
                 return 0
-            n = struct.unpack("<H", tail[i + 10:i + 12])[0]
-            if n != 0xFFFF or i < 20 or tail[i - 20:i - 16] != b"PK\x06\x07":
+            n, cd_size = struct.unpack("<HI", tail[i + 10:i + 16])
+            end = base + i
+            if i >= 20 and tail[i - 20:i - 16] == b"PK\x06\x07":       # zip64: zipfile reads its record, just before
+                end = base + i - 20 - 56
+                f.seek(end)
+                rec = f.read(56)
+                if rec[:4] != b"PK\x06\x06" or len(rec) < 56:
+                    return n
+                n, cd_size = struct.unpack("<QQ", rec[32:48])
+            if cd_size <= 46 * max(n, 1) + (1 << 20) or n > ENTRIES_MAX:
                 return n
-            f.seek(struct.unpack("<Q", tail[i - 12:i - 4])[0])
-            rec = f.read(56)
-            return struct.unpack("<Q", rec[32:40])[0] if rec[:4] == b"PK\x06\x06" and len(rec) == 56 else n
+            f.seek(max(0, end - cd_size))       # where zipfile starts reading it
+            count = 0
+            while count <= ENTRIES_MAX:
+                head = f.read(46)
+                if len(head) < 46 or head[:4] != b"PK\x01\x02":
+                    break
+                count += 1
+                f.seek(sum(struct.unpack("<HHH", head[28:34])), os.SEEK_CUR)
+            return max(n, count)
     except (OSError, ValueError, OverflowError, struct.error):
         return 0
 
