@@ -492,7 +492,7 @@ def commit(path: str, sha: str) -> dict:
     except GitError:
         raise GitError(404, "no_commit", "no such commit") from None
     sha = found
-    key = (str(repo), sha)
+    key = (str(repo), sha, _stamps(repo)[:1])     # a fetch --unshallow gives a boundary commit its parents
     with _lock:
         hit = _commits.pop(key, None)
         if hit is not None:

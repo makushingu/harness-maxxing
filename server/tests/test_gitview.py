@@ -583,6 +583,15 @@ def test_a_cached_graph_is_read_again_after_an_unshallow(repo):
     assert len(gitview.graph(str(clone))["commits"]) == 4
 
 
+def test_a_cached_commit_is_read_again_after_an_unshallow(repo):
+    clone = config.files_root() / "sites" / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-tags", f"file://{repo}", str(clone)], check=True, capture_output=True)
+    head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    assert gitview.commit(str(clone), head)["parents"] == []        # the boundary of a shallow clone has no parent
+    _git(clone, "fetch", "-q", "--unshallow")
+    assert gitview.commit(str(clone), head)["parents"] != []
+
+
 def test_a_cached_summary_follows_a_new_remote_url(repo):
     assert gitview.graph(str(repo))["repo"]["github"] == "acme/site"
     _git(repo, "remote", "set-url", "origin", "https://github.com/acme/new-site.git")    # no ref moves
