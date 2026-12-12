@@ -623,8 +623,8 @@ def _harness_dirs() -> dict[str, str]:
     out = {"@code": str(Path(__file__).resolve().parents[3])}
     try:
         from maxxing import config
-        out.update({"@state": str(config.STATE), "@claude": str(config.claude_dir()),
-                    "@workspace": str(config.workspace())})
+        out.update({"@state": os.path.realpath(config.STATE), "@claude": os.path.realpath(config.claude_dir()),
+                    "@workspace": os.path.realpath(config.workspace())})   # resolved, as the writable folders are
     except Exception:  # noqa: BLE001 - a broken config never opens the walls: the rest of the list stands
         pass
     return out

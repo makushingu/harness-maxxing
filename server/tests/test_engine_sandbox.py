@@ -705,3 +705,25 @@ def test_the_sweep_never_follows_a_swapped_target_of_a_link_already_there(tmp_pa
     (ws / "real").rmdir()
     (ws / "real").symlink_to(outside)
     assert made.sweep() == [] and (outside / "victim.json").exists()
+
+
+def test_persist_and_holes_follow_a_symlinked_workspace(mx, tmp_path, monkeypatch):
+    """A workspace reached through a link: the writable folders are resolved, so the PERSIST entries must be too,
+    or a walled turn could write a topic's .mcp.json, .git/hooks or .claude/settings.json."""
+    from pathlib import Path
+
+    from maxxing import config
+    real = tmp_path / "real-ws"
+    topic = real / "projects" / "p" / "topics" / "t"
+    (topic / ".git" / "hooks").mkdir(parents=True)
+    (topic / ".mcp.json").write_text("{}")
+    (topic / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+    link = tmp_path / "link-ws"
+    link.symlink_to(real)
+    monkeypatch.setattr(config, "workspace", lambda: Path(link))
+    write = [str(topic.resolve())]
+    there, _ = sandbox.persist_paths()
+    kept = [p for p in there if sandbox._under(p, write)]
+    assert str(topic / ".mcp.json") in kept
+    assert str(topic / ".git" / "hooks") in kept or str(topic / ".git" / "hooks" / "pre-commit") in kept
+    assert str(topic / ".claude") in [h[0] for h in sandbox.holes(write)]
