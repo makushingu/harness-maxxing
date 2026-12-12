@@ -212,22 +212,24 @@ function RepoBlock({ sid, scope, repo, onOpen }: { sid: string; scope: ChangesSc
   const paths = (fs: ChangedFile[]) => fs.flatMap((f) => (f.old ? [f.path, f.old] : [f.path]))
   return (
     <section className="overflow-hidden rounded-lg border" data-testid="changes-repo">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-fill-1 px-3 py-2">
-        <span className="text-sm font-medium">
+      <div className="flex items-center gap-2 border-b bg-fill-1 px-3 py-2">
+        <span className="min-w-0 truncate text-sm font-medium">
           <Sensitive>{repo.name}</Sensitive>
         </span>
         <BranchChip repo={repo} st={st.data} />
         {st.data?.pr ? <PrBadge pr={st.data.pr} checks={st.data.checks} full={st.data.github} /> : null}
-        <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
-          <span className="text-success">+{repo.add}</span> <span className="text-destructive">−{repo.del}</span>
-        </span>
-        {repo.files.length > 0 && !repo.error && (
-          <Tooltip content={t('code.undoAllTip')}>
-            <Button variant="ghost" size="icon-sm" className="size-7" aria-label={t('code.undoAll')} onClick={() => void restore(repo, paths(repo.files), repo.name)} disabled={!!repo.more}>
-              <Undo2 className="size-3.5" />
-            </Button>
-          </Tooltip>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            <span className="text-success">+{repo.add}</span> <span className="text-destructive">−{repo.del}</span>
+          </span>
+          {repo.files.length > 0 && !repo.error && (
+            <Tooltip content={t('code.undoAllTip')}>
+              <Button variant="ghost" size="icon-sm" className="size-7" aria-label={t('code.undoAll')} onClick={() => void restore(repo, paths(repo.files), repo.name)} disabled={!!repo.more}>
+                <Undo2 className="size-3.5" />
+              </Button>
+            </Tooltip>
+          )}
+        </div>
       </div>
       {repo.error && <p className="px-3 py-2 text-xs text-destructive">{repo.error}</p>}
       {repo.approx && <p className="px-3 pt-2 text-[11px] text-muted-foreground">{t('code.approx')}</p>}
@@ -279,11 +281,13 @@ function BranchChip({ repo, st }: { repo: RepoChanges; st?: { branch: string | n
   const t = useT()
   const b = st ?? repo
   return (
-    <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-      <GitBranch className="size-3" />
-      <Sensitive>{b.branch ?? t('code.detached')}</Sensitive>
-      {!!b.ahead && <span title={t('code.ahead', { count: b.ahead })}>↑{b.ahead}</span>}
-      {!!b.behind && <span title={t('code.behind', { count: b.behind })}>↓{b.behind}</span>}
+    <span className="inline-flex min-w-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+      <GitBranch className="size-3 shrink-0" />
+      <span className="min-w-0 truncate">
+        <Sensitive>{b.branch ?? t('code.detached')}</Sensitive>
+      </span>
+      {!!b.ahead && <span className="shrink-0" title={t('code.ahead', { count: b.ahead })}>↑{b.ahead}</span>}
+      {!!b.behind && <span className="shrink-0" title={t('code.behind', { count: b.behind })}>↓{b.behind}</span>}
     </span>
   )
 }
@@ -300,7 +304,7 @@ function PrBadge({ pr, checks, full }: { pr: { number: number; url: string; draf
       {checks?.total ? checks.failed ? <CircleAlert className={cn('size-3', tone)} /> : checks.pending ? <CircleDot className={cn('size-3', tone)} /> : <Check className={cn('size-3', tone)} /> : null}
     </>
   )
-  const cls = 'inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] hover:underline'
+  const cls = 'inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] hover:underline'
   return (
     <Tooltip content={tip}>
       {full ? (
