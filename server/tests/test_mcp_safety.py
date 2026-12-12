@@ -486,6 +486,17 @@ def test_plain_argument_forms_are_kept(args):
     assert m._blank_args(args) == args
 
 
+def test_grouped_u_options_are_kept_outside_curl(env):  # noqa: F811
+    """-output:json, -sub:events, -menu are options of their own outside curl: kept by the export and the UI."""
+    from maxxing import mcp
+    args = ["-output:json", "-sub:events", "-menu", "a:b"]
+    mcp.add("t", {"type": "stdio", "command": "tool", "args": args}, None)
+    assert mcp.export()[0]["config"]["args"] == args
+    assert {s["name"]: s for s in mcp.servers()}["t"]["args"] == args
+    mcp.add("c", {"type": "stdio", "command": "curl", "args": ["-sSubob:hunter2"]}, None)
+    assert "hunter2" not in json.dumps(mcp.export())
+
+
 def test_url_path_parameter_is_masked():
     from maxxing.engines import claude_mcp as m
     assert "letmein42" not in m._url_masked("https://mcp.example.com/mcp;token=letmein42")
