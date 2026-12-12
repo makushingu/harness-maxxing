@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from maxxing.engines import claude_code
 
 from conftest import wait_idle
@@ -254,3 +256,16 @@ def test_doctor_live_runs_claude_in_a_folder_of_its_own(mx, monkeypatch):
     assert claude_doctor.check_auth(live=True)["level"] == cmd_core.OK
     assert seen["there"] and not seen["kids"] and seen["cwd"].parent == config.STATE and not seen["cwd"].exists()
     assert seen["cwd"].name.startswith("doctor-live-")
+
+
+@pytest.mark.parametrize("argv", [["engines", "model", "claude-code", "m"],
+                                  ["engines", "model", "claude-code", "m", "--small"],
+                                  ["engines", "favorite", "claude-code", "m"],
+                                  ["engines", "favorite", "claude-code", "m", "--remove"],
+                                  ["engines", "use", "codex"]])
+def test_an_agent_turn_never_changes_the_engines_of_the_whole_of_harness(monkeypatch, argv):
+    """`engines model` and `engines favorite` write the global config, like `engines use` (radar r378a40fd)."""
+    from maxxing import agent_guard
+    _turn(monkeypatch)
+    assert "not allowed" in agent_guard.check_cli(argv)
+    assert agent_guard.check_cli(["engines", "list"]) is None

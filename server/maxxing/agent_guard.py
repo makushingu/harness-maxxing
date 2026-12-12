@@ -832,6 +832,8 @@ OWNER_SUBS = {      # command -> (sub-commands of the owner only in any agent tu
                   "makes whoever sends it to the bot the owner of that app. Say what should change in your answer."),
     "webhooks": (WEBHOOKS_OWNER_ONLY, "webhooks and events run commands and calls with the owner's rights, without "
                                       "an agent's budget or guards. Say what should be done in your answer."),
+    "engines": (frozenset({"use", "install", "provider", "model", "favorite"}), "the engine of the whole of Harness, "
+                "its models and its keys are the owner's. Say what should change in your answer."),
 }
 
 
