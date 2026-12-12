@@ -240,10 +240,13 @@ def list_domains() -> list[dict]:
 
 
 def remove_domain(name: str) -> None:
-    d = domain(name)
-    if d["mailboxes"]:
-        raise MailServerError("in_use", f"{d['name']} still has {d['mailboxes']} mailbox(es): remove them first", 409)
-    with db() as c:
+    with tx() as c:                                       # a mailbox added meanwhile (another tab) keeps its domain
+        d = c.execute("SELECT name, selector FROM domains WHERE name=?", (clean_domain(name),)).fetchone()
+        if not d:
+            raise MailServerError("not_found", f"{name} is not a domain of this server", 404)
+        boxes = c.execute("SELECT COUNT(*) FROM mailboxes WHERE domain=?", (d["name"],)).fetchone()[0]
+        if boxes:
+            raise MailServerError("in_use", f"{d['name']} still has {boxes} mailbox(es): remove them first", 409)
         c.execute("DELETE FROM aliases WHERE domain=?", (d["name"],))
         c.execute("DELETE FROM domains WHERE name=?", (d["name"],))
     _dkim_key(d["name"], d["selector"]).unlink(missing_ok=True)

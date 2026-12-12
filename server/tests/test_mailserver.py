@@ -550,6 +550,27 @@ def test_removing_a_mailbox_or_an_alias_leaves_no_alias_leading_nowhere(ms):
     assert "f@example.com" not in aliases and aliases["g@example.com"] == ["bob@example.com"]
 
 
+def test_a_mailbox_added_while_its_domain_is_removed_keeps_it(ms, monkeypatch):
+    mailserver.install("example.com")
+    mailserver.add_domain("other.org")
+    real = store.domain
+
+    def domain_then_a_mailbox(name):                                   # another tab, between check and delete
+        d = real(name)
+        if name != "other.org":
+            return d
+        monkeypatch.setattr(store, "domain", real)
+        store.add_mailbox("late@other.org", "a-long-password")
+        return d
+    monkeypatch.setattr(store, "domain", domain_then_a_mailbox)
+    try:
+        store.remove_domain("other.org")
+    except store.MailServerError as e:
+        assert e.code == "in_use"
+    domains = {d["name"] for d in store.list_domains()}
+    assert all(b["domain"] in domains for b in store.list_mailboxes())
+
+
 def test_postmaster_and_abuse_cannot_be_removed(ms):
     mailserver.install("example.com")
     store.add_mailbox("ann@example.com", "a-long-password")
