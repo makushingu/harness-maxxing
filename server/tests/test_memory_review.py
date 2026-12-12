@@ -488,6 +488,28 @@ def test_a_proposal_whose_skill_is_not_an_object_is_left_out(client, skill):
     assert client.post("/api/memory/review/a/undo").json() == {"result": "unknown or not written"}
 
 
+def test_two_processes_writing_proposals_lose_none(mx):
+    """The server and `maxxing memory` write the state file at the same time: every proposal stays, none crashes."""
+    import os
+    mr._save([])
+    base = {"sid": "s", "path": "", "level": "global", "action": "add", "old": "", "at": 0, "state": "new"}
+    pids = []
+    for w in range(2):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                for i in range(40):
+                    with mr._lock:
+                        mr._save(mr.load() + [{**base, "id": f"p{w}-{i}", "text": f"Fact {w}-{i}."}])
+            except BaseException:  # noqa: BLE001
+                os._exit(1)
+            os._exit(0)
+        pids.append(pid)
+    assert [os.waitpid(p, 0)[1] for p in pids] == [0, 0]
+    assert len(mr.load()) == 80
+    assert not list(config.state_dir().glob("*.tmp"))
+
+
 def test_known_survives_an_entry_without_text(mx):
     (config.state_dir() / "memory_proposals.json").write_text(json.dumps({"proposals": [
         {"id": "a", "state": "new", "level": "global", "action": "add", "path": ""}]}))
