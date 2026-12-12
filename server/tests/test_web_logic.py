@@ -1642,3 +1642,17 @@ def test_a_base_group_saved_with_the_other_kind_shows_once_in_its_own_section(tm
                   "return m.resolveLayout([{id: 'features', title: '', kind: 'extensions', items: ['/x/a']}],"
                   " ['/files', '/git'], ['/x/a']).map((g) => [g.id, g.kind, g.items])")
     assert out == [["features", "features", ["/files", "/git"]], ["extensions", "extensions", ["/x/a"]]]
+
+
+TURN_TIME = WEB / "pages" / "sessions" / "turnTime.ts"
+
+
+def test_a_result_line_shows_the_time_since_the_turn_started_not_claude_codes_last_stretch(tmp_path):
+    out = _run_ts(tmp_path, TURN_TIME, """return [
+        m.turnMs(4000, 2000, 602),      // woken again by a background sub-agent: 23 min 18 s, not 4 s
+        m.turnMs(58409, 1050, 1000),    // a plain turn: Claude Code's figure when the clock says less
+        m.turnMs(30000, 1100, 1000),    // the start of the process counts too
+        m.turnMs(4000, 2000, null),     // turn start in an older page not loaded: Claude Code's figure
+        m.turnMs(0, 900, 1000),         // a result written before the turn start (clock): never negative
+      ]""")
+    assert out == [1_398_000, 58_409, 100_000, 4000, 0]

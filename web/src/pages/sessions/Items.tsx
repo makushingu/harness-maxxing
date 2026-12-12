@@ -113,10 +113,10 @@ export const ItemRow = React.memo(function ItemRow({
     case 'result':
       return item.cut ? (
         <CutCard cut={item.cut} last={!!last}>
-          <ResultRow ev={item.ev} changes={item.changes} stopped={item.stopped} />
+          <ResultRow ev={item.ev} ms={item.ms} changes={item.changes} stopped={item.stopped} />
         </CutCard>
       ) : (
-        <ResultRow ev={item.ev} changes={item.changes} stopped={item.stopped} />
+        <ResultRow ev={item.ev} ms={item.ms} changes={item.changes} stopped={item.stopped} />
       )
     case 'changes':
       return <LoneChanges ev={item.ev} />
@@ -982,7 +982,8 @@ function LoneChanges({ ev }: { ev: ChangesEvent }) {
   ) : null
 }
 
-function ResultRow({ ev, changes, stopped }: { ev: Extract<Item, { kind: 'result' }>['ev']; changes?: ChangesEvent; stopped?: boolean }) {
+function ResultRow({ ev, ms, changes, stopped }: { ev: Extract<Item, { kind: 'result' }>['ev']; ms?: number; changes?: ChangesEvent; stopped?: boolean }) {
+  const took = ms ?? ev.duration_ms
   const t = useT()
   const lang = useLang()
   const { models, sid } = React.useContext(ItemContext)
@@ -1012,7 +1013,7 @@ function ResultRow({ ev, changes, stopped }: { ev: Extract<Item, { kind: 'result
       )}
       {[
         ev.model && show('model') ? part('m', t('sessions.result.modelTip'), modelLabel(ev.model, models)) : null,
-        ev.duration_ms > 0 && show('duration') ? part('d', t('sessions.result.durationTip'), fmtMs(ev.duration_ms)) : null,
+        took > 0 && show('duration') ? part('d', t('sessions.result.durationTip'), fmtMs(took)) : null,
         ev.cost_usd > 0 && show('cost') ? part('c', costTip(t, billed, undefined, ev.cost_kind, ownCost), <Sensitive length={4}>{fmtCost(ev.cost_usd)}</Sensitive>) : null,
         hasTokens && show('tokens') ? part('t', tokensTip, `${fmtTokens(ctx)} → ${fmtTokens(u?.output || 0)}`) : null,
         hasTokens && show('cache') ? part('k', t('sessions.result.cacheTip', { share }), t('sessions.cacheShare', { share })) : null,

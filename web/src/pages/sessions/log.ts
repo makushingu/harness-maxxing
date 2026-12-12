@@ -14,6 +14,7 @@ import { errorMessage } from '@/lib/api'
 import { useEventSource } from '@/lib/sse'
 import type { Session, SessionEvent, SessionStreamEvents, TaskEvent } from '@/lib/types'
 import { usePending } from './store'
+import { turnMs } from './turnTime'
 
 type Ev<T extends SessionEvent['type']> = Extract<SessionEvent, { type: T }>
 
@@ -24,7 +25,7 @@ export type Item =
   | { kind: 'thinking'; key: string; ev: Ev<'thinking'> }
   | { kind: 'tool'; key: string; use: Ev<'tool_use'>; result: Ev<'tool_result'> | null; /** The background work it started. */ task?: Task }
   | { kind: 'init'; key: string; ev: Ev<'init'> }
-  | { kind: 'result'; key: string; ev: Ev<'result'>; /** What the turn changed in git repositories. */ changes?: Ev<'changes'>; /** The turn failed: shown as one card. */ cut?: Cut; /** The turn was stopped after this line (it waited on a background task...): not a clean end. */ stopped?: boolean }
+  | { kind: 'result'; key: string; ev: Ev<'result'>; /** What the turn changed in git repositories. */ changes?: Ev<'changes'>; /** The turn failed: shown as one card. */ cut?: Cut; /** The turn was stopped after this line (it waited on a background task...): not a clean end. */ stopped?: boolean; /** Time since the start of the turn (turnMs). */ ms?: number }
   | { kind: 'note'; key: string; ev: Ev<'note'>; /** The turn failed before any result line: shown as one card. */ cut?: Cut }
   /** Changes of a turn that ended without a result line (stopped): shown alone. */
   | { kind: 'changes'; key: string; ev: Ev<'changes'> }
@@ -46,7 +47,8 @@ export type LogState = {
   count: number
   toolIdx: Record<string, number>
   lastModel: string | null
-  /** `at` of the last user event (running timer). */
+  /** `at` of the message that started the last turn (running timer, result lines); a message added to the running turn
+   *  does not restart it. */
   lastUserAt: number | null
   deleted: boolean
   /** Byte offset of the first loaded log line; `moreBefore` = older events exist on the server. */
@@ -173,9 +175,9 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
           items.push({ kind: 'user', key, ev })
           settle(sid, ev.text, ev.client_ids)
         }
-        lastUserAt = ev.at
         // A turn starts (a message added to a running turn does not): its `init` says in which process.
         if (!ev.injected) {
+          lastUserAt = ev.at
           turnOpen = true
           if (headNew === undefined) headNew = null
         }
@@ -221,8 +223,9 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       case 'result': {
         // A call the API refused: the line written in place of an answer belongs to the card of the failed turn.
         const said = items[items.length - 1]
-        if (!ev.ok && said?.kind === 'assistant' && said.ev.error) items[items.length - 1] = { kind: 'result', key, ev, cut: { text: said.ev.text, api: said.ev.error } }
-        else items.push({ kind: 'result', key, ev })
+        const ms = turnMs(ev.duration_ms, ev.at, lastUserAt)
+        if (!ev.ok && said?.kind === 'assistant' && said.ev.error) items[items.length - 1] = { kind: 'result', key, ev, ms, cut: { text: said.ev.text, api: said.ev.error } }
+        else items.push({ kind: 'result', key, ev, ms })
         break
       }
       case 'note': {
