@@ -248,6 +248,9 @@ def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
     return out
 
 
+CATALOG_RETRY_S = 300                        # a failed catalog download is tried again after this long
+
+
 def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
     """The public model list of a provider ([{id, name, free}]), cached an hour; [] when it has none or is offline."""
     p = get(pid)
@@ -262,11 +265,16 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
     old = list(hit[1]["list"]) if hit and hit[1] else []
     if hit and time.time() - hit[0] < max_age_s and old:
         return old
+    failed = _cache.get("catalog-failed:" + pid)
+    if failed and time.time() - failed[0] < CATALOG_RETRY_S:    # offline: not waited for again on every opening
+        return old
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "harness"}), timeout=15) as r:
             data = (json.loads(r.read()) or {}).get("data") or []
     except Exception:  # noqa: BLE001
+        _cache["catalog-failed:" + pid] = (time.time(), None)
         return old
+    _cache.pop("catalog-failed:" + pid, None)
     if not isinstance(data, list):           # an external answer: `data` that is not a list carries no model
         data = []
     got = []

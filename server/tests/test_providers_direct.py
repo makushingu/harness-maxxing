@@ -96,6 +96,19 @@ def test_an_empty_catalogue_answer_keeps_the_last_good_list(fresh, monkeypatch):
     assert providers.catalog("openrouter", max_age_s=0) == good and not bodies      # asked again, still kept
 
 
+def test_an_offline_catalogue_is_not_asked_again_on_every_opening(fresh, monkeypatch):
+    calls = []
+
+    def down(*a, **k):
+        calls.append(1)
+        raise OSError("offline")
+    monkeypatch.setattr(providers.urllib.request, "urlopen", down)
+    monkeypatch.setattr(providers, "_cache", {})
+    assert providers.catalog("openrouter") == [] and providers.catalog("openrouter") == []
+    assert len(calls) == 1                                                  # the failure is remembered a while
+    monkeypatch.setitem(providers._cache, "catalog-failed:openrouter", (0.0, None))   # noqa: SLF001 - later
+    assert providers.catalog("openrouter") == [] and len(calls) == 2
+
 def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     from maxxing import config, vault
     vault.put("MY_MISTRAL", "sk-mistral")
