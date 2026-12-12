@@ -1015,6 +1015,22 @@ def _socat(links: list[tuple[int, str]]) -> str:
                            f'i=$((i+1)); sleep 0.05; done; ' for port, _ in links)
 
 
+def _args_fd(argv: list[str]) -> tuple[list[str], int]:
+    """bwrap's options moved into a file it reads (`--args FD`): one bind per topic's PERSIST entry makes the command
+    line grow with the workspace, past the kernel's limit (E2BIG) with thousands of topics."""
+    cut = argv.index("--")
+    fd = os.memfd_create("mx-bwrap-args")
+    try:
+        data = b"".join(os.fsencode(a) + b"\0" for a in argv[1:cut])
+        while data:
+            data = data[os.write(fd, data):]
+        os.lseek(fd, 0, os.SEEK_SET)
+    except BaseException:
+        os.close(fd)
+        raise
+    return [argv[0], "--args", str(fd), *argv[cut:]], fd
+
+
 def popen(argv: list[str], box: Box, own: list[str], api: list[str], **kw):
     """subprocess.Popen of the engine, inside its walls when the turn has some (box.walls, made by `prepare`); the
     network proxy and the relay of its `maxxing` commands close when the engine ends."""
@@ -1025,12 +1041,18 @@ def popen(argv: list[str], box: Box, own: list[str], api: list[str], **kw):
     api = list(api) + mcp_hosts(box)                        # its remote MCP servers: reached by the engine itself
     argv, kw["env"], closers = wrap(argv, kw.get("cwd") or os.getcwd(), kw.get("env") or dict(os.environ), w, own, api,
                                     box.relay)
+    fd = -1
     try:
+        argv, fd = _args_fd(argv)
+        kw["pass_fds"] = tuple(kw.get("pass_fds") or ()) + (fd,)
         proc = subprocess.Popen(argv, **kw)
     except BaseException:
         for c in closers:
             c.close()
         raise
+    finally:
+        if fd >= 0:
+            os.close(fd)
     if closers:
         threading.Thread(target=lambda: (proc.wait(), [c.close() for c in closers]), daemon=True).start()
     return proc
