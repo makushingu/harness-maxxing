@@ -607,3 +607,10 @@ def test_an_odd_keys_entry_never_breaks_the_page_or_the_gateway(on, keys):
     assert on.get("/api/local-models").status_code == 200
     h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
     assert _anon(on).get("/api/local-models/v1/models", headers=h).status_code == 200
+
+
+@pytest.mark.parametrize("raw, want", [("http://10.0.0.5:8080", ["http://10.0.0.5:8080"]), ({"a": 1}, []), (5, []),
+                                       (["http://a:1", 3], ["http://a:1"])])
+def test_engines_written_by_hand_are_read_as_a_list(client, raw, want):
+    config.update_config(local_models_backends=raw)
+    assert lm.backends() == want

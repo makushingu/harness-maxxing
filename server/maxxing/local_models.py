@@ -249,7 +249,9 @@ def _flush_used() -> None:
 # ---- other servers ------------------------------------------------------------------------------
 def backends() -> list[str]:
     raw = config.load_config().get("local_models_backends") or []
-    return [str(u) for u in raw if isinstance(u, str)][:MAX_BACKENDS]
+    if isinstance(raw, str):                 # one address written by hand as text, not a list
+        raw = [raw]
+    return [u for u in raw if isinstance(u, str)][:MAX_BACKENDS] if isinstance(raw, list) else []
 
 
 def clean_backend(url: str) -> str:
