@@ -92,7 +92,13 @@ def _headers() -> dict[str, str] | None:
             o = json.loads(claude_auth.credentials_file().read_text()).get("claudeAiOauth") or {}
         except (OSError, ValueError, AttributeError):
             o = {}
-        if o.get("accessToken") and float(o.get("expiresAt") or 0) / 1000 > time.time() + 60:
+        if not isinstance(o, dict):                # a damaged or unexpected credentials file: no token
+            o = {}
+        try:
+            expires = float(o.get("expiresAt") or 0) / 1000
+        except (TypeError, ValueError, OverflowError):
+            expires = 0
+        if o.get("accessToken") and expires > time.time() + 60:
             tok = o["accessToken"]
     if tok:
         return {**h, "Authorization": f"Bearer {tok}", "anthropic-beta": "oauth-2025-04-20"}

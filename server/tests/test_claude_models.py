@@ -54,6 +54,19 @@ def test_no_credentials_no_call(mx, monkeypatch, tmp_path):
     assert claude_models.refresh(force=True)["error"] == "no Claude credentials"
 
 
+def test_a_damaged_credentials_file_is_noted_not_raised(mx, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from maxxing import claude_auth
+    f = claude_auth.credentials_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for creds in ({"claudeAiOauth": {"accessToken": "t", "expiresAt": "x"}}, {"claudeAiOauth": "x"},
+                  {"claudeAiOauth": {"accessToken": "t", "expiresAt": [1]}}):
+        f.write_text(json.dumps(creds))
+        assert claude_models.refresh(force=True)["error"] == "no Claude credentials"
+
+
 class _Answer:
     status_code = 200
 
