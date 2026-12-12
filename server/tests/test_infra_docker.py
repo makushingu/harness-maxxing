@@ -58,6 +58,13 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: x/y:1\n    volumes_from: ['container:other']\n", "volumes_from"),
     ("services:\n  a:\n    image: x/y:1\n    cgroup_parent: /\n", "cgroup_parent"),
     ("services:\n  a:\n    image: x/y:1\n    gpus: all\n", "gpus"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes: ['./$X:/host']\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    volumes: [{type: bind, source: ./data/$X, target: /x}]\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    ports: ['127.0.0.1:$P:80']\n", "variable"),
+    ("services:\n  a:\n    image: x/y:1\n    ports: [{target: 80, published: $P}]\n", "variable"),
+    ("services:\n  a:\n    image: nginx:$T\n", "not pinned"),
+    ("services:\n  a:\n    image: x/y:1\n    env_file: ./$E\n", "env_file"),
+    ("services:\n  a:\n    image: x/y:1\n    configs: [c]\nconfigs:\n  c: {file: ./$F}\n", "configs c"),
     ("not: [compose\n", "YAML"),
     ("services: {}\n", "no services"),
 ])
@@ -74,6 +81,7 @@ def test_rules_allow_what_is_safe():
     docker.validate("services:\n  a:\n    image: x/y:1\n    configs: [c]\n    secrets: [k]\n"
                     "configs:\n  c: {file: ./conf/app.ini}\nsecrets:\n  k: {environment: TOKEN}\n")
     docker.validate("services:\n  a:\n    image: x/y:1\n    networks: [back]\nnetworks:\n  back: {}\n")
+    docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['./data/a$$b:/a']\n")
 
 
 @pytest.fixture
