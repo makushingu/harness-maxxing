@@ -1532,10 +1532,18 @@ def test_flicking_through_heavy_videos_queues_no_copy_only_one_left_open_does(tm
 
 def test_a_hidden_browser_line_stays_hidden_at_the_end_of_its_turn(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
-        m.hideLine('s', true, 3)
+        m.hideLine('s', true, 3, true)
         return [m.lineHidden('s', true, 3, true), m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false),
                 m.lineHidden('s', true, 4, true)]""")
     assert out == [True, True, True, False]
+
+
+def test_a_browser_line_hidden_just_after_its_turn_comes_back_in_the_next_turn(tmp_path):
+    # x within the 15 s after a turn (idle, `using` still true): the next turn that uses the browser shows the line
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
+        m.hideLine('s', true, 4, false)
+        return [m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false), m.lineHidden('s', true, 4, true)]""")
+    assert out == [True, True, False]
 
 
 def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp_path):
