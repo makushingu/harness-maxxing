@@ -1742,3 +1742,14 @@ def test_the_restore_of_an_undone_file_sends_only_its_paths():
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
     body = src[src.index("function useRestore()"):src.index("function UndoBarView()")]
     assert "undo: out.undo, paths }" in body
+
+
+def test_a_second_undo_keeps_the_restore_of_the_first(tmp_path):
+    # The bar held one undo: undoing b.ts after a.ts made a.ts impossible to restore.
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "undoStack.ts", """
+        const a = m.stackUndo(null, {id: 1, label: 'a.ts', files: 1, back: [{root: '/r', undo: 'A', paths: ['a.ts']}]})
+        const b = m.stackUndo(a, {id: 2, label: 'b.ts', files: 1, back: [{root: '/r', undo: 'B', paths: ['b.ts']}]})
+        return [a.back.map((u) => u.undo), b.back.map((u) => u.undo), b.files, b.id]""")
+    assert out == [["A"], ["B", "A"], 2, 2]
+    src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
+    assert "set(stackUndo(bar, " in src
