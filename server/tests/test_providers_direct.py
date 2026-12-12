@@ -84,6 +84,18 @@ def test_a_catalogue_whose_data_is_not_a_list_is_empty_not_an_error(fresh, monke
     assert providers.catalog("openrouter") == []
 
 
+def test_an_empty_catalogue_answer_keeps_the_last_good_list(fresh, monkeypatch):
+    import io
+    bodies = [{"data": [{"id": "a/b:free"}]}, {"data": {}}, {"data": []}]
+    monkeypatch.setattr(providers.urllib.request, "urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps(bodies.pop(0)).encode()))
+    monkeypatch.delitem(providers._cache, "catalog:openrouter", raising=False)   # noqa: SLF001
+    good = [{"id": "openrouter/a/b:free", "name": "a/b:free", "free": True}]
+    assert providers.catalog("openrouter") == good
+    assert providers.catalog("openrouter", max_age_s=0) == good
+    assert providers.catalog("openrouter", max_age_s=0) == good and not bodies      # asked again, still kept
+
+
 def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     from maxxing import config, vault
     vault.put("MY_MISTRAL", "sk-mistral")

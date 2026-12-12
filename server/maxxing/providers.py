@@ -257,13 +257,14 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
         return [{"id": f"{pid}/{mid}", "name": m.get("name") or mid, "free": False}
                 for mid, m in sorted((pricelist.direct().get(pid) or {}).items())]
     hit = _cache.get("catalog:" + pid)
-    if hit and time.time() - hit[0] < max_age_s and hit[1]:
-        return list(hit[1]["list"])
+    old = list(hit[1]["list"]) if hit and hit[1] else []
+    if hit and time.time() - hit[0] < max_age_s and old:
+        return old
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "harness"}), timeout=15) as r:
             data = (json.loads(r.read()) or {}).get("data") or []
     except Exception:  # noqa: BLE001
-        return list(hit[1]["list"]) if hit and hit[1] else []
+        return old
     if not isinstance(data, list):           # an external answer: `data` that is not a list carries no model
         data = []
     got = []
@@ -273,5 +274,7 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
             pr = pr if isinstance(pr, dict) else {}      # an external answer: a price that is not an object is none
             free = m["id"].endswith(":free") or (str(pr.get("prompt")) == "0" and str(pr.get("completion")) == "0")
             got.append({"id": f"{pid}/{m['id']}", "name": str(m.get("name") or m["id"])[:120], "free": free})
+    if not got and old:                      # an empty answer never replaces a good list (asked again next time)
+        return old
     _cache["catalog:" + pid] = (time.time(), {"list": got})
     return got
