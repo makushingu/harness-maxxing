@@ -69,10 +69,11 @@ function useSwipeClose(side: Side, onDismiss: () => void, overlay: React.RefObje
           return
         }
         state = 'idle'
-        // speed over the last ~100 ms (px/ms): a fast flick counts even after a slow start of the gesture
+        // speed towards the edge over the last ~100 ms (px/ms): a fast flick counts even after a slow start of the
+        // gesture, a fast move back into place never closes
         const first = trail[0]
         const now = performance.now()
-        const speed = first && now - first.t < 200 ? Math.abs(dx - first.x) / Math.max(16, now - first.t) : 0
+        const speed = first && now - first.t < 200 ? (sign * (dx - first.x)) / Math.max(16, now - first.t) : 0
         if (Math.abs(dx) > node.offsetWidth * 0.3 || (Math.abs(dx) > 24 && speed > 0.5)) {
           node.style.transition = 'none'
           if (overlay.current) overlay.current.style.transition = 'none'

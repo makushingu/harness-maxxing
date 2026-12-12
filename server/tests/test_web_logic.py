@@ -1648,3 +1648,42 @@ def test_a_pdf_of_tens_of_thousands_of_pages_builds_only_the_pages_around_the_on
     src = (WEB / "features" / "files" / "pdfPages.tsx").read_text(encoding="utf-8")
     assert "pdfWindow(pages, page)" in src and "Array.from({ length: pages }" not in src
     assert "{space(first - 1)}" in src and "{space(pages - last)}" in src
+
+
+def _drawer_release(tmp_path: Path, moves: list) -> bool:
+    """Drive the drawer's swipe hook (drawer.tsx, its JSX left out) through touches [(x, ms)], True when it closes."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "components" / "ui" / "drawer.tsx").read_text(encoding="utf-8")
+    hook = src[src.index("function useSwipeClose"):]
+    hook = hook[:hook.index("\n}\n") + 3]
+    (tmp_path / "hook.ts").write_text("const React = { useRef: (v) => ({ current: v }), useCallback: (f) => f }\n"
+                                      "const NO_DRAG = '[data-no-drag]'\nexport " + hook, encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(f"""
+let now = 0
+globalThis.performance = {{ now: () => now }}
+globalThis.MutationObserver = class {{ observe() {{}} disconnect() {{}} }}
+const on = {{}}
+const node = {{ style: {{}}, offsetWidth: 320, addEventListener: (k, f) => {{ on[k] = f }}, getAttribute: () => 'open' }}
+const {{ useSwipeClose }} = await import('./hook.ts')
+let closed = false
+useSwipeClose('right', () => {{ closed = true }}, {{ current: null }})(node)
+const t = (x) => ({{ touches: [{{ clientX: x, clientY: 0 }}], target: {{ closest: () => null }}, preventDefault() {{}} }})
+on.touchstart(t(0))
+for (const [x, ms] of {json.dumps(moves)}) {{ now = ms; on.touchmove(t(x)) }}
+on.touchend()
+console.log(JSON.stringify(closed))
+""", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_a_drawer_pushed_back_fast_towards_its_place_stays_open(tmp_path):
+    slow = [[10, 0], [30, 300], [60, 600], [96, 900]]            # slowly to 90 px (under 30 % of 320 px)...
+    assert _drawer_release(tmp_path, slow + [[46, 940]]) is False   # ...then fast back to 40 px: no close
+    assert _drawer_release(tmp_path, slow[:3] + [[90, 640]]) is True   # a fast flick towards the edge closes
