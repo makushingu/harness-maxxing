@@ -362,9 +362,11 @@ def remove_mailbox(address: str, purge: bool = False) -> None:
     with tx() as c:
         if not c.execute("DELETE FROM mailboxes WHERE address=?", (address,)).rowcount:
             raise MailServerError("not_found", f"{address} does not exist", 404)
-        for r in c.execute("SELECT source, targets FROM aliases").fetchall():
+        rows = c.execute("SELECT source, targets FROM aliases").fetchall()
+        sources = {r["source"] for r in rows}
+        for r in rows:                                    # ann+news@ led to ann@ too (unless it is an alias itself)
             targets = r["targets"].split(",")
-            left = [t for t in targets if t != address]
+            left = [t for t in targets if t != address and (t in sources or _base(t) != address)]
             if not left:
                 c.execute("DELETE FROM aliases WHERE source=?", (r["source"],))
             elif len(left) != len(targets):
@@ -406,6 +408,12 @@ def set_alias(source: str, targets: list[str]) -> dict:
     return {"source": source, "domain": dom, "targets": targets}
 
 
+def _base(a: str) -> str:
+    """ann+news@d -> ann@d: the mailbox a plus address delivers to."""
+    local, _, d = a.partition("@")
+    return f"{local.split('+')[0]}@{d}"
+
+
 def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> None:
     """A target on a domain of this server must exist (a mailbox or an alias; ann+news@ is ann@), and no chain of
     aliases may lead back to the source: else the server would accept mail it then bounces to strangers, or loop."""
@@ -414,12 +422,9 @@ def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> No
     aliases = {r["source"]: r["targets"].split(",") for r in c.execute("SELECT source, targets FROM aliases")}
     aliases[source] = targets
 
-    def base(a: str) -> str:
-        local, _, d = a.partition("@")
-        return f"{local.split('+')[0]}@{d}"
     for t in targets:
-        if t.rpartition("@")[2] in hosted and t not in boxes and t not in aliases and base(t) not in boxes \
-                and base(t) not in aliases:
+        if t.rpartition("@")[2] in hosted and t not in boxes and t not in aliases and _base(t) not in boxes \
+                and _base(t) not in aliases:
             raise MailServerError("not_found", f"{t} is neither a mailbox nor an alias of this server: create it first", 404)
     seen, todo = set(), list(targets)
     while todo:
@@ -428,7 +433,7 @@ def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> No
             raise MailServerError("invalid", f"{source} would forward to itself through other aliases (a loop)")
         if t not in seen:
             seen.add(t)
-            todo += aliases.get(t, []) + aliases.get(base(t), [])
+            todo += aliases.get(t, []) + aliases.get(_base(t), [])
 
 
 def remove_alias(source: str) -> None:
