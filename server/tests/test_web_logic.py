@@ -644,6 +644,32 @@ def test_a_live_batch_of_text_does_not_copy_the_tool_index_nor_the_hidden_messag
     assert use.index("toolIdx = { ...toolIdx }") < use.index("toolIdx[ev.id] = items.length")
 
 
+def test_a_stopped_harness_turn_leaves_the_turn_before_it_clean(tmp_path):
+    """Stop during a compaction summary (a request, source system): the result of the user's turn before it, ended
+    cleanly, was marked stopped (red). A turn stopped after its own result line still is."""
+    stub = "const noop = () => {}\n"
+    swap = {
+        "import { useQueryClient, type QueryClient } from '@tanstack/react-query'": "type QueryClient = unknown",
+        "import { fetchBefore, fetchTail, liveStreams, qk, setLogProbe, takeEarlyTail, TAIL_EVENTS, useSetSessionCache } "
+        "from '@/lib/queries'": stub + "const setLogProbe = noop",
+        "import { refreshFileStamps } from '@/lib/queries/files'": "",
+        "import { errorMessage } from '@/lib/api'": "",
+        "import { useEventSource } from '@/lib/sse'": "",
+        "import { usePending } from './store'": "const usePending = { getState: () => ({ settle: noop }) }",
+        "import { turnMs } from './turnTime'": "const turnMs = () => 0",
+        "function fold(": "export function fold(",
+    }
+    out = _run_ts_stubbed(tmp_path, WEB / "pages" / "sessions" / "log.ts", """
+      const user = { type: 'user', text: 'hi', source: 'web', at: 1 }
+      const res = { type: 'result', ok: true, at: 2 }
+      const stop = { type: 'note', text: 'Stopped.', level: 'warn', stopped: true, at: 5 }
+      const marks = (evs) => m.fold(m.getLog('x'), evs, evs.length, 'x', 'e', false).items
+        .filter((it) => it.kind === 'result').map((it) => !!it.stopped)
+      return [marks([user, res, { type: 'user', text: 'sum', source: 'system', at: 4 }, stop]),
+              marks([user, res, stop])]""", swap=swap)
+    assert out == [[False], [True]]
+
+
 def test_the_space_office_pauses_what_cannot_be_seen():
     """Each desk runs about ten endless animations: a bay far from the screen pauses them, and past CALM_ABOVE agents
     only the desks of agents at work or waiting keep theirs."""

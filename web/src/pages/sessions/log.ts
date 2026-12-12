@@ -232,10 +232,11 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
         // The end of a failed turn joins what the turn already said about it (one card, not three rows).
         const end = items[items.length - 1]
         // A turn stopped after its result line (a background task it waited on, a restart): that line is no clean end.
+        // A turn started by Harness (a compaction summary: a request) is a turn too: the one before it ended cleanly.
         if (ev.stopped) {
           for (let i = items.length - 1; i >= 0; i--) {
             const it = items[i]
-            if (it.kind === 'user') break
+            if (it.kind === 'user' || it.kind === 'request') break
             if (it.kind === 'result') {
               items[i] = { ...it, stopped: true }
               break
