@@ -700,6 +700,9 @@ def run() -> dict:
             repo, tok = _repo_and_token()
             check_private(repo, tok)
             files = snapshot()
+            if sum(len(b) for b in files.values() if len(b) <= MAX_FILE) > MAX_RESTORE:   # what `_extract` counts
+                raise BackupError(f"The backup would be larger than {MAX_RESTORE // 2**20} MB, the most a restore "
+                                  "reads - nothing was pushed. Remove large files from the whitelist.", "too_large")
             leaks = scan(files)
             if leaks:
                 raise BackupError("Secret-looking content found - nothing was committed or pushed. "
