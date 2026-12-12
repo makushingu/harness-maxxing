@@ -518,6 +518,38 @@ def test_an_alias_never_loops_nor_leads_nowhere(ms):
     assert e.value.code == "invalid" and "hi@example.com" not in [a["source"] for a in store.list_aliases()]
 
 
+def _dangling() -> list[str]:
+    """Alias targets on a domain of this server that are neither a mailbox nor an alias (nor their + form)."""
+    hosted = {d["name"] for d in store.list_domains()}
+    known = {b["address"] for b in store.list_mailboxes()} | {a["source"] for a in store.list_aliases()}
+    return [f"{a['source']} -> {t}" for a in store.list_aliases() for t in a["targets"]
+            if t.rpartition("@")[2] in hosted and t not in known and store._base(t) not in known]
+
+
+def test_removing_a_mailbox_or_an_alias_leaves_no_alias_leading_nowhere(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.set_alias("a@example.com", ["ann@example.com"])
+    store.set_alias("b@example.com", ["a@example.com"])                    # b -> a -> ann
+    store.set_alias("c@example.com", ["ann+news@example.com", "out@example.net"])
+    store.set_alias("d@example.com", ["b@example.com", "bob@example.com"])
+    store.remove_mailbox("ann@example.com")
+    assert _dangling() == []
+    aliases = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert "a@example.com" not in aliases and "b@example.com" not in aliases
+    assert aliases["c@example.com"] == ["out@example.net"] and aliases["d@example.com"] == ["bob@example.com"]
+    assert aliases["postmaster@example.com"] == ["bob@example.com"]
+    assert "b@example.com a@example.com" not in _etc("aliases").splitlines() and "ann+news" not in _etc("aliases")
+    store.set_alias("e@example.com", ["bob@example.com"])
+    store.set_alias("f@example.com", ["e@example.com"])
+    store.set_alias("g@example.com", ["e+x@example.com", "bob@example.com"])
+    store.remove_alias("e@example.com")
+    assert _dangling() == []
+    aliases = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert "f@example.com" not in aliases and aliases["g@example.com"] == ["bob@example.com"]
+
+
 def test_postmaster_and_abuse_cannot_be_removed(ms):
     mailserver.install("example.com")
     store.add_mailbox("ann@example.com", "a-long-password")

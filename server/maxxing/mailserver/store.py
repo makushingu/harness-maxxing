@@ -362,14 +362,7 @@ def remove_mailbox(address: str, purge: bool = False) -> None:
     with tx() as c:
         if not c.execute("DELETE FROM mailboxes WHERE address=?", (address,)).rowcount:
             raise MailServerError("not_found", f"{address} does not exist", 404)
-        for r in c.execute("SELECT source, targets FROM aliases").fetchall():
-            targets = r["targets"].split(",")
-            left = [t for t in targets if t != address]
-            if not left:
-                c.execute("DELETE FROM aliases WHERE source=?", (r["source"],))
-            elif len(left) != len(targets):
-                c.execute("UPDATE aliases SET targets=? WHERE source=?", (",".join(left), r["source"]))
-        _reserved(c, dom)                                 # postmaster@ / abuse@ led to it: they go to another mailbox
+        _drop_dangling(c, address)                        # postmaster@ / abuse@ led to it: they go to another mailbox
     if purge:
         shutil.rmtree(mail_dir() / dom / local, ignore_errors=True)
     _sizes.pop(str(mail_dir() / dom / local), None)
@@ -406,6 +399,40 @@ def set_alias(source: str, targets: list[str]) -> dict:
     return {"source": source, "domain": dom, "targets": targets}
 
 
+def _base(a: str) -> str:
+    """ann+news@example.com -> ann@example.com (the address extension reaches ann@)."""
+    local, _, d = a.partition("@")
+    return f"{local.split('+')[0]}@{d}"
+
+
+def _drop_dangling(c: sqlite3.Connection, gone: str) -> None:
+    """`gone` was just removed: the alias targets that only reached it go (ann+news@ too), then the aliases left with
+    none, and on down the chains (b@ -> a@ -> ann@), else the server would accept mail it can only bounce. postmaster@
+    and abuse@ of a domain with a mailbox come back (RFC 2142)."""
+    removed = {gone}
+    changed = True
+    while changed:
+        changed = False
+        boxes = {r["address"] for r in c.execute("SELECT address FROM mailboxes")}
+        aliases = {r["source"]: r["targets"].split(",") for r in c.execute("SELECT source, targets FROM aliases")}
+
+        def dangling(t: str) -> bool:
+            return (t in removed or _base(t) in removed) and not ({t, _base(t)} & (boxes | aliases.keys()))
+        for src, targets in aliases.items():
+            left = [t for t in targets if not dangling(t)]
+            if not left:
+                c.execute("DELETE FROM aliases WHERE source=?", (src,))
+                removed.add(src)
+                changed = True
+            elif len(left) != len(targets):
+                c.execute("UPDATE aliases SET targets=? WHERE source=?", (",".join(left), src))
+                changed = True
+            if changed:
+                break                                     # read again: what is left changed
+    for dom in sorted({a.rpartition("@")[2] for a in removed}):
+        _reserved(c, dom)
+
+
 def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> None:
     """A target on a domain of this server must exist (a mailbox or an alias; ann+news@ is ann@), and no chain of
     aliases may lead back to the source: else the server would accept mail it then bounces to strangers, or loop."""
@@ -413,10 +440,7 @@ def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> No
     boxes = {r["address"] for r in c.execute("SELECT address FROM mailboxes")}
     aliases = {r["source"]: r["targets"].split(",") for r in c.execute("SELECT source, targets FROM aliases")}
     aliases[source] = targets
-
-    def base(a: str) -> str:
-        local, _, d = a.partition("@")
-        return f"{local.split('+')[0]}@{d}"
+    base = _base
     for t in targets:
         if t.rpartition("@")[2] in hosted and t not in boxes and t not in aliases and base(t) not in boxes \
                 and base(t) not in aliases:
@@ -443,6 +467,7 @@ def remove_alias(source: str) -> None:
                                   "where it goes instead of removing it", 409)
         if not c.execute("DELETE FROM aliases WHERE source=?", (source,)).rowcount:
             raise MailServerError("not_found", f"no alias {source}", 404)
+        _drop_dangling(c, source)
     apply()
 
 
