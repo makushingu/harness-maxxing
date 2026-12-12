@@ -250,6 +250,11 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             problems.append(f"'{key}' is not supported: one self-contained file")
     if doc.get("volumes"):
         problems.append("named volumes (top-level 'volumes:') are not used: keep data in ./data/<x> folders")
+    for key in ("configs", "secrets"):
+        for cname, c in (doc.get(key) or {}).items() if isinstance(doc.get(key), dict) else ():
+            f = c.get("file") if isinstance(c, dict) else None
+            if f is not None and (str(f).startswith(("/", "~")) or os.path.normpath(str(f)).startswith("..")):
+                problems.append(f"{key} {cname}: file {f} must be in the app folder")
     if "version" in doc:
         doc.pop("version")
     for svc, s in doc["services"].items():
