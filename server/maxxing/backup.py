@@ -757,6 +757,9 @@ def run() -> dict:
             repo, tok = _repo_and_token()
             check_private(repo, tok)
             files = snapshot()
+            if sum(len(b) for b in files.values() if len(b) <= MAX_FILE) > MAX_RESTORE:   # what `_extract` counts
+                raise BackupError(f"The backup would be larger than {MAX_RESTORE // 2**20} MB, the most a restore "
+                                  "reads - nothing was pushed. Remove large files from the whitelist.", "too_large")
             leaks = scan(files)
             if leaks:
                 raise BackupError("Secret-looking content found - nothing was committed or pushed. "
@@ -897,8 +900,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
             except OSError:
                 pass
             t = trash / rel_trash
-            t.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(dest), str(t))
+            try:
+                t.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dest), str(t))
+            except OSError as e:                   # a full disk: the file in place stays, the rest goes on
+                log.warning("restore: %s skipped: %s", rel_trash, e)
+                skipped.append(rel_trash)
+                return False
             moved = t
         tmp = dest.with_name(dest.name + ".restore-tmp")
         try:
@@ -935,8 +943,13 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
         # file is kept aside as well
         if allowed is not None and (real != root / rel or not any(r.match(rel) for r in allowed)):
             aside = trash / "outside" / rel
-            aside.parent.mkdir(parents=True, exist_ok=True)
-            aside.write_bytes(data)
+            try:
+                aside.parent.mkdir(parents=True, exist_ok=True)
+                aside.write_bytes(data)
+            except OSError as e:                   # a full disk: not kept aside, the rest goes on
+                log.warning("restore: %s not kept aside: %s", rel, e)
+                skipped.append("workspace/" + rel)
+                continue
             outside.append(rel)
             continue
         todo.append((rel, dest, data))

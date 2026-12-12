@@ -247,11 +247,13 @@ def cli_model(engine: str, model: str) -> str:
 
 def missing_for(cfg: dict, engine: str, model: str) -> str:
     """Why a turn of `engine` on `model` cannot reach its provider ("" = it can): a model of a key provider without a
-    selected key."""
+    selected key, or whose selected key is no longer in the vault."""
     from maxxing import engines
     p = engines.provider_of(model)
     prov = get(p) if p else None
     if prov and prov["kind"] == "key" and engine in prov["engines"] and not key_value(cfg, p):
+        if name := chosen_key(cfg, p):
+            return f"the key {name} selected for {prov['label']} is no longer in Settings -> Keys"
         return f"no key selected for {prov['label']} (Settings -> Providers)"
     return ""
 
@@ -289,13 +291,16 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
         return [{"id": f"{pid}/{mid}", "name": m.get("name") or mid, "free": False}
                 for mid, m in sorted((pricelist.direct().get(pid) or {}).items())]
     hit = _cache.get("catalog:" + pid)
-    if hit and time.time() - hit[0] < max_age_s and hit[1]:
-        return list(hit[1]["list"])
+    old = list(hit[1]["list"]) if hit and hit[1] else []
+    if hit and time.time() - hit[0] < max_age_s and old:
+        return old
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "harness"}), timeout=15) as r:
             data = (json.loads(r.read()) or {}).get("data") or []
     except Exception:  # noqa: BLE001
-        return list(hit[1]["list"]) if hit and hit[1] else []
+        return old
+    if not isinstance(data, list):           # an external answer: `data` that is not a list carries no model
+        data = []
     got = []
     for m in data:
         if isinstance(m, dict) and isinstance(m.get("id"), str):
@@ -303,5 +308,7 @@ def catalog(pid: str, max_age_s: float = 3600) -> list[dict]:
             pr = pr if isinstance(pr, dict) else {}      # an external answer: a price that is not an object is none
             free = m["id"].endswith(":free") or (str(pr.get("prompt")) == "0" and str(pr.get("completion")) == "0")
             got.append({"id": f"{pid}/{m['id']}", "name": str(m.get("name") or m["id"])[:120], "free": free})
+    if not got and old:                      # an empty answer never replaces a good list (asked again next time)
+        return old
     _cache["catalog:" + pid] = (time.time(), {"list": got})
     return got

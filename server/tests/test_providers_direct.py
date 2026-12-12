@@ -75,6 +75,27 @@ def test_a_catalogue_entry_with_odd_pricing_does_not_break_the_list(fresh, monke
                                                    ("openrouter/e/f", True)]
 
 
+@pytest.mark.parametrize("data", [5, True, "x", {"a": 1}])
+def test_a_catalogue_whose_data_is_not_a_list_is_empty_not_an_error(fresh, monkeypatch, data):
+    import io
+    body = json.dumps({"data": data}).encode()
+    monkeypatch.setattr(providers.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    monkeypatch.delitem(providers._cache, "catalog:openrouter", raising=False)   # noqa: SLF001
+    assert providers.catalog("openrouter") == []
+
+
+def test_an_empty_catalogue_answer_keeps_the_last_good_list(fresh, monkeypatch):
+    import io
+    bodies = [{"data": [{"id": "a/b:free"}]}, {"data": {}}, {"data": []}]
+    monkeypatch.setattr(providers.urllib.request, "urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps(bodies.pop(0)).encode()))
+    monkeypatch.delitem(providers._cache, "catalog:openrouter", raising=False)   # noqa: SLF001
+    good = [{"id": "openrouter/a/b:free", "name": "a/b:free", "free": True}]
+    assert providers.catalog("openrouter") == good
+    assert providers.catalog("openrouter", max_age_s=0) == good
+    assert providers.catalog("openrouter", max_age_s=0) == good and not bodies      # asked again, still kept
+
+
 def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     from maxxing import config, vault
     vault.put("MY_MISTRAL", "sk-mistral")
@@ -86,6 +107,16 @@ def test_a_turn_on_an_own_api_gets_that_key_and_no_other(fresh, client):
     env = providers.engine_env(cfg, "vibe", "openrouter/mistralai/devstral-2512")
     assert env["OPENROUTER_API_KEY"] == "sk-or" and env["MISTRAL_API_KEY"] == ""
     assert providers.missing_for(cfg, "grok", "xai/grok-4.3").startswith("no key selected for xAI API")
+
+
+def test_a_selected_key_deleted_from_the_vault_is_named_in_the_reason(fresh):
+    from maxxing import vault
+    vault.put("MY_XAI", "sk-xai")
+    cfg = {"providers": {"xai": {"key": "MY_XAI"}}}
+    assert providers.missing_for(cfg, "grok", "xai/grok-4.3") == ""
+    vault.delete("MY_XAI")
+    why = providers.missing_for(cfg, "grok", "xai/grok-4.3")
+    assert "MY_XAI" in why and "no longer in Settings -> Keys" in why and not why.startswith("no key selected")
 
 
 def test_qwen_on_alibabas_own_api_is_sent_there_and_priced_at_its_prices(fresh):

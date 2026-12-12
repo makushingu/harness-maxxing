@@ -1308,3 +1308,21 @@ def test_an_agents_next_message_keeps_its_session_an_agents(client, topic, mx):
     service.send_message(s["id"], "me NOTOOL", source="web")
     assert store.read(s["id"])["cron"] is False                     # the owner talks to it: a normal one
     wait_idle(client, s["id"])
+
+
+@pytest.mark.parametrize("bad", [{"queue": "abc"}, {"queue": ["x"]}, {"turns": "abc"}, {"pid": "abc"}])
+def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
+    """A hand-edited or damaged meta (queue not a list of objects, turns/pid not numbers) no longer makes Stop and
+    Delete fail with a 500 while the session stays running: the turn is stopped and the session deleted."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()
+    sid = s["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, **bad)
+    service.stop(sid)
+    m = store.read(sid)
+    assert m["state"] == "idle" and m["queue"] == []
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, **bad)
+    service.delete_session(sid)
+    assert store.read(sid) is None

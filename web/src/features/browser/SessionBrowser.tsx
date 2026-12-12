@@ -58,7 +58,7 @@ function Bar({ session }: { session: Session }) {
   // stayed open); while Claude is using them it only hides the line
   const close = () => {
     if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
-    hideLine(session.id, using, session.turns || 0)
+    hideLine(session.id, using, session.turns || 0, session.state === 'running')
     redraw()
   }
 

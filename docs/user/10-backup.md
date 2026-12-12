@@ -31,7 +31,7 @@ Only a **whitelist**, relative to the workspace:
   scheduled jobs, in a `_maxxing/` folder.
 
 Never saved, even if a pattern matches: `secrets.json`, the Keys files (`/var/lib/claude-maxxing/secret-files/`), keys, `.env` files, private keys,
-credentials, logs, `attachments/`, `.git`, `node_modules`, virtual environments, and files over 5 MB. A git worktree or submodule (a folder with a `.git` file) is saved as plain files.
+credentials, logs, `attachments/`, `.git`, `node_modules`, virtual environments, and files over 5 MB. A git worktree or submodule (a folder with a `.git` file) is saved as plain files. A backup whose files add up to more than 500 MB (the most a restore reads) is refused and nothing is pushed: take large folders out of the whitelist.
 
 ## Safety checks
 

@@ -679,6 +679,40 @@ def test_a_file_name_that_is_not_utf8_is_skipped_by_the_restore(gh, ws, mx_state
     assert not any(b"weird" in os.fsencode(p.name) for p in ws.iterdir())
 
 
+def test_a_backup_larger_than_the_restore_limit_is_refused(gh, ws, mx_state, monkeypatch):
+    """A backup its own restore would refuse (too_large) is not pushed."""
+    bare = gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    monkeypatch.setattr(backup, "MAX_RESTORE", 3000)
+    (ws / "memory.md").write_bytes(b"a" * 2000)
+    (ws / "projects/acme/CLAUDE.md").write_bytes(b"b" * 2000)
+    r = backup.run()
+    assert r["ok"] is False and r["code"] == "too_large", r
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/main"], cwd=bare,
+                          capture_output=True).returncode != 0          # nothing pushed
+
+
+def test_a_disk_error_moving_a_file_to_the_trash_skips_it_and_the_restore_goes_on(gh, ws, mx_state, monkeypatch):
+    """A full disk while the previous version goes to the trash: that file stays as it was, the rest is restored."""
+    import shutil
+    bare = gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    assert backup.run()["ok"]
+    _push_extra(bare, mx_state / "pusher", {b"memory.md": b"- v2\n", b"projects/acme/CLAUDE.md": b"# acme v2\n"})
+    real = shutil.move
+
+    def move(a, b):
+        if a.endswith("/memory.md") and "/projects/" not in a:
+            raise OSError(28, "No space left on device")
+        return real(a, b)
+    monkeypatch.setattr(backup.shutil, "move", move)
+    _in_use()
+    r = backup.restore()
+    assert r["ok"] and r["skipped"] == ["workspace/memory.md"], r
+    assert (ws / "memory.md").read_text() == "- root fact\n"
+    assert (ws / "projects/acme/CLAUDE.md").read_text() == "# acme v2\n"
+
+
 def test_the_restore_skips_files_larger_than_the_backup_limit(gh, ws, mx_state, monkeypatch):
     bare = gh.add_repo(REPO)
     assert backup.configure(REPO, GH_TOKEN)["ok"]

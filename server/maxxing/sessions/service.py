@@ -681,9 +681,10 @@ def stop(sid: str) -> None:
     behind an idle-compaction summary (`held`) stays queued: only the summary is cancelled."""
     _require(sid)
     with store.edit(sid) as m:
-        dropped = [x for x in m.get("queue") or [] if not x.get("held")]
-        m["queue"] = [x for x in m.get("queue") or [] if x.get("held")]
-        turns0, running = int(m.get("turns") or 0), m.get("state") == "running"
+        q = [x for x in m.get("queue") or [] if isinstance(x, dict)] if isinstance(m.get("queue"), list) else []
+        dropped = [x for x in q if not x.get("held")]
+        m["queue"] = [x for x in q if x.get("held")]
+        turns0, running = int(_num(m.get("turns"))), m.get("state") == "running"
     _drop_voice_jobs(sid, *dropped)
     if not running:
         bus.invalidate("sessions")
@@ -693,9 +694,9 @@ def stop(sid: str) -> None:
     m = store.read(sid) or {}
     while time.time() < deadline:
         m = store.read(sid) or {}
-        if m.get("state") != "running" or int(m.get("turns") or 0) > turns0:
+        if m.get("state") != "running" or int(_num(m.get("turns"))) > turns0:
             break
-        pid = int(m.get("pid") or 0)
+        pid = int(_num(m.get("pid")))
         # Only a runner that holds the run lock: the pid of a dead one (OOM, kill -9) may belong to another process.
         if pid and pid not in signalled and store.runner_alive(sid, {}):
             _signal(pid, signal.SIGTERM)

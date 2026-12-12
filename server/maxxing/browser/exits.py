@@ -871,7 +871,7 @@ def _test_sync(up: Upstream | None, speed: bool = True) -> dict:
         if d.get("status") != "success":
             raise ConnectionError(d.get("message") or "no answer")
         out.update(ok=True, ip=d.get("query"), country=d.get("country"), country_code=d.get("countryCode"),
-                   city=d.get("city"), operator=d.get("isp") or d.get("org"), asn=(d.get("as") or "").split(" ", 1)[0],
+                   city=d.get("city"), operator=d.get("isp") or d.get("org"), asn=str(d.get("as") or "").split(" ", 1)[0],
                    kind="mobile" if d.get("mobile") else "hosting" if d.get("hosting") or d.get("proxy") else "isp")
     except (OSError, ValueError, ConnectionError) as ex:
         out["error"] = str(ex) or type(ex).__name__
