@@ -122,7 +122,12 @@ def _load() -> dict:
     data = config.read_json(_path(), {}) or {}
     if not isinstance(data, dict):
         data = {}
-    data.setdefault("keys", [])
+    keys = data.get("keys")              # edited by hand or an old format: an odd entry never breaks the gateway
+    data["keys"] = [k for k in keys if isinstance(k, dict) and isinstance(k.get("id"), str)] \
+        if isinstance(keys, list) else []
+    for k in data["keys"]:
+        if not isinstance(k.get("hash"), str):
+            k["hash"] = ""
     return data
 
 
@@ -188,7 +193,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
 def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
     with _lock:                          # two first uses at once (page + CLI) make one default key
-        if not any(k.get("default") for k in _load()["keys"]):
+        if not any(k.get("default") and k["hash"] for k in _load()["keys"]):     # no hash: no key, made again
             create_key("default", default=True)
 
 

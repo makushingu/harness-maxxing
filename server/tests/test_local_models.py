@@ -595,3 +595,15 @@ def test_a_damaged_keys_file_is_kept_before_it_is_written_again(on):
     assert on.get("/api/local-models").status_code == 200
     [copy] = config.damaged_copies(path)
     assert b"laptop" in copy.read_bytes() and copy.stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("keys", [None, "x", [{"name": "no id"}, 3, None], [{"id": "d1", "default": True}],
+                                  [{"id": "d1", "default": True, "hash": 7}]])
+def test_an_odd_keys_entry_never_breaks_the_page_or_the_gateway(on, keys):
+    path = config.STATE / "local_models.json"
+    path.write_text(json.dumps({"keys": keys}))
+    assert lm.check_key(lm.KEY_PREFIX + "x") is None
+    assert lm.default_key_value() == ""
+    assert on.get("/api/local-models").status_code == 200
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    assert _anon(on).get("/api/local-models/v1/models", headers=h).status_code == 200
