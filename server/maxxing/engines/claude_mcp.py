@@ -220,8 +220,11 @@ USER_GROUP_RE = re.compile(r"-[a-zA-Z]*u(.+)")  # same, the value glued: -sSubob
 
 
 def _user_secret(v: str) -> bool:
-    """`bob:hunter2` after -u / --user (or glued, -ubob:hunter2): a password written in clear (`bob` alone or `bob:${PASS}` is not)."""
-    _, colon, pw = v.partition(":")
+    """`bob:hunter2` after -u / --user (or glued, -ubob:hunter2): a password written in clear (`bob` alone, `bob:${PASS}`
+    or a numeric uid:gid such as docker's `-u 1000:1000` is not)."""
+    user, colon, pw = v.partition(":")
+    if user.isdigit() and pw.isdigit():
+        return False
     return bool(colon) and bool(pw) and not _only_refs(pw)
 
 
