@@ -1074,3 +1074,28 @@ def test_restore_does_not_follow_a_link_at_the_temp_file(gh, ws, mx_state):
     assert not (ws / "memory.md").is_symlink()
     assert (ws / "memory.md").read_bytes() == b"- PUSHED\n"
     assert not (ws / "memory.md.restore-tmp").exists()
+
+
+def test_restore_keeps_the_executable_bit_of_a_script(gh, ws, mx_state):
+    """A skill's script saved executable comes back executable (git keeps mode 100755), also when only its bit was
+    lost here."""
+    bare = gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    script = ws / ".claude/skills/pdf/scripts/run.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\necho hi\n")
+    script.chmod(0o755)
+    plain = ws / ".claude/skills/pdf/SKILL.md"
+    plain.write_text("# pdf\n")
+    assert backup.run()["ok"]
+    tree = subprocess.run(["git", "ls-tree", "-r", "main"], cwd=bare, capture_output=True, text=True).stdout
+    assert "100755 blob" in next(line for line in tree.splitlines() if line.endswith(".claude/skills/pdf/scripts/run.sh"))
+    script.unlink()
+    plain.unlink()
+    r = backup.restore()
+    assert r["ok"], r
+    assert os.access(script, os.X_OK)
+    assert not os.access(plain, os.X_OK)
+    script.chmod(0o644)                              # same text, bit lost
+    assert backup.restore()["ok"]
+    assert os.access(script, os.X_OK)
