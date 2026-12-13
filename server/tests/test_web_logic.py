@@ -1568,9 +1568,8 @@ def test_flicking_through_heavy_videos_queues_no_copy_only_one_left_open_does(tm
 
 def test_a_hidden_browser_line_stays_hidden_at_the_end_of_its_turn(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
-        m.hideLine('s', true, 3, true)
-        return [m.lineHidden('s', true, 3, true), m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false),
-                m.lineHidden('s', true, 4, true)]""")
+        m.hideLine('s', true)
+        return [m.lineHidden('s', true), m.lineHidden('s', true), m.lineHidden('s', false), m.lineHidden('s', true)]""")
     assert out == [True, True, True, False]
 
 
@@ -1627,9 +1626,23 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
 def test_a_browser_line_hidden_just_after_its_turn_comes_back_in_the_next_turn(tmp_path):
     # x within the 15 s after a turn (idle, `using` still true): the next turn that uses the browser shows the line
     out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
-        m.hideLine('s', true, 4, false)
-        return [m.lineHidden('s', true, 4, false), m.lineHidden('s', false, 4, false), m.lineHidden('s', true, 4, true)]""")
+        m.hideLine('s', true)
+        return [m.lineHidden('s', true), m.lineHidden('s', false), m.lineHidden('s', true)]""")
     assert out == [True, True, False]
+
+
+def test_a_hidden_browser_line_follows_the_browser_use_not_the_turn_count_when_a_message_is_queued(tmp_path):
+    # With a message queued the session stays running from one turn to the next while the count goes up at the end of
+    # each turn, and `using` stays true up to 15 s after it. Each step: the server state (using, turns, running), the
+    # older signature's extra arguments being ignored.
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
+        const seen = (sid, steps) => steps.map(([u, t, r]) => m.lineHidden(sid, u, t, r))
+        m.hideLine('a', true, 0, true)                      // x during turn 1, Claude using the browser
+        const a = seen('a', [[true, 1, true], [false, 1, true]])   // queued turn 2 starts without the browser
+        m.hideLine('b', true, 1, true)                      // x after turn 1, before the queued turn starts
+        const b = seen('b', [[false, 1, true], [true, 1, true]])   // turn 2: Claude uses the browser again
+        return [a, b]""")
+    assert out == [[True, True], [True, False]]
 
 
 def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp_path):

@@ -580,3 +580,56 @@ def test_push_falls_back_on_a_github_token_only_when_credentials_are_refused(rep
     with pytest.raises(codediff.GitError):
         codediff.push(repo)
     assert len(calls) == 1                                         # a refusal that is not about credentials: no retry
+def test_revert_skips_a_repository_deleted_since_and_keeps_the_undo(repo, monkeypatch):
+    # A later turn's repository was deleted: the first one was put back, then a 404 lost its undo.
+    import shutil
+
+    from maxxing.api import code as code_api
+    other = repo.parent / "other"
+    other.mkdir()
+    _git(other, "init", "-q", "-b", "main")
+    _git(other, "config", "user.name", "Ann")
+    _git(other, "config", "user.email", "a@example.com")
+    (other / "o.txt").write_text("o\n")
+    _git(other, "add", ".")
+    _git(other, "commit", "-qm", "start")
+    pre_a = codediff.snapshot(repo)
+    pre_b = codediff.snapshot(other)
+    entries = [{"n": 1, "repos": [{"root": str(repo), "pre": pre_a}]},
+               {"n": 2, "repos": [{"root": str(other), "pre": pre_b}]}]
+    monkeypatch.setattr(code_api, "_idle", lambda *a, **k: {})
+    monkeypatch.setattr(code_api, "_turn_entries", lambda sid: entries)
+    shutil.rmtree(other)
+    (repo / "a.txt").write_text("user work not committed\n")
+    out = code_api._revert("s1", 1)
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    [r] = out["repos"]
+    assert out["missing"] == [str(other)]
+    codediff.restore(repo, r["undo"])
+    assert (repo / "a.txt").read_text() == "user work not committed\n"
+
+
+def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
+    # Two restores at once (a double click): both deleted the same files, the second hit FileNotFoundError (500)
+    # with only part of the files removed and its undo lost.
+    import threading
+
+    for i in range(400):
+        (repo / f"new{i}.txt").write_text("x\n")
+    errors, results = [], []
+    start = threading.Barrier(8)
+
+    def run():
+        start.wait()
+        try:
+            results.append(codediff.restore(repo, "HEAD"))
+        except Exception as e:  # noqa: BLE001
+            errors.append(repr(e))
+    threads = [threading.Thread(target=run) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert not any(repo.glob("new*.txt")) and len(results) == 8
+    assert sum(len(r["removed"]) for r in results) == 400

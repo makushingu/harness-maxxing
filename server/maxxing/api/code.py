@@ -367,13 +367,20 @@ def _revert(sid: str, n: int) -> dict:
     for e in entries + later:                          # a later turn that changed another repository: back too
         for r in e.get("repos") or []:
             roots.setdefault(r["root"], r["pre"])
-    for root, pre in roots.items():
-        repo = codediff.checked_repo(root)
+    found, missing = [], []
+    for root, pre in roots.items():                    # all checked first: a repository deleted since is skipped,
+        try:                                           # never a 404 after others were already put back
+            found.append((root, pre, codediff.checked_repo(root)))
+        except GitError:
+            missing.append(root)
+    if not found:
+        raise GitError(404, "repo_not_found", "the repositories this message changed are gone")
+    for root, pre, repo in found:
         res = codediff.restore(repo, pre)
         head = codediff.head_sha(repo)
         moved = head and _commit_of(repo, pre) and head != _commit_of(repo, pre)
         out.append({"root": root, "name": repo.name, **res, "commits_kept": bool(moved)})
-    return {"n": n, "repos": out}
+    return {"n": n, "repos": out, "missing": missing}
 
 
 def _commit_of(repo: Path, photo: str) -> str | None:

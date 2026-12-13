@@ -1308,6 +1308,30 @@ def test_an_agents_next_message_keeps_its_session_an_agents(client, topic, mx):
     service.send_message(s["id"], "me NOTOOL", source="web")
     assert store.read(s["id"])["cron"] is False                     # the owner talks to it: a normal one
     wait_idle(client, s["id"])
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "1e999"])
+def test_stop_and_list_survive_non_finite_counters(client, topic, bad):
+    """turns / pid / cost_usd read as nan or infinity (damaged or hand-edited file) no longer make the session list
+    and Stop fail with a 500: they count as 0."""
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, turns=bad, pid=bad, cost_usd=bad)
+    r = client.get("/api/sessions")
+    assert r.status_code == 200 and any(x["id"] == sid for x in r.json())
+    service.stop(sid)
+    assert store.read(sid)["state"] != "running"
+
+
+@pytest.mark.parametrize("action", ["inject", "steer"])
+def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
+    """A pid that is not a number (damaged or hand-edited file) no longer makes Inject / Steer fail with a 500."""
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, pid="abc", turn_id="t1", runner_caps=["inject"],
+                 queue=[{"text": "more", "kind": "user", "source": "web"}])
+    r = getattr(service, action)(sid)
+    assert r["session"]["id"] == sid
 
 
 @pytest.mark.parametrize("bad", [{"queue": "abc"}, {"queue": ["x"]}, {"turns": "abc"}, {"pid": "abc"}])
