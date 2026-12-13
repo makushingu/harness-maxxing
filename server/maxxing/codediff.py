@@ -469,9 +469,18 @@ def _disk_names(repo: Path, a: str, b: str) -> dict[str, str]:
     return {n.decode("utf-8", "replace"): os.fsdecode(n) for n in r.stdout.split(b"\0") if not n.isascii()}
 
 
+_restore_locks: dict[str, threading.Lock] = {}  # one restore at a time per repository (a double click, an undo
+#                                                 during a revert): both would delete the same files
+
+
 def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
     """Put files back as they are in `source` (a photo or commit): the given paths, or every file that differs.
     A photo of the current state is taken first, so `restore(repo, undo)` puts everything back."""
+    with _restore_locks.setdefault(str(Path(repo).resolve()), threading.Lock()):
+        return _restore(repo, source, paths)
+
+
+def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}")
     changed = numstat(repo, source, undo, _safe_paths(repo, paths) if paths else None)
     disk = _disk_names(repo, source, undo) if any("\ufffd" in f["path"] + (f.get("old") or "")
@@ -481,13 +490,13 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
         if f["status"] == "A":                       # absent from the source: the file goes away
             target = repo / disk.get(f["path"], f["path"])
             if target.is_file() or target.is_symlink():
-                target.unlink()
+                target.unlink(missing_ok=True)
                 removed.append(f["path"])
         else:
             if f["status"] == "R" and f.get("old"):
                 old = repo / disk.get(f["path"], f["path"])
                 if old.exists():
-                    old.unlink()
+                    old.unlink(missing_ok=True)
                 restored.append(f["old"])
             else:
                 restored.append(f["path"])

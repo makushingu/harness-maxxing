@@ -555,3 +555,29 @@ def test_revert_skips_a_repository_deleted_since_and_keeps_the_undo(repo, monkey
     assert out["missing"] == [str(other)]
     codediff.restore(repo, r["undo"])
     assert (repo / "a.txt").read_text() == "user work not committed\n"
+
+
+def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
+    # Two restores at once (a double click): both deleted the same files, the second hit FileNotFoundError (500)
+    # with only part of the files removed and its undo lost.
+    import threading
+
+    for i in range(400):
+        (repo / f"new{i}.txt").write_text("x\n")
+    errors, results = [], []
+    start = threading.Barrier(8)
+
+    def run():
+        start.wait()
+        try:
+            results.append(codediff.restore(repo, "HEAD"))
+        except Exception as e:  # noqa: BLE001
+            errors.append(repr(e))
+    threads = [threading.Thread(target=run) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert not any(repo.glob("new*.txt")) and len(results) == 8
+    assert sum(len(r["removed"]) for r in results) == 400
