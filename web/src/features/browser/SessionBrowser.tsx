@@ -49,16 +49,17 @@ function Bar({ session }: { session: Session }) {
   // still lists the request just handed back. The count is the truth then.
   const waiting = session.browser_asks ? asks || [] : []
   const using = !!turnProfile
+  const since = st?.summary.since?.[session.id]
   const tabs = running ? (b?.tabs || []).filter((x) => !x.asleep && x.nav === nav) : []
   const tab = [...tabs].sort((x, y) => y.used - x.used)[0]
   const down = session.browser_exit
   // hidden until Claude starts using the browser again (not while it still is: the x did nothing then)
-  const isHidden = lineHidden(session.id, using)
+  const isHidden = lineHidden(session.id, using, since)
   // x: the session's tabs close (hiding the line alone lasted until a reload or another device, as long as the tab
   // stayed open); while Claude is using them it only hides the line
   const close = () => {
     if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
-    hideLine(session.id, using)
+    hideLine(session.id, using, since)
     redraw()
   }
 

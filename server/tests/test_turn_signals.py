@@ -122,3 +122,16 @@ def test_claude_killed_by_the_oom_killer_says_so(mx, monkeypatch, tmp_path):
     monkeypatch.setattr(claude_code, "claude_bin", lambda: str(plain))
     a = r.attempt(spec, "hi", None, False)
     assert r._record(a, {"text": "hi"}) == "Claude Code exited with code -9"
+
+
+@pytest.mark.parametrize("bad", ["x", "nan", 10 ** 400])
+def test_an_unreadable_turn_counter_does_not_crash_the_turn_end(mx, bad):
+    """turns / cost_usd that are not numbers (damaged or hand-edited file) count as 0 when the turn is recorded,
+    instead of raising in _record (the session fell into an error and the turn's cost was lost)."""
+    meta = store.new_meta("", "junk")
+    meta.update(turns=bad, cost_usd=bad)
+    store.create(meta)
+    r = runner_mod.Runner(meta["id"])
+    assert r._record(runner_mod.Attempt(rc=0, result={"ok": True}, turn_cost=0.1), {"text": "hi"}) is None
+    m = store.read(meta["id"])
+    assert m["turns"] == 1 and m["cost_usd"] == 0.1

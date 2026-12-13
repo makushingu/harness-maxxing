@@ -1506,11 +1506,12 @@ class Runner:
             elif ok and a.result is not None:
                 self.driver.record_auth(True, None, res.get("expires_at"))
         cost = a.turn_cost
+        from maxxing.sessions.service import _num               # lazy: service imports this module
         with store.edit(self.sid) as m:
             if a.thread_total is not None and a.csid:
                 m["thread_cost"] = {"csid": a.csid, "total": a.thread_total}
-            m["turns"] = int(m.get("turns") or 0) + 1
-            m["cost_usd"] = round(float(m.get("cost_usd") or 0) + float(cost or 0), 6)
+            m["turns"] = int(_num(m.get("turns"))) + 1           # a damaged or hand-edited file counts as 0
+            m["cost_usd"] = round(_num(m.get("cost_usd")) + float(cost or 0), 6)
             if a.result is not None:
                 store.add_usage(m, a.usage or res.get("usage"), float(cost or 0), time.time(), self.engine,
                                 getattr(self, "_via", ""))
