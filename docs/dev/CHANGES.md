@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- List prices: OpenRouter's catalogue lists routers (`openrouter/auto`, `openrouter/auto-code`, ...) at `"-1"`; `pricelist.table` and `codex._prices` stored it as is, so `cost` / `cost_of` returned a negative estimate (Usage totals, agent spend via `estimate_cost`). A row with a negative price is now skipped (= unknown model, cost 0). A cached `<state>/engines/prices.json` or Codex `prices.json` keeps its rows until the next fetch (a day at most). Tests: `test_list_prices.py`.
 - Mail: `imap._date` used `parsedate_to_datetime(...).timestamp()`; a `-0000` zone (or none) gives a naive datetime, read as server-local time. A naive result is now taken as UTC (RFC 5322 3.3).
 - Mail: `send._for_smtp` tested `str(msg["from"])` for ASCII, display name included; an accented account name returned early (no `BODY=8BITMIME`, no quoted-printable fallback). It now tests the bare address (`parseaddr`), as smtplib does for SMTPUTF8.
 - Mail server: `unpublish_dns` matched every record named `*.<domain>` with our comment, so `remove_domain` also deleted those of a hosted subdomain. New `keep` argument (hosted domains that stay): a record equal to or under one of them is skipped; `remove_domain` passes the other domains, `uninstall` none.
