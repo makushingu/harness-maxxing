@@ -144,6 +144,46 @@ def test_a_hand_made_login_file_is_an_account_too(mx):
     assert json.loads((config.claude_dir() / ".credentials.json").read_text()) == cred
 
 
+def _login(who: str, turn: int = 1, org: str = "org-1") -> dict:
+    """The content of the `claude` login file; `turn`: each renewal gives new tokens."""
+    return {"claudeAiOauth": {"accessToken": f"{who}-access-{turn}", "refreshToken": f"{who}-refresh-{turn}",
+                              "accountUuid": f"uuid-{who}", "organizationUuid": org}}
+
+
+def test_claude_code_tells_accounts_apart():
+    def cred(doc):
+        return {"kind": "file", "content": json.dumps(doc)}
+    same = claude_code.account_same
+    assert same(cred(_login("a")), cred(_login("a", turn=2)))
+    assert not same(cred(_login("a")), cred(_login("b")))
+    assert not same(cred(_login("a")), cred(_login("a", org="org-2")))     # their own plan and a team's seat
+    old = {"claudeAiOauth": {"accessToken": "x", "refreshToken": "r"}}       # names nobody
+    assert same(cred(old), cred({"claudeAiOauth": {"accessToken": "y", "refreshToken": "r"}}))
+    assert not same(cred(old), cred(_login("a")))
+    assert same({"kind": "token", "token": T1}, {"kind": "token", "token": T1})
+    assert not same({"kind": "token", "token": T1}, cred(old)) and not same({}, {})
+
+
+def test_a_renewal_by_the_previous_claude_account_goes_back_to_it(mx):
+    """A turn started before the switch renews its tokens after it: they are kept for its own account and the chosen
+    one is put back (they used to replace the chosen account's copy, which was lost)."""
+    f = config.claude_dir() / ".credentials.json"
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(_login("home")))
+    accounts.sync("claude-code")
+    accounts.begin_add("claude-code", "Work")
+    f.write_text(json.dumps(_login("work")))
+    ids = {a["label"]: a["id"] for a in accounts.public("claude-code")["accounts"]}
+    accounts.use("claude-code", ids["Account 1"])
+    f.write_text(json.dumps(_login("work", turn=2)))
+    accounts.ensure("claude-code")                                          # what each launch does
+    assert json.loads(f.read_text()) == _login("home")
+    got = accounts._rec("claude-code")
+    assert got["active"] == ids["Account 1"]
+    assert {i["label"]: json.loads(i["cred"]["content"]) for i in got["items"]} == {
+        "Account 1": _login("home"), "Work": _login("work", turn=2)}
+
+
 def _auth(who: str, refresh: str = "r1") -> dict:
     def part(d):
         return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")

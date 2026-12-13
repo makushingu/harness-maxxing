@@ -28,6 +28,7 @@ Improved:
 - **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
 
 Fixed:
+- **Claude accounts no longer get mixed up.** When a session started before a switch renewed its sign-in afterwards, it could replace the sign-in of the account you had just chosen. Each renewed sign-in now goes back to its own account.
 - **Push with a token of Settings → Keys.** When a repository's own credentials are refused on push (an `https://github.com` remote), each GitHub token of Settings → Keys is now tried, as the docs said; it is passed to git for that push only, never written into the repository.
 - **An agent rule with a quote or a backslash now applies.** A rule such as refuse a command containing `rm -rf "/srv/data"` or `C:\Temp` never matched, because it was compared with the action written in an escaped form; it now refuses that action like any other rule.
 - **A notification posted again with the same `--dedupe` key no longer counts twice in a group.** With `--group`, a repeat folded into the group's notification forgot its key, so a script or webhook sending it again raised the count (x3 instead of x2); the key is now remembered and the repeat ignored.

@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Claude accounts: `claude_code.account_same` (`accountUuid` + `organizationUuid` of `claudeAiOauth`, else the refresh token). Without it, a renewal by a turn of the previous account matched no stored one and `accounts._sync` wrote it over the ACTIVE account's copy. Consequence, as for Codex: `/login` in a terminal to a stored account updates its copy and does not switch. No migration. Tests: `test_claude_code_tells_accounts_apart`, `test_a_renewal_by_the_previous_claude_account_goes_back_to_it`.
 - Mail: `imap._date` used `parsedate_to_datetime(...).timestamp()`; a `-0000` zone (or none) gives a naive datetime, read as server-local time. A naive result is now taken as UTC (RFC 5322 3.3).
 - Mail: `send._for_smtp` tested `str(msg["from"])` for ASCII, display name included; an accented account name returned early (no `BODY=8BITMIME`, no quoted-printable fallback). It now tests the bare address (`parseaddr`), as smtplib does for SMTPUTF8.
 - Mail server: `unpublish_dns` matched every record named `*.<domain>` with our comment, so `remove_domain` also deleted those of a hosted subdomain. New `keep` argument (hosted domains that stay): a record equal to or under one of them is skipped; `remove_domain` passes the other domains, `uninstall` none.

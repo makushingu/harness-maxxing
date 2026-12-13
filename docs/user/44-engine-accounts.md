@@ -51,7 +51,10 @@ If the message does not tell when the limit ends, the account is skipped for one
 - A turn already running is never moved.
 - Conversations are resumed under the new account: this was checked with test programs, **not on real accounts of
   every provider**. If a provider refuses to continue a conversation started under another account, the message says so.
-- **Codex accounts were not verified on a real ChatGPT plan.** Codex renews its sign-in in place; Harness recognizes the
-  account by the identity inside the sign-in and puts the active account back if a turn of the previous one rewrites it.
+- **Claude Code and Codex renew their sign-in in place.** If a turn of the previous account does it after a switch,
+  Harness recognizes whose it is, keeps it for that account and puts the active account back. So signing in again from
+  a terminal to an account already in the list does not switch to it: use **Use this account**.
+- **Codex accounts were not verified on a real ChatGPT plan.** Harness recognizes them by the identity inside
+  the sign-in.
 - The sign-ins are stored in `secrets.json` of Harness's state folder (never in the backup) and are never shown in the
   interface, the API, the logs or the notifications.
