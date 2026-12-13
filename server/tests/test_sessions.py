@@ -1334,6 +1334,27 @@ def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
     assert r["session"]["id"] == sid
 
 
+def test_stop_survives_an_unreadable_pid_while_the_runner_lives(client, topic, monkeypatch):
+    """A pid that is not a number while a runner still holds the run lock: after the wait, Stop no longer fails with
+    a 500 on it (nothing was signalled, nothing is killed)."""
+    import fcntl
+    import os
+
+    from maxxing.sessions import spawn
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, pid="abc")
+    monkeypatch.setattr(service, "STOP_WAIT_S", 0.5)
+    monkeypatch.setattr(spawn, "stop_unit", lambda *a, **k: None)
+    fd = os.open(store._path(sid, ".run"), os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        service.stop(sid)
+    finally:
+        os.close(fd)
+
+
 @pytest.mark.parametrize("bad", [{"queue": "abc"}, {"queue": ["x"]}, {"turns": "abc"}, {"pid": "abc"}])
 def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
     """A hand-edited or damaged meta (queue not a list of objects, turns/pid not numbers) no longer makes Stop and

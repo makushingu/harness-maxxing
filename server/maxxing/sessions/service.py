@@ -709,7 +709,7 @@ def stop(sid: str) -> None:
     else:
         spawn.stop_unit(m.get("unit"))
         # Only the runner that holds the lock now, and only if it is one we signalled: an earlier pid may be reused.
-        pid = int(m.get("pid") or 0)
+        pid = int(_num(m.get("pid")))
         if pid in signalled and store.runner_alive(sid, {}):
             _signal(pid, signal.SIGKILL)
     with store.edit(sid) as m:
