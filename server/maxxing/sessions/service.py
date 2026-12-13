@@ -962,10 +962,7 @@ def purge_archived(days: int | None = None, now: float | None = None) -> list[st
         m = store.read(sid) or {}
         if not m.get("archived") or m.get("favorite") or m.get("worktree") or m.get("state") == "running" or m.get("queue"):
             continue
-        try:
-            last = max(float(m.get("archived_at") or 0), float(m.get("updated") or 0), float(m.get("created") or 0))
-        except (TypeError, ValueError):
-            continue
+        last = max(_num(m.get("archived_at")), _num(m.get("updated")), _num(m.get("created")))   # nan would slip past
         if not last or last >= cutoff:
             continue
         try:

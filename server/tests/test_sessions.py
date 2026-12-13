@@ -1220,6 +1220,18 @@ def test_old_archived_sessions_go_to_the_trash(client, topic):
     assert "archived_at" not in store.read(ids["recent"])
 
 
+@pytest.mark.parametrize("bad", ["nan", float("nan")])
+def test_a_nan_archive_date_does_not_send_a_fresh_archive_to_the_trash(mx, bad):
+    """archived_at read as nan (damaged or hand-edited file) next to a recent update: the session waits for the delay
+    like any other, nan no longer slips past the cutoff."""
+    now = time.time()
+    meta = store.new_meta("", "nan")
+    meta.update(archived=True, archived_at=bad, updated=now, created=now, state="idle")
+    store.create(meta)
+    assert service.purge_archived(30, now=now) == []
+    assert store.read(meta["id"]) is not None
+
+
 def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     from maxxing.sessions import service, store
     sid = client.post("/api/sessions", json={"path": topic}).json()["id"]
