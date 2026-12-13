@@ -526,3 +526,32 @@ def test_a_silent_git_is_killed_after_its_timeout(repo):
         codediff._git_capped(repo, "for-each-ref", chars=1000, timeout=2)
     assert e.value.code == "git_timeout"
     assert time.monotonic() - t0 < 6
+
+
+def test_revert_skips_a_repository_deleted_since_and_keeps_the_undo(repo, monkeypatch):
+    # A later turn's repository was deleted: the first one was put back, then a 404 lost its undo.
+    import shutil
+
+    from maxxing.api import code as code_api
+    other = repo.parent / "other"
+    other.mkdir()
+    _git(other, "init", "-q", "-b", "main")
+    _git(other, "config", "user.name", "Ann")
+    _git(other, "config", "user.email", "a@example.com")
+    (other / "o.txt").write_text("o\n")
+    _git(other, "add", ".")
+    _git(other, "commit", "-qm", "start")
+    pre_a = codediff.snapshot(repo)
+    pre_b = codediff.snapshot(other)
+    entries = [{"n": 1, "repos": [{"root": str(repo), "pre": pre_a}]},
+               {"n": 2, "repos": [{"root": str(other), "pre": pre_b}]}]
+    monkeypatch.setattr(code_api, "_idle", lambda *a, **k: {})
+    monkeypatch.setattr(code_api, "_turn_entries", lambda sid: entries)
+    shutil.rmtree(other)
+    (repo / "a.txt").write_text("user work not committed\n")
+    out = code_api._revert("s1", 1)
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    [r] = out["repos"]
+    assert out["missing"] == [str(other)]
+    codediff.restore(repo, r["undo"])
+    assert (repo / "a.txt").read_text() == "user work not committed\n"
