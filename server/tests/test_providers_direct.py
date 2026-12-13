@@ -132,6 +132,16 @@ def test_a_selected_key_deleted_from_the_vault_is_named_in_the_reason(fresh):
     assert "MY_XAI" in why and "no longer in Settings -> Keys" in why and not why.startswith("no key selected")
 
 
+def test_a_selected_key_limited_to_some_topics_afterwards_is_not_called_deleted(fresh):
+    # the entry is still in the vault but no longer everyone's (never given to the turn): the reason says where to look
+    from maxxing import vault
+    vault.put("MY_XAI", "sk-xai")
+    cfg = {"providers": {"xai": {"key": "MY_XAI"}}}
+    vault.put("MY_XAI", topics=["projects/acme"])
+    why = providers.missing_for(cfg, "grok", "xai/grok-4.3")
+    assert why == "the key MY_XAI selected for xAI API is limited to some topics in Settings -> Keys"
+
+
 def test_qwen_on_alibabas_own_api_is_sent_there_and_priced_at_its_prices(fresh):
     mx = fresh
     store = mx["tmp"] / "fake-qwen"

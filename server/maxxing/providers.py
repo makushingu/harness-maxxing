@@ -215,12 +215,14 @@ def cli_model(engine: str, model: str) -> str:
 
 def missing_for(cfg: dict, engine: str, model: str) -> str:
     """Why a turn of `engine` on `model` cannot reach its provider ("" = it can): a model of a key provider without a
-    selected key, or whose selected key is no longer in the vault."""
-    from maxxing import engines
+    selected key, or whose selected key is no longer in the vault or was limited to some topics since."""
+    from maxxing import engines, vault
     p = engines.provider_of(model)
     prov = get(p) if p else None
     if prov and prov["kind"] == "key" and engine in prov["engines"] and not key_value(cfg, p):
         if name := chosen_key(cfg, p):
+            if vault.get(name) is not None:
+                return f"the key {name} selected for {prov['label']} is limited to some topics in Settings -> Keys"
             return f"the key {name} selected for {prov['label']} is no longer in Settings -> Keys"
         return f"no key selected for {prov['label']} (Settings -> Providers)"
     return ""
