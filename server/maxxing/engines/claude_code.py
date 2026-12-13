@@ -34,7 +34,8 @@ def info(cfg: dict, keys: set[str]) -> dict:
 # API key is no subscription (capture says None). Applying an account leaves exactly one live credential: the
 # token (and no key; the file stays, inert) or the file (and no token, no key). Signing in with a token already
 # replaces an API key in Settings, so a switch does the same. The folder itself (transcripts, MCP servers, settings)
-# is shared by every account and never touched.
+# is shared by every account and never touched. Claude Code renews its login IN PLACE: a turn of the previous account
+# can write it back after a switch, `account_same` tells whose it is and Harness puts the active account back.
 def account_capture() -> dict | None:
     from maxxing import claude_auth, config
     s = config.load_secrets()
@@ -67,6 +68,22 @@ def account_apply(cred: dict) -> None:
         health._usage.update(at=0.0, data=None)      # (this process only: the usage endpoint answer is cached 60 s)
     except Exception:  # noqa: BLE001
         pass
+
+
+def _identity(cred: dict) -> tuple:
+    """Whose sign-in: the person AND the organization (one person can hold a plan of their own and a seat in a team),
+    else the refresh token (a file of an older Claude Code names nobody)."""
+    if cred.get("kind") != "file":
+        return ("token", cred["token"]) if cred.get("token") else ()
+    o = _json.loads(cred["content"])["claudeAiOauth"]
+    if o.get("accountUuid"):
+        return "account", o["accountUuid"], o.get("organizationUuid")
+    return ("refresh", o["refreshToken"]) if o.get("refreshToken") else ()
+
+
+def account_same(a: dict, b: dict) -> bool:
+    who = _identity(a)
+    return bool(who) and who == _identity(b)
 
 
 def account_clear() -> None:

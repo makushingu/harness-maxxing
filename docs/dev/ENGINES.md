@@ -1017,7 +1017,7 @@ accounts" (`accounts.supported`), two more are optional:
 |---|---|
 | `account_capture() -> dict \| None` | the live subscription credential as an opaque dict, None when not signed in with a subscription (an API key is none). Read often: no network, no side effect |
 | `account_apply(cred) -> None` | make `cred` THE live credential and leave exactly one (write the file atomically, mode 0600 - `accounts.write_private`; set or clear the secrets that would win over it); forget what was seen with the other account (quota files, sign-in check) |
-| `account_same(a, b) -> bool` | optional: do they belong to the same person? Default: equal dicts. Give it when the engine refreshes its tokens IN PLACE in a file shared by all accounts (Codex): a turn of the previous account then rewrites the file after a switch, and `ensure` recognizes whose tokens it holds, keeps them in that account's copy and puts the active account back |
+| `account_same(a, b) -> bool` | optional: do they belong to the same person? Default: equal dicts. Give it when the engine refreshes its tokens IN PLACE in a file shared by all accounts (Codex, Claude Code): a turn of the previous account then rewrites the file after a switch, and `ensure` recognizes whose tokens it holds, keeps them in that account's copy and puts the active account back |
 | `account_clear() -> None` | optional: sign out (the last account was removed) |
 
 **The store.** secrets.json, key `engine_accounts` (0600, never in the config or a backup):
