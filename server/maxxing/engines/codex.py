@@ -657,8 +657,11 @@ def _prices() -> dict[str, dict]:
     for m in data:
         p = (m or {}).get("pricing") or {}
         try:
-            got[str(m["id"])] = {"prompt": float(p.get("prompt") or 0), "completion": float(p.get("completion") or 0),
-                                 "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
+            row = {"prompt": float(p.get("prompt") or 0), "completion": float(p.get("completion") or 0),
+                   "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
+            if min(row.values()) < 0:      # "-1" = no fixed price (a router: openrouter/auto)
+                continue
+            got[str(m["id"])] = row
         except (KeyError, TypeError, ValueError):
             continue
     try:
