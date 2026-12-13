@@ -813,7 +813,7 @@ def inject(sid: str) -> dict:
             reason = ""
             m["queue"] = [_merged(mine, inject=turn)] + [x for i, x in enumerate(q) if i not in set(idx)]
             m["updated"] = time.time()
-        pid = int(m.get("pid") or 0)
+        pid = int(_num(m.get("pid")))
     if reason:
         return {"injected": False, "reason": reason, "session": get_session(sid)}
     if pid and store.runner_alive(sid, store.read(sid) or {}):
@@ -838,7 +838,7 @@ def steer(sid: str) -> dict:
         merged = _merged([q[i] for i in idx], steer=True)
         m["queue"] = [merged] + [x for i, x in enumerate(q) if i not in set(idx)]
         m["updated"] = time.time()
-        pid, caps, turn = int(m.get("pid") or 0), m.get("runner_caps") or [], m.get("turn_id")
+        pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
         interrupt = m.get("turn_kind") not in ("compact", "handoff")
         if interrupt and turn:
             m["steer_turn"] = turn
