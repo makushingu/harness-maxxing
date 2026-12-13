@@ -1929,7 +1929,7 @@ export type BrowserStatus = {
   exits: BrowserExit[]
   direct: { test: BrowserExitTest | null; checking?: boolean }
   /** turns: session id -> the profile it uses now */
-  summary: { running: string[]; mem: number; turns: Record<string, string>; tabs: Record<string, number>; cap: number; server_used: number; server_total: number; level: 'ok' | 'warn' | 'critical' }
+  summary: { running: string[]; mem: number; turns: Record<string, string>; /** When each session's current use of the browser began (absent before this version). */ since?: Record<string, number>; tabs: Record<string, number>; cap: number; server_used: number; server_total: number; level: 'ok' | 'warn' | 'critical' }
   asks: BrowserAsk[]
   waiting: BrowserWaiter[]
 }

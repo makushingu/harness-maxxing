@@ -1547,16 +1547,26 @@ def test_a_browser_line_hidden_just_after_its_turn_comes_back_in_the_next_turn(t
 
 def test_a_hidden_browser_line_follows_the_browser_use_not_the_turn_count_when_a_message_is_queued(tmp_path):
     # With a message queued the session stays running from one turn to the next while the count goes up at the end of
-    # each turn, and `using` stays true up to 15 s after it. Each step: the server state (using, turns, running), the
-    # older signature's extra arguments being ignored.
+    # each turn, and `using` stays true up to 15 s after it. Each step: the server state (using, turns, running), only
+    # `using` being read.
     out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
-        const seen = (sid, steps) => steps.map(([u, t, r]) => m.lineHidden(sid, u, t, r))
-        m.hideLine('a', true, 0, true)                      // x during turn 1, Claude using the browser
+        const seen = (sid, steps) => steps.map(([u, t, r]) => m.lineHidden(sid, u))
+        m.hideLine('a', true)                               // x during turn 1, Claude using the browser
         const a = seen('a', [[true, 1, true], [false, 1, true]])   // queued turn 2 starts without the browser
-        m.hideLine('b', true, 1, true)                      // x after turn 1, before the queued turn starts
+        m.hideLine('b', true)                               // x after turn 1, before the queued turn starts
         const b = seen('b', [[false, 1, true], [true, 1, true]])   // turn 2: Claude uses the browser again
         return [a, b]""")
     assert out == [[True, True], [True, False]]
+
+
+def test_a_hidden_browser_line_comes_back_for_a_new_browser_use_begun_while_the_session_was_away(tmp_path):
+    # x during use 1, the user leaves the session (the line is not mounted: lineHidden not called), use 1 ends and use 2
+    # begins; on return the first render already sees `using`: the start of the use tells them apart
+    out = _run_ts(tmp_path, WEB / "features" / "browser" / "hidden.ts", """
+        m.hideLine('s', true, 100)
+        const same = m.lineHidden('s', true, 100)
+        return [same, m.lineHidden('s', true, 200)]""")
+    assert out == [True, False]
 
 
 def test_a_damaged_list_of_reply_drafts_never_stops_a_reply_from_being_saved(tmp_path):

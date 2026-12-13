@@ -76,6 +76,7 @@ class Turn:
         self.lock = asyncio.Lock()
         self.last_call = time.time()
         self.told_at = time.time()
+        self.started = time.time()                       # this use of the browser (a hidden line comes back on a new one)
         self.last_target: str | None = None
         self.nav = navs.of_turn(sid, owner)
         kind = "agent" if owner.startswith("agent:") else "session"
@@ -992,6 +993,7 @@ class Pool:
         running = self.running()
         return {"running": [b.pid for b in running], "mem": sum(b.mem for b in running),
                 "turns": {sid: b.pid for b in running for sid in b.turns},
+                "since": {sid: t.started for b in running for sid, t in b.turns.items()},
                 "tabs": {pid: len([t for t in self.tabs(pid).awake()]) for pid in [b.pid for b in running]},
                 "cap": unit.MEMORY_MAX_BYTES, "server_used": used, "server_total": total, "level": self.mem_level()}
 
