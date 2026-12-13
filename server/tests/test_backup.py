@@ -170,6 +170,41 @@ def test_a_product_patch_text_after_a_binary_block_or_shaped_like_a_header_is_sc
         b"-- \n", (binary + "-- \n").encode())}) == []
 
 
+def _format_patch(tmp: Path, before: dict[str, bytes], after: dict[str, bytes], *args: str) -> bytes:
+    """A real `git format-patch` of `before` -> `after` (one commit, as `maxxing custom save` writes it)."""
+    repo = tmp / "repo"
+    repo.mkdir()
+
+    def git(*a: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True,
+                       capture_output=True)
+    git("init", "-q")
+    for name, data in before.items():
+        (repo / name).write_bytes(data)
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    for name, data in after.items():
+        (repo / name).write_bytes(data)
+    git("add", "-A")
+    git("commit", "-qm", "custom: x", "-m", "Why: a better default")
+    git("format-patch", "-q", "--zero-commit", "--no-signature", *args, "-o", str(tmp / "out"), "-1", "HEAD")
+    return next((tmp / "out").glob("*.patch")).read_bytes()
+
+
+def test_a_product_patch_with_two_hunks_in_one_file_is_read_as_hunks(tmp_path):
+    """Only the first hunk of a file was read as a hunk: the next `@@` and its context (a product fixture with a fake
+    token) were read as the head, and every backup was refused."""
+    lines = [f"line{i}\n".encode() for i in range(60)]
+    lines[42] = b"FAKE = 'ghp_" + b"x" * 36 + b"'\n"
+    changed = list(lines)
+    changed[1], changed[40] = b"changed1\n", b"changed40\n"
+    patch = _format_patch(tmp_path, {"t.py": b"".join(lines)}, {"t.py": b"".join(changed)})
+    assert patch.count(b"\n@@ ") == 2
+    assert backup.scan({"customizations/0001-custom-x.patch": patch}) == []
+    leak = patch.replace(b"+changed40", b"+TOKEN = 'ghp_" + b"z" * 36 + b"'")          # added in the 2nd hunk: read
+    assert backup.scan({"customizations/0002-custom-y.patch": leak})[0]["kinds"] == ["GitHub token"]
+
+
 def test_a_product_patch_with_a_giant_hunk_count_is_scanned_not_a_crash():
     """A hunk header with a count past Python's int limit (4300 digits) made every backup fail ('internal')."""
     bad = _patch(("server/maxxing/app.py", "+x = 1")).replace(b"@@ -1,2 +1,2 @@", b"@@ -1," + b"9" * 5000 + b" +1,2 @@")

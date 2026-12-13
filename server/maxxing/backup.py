@@ -511,7 +511,7 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
         return data, b""
     head, out = [], []
     old = new = 0
-    header = binary = False
+    header = binary = in_diff = False            # in_diff: a file's diff, from `diff --git` to a line of the head
     for line in lines:
         if old > 0 or new > 0:                   # inside a hunk
             if line.startswith(b"+"):
@@ -532,9 +532,9 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
                 continue
             binary = False                       # not binary data: read below
         if line.startswith(b"diff --git "):
-            header = True
+            header = in_diff = True
             continue
-        if header and (m := _HUNK.match(line)):
+        if (header or in_diff) and (m := _HUNK.match(line)):   # a file's 2nd, 3rd... hunk too
             header = False
             old, new = (int(n) if n is not None else 1 for n in m.groups())
             continue
@@ -543,7 +543,7 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
             continue
         if header and _GIT_HEADER.match(line) and not (line.startswith(b"index ") and not _INDEX.fullmatch(line)):
             continue
-        header = False
+        header = in_diff = False
         head.append(line)
     return b"\n".join(head), b"\n".join(out)
 
