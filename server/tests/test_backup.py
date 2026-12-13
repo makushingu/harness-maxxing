@@ -173,7 +173,7 @@ def test_a_product_patch_text_after_a_binary_block_or_shaped_like_a_header_is_sc
 def _format_patch(tmp: Path, before: dict[str, bytes], after: dict[str, bytes], *args: str) -> bytes:
     """A real `git format-patch` of `before` -> `after` (one commit, as `maxxing custom save` writes it)."""
     repo = tmp / "repo"
-    repo.mkdir()
+    repo.mkdir(parents=True)
 
     def git(*a: str) -> None:
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True,
@@ -203,6 +203,21 @@ def test_a_product_patch_with_two_hunks_in_one_file_is_read_as_hunks(tmp_path):
     assert backup.scan({"customizations/0001-custom-x.patch": patch}) == []
     leak = patch.replace(b"+changed40", b"+TOKEN = 'ghp_" + b"z" * 36 + b"'")          # added in the 2nd hunk: read
     assert backup.scan({"customizations/0002-custom-y.patch": leak})[0]["kinds"] == ["GitHub token"]
+
+
+def test_a_product_patch_adding_a_binary_file_is_scanned_on_its_content(tmp_path):
+    """A `GIT binary patch` block is base85 + zlib: a token in a file git sees as binary went to GitHub unread."""
+    tok = b"ghp_" + b"x" * 36
+    added = _format_patch(tmp_path / "a", {"a.txt": b"a\n"}, {"a.txt": b"a\n", "k.bin": b"\0\0" + tok + b"\n"}, "--binary")
+    assert b"GIT binary patch\nliteral " in added
+    assert backup.scan({"customizations/0001-custom-x.patch": added})[0]["kinds"] == ["GitHub token"]
+    base = bytes(range(256)) * 200
+    changed = _format_patch(tmp_path / "d", {"k.bin": base}, {"k.bin": base[:20000] + b"\0" + tok + base[20000:]},
+                            "--binary")
+    assert b"GIT binary patch\ndelta " in changed
+    assert backup.scan({"customizations/0002-custom-y.patch": changed})[0]["kinds"] == ["GitHub token"]
+    removed = _format_patch(tmp_path / "r", {"k.bin": base + b"\0" + tok}, {"k.bin": base}, "--binary")
+    assert backup.scan({"customizations/0003-custom-z.patch": removed}) == []      # the product's old content
 
 
 def test_a_product_patch_with_a_giant_hunk_count_is_scanned_not_a_crash():

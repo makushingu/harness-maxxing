@@ -38,6 +38,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import zlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
@@ -488,7 +489,7 @@ _HUNK = re.compile(rb"@@ -\d+(?:,(\d{1,9}))? \+\d+(?:,(\d{1,9}))? @@")   # a gia
 _GIT_HEADER = re.compile(rb"(?:diff --git |index |--- |\+\+\+ |(?:old|new|deleted file|new file) mode |(?:dis)?similarity "
                          rb"index |(?:rename|copy) (?:from|to) |Binary files |\\ )|---\Z|-- \Z")
 _INDEX = re.compile(rb"index [0-9a-f]{4,64}\.\.[0-9a-f]{4,64}(?: [0-7]{6})?")
-_BINARY_HUNK = re.compile(rb"(?:literal|delta) \d{1,12}")
+_BINARY_HUNK = re.compile(rb"(literal|delta) \d{1,12}")
 _B85 = re.compile(rb"[A-Za-z][0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+")
 
 
@@ -501,16 +502,45 @@ def _base85_line(line: bytes) -> bool:
     return len(line) == 1 + (n + 3) // 4 * 5
 
 
+def _binary_data(kind: bytes, lines: list[bytes]) -> bytes:
+    """What the forward block of a `GIT binary patch` writes, for the scanner: git base85 per line (first letter =
+    byte count), then zlib. A `literal` block is the whole file; a `delta` block keeps the bytes it inserts (its copies
+    come from the product's own file). Data git could not apply either reads as nothing."""
+    try:
+        raw = b"".join(base64.b85decode(line[1:])[:line[0] - 64 if line[0] <= 90 else line[0] - 70] for line in lines)
+        data = zlib.decompressobj().decompress(raw, MAX_FILE)   # capped: a zlib bomb stays small
+    except (ValueError, zlib.error):
+        return b""
+    if kind == b"literal":
+        return data
+    i, inserted = 0, []
+    for _ in range(2):                                 # base and result sizes, varints
+        while i < len(data) and data[i] & 0x80:
+            i += 1
+        i += 1
+    while i < len(data):
+        op = data[i]
+        i += 1
+        if op & 0x80:                                  # copy from the base: skip its offset and size bytes
+            i += bin(op & 0x7F).count("1")
+        else:                                          # insert the next `op` bytes
+            inserted.append(data[i:i + op])
+            i += op
+    return b"".join(inserted)
+
+
 def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
     """A unified diff -> (its head: every line outside its hunks that is not a git header - the message and why,
     wherever they quote a `diff --git` line; the lines its hunks add). Hunks are read by their counts; git headers are
     only dropped between a `diff --git` line and its first hunk, and a binary block only skips its own lines
-    (`literal N` / `delta N` and base85 data). Not a diff: all of it is the head."""
+    (`literal N` / `delta N` and base85 data); its first block (the new content) is decoded into the added part, the
+    second (the old content) is the product's. Not a diff: all of it is the head."""
     lines = data.split(b"\n")
     if not any(line.startswith(b"diff --git ") for line in lines):
         return data, b""
     head, out = [], []
     old = new = 0
+    blocks: list[tuple[bytes, list[bytes]]] = []    # a binary patch's blocks, the first one is scanned
     header = binary = in_diff = False            # in_diff: a file's diff, from `diff --git` to a line of the head
     for line in lines:
         if old > 0 or new > 0:                   # inside a hunk
@@ -528,7 +558,14 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
                 continue
             old = new = 0                        # not a hunk line: read below
         if binary:
-            if line == b"" or _BINARY_HUNK.fullmatch(line) or _base85_line(line):
+            if m := _BINARY_HUNK.fullmatch(line):
+                blocks.append((m[1], []))
+                continue
+            if _base85_line(line):
+                if blocks:
+                    blocks[-1][1].append(line)
+                continue
+            if line == b"":
                 continue
             binary = False                       # not binary data: read below
         if line.startswith(b"diff --git "):
@@ -539,12 +576,16 @@ def _patch_parts(data: bytes) -> tuple[bytes, bytes]:
             old, new = (int(n) if n is not None else 1 for n in m.groups())
             continue
         if header and line == b"GIT binary patch":
-            header, binary = False, True
+            if blocks:
+                out.append(_binary_data(*blocks[0]))
+            header, binary, blocks = False, True, []
             continue
         if header and _GIT_HEADER.match(line) and not (line.startswith(b"index ") and not _INDEX.fullmatch(line)):
             continue
         header = in_diff = False
         head.append(line)
+    if blocks:
+        out.append(_binary_data(*blocks[0]))
     return b"\n".join(head), b"\n".join(out)
 
 
