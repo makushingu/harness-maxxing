@@ -10,6 +10,7 @@ import fcntl
 import inspect
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -171,11 +172,12 @@ def _sent_preview(m: dict) -> list[dict]:
 
 
 def _num(v: object) -> float:
-    """A number from a session file that may have been edited by hand (string, null, junk -> 0)."""
+    """A number from a session file that may have been edited by hand (string, null, junk, nan, inf -> 0)."""
     try:
-        return float(v)  # type: ignore[arg-type]
+        f = float(v)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0.0
+    return f if math.isfinite(f) else 0.0
 
 
 def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:

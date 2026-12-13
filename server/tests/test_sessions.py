@@ -1231,6 +1231,20 @@ def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     assert first["queued"] is True and second["queued"] is False and len(queued) == 1
 
 
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "1e999"])
+def test_stop_and_list_survive_non_finite_counters(client, topic, bad):
+    """turns / pid / cost_usd read as nan or infinity (damaged or hand-edited file) no longer make the session list
+    and Stop fail with a 500: they count as 0."""
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m.update(state="running", spawned_at=None, turns=bad, pid=bad, cost_usd=bad)
+    r = client.get("/api/sessions")
+    assert r.status_code == 200 and any(x["id"] == sid for x in r.json())
+    service.stop(sid)
+    assert store.read(sid)["state"] != "running"
+
+
 @pytest.mark.parametrize("bad", [{"queue": "abc"}, {"queue": ["x"]}, {"turns": "abc"}, {"pid": "abc"}])
 def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
     """A hand-edited or damaged meta (queue not a list of objects, turns/pid not numbers) no longer makes Stop and
