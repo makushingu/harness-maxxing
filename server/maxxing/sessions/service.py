@@ -175,7 +175,7 @@ def _num(v: object) -> float:
     """A number from a session file that may have been edited by hand (string, null, junk, nan, inf -> 0)."""
     try:
         f = float(v)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # OverflowError: a JSON integer of more than 309 digits
         return 0.0
     return f if math.isfinite(f) else 0.0
 

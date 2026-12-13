@@ -1245,6 +1245,20 @@ def test_stop_and_list_survive_non_finite_counters(client, topic, bad):
     assert store.read(sid)["state"] != "running"
 
 
+def test_a_huge_integer_counter_does_not_break_the_session_list(mx):
+    """turns / pid / cost_usd written as an integer too large for a float (hand-edited file) count as 0 instead of
+    making the session list fail with OverflowError."""
+    meta = store.new_meta("", "huge")
+    store.create(meta)
+    p = store.meta_path(meta["id"])
+    m = json.loads(p.read_text())
+    m.update(turns=10 ** 400, pid=10 ** 400, cost_usd=10 ** 400)
+    p.write_text(json.dumps(m))
+    assert service._num(10 ** 400) == 0
+    s = service.public(store.read(meta["id"]))
+    assert s["turns"] == 0 and s["cost_usd"] == 0
+
+
 @pytest.mark.parametrize("action", ["inject", "steer"])
 def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
     """A pid that is not a number (damaged or hand-edited file) no longer makes Inject / Steer fail with a 500."""
