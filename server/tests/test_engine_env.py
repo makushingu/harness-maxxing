@@ -65,6 +65,24 @@ def test_a_plan_sharing_its_apis_variable_is_billed_to_the_plan(mx):
     assert providers.billing(only("minimax-coding-plan"), "maxxing-code", "") == "minimax-coding-plan"
 
 
+def test_opencode_go_plan_key_goes_only_to_opencode_turns(mx):
+    """OpenCode Go: its key (OPENCODE_API_KEY, OpenCode's own variable) reaches an `opencode-go/...` turn of OpenCode,
+    billed to the plan; another model, or another engine (Maxxing Code included: it does not send the session header
+    Go asks clients for), never gets it, even exposed."""
+    p = providers.get("opencode-go")
+    assert p["plan"] and p["env"] == "OPENCODE_API_KEY" and p["engines"] == ["opencode"]
+    assert "opencode.ai" in engines.module("opencode").API_DOMAINS
+    cfg = _keys(mx, **{"opencode-go": ("MY_GO", "go-secret"), "openrouter": ("MY_OR", "sk-or")})
+    base = {**BASE, "OPENCODE_API_KEY": "exposed-go"}
+    env = _apply(base, providers.engine_env(cfg, "opencode", "opencode-go/kimi-k3"))
+    assert env["OPENCODE_API_KEY"] == "go-secret" and "OPENROUTER_API_KEY" not in env
+    assert providers.billing(cfg, "opencode", "opencode-go/kimi-k3") == "opencode-go"
+    env = _apply(base, providers.engine_env(cfg, "opencode", "openrouter/x/y"))
+    assert "OPENCODE_API_KEY" not in env and env["OPENROUTER_API_KEY"] == "sk-or"
+    for engine, model in (("maxxing-code", "opencode-go/kimi-k3"), ("maxxing-code", ""), ("codex", "gpt-6")):
+        assert "OPENCODE_API_KEY" not in _apply(base, providers.engine_env(cfg, engine, model)), engine
+
+
 def test_a_key_not_selected_is_never_taken_even_if_exposed(mx):
     cfg = config.load_config()                                # nothing selected in Settings -> Providers
     env = _apply(BASE, providers.engine_env(cfg, "codex", "gpt-6"))
