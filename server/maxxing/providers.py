@@ -82,6 +82,10 @@ KEY_PROVIDERS: list[dict] = [
     {"id": "minimax-coding-plan", "label": "MiniMax Token Plan", "kind": "key", "plan": True,
      "env": "MINIMAX_API_KEY", "quota": "", "anthropic": "https://api.minimax.io/anthropic", "catalog": "models.dev",
      "url": "https://platform.minimax.io"},
+    # OpenCode Go: OpenCode only (a client Go validates: it sends the session header Go asks for, Maxxing Code does not)
+    {"id": "opencode-go", "label": "OpenCode Go", "kind": "key", "plan": True, "env": "OPENCODE_API_KEY",
+     "quota": "", "openai": "https://opencode.ai/inference/go/openai/v1", "catalog": "models.dev",
+     "url": "https://opencode.ai/go"},
     {"id": "github-copilot", "label": "GitHub Copilot plan", "kind": "key", "plan": True,
      "env": "COPILOT_GITHUB_TOKEN", "quota": "", "catalog": "models.dev",
      "url": "https://github.com/settings/personal-access-tokens/new"},

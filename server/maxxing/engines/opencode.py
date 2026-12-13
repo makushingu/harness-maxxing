@@ -39,7 +39,7 @@ from maxxing.engines import contract, helper, mcp_bridge, skills
 ID, LABEL = "opencode", "OpenCode"
 # key providers it accepts (providers.KEY_PROVIDERS): their ids are the ones OpenCode knows them by
 PROVIDERS = ("openrouter", "anthropic", "openai", "mistral", "xai", "alibaba", "moonshotai", "deepseek",
-             "kimi-code-plan-global", "alibaba-coding-plan")
+             "kimi-code-plan-global", "alibaba-coding-plan", "opencode-go")
 CREDENTIAL_ENV = ("OPENCODE_API_KEY",)                # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
@@ -328,7 +328,7 @@ PROVIDER_KEYS = {"openrouter": ["OPENROUTER_API_KEY"], "anthropic": ["ANTHROPIC_
                  "mistral": ["MISTRAL_API_KEY"], "deepseek": ["DEEPSEEK_API_KEY"], "groq": ["GROQ_API_KEY"],
                  "xai": ["XAI_API_KEY"], "alibaba": ["DASHSCOPE_API_KEY"], "moonshotai": ["MOONSHOT_API_KEY"],
                  "kimi-code-plan-global": ["KIMI_API_KEY"], "alibaba-coding-plan": ["ALIBABA_CODING_PLAN_API_KEY"],
-                 "togetherai": ["TOGETHER_AI_API_KEY"], "fireworks-ai": ["FIREWORKS_API_KEY"]}
+                 "opencode-go": ["OPENCODE_API_KEY"], "togetherai": ["TOGETHER_AI_API_KEY"], "fireworks-ai": ["FIREWORKS_API_KEY"]}
 _models: dict = {"at": 0.0, "list": []}
 
 
