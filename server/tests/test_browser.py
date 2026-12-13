@@ -2902,3 +2902,31 @@ def test_an_exit_test_answer_dripping_byte_by_byte_times_out(monkeypatch):
         finally:
             r.close()
         assert time.monotonic() - t0 < 2
+
+
+def test_the_exit_test_gives_up_on_a_socks5_proxy_that_drips_its_answer(monkeypatch):
+    """The SOCKS5 handshake of the exit test has CONNECT_TIMEOUT in all, like the HTTP CONNECT, not 30 s per byte."""
+    import socket as _socket
+    from maxxing.browser import exits
+    monkeypatch.setattr(exits, "CONNECT_TIMEOUT", 0.5)
+
+    def proxy(w):
+        with contextlib.suppress(OSError):
+            w.recv(16)                                   # the greeting
+            w.sendall(b"\x05\x00")
+            w.recv(64)                                   # the CONNECT request
+            for b in b"\x05\x00\x00\x03\x1e" + b"a" * 30 + b"\x01\xbb":   # a domain answer, one byte at a time
+                w.sendall(bytes([b]))
+                time.sleep(0.1)
+        w.close()
+
+    r, w = _socket.socketpair()
+    r.settimeout(30)
+    threading.Thread(target=proxy, args=(w,), daemon=True).start()
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(ConnectionError):
+            exits._socks5_sync(r, exits.Upstream(kind="socks5", host="127.0.0.1", port=1), "1.2.3.4", 443)
+    finally:
+        r.close()
+    assert time.monotonic() - t0 < 1.5

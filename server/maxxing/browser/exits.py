@@ -262,10 +262,18 @@ async def _socks5(r: asyncio.StreamReader, w: asyncio.StreamWriter, up: Upstream
 
 
 def _socks5_sync(sock: socket.socket, up: Upstream, ip: str, port: int) -> None:
-    """The same handshake on a blocking socket (the Test, in a thread)."""
+    """The same handshake on a blocking socket (the Test, in a thread), within CONNECT_TIMEOUT in all: a proxy
+    dripping one byte at a time does not hold the Test for the socket timeout of each byte."""
+    end = time.monotonic() + CONNECT_TIMEOUT
+    was = sock.gettimeout()
+
     def recv(n: int) -> bytes:
         out = b""
         while len(out) < n:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ConnectionError("the proxy did not answer in time")
+            sock.settimeout(min(left, was) if was else left)
             chunk = sock.recv(n - len(out))
             if not chunk:
                 raise ConnectionError("the SOCKS proxy closed")
@@ -277,15 +285,9 @@ def _socks5_sync(sock: socket.socket, up: Upstream, ip: str, port: int) -> None:
             auth = "Proxy-Authorization: Basic " + base64.b64encode(f"{up.user}:{up.password}".encode()).decode() + "\r\n"
         sock.sendall(f"CONNECT {ip}:{port} HTTP/1.1\r\nHost: {ip}:{port}\r\n{auth}\r\n".encode())
         head = b""
-        end = time.monotonic() + CONNECT_TIMEOUT    # a total deadline: a proxy dripping one byte at a time
-        was = sock.gettimeout()
         while not head.endswith(b"\r\n\r\n"):
             if len(head) >= HEAD_MAX:
                 raise ConnectionError("the proxy sent an answer too long")
-            left = end - time.monotonic()
-            if left <= 0:
-                raise ConnectionError("the proxy did not answer in time")
-            sock.settimeout(min(left, was) if was else left)
             head += recv(1)
         sock.settimeout(was)
         if head.split(b" ", 2)[1:2] != [b"200"]:
@@ -307,6 +309,7 @@ def _socks5_sync(sock: socket.socket, up: Upstream, ip: str, port: int) -> None:
         raise ConnectionError(f"the SOCKS proxy could not connect (code {head[1]})")
     skip = {1: 4, 4: 16}.get(head[3])
     recv((recv(1)[0] if skip is None else skip) + 2)
+    sock.settimeout(was)
 
 
 # ---- runtimes (tailscale, wireguard) -------------------------------------------------------------------------------
