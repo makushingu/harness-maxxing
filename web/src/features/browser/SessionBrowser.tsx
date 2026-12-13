@@ -53,12 +53,12 @@ function Bar({ session }: { session: Session }) {
   const tab = [...tabs].sort((x, y) => y.used - x.used)[0]
   const down = session.browser_exit
   // hidden until Claude starts using the browser again (not while it still is: the x did nothing then)
-  const isHidden = lineHidden(session.id, using, session.turns || 0, session.state === 'running')
+  const isHidden = lineHidden(session.id, using)
   // x: the session's tabs close (hiding the line alone lasted until a reload or another device, as long as the tab
   // stayed open); while Claude is using them it only hides the line
   const close = () => {
     if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
-    hideLine(session.id, using, session.turns || 0, session.state === 'running')
+    hideLine(session.id, using)
     redraw()
   }
 
