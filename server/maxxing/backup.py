@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -682,7 +683,21 @@ def prepare(repo: str, tok: str) -> tuple[Path, str | None]:
     return wc, remote
 
 
-def _materialize(wc: Path, files: dict[str, bytes]) -> None:
+def _executables(files: dict[str, bytes]) -> set[str]:
+    """The collected files that are executable in the workspace (a skill's or an extension's script): git keeps the
+    bit (mode 100755) and a restore puts it back."""
+    root = config.workspace()
+    out = set()
+    for rel in files:
+        if rel.startswith(META_DIR + "/"):
+            continue
+        with contextlib.suppress(OSError):
+            if (root / rel).stat().st_mode & stat.S_IXUSR:
+                out.add(rel)
+    return out
+
+
+def _materialize(wc: Path, files: dict[str, bytes], executables: set[str] | frozenset[str] = frozenset()) -> None:
     for child in wc.iterdir():
         if child.name == ".git":
             continue
@@ -694,6 +709,8 @@ def _materialize(wc: Path, files: dict[str, bytes]) -> None:
         dest = wc / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
+        if rel in executables:
+            dest.chmod(0o755)
 
 
 def _head(wc: Path, ref: str = "HEAD") -> str | None:
@@ -786,7 +803,7 @@ def run() -> dict:
                                   + ", ".join(f"{h['file']} ({', '.join(h['kinds'])})" for h in leaks[:20]),
                                   "secret_found", leaks)
             wc, remote = prepare(repo, tok)
-            _materialize(wc, files)
+            _materialize(wc, files, _executables(files))
             # --force: a .gitignore copied from the workspace (or a global one) must not drop collected files
             git("add", "-A", "--force", cwd=wc)
             changed = git("diff", "--cached", "--quiet", cwd=wc, check=False).returncode != 0
@@ -845,9 +862,11 @@ def _utf8(rel: str) -> bool:
     return True
 
 
-def _extract(wc: Path, rev: str) -> dict[str, bytes]:
+def _extract(wc: Path, rev: str) -> tuple[dict[str, bytes], set[str]]:
+    """The backup's files at `rev` and the names of those saved executable (git mode 100755)."""
     data = git("archive", "--format=tar", rev, cwd=wc).stdout
     out: dict[str, bytes] = {}
+    executables: set[str] = set()
     total = 0
     with tarfile.open(fileobj=io.BytesIO(data)) as tf:
         for m in tf.getmembers():
@@ -860,7 +879,9 @@ def _extract(wc: Path, rev: str) -> dict[str, bytes]:
             f = tf.extractfile(m)
             if f is not None:
                 out[rel] = f.read()
-    return out
+                if m.mode & stat.S_IXUSR:
+                    executables.add(rel)
+    return out, executables
 
 
 def restore(ref: str | None = None, hold: bool | None = None) -> dict:
@@ -882,13 +903,14 @@ def restore(ref: str | None = None, hold: bool | None = None) -> dict:
                 raise BackupError("The backup repository is empty.", "empty")
             if ref and git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=wc, check=False).returncode:
                 raise BackupError(f"Unknown revision {ref!r}.", "bad_ref")
-            files = _extract(wc, rev)
-            return _apply(files, hold)
+            files, executables = _extract(wc, rev)
+            return _apply(files, hold, executables)
     except BackupError as e:
         return {"ok": False, "files": 0, "error": str(e), "code": e.code}
 
 
-def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
+def _apply(files: dict[str, bytes], hold: bool | None = None,
+           executables: set[str] | frozenset[str] = frozenset()) -> dict:
     root = config.workspace()
     root.mkdir(parents=True, exist_ok=True)
     root = root.resolve()
@@ -908,13 +930,16 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
     rules_held: list[str] = []
     skipped: list[str] = []
 
-    def put(dest: Path, data: bytes, rel_trash: str) -> bool:
+    def put(dest: Path, data: bytes, rel_trash: str, executable: bool = False) -> bool:
         nonlocal unchanged
         moved = None
         if dest.is_file():
             try:
                 if dest.read_bytes() == data:
                     unchanged += 1
+                    mode = dest.stat().st_mode
+                    if executable and not mode & stat.S_IXUSR:      # same text, its executable bit back
+                        dest.chmod(stat.S_IMODE(mode) | (mode & 0o444) >> 2)
                     return False
             except OSError:
                 pass
@@ -931,7 +956,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp.unlink(missing_ok=True)            # a link planted there is removed, never followed
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o777 if executable else 0o666)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             os.replace(tmp, dest)
@@ -991,7 +1016,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None) -> dict:
                 data, kept = _keep_local_rules(rel, data, dest)
                 if kept:
                     rules_held.append(rel)
-            if put(dest, data, "workspace/" + rel):
+            if put(dest, data, "workspace/" + rel, rel in executables):
                 restored.append(rel)
 
     crons_restored = False
