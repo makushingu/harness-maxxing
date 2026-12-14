@@ -311,9 +311,15 @@ def _is_own(url: str) -> bool:
 
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
+    saved = set()
+    for b in backends():
+        try:
+            saved.add(clean_backend(b))
+        except ValueError:
+            pass
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
-        if _is_own(c):
+        if c not in saved and _is_own(c):   # kept as it was saved: only a new address is refused
             raise ValueError("bad_url")
         if c not in out:
             out.append(c)

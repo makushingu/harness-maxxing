@@ -331,6 +331,15 @@ def test_the_gateway_itself_cannot_be_added_as_an_engine(on, capsys):
     assert cli.main(["local-models", "server", "add", own[0]]) == 2 and "own address" in capsys.readouterr().err
 
 
+def test_an_engine_saved_before_the_public_url_pointed_at_it_does_not_block_removing_another(on):
+    assert on.put("/api/local-models/backends",
+                  json={"urls": ["https://box.example.net", "http://10.0.0.5:9"]}).status_code == 200
+    config.update_config(public_url="https://box.example.net")
+    r = on.put("/api/local-models/backends", json={"urls": ["https://box.example.net"]})
+    assert r.status_code == 200 and r.json()["backends"] == ["https://box.example.net"]
+    assert on.put("/api/local-models/backends", json={"urls": ["https://box.example.net/x"]}).status_code == 400
+
+
 def test_the_page_says_what_each_model_does(on, localai):
     s = on.get("/api/local-models").json()
     kinds = {m["id"]: m["kind"] for m in s["models"] if m["server"] != "harness"}
