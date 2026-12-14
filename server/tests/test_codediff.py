@@ -557,6 +557,30 @@ def test_revert_skips_a_repository_deleted_since_and_keeps_the_undo(repo, monkey
     assert (repo / "a.txt").read_text() == "user work not committed\n"
 
 
+def test_revert_failing_on_second_repo_keeps_first_undo(repo, monkeypatch):
+    # The second repository's photo was pruned: the first was already put back, then the error lost its undo.
+    from maxxing.api import code as code_api
+    other = repo.parent / "other"
+    other.mkdir()
+    _git(other, "init", "-q", "-b", "main")
+    (other / "o.txt").write_text("o\n")
+    _git(other, "add", ".")
+    _git(other, "-c", "user.name=Ann", "-c", "user.email=a@example.com", "commit", "-qm", "start")
+    pre_a = codediff.snapshot(repo)
+    entries = [{"n": 1, "repos": [{"root": str(repo), "pre": pre_a}, {"root": str(other), "pre": "0" * 40}]}]
+    monkeypatch.setattr(code_api, "_idle", lambda *a, **k: {})
+    monkeypatch.setattr(code_api, "_turn_entries", lambda sid: entries)
+    (repo / "a.txt").write_text("user work not committed\n")
+    out = code_api._revert("s1", 1)
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    [r] = out["repos"]
+    assert r["root"] == str(repo) and [f["root"] for f in out["failed"]] == [str(other)]
+    codediff.restore(repo, r["undo"])
+    assert (repo / "a.txt").read_text() == "user work not committed\n"
+    entries[0]["repos"] = entries[0]["repos"][1:]             # nothing put back anywhere: the error itself
+    with pytest.raises(GitError):
+        code_api._revert("s1", 1)
+
 def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
     # Two restores at once (a double click): both deleted the same files, the second hit FileNotFoundError (500)
     # with only part of the files removed and its undo lost.
