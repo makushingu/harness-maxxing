@@ -311,3 +311,10 @@ def test_an_agent_turn_cannot_link_or_switch_a_messaging_app(mx, monkeypatch):
     assert agent_guard.check_cli(["messaging", "status"]) is None
     monkeypatch.setattr(agent_guard, "agent_turn", lambda: {"path": "", "tampered": False})
     assert agent_guard.check_cli(["messaging", "link", "discord"]) is None        # the owner
+
+
+def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
+    """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
+    came out as text and an orphan fence was left open."""
+    out = mfmt.convert("```\n\t```\nx\n```", "markdown")
+    assert out.count("\n```") == 1 and out.startswith("```\n\t`") and out.endswith("\nx\n```")
