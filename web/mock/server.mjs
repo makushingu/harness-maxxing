@@ -256,6 +256,11 @@ function seedSessions(st, t) {
     }
     st.sessions.push(s)
     st.events[id] = conversation(s, d)
+    // the first turn of "Add pricing page" happened three days ago: the thread shows day separators
+    if (d.title === 'Add pricing page') {
+      const second = st.events[id].findIndex((e, i) => i > 0 && e.type === 'user')
+      st.events[id].slice(0, second).forEach((e) => { if (e.at) e.at -= 3 * 86400 })
+    }
   }
 }
 
@@ -2157,6 +2162,26 @@ R('DELETE', '/api/backup', () => {
   return { ok: true }
 })
 
+/* ---- voice (docs/dev/API.md#voice): status, the summary of an answer, the speech */
+R('GET', '/api/voice', () => ({
+  settings: { mic: true, call: true, listen: S.voice.listen, engine: 'local', model: 'base', language: 'auto', auto_send: false, direct: true },
+  ready: true, reason: null, ffmpeg: true,
+  local: { installed: true, loaded: null, recommended: 'base', ram_gb: 8, cpus: 4, models: [] },
+  keys: { groq: false, openai: false }, key_names: { groq: 'GROQ_API_KEY', openai: 'OPENAI_API_KEY' },
+  install: { state: 'idle', step: null, progress: null, model: null, message: '', error: null, at: null }, max_seconds: 600,
+}))
+R('POST', '/api/voice/summary', ({ body }) => {
+  if (!S.voice.listen) fail(403, 'listen_off', 'Spoken answers are off.')
+  S.voice.summaries.push(body.text)
+  return { summary: 'The page is done. Two points remain to check.', cached: S.voice.summaries.length > 1, short: false }
+})
+R('POST', '/api/voice/speak', () => { S.voice.speaks++; fail(409, 'tts_not_ready', 'Spoken replies are not installed') })
+R('PUT', '/api/voice/settings', ({ body }) => {
+  if (typeof body.listen === 'boolean') S.voice.listen = body.listen
+  return { ok: true, settings: { listen: S.voice.listen } }
+})
+R('GET', '/api/_mock/voice', () => S.voice)
+
 /* ---- settings & secrets */
 R('GET', '/api/settings', () => S.settings)
 R('PUT', '/api/settings', ({ body }) => {
@@ -2702,6 +2727,7 @@ function resetScenario(name) {
   for (const id of Object.keys(S?.timers || {})) for (const h of S.timers[id]) clearTimeout(h)
   GEN++
   S = buildState(name)
+  S.voice = { listen: true, summaries: [], speaks: 0 }   // the voice routes (summary, speech) of the session thread
   Object.assign(openShared, { ids: null, rev: 0 })   // the sessions of the state before no longer exist
   Object.assign(verifyState, { command: '', run: null, fixed: false, pushed: 0, gate: false, review: 'missing', verified: 'missing', merged: null })
   startMaxxing()

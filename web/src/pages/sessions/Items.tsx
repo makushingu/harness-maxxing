@@ -6,8 +6,8 @@ import { useActiveEngine } from '@/lib/queries/engines'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, useLang, withGroups } from '@/i18n'
-import { fmtDate, fmtNumber } from '@/lib/format'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
+import { fmtNumber } from '@/lib/format'
+import { CopyButton, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
 import { filePreviewUrl, fileRawUrl, fileStamp, fileThumbUrl, prefetchImage, PREVIEW_W } from '@/lib/queries/files'
 import { Thumb } from '@/features/files/Thumb'
@@ -26,9 +26,10 @@ import { CutCard } from './Cut'
 import { useRevert } from '@/features/code/useRevert'
 import { SendToDialog, SendToSub, type SendTarget } from '@/features/team/SendTo'
 import { gripRef } from './contentDrag'
-import { ListenItem } from '@/features/voice/listen'
+import { ListenItem, ListenSummaryButton } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
+import { timeOf } from './days'
 import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
 export type ItemCtx = {
@@ -103,7 +104,7 @@ export const ItemRow = React.memo(function ItemRow({
     case 'request':
       return <RequestRow text={item.ev.text} summary={item.summary} />
     case 'assistant':
-      return <AssistantMessage text={item.ev.text} onFork={onFork} />
+      return <AssistantMessage text={item.ev.text} at={item.ev.at} failed={!!item.ev.error} onFork={onFork} />
     case 'thinking':
       return <Thinking text={item.ev.text} />
     case 'tool':
@@ -373,7 +374,7 @@ export function UserMessage({
                 <span className="rounded bg-muted px-1">{t('sessions.msg.injected')}</span>
               </Tooltip>
             )}
-            {at ? <time className="opacity-0 transition-opacity group-hover/msg:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100">{fmtDate(at, lang, tz, { dateStyle: undefined, timeStyle: 'short' })}</time> : null}
+            {at ? <time dateTime={new Date(at * 1000).toISOString()} data-testid="message-time">{timeOf(at, lang, tz)}</time> : null}
             {onEdit && (
               <Tooltip content={t('sessions.msg.edit')}>
                 <button
@@ -610,8 +611,9 @@ export function MessageMedia({ text }: { text: string }) {
   )
 }
 
-const AssistantMessage = React.memo(function AssistantMessage({ text, onFork }: { text: string; onFork?: (seed: Seed) => void }) {
-  const { filesRoot } = React.useContext(ItemContext)
+const AssistantMessage = React.memo(function AssistantMessage({ text, at, failed, onFork }: { text: string; at?: number; /** Claude Code wrote it in place of an answer (the API refused the call): nothing to copy or listen to. */ failed?: boolean; onFork?: (seed: Seed) => void }) {
+  const lang = useLang()
+  const { filesRoot, tz } = React.useContext(ItemContext)
   // "New session from this message": the reply goes along as a quote.
   const { onContextMenu, touch, menu } = useMessageMenu({ text, listen: true, onFork: onFork && (() => onFork({ text: '', quotes: [text.trim()], attachments: [] })) })
   const md = React.useMemo(() => linkifyMarkdown(text, filesRoot), [text, filesRoot])
@@ -627,6 +629,20 @@ const AssistantMessage = React.memo(function AssistantMessage({ text, onFork }: 
         </Markdown>
         <MessageMedia text={text} />
       </Sensitive>
+      {/* Under the answer: copy it, hear a summary of it (left), the time it was written (right) */}
+      <div className="mt-1 flex h-7 items-center gap-0.5 text-[11px] text-muted-foreground max-md:h-8" data-testid="answer-actions">
+        {!failed && text.trim() && (
+          <>
+            <CopyButton text={text.trim()} className="max-md:size-8 pointer-coarse:size-8" />
+            <ListenSummaryButton text={text} />
+          </>
+        )}
+        {at ? (
+          <time dateTime={new Date(at * 1000).toISOString()} className="ml-auto tabular-nums" data-testid="answer-time">
+            {timeOf(at, lang, tz)}
+          </time>
+        ) : null}
+      </div>
     </div>
   )
 })

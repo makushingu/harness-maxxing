@@ -1,12 +1,13 @@
 // "Listen": an answer read aloud by the server's voice (Piper, POST /api/voice/speak), piece by piece as the pieces are
 // ready, with a Stop. One reading at a time: starting another stops the first. A small card in the toast stack shows
 // it (and stops it) while it lasts; the item of the answer's menu stops it too.
-import { Square, Volume2 } from 'lucide-react'
+import { Play, Square, Volume2 } from 'lucide-react'
 import { create } from 'zustand'
-import { api } from '@/lib/api'
+import { api, isApiError } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useT, useLang, translate } from '@/i18n'
 import type { Language } from '@/lib/types'
-import { Button, DropdownMenuItem, Spinner, toast } from '@/components/ui'
+import { Button, DropdownMenuItem, Spinner, Tooltip, toast } from '@/components/ui'
 import { useVoice } from './api'
 import { isJapanese, play, unlockedAudio } from './listen-audio'
 
@@ -60,6 +61,12 @@ async function* speak(text: string, language: string, signal: AbortSignal): Asyn
   if (buf.trim()) yield JSON.parse(buf) as SpeakLine
 }
 
+/** The few sentences ▶ reads instead of the whole answer (POST /api/voice/summary, cached by the server). */
+async function summarize(text: string, signal: AbortSignal): Promise<string> {
+  const r = await api.post<{ summary: string }>('/api/voice/summary', { text }, { signal })
+  return r.summary
+}
+
 export function stopListening() {
   ctrl?.abort()
   ctrl = null
@@ -90,11 +97,14 @@ function fail(line: SpeakLine, lang: Language) {
   }
   if (line.code === 'listen_off') return toast.error(t('listen.off'))
   if (line.code === 'tts_nothing_to_say') return toast.info(t('listen.nothing'))
+  if (line.code === 'summary_unavailable') return toast.error(t('listen.summaryUnavailable'), line.error)
+  if (line.code === 'summary_failed') return toast.error(t('listen.summaryFailed'), line.error)
   toast.error(t('listen.failed'), line.error)
 }
 
-/** Reads `text` (an answer, Markdown) aloud; `language` = the interface's, used when the text does not say. */
-export async function startListening(text: string, language: Language) {
+/** Reads `text` (an answer, Markdown) aloud; `language` = the interface's, used when the text does not say.
+ *  `summary`: reads a few sentences about it (what was done, what remains) instead of the whole text. */
+export async function startListening(text: string, language: Language, summary = false) {
   stopListening()
   const c = new AbortController()
   ctrl = c
@@ -111,7 +121,9 @@ export async function startListening(text: string, language: Language) {
   let refused: string | null = null
   void (async () => {
     try {
-      for await (const line of speak(text, language, c.signal)) {
+      let say = text
+      if (summary) say = await summarize(text, c.signal)
+      for await (const line of speak(say, language, c.signal)) {
         if (line.error) {
           if (said === 0) fail(line, language)
           break
@@ -120,7 +132,7 @@ export async function startListening(text: string, language: Language) {
         w.wake?.()
       }
     } catch (e) {
-      if (!c.signal.aborted) fail({ code: 'failed', error: (e as Error).message }, language)
+      if (!c.signal.aborted) fail(isApiError(e) ? { code: e.code, error: e.message } : { code: 'failed', error: (e as Error).message }, language)
     }
     ended = true
     w.wake?.()
@@ -169,5 +181,31 @@ export function ListenItem({ text }: { text: string }) {
     <DropdownMenuItem disabled={noVoice} title={noVoice ? t('listen.noVoiceWhy') : undefined} onSelect={() => (on ? stopListening() : void startListening(text, lang))} data-testid="msg-listen">
       {on ? <Square /> : <Volume2 />} {on ? t('listen.stop') : noVoice ? t('listen.noVoiceJa') : t('listen.listen')}
     </DropdownMenuItem>
+  )
+}
+
+/** ▶ under an answer: reads a short summary of it (written by Haiku, cached), then ■ while it reads. Hidden when Settings
+ *  -> Voice turned Listen off. */
+export function ListenSummaryButton({ text, className }: { text: string; className?: string }) {
+  const t = useT()
+  const lang = useLang()
+  const { data: v } = useVoice()
+  const phase = useListening((s) => (s.key === text ? s.phase : null))
+  if (!v || v.settings.listen === false || !text.trim()) return null
+  const noVoice = !phase && isJapanese(text)             // no Japanese voice (see ListenItem): no call to write a summary either
+  const label = phase ? t('listen.stop') : noVoice ? t('listen.noVoiceWhy') : t('listen.summary')
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        disabled={noVoice}
+        data-testid="msg-listen-summary"
+        onClick={() => (phase ? stopListening() : void startListening(text, lang, true))}
+        className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 max-md:size-8 pointer-coarse:size-8', className)}
+      >
+        {phase === 'loading' ? <Spinner className="size-3.5" /> : phase ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+      </button>
+    </Tooltip>
   )
 }

@@ -653,6 +653,58 @@ def j_turn_details(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_day_time_listen(r: Run) -> None:
+    """A thread shows day separators, the time under each answer and a Listen button that reads a summary; the
+    "Listen item" setting switches the button off."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    got = r.mock.call("GET", "/api/sessions")
+    sess = next(x for x in (got["sessions"] if isinstance(got, dict) else got) if x.get("title") == "Add pricing page")
+    r.go(pg, f"/sessions?path={sess['path']}&session={sess['id']}")
+    pg.locator('[data-testid="answer-time"]').first.wait_for()
+    pills = pg.locator('[data-testid="day-pill"]')
+    if pills.count() < 2:
+        raise Failure(f"the days of the thread are not separated: {pills.count()} pill(s)")
+    texts = [t.strip() for t in pills.all_inner_texts()]
+    if any(not t or "sessions.day" in t for t in texts) or len(set(texts)) != len(texts):
+        raise Failure(f"the day pills are wrong: {texts!r}")
+    when = pg.locator('[data-testid="answer-time"]').first.inner_text().strip()
+    if not re.fullmatch(r"\d{1,2}:\d\d( [AP]M)?", when):
+        raise Failure(f"the time of an answer is not a time (21:46 or 9:46 PM): {when!r}")
+    if not pg.locator('[data-testid="message-time"]').first.is_visible():
+        raise Failure("the time of a message is hidden")
+    btn = pg.locator('[data-testid="msg-listen-summary"]').last
+    btn.scroll_into_view_if_needed()
+    btn.click()
+    pg.wait_for_function("() => document.body.innerText.toLowerCase().includes('voice')", timeout=5000)
+    got = r.mock.call("GET", "/api/_mock/voice")
+    if len(got["summaries"]) != 1 or got["speaks"] < 1:
+        raise Failure(f"the summary was not asked then spoken: {got!r}")
+    r.healthy(pg)
+    r.mock.call("PUT", "/api/voice/settings", {"listen": False})
+    r.go(pg, f"/sessions?path={sess['path']}&session={sess['id']}")
+    pg.locator('[data-testid="answer-time"]').first.wait_for()
+    if pg.locator('[data-testid="msg-listen-summary"]').count():
+        raise Failure("the Listen button stays when spoken answers are off")
+    r.healthy(pg)
+
+
+def j_day_time_listen_phone(r: Run) -> None:
+    """On a phone the row under an answer and the day pill fit the screen."""
+    r.mock.scenario("ready")
+    pg = r.page(PHONE)
+    got = r.mock.call("GET", "/api/sessions")
+    sess = next(x for x in (got["sessions"] if isinstance(got, dict) else got) if x.get("title") == "Add pricing page")
+    r.go(pg, f"/sessions?path={sess['path']}&session={sess['id']}")
+    pg.locator('[data-testid="answer-actions"]').first.wait_for()
+    if pg.locator('[data-testid="day-pill"]').count() < 2:
+        raise Failure("the day pills are missing on a phone")
+    wide = pg.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+    if wide:
+        raise Failure("the page scrolls sideways on a phone")
+    r.healthy(pg, phone=True)
+
+
 def j_push_feed(r: Run) -> None:
     """Settings -> Notifications -> Mobile notifications: what of the feed rings on the phones is saved."""
     r.mock.scenario("ready")
@@ -907,7 +959,7 @@ JOURNEYS = {
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
-    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "day-time-listen": j_day_time_listen, "day-time-listen-phone": j_day_time_listen_phone, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
 }
 

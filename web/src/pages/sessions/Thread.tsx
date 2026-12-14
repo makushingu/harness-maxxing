@@ -7,13 +7,14 @@
 import * as React from 'react'
 import { ArrowDown, MessageSquareDashed, RotateCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useT } from '@/i18n'
+import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Skeleton, Spinner, toast } from '@/components/ui'
 import { errorMessage } from '@/lib/api'
 import { hideMessage } from '@/lib/queries'
 import { reducedMotion } from '@/lib/presence'
 import type { SentItem, Session } from '@/lib/types'
-import { groupable, GROUP_MIN, ItemRow, ToolGroup, UserMessage } from './Items'
+import { groupable, GROUP_MIN, ItemContext, ItemRow, ToolGroup, UserMessage } from './Items'
+import { dayKey, dayLabel, itemAt } from './days'
 import { onThreadDragEnd, onThreadDragStart } from './contentDrag'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { endingCut, setHiddenLocal, turnKeys, unanswered, withoutHidden, type Item, type LogState } from './log'
@@ -50,6 +51,8 @@ export const Thread = React.forwardRef<ThreadHandle, {
   onFork?: (seed: Seed) => void
 }>(function Thread({ log, session, pending, onRetry, onLoadEarlier, empty, onEdit, onFork }, ref) {
   const t = useT()
+  const lang = useLang()
+  const { tz } = React.useContext(ItemContext)
   const scroller = React.useRef<HTMLDivElement>(null)
   const content = React.useRef<HTMLDivElement>(null)
   const pinned = React.useRef(true)
@@ -206,6 +209,30 @@ export const Thread = React.forwardRef<ThreadHandle, {
   // Only the user lets go of the bottom: a scroll that moves UP away from it (wheel, drag, keys, scrollbar). Scrolls
   // that go down (smooth "jump to latest", pinning) or that the browser makes when the layout changes keep it.
   const lastTop = React.useRef(0)
+  // The day pill floating at the top while the thread scrolls (and 1.5 s after): the day of the row at the top, found
+  // from the `data-at` of the rows. Not while pinned to the bottom (the thread scrolls by itself as the answer grows).
+  const [floatDay, setFloatDay] = React.useState<string | null>(null)
+  const dayFrame = React.useRef(0)
+  const dayFade = React.useRef<ReturnType<typeof setTimeout>>(undefined)
+  const syncDay = React.useCallback(() => {
+    dayFrame.current = 0
+    const el = scroller.current
+    if (!el || pinned.current) return setFloatDay(null)
+    const top = el.getBoundingClientRect().top + 8
+    let at = 0
+    for (const n of el.querySelectorAll<HTMLElement>('[data-at]'))
+      if (n.getBoundingClientRect().bottom > top) {
+        at = Number(n.dataset.at)
+        break
+      }
+    setFloatDay(at ? dayLabel(at, lang, tz, t) : null)
+    clearTimeout(dayFade.current)
+    dayFade.current = setTimeout(() => setFloatDay(null), 1500)
+  }, [lang, tz, t])
+  React.useEffect(() => () => {
+    cancelAnimationFrame(dayFrame.current)
+    clearTimeout(dayFade.current)
+  }, [])
   const onScroll = React.useCallback(() => {
     const el = scroller.current
     if (!el) return
@@ -217,7 +244,8 @@ export const Thread = React.forwardRef<ThreadHandle, {
     const atBottom = dist < PIN_PX
     setShowPill(!pinned.current && dist > 160)
     if (atBottom) setUnseen(false)
-  }, [])
+    if (!dayFrame.current) dayFrame.current = requestAnimationFrame(syncDay)
+  }, [syncDay])
 
   // Auto-load earlier rows when the top sentinel shows up.
   const sentinel = React.useRef<HTMLDivElement>(null)
@@ -316,6 +344,17 @@ export const Thread = React.forwardRef<ThreadHandle, {
   const turnStart = React.useMemo(() => lastTurnStart(items), [items])
   // Read-only calls in a row (reads, searches, listings) become one line ("Explored 4 files · 2 searches").
   const rows = React.useMemo(() => groupRows(visible), [visible])
+  // The day of each row (the workspace's time zone): a pill opens each day.
+  const days = React.useMemo(() => {
+    let prev = ''
+    return rows.map((row) => {
+      const at = itemAt(row.group ? row.group[0] : row.it)
+      const day = at ? dayKey(at, tz) : ''
+      const first = !!day && day !== prev
+      if (day) prev = day
+      return { at, label: first && at ? dayLabel(at, lang, tz, t) : null }
+    })
+  }, [rows, tz, lang, t])
   const isLive = (it: Item, i: number) => running && it.kind === 'tool' && !it.result && from + i > turnStart
 
   return (
@@ -352,25 +391,33 @@ export const Thread = React.forwardRef<ThreadHandle, {
               {items.length === 0 && optimistic.length === 0 && !running && (empty ?? <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('sessions.emptyThread')}</div>)}
               {rows.map((row, r) => {
                 const anim = rowAnim(row.key, rows.length - 1 - r)
+                const day = days[r]
+                const sep = day?.label && <DayPill label={day.label} />
                 if (row.group)
                   return (
-                    <div key={row.key} style={anim.style} className={anim.className}>
-                      <ErrorBoundary>
-                        <ToolGroup items={row.group as Extract<Item, { kind: 'tool' }>[]} live={row.group.map((it, k) => isLive(it, row.i0 + k))} />
-                      </ErrorBoundary>
-                    </div>
+                    <React.Fragment key={row.key}>
+                      {sep}
+                      <div data-at={day?.at} style={anim.style} className={anim.className}>
+                        <ErrorBoundary>
+                          <ToolGroup items={row.group as Extract<Item, { kind: 'tool' }>[]} live={row.group.map((it, k) => isLive(it, row.i0 + k))} />
+                        </ErrorBoundary>
+                      </div>
+                    </React.Fragment>
                   )
                 const { it, i } = row
                 return (
-                  <div
-                    key={it.key}
-                    style={anim.style}
-                    className={cn(anim.className, leaving.has(it.key) && 'pointer-events-none translate-x-4 opacity-0 transition-[opacity,transform] duration-150 ease-in')}
-                  >
-                    <ErrorBoundary>
-                      <ItemRow item={it} live={isLive(it, i)} last={it.key === cutKey} onHide={hideable.has(it.key) ? onHide : undefined} onEdit={onEdit && onEditItem} onFork={onFork && onForkItem} />
-                    </ErrorBoundary>
-                  </div>
+                  <React.Fragment key={it.key}>
+                    {sep}
+                    <div
+                      data-at={day?.at}
+                      style={anim.style}
+                      className={cn(anim.className, leaving.has(it.key) && 'pointer-events-none translate-x-4 opacity-0 transition-[opacity,transform] duration-150 ease-in')}
+                    >
+                      <ErrorBoundary>
+                        <ItemRow item={it} live={isLive(it, i)} last={it.key === cutKey} onHide={hideable.has(it.key) ? onHide : undefined} onEdit={onEdit && onEditItem} onFork={onFork && onForkItem} />
+                      </ErrorBoundary>
+                    </div>
+                  </React.Fragment>
                 )
               })}
               {optimistic.map((p) => (
@@ -384,6 +431,10 @@ export const Thread = React.forwardRef<ThreadHandle, {
             </>
           )}
         </div>
+      </div>
+      {/* the day of the rows at the top, while the thread scrolls */}
+      <div aria-hidden data-testid="day-float" className={cn('pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 transition-opacity duration-200', floatDay ? 'opacity-100' : 'opacity-0')}>
+        <DayPill label={floatDay || ''} floating />
       </div>
       <button
         type="button"
@@ -401,6 +452,15 @@ export const Thread = React.forwardRef<ThreadHandle, {
     </div>
   )
 })
+
+/** "Today" / "Yesterday" / "lundi 14 décembre": opens each day of the thread (and floats at its top, see Thread). */
+function DayPill({ label, floating }: { label: string; floating?: boolean }) {
+  return (
+    <div className={floating ? undefined : 'flex justify-center'} data-testid={floating ? undefined : 'day-pill'}>
+      <span className={cn('rounded-full px-3 py-0.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground', floating ? 'border bg-popover/95 shadow-pop backdrop-blur-sm' : 'bg-muted')}>{label}</span>
+    </div>
+  )
+}
 
 type Row = { key: string; group: Item[]; i0: number; it?: undefined; i?: undefined } | { key: string; group?: undefined; it: Item; i: number }
 
