@@ -1113,7 +1113,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
                     for k, clean in (("schedule", clean_schedule), ("include", clean_include)):
                         if hold and k == "include":       # what the next backups send out: this server's own list
                             continue
-                        if saved["backup"].get(k):
+                        if saved["backup"].get(k) is not None:   # an emptied include is a choice too
                             try:
                                 cfg["backup"][k] = clean(saved["backup"][k])
                             except BackupError as e:      # the same checks as Settings: else the current value stays
