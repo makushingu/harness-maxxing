@@ -3448,6 +3448,7 @@ export const pt: Record<keyof typeof en, string> = {
   "team.toSession": "Para uma sessão",
   "team.copy": "Copiar",
   "team.copied": "Copiado",
+  "team.copyFailed": "Não foi possível copiar",
   "team.sentTo": "Enviado para “{title}”",
   "team.placeholder": "Escrever para {chat}",
   "team.send": "Enviar",

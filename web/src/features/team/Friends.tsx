@@ -19,6 +19,7 @@ import { Callout } from '@/features/common'
 import { Avatar } from '@/features/profile/Avatar'
 import { TeamDialog } from './Dialogs'
 import { friendsOf, PersonAvatar, usePresence } from './people'
+import { copyText } from './text'
 
 /** Open the direct chat with a person (created the first time, the same one after). */
 export function useOpenDm(onOpen: (chatId: string) => void) {
@@ -258,7 +259,7 @@ export function AddFriendDialog({ open, onOpenChange }: { open: boolean; onOpenC
       setJoinError('')
     }
   }, [open])
-  const copy = (s: string) => void navigator.clipboard?.writeText(s).then(() => toast.success(t('team.copied')))
+  const copy = (s: string) => void copyText(s, () => toast.success(t('team.copied')), () => toast.error(t('team.copyFailed')))
   const doJoin = () => {
     setJoinError('')
     join.mutate(paste.trim(), {

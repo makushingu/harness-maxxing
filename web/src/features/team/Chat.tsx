@@ -31,6 +31,7 @@ import { projectColor } from '@/features/tasks/model'
 import { ForwardDialog, GroupDialog, NewChatDialog, PollDialog } from './Dialogs'
 import { AddFriendDialog, useOpenDm } from './Friends'
 import { ChatAvatar, chatTitle, friendsOf, nameOf, PersonAvatar, personOf, Tick, TypingDots, usePresence, useTypingLabel } from './people'
+import { copyText, linkParts } from './text'
 
 /** fmtDate with only the given parts (its default date/time styles cannot be mixed with them). */
 const fmt = (at: number, lang: string, opts: Intl.DateTimeFormatOptions) => fmtDate(at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, ...opts })
@@ -746,11 +747,9 @@ function MessageRow({
   )
 }
 
-const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g
-
 /** A message's text with its web links clickable (opened in a new tab, nothing else is interpreted). */
 function Linkified({ text, mine }: { text: string; mine: boolean }) {
-  const parts = text.split(URL_RE)
+  const parts = linkParts(text)
   return (
     <>
       {parts.map((part, i) =>
@@ -883,7 +882,7 @@ function MessageMenuItems({
 }: Acts & { chat: TeamChat; m: TeamMessage; own: boolean; onForward?: () => void }) {
   const t = useT()
   const copy = () => {
-    void navigator.clipboard?.writeText(m.text).then(() => toast.success(t('team.copied')))
+    void copyText(m.text, () => toast.success(t('team.copied')), () => toast.error(t('team.copyFailed')))
   }
   return (
     <>

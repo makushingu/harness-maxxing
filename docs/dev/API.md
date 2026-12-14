@@ -459,6 +459,7 @@ health problems itself every 60 s (not `cron_failed` nor
 
 ## MCP servers
 Claude Code's MCP servers (maxxing/mcp.py), shown in Settings -> MCP. Bus topic `mcp`.
+Every route answers `503 mcp_unavailable` (message = the reason) when no engine keeps an MCP store.
 ```
 McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
   where:{rel:"projects/acme/topics/ads"|null, project, topic, agent (an agent folder: projects/*/topics/*/agents/*), exists, path:"/abs/folder"|null},

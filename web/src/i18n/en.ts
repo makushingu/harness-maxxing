@@ -3495,6 +3495,7 @@ export const en = {
   'team.toSession': "To a session",
   'team.copy': "Copy",
   'team.copied': "Copied",
+  'team.copyFailed': "Could not copy",
   'team.sentTo': "Sent to “{title}”",
   'team.placeholder': "Message {chat}",
   'team.send': "Send",

@@ -989,6 +989,33 @@ def test_a_team_preview_never_cuts_an_emoji_in_half(tmp_path):
     assert "const body = who + clip(" in live and ".slice(0, 160)" not in live
 
 
+TEAM_TEXT = WEB / "features" / "team" / "text.ts"
+
+
+def test_a_team_link_keeps_the_closing_paren_it_opened_itself(tmp_path):
+    out = _run_ts(tmp_path, TEAM_TEXT, """return [m.linkParts('see https://x.io/a_(b) now'), m.linkParts('(see https://x.io/a)'),
+        m.linkParts('https://x.io/a_(b))')]""")
+    assert out == [["see ", "https://x.io/a_(b)", " now"], ["(see ", "https://x.io/a", ")"], ["", "https://x.io/a_(b)", ")"]]
+    chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
+    assert "linkParts(text)" in chat and "URL_RE" not in chat
+
+
+def test_a_team_copy_the_browser_refuses_says_so(tmp_path):
+    out = _run_ts(tmp_path, TEAM_TEXT, """const seen = []
+        let unhandled = 0
+        process.on('unhandledRejection', () => { unhandled++ })
+        const refuse = { writeText: () => Promise.reject(new Error('NotAllowedError')) }
+        const accept = { writeText: () => Promise.resolve() }
+        await m.copyText('a', () => seen.push('ok'), () => seen.push('failed'), refuse)
+        await m.copyText('b', () => seen.push('ok'), () => seen.push('failed'), accept)
+        await new Promise((r) => setTimeout(r, 20))
+        return [seen, unhandled]""")
+    assert out == [["failed", "ok"], 0]
+    for name in ("Chat.tsx", "Friends.tsx"):
+        src = (WEB / "features" / "team" / name).read_text(encoding="utf-8")
+        assert "navigator.clipboard?.writeText" not in src and "t('team.copyFailed')" in src
+
+
 def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts", r"""const cut = ('a'.repeat(5999) + '😀').slice(0, 6000)
         const ok = (s) => { try { encodeURIComponent(s); return true } catch { return false } }
@@ -1844,3 +1871,45 @@ def test_the_terminal_shortcut_of_the_small_session_menu_is_hidden_on_touch_scre
     row = src[src.index("function MiniRow("):]
     line = next(l for l in row.splitlines() if "{kbd &&" in l)
     assert "pointer-coarse:hidden" in line
+
+
+WAKE = WEB / "features" / "voice" / "call" / "wake.ts"
+
+
+def test_a_refused_wake_listener_takes_the_microphone_when_the_owner_stops(tmp_path):
+    """Split view: the column holding the wake word closes -> the other one listens, not nobody."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = WAKE.read_text(encoding="utf-8")
+    assert "from './capture'" in src
+    (tmp_path / "wake.ts").write_text(src.replace("from './capture'", "from './capture.ts'"), encoding="utf-8")
+    (tmp_path / "capture.ts").write_text(
+        "export const live: string[] = []\n"
+        "export type Capture = { stop: () => void }\n"
+        "export function toWav(c: unknown) { return c }\n"
+        "let n = 0\n"
+        "export async function startCapture(_f: unknown): Promise<Capture> {\n"
+        "  const id = String(++n); live.push(id)\n"
+        "  return { stop: () => { live.splice(live.indexOf(id), 1) } }\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import { WakeListener } from './wake.ts'\nimport { live } from './capture.ts'\n"
+        "const none = () => {}\n"
+        "const a = new WakeListener(undefined, none, none), b = new WakeListener(undefined, none, none)\n"
+        "const c = new WakeListener(undefined, none, none)\n"
+        "const out = [await a.start(), await b.start(), await c.start(), live.length]\n"
+        "c.stop()\n"   # gone while waiting: never takes the microphone
+        "a.stop(); await new Promise((r) => setTimeout(r, 10))\n"
+        "out.push(live.length, await a.start())\n"
+        "b.stop(); await new Promise((r) => setTimeout(r, 10))\n"
+        "out.push(live.length)\n"
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
+    # transform, not strip: WakeListener's constructor has parameter properties
+    r = subprocess.run([node, "--experimental-transform-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("transform-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot transform types")
+    assert r.returncode == 0, r.stderr
+    # a holds it, b and c refused; a stops -> b holds it (c left); a closed cannot start again; b stops -> none
+    assert json.loads(r.stdout) == [True, False, False, 1, 1, False, 0]

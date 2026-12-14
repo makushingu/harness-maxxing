@@ -806,6 +806,26 @@ def test_check_cli_reads_the_turn_session_once(client, topic, mx, monkeypatch):
     assert agent_guard.turn_meta()["id"] == sid and len(calls) == 3   # outside check_cli: read again, never cached
 
 
+def test_check_cli_refuses_when_the_turn_session_is_unreadable(client, topic, mx, monkeypatch):
+    """An agent turn whose session metadata cannot be read (corrupted): the guard falls back to the environment
+    the run was started with, it never decides that there is no agent (fail open)."""
+    from maxxing import agent_guard
+    from maxxing.sessions import store
+    _on(client)
+    _create(client)
+    run = _run("NOTOOL hi")
+    sid = run["session"]["id"]
+    wait_idle(client, sid)
+    monkeypatch.setattr(agent_guard, "_unit", lambda: agent_guard.UNIT_RE.search(
+        f"0::/system.slice/maxxing-{sid[:8]}.service"))
+    monkeypatch.setenv("MAXXING_AGENT", A)
+    monkeypatch.setenv("MAXXING_AGENT_DEPTH", str((store.read(sid).get("env") or {}).get("MAXXING_AGENT_DEPTH") or 0))
+    assert agent_guard.check_cli(["engines", "use", "codex"])
+    store.meta_path(sid).write_text("{")
+    assert store.read(sid) is None
+    assert agent_guard.check_cli(["engines", "use", "codex"])
+
+
 @pytest.mark.parametrize("env", ["oops", ["x"], 3])
 def test_check_cli_survives_a_session_env_that_is_not_an_object(mx, monkeypatch, env):
     """A session whose `env` is not an object (a hand-edited or damaged metadata file): the guard decides, no trace."""

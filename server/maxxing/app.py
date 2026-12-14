@@ -17,6 +17,7 @@ import importlib
 import logging
 import mimetypes
 import re
+import threading
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -243,6 +244,10 @@ _PWA_TYPES = {
 
 
 _gz_cache: dict[tuple, bytes] = {}
+_gz_lock = threading.Lock()
+# index.html + the emoji data (data.json and messages.json for each of the 8 interface languages: 17 files) must
+# all fit, or every request past the 16th clears the cache and the ~765 kB files are compressed again and again
+_GZ_MAX = 32
 
 
 def _gzipped(f: Path) -> tuple[bytes, str] | None:
@@ -252,14 +257,16 @@ def _gzipped(f: Path) -> tuple[bytes, str] | None:
     except OSError:
         return None
     key = (str(f), st.st_mtime_ns, st.st_size)
-    body = _gz_cache.get(key)
+    with _gz_lock:   # called from worker threads (asyncio.to_thread): the cache is shared
+        body = _gz_cache.get(key)
     if body is None:
-        body = gzip.compress(f.read_bytes(), 6)
-        for k in [k for k in _gz_cache if k[0] == key[0]]:   # the older version of that file
-            _gz_cache.pop(k, None)
-        if len(_gz_cache) >= 16:
-            _gz_cache.clear()
-        _gz_cache[key] = body
+        body = gzip.compress(f.read_bytes(), 6)   # outside the lock: other files are served meanwhile
+        with _gz_lock:
+            for k in [k for k in _gz_cache if k[0] == key[0]]:   # the older version of that file
+                _gz_cache.pop(k, None)
+            if len(_gz_cache) >= _GZ_MAX:
+                _gz_cache.clear()
+            _gz_cache[key] = body
     return body, '"%s-gz"' % hashlib.md5(f"{st.st_mtime_ns}-{st.st_size}".encode()).hexdigest()
 
 

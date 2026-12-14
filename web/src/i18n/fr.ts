@@ -3465,6 +3465,7 @@ export const fr: Record<keyof typeof en, string> = {
   'team.toSession': "Vers une session",
   'team.copy': "Copier",
   'team.copied': "Copié",
+  'team.copyFailed': "Copie impossible",
   'team.sentTo': "Envoyé à « {title} »",
   'team.placeholder': "Écrire à {chat}",
   'team.send': "Envoyer",
