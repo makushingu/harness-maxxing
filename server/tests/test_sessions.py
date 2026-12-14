@@ -259,6 +259,7 @@ def test_compact_and_handoff(client, topic, mx):
     assert n["path"] == topic
     users = [e for e in all_events(client, new["id"]) if e["type"] == "user"]
     assert users[0]["text"].startswith("Context carried over") and users[0]["source"] == "system"
+    assert not n["last_text"]                   # the seed turn's acknowledgement is not shown as the last answer
 
 
 def test_sse_stream(client, topic):
