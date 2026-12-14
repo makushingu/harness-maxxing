@@ -259,6 +259,13 @@ def clean_backend(url: str) -> str:
     u = (url or "").strip().rstrip("/")
     if not u.startswith(("http://", "https://")) or len(u) > 300 or any(c in u for c in " \t\r\n\"'<>"):
         raise ValueError("bad_url")
+    from urllib.parse import urlsplit
+    try:
+        host = urlsplit(u).hostname
+    except ValueError:
+        host = None
+    if not host:                             # http:///x: saved, then never reachable
+        raise ValueError("bad_url")
     if u.endswith("/v1"):
         u = u[:-3]
     return u
@@ -311,9 +318,15 @@ def _is_own(url: str) -> bool:
 
 def set_backends(items: list[str]) -> list[str]:
     out: list[str] = []
+    saved = set()
+    for b in backends():
+        try:
+            saved.add(clean_backend(b))
+        except ValueError:
+            pass
     for u in items[:MAX_BACKENDS]:
         c = clean_backend(u)
-        if _is_own(c):
+        if c not in saved and _is_own(c):   # kept as it was saved: only a new address is refused
             raise ValueError("bad_url")
         if c not in out:
             out.append(c)

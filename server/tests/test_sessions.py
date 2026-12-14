@@ -1441,3 +1441,60 @@ def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
         m.update(state="running", spawned_at=None, **bad)
     service.delete_session(sid)
     assert store.read(sid) is None
+
+
+@pytest.mark.parametrize("bad", [{"unit": 5}, {"voice": 5}])
+def test_a_damaged_unit_or_voice_does_not_break_the_session_endpoints(client, topic, bad):
+    """A "unit" that is not a string (running session, no runner) or the "voice" of a queued message that is not a
+    list made public() fail: GET /api/sessions/{id}, the Agents page and the Claude update check answered 500."""
+    from maxxing import agents, claude_update
+    if "unit" in bad:
+        sid = _damaged_meta(state="running", spawned_at=None, pid=None, unit=5)
+    else:
+        sid = _damaged_meta(state="running", spawned_at=time.time(), pid=None,
+                            queue=[{"text": "x", "held": True, "voice": 5}])
+    assert sid in {s["id"] for s in client.get("/api/sessions").json()}
+    assert client.get(f"/api/sessions/{sid}").status_code == 200
+    agents._session_stats({"": [store.read(sid)]})
+    claude_update.busy_reason()
+
+
+def test_a_session_public_cannot_read_is_not_found_not_a_500(client, topic, monkeypatch):
+    """Whatever field breaks public(), the single session, the agents' stats and the update check skip it, like the
+    session list does."""
+    from maxxing import agents, claude_update
+    sid = _damaged_meta()
+
+    def boom(m):
+        raise AttributeError("damaged")
+    monkeypatch.setattr(service, "_queue_preview", boom)
+    assert service.get_session(sid) is None
+    assert client.get(f"/api/sessions/{sid}").status_code == 404
+    assert agents._session_stats({"": [store.read(sid)]})[""]["sessions"] == 0
+    claude_update.busy_reason()
+
+
+@pytest.mark.parametrize("field, bad, want", [
+    ("title", 5, "Untitled"), ("title", ["a"], "Untitled"), ("state", {"a": 1}, "idle"), ("last_text", 7, ""),
+    ("permission_mode", ["x"], ""), ("model", 3, ""), ("effort", {"x": 1}, ""),
+    ("created", "yesterday", None), ("updated", "yesterday", None)])
+def test_a_text_or_date_of_the_wrong_type_is_not_sent_raw(client, topic, field, bad, want):
+    """public() returned title, state, last_text, permission_mode, model, effort, created and updated as found in
+    the file: a number as title reached the browser (title.toLowerCase() threw in the sidebar)."""
+    sid = _damaged_meta(**{field: bad})
+    row = next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+    assert row[field] == want
+    assert client.get(f"/api/sessions/{sid}").json()[field] == row[field]
+
+
+def test_find_session_and_handoff_work_with_a_numeric_title(client, topic):
+    """A numeric title made find_session (unicodedata.normalize) and handoff (re.sub) raise TypeError."""
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m["title"] = 5
+    assert service.find_session("Untitled")["id"] == sid
+    with pytest.raises(service.SessionError):
+        service.find_session("some other title")
+    new = service.handoff(sid)
+    assert new["title"].startswith("Untitled (cont.")

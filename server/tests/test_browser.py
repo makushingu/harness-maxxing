@@ -2975,3 +2975,49 @@ def test_since_changes_for_a_queued_turn_that_uses_the_browser_again(mx, monkeyp
     assert sid in p.summary()["turns"]
     assert asyncio.run(p._turn(b, sid, f"topic:{T}", None)) is t1
     assert p.summary()["since"][sid] > first
+
+
+def test_since_follows_a_queued_turn_whose_folder_moved_to_another_profile(mx, monkeypatch):
+    """Turn 1 on profile B, the folder moves to profile A, the queued turn 2 uses A: B's Turn of the session must end,
+    else summary() may keep B and turn 1's `since` (a browser line hidden during turn 1 stays hidden)."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, turns, unit
+    from maxxing.sessions import store
+
+    class _W:
+        cdp = SimpleNamespace(closed=False)
+
+        def watched(self, nav=None):
+            return False
+
+        def shown(self):
+            return set()
+
+        async def stop(self):
+            pass
+
+    async def active(_pid):
+        return True
+    monkeypatch.setattr(unit, "unit_active", active)
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(store, "read", lambda s: {"state": "running", "updated": time.time()})
+    p = pool_mod.Pool()
+    a, b = [p.browsers.setdefault(pid, pool_mod.Browser(browser.profile(pid), p.tabs(pid)))
+            for pid in (browser.set_profile({"name": n})["id"] for n in ("A", "B"))]
+    for x in (a, b):
+        x.state, x.watcher = "running", _W()
+    sid, owner = "a1b2c3d4e5f6", f"topic:{T}"
+    turns.write_turn(sid, owner, b.pid)                            # turn 1 on profile B (iterated last)
+    t1 = b.turns[sid] = pool_mod.Turn(sid, owner)
+    t1.child = SimpleNamespace(alive=True)
+    time.sleep(0.05)
+    turns.end_turn(sid)
+    turns.write_turn(sid, owner, a.pid)                            # the queued turn 2, on profile A
+    t2 = a.turns[sid] = pool_mod.Turn(sid, owner)
+    t2.child = SimpleNamespace(alive=True)
+    asyncio.run(p._tidy(b))
+    s = p.summary()
+    assert s["turns"][sid] == a.pid and s["since"][sid] == t2.started
+    assert sid not in b.turns

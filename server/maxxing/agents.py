@@ -2206,7 +2206,11 @@ def _session_stats(by: dict[str, list[dict]]) -> dict[str, dict[str, int]]:
             if m.get("archived") and m.get("state") != "running":
                 st["archived"] += 1
                 continue
-            s = service.public(m, waiting)
+            try:
+                s = service.public(m, waiting)
+            except Exception:  # noqa: BLE001 - a damaged session file: left out, as in the session list
+                log.exception("session %s left out of the agent stats: unreadable metadata", m.get("id"))
+                continue
             st["archived" if s["archived"] else "sessions"] += 1
             st["running"] += s["state"] == "running"
             st["unread"] += bool(s["unread"]) and not s["archived"]

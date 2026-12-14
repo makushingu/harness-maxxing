@@ -308,10 +308,10 @@ def hardening_properties() -> list[str]:
 _OOM_MARKS = ("result 'oom-kill'", "OOM killer killed", "killed by the OOM killer")
 
 
-def unit_end_reason(unit: str | None) -> str | None:
+def unit_end_reason(unit: object) -> str | None:
     """Why a turn unit ended, from the journal (the unit itself is collected): "oom" when the kernel OOM killer
     stopped it, else None. Only asked when a session is found dead while 'running' (rare)."""
-    if not unit or unit.startswith("pid:") or not shutil.which("journalctl"):
+    if not isinstance(unit, str) or not unit or unit.startswith("pid:") or not shutil.which("journalctl"):
         return None
     try:
         r = subprocess.run(["journalctl", "-u", unit, "-n", "30", "-o", "cat", "--no-pager"],

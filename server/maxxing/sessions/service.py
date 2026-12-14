@@ -195,18 +195,19 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
     metas (one read of the waiting turns for the whole list)."""
     m = _effective(meta)
     finished, seen = _num(m.get("finished_at")), _num(m.get("seen_at"))
-    return {"id": m["id"], "title": m.get("title") or "Untitled", "path": _text(m.get("path")),
-            "state": m.get("state") or "idle", "queue": _waiting(m), "queue_items": _queue_preview(m), "sent_items": _sent_preview(m),
-            "created": m.get("created"), "updated": m.get("updated") or m.get("created"),
+    return {"id": m["id"], "title": _text(m.get("title")) or "Untitled", "path": _text(m.get("path")),
+            "state": _text(m.get("state")) or "idle", "queue": _waiting(m), "queue_items": _queue_preview(m), "sent_items": _sent_preview(m),
+            "created": _num(m.get("created")) or None,
+            "updated": _num(m.get("updated") or m.get("created")) or None,
             "turns": int(_num(m.get("turns"))), "cost_usd": round(_num(m.get("cost_usd")), 4),
-            "model": m.get("model") or "", "effort": m.get("effort") or "", "real_model": m.get("real_model") or None,
+            "model": _text(m.get("model")), "effort": _text(m.get("effort")), "real_model": m.get("real_model") or None,
             "context_tokens": m.get("context_tokens"), "context_window": _context_window(m),
             "archived": bool(m.get("archived")), "favorite": bool(m.get("favorite")),
             "notify": bool(m.get("notify")), "push": m.get("push") is not False, "source": m.get("source") or "web", "cron": bool(m.get("cron")),
             "unread": (bool(finished) and finished > seen or bool(m.get("marked_unread"))) and m.get("state") != "running",
-            "last_text": m.get("last_text") or "", "error": m.get("error") or None,
+            "last_text": _text(m.get("last_text")), "error": m.get("error") or None,
             "plan_mode": bool(m.get("plan_mode")), "plan_ready": bool(m.get("plan_ready")),
-            "permission_mode": m.get("permission_mode") or "", "approvals": _approvals_waiting(m["id"]),
+            "permission_mode": _text(m.get("permission_mode")), "approvals": _approvals_waiting(m["id"]),
             "code_repos": [r for r in _list(m.get("code_repos")) if isinstance(r, str)],
             "worktree": _worktree_public(m),
             "browser_asks": _browser_waiting(m["id"]),
@@ -307,7 +308,7 @@ def list_sessions(path: str | None = None, archived: bool | None = None) -> list
             out.append(public(m, waiting))              # is left out, never the whole list in a 500
         except Exception:  # noqa: BLE001
             log.exception("session %s left out of the list: unreadable metadata", sid)
-    return sorted(out, key=lambda s: _num(s.get("updated")), reverse=True)  # a hand-edited "yesterday": 0
+    return sorted(out, key=lambda s: s["updated"] or 0, reverse=True)   # public(): a number or None
 
 
 def session_exists(sid: str) -> bool:
@@ -317,7 +318,13 @@ def session_exists(sid: str) -> bool:
 
 def get_session(sid: str) -> dict | None:
     m = store.read_cached(sid) if store.is_valid_id(sid) else None
-    return public(m) if m else None
+    if not m:
+        return None
+    try:                                                # a damaged file (a field of the wrong type): not found, as
+        return public(m)                                # in the list, never a 500
+    except Exception:  # noqa: BLE001
+        log.exception("session %s unreadable: damaged metadata", sid)
+        return None
 
 
 # ---- turns ---------------------------------------------------------------------------------
@@ -480,12 +487,12 @@ def create_session(path: str, message: str | None = None, title: str | None = No
 
 
 def _voice_paths(item: dict) -> list[str]:
-    return [str(v["path"]) for v in item.get("voice") or [] if isinstance(v, dict) and v.get("path")]
+    return [str(v["path"]) for v in _list(item.get("voice")) if isinstance(v, dict) and v.get("path")]
 
 
 def _drop_voice_jobs(sid: str, *items: dict) -> None:
     """Voice messages removed from the queue (Stop, Clear, Edit): their transcription is no longer needed."""
-    ids = {v.get("id") for x in items for v in x.get("voice") or [] if isinstance(v, dict)}
+    ids = {v.get("id") for x in items for v in _list(x.get("voice")) if isinstance(v, dict)}
     if not ids:
         return
     with store.edit(sid) as m:
