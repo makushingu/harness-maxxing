@@ -384,7 +384,10 @@ class Pool:
             return True
         if not b.watcher or b.control.get(nav) or b.watcher.watched(nav) or any(x.nav == nav for x in b.turns.values()):
             return False
-        if await asyncio.to_thread(_session_running, nav.split(":", 1)[1]):
+        sid = nav.split(":", 1)[1]
+        f = await asyncio.to_thread(read_turn, sid)
+        elsewhere = f is not None and (f.get("profile") or browser.MAIN) != b.pid   # the folder moved to another profile
+        if not elsewhere and await asyncio.to_thread(_session_running, sid):
             return False                # a new turn that has not used the browser yet: its pages may be in use
         going = b.tabs.awake(nav)
         for tab in going:
