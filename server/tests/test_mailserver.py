@@ -589,6 +589,19 @@ def test_removing_a_mailbox_or_an_alias_leaves_no_alias_leading_nowhere(ms):
     assert "f@example.com" not in aliases and aliases["g@example.com"] == ["bob@example.com"]
 
 
+def test_removing_a_domain_leaves_no_alias_of_another_domain_leading_to_it(ms):
+    mailserver.install("example.com")
+    store.add_domain("other.org")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.set_alias("y@other.org", ["bob@example.com"])
+    store.set_alias("x@example.com", ["y@other.org"])
+    store.set_alias("z@example.com", ["y+news@other.org", "bob@example.com"])
+    store.remove_domain("other.org")
+    aliases = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert "x@example.com" not in aliases and aliases["z@example.com"] == ["bob@example.com"]
+    assert "other.org" not in _etc("aliases")
+
+
 def test_a_mailbox_added_while_its_domain_is_removed_keeps_it(ms, monkeypatch):
     mailserver.install("example.com")
     mailserver.add_domain("other.org")

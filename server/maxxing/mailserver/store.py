@@ -247,8 +247,11 @@ def remove_domain(name: str) -> None:
         boxes = c.execute("SELECT COUNT(*) FROM mailboxes WHERE domain=?", (d["name"],)).fetchone()[0]
         if boxes:
             raise MailServerError("in_use", f"{d['name']} still has {boxes} mailbox(es): remove them first", 409)
+        gone = [r["source"] for r in c.execute("SELECT source FROM aliases WHERE domain=?", (d["name"],))]
         c.execute("DELETE FROM aliases WHERE domain=?", (d["name"],))
         c.execute("DELETE FROM domains WHERE name=?", (d["name"],))
+        for src in gone:                                  # aliases of other domains that led to them go too
+            _drop_dangling(c, src)
     _dkim_key(d["name"], d["selector"]).unlink(missing_ok=True)
     apply()
 
