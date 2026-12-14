@@ -213,3 +213,16 @@ def test_a_failed_price_fetch_is_remembered_by_the_next_process(fresh, monkeypat
             monkeypatch.setitem(mem, "failed", 0.0)
             fn()
     assert len(calls) == 2                         # one fetch per list, the second process read the failure
+
+
+def test_an_odd_cost_in_the_direct_catalogue_keeps_the_other_models(fresh, monkeypatch):
+    """A model whose `cost` is not an object used to empty the whole list of the vendors' own APIs."""
+    import io
+    body = json.dumps({"mistral": {"models": {
+        "odd": {"name": "Odd", "tool_call": True, "cost": "free"},
+        "mistral-large": {"name": "Mistral Large", "tool_call": True, "cost": {"input": 2, "output": 6}}}}}).encode()
+    monkeypatch.setattr(pricelist, "_file", lambda: fresh["tmp"] / "prices" / "openrouter.json")
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    got = pricelist.direct()["mistral"]
+    assert got["mistral-large"]["prompt"] == 2e-6 and got["odd"]["prompt"] == 0.0
