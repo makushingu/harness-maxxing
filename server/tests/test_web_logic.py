@@ -1666,14 +1666,29 @@ def test_removing_two_added_machines_quickly_never_brings_the_first_one_back():
 def test_a_character_typed_with_altgr_or_option_on_a_driven_computer_is_typed_not_a_shortcut(tmp_path):
     # AltGr arrives as Ctrl+Alt on Windows, Option is Alt on a Mac: "@" went out as the shortcut "ctrl+alt+@"
     out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
-        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o })
-        return [k('@', { ctrlKey: true, altKey: true }), k('€', { ctrlKey: true, altKey: true }), k('@', { altKey: true }),
-                k('[', { altKey: true, shiftKey: true }), k('{', { getModifierState: (s) => s === 'AltGraph' }),
+        const k = (key, o = {}, mac = true) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o }, mac)
+        const gr = (s) => s === 'AltGraph'
+        return [k('@', { ctrlKey: true, altKey: true, getModifierState: gr }, false),
+                k('€', { ctrlKey: true, altKey: true, getModifierState: gr }, false), k('@', { altKey: true }),
+                k('[', { altKey: true, shiftKey: true }), k('{', { getModifierState: gr }),
                 k('c', { ctrlKey: true }), k('f', { altKey: true }), k('t', { ctrlKey: true, altKey: true }),
                 k('@', { metaKey: true, altKey: true })]""")
     assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "@"},
                    {"a": "type", "text": "["}, {"a": "type", "text": "{"}, {"a": "key", "keys": "ctrl+c"},
                    {"a": "key", "keys": "alt+f"}, {"a": "key", "keys": "ctrl+alt+t"}, {"a": "key", "keys": "alt+cmd+@"}]
+
+
+def test_alt_with_a_symbol_off_a_mac_stays_a_shortcut_on_a_driven_computer(tmp_path):
+    # Alt+. in bash on Windows (last argument) was typed as "." since Option-on-a-Mac characters are typed
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}, mac = false) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o }, mac)
+        return [k('.', { altKey: true }), k('-', { altKey: true }), k('-', { ctrlKey: true, altKey: true }),
+                k('[', { altKey: true }), k('<', { altKey: true, shiftKey: true }),
+                k('-', { ctrlKey: true, altKey: true }, true), k('@', { altKey: true, getModifierState: (s) => s === 'AltGraph' }),
+                k('.', { altKey: true }, true)]""")
+    assert out == [{"a": "key", "keys": "alt+."}, {"a": "key", "keys": "alt+-"}, {"a": "key", "keys": "ctrl+alt+-"},
+                   {"a": "key", "keys": "alt+["}, {"a": "key", "keys": "alt+shift+<"}, {"a": "key", "keys": "ctrl+alt+-"},
+                   {"a": "type", "text": "@"}, {"a": "type", "text": "."}]
 
 
 def test_asking_about_removed_then_added_diff_lines_quotes_a_range_of_one_numbering(tmp_path):

@@ -11,15 +11,21 @@ type KeyLike = {
   getModifierState?: (key: 'AltGraph') => boolean
 }
 
-/** A character made with AltGr (Ctrl+Alt in the browser on Windows) or Option (Alt on a Mac): @ # € [ ... is text to
- *  type, not a shortcut (a letter or a digit with Alt stays one: Alt+F, Ctrl+Alt+T). */
-const altChar = (e: KeyLike) =>
-  e.key.length === 1 && e.key !== ' ' && !e.metaKey &&
-  (!!e.getModifierState?.('AltGraph') || (e.altKey && !/^[a-z0-9]$/i.test(e.key)))
+// The browser's own platform (lib/utils isMac, kept here so the module has no import): Option composes characters
+// there; on Windows and Linux Alt+. Alt+- Alt+[ are real shortcuts (bash, tmux, VS Code).
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
 
-export function keyInput(e: KeyLike): { a: 'type'; text: string } | { a: 'key'; keys: string } | null {
+/** A character made with AltGr (the AltGraph state, Ctrl+Alt in the browser on Windows) or Option (Alt without Ctrl,
+ *  on a Mac only): @ # € [ ... is text to type, not a shortcut (a letter or a digit with Alt stays one: Alt+F,
+ *  Ctrl+Alt+T; elsewhere Alt+. stays the shortcut "alt+."). */
+const altChar = (e: KeyLike, mac: boolean) =>
+  e.key.length === 1 && e.key !== ' ' && !e.metaKey &&
+  (!!e.getModifierState?.('AltGraph') || (mac && e.altKey && !e.ctrlKey && !/^[a-z0-9]$/i.test(e.key)))
+
+/** `mac`: whether this browser runs on a Mac (a parameter for the tests). */
+export function keyInput(e: KeyLike, mac = IS_MAC): { a: 'type'; text: string } | { a: 'key'; keys: string } | null {
   const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.metaKey && 'cmd'].filter(Boolean) as string[]
-  if (e.key.length === 1 && (!mods.length || altChar(e))) return { a: 'type', text: e.key }
+  if (e.key.length === 1 && (!mods.length || altChar(e, mac))) return { a: 'type', text: e.key }
   const k = KEYS[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : '')
   if (!k) return null
   const shift = e.shiftKey && (e.key.length > 1 || mods.length > 0)
