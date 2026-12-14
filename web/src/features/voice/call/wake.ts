@@ -51,8 +51,11 @@ export class WakeListener {
     try {
       this.cap = await startCapture((pcm, level) => this.frame(pcm, level))
     } catch (e) {
-      owner = null
-      handOver()
+      // stopped while the microphone was being asked for: stop() already handed it over to the next one
+      if (owner === this.id) {
+        owner = null
+        handOver()
+      }
       throw e
     }
     if (this.closed) this.stop()

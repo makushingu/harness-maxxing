@@ -1886,3 +1886,45 @@ def test_a_refused_wake_listener_takes_the_microphone_when_the_owner_stops(tmp_p
     assert r.returncode == 0, r.stderr
     # a holds it, b and c refused; a stops -> b holds it (c left); a closed cannot start again; b stops -> none
     assert json.loads(r.stdout) == [True, False, False, 1, 1, False, 0]
+
+
+def test_a_late_microphone_refusal_of_a_stopped_wake_listener_does_not_start_a_second_one(tmp_path):
+    """A asks for the microphone, B and C wait; A's column closes (B takes it), then A's permission is refused:
+    C took the microphone too, two captures ran at once."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = WAKE.read_text(encoding="utf-8")
+    assert "from './capture'" in src
+    (tmp_path / "wake.ts").write_text(src.replace("from './capture'", "from './capture.ts'"), encoding="utf-8")
+    (tmp_path / "capture.ts").write_text(
+        "export const live: string[] = []\n"
+        "export const pending: { res: () => void; rej: (e: Error) => void }[] = []\n"
+        "export type Capture = { stop: () => void }\n"
+        "export function toWav(c: unknown) { return c }\n"
+        "let n = 0\n"
+        "export function startCapture(_f: unknown): Promise<Capture> {\n"
+        "  const id = String(++n)\n"
+        "  return new Promise((res, rej) => pending.push({ rej, res: () => { live.push(id); "
+        "res({ stop: () => { live.splice(live.indexOf(id), 1) } }) } }))\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import { WakeListener } from './wake.ts'\nimport { live, pending } from './capture.ts'\n"
+        "const none = () => {}, tick = () => new Promise((r) => setTimeout(r, 10))\n"
+        "const a = new WakeListener(undefined, none, none), b = new WakeListener(undefined, none, none)\n"
+        "const c = new WakeListener(undefined, none, none)\n"
+        "const pa = a.start().catch((e) => e.message)\n"
+        "const out = [await b.start(), await c.start()]\n"
+        "a.stop(); await tick()\n"           # b takes the microphone (its start is pending)
+        "pending[0].rej(new Error('NotAllowedError')); out.push(await pa); await tick()\n"
+        "for (const p of pending.slice(1)) p.res()\n"
+        "await tick()\n"
+        "out.push(pending.length, live.length)\n"
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-transform-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("transform-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot transform types")
+    assert r.returncode == 0, r.stderr
+    # only b asked for the microphone after a: one capture alive
+    assert json.loads(r.stdout) == [False, False, "NotAllowedError", 2, 1]
