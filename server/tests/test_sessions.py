@@ -1370,3 +1370,29 @@ def test_a_session_public_cannot_read_is_not_found_not_a_500(client, topic, monk
     assert client.get(f"/api/sessions/{sid}").status_code == 404
     assert agents._session_stats({"": [store.read(sid)]})[""]["sessions"] == 0
     claude_update.busy_reason()
+
+
+@pytest.mark.parametrize("field, bad, want", [
+    ("title", 5, "Untitled"), ("title", ["a"], "Untitled"), ("state", {"a": 1}, "idle"), ("last_text", 7, ""),
+    ("permission_mode", ["x"], ""), ("model", 3, ""), ("effort", {"x": 1}, ""),
+    ("created", "yesterday", None), ("updated", "yesterday", None)])
+def test_a_text_or_date_of_the_wrong_type_is_not_sent_raw(client, topic, field, bad, want):
+    """public() returned title, state, last_text, permission_mode, model, effort, created and updated as found in
+    the file: a number as title reached the browser (title.toLowerCase() threw in the sidebar)."""
+    sid = _damaged_meta(**{field: bad})
+    row = next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+    assert row[field] == want
+    assert client.get(f"/api/sessions/{sid}").json()[field] == row[field]
+
+
+def test_find_session_and_handoff_work_with_a_numeric_title(client, topic):
+    """A numeric title made find_session (unicodedata.normalize) and handoff (re.sub) raise TypeError."""
+    sid = client.post("/api/sessions", json={"path": topic, "message": "hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    with store.edit(sid) as m:
+        m["title"] = 5
+    assert service.find_session("Untitled")["id"] == sid
+    with pytest.raises(service.SessionError):
+        service.find_session("some other title")
+    new = service.handoff(sid)
+    assert new["title"].startswith("Untitled (cont.")
