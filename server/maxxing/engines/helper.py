@@ -167,21 +167,10 @@ def own_text(path: str, cwd: str, policy: "contract.Policy | None" = None) -> st
     """The text of the folder's CLAUDE.md, read OUTSIDE the walls: only when the turn itself could read it (as an
     import: inside the workspace or the turn's folder, links resolved, not hidden nor forbidden) and it is a regular
     file (never a FIFO or a device a turn put there), its first IMPORT_MAX bytes. None: not read."""
-    import stat
     real = os.path.realpath(path)
     if not sandbox._under(real, _roots(cwd)) or sandbox.unreadable(path, policy):
         return None
-    try:
-        fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    except OSError:
-        return None
-    try:
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                return None
-            return f.read(IMPORT_MAX).decode("utf-8", errors="replace")
-    except OSError:
-        return None
+    return read_import(real)    # the file opened must still be `real`: a folder above swapped for a link leads nowhere
 
 
 def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[str]:

@@ -358,6 +358,32 @@ def test_a_helper_never_reads_an_import_swapped_for_a_link_after_the_check(mx, t
     assert helper.imported_files(str(topic)) == []
 
 
+def test_a_helper_never_reads_the_folders_claude_md_through_a_folder_swapped_for_a_link(mx, tmp_path, monkeypatch):
+    """The folder's CLAUDE.md is checked with its links resolved, then opened: a folder above the file swapped for a
+    link to a folder out of the workspace in between is not followed (O_NOFOLLOW guards only the last name)."""
+    import shutil
+    from maxxing import config
+    from maxxing.engines import helper, sandbox
+    ws = Path(config.workspace())
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    (topic / "sub").mkdir(parents=True)
+    (topic / "sub" / "rules.md").write_text("# Rules")
+    (topic / "CLAUDE.md").symlink_to(topic / "sub" / "rules.md")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "rules.md").write_text("TOPSECRET")
+    assert helper.own_text(str(topic / "CLAUDE.md"), str(topic)) == "# Rules"
+    real = sandbox.unreadable
+
+    def check_then_swap(path, policy=None):
+        got = real(path, policy)
+        shutil.rmtree(topic / "sub")
+        (topic / "sub").symlink_to(outside)
+        return got
+    monkeypatch.setattr(sandbox, "unreadable", check_then_swap)
+    assert helper.own_text(str(topic / "CLAUDE.md"), str(topic)) is None
+
+
 def test_a_helper_turn_ends_with_a_result_when_the_engine_says_what_it_cannot_read(tmp_path):
     """A translator that raises on an event, or a CLI that prints broken characters, never ends the helper without
     a `result`: the engine is killed and the turn is an error that says why."""
