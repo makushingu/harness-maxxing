@@ -11,7 +11,10 @@ does not rewrite its settings; what differs from Claude Code is listed in the bo
 
 No account: a key. Put it in Settings -> Keys, then choose it in Settings -> Providers: **OpenRouter** (free models
 included), **Anthropic API**, **OpenAI API**, **Mistral API**, **xAI API**, **Alibaba Cloud Model Studio**, **Moonshot AI
-API**, **DeepSeek API**, and the keys of two monthly plans: **Kimi Code plan**, **Alibaba Coding Plan**. **Install** in its panel downloads the version Harness was tested with;
+API**, **DeepSeek API**, **Groq**, **Cerebras**, **Together AI**, **Fireworks AI**, **Deep Infra**, **NVIDIA API**, **Z.AI
+API**, **MiniMax API**, OpenCode's own **OpenCode Zen** (paid as you go) and **OpenCode Go** (by the month), one key of
+your OpenCode account for both (opencode.ai/auth), and the keys of the monthly plans **Kimi Code plan**, **Alibaba
+Coding Plan**, **Z.AI Coding Plan**, **MiniMax Token Plan**. **Install** in its panel downloads the version Harness was tested with;
 its data stays in Harness's own folder.
 
 ## Models

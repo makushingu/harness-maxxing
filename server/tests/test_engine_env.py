@@ -333,3 +333,15 @@ def test_a_key_limited_to_some_topics_is_never_a_providers_key(mx):
     vault.put("OPEN", "sk-open", create=True)
     api.select_key("openrouter", "OPEN")
     assert providers.key_value(config.load_config(), "openrouter") == "sk-open"
+
+
+def test_an_opencode_zen_or_go_key_reaches_opencode_and_maxxing_code(mx):
+    """OpenCode's own offers (Zen, Go): one key of the OpenCode account, under the name OpenCode reads."""
+    for pid in ("opencode", "opencode-go"):
+        cfg = _keys(mx, **{pid: ("MY_OPENCODE", "oc-key")})
+        for eng in ("opencode", "maxxing-code"):
+            env = providers.engine_env(cfg, eng, f"{pid}/kimi-k2.6")
+            assert env["OPENCODE_API_KEY"] == "oc-key" and not env.get("OPENROUTER_API_KEY"), (pid, eng)
+        assert not providers.engine_env(cfg, "codex", "gpt-6").get("OPENCODE_API_KEY")      # never another engine's
+    only_go = _keys(mx, **{"opencode-go": ("MY_OPENCODE", "oc-key")})
+    assert providers.billing(only_go, "opencode", "opencode-go/kimi-k2.6") == "opencode-go"

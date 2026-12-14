@@ -82,6 +82,11 @@ KEY_PROVIDERS: list[dict] = [
     {"id": "minimax-coding-plan", "label": "MiniMax Token Plan", "kind": "key", "plan": True,
      "env": "MINIMAX_API_KEY", "quota": "", "anthropic": "https://api.minimax.io/anthropic", "catalog": "models.dev",
      "url": "https://platform.minimax.io"},
+    # Zen (paid as you go) and Go (by the month): one key of the same account for both
+    {"id": "opencode", "label": "OpenCode Zen", "kind": "key", "env": "OPENCODE_API_KEY", "quota": "",
+     "openai": "https://opencode.ai/inference/openai/v1", "catalog": "models.dev", "url": "https://opencode.ai/auth"},
+    {"id": "opencode-go", "label": "OpenCode Go", "kind": "key", "plan": True, "env": "OPENCODE_API_KEY", "quota": "",
+     "openai": "https://opencode.ai/inference/go/openai/v1", "catalog": "models.dev", "url": "https://opencode.ai/auth"},
     {"id": "github-copilot", "label": "GitHub Copilot plan", "kind": "key", "plan": True,
      "env": "COPILOT_GITHUB_TOKEN", "quota": "", "catalog": "models.dev",
      "url": "https://github.com/settings/personal-access-tokens/new"},

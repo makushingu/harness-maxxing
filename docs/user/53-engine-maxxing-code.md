@@ -11,8 +11,8 @@ Maxxing Code). See [Engines](engines) for what is common to every engine.
 
 An API key, of any provider Settings -> Providers lists for it: **OpenRouter** (its free models included), Anthropic,
 OpenAI, Google Gemini, Mistral, xAI, Alibaba, Moonshot AI, DeepSeek, Groq, Cerebras, Together AI, Fireworks AI, Deep
-Infra, NVIDIA, Z.AI, MiniMax, and the plans that work with a key (Kimi Code plan, Alibaba Coding Plan, Z.AI Coding
-Plan, MiniMax Token Plan). Put the key in Settings -> Keys, then choose it in Settings -> Providers. No subscription
+Infra, NVIDIA, Z.AI, MiniMax, OpenCode Zen, and the plans that work with a key (Kimi Code plan, Alibaba Coding Plan,
+Z.AI Coding Plan, MiniMax Token Plan, OpenCode Go). Put the key in Settings -> Keys, then choose it in Settings -> Providers. No subscription
 sign-in.
 
 **Install** in its panel runs Maxxing Code's own install script: one program of about 100 MB in `~/.local/bin`, no

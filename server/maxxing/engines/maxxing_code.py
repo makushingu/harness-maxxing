@@ -56,7 +56,7 @@ PROTOCOL = 2
 # key providers it accepts (providers.KEY_PROVIDERS): every API key it can use and Harness lists
 PROVIDERS = ("openrouter", "anthropic", "openai", "gemini", "mistral", "xai", "alibaba", "moonshotai", "deepseek",
              "kimi-code-plan-global", "alibaba-coding-plan", "groq", "cerebras", "togetherai", "fireworks-ai",
-             "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan")
+             "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan", "opencode", "opencode-go")
 CAPS: dict = {
     "vendor": "open source (MIT)", "status": "beta", "rules": "native", "auth": ["api_key"], "resume": True,
     "steer": True, "inject": True, "aside": True, "plan_mode": True, "approvals": True,
@@ -81,7 +81,7 @@ API_DOMAINS = ["openrouter.ai", "api.anthropic.com", "api.openai.com", "generati
                "api.mistral.ai", "api.x.ai", "dashscope-intl.aliyuncs.com", "coding-intl.dashscope.aliyuncs.com",
                "api.moonshot.ai", "api.deepseek.com", "api.kimi.ai", "api.groq.com", "api.cerebras.ai",
                "api.together.xyz", "api.fireworks.ai", "api.deepinfra.com", "integrate.api.nvidia.com", "api.z.ai",
-               "api.minimax.io", "models.dev"]
+               "api.minimax.io", "opencode.ai", "models.dev"]
 NOTE = ["Harness's deny rules are written to its settings and applied by it in every mode; an agent's own rules "
         "(checked before each tool call) are refused.",
         "It is updated by `maxxing-code update` on the server, not by Harness."]

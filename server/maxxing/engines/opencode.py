@@ -39,7 +39,8 @@ from maxxing.engines import contract, helper, mcp_bridge, skills
 ID, LABEL = "opencode", "OpenCode"
 # key providers it accepts (providers.KEY_PROVIDERS): their ids are the ones OpenCode knows them by
 PROVIDERS = ("openrouter", "anthropic", "openai", "mistral", "xai", "alibaba", "moonshotai", "deepseek",
-             "kimi-code-plan-global", "alibaba-coding-plan")
+             "kimi-code-plan-global", "alibaba-coding-plan", "groq", "cerebras", "togetherai", "fireworks-ai",
+             "deepinfra", "nvidia", "zai", "zai-coding-plan", "minimax", "minimax-coding-plan", "opencode", "opencode-go")
 CREDENTIAL_ENV = ("OPENCODE_API_KEY",)                # its own sign-in variable: no other engine gets it
 # What Harness supports with this engine today (the keys: engines/__init__.py; docs/dev/ENGINES.md section 3)
 CAPS: dict = {
@@ -83,7 +84,9 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
 # what its model providers need, reachable from a sandbox limited to a few sites (engines/sandbox.py)
 API_DOMAINS = ["openrouter.ai", "api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.x.ai",
                "dashscope-intl.aliyuncs.com", "api.moonshot.ai", "api.deepseek.com",
-               "api.kimi.ai", "coding-intl.dashscope.aliyuncs.com", "models.dev", "opencode.ai"]
+               "api.kimi.ai", "coding-intl.dashscope.aliyuncs.com", "api.groq.com", "api.cerebras.ai", "api.together.xyz",
+               "api.fireworks.ai", "api.deepinfra.com", "integrate.api.nvidia.com", "api.z.ai", "api.minimax.io",
+               "models.dev", "opencode.ai"]
 
 def home() -> Path:
     from maxxing import config
@@ -328,7 +331,11 @@ PROVIDER_KEYS = {"openrouter": ["OPENROUTER_API_KEY"], "anthropic": ["ANTHROPIC_
                  "mistral": ["MISTRAL_API_KEY"], "deepseek": ["DEEPSEEK_API_KEY"], "groq": ["GROQ_API_KEY"],
                  "xai": ["XAI_API_KEY"], "alibaba": ["DASHSCOPE_API_KEY"], "moonshotai": ["MOONSHOT_API_KEY"],
                  "kimi-code-plan-global": ["KIMI_API_KEY"], "alibaba-coding-plan": ["ALIBABA_CODING_PLAN_API_KEY"],
-                 "togetherai": ["TOGETHER_AI_API_KEY"], "fireworks-ai": ["FIREWORKS_API_KEY"]}
+                 "togetherai": ["TOGETHER_API_KEY"], "fireworks-ai": ["FIREWORKS_API_KEY"],
+                 "cerebras": ["CEREBRAS_API_KEY"], "deepinfra": ["DEEPINFRA_API_KEY"], "nvidia": ["NVIDIA_API_KEY"],
+                 "zai": ["ZHIPU_API_KEY"], "zai-coding-plan": ["ZHIPU_API_KEY"], "minimax": ["MINIMAX_API_KEY"],
+                 "minimax-coding-plan": ["MINIMAX_API_KEY"], "opencode": ["OPENCODE_API_KEY"],
+                 "opencode-go": ["OPENCODE_API_KEY"]}
 _models: dict = {"at": 0.0, "list": []}
 
 

@@ -72,8 +72,8 @@
   "why": "Not the engine: `kind: \"claude\"` is the stored name of a prompt job."
  },
  "server/maxxing/providers.py": {
-  "n": 1,
-  "why": "Not the engine: ANTHROPIC_API_KEY is the variable of a key PROVIDER (Anthropic API), which several engines read."
+  "n": 2,
+  "why": "Not the engine: ANTHROPIC_API_KEY is the variable of a key PROVIDER (Anthropic API), which several engines read; \"opencode\" is the id of the OpenCode Zen key PROVIDER (models.dev's id), which OpenCode and Maxxing Code read."
  },
  "server/maxxing/sessions/spawn.py": {
   "n": 1,
