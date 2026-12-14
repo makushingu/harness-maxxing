@@ -711,7 +711,9 @@ class Runner:
             def spec_of(mcp: mcp_auto.Plan, thread: str = csid, new: bool = fresh) -> C.TurnSpec:  # noqa: F811
                 return _replace(here(mcp, thread, new), mcp_configs=[], approval_tool="", add_dirs=[])
         spec = spec_of(mcp_plan)
-        if meta.get("seed") and meta.get("fresh", True):   # first message after a compaction: it carries the summary
+        if meta.get("seed") and meta.get("fresh", True) and item.get("kind") != "seed":
+            # first message after a compaction (or a hand-off whose seed turn never got through): it carries the
+            # summary - the hand-off's seed turn is that summary already
             item = {**item, "preface": "\n\n".join(p for p in (meta["seed"], item.get("preface") or "") if p)}
         if catch:                                      # this engine's thread missed part of the session: it reads it
             item = {**item, "preface": "\n\n".join(p for p in (catch, item.get("preface") or "") if p)}
@@ -1524,6 +1526,8 @@ class Runner:
             with store.edit(target) as t:
                 t.pop("handoff_pending", None)
                 t["queue"] = ([seed] if seed else []) + (t.get("queue") or [])
+                if seed:                               # kept until a thread holds it: a seed turn whose runner dies
+                    t["seed"] = seed["text"]           # does not take the summary with it (preface, like compaction)
                 go = bool(t["queue"]) and not (t.get("state") == "running" and store.runner_alive(target, t))
                 if go:
                     t["state"], t["spawned_at"], t["error"] = "running", time.time(), None

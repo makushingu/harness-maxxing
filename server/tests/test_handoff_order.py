@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import time
+from pathlib import Path
 
 from maxxing.sessions import service, store
 from conftest import wait_for, wait_idle
@@ -71,3 +74,39 @@ def test_an_expired_hold_is_ignored_by_a_new_message(client, topic, mx):
     store.create(meta)
     assert service.send_message(meta["id"], "hello NOTOOL")["queued"] is False
     assert wait_idle(client, meta["id"])["turns"] == 1
+
+
+def _children(pid: int) -> list[int]:
+    out: list[int] = []
+    for t in Path(f"/proc/{pid}/task").glob("*/children"):
+        out += [int(x) for x in t.read_text().split()]
+    return out
+
+
+def test_the_summary_survives_a_runner_dying_during_the_seed_turn(client, topic, mx):
+    """The continuation's runner dies (reboot, kill) during the seed turn: its next message still gets the summary,
+    and the seed turn itself carries it once."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "first NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    client.patch(f"/api/sessions/{s['id']}", json={"title": "long SLOW work"})   # the seed turn quotes the title
+    new = client.post(f"/api/sessions/{s['id']}/handoff").json()
+    wait_for(lambda: (store.read(s["id"]) or {}).get("archived"), 40)
+    pid = wait_for(lambda: (store.read(new["id"]) or {}).get("pid"), 20)
+    wait_for(lambda: any(p.startswith("Context carried over") for p in _prompts(mx)), 20)
+    kids = wait_for(lambda: _children(pid), 10)
+    os.kill(pid, signal.SIGKILL)                          # the runner this test started
+    for k in kids:                                        # and its fake Claude (own session)
+        try:
+            os.killpg(k, signal.SIGKILL)
+        except OSError:
+            pass
+    wait_for(lambda: client.get(f"/api/sessions/{new['id']}").json()["state"] == "error", 20)
+    seed = [p for p in _prompts(mx) if p.startswith("Context carried over")]
+    assert len(seed) == 1 and seed[0].count("Context carried over") == 1   # the seed turn: summary once
+    client.post(f"/api/sessions/{new['id']}/messages", json={"text": "next question NOTOOL"})
+    wait_for(lambda: any("next question" in p for p in _prompts(mx)), 30)
+    last = next(p for p in _prompts(mx) if "next question" in p)
+    assert last.startswith("Context carried over"), "the message after the dead seed turn lost the summary"
+    assert last.count("Context carried over") == 1
+    client.post(f"/api/sessions/{new['id']}/stop")       # (the summary quotes the SLOW title: a long turn)
+    wait_idle(client, new["id"], 30)
