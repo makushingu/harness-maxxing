@@ -1301,6 +1301,16 @@ def test_a_field_of_the_wrong_type_does_not_break_the_session_list(mx, bad):
     assert got[sid]["path"] == "" and got[sid]["code_repos"] == []
     assert not (got[sid]["worktree"] or {}).get("preparing")
 
+@pytest.mark.parametrize("spawned", ["__BIG__", "__INF__", "time.time() + 86400"])
+def test_a_running_session_with_a_damaged_spawned_at_is_repaired(mx, spawned):
+    """spawned_at too large for a float made the session list fail (OverflowError); infinite or far in the future it
+    kept the session running with no runner forever (its queue blocked). Both are repaired like no spawned_at."""
+    ref = _damaged_meta(state="running")                  # no runner, no spawned_at: repaired to error
+    sid = _damaged_meta(state="running", spawned_at=time.time() + 86400 if spawned.startswith("time") else spawned)
+    assert {s["id"] for s in service.list_sessions()} == {ref, sid}
+    assert service.get_session(ref)["state"] == "error"
+    assert service.get_session(sid)["state"] == "error"
+
 @pytest.mark.parametrize("action", ["inject", "steer"])
 def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
     """A pid that is not a number (damaged or hand-edited file) no longer makes Inject / Steer fail with a 500."""
