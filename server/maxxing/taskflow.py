@@ -513,11 +513,39 @@ def split_start(tid: str) -> dict:
         raise GitError(404, "not_found", f"no task {tid}")
     if not task.get("topic_path"):
         raise GitError(400, "no_topic", "the task needs a topic: the split reads its code")
-    if (task.get("split") or {}).get("state") == "running":
+    mine = {"session": None, "state": "running", "at": time.time()}
+
+    def reserve(tasks: list[dict]) -> bool:      # under the board's lock: two requests at once start one session
+        t = next((x for x in tasks if x["id"] == tid), None)
+        if t is None or (t.get("split") or {}).get("state") == "running":
+            return False
+        t["split"] = dict(mine)
+        return True
+
+    def settle(split: dict | None):
+        def change(tasks: list[dict]) -> bool:  # only our reservation: never one dropped or started again meanwhile
+            t = next((x for x in tasks if x["id"] == tid), None)
+            if t is None or t.get("split") != mine:
+                return False
+            if split is None:
+                t.pop("split")
+            else:
+                t["split"] = split
+            return True
+        _edit(change)
+    try:
+        reserved = _edit(reserve, strict=True)
+    except board.CorruptFile as e:
+        raise GitError(409, "corrupt_file", str(e)) from None
+    if not reserved:
         raise GitError(409, "split_running", "the split of this task is already running")
-    s = service.create_session(task["topic_path"], message=_split_prompt(task), title=f"Split: {task['title']}"[:120],
-                               source="web", plan_mode=True)
-    _mark(tid, split={"session": s["id"], "state": "running", "at": time.time()})
+    try:
+        s = service.create_session(task["topic_path"], message=_split_prompt(task),
+                                   title=f"Split: {task['title']}"[:120], source="web", plan_mode=True)
+    except BaseException:
+        settle(None)
+        raise
+    settle({**mine, "session": s["id"]})
     return s
 
 
@@ -532,6 +560,8 @@ def split_settle() -> None:
         sp = t.get("split")
         if not isinstance(sp, dict) or sp.get("state") != "running":
             continue
+        if not sp.get("session") and time.time() - float(sp.get("at") or 0) < 180:
+            continue                                 # split_start is creating its session
         meta = store.read(str(sp.get("session") or ""))
         if meta and store.runner_alive(meta["id"], meta) and meta.get("state") == "running":
             continue

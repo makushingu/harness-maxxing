@@ -616,3 +616,45 @@ def test_a_board_write_does_not_deep_copy_the_whole_board(mx, monkeypatch):
     again = board.load()
     again["tasks"][0]["title"] = "not saved"         # a private copy: the cache is untouched
     assert board.load()["tasks"][0]["title"] == "changed"
+
+
+def test_two_split_requests_at_once_start_one_session(client, code, monkeypatch):
+    """Two tabs (or the UI and the API) ask for the same split at the same moment: one session, the other gets 409."""
+    import threading
+    import time as _time
+    from maxxing.sessions import service
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Split me", "topic_path": topic}).json()
+    made, codes = [], []
+
+    def create(*a, **k):
+        _time.sleep(0.3)
+        made.append(f"s{len(made) + 1}")
+        return {"id": made[-1]}
+    monkeypatch.setattr(service, "create_session", create)
+
+    def go():
+        try:
+            taskflow.split_start(t["id"])
+            codes.append(200)
+        except GitError as e:
+            codes.append(e.status)
+    threads = [threading.Thread(target=go) for _ in range(2)]
+    [th.start() for th in threads]
+    [th.join() for th in threads]
+    assert len(made) == 1 and sorted(codes) == [200, 409], (codes, made)
+    assert _task(client, t["id"])["split"]["session"] == "s1"
+
+
+def test_a_split_that_cannot_start_is_not_left_running(client, code, monkeypatch):
+    from maxxing.sessions import service
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Split me", "topic_path": topic}).json()
+
+    def boom(*a, **k):
+        raise RuntimeError("no engine")
+    monkeypatch.setattr(service, "create_session", boom)
+    with pytest.raises(RuntimeError):
+        taskflow.split_start(t["id"])
+    assert not _task(client, t["id"]).get("split")
+
