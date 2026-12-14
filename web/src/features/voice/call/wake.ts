@@ -1,7 +1,8 @@
 // Wake word (server maxxing/wake.py): while it is on (Settings -> Voice -> Voice mode, off by default) and the tab is
 // visible, the page listens to the microphone and sends each short burst of speech (cut by its level, the same
 // detection as the local call; silence is never sent) to the server, whose LOCAL Whisper says whether it starts
-// with the owner's phrase. One listener per page (the first message box that asks for it), none during a call.
+// with the owner's phrase. One listener per page (the first message box that asks for it), none during a call; the
+// ones refused wait, and the first of them takes the microphone when the listener stops (split view: a column closes).
 import { startCapture, toWav, type Capture } from './capture'
 
 const PREROLL_FRAMES = 8 // ~0.35 s kept before the start: the first word is not cut
@@ -13,6 +14,13 @@ const MAX_MS = 5500 // a long sentence is not a wake phrase (the server takes at
 export type WakeHit = { rest: string }
 
 let owner: symbol | null = null // the one listener of the page
+const waiting: WakeListener[] = [] // refused by start(), in order: the next owner when it stops
+
+/** The microphone is free again: the first listener still waiting takes it. */
+function handOver() {
+  const next = waiting.shift()
+  if (next) void next.start().catch((e: unknown) => next.fail(e instanceof Error ? e.message : String(e)))
+}
 
 export class WakeListener {
   private cap: Capture | null = null
@@ -34,12 +42,17 @@ export class WakeListener {
 
   /** Starts listening when no other listener of this page does; false otherwise. */
   async start(): Promise<boolean> {
-    if (owner && owner !== this.id) return false
+    if (this.closed) return false
+    if (owner && owner !== this.id) {
+      if (!waiting.includes(this)) waiting.push(this)
+      return false
+    }
     owner = this.id
     try {
       this.cap = await startCapture((pcm, level) => this.frame(pcm, level))
     } catch (e) {
       owner = null
+      handOver()
       throw e
     }
     if (this.closed) this.stop()
@@ -50,7 +63,17 @@ export class WakeListener {
     this.closed = true
     this.cap?.stop()
     this.cap = null
-    if (owner === this.id) owner = null
+    const i = waiting.indexOf(this)
+    if (i >= 0) waiting.splice(i, 1)
+    if (owner === this.id) {
+      owner = null
+      handOver()
+    }
+  }
+
+  /** A start after waiting failed: told like an error of the listener. */
+  fail(message: string) {
+    if (!this.closed) this.onError(message)
   }
 
   private frame(pcm: Int16Array, level: number) {
