@@ -1704,6 +1704,21 @@ def test_ctrl_alt_with_a_symbol_without_the_altgraph_state_is_typed_on_a_driven_
                    {"a": "key", "keys": "ctrl+alt+5"}, {"a": "key", "keys": "alt+."}]
 
 
+def test_dead_keys_ime_text_and_function_keys_reach_a_driven_computer(tmp_path):
+    # ^ then e typed "e" (the dead key was dropped), an IME typed nothing, F1-F12 and Insert were ignored
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o }, false)
+        return [k('F5'), k('F12', { ctrlKey: true }), k('Insert', { shiftKey: true }),
+                k('e', { isComposing: true }), k('Enter', { isComposing: true }),
+                m.composedText?.('ê', false), m.composedText?.('ê', true), m.composedText?.('', false)]""")
+    assert out == [{"a": "key", "keys": "f5"}, {"a": "key", "keys": "ctrl+f12"}, {"a": "key", "keys": "shift+insert"},
+                   None, None, {"a": "type", "text": "ê"}, None, None]
+    live = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    field = live[live.index("<textarea"):live.index("<img")]
+    assert "onKeyDown={onKeyDown}" in field and "onCompositionEnd=" in field and "onInput=" in field
+    assert "keyInput(e.nativeEvent)" in live and "keyField.current?.focus(" in live
+
+
 def test_asking_about_removed_then_added_diff_lines_quotes_a_range_of_one_numbering(tmp_path):
     # removed lines 40-49 then added 30-31 were quoted as "file:40-31"
     out = _run_ts(tmp_path, WEB / "features" / "code" / "lineRange.ts", """
