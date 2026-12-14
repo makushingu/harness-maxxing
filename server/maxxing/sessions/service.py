@@ -294,7 +294,7 @@ def list_sessions(path: str | None = None, archived: bool | None = None) -> list
         if archived is not None and bool(m.get("archived")) != archived:
             continue
         out.append(public(m, waiting))
-    return sorted(out, key=lambda s: s.get("updated") or 0, reverse=True)
+    return sorted(out, key=lambda s: _num(s.get("updated")), reverse=True)  # a hand-edited "yesterday": 0
 
 
 def session_exists(sid: str) -> bool:

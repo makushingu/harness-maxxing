@@ -1271,6 +1271,24 @@ def test_a_huge_integer_counter_does_not_break_the_session_list(mx):
     assert s["turns"] == 0 and s["cost_usd"] == 0
 
 
+def _damaged_meta(**kw) -> str:
+    """A session file written by hand next to a normal one."""
+    meta = store.new_meta("", "damaged")
+    store.create(meta)
+    p = store.meta_path(meta["id"])
+    m = json.loads(p.read_text())
+    m.update(kw)
+    p.write_text(json.dumps(m).replace('"__BIG__"', "1" + "0" * 400).replace('"__INF__"', "1e999"))
+    return meta["id"]
+
+
+def test_an_updated_that_is_not_a_number_does_not_break_the_session_list(mx):
+    """"updated": "yesterday" next to numbers made the sort fail (TypeError): GET /api/sessions answered 500."""
+    ok = store.new_meta("", "ok")
+    store.create(ok)
+    bad = _damaged_meta(updated="yesterday")
+    assert [s["id"] for s in service.list_sessions()] == [ok["id"], bad]
+
 @pytest.mark.parametrize("action", ["inject", "steer"])
 def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
     """A pid that is not a number (damaged or hand-edited file) no longer makes Inject / Steer fail with a 500."""
