@@ -106,6 +106,15 @@ Python modules call each other only through these functions. Keep signatures sta
 - `provisional(message) -> str` - first 60 chars (+ "…"): the instant title, and the title when the switch is off.
 - `pending(sid) -> bool` - a short title is being made (between `schedule` and the end of its thread) or meta
   `title_auto` is set: the Telegram sync waits for it (60 s at most) before creating the session's thread.
+## maxxing.voice_summary  (owner: connectivity)
+- `summarize(md) -> {summary, short, cached}` - blocking (call through `asyncio.to_thread`): the text the ▶ Listen button of
+  an answer reads (POST /api/voice/summary). `tts.spoken_text(md)` of 300 characters or less is its own summary (`short`,
+  no call). Otherwise `engines.quick(..., model="haiku", system=SYSTEM_PROMPT)` (timeout 60 s, at most two
+  calls at a time; the answer's start and end are sent, 12 000 chars): 3 to 5 plain sentences, what was done and what
+  remains, in the language of the answer. The result goes through `tts.spoken_text` and is cut at 900 chars.
+- Cache: `<state>/voice-summaries/<sha256 of the answer>.json` `{summary, at}` (`config.write_json`), the 300 newest kept;
+  a cache hit makes no call. Raises `VoiceError(status, code, message)`: `422 tts_nothing_to_say`, `503
+  summary_unavailable` (the engine could not be started), `502 summary_failed` (error, timeout or empty answer).
 ## maxxing.claude_auth  (stdlib only, also used by the runner)
 - `record(ok, error=None, source="turn"|"test"|"check", ends=None)` - outcome of a real call; `detect(text) ->
   str|None` finds a sign-in error; `status() -> {ok, method, detail, checked_at, error, ends_at}` (GET
