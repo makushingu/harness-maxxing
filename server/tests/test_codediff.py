@@ -210,6 +210,24 @@ def test_restore_a_rename_between_two_non_utf8_names(repo):
     codediff.restore(repo, res["undo"])
     assert (repo / new).exists() and not (repo / old).exists()
 
+def test_a_restore_failing_after_its_deletions_still_answers_the_undo(repo, monkeypatch):
+    # git restore failed (photo pruned, timeout) after the new files were deleted: the error lost the undo.
+    pre = codediff.snapshot(repo)
+    (repo / "made.txt").write_text("work\n")
+    (repo / "keep.txt").write_text("other\n")
+    real = codediff._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("restore",):
+            raise GitError(504, "git_timeout", "git restore took more than 60 s")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(codediff, "_git", failing)
+    res = codediff.restore(repo, pre)
+    assert not (repo / "made.txt").exists() and res["error"] and res["removed"] == ["made.txt"]
+    monkeypatch.setattr(codediff, "_git", real)
+    codediff.restore(repo, res["undo"])
+    assert (repo / "made.txt").read_text() == "work\n" and (repo / "keep.txt").read_text() == "other\n"
+
 def test_a_base_branch_is_never_an_option(repo, tmp_path):
     _git(repo, "switch", "-qc", "feat/y")
     out = tmp_path / "x"

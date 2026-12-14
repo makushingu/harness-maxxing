@@ -521,7 +521,13 @@ def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
             restored.append(f["path"])
             back.append(path)
     if back:
-        _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, env=_LITERAL, timeout=WRITE_TIMEOUT)
+        try:
+            _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, env=_LITERAL,
+                 timeout=WRITE_TIMEOUT)
+        except GitError as e:                       # files already deleted: the undo must still be answered
+            if not removed:
+                raise
+            return {"undo": undo, "restored": [], "removed": removed, "error": e.message}
     return {"undo": undo, "restored": restored, "removed": removed}
 
 
