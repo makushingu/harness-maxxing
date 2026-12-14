@@ -569,9 +569,17 @@ def split_settle() -> None:
             continue                                 # its first turn has not started yet
         from .gate import _last_answer
         items = split_items(_last_answer(meta["id"]) or "") if meta else None
-        _mark(t["id"], split={**sp, "state": "ready", "items": items} if items else
-              {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
-               else "the session was deleted"})
+        done = ({**sp, "state": "ready", "items": items} if items else
+                {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
+                 else "the session was deleted"})
+
+        def change(tasks: list[dict], tid=t["id"], sp=sp, done=done) -> bool:
+            x = next((x for x in tasks if x["id"] == tid), None)
+            if x is None or x.get("split") != sp:    # dropped or started again while the answer was read
+                return False
+            x["split"] = done
+            return True
+        _edit(change)
 
 
 def split_accept(tid: str) -> list[dict]:

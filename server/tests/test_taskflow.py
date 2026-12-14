@@ -658,3 +658,19 @@ def test_a_split_that_cannot_start_is_not_left_running(client, code, monkeypatch
         taskflow.split_start(t["id"])
     assert not _task(client, t["id"]).get("split")
 
+
+
+def test_a_split_dropped_while_its_answer_is_read_does_not_come_back(client, code, monkeypatch):
+    from maxxing import gate
+    topic, _ = code
+    t = client.post("/api/tasks", json={"title": "Split me", "topic_path": topic}).json()
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: "nothing")
+    r = client.post(f"/api/tasks/{t['id']}/split").json()
+    wait_idle(client, r["session"])
+
+    def read(sid):
+        taskflow.split_drop(t["id"])                 # the owner drops the split meanwhile
+        return '```tasks\n{"tasks": [{"title": "A"}]}\n```'
+    monkeypatch.setattr(gate, "_last_answer", read)
+    taskflow.split_settle()
+    assert not _task(client, t["id"]).get("split")
