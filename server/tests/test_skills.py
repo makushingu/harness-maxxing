@@ -98,6 +98,12 @@ def test_a_nul_in_the_topic_path_gives_a_list_not_a_500(mx):
     assert isinstance(skills.for_topic("projects/a/topics/t\x00"), list)
 
 
+def test_an_escaped_quote_inside_a_double_quoted_value_does_not_close_it():
+    """`\\"` inside "..." is a quote of the text: the ` # ...` after it is text, not a comment."""
+    assert skills._front('---\ndescription: "say \\" # not a comment"\n---\n')["description"] == 'say " # not a comment'
+    assert skills._front('---\ndescription: "a \\\\" # c\n---\n')["description"] == "a \\"
+
+
 def test_the_front_matter_survives_a_bom_comments_and_a_dashed_line():
     assert skills._front("﻿---\nname: x\n---\n") == {"name": "x"}
     out = skills._front('---\nname: h\ndisable-model-invocation: true # c\ndescription: "Hi there" # c\n---\n')

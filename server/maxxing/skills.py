@@ -38,9 +38,9 @@ def _front(text: str) -> dict[str, str]:
     for k, v in out.items():
         block = bool(re.match(r"^[|>]", v))                       # a block scalar: a # inside it is text
         v = re.sub(r"^[|>][-+]?", "", v).strip()                  # its header: | |- |+ > >- >+
-        q = re.match(r"""^(['"])(.*?)\1(?:[ \t]+#.*)?$""", v)
+        q = re.match(r"""^(?:(')(.*?)'|(")((?:[^"\\]|\\.)*)")(?:[ \t]+#.*)?$""", v)   # \" does not close "..."
         if q and not block:                                       # quoted, maybe followed by a comment
-            v = q.group(2).replace("''", "'") if q.group(1) == "'" else re.sub(r'\\(["\\])', r"\1", q.group(2))
+            v = q.group(2).replace("''", "'") if q.group(1) else re.sub(r'\\(["\\])', r"\1", q.group(4))
         elif not block:
             v = re.split(r"[ \t]#", v, maxsplit=1)[0].strip()      # a trailing ` # comment`
         out[k] = " ".join(v.split())
