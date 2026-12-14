@@ -13,8 +13,8 @@ its topic folder; its commands cannot write elsewhere nor read the server's keys
 home folder; what has to leave the topic (installing a package, a service, another folder) arrives as an Allow /
 Deny request, and **Full access** on that request gives the topic full rights for good. The topics of the `system`
 project keep full access: that is where Harness repairs, updates and changes itself. When the sandbox cannot start
-on a server (no bubblewrap, an AppArmor profile in the way), the installation keeps full access and `maxxing doctor`
-says so.
+on a server (no bubblewrap, an AppArmor profile in the way), the installation keeps full access, warns at its end and `maxxing doctor`
+warns until you pick a mode in Settings → Claude → Permissions (`maxxing agents sandbox-setup`, as root, makes the sandbox start).
 
 **A server that was installed before this default keeps the mode it had** (full access, unless you changed it): nothing switches by
 itself. `maxxing doctor` shows the mode in use; Settings → Security changes the default, a topic's

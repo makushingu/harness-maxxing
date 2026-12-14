@@ -651,11 +651,18 @@ def do_init(a: argparse.Namespace) -> dict:
                  ("health_feed", not older), ("tasks_page", older), ("agents_page", not older),
                  ("usage_widget", not older)):
         raw.setdefault(k, v)
-    if not older and "permission_mode" not in raw and _sandbox_ready():
-        # a new install: sessions work inside their topic folder (mode sandbox), the `system` project keeps full
-        # access (it repairs and changes Harness itself); an older install keeps the mode it had
-        raw["permission_mode"] = "sandbox"
-        raw["sandbox_default"] = True
+    if not older and "permission_mode" not in raw:
+        if _sandbox_ready():
+            # a new install: sessions work inside their topic folder (mode sandbox), the `system` project keeps full
+            # access (it repairs and changes Harness itself); an older install keeps the mode it had
+            raw["permission_mode"] = "sandbox"
+            raw["sandbox_default"] = True
+        else:
+            # the sandbox cannot start here: full access stays, said at the install and by doctor until a mode is chosen
+            raw["sandbox_fallback"] = _sandbox_missing()
+            report["permission_warning"] = (
+                f"permissions full access: the sandbox cannot start on this server ({', '.join(raw['sandbox_fallback'])})"
+                " - `maxxing agents sandbox-setup` (as root), then Settings -> Claude -> Permissions -> Sandbox")
     if getattr(a, "count", None):                 # answered in the installer: never turned on by itself after that
         reg = raw.get("register") if isinstance(raw.get("register"), dict) else {}
         raw["register"] = {**reg, "count": a.count == "yes", "asked": True}
@@ -749,6 +756,8 @@ def cmd_init(a) -> int:
         line(WARN, f"an existing skill was replaced; previous copy kept in {b}")
     line(OK, f"claude     {r['claude_settings']}")
     line(INFO if "skipped" in r["crons"] or "not" in r["crons"] else OK, f"jobs       {r['crons']}")
+    if r.get("permission_warning"):
+        line(WARN, r["permission_warning"])
     if r.get("secret"):
         line(OK, f"secret     {r['secret']}")
     if r.get("setup_link"):
@@ -1360,12 +1369,28 @@ def check_voice() -> Check:
     return _c("voice", lvl, title, detail, fix)
 
 
+def _sandbox_missing() -> list[str]:
+    """What keeps the sandbox from starting (the result of the check `_sandbox_ready` just ran)."""
+    from . import agent_guard
+    try:
+        return [str(m) for m in agent_guard.available()["missing"]] or ["unknown"]
+    except Exception:  # noqa: BLE001
+        return ["unknown"]
+
+
 def check_permissions() -> Check | None:
     """The server's default permission mode: full access is said (not a problem: the owner's choice), a sandbox
     default that cannot start is one."""
     from . import agent_guard
     mode = config.load_config().get("permission_mode") or "bypass"
     if mode == "bypass":
+        raw = _cfg_raw()
+        fallback = raw.get("sandbox_fallback") if "permission_mode" not in raw else None
+        if isinstance(fallback, list) and fallback:
+            return _c("permissions", WARN, "sessions run with full access to the server: the sandbox could not start "
+                      f"at the installation ({', '.join(map(str, fallback))})",
+                      "full access was not chosen: pick a mode in Settings -> Claude -> Permissions to keep it or change it",
+                      "maxxing agents sandbox-setup   (as root), then Settings -> Claude -> Permissions -> Sandbox")
         return _c("permissions", INFO, "sessions run with full access to the server (permission mode: bypass)",
                   "a topic in mode Sandbox works inside its folder, without the server's keys, and asks before leaving it",
                   "Settings -> Claude -> Permissions -> Sandbox (or a topic's menu -> Permissions)")
