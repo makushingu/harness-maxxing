@@ -451,7 +451,7 @@ def _check_targets(c: sqlite3.Connection, source: str, targets: list[str]) -> No
     seen, todo = set(), list(targets)
     while todo:
         t = todo.pop()
-        if t == source:
+        if source in (t, base(t)):                        # a+x@ reaches a@ too
             raise MailServerError("invalid", f"{source} would forward to itself through other aliases (a loop)")
         if t not in seen:
             seen.add(t)

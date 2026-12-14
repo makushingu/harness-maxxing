@@ -526,6 +526,19 @@ def test_an_alias_never_loops_nor_leads_nowhere(ms):
     assert e.value.code == "invalid" and "hi@example.com" not in [a["source"] for a in store.list_aliases()]
 
 
+def test_an_alias_never_reaches_itself_through_an_extension(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    with pytest.raises(store.MailServerError) as e:
+        store.set_alias("a@example.com", ["a+x@example.com"])               # a+x@ is a@ for Postfix
+    assert e.value.code == "invalid"
+    store.set_alias("a@example.com", ["ann@example.com"])
+    store.set_alias("b@example.com", ["a+y@example.com"])
+    with pytest.raises(store.MailServerError) as e:
+        store.set_alias("a@example.com", ["b+x@example.com"])               # a -> b+x -> a+y
+    assert e.value.code == "invalid"
+
+
 def _dangling() -> list[str]:
     """Alias targets on a domain of this server that are neither a mailbox nor an alias (nor their + form)."""
     hosted = {d["name"] for d in store.list_domains()}
