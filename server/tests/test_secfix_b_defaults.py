@@ -65,6 +65,16 @@ def test_a_sandbox_that_cannot_start_at_the_install_is_said_until_a_mode_is_chos
     assert cmd_core.check_permissions()["level"] == cmd_core.INFO
 
 
+def test_keeping_full_access_in_the_settings_answers_the_install_warning(client, monkeypatch):
+    # full access is the default: _chosen never writes it, the fallback had to be taken out for the warning to go
+    config.write_json(config.config_path(), {**json.loads(config.config_path().read_text()),
+                                             "sandbox_fallback": ["bwrap"]})
+    assert cmd_core.check_permissions()["level"] == cmd_core.WARN
+    assert client.put("/api/claude/settings", json={"permission_mode": "bypass"}).status_code == 200
+    assert "sandbox_fallback" not in json.loads(config.config_path().read_text())
+    assert cmd_core.check_permissions()["level"] == cmd_core.INFO
+
+
 def test_a_sandbox_that_starts_at_the_install_gives_no_warning(monkeypatch, mx):
     monkeypatch.setattr(cmd_core, "_sandbox_ready", lambda: True)
     _, report = _init(monkeypatch, mx)

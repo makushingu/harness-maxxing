@@ -297,3 +297,10 @@ def test_an_attachment_name_held_by_a_dangling_link_is_not_used(tmp_path):
     assert dest.name == "invoice-2.pdf"
     dest.write_text("chat file")                        # what a bridge writing through the path does
     assert not outside.exists()
+
+
+def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
+    """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
+    came out as text and an orphan fence was left open."""
+    out = mfmt.convert("```\n\t```\nx\n```", "markdown")
+    assert out.count("\n```") == 1 and out.startswith("```\n\t`") and out.endswith("\nx\n```")

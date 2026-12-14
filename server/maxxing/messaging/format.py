@@ -12,7 +12,7 @@ from ..telegram import format as tgfmt
 
 # the block patterns of the Telegram renderer when they are the same; ours where the text formats need others
 _BULLET, _TABLE_SEP, _QUOTE, _RULE = tgfmt._BULLET, tgfmt._TABLE_SEP, tgfmt._QUOTE, tgfmt._RULE   # noqa: SLF001
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 _TASK = re.compile(r"^\[([ xX])\]\s+")
 _LINK = re.compile(r"\[([^\]\n]{1,300})\]\((\S{1,2000}?)\)")

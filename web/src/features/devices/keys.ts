@@ -8,12 +8,21 @@ export const KEYS: Record<string, string> = {
 
 type KeyLike = { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean; altGraph?: boolean }
 
-export function keyInput(e: KeyLike): { a: 'type'; text: string } | { a: 'key'; keys: string } | null {
+// The browser's own platform (lib/utils isMac, kept here so the module has no import): Option composes characters
+// there; on Windows and Linux Alt+. Alt+- Alt+[ are real shortcuts (bash, tmux, VS Code).
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
+
+/** A character made with AltGr (the AltGraph state, Ctrl+Alt in the browser on Windows) or Option (Alt without Ctrl,
+ *  on a Mac only): @ # € [ ... is text to type, not a shortcut (a letter or a digit with Alt stays one: Alt+F,
+ *  Ctrl+Alt+T; elsewhere Alt+. stays the shortcut "alt+."). */
+const altChar = (e: KeyLike, mac: boolean) =>
+  e.key.length === 1 && e.key !== ' ' && !e.metaKey &&
+  (!!e.altGraph || (mac && e.altKey && !e.ctrlKey && !/^[a-z0-9]$/i.test(e.key)))
+
+/** `mac`: whether this browser runs on a Mac (a parameter for the tests). */
+export function keyInput(e: KeyLike, mac = IS_MAC): { a: 'type'; text: string } | { a: 'key'; keys: string } | null {
   const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.metaKey && 'cmd'].filter(Boolean) as string[]
-  if (e.key.length === 1 && !mods.length) return { a: 'type', text: e.key }
-  // AltGr (Ctrl+Alt on Windows) or Option on a Mac made a character ("@", "€", "~"): that character is typed. A letter
-  // or a digit with Alt is a shortcut (Ctrl+Alt+T).
-  if (e.key.length === 1 && !e.metaKey && (e.altGraph || (e.altKey && !/^[a-z0-9]$/i.test(e.key)))) return { a: 'type', text: e.key }
+  if (e.key.length === 1 && (!mods.length || altChar(e, mac))) return { a: 'type', text: e.key }
   const k = KEYS[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : '')
   if (!k) return null
   const shift = e.shiftKey && (e.key.length > 1 || mods.length > 0)

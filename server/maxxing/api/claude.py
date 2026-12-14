@@ -265,6 +265,14 @@ async def settings(body: SettingsIn):
                 "protect_secrets", "short_titles", "short_titles_model", "claude_auto_update"):
         if getattr(body, key) is not None:
             changes[key] = getattr(body, key)
-    if changes:
+    if "permission_mode" in changes:
+        # a mode is chosen (full access too, the default, which _chosen never writes): the install's sandbox
+        # fallback warning is answered - a key taken out of the config is not written back
+        with config._lock:                # noqa: SLF001 - one writer at a time, as update_config
+            cfg = config.load_config()
+            cfg.pop("sandbox_fallback", None)
+            cfg.update(changes)
+            config.save_config(cfg)
+    elif changes:
         config.update_config(**changes)
     return {"ok": True}
