@@ -1928,3 +1928,42 @@ def test_a_late_microphone_refusal_of_a_stopped_wake_listener_does_not_start_a_s
     assert r.returncode == 0, r.stderr
     # only b asked for the microphone after a: one capture alive
     assert json.loads(r.stdout) == [False, False, "NotAllowedError", 2, 1]
+
+
+def test_no_wake_word_listens_in_another_column_during_a_call(tmp_path):
+    """Split view: a call in column 1 stopped only its own listener; column 2's took the microphone, heard the
+    conversation and could start a second call."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = WAKE.read_text(encoding="utf-8")
+    (tmp_path / "wake.ts").write_text(src.replace("from './capture'", "from './capture.ts'"), encoding="utf-8")
+    (tmp_path / "capture.ts").write_text(
+        "export const live: string[] = []\n"
+        "export type Capture = { stop: () => void }\n"
+        "export function toWav(c: unknown) { return c }\n"
+        "let n = 0\n"
+        "export async function startCapture(_f: unknown): Promise<Capture> {\n"
+        "  const id = String(++n); live.push(id)\n"
+        "  return { stop: () => { live.splice(live.indexOf(id), 1) } }\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import * as w from './wake.ts'\nimport { live } from './capture.ts'\n"
+        "const none = () => {}, tick = () => new Promise((r) => setTimeout(r, 10))\n"
+        "const a = new w.WakeListener(undefined, none, none), b = new w.WakeListener(undefined, none, none)\n"
+        "const out = [await a.start(), await b.start()]\n"
+        "w.holdWake?.(); a.stop(); await tick()\n"     # call in a's column: its listener stops
+        "out.push(live.length)\n"
+        "w.releaseWake?.(); await tick()\n"            # call ended: b listens
+        "out.push(live.length)\n"
+        "w.holdWake?.(); await tick(); out.push(live.length)\n"  # call in a's column again, b holds the microphone
+        "w.releaseWake?.(); await tick(); out.push(live.length)\n"
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-transform-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("transform-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot transform types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [True, False, 0, 1, 0, 1]
+    call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "holdWake()" in call and "releaseWake()" in call
