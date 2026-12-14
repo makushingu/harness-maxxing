@@ -643,6 +643,16 @@ def test_restored_backup_settings_get_the_settings_checks(ws, mx_state, include)
     assert after["include"] == before["include"] and after["schedule"] == before["schedule"]
 
 
+def test_restored_empty_backup_include_is_kept(ws, mx_state):
+    """A server whose backups sent no extra pattern (include emptied in Settings) keeps that choice through a restore:
+    the empty list replaces the defaults instead of being skipped as missing."""
+    assert config.load_config()["backup"]["include"]                     # the defaults of a new server
+    saved = {"backup": {"include": [], "schedule": "0 4 * * *"}}
+    backup._apply({f"{backup.META_DIR}/config.json": json.dumps(saved).encode()}, hold=False)
+    after = config.load_config()["backup"]
+    assert after["include"] == [] and after["schedule"] == "0 4 * * *"
+
+
 def test_restore_write_failure_leaves_the_file_in_place(ws, mx_state):
     """The file in place goes to the trash before the new one is written: a failed write puts it back."""
     (ws / "notes.md").write_text("mine\n")
