@@ -84,6 +84,17 @@ def test_deleted_session_goes_to_the_trash(client, topic):
     assert back["title"] == "Zebra plan" and back["path"] == topic and back["turns"] == 1
 
 
+def test_session_with_a_damaged_title_still_goes_to_the_trash(client, topic):
+    from maxxing.sessions import store
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    store.update(s["id"], title=5, path=topic)
+    assert client.delete(f"/api/sessions/{s['id']}").json() == {"ok": True}
+    assert store.read(s["id"]) is None
+    it = _items(client)[0]
+    assert it["kind"] == "session" and it["original"] == topic
+
+
 def test_session_of_a_deleted_topic_comes_back_at_the_root(client, topic):
     s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
     wait_idle(client, s["id"])

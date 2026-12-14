@@ -1755,6 +1755,34 @@ def test_alt_with_a_symbol_off_a_mac_stays_a_shortcut_on_a_driven_computer(tmp_p
                    {"a": "type", "text": "@"}, {"a": "type", "text": "."}]
 
 
+def test_ctrl_alt_with_a_symbol_without_the_altgraph_state_is_typed_on_a_driven_computer(tmp_path):
+    # left Ctrl+Alt used as AltGr (or a remote desktop) reports no AltGraph: "@" went out as the shortcut "ctrl+alt+@"
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: true, altKey: true, metaKey: false, shiftKey: false,
+                                                 getModifierState: () => false, ...o }, false)
+        return [k('@', { code: 'Digit0' }), k('€', { code: 'KeyE' }), k('€'), k('{', { code: 'Digit7' }),
+                k('-', { code: 'Minus' }), k('t', { code: 'KeyT' }), k('5', { code: 'Digit5' }),
+                k('.', { code: 'Period', ctrlKey: false })]""")
+    assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "€"},
+                   {"a": "type", "text": "{"}, {"a": "key", "keys": "ctrl+alt+-"}, {"a": "key", "keys": "ctrl+alt+t"},
+                   {"a": "key", "keys": "ctrl+alt+5"}, {"a": "key", "keys": "alt+."}]
+
+
+def test_dead_keys_ime_text_and_function_keys_reach_a_driven_computer(tmp_path):
+    # ^ then e typed "e" (the dead key was dropped), an IME typed nothing, F1-F12 and Insert were ignored
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o }, false)
+        return [k('F5'), k('F12', { ctrlKey: true }), k('Insert', { shiftKey: true }),
+                k('e', { isComposing: true }), k('Enter', { isComposing: true }),
+                m.composedText?.('ê', false), m.composedText?.('ê', true), m.composedText?.('', false)]""")
+    assert out == [{"a": "key", "keys": "f5"}, {"a": "key", "keys": "ctrl+f12"}, {"a": "key", "keys": "shift+insert"},
+                   None, None, {"a": "type", "text": "ê"}, None, None]
+    live = (WEB / "features" / "devices" / "DeviceLive.tsx").read_text(encoding="utf-8")
+    field = live[live.index("<textarea"):live.index("<img")]
+    assert "onKeyDown={onKeyDown}" in field and "onCompositionEnd=" in field and "onInput=" in field
+    assert "isComposing: e.nativeEvent.isComposing" in live and "keyField.current?.focus(" in live
+
+
 def _drawer_release(tmp_path: Path, moves: list) -> bool:
     """Drive the drawer's swipe hook (drawer.tsx, its JSX left out) through touches [(x, ms)], True when it closes."""
     node = shutil.which("node")
@@ -1968,3 +1996,73 @@ def test_a_late_microphone_refusal_of_a_stopped_wake_listener_does_not_start_a_s
     assert r.returncode == 0, r.stderr
     # only b asked for the microphone after a: one capture alive
     assert json.loads(r.stdout) == [False, False, "NotAllowedError", 2, 1]
+
+
+def test_no_wake_word_listens_in_another_column_during_a_call(tmp_path):
+    """Split view: a call in column 1 stopped only its own listener; column 2's took the microphone, heard the
+    conversation and could start a second call."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = WAKE.read_text(encoding="utf-8")
+    (tmp_path / "wake.ts").write_text(src.replace("from './capture'", "from './capture.ts'"), encoding="utf-8")
+    (tmp_path / "capture.ts").write_text(
+        "export const live: string[] = []\n"
+        "export type Capture = { stop: () => void }\n"
+        "export function toWav(c: unknown) { return c }\n"
+        "let n = 0\n"
+        "export async function startCapture(_f: unknown): Promise<Capture> {\n"
+        "  const id = String(++n); live.push(id)\n"
+        "  return { stop: () => { live.splice(live.indexOf(id), 1) } }\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import * as w from './wake.ts'\nimport { live } from './capture.ts'\n"
+        "const none = () => {}, tick = () => new Promise((r) => setTimeout(r, 10))\n"
+        "const a = new w.WakeListener(undefined, none, none), b = new w.WakeListener(undefined, none, none)\n"
+        "const out = [await a.start(), await b.start()]\n"
+        "w.holdWake?.(); a.stop(); await tick()\n"     # call in a's column: its listener stops
+        "out.push(live.length)\n"
+        "w.releaseWake?.(); await tick()\n"            # call ended: b listens
+        "out.push(live.length)\n"
+        "w.holdWake?.(); await tick(); out.push(live.length)\n"  # call in a's column again, b holds the microphone
+        "w.releaseWake?.(); await tick(); out.push(live.length)\n"
+        "console.log(JSON.stringify(out))\n", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-transform-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("transform-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot transform types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [True, False, 0, 1, 0, 1]
+    call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "holdWake()" in call and "releaseWake()" in call
+
+
+def test_a_failed_audio_setup_after_the_microphone_permission_turns_the_microphone_off(tmp_path):
+    """One AudioContext too many after getUserMedia was granted: the tracks stayed live (browser mic light on)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "features" / "voice" / "call" / "capture.ts").read_text(encoding="utf-8")
+    assert "from '../mic'" in src
+    (tmp_path / "capture.ts").write_text(src.replace("from '../mic'", "from './mic.ts'"), encoding="utf-8")
+    (tmp_path / "mic.ts").write_text(
+        "export const tracks: { live: boolean; stop: () => void }[] = []\n"
+        "export async function openMic() {\n"
+        "  const t = { live: true, stop() { t.live = false } }; tracks.push(t)\n"
+        "  return { getTracks: () => [t] }\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import { startCapture } from './capture.ts'\nimport { tracks } from './mic.ts'\n"
+        "let closed = 0\n"
+        "globalThis.window = { AudioContext: class { state = 'running'; sampleRate = 48000\n"
+        "  createMediaStreamSource() { return {} }\n"
+        "  createScriptProcessor() { throw new Error('NotSupportedError') }\n"
+        "  close() { closed++; return Promise.resolve() } } }\n"
+        "const err = await startCapture(() => {}).then(() => 'started', (e) => e.message)\n"
+        "console.log(JSON.stringify([err, tracks.filter((t) => t.live).length, closed]))\n", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == ["NotSupportedError", 0, 1]

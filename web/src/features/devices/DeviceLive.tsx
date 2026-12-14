@@ -9,7 +9,7 @@ import { deviceLiveToken, useSaveDevice } from '@/lib/queries'
 import type { Device, DeviceAsk } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button, Input, Select, Spinner } from '@/components/ui'
-import { keyInput } from './keys'
+import { composedText, keyInput } from './keys'
 import { picturePoint } from './point'
 
 type State = { device: Device; me: boolean; asks: DeviceAsk[] }
@@ -26,6 +26,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   const [word, setWord] = React.useState('')
   const ws = React.useRef<WebSocket | null>(null)
   const img = React.useRef<HTMLImageElement>(null)
+  const keyField = React.useRef<HTMLTextAreaElement>(null) // takes the keys: a dead key or an IME composes in it
   const down = React.useRef<{ x: number; y: number; at: number; button: number } | null>(null)
   const wheel = React.useRef({ dx: 0, dy: 0, timer: 0 as unknown as ReturnType<typeof setTimeout> | 0 })
 
@@ -107,6 +108,7 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
     ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
     down.current = { x: e.clientX, y: e.clientY, at: Date.now(), button: e.button }
     e.preventDefault()
+    keyField.current?.focus({ preventScroll: true })
   }
   const onPointerUp = (e: React.PointerEvent) => {
     const s = down.current
@@ -139,10 +141,18 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!online || android) return
-    const m = keyInput({ key: e.key, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altGraph: e.getModifierState('AltGraph') })
+    const m = keyInput({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, altGraph: e.getModifierState('AltGraph') })
     if (!m) return
     input(m)
     e.preventDefault()
+  }
+  // ^ then e, an IME: the browser composes the text in the key field, sent once composed (onInput after the
+  // composition in Firefox, onCompositionEnd in Chrome; the field is emptied, so it goes out once)
+  const onComposed = (el: HTMLTextAreaElement, composing: boolean) => {
+    const m = composedText(el.value, composing)
+    if (!m) return
+    el.value = ''
+    if (online && !android) input(m)
   }
   const handBack = (done: true | 'skip' | false) => {
     send({ t: 'release', ...(done ? { done } : {}), note: word.trim() })
@@ -183,21 +193,33 @@ export function DeviceLive({ id, onClose, className }: { id: string; onClose?: (
       ))}
       <div className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-fill-1 p-2">
         {src ? (
-          <img
-            ref={img}
-            src={src}
-            alt={d?.name || ''}
-            draggable={false}
-            tabIndex={0}
-            className={cn('max-h-full max-w-full touch-none select-none rounded-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring', online ? 'cursor-crosshair' : 'opacity-60')}
-            onPointerDown={onPointerDown}
-            onPointerUp={onPointerUp}
-            onPointerCancel={() => (down.current = null)}
-            onContextMenu={(e) => e.preventDefault()}
-            onWheel={onWheel}
-            onKeyDown={onKeyDown}
-            data-testid="device-live-picture"
-          />
+          <>
+            <textarea
+              ref={keyField}
+              aria-label={d?.name || ''}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="peer pointer-events-none absolute left-0 top-0 size-px resize-none opacity-0"
+              onKeyDown={onKeyDown}
+              onInput={(e) => onComposed(e.currentTarget, (e.nativeEvent as InputEvent).isComposing)}
+              onCompositionEnd={(e) => onComposed(e.currentTarget, false)}
+              data-testid="device-live-keys"
+            />
+            <img
+              ref={img}
+              src={src}
+              alt={d?.name || ''}
+              draggable={false}
+              className={cn('max-h-full max-w-full touch-none select-none rounded-sm shadow-sm outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring', online ? 'cursor-crosshair' : 'opacity-60')}
+              onPointerDown={onPointerDown}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => (down.current = null)}
+              onContextMenu={(e) => e.preventDefault()}
+              onWheel={onWheel}
+              data-testid="device-live-picture"
+            />
+          </>
         ) : (
           <span className="inline-flex items-center gap-2 text-[13px] text-muted-foreground">
             {d && !online ? t('devices.live.offline') : <><Spinner className="size-4" /> {t('devices.live.connecting')}</>}

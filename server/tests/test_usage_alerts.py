@@ -165,3 +165,13 @@ def test_an_unusual_day_deleted_from_the_feed_does_not_come_back_the_same_day(cl
     feed.delete(evs[0]["id"])
     usage_alerts.check(_spend(topic, 0.5), None)
     assert _events("more than usual") == []
+
+
+def test_a_session_with_a_damaged_path_does_not_stop_the_alerts(client, topic):
+    _spend(topic, 4.0)
+    bad = _spend(topic, 2.0)
+    bad["path"] = 5
+    config.write_json(store.meta_path(bad["id"]), bad)
+    usage_alerts._base = None
+    today = store.day_of(time.time())
+    assert usage_alerts._costs(time.time())[""][today] == pytest.approx(6.0)

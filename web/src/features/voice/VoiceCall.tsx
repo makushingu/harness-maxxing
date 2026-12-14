@@ -20,7 +20,7 @@ import type { Brain, CallPhase, Outcome, Voice } from './call/types'
 import { LevelMeter } from './VoiceButton'
 import { useVoice } from './api'
 import { useWakeWord } from './useWake'
-import type { WakeHit } from './call/wake'
+import { holdWake, releaseWake, type WakeHit } from './call/wake'
 
 type Props = {
   /** The session the call talks to ('' while there is none yet: an agent's first message creates it). */
@@ -124,9 +124,14 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
   const lastSaid = React.useRef(0) // last time the call did anything but listen
   const progressKey = React.useRef('')
   const progressCount = React.useRef(0)
+  const wakeHeld = React.useRef(false) // holdWake() done for the current call
 
   const hangUp = React.useCallback(() => {
     attempt.current++
+    if (wakeHeld.current) {
+      wakeHeld.current = false
+      releaseWake()
+    }
     if (voice.current) chimeOff()
     voice.current?.close()
     voice.current = null
@@ -219,6 +224,10 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
     }
     unlockChime()
     const mine = ++attempt.current
+    if (!wakeHeld.current) {
+      wakeHeld.current = true
+      holdWake() // the wake word of every column stops listening until this call ends
+    }
     setPhase('connecting')
     seenKey.current = resultKey
     lastSaid.current = Date.now()

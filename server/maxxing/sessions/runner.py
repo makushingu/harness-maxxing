@@ -304,7 +304,7 @@ class Runner:
         # signal that arrives once the runner moved on (to the steered message itself, or later) is ignored.
         m = store.read(self.sid) or {}
         cur = self.current or {}
-        if not self.turn_id or m.get("steer_turn") != self.turn_id or cur.get("kind") in ("compact", "handoff"):
+        if not self.turn_id or m.get("steer_turn") != self.turn_id or cur.get("kind") in ("compact", "handoff", "seed"):
             return
         if self.voice_wait:                            # a voice message waiting for its transcript: never lost, the
             return                                     # steered message runs right after it
@@ -726,7 +726,9 @@ class Runner:
             def spec_of(mcp: mcp_auto.Plan, thread: str = csid, new: bool = fresh) -> C.TurnSpec:  # noqa: F811
                 return _replace(here(mcp, thread, new), mcp_configs=[], approval_tool="", add_dirs=[])
         spec = spec_of(mcp_plan)
-        if meta.get("seed") and meta.get("fresh", True):   # first message after a compaction: it carries the summary
+        if meta.get("seed") and meta.get("fresh", True) and item.get("kind") != "seed":
+            # first message after a compaction (or a hand-off whose seed turn never got through): it carries the
+            # summary - the hand-off's seed turn is that summary already
             item = {**item, "preface": "\n\n".join(p for p in (meta["seed"], item.get("preface") or "") if p)}
         if catch:                                      # this engine's thread missed part of the session: it reads it
             item = {**item, "preface": "\n\n".join(p for p in (catch, item.get("preface") or "") if p)}
@@ -1278,7 +1280,7 @@ class Runner:
                 return
             ok = (head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive()
                   and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
-                  and (self.current or {}).get("kind") not in ("compact", "handoff"))
+                  and (self.current or {}).get("kind") not in ("compact", "handoff", "seed"))
             if ok:
                 ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)))
             if not ok:
@@ -1584,6 +1586,8 @@ class Runner:
             with store.edit(target) as t:
                 t.pop("handoff_pending", None)
                 t["queue"] = ([seed] if seed else []) + (t.get("queue") or [])
+                if seed:                               # kept until a thread holds it: a seed turn whose runner dies
+                    t["seed"] = seed["text"]           # does not take the summary with it (preface, like compaction)
                 go = bool(t["queue"]) and not (t.get("state") == "running" and store.runner_alive(target, t))
                 if go:
                     t["state"], t["spawned_at"], t["error"] = "running", time.time(), None

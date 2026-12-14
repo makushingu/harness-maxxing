@@ -186,6 +186,26 @@ def test_damaged_context_window_in_log_keeps_session_list(client, mx):
     assert store.context_window_of({"windows": {"m": float("inf")}}, "m") is None
     assert store.context_window_of({"context_window": True}) is None
     assert store.context_window_of({"context_window": 10**12}) is None
+
+
+def test_damaged_real_model_keeps_the_session(client, mx):
+    from maxxing.sessions import service
+    m = store.new_meta("", "Damaged model")
+    m.update(turns=1, real_model=["x"])
+    store.create(m)
+    with open(store.log_path(m["id"]), "a") as f:
+        f.write(json.dumps({"type": "result", "usage": {}, "modelUsage": {
+            "claude-x": {"costUSD": 0.1, "contextWindow": 1000000}}}) + "\n")
+    r = client.get(f"/api/sessions/{m['id']}")
+    assert r.status_code == 200 and r.json()["real_model"] is None
+    assert m["id"] in [x["id"] for x in client.get("/api/sessions").json()]
+    assert store.context_window_of({"windows": {"x": 200000}}, ["x"]) is None
+    with store.edit(m["id"]) as cur:
+        cur.update(context_window="abc", context_tokens="abc", error={"x": 1}, real_model=5, source=7)
+    p = service.public(store.read(m["id"]))
+    assert (p["context_window"], p["context_tokens"], p["error"], p["real_model"], p["source"]) == \
+        (1000000, None, None, None, "web")                  # a damaged window is read again from the log
+    assert store.read(m["id"])["context_window"] == 1000000
     assert store.context_window_of({"windows": {"m": float("nan")}, "context_window": 200000}, "m") == 200000
 
 def test_known_windows_per_model(client, mx):

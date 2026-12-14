@@ -169,8 +169,10 @@ def agent_path(project: str, topic: str, name: str) -> str:
 
 
 def parse(path: str | None) -> tuple[str, str, str] | None:
-    """(project, topic, agent) of an agent path, else None."""
-    m = PATH_RE.match((path or "").strip().strip("/"))
+    """(project, topic, agent) of an agent path, else None (also for a path that is not text: a damaged file)."""
+    if not isinstance(path, str):
+        return None
+    m = PATH_RE.match(path.strip().strip("/"))
     return (m.group(1), m.group(2), m.group(3)) if m else None
 
 

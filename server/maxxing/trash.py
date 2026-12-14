@@ -566,8 +566,9 @@ def purge_old(days: int = KEEP_DAYS) -> int:
 def trash_session(sid: str) -> Path:
     """Move one session (meta + log) into the trash, restorable from Settings -> Trash."""
     from .sessions import store
+    from .sessions.service import _text
     meta = store.read(sid) or {}
-    slug = re.sub(r"[^a-z0-9]+", "-", (meta.get("title") or "session").lower()).strip("-")[:40] or "session"
+    slug = re.sub(r"[^a-z0-9]+", "-", (_text(meta.get("title")) or "session").lower()).strip("-")[:40] or "session"
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = f"{stamp}-session-{slug}"
     dest, n = trash_dir() / base, 1
@@ -589,7 +590,8 @@ def trash_session(sid: str) -> Path:
         moved: list[tuple[Path, Path]] = []
         try:
             config.write_json(sidecar, {"original": sid, "at": time.time(), "kind": "session",
-                                        "title": meta.get("title") or "Session", "path": meta.get("path") or ""})
+                                        "title": _text(meta.get("title")) or "Session",
+                                        "path": _text(meta.get("path"))})
             dest.mkdir(parents=True)
             for ext in (".json", ".log"):
                 src = store._path(sid, ext)                 # noqa: SLF001 - same package family

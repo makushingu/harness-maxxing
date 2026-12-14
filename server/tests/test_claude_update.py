@@ -120,6 +120,12 @@ def test_busy_server_waits(fake):
     assert cu.tick() == "updated" and fake["calls"] == 1
 
 
+def test_busy_reason_survives_a_damaged_finished_at(fake):
+    sid = _session(finished_ago=3600)
+    store.update(sid, finished_at="yesterday")
+    assert cu.busy_reason() is None
+
+
 def test_queued_message_or_cron_keeps_it_waiting(fake, monkeypatch):
     sid = _session(finished_ago=3600)
     store.update(sid, queue=[{"text": "next"}])

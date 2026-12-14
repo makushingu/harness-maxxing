@@ -13,13 +13,27 @@ const MAX_MS = 5500 // a long sentence is not a wake phrase (the server takes at
 
 export type WakeHit = { rest: string }
 
-let owner: symbol | null = null // the one listener of the page
+let owner: WakeListener | null = null // the one listener of the page
 const waiting: WakeListener[] = [] // refused by start(), in order: the next owner when it stops
+let calls = 0 // calls running on this page (any column): no listener meanwhile
 
-/** The microphone is free again: the first listener still waiting takes it. */
+/** The microphone is free again: the first listener still waiting takes it (none during a call). */
 function handOver() {
+  if (calls) return
   const next = waiting.shift()
   if (next) void next.start().catch((e: unknown) => next.fail(e instanceof Error ? e.message : String(e)))
+}
+
+/** A call starts (in any column): the listener of the page lets the microphone go and waits for releaseWake(). */
+export function holdWake() {
+  calls++
+  owner?.pause()
+}
+
+/** That call ended: the first listener waiting listens again once no call is left. */
+export function releaseWake() {
+  if (calls > 0) calls--
+  if (!owner) handOver()
 }
 
 export class WakeListener {
@@ -32,7 +46,7 @@ export class WakeListener {
   private floor = 0.02
   private recStart = 0
   private lastLoud = 0
-  private readonly id = Symbol('wake')
+  private gen = 0 // bumped by pause(): a microphone granted after it is let go
 
   constructor(
     private language: string | undefined,
@@ -43,23 +57,42 @@ export class WakeListener {
   /** Starts listening when no other listener of this page does; false otherwise. */
   async start(): Promise<boolean> {
     if (this.closed) return false
-    if (owner && owner !== this.id) {
+    if ((owner && owner !== this) || calls) {
       if (!waiting.includes(this)) waiting.push(this)
       return false
     }
-    owner = this.id
+    owner = this
+    const mine = ++this.gen
+    let cap: Capture
     try {
-      this.cap = await startCapture((pcm, level) => this.frame(pcm, level))
+      cap = await startCapture((pcm, level) => this.frame(pcm, level))
     } catch (e) {
       // stopped while the microphone was being asked for: stop() already handed it over to the next one
-      if (owner === this.id) {
+      if (owner === this) {
         owner = null
         handOver()
       }
       throw e
     }
+    if (mine !== this.gen) {
+      cap.stop() // a call started meanwhile: pause() put it back in line
+      return false
+    }
+    this.cap = cap
     if (this.closed) this.stop()
     return true
+  }
+
+  /** A call started: the microphone is let go, first in line to listen again when the call ends. */
+  pause() {
+    this.gen++
+    this.cap?.stop()
+    this.cap = null
+    this.rec = null
+    this.preroll = []
+    this.above = 0
+    if (owner === this) owner = null
+    if (!this.closed && !waiting.includes(this)) waiting.unshift(this)
   }
 
   stop() {
@@ -68,7 +101,7 @@ export class WakeListener {
     this.cap = null
     const i = waiting.indexOf(this)
     if (i >= 0) waiting.splice(i, 1)
-    if (owner === this.id) {
+    if (owner === this) {
       owner = null
       handOver()
     }
@@ -130,7 +163,7 @@ export class WakeListener {
         return
       }
       const j = (await r.json()) as { heard: boolean; rest?: string }
-      if (j.heard && !this.closed) this.onWake({ rest: j.rest || '' })
+      if (j.heard && !this.closed && !calls) this.onWake({ rest: j.rest || '' })
     } catch {
       /* offline a moment: the next burst tries again */
     } finally {

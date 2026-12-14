@@ -164,7 +164,7 @@ def busy_reason(now: float | None = None) -> str | None:
             return "a turn is running"
         if s["queue"] and s["state"] != "error":
             return "a message is waiting"
-        last_end = max(last_end, float(m.get("finished_at") or 0))
+        last_end = max(last_end, service._num(m.get("finished_at")))  # noqa: SLF001
     if aside._busy:
         return "a side question is running"
     try:
