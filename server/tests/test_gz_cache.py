@@ -37,3 +37,26 @@ def test_gzipped_cache_is_safe_across_threads(tmp_path: Path, monkeypatch):
     finally:
         sys.setswitchinterval(old)
     assert not errors, errors[0]
+
+
+def test_gzipped_cache_holds_the_emoji_data_and_index(tmp_path: Path, monkeypatch):
+    """8 languages x 2 emoji files + index.html = 17 entries: none is compressed twice."""
+    monkeypatch.setattr(app, "_gz_cache", {})
+    calls: list[int] = []
+    real = app.gzip.compress
+    monkeypatch.setattr(app.gzip, "compress", lambda data, level=9: calls.append(1) or real(data, level))
+    emoji = []
+    for lang in ("de", "en", "es", "fr", "it", "ja", "pt", "zh"):
+        for name in ("data.json", "messages.json"):
+            f = tmp_path / "emojibase" / lang / name
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("{}")
+            emoji.append(f)
+    index = tmp_path / "index.html"
+    index.write_text("<!doctype html>")
+    for f in [*emoji, index]:
+        assert app._gzipped(f) is not None
+    assert len(calls) == 17
+    assert app._gzipped(emoji[0]) is not None
+    assert app._gzipped(index) is not None
+    assert len(calls) == 17

@@ -245,6 +245,9 @@ _PWA_TYPES = {
 
 _gz_cache: dict[tuple, bytes] = {}
 _gz_lock = threading.Lock()
+# index.html + the emoji data (data.json and messages.json for each of the 8 interface languages: 17 files) must
+# all fit, or every request past the 16th clears the cache and the ~765 kB files are compressed again and again
+_GZ_MAX = 32
 
 
 def _gzipped(f: Path) -> tuple[bytes, str] | None:
@@ -261,7 +264,7 @@ def _gzipped(f: Path) -> tuple[bytes, str] | None:
         with _gz_lock:
             for k in [k for k in _gz_cache if k[0] == key[0]]:   # the older version of that file
                 _gz_cache.pop(k, None)
-            if len(_gz_cache) >= 16:
+            if len(_gz_cache) >= _GZ_MAX:
                 _gz_cache.clear()
             _gz_cache[key] = body
     return body, '"%s-gz"' % hashlib.md5(f"{st.st_mtime_ns}-{st.st_size}".encode()).hexdigest()
