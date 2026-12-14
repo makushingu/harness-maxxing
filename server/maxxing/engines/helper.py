@@ -804,8 +804,13 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     d = eng.home() / "npm"
     d.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PATH": f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}    # npm runs `node`
-    p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
-                        "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
+    try:
+        p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
+                            "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
+    except subprocess.TimeoutExpired:
+        return False, "npm install did not finish in 15 min"
+    except OSError as e:
+        return False, f"npm install could not run: {e}"[:800]
     if p.returncode or not eng.binary():
         return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
     return True, version

@@ -1011,3 +1011,23 @@ def test_an_engine_download_installs_node_when_the_server_has_none(mx, monkeypat
     eng = types.SimpleNamespace(LABEL="Acme", home=lambda: tmp_path / "home", binary=lambda: "/bin/true")
     assert helper.npm_install(eng, "acme@1.0.0", "1.0.0") == (True, "1.0.0")
     assert asked == [["node"]] and helper.node() == str(fake / "node")
+
+
+def test_an_npm_install_that_hangs_or_cannot_run_is_a_message(mx, monkeypatch, tmp_path):
+    """npm stuck on the network (15 min) or impossible to run: (False, why), never an exception (a 500, a trace)."""
+    import subprocess
+    import types
+    from maxxing.engines import helper
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name in ("node", "npm"):
+        (bin_ / name).write_text("#!/bin/sh\nexit 0\n")
+        (bin_ / name).chmod(0o755)
+    monkeypatch.setattr(helper, "node", lambda install=True: str(bin_ / "node"))
+    eng = types.SimpleNamespace(LABEL="Acme", home=lambda: tmp_path / "home", binary=lambda: None)
+    for err in (subprocess.TimeoutExpired(["npm"], 900), PermissionError(13, "Permission denied")):
+        def run(*a, err=err, **k):
+            raise err
+        monkeypatch.setattr(subprocess, "run", run)
+        ok, why = helper.npm_install(eng, "acme@1.0.0", "1.0.0")
+        assert ok is False and why
