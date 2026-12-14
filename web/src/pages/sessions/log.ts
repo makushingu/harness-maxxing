@@ -20,7 +20,7 @@ type Ev<T extends SessionEvent['type']> = Extract<SessionEvent, { type: T }>
 
 export type Item =
   | { kind: 'user'; key: string; ev: Ev<'user'>; /** Voice message sent directly: its transcript once it came. */ heard?: Ev<'voice_text'>; /** The turn it started changed repositories (its number: "Revert to before this message"). */ changed?: number }
-  | { kind: 'request'; key: string; ev: Ev<'user'> } // system-sourced prompt (compact / handoff summary)
+  | { kind: 'request'; key: string; ev: Ev<'user'>; /** The summary Claude wrote for it: folded into the request, never shown as the last answer. */ summary?: string } // system-sourced prompt (compact / handoff summary)
   | { kind: 'assistant'; key: string; ev: Ev<'assistant'> }
   | { kind: 'thinking'; key: string; ev: Ev<'thinking'> }
   | { kind: 'tool'; key: string; use: Ev<'tool_use'>; result: Ev<'tool_result'> | null; /** The background work it started. */ task?: Task }
@@ -185,9 +185,22 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
       case 'task':
         setTask(mergeTask(tasks[ev.id], ev))
         break
-      case 'assistant':
-        items.push({ kind: 'assistant', key, ev })
+      case 'assistant': {
+        // The answer of a summary turn (compaction, handoff) folds into its request: the answer before it stays the last one.
+        let req = -1
+        for (let i = items.length - 1; i >= 0; i--) {
+          const k = items[i].kind
+          if (k === 'user') break
+          if (k === 'request') {
+            req = i
+            break
+          }
+        }
+        const r = req >= 0 ? items[req] : undefined
+        if (r?.kind === 'request' && !ev.error) items[req] = { ...r, summary: [r.summary, ev.text].filter(Boolean).join('\n\n') }
+        else items.push({ kind: 'assistant', key, ev })
         break
+      }
       case 'thinking':
         items.push({ kind: 'thinking', key, ev })
         break

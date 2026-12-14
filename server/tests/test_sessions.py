@@ -860,6 +860,9 @@ def test_auto_compact_after_a_big_context(client, topic, mx):
     evs = all_events(client, s["id"])
     notes = [e["text"] for e in evs if e["type"] == "note"]
     assert any("150k tokens" in n for n in notes) and any(n.startswith("Context compacted") for n in notes)
+    said = [e["text"] for e in evs if e["type"] == "assistant"]
+    assert said[-1].startswith("Summary:")             # the preview keeps the real answer, not the summary
+    assert s2["last_text"] and s2["last_text"] in said[:-1]
     meta = store.read(s["id"])
     assert meta["csid"] != s["id"] and meta["seed"] and (meta["context_tokens"] or 0) < 100000   # the gauge starts again
     time.sleep(1)

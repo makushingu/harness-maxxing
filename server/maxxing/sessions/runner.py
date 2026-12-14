@@ -1529,7 +1529,8 @@ class Runner:
                 cw = store.context_window_of(res, a.real_model)
                 if cw:
                     m["context_window"] = cw
-            if a.final_text.strip():
+            # a summary turn (compaction, handoff) keeps the preview of the last real answer
+            if a.final_text.strip() and (item.get("kind") or "user") not in ("compact", "handoff"):
                 m["last_text"] = a.final_text.strip()[:200]
             m["error"] = err
             m["updated"] = m["finished_at"] = time.time()
