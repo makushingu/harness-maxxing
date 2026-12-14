@@ -262,6 +262,22 @@ async def speak(body: SpeakIn):
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+class SummaryIn(BaseModel):
+    text: str = Field(max_length=100_000)            # an answer (Markdown)
+
+
+@router.post("/summary")
+async def summary(body: SummaryIn):
+    """The few sentences the ▶ Listen button of an answer reads (then POSTed to /speak): {summary, cached, short}."""
+    from .. import voice_summary
+    if not voice.settings()["listen"]:
+        raise HTTPException(403, detail={"error": "listen_off", "message": "Reading answers aloud is off"})
+    try:
+        return await asyncio.to_thread(voice_summary.summarize, body.text)
+    except VoiceError as e:
+        raise _http(e) from None
+
+
 @router.get("/said/{name}")
 async def said(name: str):
     from fastapi.responses import FileResponse
