@@ -819,7 +819,8 @@ def _has_role(path: str) -> bool:
 
 def manager_turn(meta: dict | None) -> bool:
     """A turn of the owner's conversation with its agent (set by fire on the session it starts, never by the turn)."""
-    env = (meta or {}).get("env") or {}
+    env = (meta or {}).get("env")
+    env = env if isinstance(env, dict) else {}
     return env.get("MAXXING_AGENT_CHAT") == "1" and not env.get("MAXXING_AGENT_OUTSIDE") \
         and not env.get("MAXXING_AGENT_GROUP")
 
