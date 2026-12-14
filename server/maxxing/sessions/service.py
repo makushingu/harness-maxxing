@@ -180,12 +180,22 @@ def _num(v: object) -> float:
     return f if math.isfinite(f) else 0.0
 
 
+def _list(v: object) -> list:
+    """A list from a session file that may have been edited by hand (anything else -> [])."""
+    return v if isinstance(v, list) else []
+
+
+def _text(v: object) -> str:
+    """A text from a session file that may have been edited by hand (anything else -> "")."""
+    return v if isinstance(v, str) else ""
+
+
 def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
     """Internal meta -> API.md Session. exits_waiting: browser/exits.waiting_by_session() when the caller turns many
     metas (one read of the waiting turns for the whole list)."""
     m = _effective(meta)
     finished, seen = _num(m.get("finished_at")), _num(m.get("seen_at"))
-    return {"id": m["id"], "title": m.get("title") or "Untitled", "path": m.get("path") or "",
+    return {"id": m["id"], "title": m.get("title") or "Untitled", "path": _text(m.get("path")),
             "state": m.get("state") or "idle", "queue": _waiting(m), "queue_items": _queue_preview(m), "sent_items": _sent_preview(m),
             "created": m.get("created"), "updated": m.get("updated") or m.get("created"),
             "turns": int(_num(m.get("turns"))), "cost_usd": round(_num(m.get("cost_usd")), 4),
@@ -197,7 +207,7 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
             "last_text": m.get("last_text") or "", "error": m.get("error") or None,
             "plan_mode": bool(m.get("plan_mode")), "plan_ready": bool(m.get("plan_ready")),
             "permission_mode": m.get("permission_mode") or "", "approvals": _approvals_waiting(m["id"]),
-            "code_repos": [r for r in (m.get("code_repos") or []) if isinstance(r, str)],
+            "code_repos": [r for r in _list(m.get("code_repos")) if isinstance(r, str)],
             "worktree": _worktree_public(m),
             "browser_asks": _browser_waiting(m["id"]),
             "browser_exit": _exit_waiting(m["id"]) if exits_waiting is None else exits_waiting.get(m["id"]),
@@ -207,7 +217,7 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
 
 def _own_compact(m: dict) -> int | None:
     """A session with its own compaction threshold (Jarvis's conversation: config.session_config), else None."""
-    if (m.get("path") or "").strip("/") != config.JARVIS_PATH:
+    if _text(m.get("path")).strip("/") != config.JARVIS_PATH:
         return None
     cfg = config.load_config()
     own = config.session_config(cfg, m.get("path"))
@@ -221,7 +231,7 @@ def _worktree_public(m: dict) -> dict | None:
         return None
     return {**{k: wt.get(k) for k in ("path", "repo", "branch", "base", "pr", "kept_branch", "port")},
             "removed": bool(wt.get("removed")),
-            "preparing": (wt.get("prepare") or {}).get("state") == "running"}
+            "preparing": isinstance(wt.get("prepare"), dict) and wt["prepare"].get("state") == "running"}
 
 
 def _browser_waiting(sid: str) -> int:
@@ -293,7 +303,10 @@ def list_sessions(path: str | None = None, archived: bool | None = None) -> list
             continue
         if archived is not None and bool(m.get("archived")) != archived:
             continue
-        out.append(public(m, waiting))
+        try:                                            # one damaged file (a field of the wrong type): that session
+            out.append(public(m, waiting))              # is left out, never the whole list in a 500
+        except Exception:  # noqa: BLE001
+            log.exception("session %s left out of the list: unreadable metadata", sid)
     return sorted(out, key=lambda s: _num(s.get("updated")), reverse=True)  # a hand-edited "yesterday": 0
 
 
