@@ -259,6 +259,13 @@ def clean_backend(url: str) -> str:
     u = (url or "").strip().rstrip("/")
     if not u.startswith(("http://", "https://")) or len(u) > 300 or any(c in u for c in " \t\r\n\"'<>"):
         raise ValueError("bad_url")
+    from urllib.parse import urlsplit
+    try:
+        host = urlsplit(u).hostname
+    except ValueError:
+        host = None
+    if not host:                             # http:///x: saved, then never reachable
+        raise ValueError("bad_url")
     if u.endswith("/v1"):
         u = u[:-3]
     return u

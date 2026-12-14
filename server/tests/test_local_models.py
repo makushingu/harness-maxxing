@@ -340,6 +340,12 @@ def test_an_engine_saved_before_the_public_url_pointed_at_it_does_not_block_remo
     assert on.put("/api/local-models/backends", json={"urls": ["https://box.example.net/x"]}).status_code == 400
 
 
+def test_an_engine_address_without_a_host_is_refused(on):
+    for url in ("http:///x", "https://", "http://:9"):
+        assert on.put("/api/local-models/backends", json={"urls": [url]}).status_code == 400, url
+    assert lm.backends() == []
+
+
 def test_the_page_says_what_each_model_does(on, localai):
     s = on.get("/api/local-models").json()
     kinds = {m["id"]: m["kind"] for m in s["models"] if m["server"] != "harness"}
