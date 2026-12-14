@@ -556,3 +556,17 @@ def test_undo_of_a_skill_never_follows_its_folder_swapped_for_a_link(mx):
     with pytest.raises(ValueError):
         mr.write_skill(T, {"name": "x", "steps": ["b"]})
     assert (victim / "SKILL.md").read_text() == "mine\n"
+
+
+def test_sessions_with_damaged_dates_do_not_stop_the_daily_reads(client, topic, model):
+    good, bad = _worked(T, 4), {}
+    for field in ("updated", "created", "turns"):
+        bad[field] = _worked(T, 4)
+        bad[field][field] = "yesterday"
+        config.write_json(store.meta_path(bad[field]["id"]), bad[field])
+    assert sorted(x[0] for x in mr._reviewable()) == sorted([good["id"], bad["created"]["id"]])
+    for _ in range(3):
+        _session(T)
+    assert [p for p, _ in mr._learnable()] == [T]
+    model.answers = [{"skills": [], "rules": []}]
+    assert "skills" in mr.learn(T)

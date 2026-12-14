@@ -491,10 +491,11 @@ def _ask(system: str, payload: str, model: str) -> tuple[dict, float, str]:
 def learn(path: str, model: str = "haiku") -> dict:
     """The recent sessions of one workspace folder -> {"skills": [...], "rules": [...], "cost"} (nothing written)."""
     from .sessions import store
+    from .sessions.service import _num as num
     path = path.strip("/")
     metas = [m for m in (store.read(i) for i in store.list_ids()) if m and str(m.get("path") or "").strip("/") == path]
-    metas.sort(key=lambda m: m.get("created") or 0)
-    blocks = [f"=== SESSION {n} ({time.strftime('%Y-%m-%d', time.localtime(m.get('created') or 0))}) ===\n"
+    metas.sort(key=lambda m: num(m.get("created")))
+    blocks = [f"=== SESSION {n} ({time.strftime('%Y-%m-%d', time.localtime(num(m.get('created'))))}) ===\n"
               + transcript(m["id"], actions=True)[:LEARN_CHARS] for n, m in enumerate(metas[-LEARN_SESSIONS:], 1)]
     if len(blocks) < 2:
         return {"skills": [], "rules": [], "cost": 0.0, "sessions": len(blocks)}
@@ -669,11 +670,12 @@ def after_run(session: dict) -> list[dict]:
 def _learnable() -> list[tuple[str, float]]:
     """(topic path, its newest session) for the topics with enough recent sessions and a new one since the last look."""
     from .sessions import store
+    from .sessions.service import _num as num
     seen = _seen(_data(), "learned")
     since, by = time.time() - LEARN_DAYS * 86400, {}
     for i in store.list_ids():
         m = store.read(i) or {}
-        p, at = str(m.get("path") or "").strip("/"), float(m.get("created") or 0)
+        p, at = str(m.get("path") or "").strip("/"), num(m.get("created"))
         if at >= since and len(Path(p).parts) == 4 and p.startswith("projects/") and m.get("source") != "agent" \
                 and not m.get("cron"):
             by.setdefault(p, []).append(at)
@@ -686,10 +688,11 @@ def _reviewable() -> list[tuple[str, int, str]]:
     read, quiet now. Agent runs (read after each run) and scheduled jobs are not the owner's."""
     from . import agents
     from .sessions import store
+    from .sessions.service import _num as num
     seen, now, out = _seen(_data(), "reviewed"), time.time(), []
     for i in store.list_ids():
         m = store.read(i) or {}
-        turns, at, path = int(m.get("turns") or 0), float(m.get("updated") or 0), str(m.get("path") or "")
+        turns, at, path = int(num(m.get("turns"))), num(m.get("updated")), str(m.get("path") or "")
         if turns - int(seen.get(i) or 0) >= REVIEW_TURNS and now - REVIEW_DAYS * 86400 <= at <= now - REVIEW_IDLE_S \
                 and m.get("state") != "running" and m.get("source") not in ("agent", "cron") and not m.get("cron") \
                 and not agents.is_agent_path(path):
