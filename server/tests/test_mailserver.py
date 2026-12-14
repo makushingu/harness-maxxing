@@ -539,6 +539,24 @@ def test_an_alias_never_reaches_itself_through_an_extension(ms):
     assert e.value.code == "invalid"
 
 
+def test_a_target_ending_with_a_dot_is_checked_like_the_others(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    with pytest.raises(store.MailServerError) as e:                        # Postfix drops the dot: it is ours
+        store.set_alias("a@example.com", ["ghost@example.com."])
+    assert e.value.code == "not_found"
+    store.set_alias("a@example.com", ["ann@example.com"])
+    store.set_alias("b@example.com", ["a@example.com."])
+    assert {a["source"]: a["targets"] for a in store.list_aliases()}["b@example.com"] == ["a@example.com"]
+    with pytest.raises(store.MailServerError) as e:
+        store.set_alias("a@example.com", ["b@example.com."])                # a -> b -> a
+    assert e.value.code == "invalid"
+    store.set_alias("x@example.com", ["bob@example.com."])
+    store.remove_mailbox("bob@example.com")
+    assert "x@example.com" not in [a["source"] for a in store.list_aliases()] and _dangling() == []
+
+
 def _dangling() -> list[str]:
     """Alias targets on a domain of this server that are neither a mailbox nor an alias (nor their + form)."""
     hosted = {d["name"] for d in store.list_domains()}

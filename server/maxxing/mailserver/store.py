@@ -160,7 +160,7 @@ def clean_address(a: str) -> tuple[str, str, str]:
 
 
 def clean_email(a: str) -> str:
-    a = (a or "").strip()
+    a = (a or "").strip().rstrip(".")                     # ann@example.com. is ann@example.com (Postfix drops the dot)
     if not EMAIL_RE.fullmatch(a) or any(ch in a for ch in "\r\n,;"):
         raise MailServerError("invalid", f"not an e-mail address: {a!r}")
     return a.lower()
