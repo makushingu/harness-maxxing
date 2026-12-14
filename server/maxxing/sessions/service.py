@@ -200,12 +200,13 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
             "created": _num(m.get("created")) or None,
             "updated": _num(m.get("updated") or m.get("created")) or None,
             "turns": int(_num(m.get("turns"))), "cost_usd": round(_num(m.get("cost_usd")), 4),
-            "model": _text(m.get("model")), "effort": _text(m.get("effort")), "real_model": m.get("real_model") or None,
-            "context_tokens": m.get("context_tokens"), "context_window": _context_window(m),
+            "model": _text(m.get("model")), "effort": _text(m.get("effort")), "real_model": _text(m.get("real_model")) or None,
+            "context_tokens": ct if type(ct := m.get("context_tokens")) in (int, float) and math.isfinite(ct) else None,
+            "context_window": _context_window(m),
             "archived": bool(m.get("archived")), "favorite": bool(m.get("favorite")),
-            "notify": bool(m.get("notify")), "push": m.get("push") is not False, "source": m.get("source") or "web", "cron": bool(m.get("cron")),
+            "notify": bool(m.get("notify")), "push": m.get("push") is not False, "source": _text(m.get("source")) or "web", "cron": bool(m.get("cron")),
             "unread": (bool(finished) and finished > seen or bool(m.get("marked_unread"))) and m.get("state") != "running",
-            "last_text": _text(m.get("last_text")), "error": m.get("error") or None,
+            "last_text": _text(m.get("last_text")), "error": _text(m.get("error")) or None,
             "plan_mode": bool(m.get("plan_mode")), "plan_ready": bool(m.get("plan_ready")),
             "permission_mode": _text(m.get("permission_mode")), "approvals": _approvals_waiting(m["id"]),
             "code_repos": [r for r in _list(m.get("code_repos")) if isinstance(r, str)],
@@ -265,20 +266,21 @@ _no_window: set[str] = set()      # sessions whose log names no window (do not r
 def _context_window(m: dict) -> int | None:
     """Window of the session's model. Sessions older than this field are filled once from the last
     result of their log."""
-    cw = m.get("context_window")
+    cw = store._window(m.get("context_window"))        # noqa: SLF001 - a damaged value (text, inf) is no window
     if cw or not m.get("turns") or m["id"] in _no_window or m.get("state") == "running":
         return cw or None
     ev = journal.last(m["id"], "result", tail=256 * 1024)
     found = None
     if ev:
         store.record_windows(ev.get("windows"))
-        found = store.context_window_of(ev, m.get("real_model"))
+        found = store.context_window_of(ev, _text(m.get("real_model")))
     if not found:
         _no_window.add(m["id"])
         return None
     try:
         with store.edit(m["id"]) as cur:
-            cur.setdefault("context_window", found)
+            if not store._window(cur.get("context_window")):     # noqa: SLF001 - absent or damaged: repaired
+                cur["context_window"] = found
     except (KeyError, OSError):
         pass
     return found
