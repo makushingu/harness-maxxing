@@ -7,8 +7,20 @@ export type Capture = { stop: () => void; stream: MediaStream; rate: number }
 
 export async function startCapture(onFrame: (pcm: Int16Array, level: number) => void, stream?: MediaStream): Promise<Capture> {
   const s = stream || (await openMic())
+  const made: { ctx?: AudioContext } = {}
+  try {
+    return await wire(s, !stream, onFrame, made)
+  } catch (e) {
+    // the audio setup failed after the permission (one AudioContext too many...): the microphone opened here is not left on
+    if (!stream) s.getTracks().forEach((t) => t.stop())
+    void made.ctx?.close().catch(() => {})
+    throw e
+  }
+}
+
+async function wire(s: MediaStream, own: boolean, onFrame: (pcm: Int16Array, level: number) => void, made: { ctx?: AudioContext }): Promise<Capture> {
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-  const ctx = new AC()
+  const ctx = (made.ctx = new AC())
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
   const src = ctx.createMediaStreamSource(s)
   const node = ctx.createScriptProcessor(2048, 1, 1)
@@ -51,7 +63,7 @@ export async function startCapture(onFrame: (pcm: Int16Array, level: number) => 
       } catch {
         /* already */
       }
-      if (!stream) s.getTracks().forEach((t) => t.stop())
+      if (own) s.getTracks().forEach((t) => t.stop())
       void ctx.close().catch(() => {})
     },
   }

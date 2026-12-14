@@ -1967,3 +1967,34 @@ def test_no_wake_word_listens_in_another_column_during_a_call(tmp_path):
     assert json.loads(r.stdout) == [True, False, 0, 1, 0, 1]
     call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
     assert "holdWake()" in call and "releaseWake()" in call
+
+
+def test_a_failed_audio_setup_after_the_microphone_permission_turns_the_microphone_off(tmp_path):
+    """One AudioContext too many after getUserMedia was granted: the tracks stayed live (browser mic light on)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "features" / "voice" / "call" / "capture.ts").read_text(encoding="utf-8")
+    assert "from '../mic'" in src
+    (tmp_path / "capture.ts").write_text(src.replace("from '../mic'", "from './mic.ts'"), encoding="utf-8")
+    (tmp_path / "mic.ts").write_text(
+        "export const tracks: { live: boolean; stop: () => void }[] = []\n"
+        "export async function openMic() {\n"
+        "  const t = { live: true, stop() { t.live = false } }; tracks.push(t)\n"
+        "  return { getTracks: () => [t] }\n"
+        "}\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text(
+        "import { startCapture } from './capture.ts'\nimport { tracks } from './mic.ts'\n"
+        "let closed = 0\n"
+        "globalThis.window = { AudioContext: class { state = 'running'; sampleRate = 48000\n"
+        "  createMediaStreamSource() { return {} }\n"
+        "  createScriptProcessor() { throw new Error('NotSupportedError') }\n"
+        "  close() { closed++; return Promise.resolve() } } }\n"
+        "const err = await startCapture(() => {}).then(() => 'started', (e) => e.message)\n"
+        "console.log(JSON.stringify([err, tracks.filter((t) => t.live).length, closed]))\n", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == ["NotSupportedError", 0, 1]
