@@ -1691,6 +1691,19 @@ def test_alt_with_a_symbol_off_a_mac_stays_a_shortcut_on_a_driven_computer(tmp_p
                    {"a": "type", "text": "@"}, {"a": "type", "text": "."}]
 
 
+def test_ctrl_alt_with_a_symbol_without_the_altgraph_state_is_typed_on_a_driven_computer(tmp_path):
+    # left Ctrl+Alt used as AltGr (or a remote desktop) reports no AltGraph: "@" went out as the shortcut "ctrl+alt+@"
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "keys.ts", """
+        const k = (key, o = {}) => m.keyInput({ key, ctrlKey: true, altKey: true, metaKey: false, shiftKey: false,
+                                                 getModifierState: () => false, ...o }, false)
+        return [k('@', { code: 'Digit0' }), k('€', { code: 'KeyE' }), k('€'), k('{', { code: 'Digit7' }),
+                k('-', { code: 'Minus' }), k('t', { code: 'KeyT' }), k('5', { code: 'Digit5' }),
+                k('.', { code: 'Period', ctrlKey: false })]""")
+    assert out == [{"a": "type", "text": "@"}, {"a": "type", "text": "€"}, {"a": "type", "text": "€"},
+                   {"a": "type", "text": "{"}, {"a": "key", "keys": "ctrl+alt+-"}, {"a": "key", "keys": "ctrl+alt+t"},
+                   {"a": "key", "keys": "ctrl+alt+5"}, {"a": "key", "keys": "alt+."}]
+
+
 def test_asking_about_removed_then_added_diff_lines_quotes_a_range_of_one_numbering(tmp_path):
     # removed lines 40-49 then added 30-31 were quoted as "file:40-31"
     out = _run_ts(tmp_path, WEB / "features" / "code" / "lineRange.ts", """
