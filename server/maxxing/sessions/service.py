@@ -814,8 +814,8 @@ def inject(sid: str) -> dict:
     right after, in the same process. When the runner cannot write it (no stream-json input, the turn just ended),
     the message simply stays queued and runs after the turn, as before - never lost, never sent twice.
     `reason` when nothing was done: idle (no turn running / nothing queued), unsupported (a runner from before this
-    feature), summary (a compact / hand-off summary runs), voice / plan (voice messages and plan approvals run as
-    their own turn: steer or wait). -> {injected: bool, reason, session}"""
+    feature), summary (a compact / hand-off summary, or the seed turn of a continuation, runs), voice / plan (voice
+    messages and plan approvals run as their own turn: steer or wait). -> {injected: bool, reason, session}"""
     _require(sid)
     with store.edit(sid) as m:
         idx, q = _user_items(m)
@@ -825,7 +825,7 @@ def inject(sid: str) -> dict:
             reason = "idle"
         elif "inject" not in (m.get("runner_caps") or []) or not turn:
             reason = "unsupported"
-        elif m.get("turn_kind") in ("compact", "handoff"):
+        elif m.get("turn_kind") in ("compact", "handoff", "seed"):
             reason = "summary"
         elif any(x.get("voice") for x in mine):
             reason = "voice"
@@ -849,7 +849,7 @@ def steer(sid: str) -> dict:
     is cut short (SIGUSR1: the runner ends it and continues with the head of the queue in the same Claude
     thread, so nothing is lost); the prompt tells Claude it was interrupted and should go on with it.
     The turn targeted is recorded (steer_turn = turn_id) so a late signal never hits another turn; a
-    compact / handoff turn is not interrupted (the message just runs right after it).
+    compact / handoff / seed turn is not interrupted (the message just runs right after it).
     -> {steered: bool, interrupted: bool, session}"""
     _require(sid)
     with store.edit(sid) as m:
@@ -861,7 +861,7 @@ def steer(sid: str) -> dict:
         m["queue"] = [merged] + [x for i, x in enumerate(q) if i not in set(idx)]
         m["updated"] = time.time()
         pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
-        interrupt = m.get("turn_kind") not in ("compact", "handoff")
+        interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")
         if interrupt and turn:
             m["steer_turn"] = turn
     if interrupt and pid and store.runner_alive(sid, store.read(sid) or {}):

@@ -110,3 +110,24 @@ def test_the_summary_survives_a_runner_dying_during_the_seed_turn(client, topic,
     assert last.count("Context carried over") == 1
     client.post(f"/api/sessions/{new['id']}/stop")       # (the summary quotes the SLOW title: a long turn)
     wait_idle(client, new["id"], 30)
+
+
+def test_a_message_sent_during_the_seed_turn_is_not_added_to_it(client, topic, mx):
+    """The seed turn ends like a summary (no preview, no notification, no reply to the messaging app): a message
+    sent meanwhile is neither injected into it nor steered into it, it runs as its own turn."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "first NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    client.patch(f"/api/sessions/{s['id']}", json={"title": "a PAUSE"})   # the seed turn quotes the title: ~1.5 s
+    new = client.post(f"/api/sessions/{s['id']}/handoff").json()
+    sid = new["id"]
+    wait_for(lambda: (lambda m: m.get("turn_kind") == "seed" and m.get("pid")
+                      and "inject" in (m.get("runner_caps") or []))(store.read(sid) or {})
+             and any(json.loads(x).get("type") == "init" for x in store.log_path(sid).read_text().splitlines() if x.strip()),
+             30, 0.02)
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "next question NOTOOL"})
+    assert service.inject(sid)["reason"] == "summary"
+    assert service.steer(sid)["interrupted"] is False
+    assert not (store.read(sid) or {}).get("steer_turn")
+    assert not any(x.get("inject") for x in store.read(sid)["queue"])
+    assert wait_idle(client, sid, 30)["turns"] == 2       # its own turn, after the seed turn
+    assert store.read(sid).get("last_text")             # ... ended like a user turn: shown in the preview

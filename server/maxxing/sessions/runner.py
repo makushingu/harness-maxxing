@@ -297,7 +297,7 @@ class Runner:
         # signal that arrives once the runner moved on (to the steered message itself, or later) is ignored.
         m = store.read(self.sid) or {}
         cur = self.current or {}
-        if not self.turn_id or m.get("steer_turn") != self.turn_id or cur.get("kind") in ("compact", "handoff"):
+        if not self.turn_id or m.get("steer_turn") != self.turn_id or cur.get("kind") in ("compact", "handoff", "seed"):
             return
         if self.voice_wait:                            # a voice message waiting for its transcript: never lost, the
             return                                     # steered message runs right after it
@@ -1255,7 +1255,7 @@ class Runner:
                 return
             ok = (head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive()
                   and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
-                  and (self.current or {}).get("kind") not in ("compact", "handoff"))
+                  and (self.current or {}).get("kind") not in ("compact", "handoff", "seed"))
             if ok:
                 ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)))
             if not ok:
