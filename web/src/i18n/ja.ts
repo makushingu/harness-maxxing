@@ -3412,6 +3412,7 @@ export const ja: Record<keyof typeof en, string> = {
   "team.toSession": "セッションへ",
   "team.copy": "コピー",
   "team.copied": "コピーしました",
+  "team.copyFailed": "コピーできませんでした",
   "team.sentTo": "「{title}」に送信しました",
   "team.placeholder": "{chat}にメッセージ",
   "team.send": "送信",

@@ -3412,6 +3412,7 @@ export const es: Record<keyof typeof en, string> = {
   "team.toSession": "A una sesión",
   "team.copy": "Copiar",
   "team.copied": "Copiado",
+  "team.copyFailed": "No se pudo copiar",
   "team.sentTo": "Enviado a «{title}»",
   "team.placeholder": "Escribir a {chat}",
   "team.send": "Enviar",

@@ -974,6 +974,22 @@ def test_a_team_link_keeps_the_closing_paren_it_opened_itself(tmp_path):
     assert "linkParts(text)" in chat and "URL_RE" not in chat
 
 
+def test_a_team_copy_the_browser_refuses_says_so(tmp_path):
+    out = _run_ts(tmp_path, TEAM_TEXT, """const seen = []
+        let unhandled = 0
+        process.on('unhandledRejection', () => { unhandled++ })
+        const refuse = { writeText: () => Promise.reject(new Error('NotAllowedError')) }
+        const accept = { writeText: () => Promise.resolve() }
+        await m.copyText('a', () => seen.push('ok'), () => seen.push('failed'), refuse)
+        await m.copyText('b', () => seen.push('ok'), () => seen.push('failed'), accept)
+        await new Promise((r) => setTimeout(r, 20))
+        return [seen, unhandled]""")
+    assert out == [["failed", "ok"], 0]
+    for name in ("Chat.tsx", "Friends.tsx"):
+        src = (WEB / "features" / "team" / name).read_text(encoding="utf-8")
+        assert "navigator.clipboard?.writeText" not in src and "t('team.copyFailed')" in src
+
+
 def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts", r"""const cut = ('a'.repeat(5999) + '😀').slice(0, 6000)
         const ok = (s) => { try { encodeURIComponent(s); return true } catch { return false } }

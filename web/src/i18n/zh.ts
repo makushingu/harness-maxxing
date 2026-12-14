@@ -3412,6 +3412,7 @@ export const zh: Record<keyof typeof en, string> = {
   "team.toSession": "到会话",
   "team.copy": "复制",
   "team.copied": "已复制",
+  "team.copyFailed": "无法复制",
   "team.sentTo": "已发送到“{title}”",
   "team.placeholder": "发消息给 {chat}",
   "team.send": "发送",

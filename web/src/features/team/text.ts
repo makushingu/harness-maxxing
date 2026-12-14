@@ -15,3 +15,12 @@ export function linkParts(text: string): string[] {
   }
   return parts
 }
+
+type Clip = { writeText: (s: string) => Promise<void> } | undefined
+
+/** Copy `s` to the clipboard: `ok` once copied, `failed` when the browser refuses (or has no clipboard). */
+export function copyText(s: string, ok: () => void, failed: () => void,
+  clip: Clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard): Promise<void> {
+  if (!clip) { failed(); return Promise.resolve() }
+  return clip.writeText(s).then(ok, failed)
+}
