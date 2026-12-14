@@ -521,10 +521,14 @@ class Turn:
         mine = self.eng.home() / "homes" / safe_name(self.run.tid)
         if mine.is_dir() and not mine.is_symlink():
             own.append(str(mine))
-        self.proc = sandbox.popen(self.argv(binary), self.run.box, own, self.eng.API_DOMAINS,
-                                  cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  preexec_fn=_child)
+        try:
+            self.proc = sandbox.popen(self.argv(binary), self.run.box, own, self.eng.API_DOMAINS,
+                                      cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                      preexec_fn=_child)
+        except OSError as e:                  # binary removed or not executable: the turn ends WITH a result
+            self.errors.append(f"{self.eng.LABEL} could not start: {e}"[:300])
+            return
         if self.interrupted:                  # the interrupt came while it was starting
             self.interrupt()
         try:
@@ -826,8 +830,13 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     d = eng.home() / "npm"
     d.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PATH": f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}    # npm runs `node`
-    p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
-                        "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
+    try:
+        p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
+                            "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
+    except subprocess.TimeoutExpired:
+        return False, "npm install did not finish in 15 min"
+    except OSError as e:
+        return False, f"npm install could not run: {e}"[:800]
     if p.returncode or not eng.binary():
         return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
     return True, version

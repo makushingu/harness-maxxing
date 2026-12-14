@@ -546,9 +546,9 @@ def runner_alive(sid: str, meta: dict | None = None) -> bool:
     meta = meta if meta is not None else read(sid)
     try:
         spawned = float(meta["spawned_at"]) if meta and meta.get("spawned_at") else 0.0
-    except (TypeError, ValueError):                     # a hand-edited or damaged meta: no grace, look at the lock
+    except (TypeError, ValueError, OverflowError):      # a hand-edited or damaged meta: no grace, look at the lock
         spawned = 0.0
-    if spawned and time.time() - spawned < SPAWN_GRACE_S:
+    if spawned and math.isfinite(spawned) and abs(time.time() - spawned) < SPAWN_GRACE_S:   # inf: never alive
         return True
     try:
         fd = os.open(_path(sid, ".run"), os.O_RDWR)    # no file: nobody holds it (not created just to look)

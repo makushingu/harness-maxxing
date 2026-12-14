@@ -375,12 +375,19 @@ def _revert(sid: str, n: int) -> dict:
             missing.append(root)
     if not found:
         raise GitError(404, "repo_not_found", "the repositories this message changed are gone")
+    failed: list[dict] = []
     for root, pre, repo in found:
-        res = codediff.restore(repo, pre)
+        try:                                           # one failing (photo pruned, git timeout): the others put
+            res = codediff.restore(repo, pre)          # back keep their undo
+        except GitError as e:
+            if not out and len(failed) == len(found) - 1:
+                raise                                  # nothing was changed anywhere: the error itself
+            failed.append({"root": root, "error": e.code, "message": e.message})
+            continue
         head = codediff.head_sha(repo)
         moved = head and _commit_of(repo, pre) and head != _commit_of(repo, pre)
         out.append({"root": root, "name": repo.name, **res, "commits_kept": bool(moved)})
-    return {"n": n, "repos": out, "missing": missing}
+    return {"n": n, "repos": out, "missing": missing, "failed": failed}
 
 
 def _commit_of(repo: Path, photo: str) -> str | None:

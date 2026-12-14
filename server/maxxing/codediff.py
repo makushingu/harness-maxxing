@@ -471,16 +471,33 @@ def _safe_paths(repo: Path, paths: list[str]) -> list[str]:
     return out
 
 
-def _disk_names(repo: Path, a: str, b: str) -> dict[str, str]:
-    """Names git gives with U+FFFD for bytes that are not UTF-8 -> the names on disk (os.fsdecode keeps those
-    bytes, so unlink and git arguments find the file)."""
+def _disk_names(repo: Path, a: str, b: str, paths: list[str] | None) -> list[tuple[str, str | None]] | None:
+    """The entries of `numstat(repo, a, b, paths)`, in the same order, as names on disk: (path, old). git gives
+    U+FFFD for bytes that are not UTF-8 (two names can read the same), os.fsdecode keeps those bytes, so unlink
+    and git arguments find the file. Each entry is matched by its position, never by its decoded text."""
     try:
         r = subprocess.run(["git", *SAFE_GIT, "-C", str(repo), "diff", "--no-color",
-                            "--no-ext-diff", "-M", "--name-status", "-z", a, b],
-                           capture_output=True, timeout=GIT_TIMEOUT, env=_env(_filter_overrides(repo)))
+                            "--no-ext-diff", "-M", "--name-status", "-z", a, b, "--", *(paths or [])],
+                           capture_output=True, timeout=GIT_TIMEOUT, env=_env({**_LITERAL, **_filter_overrides(repo)}))
     except (OSError, ValueError, subprocess.TimeoutExpired, GitError):
-        return {}
-    return {n.decode("utf-8", "replace"): os.fsdecode(n) for n in r.stdout.split(b"\0") if not n.isascii()}
+        return None
+    out: list[tuple[str, str | None]] = []
+    parts = r.stdout.split(b"\0")
+    i = 0
+    while i < len(parts) - 1:
+        code = parts[i]
+        if not code:
+            i += 1
+            continue
+        if code[:1] in (b"R", b"C"):
+            if i + 2 >= len(parts):
+                return None
+            out.append((os.fsdecode(parts[i + 2]), os.fsdecode(parts[i + 1])))
+            i += 3
+        else:
+            out.append((os.fsdecode(parts[i + 1]), None))
+            i += 2
+    return out
 
 
 _restore_locks: dict[str, threading.Lock] = {}  # one restore at a time per repository (a double click, an undo
@@ -497,27 +514,36 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
 def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
     # two restores in the same millisecond keep their own photo
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}-{secrets.token_hex(3)}")
-    changed = numstat(repo, source, undo, _safe_paths(repo, paths) if paths else None)
-    disk = _disk_names(repo, source, undo) if any("\ufffd" in f["path"] + (f.get("old") or "")
-                                                   for f in changed) else {}
+    safe = _safe_paths(repo, paths) if paths else None
+    changed = numstat(repo, source, undo, safe)
+    names = _disk_names(repo, source, undo, safe) if any("\ufffd" in f["path"] + (f.get("old") or "")
+                                                          for f in changed) else None
+    if names is None or len(names) != len(changed):
+        names = [(f["path"], f.get("old")) for f in changed]
     restored, removed, back = [], [], []            # back: the names on disk of `restored`
-    for f in changed:
+    for f, (path, old) in zip(changed, names):
         if f["status"] == "A":                       # absent from the source: the file goes away
-            target = repo / disk.get(f["path"], f["path"])
+            target = repo / path
             if target.is_file() or target.is_symlink():
                 target.unlink(missing_ok=True)
                 removed.append(f["path"])
+        elif f["status"] == "R" and f.get("old"):   # the new name goes away, the old one comes back
+            target = repo / path
+            if target.is_symlink() or target.is_file():   # a dangling link too; a folder is left to git restore
+                target.unlink(missing_ok=True)
+            restored.append(f["old"])
+            back.append(old or f["old"])
         else:
-            if f["status"] == "R" and f.get("old"):
-                old = repo / disk.get(f["path"], f["path"])
-                if old.is_symlink() or old.is_file():   # a dangling link too; a folder is left to git restore
-                    old.unlink(missing_ok=True)
-                restored.append(f["old"])
-            else:
-                restored.append(f["path"])
-            back.append(disk.get(restored[-1], restored[-1]))
+            restored.append(f["path"])
+            back.append(path)
     if back:
-        _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, env=_LITERAL, timeout=WRITE_TIMEOUT)
+        try:
+            _git(repo, "restore", f"--source={source}", "--worktree", "--", *back, env=_LITERAL,
+                 timeout=WRITE_TIMEOUT)
+        except GitError as e:                       # files already deleted: the undo must still be answered
+            if not removed:
+                raise
+            return {"undo": undo, "restored": [], "removed": removed, "error": e.message}
     return {"undo": undo, "restored": restored, "removed": removed}
 
 

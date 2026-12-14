@@ -777,7 +777,8 @@ def agent_turn() -> dict:
     change (`env -u MAXXING_AGENT ...`); outside a unit (direct spawn, the owner's shell) the environment is all
     there is. `tampered`: an agent turn whose environment says something else (refused by check_cli)."""
     meta = turn_meta()
-    env = os.environ if meta is None else (meta.get("env") or {})
+    env = os.environ if meta is None else meta.get("env")
+    env = env if isinstance(env, dict) or env is os.environ else {}  # a damaged session file: no agent, no trace
     path = (env.get("MAXXING_AGENT") or "").strip()
     try:
         depth = max(0, int(env.get("MAXXING_AGENT_DEPTH") or 0))

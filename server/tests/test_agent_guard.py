@@ -804,3 +804,13 @@ def test_check_cli_reads_the_turn_session_once(client, topic, mx, monkeypatch):
     assert agent_guard.check_cli(["status"]) is None
     assert len(calls) == 2
     assert agent_guard.turn_meta()["id"] == sid and len(calls) == 3   # outside check_cli: read again, never cached
+
+
+@pytest.mark.parametrize("env", ["oops", ["x"], 3])
+def test_check_cli_survives_a_session_env_that_is_not_an_object(mx, monkeypatch, env):
+    """A session whose `env` is not an object (a hand-edited or damaged metadata file): the guard decides, no trace."""
+    from maxxing import agent_guard, agents
+    monkeypatch.setattr(agent_guard, "_turn_meta", lambda: {"id": "s1", "env": env})
+    agent_guard.check_cli(["engines", "list"])
+    assert agent_guard.agent_turn()["path"] == ""
+    assert agents.manager_turn({"env": env}) is False

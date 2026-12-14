@@ -588,6 +588,12 @@ class Pool:
                 await t.stop()
             t = b.turns[sid] = Turn(sid, owner)
             self._changed()
+        else:                                    # a session that stayed running (a queued message): its next turn
+            f = read_turn(sid)                   # is a new use of the browser (a hidden line comes back: `since`)
+            at = f.get("at") if f else None
+            if isinstance(at, (int, float)) and at > t.started:
+                t.started = time.time()
+                self._changed()
         t.sites = sites
         if t.child is not None and t.child.alive:
             return t

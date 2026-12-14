@@ -1348,6 +1348,46 @@ def test_a_huge_integer_counter_does_not_break_the_session_list(mx):
     assert s["turns"] == 0 and s["cost_usd"] == 0
 
 
+def _damaged_meta(**kw) -> str:
+    """A session file written by hand next to a normal one."""
+    meta = store.new_meta("", "damaged")
+    store.create(meta)
+    p = store.meta_path(meta["id"])
+    m = json.loads(p.read_text())
+    m.update(kw)
+    p.write_text(json.dumps(m).replace('"__BIG__"', "1" + "0" * 400).replace('"__INF__"', "1e999"))
+    return meta["id"]
+
+
+def test_an_updated_that_is_not_a_number_does_not_break_the_session_list(mx):
+    """"updated": "yesterday" next to numbers made the sort fail (TypeError): GET /api/sessions answered 500."""
+    ok = store.new_meta("", "ok")
+    store.create(ok)
+    bad = _damaged_meta(updated="yesterday")
+    assert [s["id"] for s in service.list_sessions()] == [ok["id"], bad]
+
+@pytest.mark.parametrize("bad", [{"path": 5}, {"code_repos": 5}, {"worktree": {"path": "/x", "prepare": "running"}}])
+def test_a_field_of_the_wrong_type_does_not_break_the_session_list(mx, bad):
+    """path not a text, code_repos not a list, worktree.prepare not an object (hand-edited file): the session is
+    listed with that field empty instead of making GET /api/sessions answer 500."""
+    ok = store.new_meta("", "ok")
+    store.create(ok)
+    sid = _damaged_meta(**bad)
+    got = {s["id"]: s for s in service.list_sessions()}
+    assert set(got) == {ok["id"], sid}
+    assert got[sid]["path"] == "" and got[sid]["code_repos"] == []
+    assert not (got[sid]["worktree"] or {}).get("preparing")
+
+@pytest.mark.parametrize("spawned", ["__BIG__", "__INF__", "time.time() + 86400"])
+def test_a_running_session_with_a_damaged_spawned_at_is_repaired(mx, spawned):
+    """spawned_at too large for a float made the session list fail (OverflowError); infinite or far in the future it
+    kept the session running with no runner forever (its queue blocked). Both are repaired like no spawned_at."""
+    ref = _damaged_meta(state="running")                  # no runner, no spawned_at: repaired to error
+    sid = _damaged_meta(state="running", spawned_at=time.time() + 86400 if spawned.startswith("time") else spawned)
+    assert {s["id"] for s in service.list_sessions()} == {ref, sid}
+    assert service.get_session(ref)["state"] == "error"
+    assert service.get_session(sid)["state"] == "error"
+
 @pytest.mark.parametrize("action", ["inject", "steer"])
 def test_inject_and_steer_survive_unreadable_pid(client, topic, action):
     """A pid that is not a number (damaged or hand-edited file) no longer makes Inject / Steer fail with a 500."""

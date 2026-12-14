@@ -183,6 +183,51 @@ def test_restore_everything_finds_names_that_are_not_utf8(repo):
     assert len(res["removed"]) == 2
 
 
+def test_restore_two_non_utf8_names_that_read_the_same(repo):
+    # b"\xff.txt" and b"\xfe.txt" both read "\ufffd.txt": a table keyed by that text put back only one of them.
+    names = [os.fsdecode(n) for n in (b"\xff.txt", b"\xfe.txt")]
+    for n in names:
+        (repo / n).write_text(f"orig {n!r}\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "bytes")
+    pre = codediff.snapshot(repo)
+    for n in names:
+        (repo / n).write_text("changed\n")
+    codediff.restore(repo, pre)
+    assert [(repo / n).read_text() for n in names] == [f"orig {n!r}\n" for n in names]
+
+
+def test_restore_a_rename_between_two_non_utf8_names(repo):
+    # The new name was deleted, then git restore was given the new name again (pathspec did not match): lost.
+    old, new = os.fsdecode(b"\xff.txt"), os.fsdecode(b"\xfe.txt")
+    (repo / old).write_text("content that is long enough for rename detection\n" * 5)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "bytes")
+    pre = codediff.snapshot(repo)
+    os.rename(repo / old, repo / new)
+    res = codediff.restore(repo, pre)
+    assert (repo / old).exists() and not (repo / new).exists()
+    codediff.restore(repo, res["undo"])
+    assert (repo / new).exists() and not (repo / old).exists()
+
+def test_a_restore_failing_after_its_deletions_still_answers_the_undo(repo, monkeypatch):
+    # git restore failed (photo pruned, timeout) after the new files were deleted: the error lost the undo.
+    pre = codediff.snapshot(repo)
+    (repo / "made.txt").write_text("work\n")
+    (repo / "keep.txt").write_text("other\n")
+    real = codediff._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("restore",):
+            raise GitError(504, "git_timeout", "git restore took more than 60 s")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(codediff, "_git", failing)
+    res = codediff.restore(repo, pre)
+    assert not (repo / "made.txt").exists() and res["error"] and res["removed"] == ["made.txt"]
+    monkeypatch.setattr(codediff, "_git", real)
+    codediff.restore(repo, res["undo"])
+    assert (repo / "made.txt").read_text() == "work\n" and (repo / "keep.txt").read_text() == "other\n"
+
 def test_a_base_branch_is_never_an_option(repo, tmp_path):
     _git(repo, "switch", "-qc", "feat/y")
     out = tmp_path / "x"
@@ -608,6 +653,30 @@ def test_revert_skips_a_repository_deleted_since_and_keeps_the_undo(repo, monkey
     codediff.restore(repo, r["undo"])
     assert (repo / "a.txt").read_text() == "user work not committed\n"
 
+
+def test_revert_failing_on_second_repo_keeps_first_undo(repo, monkeypatch):
+    # The second repository's photo was pruned: the first was already put back, then the error lost its undo.
+    from maxxing.api import code as code_api
+    other = repo.parent / "other"
+    other.mkdir()
+    _git(other, "init", "-q", "-b", "main")
+    (other / "o.txt").write_text("o\n")
+    _git(other, "add", ".")
+    _git(other, "-c", "user.name=Ann", "-c", "user.email=a@example.com", "commit", "-qm", "start")
+    pre_a = codediff.snapshot(repo)
+    entries = [{"n": 1, "repos": [{"root": str(repo), "pre": pre_a}, {"root": str(other), "pre": "0" * 40}]}]
+    monkeypatch.setattr(code_api, "_idle", lambda *a, **k: {})
+    monkeypatch.setattr(code_api, "_turn_entries", lambda sid: entries)
+    (repo / "a.txt").write_text("user work not committed\n")
+    out = code_api._revert("s1", 1)
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    [r] = out["repos"]
+    assert r["root"] == str(repo) and [f["root"] for f in out["failed"]] == [str(other)]
+    codediff.restore(repo, r["undo"])
+    assert (repo / "a.txt").read_text() == "user work not committed\n"
+    entries[0]["repos"] = entries[0]["repos"][1:]             # nothing put back anywhere: the error itself
+    with pytest.raises(GitError):
+        code_api._revert("s1", 1)
 
 def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
     # Two restores at once (a double click): both deleted the same files, the second hit FileNotFoundError (500)
