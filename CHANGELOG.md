@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Days, time and a spoken summary in every session.** A pill at the top of a conversation says the day (Today, Yesterday, or the date) and stays there as you scroll, with a separator between days; the time of each message and answer is shown under it; and a **▶** under each answer reads a few spoken sentences (what was done, what remains) in the language of the answer. It is hidden when Settings → Voice → Spoken answers → Listen item is off.
 - **A period for the usage.** Settings → Usage → Tokens now shows the period you pick: today, 3, 7, 15 or 30 days, last month, everything, or any days in a calendar (one click = one day, two clicks = a range). A click on a bar of the daily chart shows that day alone. The totals, costs, engines, the table and its CSV / JSON follow the period.
 - **Harness Link with several Harness Maxxing.** A computer or a phone can now be paired with more than one server: pairing a new one adds it instead of replacing the first. At each start Harness Link asks which one Claude should use (Enter = the last one used); on the phone, a list when the app opens and a **Switch Harness** button. `harness-link use` / `harness-link forget` pick or remove one.
 - **Italian and Portuguese.** The interface, the Telegram and messaging apps' messages, the notifications and the agent templates now also exist in Italian and Brazilian Portuguese. Pick yours in Settings → General (or on the sign-in screen).

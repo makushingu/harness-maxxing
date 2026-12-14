@@ -162,7 +162,7 @@ domain components reused by onboarding **and** settings: `ClaudeConnect`, `Claud
   not the current one; `sessions.day.*`, `fmtDate`) opens each day of the thread, and a copy of it floats at the top of the
   scroller while it moves (and 1.5 s after), showing the day of the rows at its top, as in Telegram. The day is taken in the
   workspace time zone (`settings.timezone`, `ItemContext.tz`), never the browser's.
-- **Under an answer** (`AssistantMessage`): one row, ⧉ Copy and ▶ Listen on the left (icons shown on hover, always on a phone),
+- **Under an answer** (`AssistantMessage`): one row, ⧉ Copy and ▶ Listen on the left (always visible; the time of your own messages too),
   the time of the answer (HH:MM, workspace time zone) on the right. ▶ reads a few-sentence summary (POST /api/voice/summary,
   then the Listen pipeline of `features/voice/listen.tsx`); it is hidden when Settings -> Voice -> Listen item is off.
   The right-click "Listen" of an answer still reads the whole text.

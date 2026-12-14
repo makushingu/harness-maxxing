@@ -272,6 +272,11 @@ into another app, the content arrives as plain text (a file as its path).
 
 ## What you see
 
+- **Day and time.** A pill at the top of the thread says the day of the messages you see (**Today**, **Yesterday**,
+  else the date, for example *Monday 14 December*); it stays while you scroll and a separator opens each new day. The
+  time (workspace time zone, Settings -> General) is under each message and each answer.
+- **Under an answer**: **copy** and **▶ Listen** on the left, the time on the right. ▶ reads a short summary aloud
+  (see Voice -> Listen to a summary).
 - Answers stream live (markdown, code, images). A picture from another website shows as a **Load image from …**
   button and loads only when you click it (a page Claude read cannot make the answer send data to its server);
   links to other websites open in a new tab.

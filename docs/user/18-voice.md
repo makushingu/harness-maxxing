@@ -73,7 +73,14 @@ voice is downloaded the first time a language is read (about 60 MB; the message 
   (or choose *Stop listening* in the menu again). Starting another answer stops the first.
 - Code blocks, tables and addresses are skipped, links are read as their text. Only the first 6 000 characters are read.
 - **Japanese** has no voice: the only free one forbids commercial use, so the item says so and does nothing.
-- **Settings -> Voice -> Spoken answers -> Listen item** hides the item.
+- **Settings -> Voice -> Spoken answers -> Listen item** hides the item (and the ▶ button below).
+
+## Listen to a summary
+The **▶** under an answer (next to the copy button) reads a short summary instead of the whole answer: a few sentences
+written by Haiku, in the language of the answer, saying what was done and what remains. It is the same voice and the
+same card with **Stop** as above. The summary is written once per answer and kept, so a second click starts at once.
+An answer of 300 characters or less is read as it is. A failure shows the same message as Listen (voice not installed,
+no voice for Japanese...), or says that the summary could not be written. **Listen item** off hides the button.
 
 ## On Telegram
 Send a **voice note** or a **round video note** in a session thread (an audio file sent as a file - music, a recording - is passed as an attachment, not transcribed):
