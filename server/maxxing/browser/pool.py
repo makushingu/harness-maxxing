@@ -344,6 +344,9 @@ class Pool:
             return await self.stop(b.pid, "turned off" if p else "its profile was deleted")
         for sid, t in list(b.turns.items()):
             ended = not await asyncio.to_thread(turn_alive, sid)
+            if not ended:                       # the folder moved to another profile: its next turn uses that browser
+                f = await asyncio.to_thread(read_turn, sid)
+                ended = f is not None and (f.get("profile") or browser.MAIN) != b.pid
             if ended or (now - t.last_call > CHILD_IDLE and not t.lock.locked()):
                 await t.stop()
                 b.turns.pop(sid, None)
