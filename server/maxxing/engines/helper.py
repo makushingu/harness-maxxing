@@ -495,10 +495,14 @@ class Turn:
             return
         self.binary = binary
         # bytes in, decoded here: a CLI that prints a broken character must not end the turn (errors="replace")
-        self.proc = sandbox.popen(self.argv(binary), self.run.box, [str(self.eng.home())], self.eng.API_DOMAINS,
-                                  cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  preexec_fn=_child)
+        try:
+            self.proc = sandbox.popen(self.argv(binary), self.run.box, [str(self.eng.home())], self.eng.API_DOMAINS,
+                                      cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                      preexec_fn=_child)
+        except OSError as e:                  # binary removed or not executable: the turn ends WITH a result
+            self.errors.append(f"{self.eng.LABEL} could not start: {e}"[:300])
+            return
         if self.interrupted:                  # the interrupt came while it was starting
             self.interrupt()
         try:

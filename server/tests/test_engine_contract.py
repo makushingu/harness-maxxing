@@ -394,3 +394,29 @@ def test_claude_code_says_when_a_compaction_starts_and_ends():
     assert failed[0]["level"] == "warn" and "too long" in failed[0]["text"]
     done = claude_code.translate({"type": "system", "subtype": "compact_boundary"})
     assert done[0]["type"] == "note" and not done[0].get("compacting")
+
+
+def test_a_helper_turn_whose_binary_is_gone_ends_with_an_error(tmp_path):
+    """The engine's binary was removed (or is not executable): the turn says so, the helper does not crash."""
+    from maxxing.engines import helper
+
+    class Eng:
+        ID, LABEL, API_DOMAINS, WINDOW, COST_KIND = "acme", "Acme", [], 0, "none"
+
+        @staticmethod
+        def home():
+            return tmp_path
+
+    class Turn(helper.Turn):
+        def argv(self, binary):
+            return [binary]
+
+    noexec = tmp_path / "noexec"
+    noexec.write_text("#!/bin/sh\n")
+    for binary in (tmp_path / "nope", noexec):
+        run = helper.Run(eng=Eng, spec=C.TurnSpec(session="s", cwd=str(tmp_path)), cwd=str(tmp_path), tid="t",
+                         model="m")
+        turn = Turn(run, None, "hi")
+        turn.run_cli(str(binary), dict(os.environ))
+        res = turn.result(time.time())
+        assert not res["ok"] and "Acme could not start" in res["errors"][0] and C.check(res) == ""
