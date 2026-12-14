@@ -2930,3 +2930,48 @@ def test_the_exit_test_gives_up_on_a_socks5_proxy_that_drips_its_answer(monkeypa
     finally:
         r.close()
     assert time.monotonic() - t0 < 1.5
+
+
+def test_since_changes_for_a_queued_turn_that_uses_the_browser_again(mx, monkeypatch):
+    """A session that stays running (a queued message) keeps its Turn between two turns: `since` stayed the first
+    turn's, so a browser line hidden during turn 1 stayed hidden while turn 2 used the browser (hidden.ts)."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, turns, unit
+    from maxxing.sessions import store
+
+    class _W:
+        cdp = SimpleNamespace(closed=False)
+
+        def watched(self, nav=None):
+            return False
+
+        def shown(self):
+            return set()
+
+        async def stop(self):
+            pass
+
+    async def active(_pid):
+        return True
+    sid = "a1b2c3d4e5f6"
+    pid = browser.set_profile({"name": "A"})["id"]
+    p = pool_mod.Pool()
+    b = p.browsers[pid] = pool_mod.Browser(browser.profile(pid), p.tabs(pid))
+    b.state, b.watcher = "running", _W()
+    monkeypatch.setattr(unit, "unit_active", active)
+    monkeypatch.setattr(browser, "feature_on", lambda: True)
+    monkeypatch.setattr(store, "read", lambda s: {"state": "running", "updated": time.time()})
+    turns.write_turn(sid, f"topic:{T}", pid)                       # turn 1 uses the browser
+    t1 = b.turns[sid] = pool_mod.Turn(sid, f"topic:{T}")
+    t1.child = SimpleNamespace(alive=True)
+    first = p.summary()["since"][sid]
+    assert asyncio.run(p._turn(b, sid, f"topic:{T}", None)).started == first   # same turn: unchanged
+    time.sleep(0.05)
+    turns.end_turn(sid)
+    turns.write_turn(sid, f"topic:{T}", pid)                       # the queued turn 2 starts, still running
+    asyncio.run(p._tidy(b))
+    assert sid in p.summary()["turns"]
+    assert asyncio.run(p._turn(b, sid, f"topic:{T}", None)) is t1
+    assert p.summary()["since"][sid] > first
