@@ -317,7 +317,13 @@ def session_exists(sid: str) -> bool:
 
 def get_session(sid: str) -> dict | None:
     m = store.read_cached(sid) if store.is_valid_id(sid) else None
-    return public(m) if m else None
+    if not m:
+        return None
+    try:                                                # a damaged file (a field of the wrong type): not found, as
+        return public(m)                                # in the list, never a 500
+    except Exception:  # noqa: BLE001
+        log.exception("session %s unreadable: damaged metadata", sid)
+        return None
 
 
 # ---- turns ---------------------------------------------------------------------------------
@@ -480,12 +486,12 @@ def create_session(path: str, message: str | None = None, title: str | None = No
 
 
 def _voice_paths(item: dict) -> list[str]:
-    return [str(v["path"]) for v in item.get("voice") or [] if isinstance(v, dict) and v.get("path")]
+    return [str(v["path"]) for v in _list(item.get("voice")) if isinstance(v, dict) and v.get("path")]
 
 
 def _drop_voice_jobs(sid: str, *items: dict) -> None:
     """Voice messages removed from the queue (Stop, Clear, Edit): their transcription is no longer needed."""
-    ids = {v.get("id") for x in items for v in x.get("voice") or [] if isinstance(v, dict)}
+    ids = {v.get("id") for x in items for v in _list(x.get("voice")) if isinstance(v, dict)}
     if not ids:
         return
     with store.edit(sid) as m:

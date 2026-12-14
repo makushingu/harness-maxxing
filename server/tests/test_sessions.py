@@ -1339,3 +1339,34 @@ def test_stop_and_delete_survive_malformed_metadata(client, topic, bad):
         m.update(state="running", spawned_at=None, **bad)
     service.delete_session(sid)
     assert store.read(sid) is None
+
+
+@pytest.mark.parametrize("bad", [{"unit": 5}, {"voice": 5}])
+def test_a_damaged_unit_or_voice_does_not_break_the_session_endpoints(client, topic, bad):
+    """A "unit" that is not a string (running session, no runner) or the "voice" of a queued message that is not a
+    list made public() fail: GET /api/sessions/{id}, the Agents page and the Claude update check answered 500."""
+    from maxxing import agents, claude_update
+    if "unit" in bad:
+        sid = _damaged_meta(state="running", spawned_at=None, pid=None, unit=5)
+    else:
+        sid = _damaged_meta(state="running", spawned_at=time.time(), pid=None,
+                            queue=[{"text": "x", "held": True, "voice": 5}])
+    assert sid in {s["id"] for s in client.get("/api/sessions").json()}
+    assert client.get(f"/api/sessions/{sid}").status_code == 200
+    agents._session_stats({"": [store.read(sid)]})
+    claude_update.busy_reason()
+
+
+def test_a_session_public_cannot_read_is_not_found_not_a_500(client, topic, monkeypatch):
+    """Whatever field breaks public(), the single session, the agents' stats and the update check skip it, like the
+    session list does."""
+    from maxxing import agents, claude_update
+    sid = _damaged_meta()
+
+    def boom(m):
+        raise AttributeError("damaged")
+    monkeypatch.setattr(service, "_queue_preview", boom)
+    assert service.get_session(sid) is None
+    assert client.get(f"/api/sessions/{sid}").status_code == 404
+    assert agents._session_stats({"": [store.read(sid)]})[""]["sessions"] == 0
+    claude_update.busy_reason()
