@@ -963,6 +963,17 @@ def test_a_team_preview_never_cuts_an_emoji_in_half(tmp_path):
     assert "const body = who + clip(" in live and ".slice(0, 160)" not in live
 
 
+TEAM_TEXT = WEB / "features" / "team" / "text.ts"
+
+
+def test_a_team_link_keeps_the_closing_paren_it_opened_itself(tmp_path):
+    out = _run_ts(tmp_path, TEAM_TEXT, """return [m.linkParts('see https://x.io/a_(b) now'), m.linkParts('(see https://x.io/a)'),
+        m.linkParts('https://x.io/a_(b))')]""")
+    assert out == [["see ", "https://x.io/a_(b)", " now"], ["(see ", "https://x.io/a", ")"], ["", "https://x.io/a_(b)", ")"]]
+    chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
+    assert "linkParts(text)" in chat and "URL_RE" not in chat
+
+
 def test_a_task_started_in_a_session_survives_an_emoji_at_the_cut(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts", r"""const cut = ('a'.repeat(5999) + '😀').slice(0, 6000)
         const ok = (s) => { try { encodeURIComponent(s); return true } catch { return false } }
