@@ -32,6 +32,7 @@ Improved:
 - **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
 
 Fixed:
+- **One odd model in a price catalogue no longer hides every cost estimate.** When OpenRouter's or models.dev's public catalogue listed a model with an unexpected price field, the whole price list was thrown away: no cost estimate for any model until the next try, and a Codex turn could not count its cost at all. That model is now skipped and the others keep their prices.
 - **The summary of an automatic compaction no longer looks like the answer.** When a long session is summarized, the summary folds into the "Summary requested" row (a click opens it) and the session list keeps the preview of the real last answer: the session no longer seems to have stopped on a summary.
 - **No more negative costs on OpenRouter's routers.** A model with no fixed price in OpenRouter's catalogue (`openrouter/auto` and other routers, listed at -1) counted as a negative cost, which lowered the usage totals and an agent's spend. Such a model now has no estimate, like any unknown model.
 - **A restored script stays executable.** Restoring the memory backup brought a skill's or an extension's script back without its executable bit, so a skill that runs `./scripts/run.sh` failed with "permission denied". The backup now keeps the bit and a restore puts it back, also on a script whose text had not changed.
