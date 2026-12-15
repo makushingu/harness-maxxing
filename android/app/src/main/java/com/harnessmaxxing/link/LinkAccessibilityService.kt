@@ -40,6 +40,8 @@ class LinkAccessibilityService : AccessibilityService() {
 
     /** Nodes of the last `tree`, by id (ids are only valid for that snapshot). */
     @Volatile private var lastNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
+    /** Ids go on from one tree to the next: a tap with the id of an older tree (another session's) is refused. */
+    private var lastNodeId = 0
 
     /** Capture space of the last shot, used when an input or a tree does not give `sw`/`sh`. */
     @Volatile private var lastShot: Geometry.Size? = null
@@ -401,7 +403,7 @@ class LinkAccessibilityService : AccessibilityService() {
                 n.getBoundsInScreen(rect)
                 if (rect.width() <= 0 || rect.height() <= 0) continue
                 if (keep.size >= MAX_NODES) { truncated = true; break }
-                val id = keep.size + 1
+                val id = ++lastNodeId
                 keep[id] = n
                 val o = JSONObject()
                     .put("id", id)

@@ -115,7 +115,8 @@ never run on the next one (the server retries them); one that waited more than 2
   anything else -> `not_found`. Linux: its `Exec` line (field codes removed), detached; macOS: `open -a`;
   Windows: `ShellExecute` of the shortcut.
 - `{"t":"tree","id"}` -> Android: `{"t":"ok","id","nodes":[{"id","role","text","desc","b":[x,y,w,h],"click",
-  "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`.
+  "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`. Node ids
+  are never reused from one tree to the next: an id of an older tree -> `bad_request` (ask for a new tree).
   Desktop: `unsupported` in this version.
 - `{"t":"tcp","id","c":n,"ip":"203.0.113.7","port":443}` -> `ok` once connected (`relay`): a connection of the
   Harness Browser going out through this device (a browser exit). `c` (1 to 2^32-1, chosen by the server) numbers it in
