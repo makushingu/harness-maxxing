@@ -18,6 +18,7 @@
 # Remove: maxxing uninstall
 set -euo pipefail
 
+PORT_GIVEN="${PORT:+1}"   # not set: a re-run keeps the port of the installed config.json
 PORT="${PORT:-8787}"
 BRANCH="${BRANCH:-stable}"
 REPO="${REPO:-makushingu/harness-maxxing}"
@@ -90,6 +91,10 @@ check_mac() {
   major=${v%%.*}
   [ "$major" -ge 13 ] 2>/dev/null || die "macOS 13 (Ventura) or later is needed - this Mac runs $v"
   ok "macOS $v, $(uname -m), installing for $(id -un)"
+  if [ -z "$PORT_GIVEN" ] && [ -x "$INSTALL_DIR/server/.venv/bin/python" ] && [ -f "$STATE_DIR/config.json" ]; then
+    PORT=$("$INSTALL_DIR/server/.venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("port") or 8787)' \
+      "$STATE_DIR/config.json" 2>/dev/null || echo 8787)
+  fi
   case "$PORT" in ''|*[!0-9]*) die "PORT must be a number" ;; esac
   if ! xcode-select -p >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     xcode-select --install >/dev/null 2>&1 || true

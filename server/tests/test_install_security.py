@@ -299,3 +299,13 @@ def test_a_caddyfile_with_sites_added_is_never_taken_for_the_stock_one(tmp_path)
     assert "stock" in sh(f'caddy_stock "{f}" && echo stock').stdout
     f.write_text(STOCK_CADDYFILE + "\nshop.example.com {\n\treverse_proxy 127.0.0.1:3000\n}\n")
     assert "stock" not in sh(f'caddy_stock "{f}" && echo stock').stdout
+
+
+def test_a_re_run_keeps_the_installed_port_and_workspace(tmp_path):
+    """PORT and WORKSPACE fell back to 8787 and /root/maxxing: `maxxing init` then moved the server away from them."""
+    (tmp_path / "config.json").write_text(json.dumps({"port": 9100, "workspace": "/srv/hm-work"}))
+    base = {"INSTALL_DIR": str(tmp_path / "none"), "STATE_DIR": str(tmp_path)}
+    r = sh('keep_installed_settings; echo "$PORT $WORKSPACE"', **base)
+    assert r.stdout.strip() == "9100 /srv/hm-work", r.stdout + r.stderr
+    r = sh('keep_installed_settings; echo "$PORT $WORKSPACE"', PORT="8800", WORKSPACE="/srv/other", **base)
+    assert r.stdout.strip() == "8800 /srv/other"

@@ -96,6 +96,8 @@ LICENSED=0          # 1 = an install from before 2.0.0a87 still on signed archiv
 # is touched (no package, no firewall, no SSH setting, nothing in /etc). Sessions run as plain processes.
 USERMODE=0
 [ "$(id -u)" = 0 ] || USERMODE=1
+PORT_GIVEN="${PORT:+1}"          # set by the caller: otherwise a re-run keeps the port and workspace it installed
+WORKSPACE_GIVEN="${WORKSPACE:+1}"
 if [ "$USERMODE" = 1 ]; then
   USER_ROOT="${HOME:?HOME is not set}/.harness-maxxing"
   INSTALL_DIR="${INSTALL_DIR:-$USER_ROOT/app}"
@@ -506,6 +508,7 @@ safe_path() { # safe_path NAME VALUE - absolute, no whitespace, quotes, %, $, ba
   esac
 }
 check_inputs() {
+  keep_installed_settings
   safe_path INSTALL_DIR "$INSTALL_DIR"; safe_path WORKSPACE "$WORKSPACE"; safe_path STATE_DIR "$STATE_DIR"
   [ -z "$CLAUDE_DIR" ] || safe_path CLAUDE_DIR "$CLAUDE_DIR"
   not_system_dir INSTALL_DIR "$INSTALL_DIR"; not_system_dir WORKSPACE "$WORKSPACE"; not_system_dir STATE_DIR "$STATE_DIR"
@@ -535,6 +538,14 @@ check_inputs() {
   [ -z "$SOURCE_DIR" ] || safe_path SOURCE_DIR "$SOURCE_DIR"
   safe_path CACHE_DIR "$CACHE_DIR"; not_system_dir CACHE_DIR "$CACHE_DIR"
   [ -z "$TIMEZONE" ] || valid_tz_name "$TIMEZONE" || die "TIMEZONE is not a time zone name (got '$TIMEZONE')"
+}
+# keep_installed_settings - a re-run without PORT / WORKSPACE keeps those of config.json: `maxxing init` would
+# otherwise move the server back to 8787 (maybe taken) and to an empty default workspace
+keep_installed_settings() {
+  local v
+  if [ -z "${PORT_GIVEN:-}" ]; then v=$(cfg_get port); [ -z "$v" ] || PORT=$v; fi
+  if [ -z "${WORKSPACE_GIVEN:-}" ]; then v=$(cfg_get workspace); [ -z "$v" ] || WORKSPACE=$v; fi
+  return 0
 }
 valid_tz_name() { one_line "$1" || return 1; case "$1" in ""|/*|*..*|localtime|posixrules) return 1 ;; esac; printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'; }
 valid_domain() { one_line "$1" && [ ${#1} -le 253 ] && printf '%s' "$1" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$'; }
