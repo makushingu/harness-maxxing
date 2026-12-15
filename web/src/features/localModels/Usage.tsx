@@ -80,7 +80,7 @@ export function Usage() {
     <div className="flex gap-1" role="group" aria-label={t('local.usage.period')}>
       {PERIODS.map((d) => (
         <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d} data-testid={`local-usage-${d}`}
-          className={cn('rounded-full border px-3 py-1 text-[12.5px] transition-colors hover:bg-accent', days === d && 'border-primary/40 bg-primary/10 font-medium text-primary')}>
+          className={cn('rounded-full border px-3 py-1 text-[12.5px] transition-colors hover:bg-accent max-md:min-h-11 pointer-coarse:min-h-11', days === d && 'border-primary/40 bg-primary/10 font-medium text-primary')}>
           {t('local.usage.days', { count: d })}
         </button>
       ))}

@@ -64,3 +64,12 @@ def test_the_cards_of_appearance_have_distinct_titles():
     keys = re.findall(r"<SettingsCard title=\{t\('([\w.]+)'\)\}", src)
     titles = [re.search(rf"^\s*'{re.escape(k)}': (['\"])(.*?)\1,", en, re.M).group(2) for k in keys]
     assert len(titles) > 1 and len(set(titles)) == len(titles), titles
+
+
+def test_the_period_buttons_of_local_models_usage_are_tall_enough_to_tap():
+    # px-3 py-1 made 66x29 px buttons: under the 44 px touch target of DESIGN.md
+    src = (SRC / "features" / "localModels" / "Usage.tsx").read_text(encoding="utf-8")
+    m = re.search(r"data-testid=\{`local-usage-\$\{d\}`\}\s*className=\{cn\('([^']*)'", src)
+    assert m, "the period buttons"
+    cls = m.group(1).split()
+    assert "max-md:min-h-11" in cls and "pointer-coarse:min-h-11" in cls
