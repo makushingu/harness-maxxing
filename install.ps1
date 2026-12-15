@@ -167,8 +167,13 @@ if ($env:HM_KEEPALIVE -ne "0") {
     }
 }
 
+# the port the installer chose (another program on 8787, or PORT given): top-level "port" of config.json, no space in the pattern
+$Port = "8787"
+$cfg = Wsl-Out -d $Distro -u root --exec grep -oE '^...port.:.[0-9]+' /var/lib/claude-maxxing/config.json
+if (($LASTEXITCODE -eq 0) -and ($cfg -match '(\d+)')) { $Port = $Matches[1] }
+
 Write-Host ""
-Ok "Harness Maxxing answers on http://localhost:8787 in the browser of this PC."
+Ok "Harness Maxxing answers on http://localhost:$Port in the browser of this PC."
 Say "Open the one-time link printed above to create your password."
 Say "A terminal inside it: wsl -d $Distro -u root        Check: wsl -d $Distro -u root -- maxxing doctor"
 Write-Host ""

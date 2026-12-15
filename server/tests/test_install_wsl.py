@@ -2,6 +2,7 @@
 the access and the last screen of a PC. install.sh is sourced with MAXXING_INSTALL_LIB=1: nothing here is changed."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -85,3 +86,12 @@ def test_wsl_conf_ends_with_systemd_on_only(before, tmp_path):
 def test_a_failed_wsl_install_is_not_announced_as_done():
     step = PS1.split("& wsl.exe --install --no-distribution", 1)[1].split("WSL is installed", 1)[0]
     assert "if ($LASTEXITCODE -ne 0) { Stop-Install" in step
+
+
+def test_the_last_screen_shows_the_port_the_installer_chose(tmp_path):
+    assert 'Ok "Harness Maxxing answers on http://localhost:$Port in the browser' in PS1
+    pattern = PS1.split("--exec grep -oE '", 1)[1].split("'", 1)[0]
+    f = tmp_path / "config.json"
+    f.write_text('{\n  "workspace": "/root/maxxing",\n  "bind": "127.0.0.1",\n  "port": 8790,\n  "x": {"port": 1}\n}\n')
+    out = subprocess.run(["grep", "-oE", pattern, str(f)], capture_output=True, text=True).stdout
+    assert out.strip() == '"port": 8790' and re.search(r'(\d+)', out).group(1) == "8790"
