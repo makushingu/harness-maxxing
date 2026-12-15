@@ -820,7 +820,8 @@ def version() -> str | None:
     return helper.version_of(binary())
 
 
-_models: dict = {"at": 0.0, "list": []}
+_models: dict = {"at": 0.0, "list": [], "failed": None, "failed_at": 0.0}
+MODELS_RETRY_S = 300                    # after `codex debug models` gave nothing (it takes up to 60 s)
 
 
 def catalogue(max_age_s: float = 86400) -> list[dict]:
@@ -841,15 +842,19 @@ def catalogue(max_age_s: float = 86400) -> list[dict]:
     b = binary()
     if not b:
         return []
+    if _models.get("failed") == (b, PIN) and time.time() - _models.get("failed_at", 0.0) < MODELS_RETRY_S:
+        return []                                   # it gave nothing a moment ago: not asked at every call
     try:
         out = subprocess.run([b, "debug", "models"], capture_output=True, text=True, timeout=60,
                              env=env_for(dict(os.environ))).stdout
         data = json.loads(out or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
-        return []
+        data = {}
+    listed = data.get("models") if isinstance(data, dict) else None
     got = [{"slug": str(m["slug"]), "visibility": m.get("visibility"), "priority": m.get("priority"),
             "context_window": m.get("context_window")}
-           for m in data.get("models") or [] if isinstance(m, dict) and m.get("slug")]
+           for m in (listed if isinstance(listed, list) else []) if isinstance(m, dict) and m.get("slug")]
+    _models.update(failed=None if got else (b, PIN), failed_at=time.time())
     if got:
         _models.update(at=time.time(), list=got)
         try:

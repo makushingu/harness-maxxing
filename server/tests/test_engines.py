@@ -993,6 +993,21 @@ def test_a_damaged_codex_sign_in_file_never_breaks_the_engines_page(mx, monkeypa
     assert isinstance(codex.info({}), dict)                 # GET /api/engines
 
 
+@pytest.mark.parametrize("out", ["not-json", '{"models": []}', "[]"])
+def test_a_codex_model_list_that_gave_nothing_is_not_asked_again_at_every_call(mx, monkeypatch, tmp_path, out):
+    from maxxing.engines import codex
+    b, log = _fake_bin(tmp_path, f"echo '{out}'\n")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_models", {"at": 0.0, "list": []})
+    (codex.home() / "models.json").unlink(missing_ok=True)
+    for _ in range(5):
+        assert codex.models() == [] and codex.default_model() == "" and codex.context_window("x") == codex.WINDOW
+    assert _spawns(log, "debug models") == 1
+    monkeypatch.setattr(codex, "MODELS_RETRY_S", 0)                 # the delay is over: asked again
+    codex.models()
+    assert _spawns(log, "debug models") == 2
+
+
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
