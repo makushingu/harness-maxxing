@@ -1072,11 +1072,12 @@ def render(tpl: str, ctx: dict, json_mode: bool = False, keys: bool = False) -> 
     return _TPL.sub(one, tpl)
 
 
-def _context(h: dict, cid: str) -> tuple[dict, dict, bytes]:
+def _context(h: dict, cid: str) -> tuple[dict, dict, bytes, Any]:
+    """-> (template context, request, raw body, the payload as received: ctx["payload"] may be a key of the body)"""
     d = call_dir(h["id"], cid)
     req = config.read_json(d / "request.json", {}) or {}
     payload = config.read_json(d / "payload.json", {})
-    return _ctx(payload, req.get("event", ""), req.get("query") or {}, h["name"], cid), req, _read_bytes(d / "body")
+    return _ctx(payload, req.get("event", ""), req.get("query") or {}, h["name"], cid), req, _read_bytes(d / "body"), payload
 
 
 def _ctx(payload: Any, event: str = "", query: dict | None = None, hook: str = "", cid: str = "") -> dict:
@@ -1249,7 +1250,7 @@ def _shell(h: dict, cid: str, units: bool) -> dict:
 def _call(h: dict, cid: str) -> dict:
     import httpx
     a = h["action"]
-    ctx, req, raw = _context(h, cid)
+    ctx, req, raw, doc = _context(h, cid)
     headers = {k: render(v, ctx, keys=True) for k, v in a.get("headers", {}).items()}
     lower = {k.lower() for k in headers}
     body: bytes | None
@@ -1260,7 +1261,7 @@ def _call(h: dict, cid: str) -> dict:
         if "content-type" not in lower and req.get("content_type"):
             headers["Content-Type"] = req["content_type"]
     elif a["body"] == "json":
-        body = json.dumps(ctx.get("payload"), ensure_ascii=False).encode("utf-8")
+        body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
         if "content-type" not in lower:
             headers["Content-Type"] = "application/json"
     else:
@@ -1318,14 +1319,14 @@ def _notify_source(h: dict) -> str:
 def _notify(h: dict, cid: str) -> dict:
     from . import feed
     a = h["action"]
-    ctx, req, _ = _context(h, cid)
+    ctx, req, _, doc = _context(h, cid)
     title, body, level, url = render(a.get("title") or "", ctx), render(a.get("body") or "", ctx), a.get("level") or "", \
         render(a.get("url") or "", ctx)
     t = h["trigger"]
     if not title and t["kind"] == "in" and t["source"] in ("stripe", "shopify", "github", "generic"):
         from .feedhooks import PARSERS
         hdr = {"x-shopify-topic": req.get("event", ""), "x-github-event": req.get("event", "")}
-        ev = PARSERS[t["source"]](ctx["payload"] if isinstance(ctx.get("payload"), dict) else {}, hdr)
+        ev = PARSERS[t["source"]](doc if isinstance(doc, dict) else {}, hdr)
         if ev:
             title, body = title or ev[0], body or ev[1]
             level, url = level or ev[2], url or ev[3]
@@ -1347,8 +1348,7 @@ def _db(hid: str) -> sqlite3.Connection:
 
 
 def _store_row(h: dict, cid: str) -> dict:
-    ctx, _, _ = _context(h, cid)
-    data = ctx["payload"]
+    *_, data = _context(h, cid)
     with contextlib.closing(_db(h["id"])) as c, c:
         cur = c.execute("INSERT INTO rows(at, call, data) VALUES (?,?,?)",
                         (_now(), cid, json.dumps(data, ensure_ascii=False)))

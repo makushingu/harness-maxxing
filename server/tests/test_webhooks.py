@@ -172,6 +172,16 @@ def test_store_keeps_rows_and_exports_csv(client):
     assert client.get("/api/webhooks").json()["hooks"][0]["data"]["today"] == 2
 
 
+def test_a_body_with_a_payload_key_is_stored_whole(client):
+    """{"id": 7, "payload": {...}}: {{payload}} reads the key, but the row (and a JSON relay) is the whole document."""
+    h = client.post("/api/webhooks", json={"name": "wrapped", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"id": 7, "payload": {"a": 1}}).json()["call"])
+    with webhooks._db(h["id"]) as c:
+        [(data,)] = c.execute("SELECT data FROM rows").fetchall()
+    assert json.loads(data) == {"id": 7, "payload": {"a": 1}}
+
+
 class _Sink(BaseHTTPRequestHandler):
     got: list = []
     fail_first = 0
