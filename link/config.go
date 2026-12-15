@@ -226,8 +226,28 @@ func savePairings(dir string, list []*Config) error {
 	return writeFileAtomic(filepath.Join(dir, serversName), b, 0o600)
 }
 
+// pairingsUnreadable says why servers.json cannot be read (nil: missing or fine). It is then never rewritten: the
+// list written would lose every pairing it holds.
+func pairingsUnreadable(dir string) error {
+	b, err := os.ReadFile(filepath.Join(dir, serversName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		var list []*Config
+		err = json.Unmarshal(b, &list)
+	}
+	if err != nil {
+		return fmt.Errorf("%s cannot be read, left as it is: %w", serversName, err)
+	}
+	return nil
+}
+
 // usePairing saves c in the list (replacing the pairing of the same server) and makes it the one in use.
 func usePairing(dir string, c *Config) error {
+	if err := pairingsUnreadable(dir); err != nil {
+		return err
+	}
 	list := []*Config{c}
 	for _, p := range loadPairings(dir) {
 		if p.Server != c.Server {
@@ -243,6 +263,9 @@ func usePairing(dir string, c *Config) error {
 // forgetPairing removes the pairing of server; when it was the one in use, the next saved one takes its place.
 // It returns the pairings left.
 func forgetPairing(dir, server string) ([]*Config, error) {
+	if err := pairingsUnreadable(dir); err != nil {
+		return nil, err
+	}
 	var left []*Config
 	for _, p := range loadPairings(dir) {
 		if p.Server != server {

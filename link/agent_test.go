@@ -584,6 +584,24 @@ func TestChooseAmongSavedServers(t *testing.T) {
 	}
 }
 
+// A servers.json that cannot be read is never rewritten with the part of it that was understood.
+func TestUnreadablePairingListIsKept(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cfg")
+	a := &Config{Server: "https://a.example.com", DeviceID: "a", Token: "ta"}
+	usePairing(dir, a)
+	broken := []byte(`[{"server":"https://a.example.com","token":"ta"},{"server":"https://b.example.com",`)
+	os.WriteFile(filepath.Join(dir, serversName), broken, 0o600)
+	if err := usePairing(dir, &Config{Server: "https://c.example.com", Token: "tc"}); err == nil {
+		t.Fatal("use: no error")
+	}
+	if _, err := forgetPairing(dir, a.Server); err == nil {
+		t.Fatal("forget: no error")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, serversName)); !bytes.Equal(b, broken) {
+		t.Fatalf("servers.json rewritten: %s", b)
+	}
+}
+
 func TestPairingList(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "cfg")
 	a := &Config{Server: "https://a.example.com", DeviceID: "a", Token: "ta"}

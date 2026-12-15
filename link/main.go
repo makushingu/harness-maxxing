@@ -308,7 +308,10 @@ func runAgent(ctx context.Context, o runOpts) int {
 		return 0
 	case errors.Is(err, errRevoked), errors.Is(err, errUnpaired):
 		logf("%v: removing the pairing with %s", err, cfg.Server)
-		left, _ := forgetPairing(o.dir, cfg.Server)
+		left, ferr := forgetPairing(o.dir, cfg.Server)
+		if ferr != nil {
+			logf("cannot remove the pairing: %v", ferr)
+		}
 		if len(left) > 0 {
 			say(lErr, "Disconnected: this computer was removed from "+hostOf(cfg.Server)+
 				". Type harness-link to connect to another Harness Maxxing.")
