@@ -616,6 +616,28 @@ def test_an_unreadable_codex_record_then_resume_does_not_bill_the_whole_thread(c
     assert t.usage["input"] + t.usage["cache_read"] == 100, t.usage
 
 
+def test_a_resumed_codex_turn_reported_before_its_record_moved_is_not_free(cx_rollout):
+    """`turn.completed` came before Codex wrote the turn in its rollout: the delta of the record was 0 and what
+    Codex reported was ignored."""
+    import threading
+    import types
+    from maxxing.engines import codex
+    cx_rollout.write_text(_cx_tokens(1_000_000))      # earlier turns
+    t = object.__new__(codex.Turn)
+    t.thread, t.record, t.before, t.said_calls, t.start_calls = CX_THREAD, None, codex._zero(), 0, 0
+    t.spec = types.SimpleNamespace(ephemeral=False)
+    t.acct, t.reported, t.ncalls, t.finished = threading.Lock(), None, 0, False
+    t.real_model, t.window, t.ctx, t.spent = "gpt-6-luna", 0, {}, []
+    t.spend = t.spent.append
+    t._watch(CX_THREAD)
+    t.on({"type": "turn.completed", "usage": {"input_tokens": 300, "cached_input_tokens": 0, "output_tokens": 20}})
+    assert t.usage["input"] == 300 and t.usage["output"] == 20, t.usage
+    with open(cx_rollout, "a") as f:
+        f.write(_cx_tokens(1_000_400))                # then the record: it is the reference again
+    t.account()
+    assert t.usage["input"] == 400, t.usage
+
+
 def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, monkeypatch):
     from maxxing.engines import codex
     seen = []

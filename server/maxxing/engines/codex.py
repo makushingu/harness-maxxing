@@ -550,6 +550,7 @@ class Turn(helper.Turn):
         self.ctx: dict = contract.usage()                  # the last model call's tokens: the context
         self.ncalls = 0                                    # model calls known / whose `usage` event was said
         self.said_calls = 0
+        self.start_calls = 0                               # the record's model calls when this turn started
         self.record: Rollout | None = None
         self.before = _zero()
         self.acct = threading.Lock()
@@ -585,7 +586,7 @@ class Turn(helper.Turn):
     def _watch(self, thread: str) -> None:
         self.record = rollout(thread)
         self.before = dict(self.record.total or _zero())
-        self.said_calls = self.record.calls
+        self.said_calls = self.start_calls = self.record.calls
 
     def account(self) -> None:
         """This turn's tokens, cost, model and context so far, from Codex's record (else what it reported)."""
@@ -598,7 +599,8 @@ class Turn(helper.Turn):
                     pass
                 self.real_model = r.model or self.real_model
                 self.window = r.window or self.window
-            if r is not None and r.total is not None:
+            # (a record that has not gone past this turn's start yet when Codex reports: its report counts)
+            if r is not None and r.total is not None and not (self.reported is not None and r.calls == self.start_calls):
                 tot, b = r.total, self.before
                 turn = ({k: tot[k] - b[k] for k in tot} if all(tot[k] >= b[k] for k in tot) else dict(tot))
                 if r.last:
