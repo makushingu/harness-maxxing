@@ -1617,7 +1617,7 @@ secure_server() {
       rules=$(ufw status 2>/dev/null | awk 'NR > 4 && $1 != "" {print $1}')   # SSH: any rule naming the port
       web_open=$(ufw status 2>/dev/null | ufw_open_rules)                       # web: open to everyone only
       # SSH: their rules stay as they are; only the port of this very connection, if no rule mentions it at all
-      cur=$(ssh_connection 2>/dev/null | awk 'NF==4{print $4}')
+      cur=$(ssh_connection 2>/dev/null | awk 'NF==4{print $4}') || true   # no SSH session (local console): pipefail
       if [ -n "$cur" ] && ! ufw_has_port "$rules" "$cur"; then
         ufw allow "$cur/tcp" comment 'SSH' >/dev/null && added="$added + SSH $cur"
       fi
