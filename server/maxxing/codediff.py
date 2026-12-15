@@ -232,6 +232,25 @@ def _big_untracked(repo: Path) -> list[str]:
     return out
 
 
+def _drop_ignored(repo: Path, env: dict) -> None:
+    """Take out of the kept photo index the files ignored since they were photographed (and absent from the real
+    index): `add -A` would keep them as tracked and copy them into every photo, even past MAX_PHOTO_BYTES."""
+    listed = ("ls-files", "-c", "-i", "--exclude-standard", "-z")
+    ignored = set(_git(repo, *listed, env=env, timeout=WRITE_TIMEOUT).split("\0")) - {""}
+    if not ignored:
+        return
+    ignored -= set(_git(repo, *listed, timeout=WRITE_TIMEOUT).split("\0"))
+    if not ignored:
+        return
+    spec = Path(env["GIT_INDEX_FILE"] + ".drop")
+    spec.write_bytes(b"\0".join(os.fsencode(":(literal)" + f) for f in sorted(ignored)))
+    try:
+        _git(repo, "rm", "--cached", "-f", "-q", "--ignore-unmatch", f"--pathspec-from-file={spec}",
+             "--pathspec-file-nul", env=env, timeout=WRITE_TIMEOUT)
+    finally:
+        spec.unlink(missing_ok=True)
+
+
 def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
     # the photo index is kept in the git directory between two photos: its stat cache spares hashing again the
     # untracked files that did not change (a copy of the real index knows none of them)
@@ -249,6 +268,7 @@ def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> s
         else:
             idx.unlink()
         env = {"GIT_INDEX_FILE": str(idx)}
+        _drop_ignored(repo, env)
         if big:
             spec = idx.with_name(idx.name + ".spec")
             spec.write_bytes(b"\0".join([b".", *(os.fsencode(":(exclude,literal)" + f) for f in big)]))
@@ -568,9 +588,9 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
 
 
 def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
+    safe = _safe_paths(repo, paths) if paths else None   # before the photo: a refused path leaves no undo ref
     # two restores in the same millisecond keep their own photo
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}-{secrets.token_hex(3)}")
-    safe = _safe_paths(repo, paths) if paths else None
     shown = safe if safe and any("\ufffd" in p for p in safe) else None
     if shown:                                       # a name shown with U+FFFD matches no file as a pathspec: every
         safe = None                                 # change is listed, then kept by the names the view showed

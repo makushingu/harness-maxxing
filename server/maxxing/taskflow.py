@@ -449,7 +449,7 @@ def merged_here(sid: str, branch: str | None) -> None:
         return changed
     try:
         saved = _edit(change, strict=True)
-    except board.CorruptFile:
+    except (board.CorruptFile, OSError):                 # damaged, disk full: the copy is gone, written next round
         saved, wanted = False, [True]
     if wanted and wanted[-1] and not saved:
         log.warning("tasks of session %s merged but not written, tried again next round", sid)
@@ -569,7 +569,15 @@ def split_start(tid: str) -> dict:
             else:
                 t["split"] = split
             return True
-        return _edit(change)
+        try:
+            return _edit(change, strict=True)
+        except board.CorruptFile:               # not read: split_settle writes the session once it is repaired
+            ours[:] = [True]
+            return False
+        except OSError:                         # disk full, read-only: the session runs, split_settle writes it
+            log.exception("split of task %s not written", tid)
+            ours[:] = [True]
+            return False
     try:
         reserved = _edit(reserve, strict=True)
     except board.CorruptFile as e:

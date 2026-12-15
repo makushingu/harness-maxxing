@@ -807,3 +807,43 @@ def test_a_big_untracked_file_is_never_copied_into_git(repo, monkeypatch):
         assert "dump.sql" not in names and "small.txt" in names
         blob = _git(repo, "hash-object", "dump.sql").strip()
         assert subprocess.run(["git", "-C", str(repo), "cat-file", "-e", blob], capture_output=True).returncode != 0
+
+
+def test_a_file_ignored_after_a_photo_leaves_the_next_photos(repo):
+    """A file photographed while untracked, then ignored by the owner, is not kept by the photo index."""
+    (repo / "token.env").write_text("TOKEN=x\n")
+    codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    (repo / ".gitignore").write_text("secret.env\ntoken.env\n")
+    (repo / "token.env").write_text("TOKEN=new-secret\n")
+    sha = codediff.snapshot(repo, "refs/maxxing/t/2/pre")
+    assert "token.env" not in _git(repo, "ls-tree", "-r", "--name-only", sha).split()
+    blob = _git(repo, "hash-object", "token.env").strip()
+    assert subprocess.run(["git", "-C", str(repo), "cat-file", "-e", blob], capture_output=True).returncode != 0
+
+
+def test_an_ignored_file_that_grows_big_is_never_copied_into_git(repo, monkeypatch):
+    monkeypatch.setattr(codediff, "MAX_PHOTO_BYTES", 1000)
+    (repo / "dump.sql").write_text("y" * 500)
+    codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    (repo / ".gitignore").write_text("secret.env\ndump.sql\n")
+    (repo / "dump.sql").write_text("z" * 5000)
+    sha = codediff.snapshot(repo, "refs/maxxing/t/2/pre")
+    assert "dump.sql" not in _git(repo, "ls-tree", "-r", "--name-only", sha).split()
+    blob = _git(repo, "hash-object", "dump.sql").strip()
+    assert subprocess.run(["git", "-C", str(repo), "cat-file", "-e", blob], capture_output=True).returncode != 0
+
+
+def test_an_ignored_file_tracked_by_the_real_index_stays_in_the_photos(repo):
+    (repo / ".gitignore").write_text("secret.env\nkeep.txt\n")           # tracked, then matched by .gitignore
+    (repo / "keep.txt").write_text("changed\n")
+    codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    sha = codediff.snapshot(repo, "refs/maxxing/t/2/pre")
+    assert _git(repo, "show", f"{sha}:keep.txt") == "changed\n"
+
+
+def test_a_refused_path_leaves_no_undo_photo(repo):
+    sha = codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    with pytest.raises(GitError) as e:
+        codediff.restore(repo, sha, ["../x"])
+    assert e.value.status == 400
+    assert not _git(repo, "for-each-ref", "refs/maxxing/undo/").strip()

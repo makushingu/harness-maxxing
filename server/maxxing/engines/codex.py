@@ -319,6 +319,10 @@ def token_usage(u: dict) -> dict:
     return contract.usage(u["input_tokens"] - cached, u["output_tokens"], cached, 0)
 
 
+TAIL_FROM = 1 << 20                                         # a rollout bigger than this is first read from its end
+TAIL_BLOCK = 256 << 10
+
+
 class Rollout:
     """Tail of `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`: the model of the turn (`turn_context`),
     the thread's token totals, the last model call's tokens (its context) and the context window (`token_count`)."""
@@ -340,6 +344,8 @@ class Rollout:
                 self.path = hits[-1]
             try:
                 with open(self.path, "rb") as f:
+                    if self.pos == 0:                      # each turn is a new process: not the whole thread again
+                        self.pos = self._start(f)
                     f.seek(self.pos)
                     data = f.read()
             except OSError:
@@ -350,28 +356,76 @@ class Rollout:
                 if b'"token_count"' not in line and b'"turn_context"' not in line:
                     continue
                 try:
-                    ev = json.loads(line)
-                except ValueError:
+                    self._read(line)
+                except Exception:  # noqa: BLE001 - a damaged record (too deeply nested...): skipped, never the turn
                     continue
-                if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
-                    continue                               # a damaged or unknown record: skipped
-                if p.get("type") == "token_count" and p.get("rate_limits"):
-                    record_rate_limits(p["rate_limits"])      # the plan's windows (Settings -> Usage, dashboard)
-                if ev.get("type") == "turn_context" and p.get("model"):
-                    self.model = str(p["model"])
-                elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
-                    info = p["info"]
-                    tot = info.get("total_token_usage") or info.get("thread_token_usage")
-                    if isinstance(tot, dict):
-                        self.total = _tokens(tot)
-                    if isinstance(info.get("last_token_usage"), dict):
-                        self.last = _tokens(info["last_token_usage"])
-                        self.calls += 1
-                    if info.get("model_context_window"):
-                        try:
-                            self.window = int(info["model_context_window"])
-                        except (TypeError, ValueError, OverflowError):
-                            pass
+
+    def _start(self, f) -> int:
+        """Where a first read starts. Codex's totals are cumulative: a big record is read from its last whole
+        `token_count` and `turn_context` lines (the same figures as a full read; `calls` counts from there)."""
+        size = f.seek(0, os.SEEK_END)
+        if size <= TAIL_FROM:
+            return 0
+        pos, pending, tail, seen = size, b"", True, {}
+        while pos > 0:
+            step = min(TAIL_BLOCK, pos)
+            pos -= step
+            f.seek(pos)
+            pending = f.read(step) + pending
+            if tail:                                       # the last bytes, after the last newline: not a line yet
+                nl = pending.rfind(b"\n")
+                if nl < 0:
+                    pending = b""
+                    continue
+                pending, tail = pending[:nl + 1], False
+            head, sep, body = pending.partition(b"\n") if pos > 0 else (b"", b"", pending)
+            end = pos + len(head) + len(sep) + len(body)
+            for line in reversed(body.splitlines(keepends=True)):
+                end -= len(line)
+                if b'"token_count"' in line or b'"turn_context"' in line:
+                    for kind in self._kind(line) - seen.keys():
+                        seen[kind] = end                   # the last line of each kind
+            if len(seen) == 2:
+                return min(seen.values())
+            pending = head + sep                           # a line that starts before `pos`
+        return 0
+
+    @staticmethod
+    def _kind(line: bytes) -> set[str]:
+        try:
+            ev = json.loads(line)
+            p = ev.get("payload") or {}
+            if ev.get("type") == "turn_context" and p.get("model"):
+                return {"turn_context"}
+            info = p.get("info")
+            if p.get("type") == "token_count" and isinstance(info, dict) and isinstance(
+                    info.get("total_token_usage") or info.get("thread_token_usage"), dict):
+                return {"token_count"}
+        except Exception:  # noqa: BLE001 - a damaged record: not a starting point
+            pass
+        return set()
+
+    def _read(self, line: bytes) -> None:
+        ev = json.loads(line)
+        if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
+            return                                         # a damaged or unknown record: skipped
+        if p.get("type") == "token_count" and p.get("rate_limits"):
+            record_rate_limits(p["rate_limits"])          # the plan's windows (Settings -> Usage, dashboard)
+        if ev.get("type") == "turn_context" and p.get("model"):
+            self.model = str(p["model"])
+        elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+            info = p["info"]
+            tot = info.get("total_token_usage") or info.get("thread_token_usage")
+            if isinstance(tot, dict):
+                self.total = _tokens(tot)
+            if isinstance(info.get("last_token_usage"), dict):
+                self.last = _tokens(info["last_token_usage"])
+                self.calls += 1
+            if info.get("model_context_window"):
+                try:
+                    self.window = int(info["model_context_window"])
+                except (TypeError, ValueError, OverflowError):
+                    pass
 
 
 _rollouts: dict[str, Rollout] = {}
@@ -516,7 +570,10 @@ class Turn(helper.Turn):
         with self.acct:
             r = self.record
             if r is not None:
-                r.poll()
+                try:
+                    r.poll()
+                except Exception:  # noqa: BLE001 - the record unreadable: the figures so far, never the turn
+                    pass
                 self.real_model = r.model or self.real_model
                 self.window = r.window or self.window
             if r is not None and r.total is not None:
@@ -537,11 +594,13 @@ class Turn(helper.Turn):
     def on(self, ev: dict) -> None:
         t = ev.get("type")
         if t == "thread.started":
+            new = not self.thread
             self.thread = self.thread or ev.get("thread_id")
             if self.thread and self.record is None and not self.spec.ephemeral:
-                self._watch(self.thread)                    # a new thread: nothing before this turn
-                self.before = _zero()
-                self.said_calls = 0
+                self._watch(self.thread)                    # a resumed thread (said again): its totals so far
+                if new:                                     # a new thread: nothing before this turn
+                    self.before = _zero()
+                    self.said_calls = 0
         elif t in ("item.started", "item.updated"):
             item = ev.get("item") or {}
             if item.get("type") in LIVE and item.get("id") and str(item["id"]) not in self.opened:

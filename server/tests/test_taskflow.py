@@ -760,6 +760,51 @@ def test_a_split_whose_session_id_was_not_written_is_not_said_deleted(mx, monkey
     assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
 
 
+def test_a_split_session_created_while_the_board_is_damaged_is_not_said_never_started(mx, monkeypatch):
+    from maxxing.sessions import service
+    board = _one_task(topic_path="projects/p/topics/t")
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    keep = {}
+
+    def create(*a, **k):                                     # the board gets damaged while the session starts
+        keep["good"] = board.tasks_path().read_text()
+        board.tasks_path().write_text("{bad")
+        return {"id": "sLive"}
+    monkeypatch.setattr(service, "create_session", create)
+    assert taskflow.split_start("t1")["id"] == "sLive"
+    board.tasks_path().write_text(keep["good"])              # repaired
+    data = board.load()
+    data["tasks"][0]["split"]["at"] -= 200                   # 200 s later, the session still runs
+    board.save(data)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "state": "running", "turns": [1]}
+                        if sid == "sLive" else None)
+    monkeypatch.setattr(store, "runner_alive", lambda *a: True)
+    for _ in range(2):
+        taskflow.split_settle()
+    sp = board.load()["tasks"][0]["split"]
+    assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
+
+
+def test_a_split_whose_session_id_hits_a_full_disk_is_not_a_500(mx, monkeypatch):
+    from maxxing.sessions import service
+    board = _one_task(topic_path="projects/p/topics/t")
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):
+        n["c"] += 1
+        if n["c"] > 1:                                       # the reservation is written, then the disk is full
+            raise OSError(28, "No space left on device")
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: {"id": "sLive"})
+    assert taskflow.split_start("t1")["id"] == "sLive"     # the session started: answered, its id written later
+    assert taskflow._split_sids.get("t1") == "sLive"
+    monkeypatch.setattr(board, "save", real_save)
+    taskflow.split_settle()
+    assert board.load()["tasks"][0]["split"]["session"] == "sLive"
+
+
 def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monkeypatch):
     board = _one_task(status="doing", session="s1")
     monkeypatch.setattr(taskflow, "_merged_later", {})
@@ -771,6 +816,22 @@ def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monke
     taskflow.scan()
     t = board.load()["tasks"][0]
     assert t["status"] == "done" and t["work"]["merged"] == {"local": True}
+
+
+def test_a_merge_on_a_full_disk_is_written_on_a_later_round(mx, monkeypatch):
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(taskflow, "_merged_later", {})
+    monkeypatch.setattr(taskflow, "_follow", lambda *a, **k: None)   # the copy is already removed by the merge
+    real = board.save
+
+    def full(data):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(board, "save", full)
+    taskflow.merged_here("s1", "feat")                       # never an error after the merge is done
+    monkeypatch.setattr(board, "save", real)
+    taskflow.scan()
+    t = board.load()["tasks"][0]
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}, t
 
 
 def test_a_chain_session_never_linked_is_said_when_its_task_leaves_the_chain(mx, monkeypatch):
