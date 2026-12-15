@@ -208,13 +208,13 @@ class Cdp:
                 log.exception("browser event handler")
 
     async def call(self, method: str, params: dict | None = None, session: str | None = None,
-                   timeout: float = 30.0) -> dict:
+                   timeout: float = 30.0, *, own: bool = False) -> dict:
         self._id += 1
         msg: dict = {"id": self._id, "method": method, "params": params or {}}
         if session:
             msg["sessionId"] = session
         raw = json.dumps(msg)
-        why, _ = rules.check_command(raw)
+        why, _ = (None, None) if own else rules.check_command(raw)   # own: a fixed command of the server, never a client's
         if why:
             raise PermissionError(why)
         f = asyncio.get_running_loop().create_future()

@@ -221,7 +221,8 @@ class Pool:
         b.watcher.may_follow = lambda tid: self._may_follow(b, tid)
         await b.watcher.start()
         if unit._direct():                          # no managed policy in this mode: downloads off, or to their folder
-            await b.watcher.cdp.call("Browser.setDownloadBehavior", unit.download_behavior(downloads))
+            await b.watcher.cdp.call("Browser.setDownloadBehavior", unit.download_behavior(downloads),
+                                     own=True)   # blocked for every client, not for us
         b.state = "running"
         b.last_use = time.time()
         self.server_mem = await asyncio.to_thread(unit.server_memory)
