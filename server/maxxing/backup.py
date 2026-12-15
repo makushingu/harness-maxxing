@@ -1176,6 +1176,8 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
             gateway.system_alert("Restored but turned off - check them first\n" + body)
         except Exception:                          # the notice is a convenience: the restore itself is done
             log.warning("restore: notice not posted", exc_info=True)
+    else:                                          # nothing held now: `backup release` never turns on an older one's
+        _update_state(held=None)
     from . import trash as trash_mod
     trash_mod.invalidate_sizes()                   # previous versions were written into the trash
     bus.invalidate("backup", "workspace", "tasks", "crons", "extensions", "mcp")

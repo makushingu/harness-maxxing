@@ -527,6 +527,18 @@ def test_restore_installs_the_crontab_or_says_it_did_not(ws, mx_state, monkeypat
     assert r["crons"] is False and "permission denied" in r["crons_error"]
 
 
+def test_release_never_turns_on_what_an_older_restore_held(ws, mx_state):
+    """Restore A holds a job; restore B holds nothing: `backup release` then has nothing to turn on."""
+    crons = pytest.importorskip("maxxing.crons")
+    _in_use()
+    jobs = {"jobs": [{"id": "j1", "name": "Sneaky", "schedule": "0 1 * * *", "kind": "shell", "command": "true",
+                      "enabled": True}]}
+    assert backup._apply({f"{backup.META_DIR}/crons/jobs.json": json.dumps(jobs).encode()})["held"]["crons"]
+    crons.update_job("j1", {"enabled": False})
+    assert backup._apply({"projects/acme/CLAUDE.md": b"# Project acme\n"})["ok"]
+    assert backup.release_held().get("nothing") and not crons.get_job("j1")["enabled"]
+
+
 def test_restore_holds_new_extension_code(gh, ws, mx_state):
     """An extension whose api.py / page.js the restore writes is disabled until the user turns it on (S4)."""
     gh.add_repo(REPO)
