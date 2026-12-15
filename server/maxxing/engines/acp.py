@@ -560,9 +560,10 @@ class Turn(helper.Turn):
 
     def interrupt(self) -> None:
         """Cut the turn short: ACP's own cancel (the agent ends its turn and keeps the session); before the prompt
-        is sent there is nothing to keep, and after its reply nothing to cut."""
+        is sent there is nothing to keep, and after its reply nothing to cut - but a message written during the turn
+        whose reply has not come (it outlived the prompt)."""
         p = self.proc
-        if p is not None and p.poll() is not None or self.ended:
+        if p is not None and p.poll() is not None or self.ended and not self._injects:
             return
         self.interrupted = True
         if self.approval is not None:        # a card still waiting: nobody can use its answer any more

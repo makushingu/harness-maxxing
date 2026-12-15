@@ -27,7 +27,8 @@ A flavor (every key but `name`, `version` and `home_env` / `home` is optional):
 Prompt words: TOOL (writes fake.txt with its write tool), SHELL: <command> (runs it for real with bash, its output in
 the answer), SLOW (works until cancelled), FAIL (the prompt fails: a provider error), NOEND (exits without replying),
 ASK (it asks the user a question, when the flavor has `ask`), WAIT (works until a second prompt comes - an inject,
-answered at once - or a cancel; the injected text is in its answer; one with REFUSE is refused and ends the wait), PLAN (gives a plan for approval, when the
+answered at once - or a cancel; the injected text is in its answer; one with REFUSE is refused and ends the wait; one with HANG
+ends the first prompt and works on until a cancel), PLAN (gives a plan for approval, when the
 flavor has `plan`: `plan(sid, text)` = the params of its request; then stops if a cancel comes). A file `forget` in $FAKE_<NAME>_DIR makes it forget
 every session. Every prompt is appended to $FAKE_<NAME>_DIR/calls.jsonl ({argv, prompt, cwd, loaded, mode, config,
 home, env, instructions, servers, meta (the `_meta` of session/new or load), asked, allowed,
@@ -206,6 +207,16 @@ def main(fl: dict) -> int:
             if "WAIT" in prompt:
                 record()
                 while (c := read(30)) is not None:
+                    if c.get("method") == "session/prompt" and "HANG" in json.dumps(c.get("params")):
+                        finish(rid, "end_turn", 1250)       # the first prompt ends, the late one works on
+                        call["late"] = "working"
+                        record()
+                        nxt = read(15)
+                        call["late"] = "cancelled" if (nxt or {}).get("method") == "session/cancel" else "not cut"
+                        send(id=c.get("id"), result={"stopReason": "cancelled" if call["late"] == "cancelled"
+                                                     else "end_turn"})
+                        record()
+                        break
                     if c.get("method") == "session/prompt" and "REFUSE" in json.dumps(c.get("params")):
                         send(id=c.get("id"), error={"code": -32603, "message": "Internal error",
                                                     "data": {"details": "busy"}})
@@ -217,6 +228,8 @@ def main(fl: dict) -> int:
                         break
                     if c.get("method") == "session/cancel":
                         break
+                if call.get("late"):
+                    continue
                 up("agent_message_chunk", content=text(f"Done, with: {call.get('injected') or 'nothing more'}"))
                 record()
                 finish(rid, "end_turn", 1250)
