@@ -506,6 +506,27 @@ def test_restore_on_a_new_server_brings_everything_back(ws, mx_state, monkeypatc
     assert json.loads((ws / "projects/acme/topics/blog/.claude/settings.json").read_text()) == settings
 
 
+def test_restore_installs_the_crontab_or_says_it_did_not(ws, mx_state, monkeypatch):
+    """The crontab is written again by an identical restore, and a failure to write it is in the result."""
+    crons = pytest.importorskip("maxxing.crons")
+    jobs = {"jobs": [{"id": "j1", "name": "Blog", "schedule": "0 1 * * *", "kind": "shell", "command": "true",
+                      "enabled": True}]}
+    files = {f"{backup.META_DIR}/crons/jobs.json": json.dumps(jobs).encode()}
+    synced = []
+    monkeypatch.setattr(crons, "sync_crontab", lambda *a: synced.append(1))
+    assert backup._apply(files)["crons"] is True and synced
+    synced.clear()
+    backup._apply(files)                                          # the same jobs again: the crontab still installed
+    assert synced
+
+    def broken(*a):
+        raise OSError("crontab: permission denied")
+    monkeypatch.setattr(crons, "sync_crontab", broken)
+    jobs["jobs"][0]["command"] = "echo"
+    r = backup._apply({f"{backup.META_DIR}/crons/jobs.json": json.dumps(jobs).encode()})
+    assert r["crons"] is False and "permission denied" in r["crons_error"]
+
+
 def test_restore_holds_new_extension_code(gh, ws, mx_state):
     """An extension whose api.py / page.js the restore writes is disabled until the user turns it on (S4)."""
     gh.add_repo(REPO)

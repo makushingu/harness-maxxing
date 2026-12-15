@@ -90,6 +90,7 @@ def _handler(a) -> int:
         return 1
     print(f"Restored {r['files']} files ({r.get('unchanged', 0)} unchanged)"
           + (", cron jobs restored" if r.get("crons") else "")
+          + (f", cron jobs NOT installed ({r['crons_error']})" if r.get("crons_error") else "")
           + (f". Previous versions: {r['trash']}" if r.get("trash") else "."))
     lines = backup.held_lines(r.get("held") or {})
     if lines:

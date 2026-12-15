@@ -1066,7 +1066,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
             if put(dest, data, "workspace/" + rel, rel in executables):
                 restored.append(rel)
 
-    crons_restored = False
+    crons_restored, crons_error = False, ""
     held: dict[str, list[str]] = {"crons": [], "extensions": []}
     held_job_ids: list[str] = []
     jobs = files.get(f"{META_DIR}/crons/jobs.json")
@@ -1080,11 +1080,12 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
             with crons._lock:                              # noqa: SLF001 - jobs.json + crontab, as `maxxing cron` does
                 if hold:
                     jobs, held["crons"], held_job_ids = _hold_new_jobs(jobs)
-                if put(_cron_jobs_file(), jobs, "state/crons/jobs.json"):
-                    crons_restored = True
-                    crons.sync_crontab()
+                written = put(_cron_jobs_file(), jobs, "state/crons/jobs.json")
+                crons.sync_crontab()                       # also when unchanged: a crontab lost or not written before
+                crons_restored = written
         except Exception as e:
             log.warning("restore: cron jobs not restored: %s", e)
+            crons_error = str(e)[:300]
     mcp_added = 0
     held["mcp"] = []
     mcp_blob = files.get(f"{META_DIR}/mcp.json")
@@ -1180,7 +1181,8 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
     bus.invalidate("backup", "workspace", "tasks", "crons", "extensions", "mcp")
     return {"ok": True, "files": len(restored), "restored": restored[:200], "unchanged": unchanged,
             "skipped": skipped[:200],
-            "crons": crons_restored, "mcp": mcp_added, "held": held, "trash": str(trash) if trash.exists() else None}
+            "crons": crons_restored, **({"crons_error": crons_error} if crons_error else {}),
+            "mcp": mcp_added, "held": held, "trash": str(trash) if trash.exists() else None}
 
 
 def _write_private(t: Path, data: object) -> None:
