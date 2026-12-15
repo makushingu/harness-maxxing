@@ -167,7 +167,8 @@ answered on the connection it came on, only once the device is accepted (`refuse
   then the whole process group is killed. Output: the first 64 KB and the last 448 KB of each stream. Turning
   `terminal` off kills the commands running (`off`).
 - `{"t":"file_info","id","path"}` -> `{exists, path, dir, size, mtime}`; `{"t":"file_read","id","path","offset","len"}`
-  -> `{data (base64, at most 4 MB), size, eof}`; `{"t":"file_write","id","path","offset","data","truncate"}` ->
+  -> `{data (base64, at most 4 MB), size, mtime (ns), eof}` (a size or mtime that changes between chunks: the
+  server drops the copy); `{"t":"file_write","id","path","offset","data","truncate"}` ->
   `{size, path}` (folders created). Without `job`: `terminal`, any path (`~`, relative = home). With `"job":"<id>"`
   (`compute` or `terminal`): a path inside that job's folder only (no `..`, absolute path, link out of it; writing a
   hidden file, `package.json`, `node_modules` or `remotion.config.*` there -> `bad_request`).

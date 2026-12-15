@@ -430,3 +430,15 @@ def test_a_screenshot_of_another_session_never_moves_where_this_one_clicks(monke
         tools._session.set("A")
         return tools._space("d", dev), tools._screen_of.get(tools._k("d"))
     assert asyncio.run(run()) == ((1280, 720), 0)
+
+
+def test_a_file_replaced_on_the_device_during_a_copy_is_not_kept(monkeypatch, tmp_path):
+    """Each chunk opens the file again: when it changed in between, the copy stops instead of mixing two versions."""
+    import base64
+    b = base64.b64encode(b"x" * 4).decode()
+    fake = _FileHub([{"data": b, "size": 8, "mtime": 1, "eof": False}, {"data": b, "size": 8, "mtime": 2, "eof": True}])
+    monkeypatch.setattr(tools, "hub", lambda: fake)
+    monkeypatch.setattr(tools, "server_path", lambda turn, raw: tmp_path / raw)
+    with pytest.raises(tools.Refused, match="changed"):
+        asyncio.run(tools._terminal("d", {"name": "PC", "os": "linux"}, "get_file", {"src": "~/r", "dest": "r.txt"}, ""))
+    assert list(tmp_path.iterdir()) == []

@@ -681,6 +681,7 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{secrets.token_hex(6)}.part")   # its own: two copies to one name never share it
     off, size = 0, 0
+    first: tuple | None = None
     try:
         with tmp.open("wb") as f:
             while True:
@@ -689,6 +690,11 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
                 size = int(r.get("size") or 0)
                 if size > FILE_MAX or off + len(data) > FILE_MAX:    # an app may announce less than it sends
                     raise Refused("That file is too large (4 GB at most).")
+                if first is None:
+                    first = (size, r.get("mtime"))
+                elif (size, r.get("mtime")) != first:            # each chunk opens the file again: never mix versions
+                    raise Refused(f"{src[:120]!r} changed on {dev['name']} during the copy: copy it again once "
+                                  "nothing writes to it.")
                 await asyncio.to_thread(f.write, data)
                 off += len(data)
                 if r.get("eof") or not data:

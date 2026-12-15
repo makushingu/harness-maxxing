@@ -135,7 +135,7 @@ func (a *agent) serveFile(r request) (map[string]any, error) {
 			return nil, fileErr(err)
 		}
 		return map[string]any{"data": base64.StdEncoding.EncodeToString(buf[:got]), "size": st.Size(),
-			"eof": r.Offset+int64(got) >= st.Size()}, nil
+			"mtime": st.ModTime().UnixNano(), "eof": r.Offset+int64(got) >= st.Size()}, nil
 	case "file_write":
 		data, err := base64.StdEncoding.DecodeString(r.Data)
 		if err != nil || len(data) > fileChunk {
