@@ -1525,3 +1525,20 @@ def test_a_damaged_infra_json_is_kept_before_being_replaced(org):
     registry.add_domain("example.com")
     copies = config.damaged_copies(registry.path())
     assert len(copies) == 1 and '"site:local:a.example.com"' in copies[0].read_text()
+
+
+def test_registry_writes_wait_for_another_process(org):
+    import fcntl
+    import threading
+    fd = os.open(config.STATE / ".infra-registry.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)                  # as a `maxxing infra` command in the middle of its change
+        t = threading.Thread(target=registry.add_domain, args=("example.org",))
+        t.start()
+        t.join(0.5)
+        assert t.is_alive() and "example.org" not in registry.load()["domains"]
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        t.join(5)
+        assert not t.is_alive() and "example.org" in registry.load()["domains"]
+    finally:
+        os.close(fd)

@@ -14,7 +14,6 @@ id. Never holds a secret: credentials live in the vault, the registry only names
 from __future__ import annotations
 
 import re
-import threading
 import time
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from .. import config
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
 DOMAIN_RE = re.compile(r"^(?=.{4,253}\Z)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}\Z")
-_lock = threading.Lock()
+_lock = config.ProcessLock("infra-registry")   # the server and `maxxing infra` commands write infra.json at once
 
 
 class RegistryError(Exception):
