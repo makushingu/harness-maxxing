@@ -27,6 +27,7 @@ export function usePatchTask(scopeId?: string) {
     onError: (_e, _v, ctx) => {
       const c = ctx as { prev?: TasksPayload } | undefined
       if (c?.prev) qc.setQueryData(qk.tasks, c.prev)
+      void qc.invalidateQueries({ queryKey: qk.tasks }) // the snapshot may predate another change that succeeded since
     },
     invalidate: [qk.tasks],
   })
@@ -56,6 +57,7 @@ export function useBulkTasks() {
     onError: (_e, _v, ctx) => {
       const c = ctx as { prev?: TasksPayload } | undefined
       if (c?.prev) qc.setQueryData(qk.tasks, c.prev)
+      void qc.invalidateQueries({ queryKey: qk.tasks }) // the snapshot may predate another change that succeeded since
     },
     invalidate: [qk.tasks],
   })
