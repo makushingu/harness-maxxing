@@ -80,3 +80,8 @@ def test_wsl_conf_ends_with_systemd_on_only(before, tmp_path):
     lines = [x.replace(" ", "") for x in f.read_text().splitlines()]
     assert [x for x in lines if x.startswith("systemd")] == ["systemd=true"]
     assert lines[lines.index("systemd=true") - 1] == "[boot]"
+
+
+def test_a_failed_wsl_install_is_not_announced_as_done():
+    step = PS1.split("& wsl.exe --install --no-distribution", 1)[1].split("WSL is installed", 1)[0]
+    assert "if ($LASTEXITCODE -ne 0) { Stop-Install" in step

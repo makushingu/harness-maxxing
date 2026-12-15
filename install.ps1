@@ -70,6 +70,7 @@ if (-not $hasWsl) {
     }
     Say "turning WSL on (a few minutes)..."
     & wsl.exe --install --no-distribution
+    if ($LASTEXITCODE -ne 0) { Stop-Install "WSL could not be turned on (wsl --install --no-distribution, code $LASTEXITCODE). See the message above." }
     Write-Host ""
     Ok "WSL is installed. Restart Windows, then run this command again: it goes on from here."
     Write-Host ""
