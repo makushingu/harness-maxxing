@@ -669,6 +669,7 @@ def test_a_failing_restore_of_a_rename_still_answers_the_undo(repo, monkeypatch)
     codediff.restore(repo, res["undo"])
     assert (repo / "b.txt").read_text() == "one\ntwo\nthree\n"
 
+
 def test_restore_never_deletes_ignored_files_of_a_folder_that_replaced_a_file(repo):
     # keep.txt became a folder holding an ignored file: the photo lacks it, git restore deleted it for good.
     pre = codediff.snapshot(repo)
@@ -680,6 +681,7 @@ def test_restore_never_deletes_ignored_files_of_a_folder_that_replaced_a_file(re
         codediff.restore(repo, pre)
     assert e.value.code == "ignored_files"
     assert (repo / "keep.txt" / "secret.env").read_text() == "s\n" and (repo / "a.txt").read_text() == "changed\n"
+
 
 def test_restore_one_file_whose_name_is_not_utf8(repo):
     # The view shows the name with U+FFFD and sends it back: as a literal pathspec it matched nothing.
@@ -695,6 +697,18 @@ def test_restore_one_file_whose_name_is_not_utf8(repo):
     assert (repo / "a.txt").read_text() == "changed\n"
     codediff.restore(repo, res["undo"], res["restored"])
     assert (repo / name).read_text() == "v2\n"
+
+
+def test_api_undo_skips_a_repository_gone_after_putting_back_the_others(client, worked):
+    # The first repository was put back, then the missing one raised a 404: the client was told it failed.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes").json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"], "paths": ["b.txt"]}).json()
+    gone = r["root"] + "/gone"
+    out = client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"]},
+                                                        {"root": gone, "undo": res["undo"]}]})
+    assert out.status_code == 200 and (folder / "b.txt").exists()
+    assert [x["root"] for x in out.json()["repos"]] == [r["root"]] and out.json()["missing"] == [gone]
 
 
 def test_api_undo_refuses_paths_that_are_not_a_list(client, worked):
