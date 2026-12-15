@@ -589,7 +589,8 @@ def widget_card(ext: Extension, force: bool = False) -> dict:
     card = clean_card(ext.module.card(make_ctx(ext)))
     card.setdefault("updated", time.time())
     with _lock:
-        _cards[ext.id] = (time.time(), card)
+        if _registry.get(ext.id) is ext:          # a rescan meanwhile: this card is the old module's, not cached
+            _cards[ext.id] = (time.time(), card)
     return card
 
 

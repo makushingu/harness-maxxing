@@ -665,3 +665,13 @@ def test_an_api_with_a_dataclass_and_postponed_annotations_loads(client, org):
          "    n: int\n\n\ndef card(ctx):\n    return {'blocks': [{'type': 'text', 'text': str(Row(1).n)}]}\n")
     lst = {e["id"]: e for e in client.get("/api/extensions").json()}
     assert lst["dc"]["error"] is None, lst["dc"]["error"]
+
+
+def test_a_card_computed_by_the_old_module_is_not_cached_after_a_rescan(client, org, monkeypatch):
+    _ext(org, "stale", {"type": "widget"}, "def card(ctx):\n    return {'blocks': []}\n")
+    client.get("/api/extensions")
+    old = extensions._registry["stale"]
+    monkeypatch.setitem(extensions._registry, "stale", object())       # reloaded while card() ran
+    extensions._cards.pop("stale", None)
+    extensions.widget_card(old)
+    assert extensions.cached_card("stale") is None
