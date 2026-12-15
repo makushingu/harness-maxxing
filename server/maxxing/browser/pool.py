@@ -944,8 +944,8 @@ class Pool:
         moved = src.take(keys)
         dst = self.tabs(new)
         dst.put(moved)
+        await asyncio.to_thread(dst.save)           # where they go first: a failed save never loses them
         await asyncio.to_thread(src.save)
-        await asyncio.to_thread(dst.save)
         self._changed()
 
     # ---- what the UI shows -----------------------------------------------------------------------------------

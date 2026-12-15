@@ -3224,6 +3224,25 @@ def test_a_proxy_exit_found_down_falls_back_to_the_server_when_the_profile_says_
     assert p._upstream("shop")[1] is not None
 
 
+def test_tabs_not_written_stay_to_save(mx, monkeypatch):
+    """A save that fails (a full disk) keeps the tabs to save: the next save writes them."""
+    from maxxing import config
+    from maxxing.browser.tabs import Tabs
+    t = Tabs("shop")
+    t.items["k1"] = {"key": "k1", "url": "https://shop.example.com/", "at": 1, "nav": "me", "target": None}
+    t.dirty = True
+    real = config.write_json
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(config, "write_json", full)
+    t.save()
+    assert t.dirty
+    monkeypatch.setattr(config, "write_json", real)
+    t.save()
+    assert not t.dirty and json.loads(t.file().read_text())["tabs"][0]["key"] == "k1"
+
+
 def test_two_first_calls_of_a_turn_start_one_tools_child(mx, monkeypatch):
     """Two tool calls of a turn at once (Claude Code sends them in parallel), the first of the turn: one tools child
     is started, never a second one left running unknown."""

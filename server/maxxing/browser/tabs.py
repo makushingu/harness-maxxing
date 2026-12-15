@@ -59,7 +59,7 @@ class Tabs:
             browser.tabs_dir().mkdir(parents=True, exist_ok=True)
             config.write_json(self.file(), {"tabs": keep[-MAX_ASLEEP:]})
         except OSError:
-            pass
+            self.dirty = True                       # not written (a full disk): the next save tries again
 
     # ---- what is known -----------------------------------------------------------------------------------------
     def ordered(self) -> list[dict]:
