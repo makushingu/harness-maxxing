@@ -1119,8 +1119,9 @@ OpenRouter) + the hosts of remote MCP servers (`sandbox.mcp_hosts`); only CONNEC
 
 The `read(path)` deny rules ("Protect the secrets", `sandbox.protected`) become hidden files; the `edit(path)` /
 `write(path)` deny rules (`sandbox.unwritable`) become files re-bound read only. A file that does not exist yet cannot
-be mounted read only: `sandbox.Created` lists what exists before the turn and `sweep()` removes, after it, any file the
-turn created where the policy forbids writing, and the session says which. `sandbox.unreadable(path, policy)` answers
+be mounted read only: `sandbox.Created` lists what exists before the turn and `sweep()` takes away, after it, any file
+the turn created where the policy forbids writing - moved to `<state>/engines/swept/`, never deleted (nothing tells it
+from a file the owner created there meanwhile) - and the session says which, and where it went. `sandbox.unreadable(path, policy)` answers
 for what a helper reads itself, outside the walls. A rule no wall can express is never dropped: the turn is refused
 (`unenforceable`, 4.1).
 

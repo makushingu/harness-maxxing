@@ -759,7 +759,8 @@ def main(argv: list[str], eng) -> int:
                 messages[:0] = getattr(turn, "unsent", [])      # messages written during it that it refused
             for path in created.sweep():      # where the policy forbids writing: a file that was not there
                 emit(contract.ev("note", level="warn", text=f"{eng.LABEL} created {path}, which this turn may not "
-                                                             "write: Harness removed it."))
+                                                             f"write: Harness moved it to {created.moved.get(path)} "
+                                                             "(if you made it meanwhile, move it back)."))
             if turn.lost:                     # the engine lost the thread: said by the marker, no init printed
                 threads.drop(tid)
                 sys.stderr.write(MARKER_LOST + f": {tid}\n")

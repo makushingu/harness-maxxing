@@ -1159,9 +1159,12 @@ def unwritable(policy) -> list[str]:
 
 class Created:
     """What a Sandbox turn created where the policy forbids writing (walls keep an existing file
-    unwritten, they cannot keep a missing one missing): `sweep()` after the turn removes those files and names them."""
+    unwritten, they cannot keep a missing one missing): `sweep()` after the turn takes those files away and names
+    them. Nothing tells them from a file the owner created there meanwhile (a first agent, a project's MCP
+    servers): each one is moved to `moved[path]`, under the server's state, never deleted."""
 
     def __init__(self, walls: dict | None):
+        self.moved: dict[str, str] = {}
         self.patterns = list((walls or {}).get("deny_write") or [])
         self.before = set(_expand(self.patterns))
         self.links: set[tuple[str, str]] = set()             # the links already on the way to them (a workspace)
@@ -1180,10 +1183,11 @@ class Created:
             if not _links_on(os.path.dirname(p)) <= self.links:
                 continue                                     # a link the turn made: removing would act outside
             try:
-                if os.path.isdir(p) and not os.path.islink(p):
-                    shutil.rmtree(p)
-                else:
-                    os.unlink(p)
+                from maxxing import config
+                dest = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                                             dir=config.state_dir("engines", "swept"))) / os.path.basename(p)
+                shutil.move(p, dest)
+                self.moved[p] = str(dest)
                 gone.append(p)
             except OSError:
                 pass

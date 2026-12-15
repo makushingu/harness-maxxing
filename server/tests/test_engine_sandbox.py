@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -696,6 +697,23 @@ def test_the_sweep_never_follows_a_link_the_turn_made(tmp_path):
     made = sandbox.Created({"deny_write": [str(tmp_path / "ws" / "s.json")]})
     (real / "s.json").write_text("{}")
     assert made.sweep() == [str(tmp_path / "ws" / "s.json")] and not (real / "s.json").exists()
+
+
+def test_the_sweep_keeps_what_it_takes_away(tmp_path, mx):
+    """Nothing tells a file the turn made from one the owner made meanwhile (their first agent, a project's MCP
+    servers): it was deleted. It is moved aside instead, the note says where."""
+    c = tmp_path / "c"
+    c.mkdir()
+    made = sandbox.Created({"deny_write": [str(c / "agents"), str(c / ".mcp.json")]})
+    (c / "agents" / "helper").mkdir(parents=True)
+    (c / "agents" / "helper" / "CLAUDE.md").write_text("# Helper")
+    (c / ".mcp.json").write_text('{"mcpServers": {}}')
+    assert sorted(made.sweep()) == sorted([str(c / "agents"), str(c / ".mcp.json")])
+    assert not (c / "agents").exists() and not (c / ".mcp.json").exists()
+    kept = Path(made.moved[str(c / "agents")])
+    assert (kept / "helper" / "CLAUDE.md").read_text() == "# Helper"
+    assert Path(made.moved[str(c / ".mcp.json")]).read_text() == '{"mcpServers": {}}'
+    assert str(mx["state"]) in str(kept)
 
 
 def test_the_sweep_never_follows_a_swapped_target_of_a_link_already_there(tmp_path):
