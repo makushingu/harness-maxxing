@@ -125,14 +125,16 @@ export function holdCompose(slot: string, restored = false, lost?: () => void): 
     let unlock = () => {}
     const p = new Promise<void>((r) => (unlock = r))
     const l = locks()
+    // read once: `back` sets `restored` again right after this call, before the lock callback runs
+    const wasRestored = restored
     // without Web Locks, another tab that took the message says so in its live mark
-    const elsewhere = restored && !l && held(slot)
-    const entry = { n: 1, unlock, ok: !restored || !l }
+    const elsewhere = wasRestored && !l && held(slot)
+    const entry = { n: 1, unlock, ok: !wasRestored || !l }
     mine.set(slot, entry)
     if (!l) {
       let there = true
       try {
-        there = !restored || (!elsewhere && !!localStorage.getItem(slotKey(slot)))
+        there = !wasRestored || (!elsewhere && !!localStorage.getItem(slotKey(slot)))
       } catch {
         /* private mode */
       }
@@ -145,10 +147,10 @@ export function holdCompose(slot: string, restored = false, lost?: () => void): 
     }
     // a left message: taken only if no other tab holds it, and only if it is still there (sent or dropped meanwhile)
     void l
-      .request(lockName(slot), { ifAvailable: restored }, (lock) => {
+      .request(lockName(slot), { ifAvailable: wasRestored }, (lock) => {
         let ok = !!lock
         try {
-          ok = ok && (!restored || !!localStorage.getItem(slotKey(slot)))
+          ok = ok && (!wasRestored || !!localStorage.getItem(slotKey(slot)))
         } catch {
           /* private mode */
         }
