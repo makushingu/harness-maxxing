@@ -769,16 +769,20 @@ def _replace(target: Path, raw: bytes, mode: int) -> None:
         raise
 
 
+_mcp_json_lock = threading.Lock()                   # two removals at once: never one reading before the other wrote
+
+
 def remove(sid: str) -> None:
     scope, folder, name = parse_id(sid)
     if scope == "project":
         f = Path(folder or "") / ".mcp.json"
-        try:
-            data = json.loads(_read_mcp_json(f))
-            data.get("mcpServers", {}).pop(name)
-        except (OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
-            raise McpError(404, "not_found", f"no {name} in {f}") from None
-        _write_mcp_json(f, data)
+        with _mcp_json_lock:
+            try:
+                data = json.loads(_read_mcp_json(f))
+                data.get("mcpServers", {}).pop(name)
+            except (OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
+                raise McpError(404, "not_found", f"no {name} in {f}") from None
+            _write_mcp_json(f, data)
     elif folder is not None and not Path(folder).is_dir():
         def drop(d: dict) -> bool:
             p = _dict(_dict(d.get("projects")).get(folder))

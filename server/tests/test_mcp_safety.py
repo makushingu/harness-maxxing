@@ -511,3 +511,28 @@ def test_url_path_parameter_is_masked():
     from maxxing.engines import claude_mcp as m
     assert "letmein42" not in m._url_masked("https://mcp.example.com/mcp;token=letmein42")
     assert m._url_masked("https://mcp.example.com/mcp;v=${VER}") == "https://mcp.example.com/mcp;v=${VER}"
+
+
+def test_two_project_servers_removed_at_once_both_stay_removed(env, monkeypatch):  # noqa: F811
+    """Both removals read the old .mcp.json: the last write brought back the server the first one removed."""
+    from maxxing import mcp
+    from maxxing.engines import claude_mcp
+    f = env.ws / "projects" / "acme" / ".mcp.json"
+    f.write_text(json.dumps({"mcpServers": {"a": {"type": "http", "url": "https://a.example/mcp"},
+                                            "b": {"type": "http", "url": "https://b.example/mcp"}}}))
+    read, first = claude_mcp._read_mcp_json, []
+
+    def slow(path):
+        text = read(path)
+        if not first:                                  # the first removal is slow between its read and its write
+            first.append(1)
+            time.sleep(0.3)
+        return text
+    monkeypatch.setattr(claude_mcp, "_read_mcp_json", slow)
+    ts = [threading.Thread(target=mcp.remove, args=(f"project|{f.parent}|{n}",)) for n in ("a", "b")]
+    ts[0].start()
+    time.sleep(0.05)
+    ts[1].start()
+    for t in ts:
+        t.join(10)
+    assert json.loads(f.read_text())["mcpServers"] == {}
