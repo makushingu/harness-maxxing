@@ -69,6 +69,21 @@ def test_rollback_refuses_to_destroy_uncommitted_changes(code, capsys):
     assert "LIMIT = 99" in (clone / "server/maxxing/rules.py").read_text()
 
 
+def test_rollback_stops_when_git_status_fails(code, capsys, monkeypatch):
+    """git status timing out or failing is not a clean tree: the rollback changes nothing."""
+    clone, work = code["clone"], code["work"]
+    _upstream_release(work, "1.1.0", extra="feature.txt")
+    assert run_cli("update") == 0
+    after = _head(clone)
+    (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 99\nNAME = 'wip'\n")
+    real = customs.git
+    monkeypatch.setattr(customs, "git", lambda *a, **k: (128, "fatal: index file corrupt") if a[:1] == ("status",)
+                        else real(*a, **k))
+    assert run_cli("update", "--rollback", "--no-restart") == 1
+    assert "nothing changed" in capsys.readouterr().out
+    assert "LIMIT = 99" in (clone / "server/maxxing/rules.py").read_text() and _head(clone) == after
+
+
 def test_conflict_puts_the_web_edits_back(code, capsys):
     """'nothing changed' on a conflict also means the edits of web/ are back in place, not left in a stash."""
     clone, work = code["clone"], code["work"]

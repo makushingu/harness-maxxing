@@ -2724,7 +2724,11 @@ def _update_rollback(a) -> int:
         return 1
     if customs.rebase_in_progress():
         customs.git("rebase", "--abort")
-    dirty = customs.dirty_files()
+    try:
+        dirty = customs.dirty_files(strict=True)
+    except customs.CustomError as e:                   # unknown is not clean: no reset --hard
+        line(FAIL, f"cannot tell whether {config.CODE} has uncommitted changes - nothing changed", str(e))
+        return 1
     if dirty:                                          # a reset --hard would destroy them
         line(FAIL, f"{len(dirty)} uncommitted change(s) in {config.CODE} - nothing changed",
              f"put them aside (git -C {config.CODE} stash push -u -m \"before rollback\"), run the rollback again, "

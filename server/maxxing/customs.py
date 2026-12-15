@@ -87,13 +87,16 @@ def _base(branch: str | None = None) -> str | None:
     return out.strip() if code == 0 and out.strip() else None
 
 
-def dirty_files() -> list[str]:
-    """Uncommitted changes in the code directory (tracked or new, ignored files excluded).
+def dirty_files(strict: bool = False) -> list[str]:
+    """Uncommitted changes in the code directory (tracked or new, ignored files excluded). `strict`: a git status
+    that fails (timeout, damaged index) raises CustomError instead of passing for a clean tree (before a reset --hard).
 
     `-z` keeps paths raw: without it git quotes a path with a space or an accent ("web/caf\\303\\251.js"), which
     no longer starts with web/. A rename or copy lists both paths."""
     code, out = git("status", "--porcelain", "-z", "--untracked-files=all")
     if code != 0:
+        if strict:
+            raise CustomError(f"git status failed: {out.strip()[-300:]}")
         return []
     files, parts = [], out.split("\0")[:-1]           # what follows the last NUL is git's stderr, if any
     i = 0
