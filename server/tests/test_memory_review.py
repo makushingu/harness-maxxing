@@ -339,6 +339,8 @@ def test_the_exact_bullet_is_taken_before_a_longer_one_above_it(mx, action, old)
     mem.write_text("# Memory\n\n- Deploy with make and ssh\n- Deploy with make\n")
     assert mr.apply(_stored(action=action, old=old)) == action + "d"
     assert mem.read_text() == "# Memory\n\n- Deploy with make and ssh\n" + (NEW if action == "replace" else "")
+    assert mr.undo("p0") == "taken back"
+    assert mem.read_text() == "# Memory\n\n- Deploy with make and ssh\n- Deploy with make\n"
 
 
 def test_a_proposal_stored_while_another_is_written_is_kept(mx, monkeypatch):

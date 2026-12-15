@@ -520,7 +520,7 @@ def _undo(pid: str) -> str:
             body = body.replace(line + "\n", (old + "\n") if old else "", 1)
         elif line:
             return "the bullet changed since: edit the memory by hand"
-        elif old and old not in body:
+        elif old and old not in body.split("\n"):                  # a whole line: not a piece of a longer bullet
             body = body.rstrip("\n") + "\n" + old + "\n"
         if f and not _put(f, body):
             return "no memory file at this level"
