@@ -420,7 +420,10 @@ def app_add(name: str, compose: str, host: str | None = None, port: int | None =
         os.chmod(envf, 0o600)
         for k in secrets_ or []:
             key = f"APP_{name.upper().replace('-', '_')}_{k}"
-            vault.put(key, env[k], note=f"Docker app {name} (maxxing infra app)", expose=False)
+            try:                                         # my-app + PASSWORD and my + APP_PASSWORD share a name
+                vault.put(key, env[k], note=f"Docker app {name} (maxxing infra app)", expose=False, create=True)
+            except vault.VaultError as e:
+                raise ActionError(f"cannot keep the secret {k} as {key}: {e}", "secret_exists") from e
             keys.append(key)
         code, out, err = _compose(name, "config", "-q", timeout=60)
         if code != 0:

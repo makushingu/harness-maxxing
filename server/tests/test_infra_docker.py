@@ -238,3 +238,13 @@ def test_logs_are_capped_and_keep_the_end(kuma_app, tmp_path):
 
 def test_logs_small_output_unchanged(kuma_app):
     assert kuma_app.get("/api/infra/apps/kuma/logs").json()["logs"] == "web-1 | listening\n"
+
+
+
+def test_an_app_secret_never_replaces_the_key_of_another_app(fake_docker, fake_caddy):
+    docker.app_add("my-app", GOOD, secrets_=["PASSWORD"])
+    first = vault.get("APP_MY_APP_PASSWORD")
+    with pytest.raises(ActionError) as e:
+        docker.app_add("my", GOOD.replace("3001:3001", "3002:3002"), secrets_=["APP_PASSWORD"])
+    assert e.value.code == "secret_exists"
+    assert vault.get("APP_MY_APP_PASSWORD") == first and not (docker.apps_dir() / "my").exists()
