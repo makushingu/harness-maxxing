@@ -393,18 +393,22 @@ def _import(ext: Extension) -> ModuleType:
             spec.loader.exec_module(mod)               # type: ignore[union-attr]
         except BaseException as e:                     # SystemExit too: stored on the extension
             err.append(e)
+    # in sys.modules while it runs, as a normal import (dataclasses reads its own module: annotations in strings);
+    # taken out again when it fails, so only a fully initialised module stays published
+    sys.modules[name] = mod
     t = threading.Thread(target=load, name=f"mx-ext-import-{ext.id}", daemon=True)
     t.start()
     t.join(IMPORT_TIMEOUT_S)
     if t.is_alive():
         _stuck_imports[ext.id] = t
+        sys.modules.pop(name, None)
         raise TimeoutError(f"api.py took more than {IMPORT_TIMEOUT_S:.0f} s to load")
     if err:
+        sys.modules.pop(name, None)
         e = err[0]
         if isinstance(e, Exception):
             raise e
         raise RuntimeError(f"api.py stopped while loading ({type(e).__name__}: {e})")
-    sys.modules[name] = mod                            # publish only a fully initialised module
     return mod
 
 

@@ -656,3 +656,12 @@ def test_editing_one_extension_reloads_only_that_one(client, org):
     assert count.read_text().split() == ["mx_ext_two"]
     client.post("/api/extensions/reload")                       # the Reload button still reloads everything
     assert sorted(count.read_text().split()) == ["mx_ext_one", "mx_ext_two", "mx_ext_two"]
+
+
+def test_an_api_with_a_dataclass_and_postponed_annotations_loads(client, org):
+    """dataclasses looks its module up in sys.modules while api.py runs: it must be there already."""
+    _ext(org, "dc", {"type": "widget"},
+         "from __future__ import annotations\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Row:\n"
+         "    n: int\n\n\ndef card(ctx):\n    return {'blocks': [{'type': 'text', 'text': str(Row(1).n)}]}\n")
+    lst = {e["id"]: e for e in client.get("/api/extensions").json()}
+    assert lst["dc"]["error"] is None, lst["dc"]["error"]
