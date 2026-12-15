@@ -1384,6 +1384,9 @@ class Gateway:
         if sid:
             session = await self._open_session(sid)
         if session is None and not uses_threads() and cmd in ("stop", "close", "model", "status"):
+            if sid:                                      # a reply to a session deleted since: never another one
+                await self._reply(msg, _w("cb_session_gone"), silent=True)
+                return
             session = await self._last_session()        # no reply: the last session written to from Telegram
             if session is None:
                 await self._reply(msg, _w("no_target"), silent=True)

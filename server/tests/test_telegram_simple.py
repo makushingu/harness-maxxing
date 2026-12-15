@@ -391,3 +391,24 @@ async def test_the_answer_goes_as_a_voice_note_too(api, tg, svc, monkeypatch):
     assert v["voice"] == {"filename": "note.ogg", "size": 9} and v["duration"] == 3 and v["disable_notification"]
     assert not (config.state_dir("voice") / "note.ogg").exists()   # the file is removed once sent
     assert any(p.get("text") == "Here is the plan" for p in tg.sent())   # the text came first, in full
+
+
+async def test_stop_replying_to_a_deleted_session_never_stops_the_last_one(api, tg, svc):
+    """Simple mode: /stop replying to an answer of a session deleted since says so; the last session (another one)
+    keeps running and keeps its queue."""
+    await _link_simple(api, tg)
+    old, _ = await _start(tg, svc, "First thing")
+    svc.finish(old, "first answer")
+    await wait_for(lambda: any(p.get("text") == "first answer" for p in tg.sent()), what="answer")
+    ans = _bot("first answer", tg)
+    answer_mid = max(int(k.split(":")[1]) for k, v in gateway._msgs_all().items() if v.get("sid") == old)
+    tg.message("Second thing")                         # a second session, the last one written to from Telegram
+    await wait_for(lambda: sum("Where should" in (p.get("text") or "") for p in tg.sent()) == 2, what="where? 2")
+    tg.callback(f"w:0:{gateway._path_hash(TOPIC)}")
+    await wait_for(lambda: any(m["text"] == "Second thing" for m in svc.sent), what="sent 2")
+    new = next(m["sid"] for m in svc.sent if m["text"] == "Second thing")
+    assert new != old
+    svc.sessions.pop(old)                              # the first one is deleted
+    tg.message("/stop", **_reply_to(ans, answer_mid))
+    await wait_for(lambda: any("no longer exists" in (p.get("text") or "") for p in tg.sent()), what="gone")
+    assert svc.stopped == [] and svc.sessions[new]["state"] == "running"
