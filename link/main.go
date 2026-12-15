@@ -291,6 +291,10 @@ func runAgent(ctx context.Context, o runOpts) int {
 	a.say = say
 	a.stop = cancel
 	a.fn = newFunctions(o.dir, cfg.Server)
+	if err := writeFileAtomic(filepath.Join(o.dir, runningName), []byte(cfg.Server+"\n"), 0o600); err != nil {
+		logf("cannot note the server in use: %v", err)
+	}
+	defer os.Remove(filepath.Join(o.dir, runningName))
 	say(lInfo, functionsLine(a.fn.snapshot()))
 	go safely(logf, "sweep", func() {
 		if n := sweepWork(); n > 0 {

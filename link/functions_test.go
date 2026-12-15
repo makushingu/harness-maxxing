@@ -305,3 +305,24 @@ func TestTypedCommands(t *testing.T) {
 		t.Fatalf("not saved: %v", g.list())
 	}
 }
+
+// allow / deny reach the running app even when another server was picked since it started (`use`).
+func TestDenyActsOnTheServerOfTheRunningApp(t *testing.T) {
+	dir := t.TempDir()
+	a := &Config{Server: "https://a.example.com", DeviceID: "a", Token: "ta"}
+	b := &Config{Server: "https://b.example.com", DeviceID: "b", Token: "tb"}
+	usePairing(dir, a)
+	unlock, err := lockInstance(filepath.Join(dir, lockName)) // the app runs, connected to a
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	os.WriteFile(filepath.Join(dir, runningName), []byte(a.Server+"\n"), 0o600)
+	usePairing(dir, b) // `harness-link use 2` while it runs
+	if cliFunctions(dir, "deny", []string{"terminal"}) != 0 {
+		t.Fatal("deny failed")
+	}
+	if newFunctions(dir, a.Server).allowed("terminal") || !newFunctions(dir, b.Server).allowed("terminal") {
+		t.Fatal("deny did not reach the server of the running app")
+	}
+}

@@ -315,11 +315,27 @@ func functionsLine(on map[string]bool) string {
 	return s
 }
 
+// runningServer is the server the running app is connected to ("" when no app runs): it may differ from the one in
+// use since then (`use`, `forget`), and allow / deny must reach the app that runs.
+func runningServer(dir string) string {
+	unlock, err := lockInstance(filepath.Join(dir, lockName))
+	if err == nil {
+		unlock()
+		return ""
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, runningName))
+	return strings.TrimSpace(string(b))
+}
+
 // cliFunctions runs `harness-link functions|allow|deny ...` (no pairing needed; the running app picks it up).
 func cliFunctions(dir, cmd string, words []string) int {
 	server := ""
 	if cfg, err := loadConfig(dir); err == nil && cfg != nil {
 		server = cfg.Server
+	}
+	if run := runningServer(dir); run != "" && run != server {
+		cliOutput("Harness Link is running with " + hostOf(run) + ": these are its functions.\n\n")
+		server = run
 	}
 	f := newFunctions(dir, server)
 	if cmd == "functions" {

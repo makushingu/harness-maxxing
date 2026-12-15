@@ -21,6 +21,7 @@ const (
 	configName    = "config.json"
 	logName       = "harness-link.log"
 	lockName      = "harness-link.lock"
+	runningName   = "harness-link.server" // the server of the running app (functions.go: allow / deny act on it)
 	serversName   = "servers.json" // every Harness Maxxing this computer is paired with; config.json = the one in use
 )
 
