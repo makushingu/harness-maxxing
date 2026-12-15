@@ -121,6 +121,8 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
   // the drafts read around a save (before: a draft not read back yet; after: the new one) count as the save
   const [reading, setReading] = React.useState(false)
   const busy = send.isPending || save.isPending || reading
+  // what is typed during a send would be lost (the dialog closes once it went): the fields wait for it
+  const sending = send.isPending
   const [dirty, setDirty] = React.useState(!!init.restored)
   // counts the user's changes: a save only marks the message clean if nothing changed while it ran
   const edits = React.useRef(0)
@@ -474,20 +476,20 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
               )
             }
           >
-            <Input ref={toInput} className={bare} value={to} onChange={(e) => touch(setTo)(e.target.value)} aria-label={t('mail.to')} placeholder="name@example.com" />
+            <Input ref={toInput} className={bare} value={to} readOnly={sending} onChange={(e) => touch(setTo)(e.target.value)} aria-label={t('mail.to')} placeholder="name@example.com" />
           </Field>
           {showCc && (
             <div className="mx-unfold">
               <Field label={t('mail.cc')}>
-                <Input className={bare} value={cc} onChange={(e) => touch(setCc)(e.target.value)} aria-label={t('mail.cc')} />
+                <Input className={bare} value={cc} readOnly={sending} onChange={(e) => touch(setCc)(e.target.value)} aria-label={t('mail.cc')} />
               </Field>
               <Field label={t('mail.compose.bcc')}>
-                <Input className={bare} value={bcc} onChange={(e) => touch(setBcc)(e.target.value)} aria-label={t('mail.compose.bcc')} />
+                <Input className={bare} value={bcc} readOnly={sending} onChange={(e) => touch(setBcc)(e.target.value)} aria-label={t('mail.compose.bcc')} />
               </Field>
             </div>
           )}
           <Field label={t('mail.compose.subject')}>
-            <Input className={cn(bare, 'font-medium')} value={subject} onChange={(e) => touch(setSubject)(e.target.value)} aria-label={t('mail.compose.subject')} />
+            <Input className={cn(bare, 'font-medium')} value={subject} readOnly={sending} onChange={(e) => touch(setSubject)(e.target.value)} aria-label={t('mail.compose.subject')} />
           </Field>
           <Textarea
             ref={body}
@@ -496,6 +498,7 @@ export function Compose({ init, accounts, onClose }: { init: ComposeInit; accoun
             minRows={10}
             maxRows={22}
             value={text}
+            readOnly={sending}
             onChange={(e) => touch(setText)(e.target.value)}
             aria-label={t('mail.compose.body')}
           />
