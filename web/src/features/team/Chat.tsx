@@ -1064,12 +1064,15 @@ function Composer({
     window.addEventListener(DRAFT_EVENT, onDraft)
     return () => window.removeEventListener(DRAFT_EVENT, onDraft)
   }, [chatId])
-  // editing a message: its text in the box (the draft comes back after); replying: the focus
+  // editing a message: its text in the box (the draft comes back after); replying: the focus. Only the step from
+  // writing to editing keeps the draft: going from one edited message to another, the box holds the first one's text.
+  const wasEditing = React.useRef(false)
   React.useEffect(() => {
     if (editing) {
-      draft.current = text
+      if (!wasEditing.current) draft.current = text
       setText(editing.text)
     }
+    wasEditing.current = !!editing
     input.current?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id, replyTo?.id])
