@@ -406,7 +406,7 @@ def test_run_claude_job(org, monkeypatch):
         if sid == "s-1" else None
     svc.send_message = lambda sid, text, **kw: calls.append(("send", sid, text, kw)) or {"queued": False}
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "idle", "error": None}
-    svc.last_assistant_text = lambda sid: "All done."
+    svc.last_assistant_text = lambda sid, turn_only=False: "All done."
     monkeypatch.setitem(sys.modules, "maxxing.sessions.service", svc)
     import maxxing.sessions as pkg
     monkeypatch.setattr(pkg, "service", svc, raising=False)
@@ -428,7 +428,8 @@ def test_run_claude_job(org, monkeypatch):
     assert modes == [("s-1", "acceptEdits")]                        # the reused session follows the job
 
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "error", "error": "boom"}
-    svc.last_assistant_text = lambda sid: ""
+    # a failed turn that wrote nothing: its error, never the answer of the turn before in the reused session
+    svc.last_assistant_text = lambda sid, turn_only=False: "" if turn_only else "All done."
     r = crons.run_job(j["id"])
     assert not r["ok"] and r["output_tail"] == "boom"
 

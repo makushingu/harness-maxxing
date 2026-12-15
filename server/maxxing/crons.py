@@ -1566,7 +1566,7 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
             r = service.last_result(sid)
             ok = not (isinstance(r, dict) and r.get("ok") is False)
     try:
-        text = service.last_assistant_text(sid) or ""
+        text = service.last_assistant_text(sid, turn_only=True) or ""   # never the answer of a turn before
     except Exception:
         text = ""
     error = str(res.get("error") or "")
