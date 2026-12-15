@@ -33,6 +33,7 @@ MAX_LINE_CHARS = 2000               # characters of one line (a minified file is
 MAX_FULL_LINES = 100_000            # "show everything" still stops there (a file of hundreds of MB)
 MAX_FULL_CHARS = 32 * 1024 * 1024
 KEEP_DAYS = 30                      # photos older than this are deleted by `prune`
+PHOTO_INDEX = "maxxing-photo-index" # the photos' own index, in the git directory
 
 # writes keep the repository's hooks (a commit-msg or pre-push hook is the owner's own rule)
 _SAFE_W = tuple(a for k, v in zip(SAFE_GIT[::2], SAFE_GIT[1::2]) if not v.startswith("core.hooksPath")
@@ -200,13 +201,26 @@ def snapshot(repo: Path, ref: str | None = None) -> str:
 
 
 def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
-    with tempfile.TemporaryDirectory(prefix="mx-snap-") as tmp:
-        idx = Path(tmp) / "index"
-        if real_index.exists():
-            shutil.copyfile(real_index, idx)       # a copy of the real index: only changed files are hashed again
+    # the photo index is kept in the git directory between two photos: its stat cache spares hashing again the
+    # untracked files that did not change (a copy of the real index knows none of them)
+    cache = Path(_git(repo, "rev-parse", "--git-path", PHOTO_INDEX).strip())
+    if not cache.is_absolute():
+        cache = repo / cache
+    fd, tmp = tempfile.mkstemp(prefix=PHOTO_INDEX + ".", dir=cache.parent)
+    os.close(fd)
+    idx = Path(tmp)
+    try:
+        start = cache if cache.exists() else real_index
+        if start.exists():
+            shutil.copy2(start, idx)               # copy2: the index keeps its time (git's racy-file check)
+        else:
+            idx.unlink()
         env = {"GIT_INDEX_FILE": str(idx)}
         _git(repo, "add", "-A", "--", ".", env=env, timeout=WRITE_TIMEOUT)
         tree = _git(repo, "write-tree", env=env).strip()
+        os.replace(idx, cache)
+    finally:
+        idx.unlink(missing_ok=True)
     ident = {"GIT_AUTHOR_NAME": "Harness", "GIT_AUTHOR_EMAIL": "harness@localhost",
              "GIT_COMMITTER_NAME": "Harness", "GIT_COMMITTER_EMAIL": "harness@localhost"}
     sha = _git(repo, "commit-tree", tree, *(["-p", head] if head else []), "-m", "Harness photo", env=ident).strip()
