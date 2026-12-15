@@ -118,3 +118,15 @@ def test_a_secrets_file_that_cannot_be_read_is_never_saved_over(mx, monkeypatch)
         config.set_secret("NEW", "2")
     monkeypatch.delattr(config, "open")
     assert config.load_secrets() == {"KEEP_ME": "1"}
+
+
+def test_a_new_value_drops_the_result_of_the_old_ones_check(mx):
+    """The check said the old key works; a new value is pasted: its result is unknown until the check runs again."""
+    from maxxing import vault
+    vault.put("SHOP_TOKEN", "old")
+    vault.set_check("SHOP_TOKEN", "true")
+    assert vault.record_check("SHOP_TOKEN", "true", True, "ok", 1.0)
+    vault.put("SHOP_TOKEN", "old", note="same value")                 # not a new value: the result stays
+    assert vault._vault()["SHOP_TOKEN"]["check"]["ok"] is True
+    vault.put("SHOP_TOKEN", "new")
+    assert vault._vault()["SHOP_TOKEN"]["check"] == {"command": "true"}

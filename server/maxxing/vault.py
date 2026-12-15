@@ -234,6 +234,8 @@ def put(name: str, value: str | None = None, note: str | None = None, expose: bo
                 raise VaultError("value must be 1 to 16384 characters", "invalid_value")
             if "\0" in value or not _is_text(value):        # a null byte: every session and job would fail to start
                 raise VaultError("value must be text without a null byte", "invalid_value")
+            if value != cur.get("value") and isinstance(cur.get("check"), dict):   # its last result was the old value's
+                cur["check"] = {"command": cur["check"].get("command")}
             cur["value"] = value
         if not cur.get("value"):
             raise VaultError("a new secret needs a value", "value_required")
