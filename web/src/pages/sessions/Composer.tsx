@@ -341,13 +341,18 @@ export const Composer = React.forwardRef<ComposerHandle, {
       bringBack(local)
       setTaken(true)
     } else setTaking(true)
-    // Swap the text put in the composer for `next` (the user may have typed after it: that part stays).
-    const swapText = (shown: string, next: string) =>
-      setPrompt((cur) => {
+    // Swap the text put in the composer for `next` (the user may have typed after it: that part stays). The box went
+    // away meanwhile (another page): in its stored draft.
+    const swapText = (shown: string, next: string) => {
+      const swap = (cur: string) => {
         if (!shown || !cur.startsWith(shown)) return next ? [next, cur.trim()].filter(Boolean).join('\n\n') : cur
         const rest = cur.slice(shown.length).replace(/^\n\n/, '')
         return [next, rest].filter(Boolean).join('\n\n')
-      })
+      }
+      if (mounted.current) return setPrompt(swap)
+      saveDraft(draftKey, swap(loadDraft(draftKey)))
+      window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: draftKey }))
+    }
     // Taken out of the server's queue: the messages must land somewhere - the box, or its draft when the box went
     // away during the request (another page).
     const keep = (sd: Seed) => {
