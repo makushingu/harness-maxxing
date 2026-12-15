@@ -796,3 +796,15 @@ def test_team_send_file_follows_the_upload_limits_and_keeps_a_private_file_priva
     finally:
         os.umask(old)
     assert os.stat(out[0]["path"]).st_mode & 0o077 == 0
+
+
+def test_the_restart_cleanup_never_follows_a_linked_month_folder(mx, tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "victim.txt").write_bytes(b"")
+    (outside / "keep.12345678.part").write_bytes(b"x")
+    root = config.workspace() / "team" / "attachments"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "2026-11").symlink_to(outside, target_is_directory=True)
+    team.fail_stale_downloads()
+    assert (outside / "victim.txt").exists() and (outside / "keep.12345678.part").exists()
