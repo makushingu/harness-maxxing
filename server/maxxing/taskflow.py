@@ -364,6 +364,8 @@ def scan(only: str | None = None) -> None:
 
 def _scan(only: str | None) -> None:
     from .api import tasks as board
+    for sid, branch in list(_merged_later.items()):  # merged while tasks.json could not be written
+        merged_here(sid, branch)
     try:
         tasks = board.load(copy_=False)["tasks"]
     except board.CorruptFile:
@@ -419,17 +421,34 @@ def _tidy_delivered(found: dict[str, tuple[dict, bool, str]]) -> None:
                 log.exception("copy of %s not removed", sid)
 
 
+_merged_later: dict[str, str | None] = {}           # session -> branch: merged while tasks.json could not be written
+
+
 def merged_here(sid: str, branch: str | None) -> None:
-    """The copy of `sid` was merged into its base on this server: its tasks are delivered."""
+    """The copy of `sid` was merged into its base on this server: its tasks are delivered. Not written (tasks.json
+    damaged or edited on every try): kept and written by the next rounds, the copy being already gone."""
+    from .api import tasks as board
+    wanted: list = []
+
     def change(tasks: list[dict]) -> bool:
+        wanted.clear()
         changed = False
         for t in tasks:
             if t.get("session") == sid and not ((t.get("work") or {}).get("merged")):
                 t["work"] = {"branch": branch, "github": None, "pr": None, "checks": None, "merged": {"local": True}}
                 t.update(status="done", done_at=t.get("done_at") or time.time(), updated=time.time())
                 changed = True
+        wanted.append(changed)
         return changed
-    _edit(change)
+    try:
+        saved = _edit(change, strict=True)
+    except board.CorruptFile:
+        saved, wanted = False, [True]
+    if wanted and wanted[-1] and not saved:
+        log.warning("tasks of session %s merged but not written, tried again next round", sid)
+        _merged_later[sid] = branch
+    else:
+        _merged_later.pop(sid, None)
 
 
 _soon = threading.Lock()

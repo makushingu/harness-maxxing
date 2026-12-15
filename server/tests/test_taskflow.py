@@ -743,3 +743,16 @@ def test_a_split_whose_session_id_was_not_written_is_not_said_deleted(mx, monkey
         taskflow.split_settle()
     sp = board.load()["tasks"][0]["split"]
     assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
+
+
+def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monkeypatch):
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(taskflow, "_merged_later", {})
+    monkeypatch.setattr(taskflow, "_follow", lambda *a, **k: None)   # the copy is already removed by the merge
+    good = board.tasks_path().read_text()
+    board.tasks_path().write_text('{"tasks": [')            # damaged at the moment of the merge
+    taskflow.merged_here("s1", "feat")
+    board.tasks_path().write_text(good)
+    taskflow.scan()
+    t = board.load()["tasks"][0]
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}
