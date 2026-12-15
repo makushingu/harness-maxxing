@@ -155,7 +155,8 @@ export default function TasksPage() {
 
   const visible = React.useMemo(() => {
     let v = tasks.filter((x) => matches(x, filters, today))
-    if (prefs.view === 'list' && !prefs.showDone) v = v.filter((x) => x.status !== 'done')
+    // The week never shows done tasks (weekColumns): they must not be selectable there either (Select all, Ctrl+A).
+    if ((prefs.view === 'list' && !prefs.showDone) || prefs.view === 'week') v = v.filter((x) => x.status !== 'done')
     return v
   }, [tasks, filters, today, prefs.view, prefs.showDone])
 
