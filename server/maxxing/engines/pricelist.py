@@ -46,7 +46,7 @@ def _last_failure(hit: dict, mem: dict) -> float:
 
 
 def table() -> dict[str, dict]:
-    """{model id: {prompt, completion, cache_read} dollars per token}; {} when unknown."""
+    """{model id: {prompt, completion, cache_read, cache_write} dollars per token}; {} when unknown."""
     if _mem["models"] is not None and time.time() - _mem["at"] < RETRY_S:
         return _mem["models"]
     f = _file()
@@ -71,7 +71,8 @@ def table() -> dict[str, dict]:
                 try:
                     row = {"prompt": float(p.get("prompt") or 0),
                            "completion": float(p.get("completion") or 0),
-                           "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
+                           "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0),
+                           "cache_write": float(p.get("input_cache_write") or p.get("prompt") or 0)}
                     if min(row.values()) < 0:      # "-1" = no fixed price (a router: openrouter/auto)
                         continue
                     new[str(m["id"])] = row
@@ -91,12 +92,13 @@ def table() -> dict[str, dict]:
 
 
 def cost(model: str, usage: dict) -> float:
-    """Tokens (contract.usage: fresh input, cached input, output) of the catalogue's model `model` at list prices;
+    """Tokens (contract.usage: fresh input, cached input, cache writes, output) of the catalogue's model `model` at list prices;
     0.0 = unknown model."""
     p = table().get(model)
     if not p:
         return 0.0
     return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
+                 + int(usage.get("cache_write") or 0) * p.get("cache_write", p["prompt"])     # (a list kept before it)
                  + int(usage.get("output") or 0) * p["completion"], 6)
 
 
@@ -106,7 +108,7 @@ def _direct_ids() -> list[str]:
 
 
 def direct() -> dict[str, dict[str, dict]]:
-    """{provider id: {model id: {name, prompt, completion, cache_read}}} of the vendors' own APIs (models.dev: the
+    """{provider id: {model id: {name, prompt, completion, cache_read, cache_write}}} of the vendors' own APIs (models.dev: the
     models that write text and call tools; dollars per token); {} when unknown."""
     if _dmem["providers"] is not None and time.time() - _dmem["at"] < RETRY_S:
         return _dmem["providers"]
@@ -139,7 +141,9 @@ def direct() -> dict[str, dict[str, dict]]:
                             "name": str(m.get("name") or mid)[:120],
                             "prompt": float(c.get("input") or 0) / 1e6, "completion": float(c.get("output") or 0) / 1e6,
                             "cache_read": float(c["cache_read"] if c.get("cache_read") is not None    # 0 = free
-                                                else c.get("input") or 0) / 1e6}
+                                                else c.get("input") or 0) / 1e6,
+                            "cache_write": float(c["cache_write"] if c.get("cache_write") is not None
+                                                 else c.get("input") or 0) / 1e6}
                     except (TypeError, ValueError):
                         continue
                 new[pid] = models
@@ -164,7 +168,7 @@ def name(model: str) -> str:
 
 
 def price_of(model: str) -> dict:
-    """{prompt, completion, cache_read} of a Harness model (`provider/model`), {} when unknown: a vendor's own API
+    """{prompt, completion, cache_read, cache_write} of a Harness model (`provider/model`), {} when unknown: a vendor's own API
     at its own prices, anything else at the catalogue's."""
     pid, _, rest = model.partition("/")
     if rest and pid in _direct_ids():
@@ -178,4 +182,5 @@ def cost_of(model: str, usage: dict) -> float:
     if not p:
         return 0.0
     return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
+                 + int(usage.get("cache_write") or 0) * p.get("cache_write", p["prompt"])     # (a list kept before it)
                  + int(usage.get("output") or 0) * p["completion"], 6)

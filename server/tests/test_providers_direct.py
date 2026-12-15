@@ -241,3 +241,12 @@ def test_a_free_cache_read_is_not_billed_at_the_input_price(fresh, monkeypatch):
         "m": {"name": "M", "tool_call": True, "cost": {"input": 2, "output": 6, "cache_read": 0}}}}})
     assert pricelist.direct()["mistral"]["m"]["cache_read"] == 0.0
     assert pricelist.cost_of("mistral/m", {"cache_read": 1_000_000}) == 0.0
+
+
+def test_cache_writes_are_billed(fresh, monkeypatch):
+    """DeepSeek, Copilot and Antigravity say the tokens written to the cache: they were left out of the estimate."""
+    _serve(fresh, monkeypatch, {"deepseek": {"models": {
+        "d": {"name": "D", "tool_call": True, "cost": {"input": 1, "output": 2, "cache_read": 0.1, "cache_write": 1.25}},
+        "e": {"name": "E", "tool_call": True, "cost": {"input": 1, "output": 2}}}}})
+    assert pricelist.cost_of("deepseek/d", {"cache_write": 1_000_000}) == 1.25
+    assert pricelist.cost_of("deepseek/e", {"cache_write": 1_000_000}) == 1.0           # no price of its own: input's
