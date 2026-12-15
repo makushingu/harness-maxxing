@@ -702,3 +702,74 @@ def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
     assert errors == []
     assert not any(repo.glob("new*.txt")) and len(results) == 8
     assert sum(len(r["removed"]) for r in results) == 400
+
+
+def test_a_failing_restore_of_a_rename_still_answers_the_undo(repo, monkeypatch):
+    # The new name was deleted, then git restore failed: nothing was in `removed`, so the error lost the undo.
+    pre = codediff.snapshot(repo)
+    os.rename(repo / "a.txt", repo / "b.txt")
+    real = codediff._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("restore",):
+            raise GitError(504, "git_timeout", "git restore took more than 60 s")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(codediff, "_git", failing)
+    res = codediff.restore(repo, pre)
+    assert res["error"] and res["undo"]
+    monkeypatch.setattr(codediff, "_git", real)
+    codediff.restore(repo, res["undo"])
+    assert (repo / "b.txt").read_text() == "one\ntwo\nthree\n"
+
+
+def test_restore_never_deletes_ignored_files_of_a_folder_that_replaced_a_file(repo):
+    # keep.txt became a folder holding an ignored file: the photo lacks it, git restore deleted it for good.
+    pre = codediff.snapshot(repo)
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "keep.txt").unlink()
+    (repo / "keep.txt").mkdir()
+    (repo / "keep.txt" / "secret.env").write_text("s\n")
+    with pytest.raises(GitError) as e:
+        codediff.restore(repo, pre)
+    assert e.value.code == "ignored_files"
+    assert (repo / "keep.txt" / "secret.env").read_text() == "s\n" and (repo / "a.txt").read_text() == "changed\n"
+
+
+def test_restore_one_file_whose_name_is_not_utf8(repo):
+    # The view shows the name with U+FFFD and sends it back: as a literal pathspec it matched nothing.
+    name = os.fsdecode(b"caf\xe9.txt")
+    (repo / name).write_text("v1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "odd name")
+    pre = codediff.snapshot(repo)
+    (repo / name).write_text("v2\n")
+    (repo / "a.txt").write_text("changed\n")
+    res = codediff.restore(repo, pre, ["caf�.txt"])
+    assert (repo / name).read_text() == "v1\n" and res["restored"] == ["caf�.txt"]
+    assert (repo / "a.txt").read_text() == "changed\n"
+    codediff.restore(repo, res["undo"], res["restored"])
+    assert (repo / name).read_text() == "v2\n"
+
+
+def test_api_undo_skips_a_repository_gone_after_putting_back_the_others(client, worked):
+    # The first repository was put back, then the missing one raised a 404: the client was told it failed.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes").json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"], "paths": ["b.txt"]}).json()
+    gone = r["root"] + "/gone"
+    out = client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"]},
+                                                        {"root": gone, "undo": res["undo"]}]})
+    assert out.status_code == 200 and (folder / "b.txt").exists()
+    assert [x["root"] for x in out.json()["repos"]] == [r["root"]] and out.json()["missing"] == [gone]
+
+
+def test_api_undo_refuses_paths_that_are_not_a_list(client, worked):
+    # A string was read letter by letter ("." = the whole repository), a number gave a 500.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes", params={"n": 1}).json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"]}).json()
+    assert not (folder / "a.txt").exists() and not (folder / "b.txt").exists()
+    for paths in ("a.txt", 5):
+        out = client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"], "paths": paths}]})
+        assert out.status_code == 422
+    assert not (folder / "a.txt").exists() and not (folder / "b.txt").exists()

@@ -500,6 +500,17 @@ def _disk_names(repo: Path, a: str, b: str, paths: list[str] | None) -> list[tup
     return out
 
 
+def _no_ignored_inside(repo: Path, name: str) -> None:
+    """A file of the source that is now a folder: git restore deletes the whole folder, and the ignored files in it
+    are in no photo (gone for good, even after an undo). Such a path is refused, nothing is changed."""
+    p = repo / name
+    if p.is_symlink() or not p.is_dir():
+        return
+    if _git(repo, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", name, env=_LITERAL).strip("\0"):
+        raise GitError(409, "ignored_files", f"{name} is now a folder holding ignored files that a restore would "
+                                             "delete for good: move them out first")
+
+
 _restore_locks: dict[str, threading.Lock] = {}  # one restore at a time per repository (a double click, an undo
 #                                                 during a revert): both would delete the same files
 
@@ -515,11 +526,22 @@ def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
     # two restores in the same millisecond keep their own photo
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}-{secrets.token_hex(3)}")
     safe = _safe_paths(repo, paths) if paths else None
+    shown = safe if safe and any("\ufffd" in p for p in safe) else None
+    if shown:                                       # a name shown with U+FFFD matches no file as a pathspec: every
+        safe = None                                 # change is listed, then kept by the names the view showed
     changed = numstat(repo, source, undo, safe)
     names = _disk_names(repo, source, undo, safe) if any("\ufffd" in f["path"] + (f.get("old") or "")
                                                           for f in changed) else None
     if names is None or len(names) != len(changed):
         names = [(f["path"], f.get("old")) for f in changed]
+    if shown:
+        def asked(n: str | None) -> bool:
+            return n is not None and any(n == p or n.startswith(p.rstrip("/") + "/") for p in shown)
+        kept = [(f, n) for f, n in zip(changed, names) if asked(f["path"]) or asked(f.get("old"))]
+        changed, names = [f for f, _ in kept], [n for _, n in kept]
+    for f, (path, old) in zip(changed, names):      # checked before anything is deleted
+        if f["status"] != "A":
+            _no_ignored_inside(repo, (old or f["old"]) if f["status"] == "R" and f.get("old") else path)
     restored, removed, back = [], [], []            # back: the names on disk of `restored`
     for f, (path, old) in zip(changed, names):
         if f["status"] == "A":                       # absent from the source: the file goes away
@@ -531,6 +553,7 @@ def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
             target = repo / path
             if target.is_symlink() or target.is_file():   # a dangling link too; a folder is left to git restore
                 target.unlink(missing_ok=True)
+                removed.append(f["path"])           # deleted: a failing git restore must still answer the undo
             restored.append(f["old"])
             back.append(old or f["old"])
         else:

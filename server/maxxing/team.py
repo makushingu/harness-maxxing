@@ -77,7 +77,10 @@ def _load() -> dict:
     doc = config.read_json(_path(), None)
     if not isinstance(doc, dict):
         if doc is not None or _path().exists():      # unreadable: moved aside (never overwritten, no chat lost)
-            dest = _path().with_name(f"team.json.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+            stamp = time.strftime('%Y%m%d-%H%M%S')
+            dest, n = _path().with_name(f"team.json.damaged-{stamp}"), 1
+            while dest.exists():                     # two in the same second: the first copy stays
+                dest, n = _path().with_name(f"team.json.damaged-{stamp}-{n}"), n + 1
             with contextlib.suppress(OSError):
                 os.replace(_path(), dest)
                 log.error("team.json is damaged: kept as %s", dest)

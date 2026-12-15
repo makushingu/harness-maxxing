@@ -689,3 +689,112 @@ def test_a_split_dropped_while_its_answer_is_read_does_not_come_back(client, cod
     monkeypatch.setattr(gate, "_last_answer", read)
     taskflow.split_settle()
     assert not _task(client, t["id"]).get("split")
+
+
+def test_splitting_a_task_on_a_damaged_board_is_a_409_not_a_500(mx):
+    board = _one_task(topic_path="projects/p/topics/t")
+    board.tasks_path().write_text("{bad")                    # damaged by a hand edit
+    with pytest.raises(GitError) as e:
+        taskflow.split_start("t1")
+    assert (e.value.status, e.value.code) == (409, "corrupt_file")
+
+
+def test_splitting_a_task_whose_topic_is_gone_is_a_400_not_a_500(client):
+    _one_task(topic_path="projects/gone/topics/nope")       # topic deleted or renamed after the task was made
+    r = client.post("/api/tasks/t1/split")
+    assert r.status_code == 400 and "bad_path" in r.text, r.text
+    assert not _task(client, "t1").get("split")
+
+
+def test_a_damaged_split_date_does_not_block_the_other_splits(mx, monkeypatch):
+    from maxxing import gate
+    from maxxing.api import tasks as board
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    data = board.load()
+    for tid, sp in (("a", {"state": "running", "session": None, "at": "yesterday"}),
+                    ("b", {"state": "running", "session": "sb", "at": 1})):
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "created": 1, "updated": 1,
+                                               "split": sp}))
+    board.save(data)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "turns": [1], "state": "idle"} if sid == "sb" else None)
+    monkeypatch.setattr(store, "runner_alive", lambda *a: False)
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: '```tasks\n{"tasks": [{"title": "A"}]}\n```')
+    taskflow.split_settle()
+    assert {t["id"]: t["split"]["state"] for t in board.load()["tasks"]} == {"a": "failed", "b": "ready"}
+
+
+def test_a_split_reserved_in_the_future_does_not_run_for_ever(mx, monkeypatch):
+    import time
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    board = _one_task(split={"state": "running", "session": None, "at": time.time() + 10 * 365 * 86400})
+    monkeypatch.setattr(store, "read", lambda sid: None)
+    taskflow.split_settle()                                  # the clock went back while it started: not for ever
+    assert board.load()["tasks"][0]["split"]["state"] == "failed"
+
+
+def test_a_split_whose_session_id_was_not_written_is_not_said_deleted(mx, monkeypatch):
+    from maxxing.sessions import service
+    board = _one_task(topic_path="projects/p/topics/t")
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):
+        n["c"] += 1
+        if n["c"] > 1:                                       # the reservation is written, then edited on every try
+            raise board._Changed()
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: {"id": "sLive"})
+    assert taskflow.split_start("t1")["id"] == "sLive"
+    monkeypatch.setattr(board, "save", real_save)
+    data = board.load()
+    assert data["tasks"][0]["split"]["session"] is None
+    data["tasks"][0]["split"]["at"] -= 200                   # 200 s later, the session still runs
+    board.save(data)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "state": "running", "turns": [1]}
+                        if sid == "sLive" else None)
+    monkeypatch.setattr(store, "runner_alive", lambda *a: True)
+    for _ in range(2):
+        taskflow.split_settle()
+    sp = board.load()["tasks"][0]["split"]
+    assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
+
+
+def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monkeypatch):
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(taskflow, "_merged_later", {})
+    monkeypatch.setattr(taskflow, "_follow", lambda *a, **k: None)   # the copy is already removed by the merge
+    good = board.tasks_path().read_text()
+    board.tasks_path().write_text('{"tasks": [')            # damaged at the moment of the merge
+    taskflow.merged_here("s1", "feat")
+    board.tasks_path().write_text(good)
+    taskflow.scan()
+    t = board.load()["tasks"][0]
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}
+
+
+def test_a_chain_session_never_linked_is_said_when_its_task_leaves_the_chain(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    _chained(board, "b")
+    said = []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda title, body, *a, **k: said.append((title, body, *a)))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: "chain-sid")
+    real, busy = board.save, {"on": True}
+
+    def save(data):
+        if busy["on"]:
+            raise board._Changed()
+        return real(data)
+    monkeypatch.setattr(board, "save", save)
+    assert taskflow.advance() == []
+    assert taskflow._unlinked == {"b": "chain-sid"}
+    busy["on"] = False
+    data = board.load()
+    data["tasks"] = [t for t in data["tasks"] if t["id"] != "b"]    # deleted before its session was linked
+    board.save(data)
+    taskflow.advance()
+    assert taskflow._unlinked == {}
+    assert any("chain-sid" in " ".join(map(str, s)) for s in said), said

@@ -63,8 +63,9 @@ def record(path: Path | None, kind: str, payload: dict) -> None:
 def totals(path: Path | None) -> dict:
     tot = {k: 0 for k in TURN}
     for line in (path.read_text().splitlines() if path and path.is_file() else []):
-        p = json.loads(line).get("payload") or {}
-        if p.get("type") == "token_count":
+        ev = json.loads(line)                              # a damaged record: skipped, like the real one
+        p = (ev.get("payload") or {}) if isinstance(ev, dict) else {}
+        if isinstance(p, dict) and p.get("type") == "token_count" and "total_token_usage" in (p.get("info") or {}):
             tot = dict(p["info"]["total_token_usage"])
     return tot
 

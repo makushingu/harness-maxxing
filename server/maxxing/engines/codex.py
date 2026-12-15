@@ -303,7 +303,13 @@ def _zero() -> dict:
 
 def _tokens(u) -> dict:
     u = u if isinstance(u, dict) else {}
-    return {k: int(u.get(k) or 0) for k in _zero()}
+    out = {}
+    for k in _zero():
+        try:
+            out[k] = int(u.get(k) or 0)
+        except (TypeError, ValueError, OverflowError):    # a damaged figure in the rollout: counted as 0
+            out[k] = 0
+    return out
 
 
 def token_usage(u: dict) -> dict:
@@ -347,7 +353,8 @@ class Rollout:
                     ev = json.loads(line)
                 except ValueError:
                     continue
-                p = ev.get("payload") or {}
+                if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
+                    continue                               # a damaged or unknown record: skipped
                 if p.get("type") == "token_count" and p.get("rate_limits"):
                     record_rate_limits(p["rate_limits"])      # the plan's windows (Settings -> Usage, dashboard)
                 if ev.get("type") == "turn_context" and p.get("model"):
@@ -361,7 +368,10 @@ class Rollout:
                         self.last = _tokens(info["last_token_usage"])
                         self.calls += 1
                     if info.get("model_context_window"):
-                        self.window = int(info["model_context_window"])
+                        try:
+                            self.window = int(info["model_context_window"])
+                        except (TypeError, ValueError, OverflowError):
+                            pass
 
 
 _rollouts: dict[str, Rollout] = {}
@@ -481,7 +491,10 @@ class Turn(helper.Turn):
 
     def run_cli(self, binary: str, env: dict[str, str]) -> None:
         if self.thread:
-            self._watch(self.thread)
+            try:
+                self._watch(self.thread)
+            except Exception:                               # its record unreadable: the figures lost, never the turn
+                self.record = None
         stop = threading.Event()
 
         def tick() -> None:                                 # the budget is checked while Codex works

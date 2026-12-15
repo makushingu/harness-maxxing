@@ -358,6 +358,17 @@ def test_a_damaged_team_file_is_kept_aside(client, sent):
     assert len(team.state()["chats"]) == 1
 
 
+def test_two_damaged_team_files_in_the_same_second_are_both_kept(sent, monkeypatch):
+    monkeypatch.setattr(time, "strftime", lambda *a, **k: "20261215-120000")
+    team._path().parent.mkdir(parents=True, exist_ok=True)
+    team._path().write_text("")
+    team._load()
+    team._path().write_text("{not json")
+    team._load()
+    kept = sorted(p.read_text() for p in team._path().parent.glob("team.json.damaged-*"))
+    assert kept == ["", "{not json"]
+
+
 def test_a_file_path_with_a_nul_byte_is_a_400(client, sent):
     c = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()
     r = client.post(f"/api/team/chats/{c['id']}/messages", json={"text": "x", "files": [{"path": "/tmp/a\u0000b"}]})

@@ -403,8 +403,14 @@ async def revert(sid: str, body: RevertIn):
     return await _call(_revert, sid, body.n)
 
 
+class UndoRepo(BaseModel):
+    root: str = ""
+    undo: str = ""
+    paths: Optional[list[str]] = None
+
+
 class UndoIn(BaseModel):
-    repos: list[dict]
+    repos: list[UndoRepo]
 
 
 @router.post("/api/code/undo")
@@ -412,12 +418,26 @@ async def undo(body: UndoIn):
     """Put back what a restore or a revert replaced: [{root, undo, paths?}]. With `paths` (the files a restore put
     back), only those: a file changed since the restore keeps its new version."""
     def run():
-        done = []
-        for r in body.repos[:20]:
-            repo = codediff.checked_repo(str(r.get("root") or ""))
-            paths = [str(p) for p in r.get("paths") or [] if isinstance(p, str) and p] or None
-            done.append({"root": str(repo), **codediff.restore(repo, _rev(repo, str(r.get("undo") or "")), paths)})
-        return {"repos": done}
+        found, missing = [], []
+        for r in body.repos[:20]:                      # all checked first: a repository deleted since is skipped,
+            try:                                       # never a 404 after others were already put back
+                found.append((r, codediff.checked_repo(r.root)))
+            except GitError:
+                missing.append(r.root)
+        if not found:
+            raise GitError(404, "repo_not_found", "the repositories to put back are gone")
+        done, failed = [], []
+        for r, repo in found:
+            paths = [p for p in r.paths or [] if p] or None
+            try:
+                res = codediff.restore(repo, _rev(repo, r.undo), paths)
+            except GitError as e:
+                if not done and len(failed) == len(found) - 1:
+                    raise                              # nothing was changed anywhere: the error itself
+                failed.append({"root": r.root, "error": e.code, "message": e.message})
+                continue
+            done.append({"root": str(repo), **res})
+        return {"repos": done, "missing": missing, "failed": failed}
     return await _call(run)
 
 
