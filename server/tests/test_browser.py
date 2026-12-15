@@ -3178,6 +3178,24 @@ def test_a_new_wireguard_config_stops_the_running_one(mx, monkeypatch):
     assert stopped == [e["id"]]
 
 
+def test_a_proxy_exit_found_down_falls_back_to_the_server_when_the_profile_says_so(mx, monkeypatch):
+    """A proxy exit is never found down by its upstream (only by its check): a profile set to use this server's address
+    while its exit is down goes direct once the check marked it down; the other profiles keep the proxy."""
+    from maxxing import browser
+    from maxxing.browser import exits, pool as pool_mod
+    monkeypatch.setattr(exits, "_runtime", exits.Runtime())
+    e = exits.set_exit({"name": "Phone", "type": "proxy", "url": "socks5://127.0.0.1:9"})
+    browser.set_profile({"name": "Shop", "exit": e["id"], "on_exit_down": "vps"})
+    browser.set_profile({"name": "Bank", "exit": e["id"]})
+    p = pool_mod.Pool()
+    assert p._upstream("shop")[1] is not None                       # never checked: the proxy
+    exits.runtime().mark(e["id"], False, "refused")
+    assert p._upstream("shop") == (None, None)
+    assert p._upstream("bank")[1] is not None                       # never this server's address
+    exits.runtime().mark(e["id"], True)
+    assert p._upstream("shop")[1] is not None
+
+
 def test_two_first_calls_of_a_turn_start_one_tools_child(mx, monkeypatch):
     """Two tool calls of a turn at once (Claude Code sends them in parallel), the first of the turn: one tools child
     is started, never a second one left running unknown."""

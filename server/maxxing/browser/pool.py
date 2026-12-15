@@ -241,6 +241,8 @@ class Pool:
             if p["on_exit_down"] == "vps":
                 return None, None
             raise exits.ExitDown(f"the exit {p['exit']!r} of this profile no longer exists")
+        if p["on_exit_down"] == "vps" and e["type"] == "proxy" and (exits.runtime().state.get(e["id"]) or {}).get("ok") is False:
+            return None, None                       # a proxy is never found down here, only by its check
         try:
             return e["id"], exits.runtime().upstream(e)
         except exits.ExitDown:
