@@ -2478,6 +2478,66 @@ def test_the_answer_to_a_fire_and_forget_command_is_not_an_event():
     assert [m.get("method") for m in seen] == ["Page.frameNavigated"]
 
 
+def test_without_a_unit_the_browser_starts_and_sets_its_own_downloads(mx, monkeypatch):
+    """Issue #263: in direct mode the start path sends Browser.setDownloadBehavior through the real command rules,
+    which refuse it to every client: the server's own call goes out, the same call without `own` stays refused."""
+    from maxxing.browser import pool as pool_mod, relay, rules, unit
+
+    class AnsweringWs(_MuteWs):
+        async def send(self, raw: str) -> None:
+            await super().send(raw)
+            self.answer({"id": self.sent[-1]["id"], "result": {}})
+
+    ws = AnsweringWs()
+
+    class FakeProxy:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        async def start(self) -> None:
+            pass
+
+    class FakeWatcher:
+        def __init__(self, *a) -> None:
+            self.cdp = None
+
+        async def start(self) -> None:
+            self.cdp = relay.Cdp(ws)
+
+        def watched(self) -> bool:
+            return False
+
+    async def fake_start(*a):
+        return None
+
+    async def fake_ready(*a):
+        return "/devtools/browser/x"
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    monkeypatch.setattr(unit, "available", lambda fresh=False: {"ok": True, "missing": []})
+    monkeypatch.setattr(unit, "prepare_dirs", lambda *a: None)
+    monkeypatch.setattr(unit, "user_ids", lambda: None)
+    monkeypatch.setattr(unit, "start", fake_start)
+    monkeypatch.setattr(unit, "ready", fake_ready)
+    monkeypatch.setattr(unit, "server_memory", lambda: (0, 0))
+    monkeypatch.setattr(pool_mod, "Proxy", FakeProxy)
+    monkeypatch.setattr(pool_mod, "Watcher", FakeWatcher)
+    monkeypatch.setattr(rules, "UPLOAD_ROOTS", list(rules.UPLOAD_ROOTS))
+    assert rules.check_command(json.dumps({"id": 1, "method": "Browser.setDownloadBehavior",
+                                           "params": {"behavior": "deny"}}))[0]   # still refused to clients
+    p, b = _browser()
+
+    async def go():
+        await p._start(b)
+        assert b.state == "running"
+        assert [m["method"] for m in ws.sent] == ["Browser.setDownloadBehavior"]
+        assert ws.sent[0]["params"] == {"behavior": "deny"}
+        with pytest.raises(PermissionError):
+            await b.watcher.cdp.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": "/"})
+        assert len(ws.sent) == 1
+        await b.watcher.cdp.close()
+    asyncio.run(go())
+
+
 def test_a_cdp_message_that_is_not_an_object_does_not_stop_the_reader():
     from maxxing.browser import relay
     seen: list[dict] = []

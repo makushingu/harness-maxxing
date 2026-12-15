@@ -470,11 +470,16 @@ def refresh() -> dict | None:
             dns = dnsinfo.refresh_cache(dns, build.hosts_to_resolve(res))
             config.write_json(_dir() / "dns.json", dns)
             res = build.build(probes, reg["servers"], cf, hst, rdap, reg["resources"], workspace, host, plat, dns, watched)
-            todo = [r["name"] for r in res if r["kind"] == "domain" and not r["details"].get("expires")
+            # a date read from RDAP is read again once due (a renewed domain), a registrar's date never
+            todo = [r["name"] for r in res if r["kind"] == "domain"
+                    and (not r["details"].get("expires") or r["details"].get("expiry_source") == "rdap")
                     and _rdap_due(rdap.get(r["name"]) or {})][:RDAP_PER_REFRESH]
             if todo:
                 with ThreadPoolExecutor(max_workers=6) as ex:
                     for name, info in zip(todo, ex.map(providers.rdap_expiry, todo)):
+                        old = rdap.get(name) or {}
+                        if not info.get("expires") and old.get("expires"):   # failed re-read (429, timeout): keep the last date
+                            info = {**info, "expires": old["expires"], "registrar": info.get("registrar") or old.get("registrar")}
                         rdap[name] = info
                 config.write_json(_dir() / "rdap.json", rdap)
                 res = build.build(probes, reg["servers"], cf, hst, rdap, reg["resources"], workspace, host, plat, dns, watched)

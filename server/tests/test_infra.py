@@ -1033,6 +1033,54 @@ def test_failed_rdap_lookup_is_retried_within_the_day(org, monkeypatch):
     assert calls == ["flaky.example"] * 2                                      # 2 h later: asked again, not after 24 h
 
 
+
+def test_rdap_date_is_read_again_so_a_renewed_domain_is_no_longer_expired(org, monkeypatch):
+    """Issue #261: a date that came from RDAP was never read again, a renewed domain stayed domain_expired."""
+    from maxxing.infra import dnsinfo, platforms
+    calls, answer = [], {"expires": "2020-01-01T00:00:00Z"}
+
+    def rdap(name):
+        calls.append(name) if name.endswith(".example") else None
+        if name == "reg.example":
+            return {"expires": "2040-01-01T00:00:00Z", "registrar": "x", "checked": int(time.time())}
+        if answer.get("expires"):
+            return {"expires": answer["expires"], "registrar": "R", "checked": int(time.time())}
+        return {"expires": None, "registrar": None, "checked": int(time.time()), "error": "unreachable"}
+    registry.add_domain("renew.example")
+    registry.add_domain("reg.example")
+    monkeypatch.setattr(providers, "rdap_expiry", rdap)
+    monkeypatch.setattr(dnsinfo, "refresh_cache", lambda cache, names: cache)
+    monkeypatch.setattr(infra, "probe_local", lambda opts: _probes(str(org.ws))["local"])
+    monkeypatch.setattr(infra, "run_checks", lambda res: None)
+    monkeypatch.setattr(providers, "cloudflare", lambda: {"connected": False, "key": None})
+    monkeypatch.setattr(providers, "hostinger", lambda: {"connected": True, "key": "k", "domains": [
+        {"name": "reg.example", "status": "active", "expires": "2031-01-01T00:00:00Z"}]})
+    monkeypatch.setattr(platforms, "read_all", lambda: {})
+
+    def stale():
+        cache = config.read_json(infra._dir() / "rdap.json", {})
+        cache["renew.example"]["checked"] -= 25 * 3600
+        config.write_json(infra._dir() / "rdap.json", cache)
+
+    def expires():
+        return {r["name"]: r["details"].get("expires") for r in infra.load_snapshot()["resources"]
+                if r["kind"] == "domain" and r["name"].endswith(".example")}
+    infra.refresh()
+    assert calls == ["renew.example"]                                          # the registrar's date is never asked to RDAP
+    assert expires()["renew.example"] == 1577836800
+    infra.refresh()
+    assert calls == ["renew.example"]                                          # read less than a day ago: not asked again
+    stale()
+    answer["expires"] = "2030-01-01T00:00:00Z"                                 # renewed at the registry
+    infra.refresh()
+    assert calls == ["renew.example"] * 2
+    assert expires() == {"renew.example": 1893456000, "reg.example": 1924992000}
+    stale()
+    answer.clear()                                                             # RDAP down (429, timeout): the last date stays
+    infra.refresh()
+    assert calls == ["renew.example"] * 3 and expires()["renew.example"] == 1893456000
+    assert config.read_json(infra._dir() / "rdap.json", {})["renew.example"]["expires"] == "2030-01-01T00:00:00Z"
+
 def _raw_http(*answers: list):
     """Raw HTTP server: the n-th connection gets answers[n], a list of byte chunks (a float = a pause in seconds)."""
     import socket
