@@ -200,15 +200,16 @@ def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict, st: fl
 
 
 def _billing_rows(acc: dict, past: bool = False) -> list[dict]:
-    """The payers with their label, kind (subscription | key | "") and, for a key, the name of the vault entry
-    selected now (none for a period over before today: the key used then is not kept)."""
+    """The payers with their label, kind (subscription | key | ""), plan (a key provider paid by a monthly plan:
+    OpenCode Go, Z.AI Coding Plan... not a real API cost) and, for a key, the name of the vault entry selected now
+    (none for a period over before today: the key used then is not kept)."""
     from . import config, providers
     cfg = config.load_config()
     out = []
     for via, row in acc.items():
         p = providers.get(via) if via else None
         kind = p["kind"] if p else ""
-        out.append({**row, "label": (p or {}).get("label") or via or "?", "kind": kind,
+        out.append({**row, "label": (p or {}).get("label") or via or "?", "kind": kind, "plan": bool((p or {}).get("plan")),
                     "key": providers.chosen_key(cfg, via) if kind == "key" and not past else ""})
     return sorted(out, key=lambda x: (x["cost_usd"], x["total"]), reverse=True)
 

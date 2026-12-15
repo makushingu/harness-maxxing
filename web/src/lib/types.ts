@@ -1151,7 +1151,7 @@ export type TokenStats = {
   engines?: { engine: string; label: string; total: number; cost_usd: number; sessions: number }[]
   /** Who paid: a subscription (`kind` subscription: the value at the API price, paid by the plan) or a key provider
    *  (`kind` key: the real cost of its key, `key` = the vault entry used); `kind` "" = not known. */
-  billing?: { id: string; label: string; kind: 'subscription' | 'key' | ''; key: string; total: number; cost_usd: number; sessions: number }[]
+  billing?: { id: string; label: string; kind: 'subscription' | 'key' | ''; plan?: boolean; key: string; total: number; cost_usd: number; sessions: number }[]
   days: { date: string; tokens: number; cost_usd: number }[]
   /** Recent turns: median seconds until Claude Code's first event (start) and its first answer. */
   latency?: { start_s: number | null; first_answer_s: number | null; turns: number }

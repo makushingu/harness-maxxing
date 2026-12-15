@@ -93,3 +93,10 @@ def test_a_past_period_names_no_key(client, mx):
     now = client.get(f"/api/stats/tokens?from={today}&to={today}").json()["billing"]
     assert now[0]["key"] == "OR_NEW"
 
+
+def test_a_monthly_plan_is_not_counted_as_api_cost(client, mx):
+    _session("projects/acme/topics/blog", "A", {"2026-12-01": {"tokens": 20, "cost": 0.2}},
+             {"input": 20, "output": 0, "cache_read": 0, "cache_write": 0}, 0.2, 2,
+             billing={"openrouter": {"tokens": 10, "cost": 0.1}, "opencode-go": {"tokens": 10, "cost": 0.1}})
+    rows = {b["id"]: b for b in client.get("/api/stats/tokens?force=1").json()["billing"]}
+    assert rows["opencode-go"]["plan"] is True and rows["openrouter"]["plan"] is False

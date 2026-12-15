@@ -402,7 +402,7 @@ function TokensCard() {
                   testid="usage-sub-cost"
                   title={t('stats.subCost')}
                   hint={t('stats.subCostHint')}
-                  rows={data.billing.filter((b) => b.kind === 'subscription')}
+                  rows={data.billing.filter((b) => b.kind === 'subscription' || (b.kind === 'key' && b.plan))}
                   empty={t('stats.subNone')}
                   n={n}
                 />
@@ -410,7 +410,7 @@ function TokensCard() {
                   testid="usage-api-cost"
                   title={t('stats.apiCost')}
                   hint={t('stats.apiCostHint')}
-                  rows={data.billing.filter((b) => b.kind === 'key')}
+                  rows={data.billing.filter((b) => b.kind === 'key' && !b.plan)}
                   empty={t('stats.apiNone')}
                   n={n}
                 />
