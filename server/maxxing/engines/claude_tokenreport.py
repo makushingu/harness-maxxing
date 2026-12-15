@@ -165,8 +165,8 @@ def report(root: Path, days: float | None = None) -> dict:
 
 
 def _median(values: list[int]) -> int:
-    v = sorted(values)
-    return v[len(v) // 2] if v else 0
+    v, n = sorted(values), len(values)
+    return (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) // 2) if v else 0
 
 
 def render(r: dict) -> str:

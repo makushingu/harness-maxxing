@@ -66,3 +66,8 @@ def test_days_also_limits_the_tool_results(tmp_path):
                                             old, _assistant("msg_2", 0, 1000, at="2999-01-01T09:59:00Z",
                                                             tool=("t2", "Bash")), new])
     assert tokenreport.report(tmp_path, days=1)["tool_results"] == {"Bash": 300}
+
+
+def test_the_median_of_an_even_count_is_the_middle_of_its_two_middle_values():
+    assert tokenreport._median([100, 900]) == 500 and tokenreport._median([5, 1, 9]) == 5
+    assert tokenreport._median([]) == 0
