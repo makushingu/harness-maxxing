@@ -191,7 +191,7 @@ class LinkService : Service() {
                         return
                     }
                     "unpair" -> {
-                        loop.post { if (gen == generation) revoked() }
+                        loop.post { if (gen == generation) revoked(server) }
                         return
                     }
                 }
@@ -215,7 +215,7 @@ class LinkService : Service() {
             }
 
             fun closed(webSocket: WebSocket, code: Int) {
-                loop.post { if (gen == generation && ws === webSocket) onDown(code == 4401 || code == 4403, "closed $code") }
+                loop.post { if (gen == generation && ws === webSocket) onDown(code == 4401 || code == 4403, "closed $code", server) }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -230,13 +230,13 @@ class LinkService : Service() {
                 response?.close()
                 loop.post {
                     if (gen != generation || ws !== webSocket) return@post
-                    onDown(code == 401 || code == 403, if (code != null) "HTTP $code" else t.javaClass.simpleName)
+                    onDown(code == 401 || code == 403, if (code != null) "HTTP $code" else t.javaClass.simpleName, server)
                 }
             }
         })
     }
 
-    private fun onDown(revoked: Boolean, why: String) {
+    private fun onDown(revoked: Boolean, why: String, server: String) {
         generation++ // requests still queued from this connection are skipped (see handle)
         ws = null
         relay.closeAll()
@@ -246,7 +246,7 @@ class LinkService : Service() {
         connectedAt = 0
         if (revoked) {
             Log.i(TAG, "token refused by the server ($why): forgetting the pairing")
-            revoked()
+            revoked(server)
             return
         }
         if (stopped) return
@@ -254,9 +254,12 @@ class LinkService : Service() {
         connectSoon(backoff.next())
     }
 
-    /** This server removed the phone: forget it; another saved server, if any, takes its place at once. */
-    private fun revoked() {
-        if (!config.forget()) { shutdown("revoked"); return }
+    /**
+     * [server] (the one of the connection told) removed the phone: forget it, never the server picked since;
+     * another saved server, if any, takes its place at once.
+     */
+    private fun revoked(server: String) {
+        if (!config.forget(server)) { shutdown("revoked"); return }
         closeSocket()
         loop.removeCallbacks(helloCheck)
         connectedAt = 0

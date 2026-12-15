@@ -58,11 +58,12 @@ class Config(context: Context) {
     }
 
     /**
-     * Forget the server in use (Forget button, revoked token, `unpair`). The name is kept. When other servers
-     * are saved, the next one becomes the one in use and this returns true.
+     * Forget [which], by default the server in use (Forget button, revoked token, `unpair`: the server of that
+     * connection, which may no longer be the one in use). The name is kept. When other servers are saved, the
+     * next one (or the one in use, when another was forgotten) is used and this returns true.
      */
-    fun forget(): Boolean {
-        val left = servers.let { l -> server?.let { Servers.remove(l, it) } ?: l }
+    fun forget(which: String? = server): Boolean {
+        val left = servers.let { l -> which?.let { Servers.remove(l, it) } ?: l }
         if (left.isNotEmpty()) {
             write(left[0], left, resume = false)   // not use(): `servers` still holds the one being forgotten
             return true
