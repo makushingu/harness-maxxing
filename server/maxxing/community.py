@@ -142,7 +142,8 @@ def _copy_folder(src: Path, dest: Path) -> list[dict]:
                 skipped.append({"file": str(rel), "reason": "symbolic link" if f.is_symlink() else "unreadable"})
                 continue
             with os.fdopen(fd, "rb") as fh:
-                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                mode = os.fstat(fh.fileno()).st_mode
+                if not stat.S_ISREG(mode):
                     skipped.append({"file": str(rel), "reason": "not a regular file"})
                     continue
                 count += 1
@@ -156,6 +157,8 @@ def _copy_folder(src: Path, dest: Path) -> list[dict]:
                         if total > MAX_TOTAL:
                             raise PackageError(f"more than {MAX_TOTAL // 1024 // 1024} MB")
                         dst.write(chunk)
+                if mode & 0o111:                       # a script keeps its execute bits (./run.sh), nothing else
+                    os.chmod(out, (out.stat().st_mode | (mode & 0o111)) & 0o777)
     return skipped
 
 

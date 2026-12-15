@@ -181,3 +181,14 @@ def test_an_unreadable_catalogue_is_a_clear_error(mx, monkeypatch, body):
     community._cache.update(at=0.0, items=[])
     with pytest.raises(community.PackageError, match="unreadable"):
         community.catalogue()
+
+
+def test_a_local_package_keeps_the_execute_bits_of_its_scripts(tmp_path):
+    src = tmp_path / "pkg"
+    src.mkdir()
+    (src / "run.sh").write_text("#!/bin/sh\necho hi\n")
+    (src / "run.sh").chmod(0o755)
+    (src / "notes.md").write_text("x")
+    with community.snapshot(src) as (root, _):
+        assert (root / "run.sh").stat().st_mode & 0o111 == 0o111
+        assert (root / "notes.md").stat().st_mode & 0o111 == 0
