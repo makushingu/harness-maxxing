@@ -727,7 +727,7 @@ export default function MailPage() {
     // a Notification link opens its own draft first: the kept message waits for the next visit
     if (restoring.current || !accounts.data || compose || linked) return
     restoring.current = true
-    const c = loadCompose()
+    const c = loadCompose(accounts.data.map((a) => a.id))
     // still being written in another tab: opening it here too could send it twice
     if (!c || !accounts.data.some((a) => a.id === c.acc) || composeHeldElsewhere()) return
     void loadFiles().then((files) => {

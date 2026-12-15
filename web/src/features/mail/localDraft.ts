@@ -224,8 +224,9 @@ const valid = (v: LocalCompose | null): v is LocalCompose =>
 
 /** The last message left by a dialog no tab holds (with its `slot`), or null. A copy of another shape (written by
  *  hand, an older build, cut by a full storage) is dropped: opened as is it would break the page on every visit; so
- *  is a copy older than a month, and a "live" mark nobody refreshes. */
-export function loadCompose(): LocalCompose | null {
+ *  is a copy older than a month, and a "live" mark nobody refreshes. `accounts`: the mailboxes of the page; the copy of
+ *  a mailbox removed since is passed over (it would win every visit and hide the others). */
+export function loadCompose(accounts?: string[]): LocalCompose | null {
   loaded = null
   let best: LocalCompose | null = null
   try {
@@ -254,7 +255,7 @@ export function loadCompose(): LocalCompose | null {
         void saveFiles(slot, [])
         continue
       }
-      if (held(slot) || (best && best.at >= v.at)) continue
+      if (held(slot) || (accounts && !accounts.includes(v.acc)) || (best && best.at >= v.at)) continue
       best = { ...v, slot }
     }
   } catch {
