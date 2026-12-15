@@ -408,7 +408,7 @@ def _apply(pid: str) -> str:
     line = dated(it["text"] if it["text"].startswith("- ") else "- " + it["text"])
     done, old_line = "added", ""
     if it["action"] in ("replace", "remove") and it["old"] and it["old"] in body:
-        old_line = next((ln for ln in body.split("\n") if it["old"] in ln), it["old"])
+        old_line = _old_line(body.split("\n"), it["old"])
         body = body.replace(old_line + "\n", (line + "\n") if it["action"] == "replace" else "", 1)
         done = "replaced" if it["action"] == "replace" else "removed"
     elif it["action"] == "remove":                                          # nothing to remove: nothing written
@@ -423,6 +423,14 @@ def _apply(pid: str) -> str:
     it["undo"] = {"line": line if done in ("added", "replaced") else "", "old": old_line if done != "added" else ""}
     _save(items)
     return done
+
+
+def _old_line(lines: list[str], old: str) -> str:
+    """The line of the memory a replace or remove takes: the bullet that is exactly `old` (with or without its "- "),
+    else the first line that contains it. "- Deploy with make" must not take "- Deploy with make and ssh" above it."""
+    want = old.strip().removeprefix("- ").strip()
+    return next((ln for ln in lines if ln.strip().removeprefix("- ").strip() == want), None) \
+        or next((ln for ln in lines if old in ln), old)
 
 
 _DATED = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
@@ -512,7 +520,7 @@ def _undo(pid: str) -> str:
             body = body.replace(line + "\n", (old + "\n") if old else "", 1)
         elif line:
             return "the bullet changed since: edit the memory by hand"
-        elif old and old not in body:
+        elif old and old not in body.split("\n"):                  # a whole line: not a piece of a longer bullet
             body = body.rstrip("\n") + "\n" + old + "\n"
         if f and not _put(f, body):
             return "no memory file at this level"
