@@ -301,6 +301,7 @@ func runAgent(ctx context.Context, o runOpts) int {
 		go safely(logf, "typed commands", func() { a.typedCommands(ctx, o.commands) })
 	}
 	err = a.run(ctx)
+	a.jobs.stopAll()
 	switch {
 	case relaunchPath.Load() != nil:
 		logf("updated: restarting")

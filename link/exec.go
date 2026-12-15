@@ -83,6 +83,21 @@ func (j *jobs) cancel(kind string) {
 	}
 }
 
+// stopAll kills the commands and renders still running when Harness Link stops (they run in a process group of
+// their own: a Ctrl+C or the end of Link does not reach them), then waits for them to end (a few seconds at most).
+func (j *jobs) stopAll() {
+	j.cancel("exec")
+	j.cancel("job")
+	for end := time.Now().Add(killGrace + time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		j.mu.Lock()
+		n := j.n
+		j.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+}
+
 // headTail keeps the beginning and the end of a long output.
 type headTail struct {
 	head, tail []byte
