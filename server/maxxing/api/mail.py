@@ -518,11 +518,21 @@ async def post_refresh(body: RefreshIn = RefreshIn()):
 
 
 @router.get("/all")
-async def get_all(limit: int = 100, before: Optional[float] = None):
-    """The newest mails of every mailbox, as the last checks saw them (not live)."""
+async def get_all(limit: int = 100, before: Optional[float] = None, cursor: Optional[str] = None):
+    """The newest mails of every mailbox, as the last checks saw them (not live). `cursor`: the `next` of the page
+    before (by arrival, the mails of the same second included; `before` is the arrival time only)."""
     _need_on()
+    after = None
+    if cursor:
+        with contextlib.suppress(ValueError, TypeError):
+            c = json.loads(cursor)
+            if isinstance(c, list) and len(c) == 4:
+                after = (float(c[0]), str(c[1]), str(c[2]), int(c[3]))
+        if after is None:
+            raise HTTPException(400, "invalid cursor")
     accs = {a["id"]: a for a in mail.list_accounts()}
-    rows = await asyncio.to_thread(store.recent, list(accs), max(1, min(500, limit)), before)
+    limit = max(1, min(500, limit))
+    rows = await asyncio.to_thread(store.recent, list(accs), limit, before, after)
     by: dict[str, list[dict]] = {}
     out = []
     for r in rows:
@@ -538,7 +548,9 @@ async def get_all(limit: int = 100, before: Optional[float] = None):
             acc_id, folder = k.split("\0", 1)
             _seen_by(acc_id, folder, ms)
         return {a: store.last_check(a) for a in accs}
-    return {"messages": out, "checks": await asyncio.to_thread(notes)}
+    last = rows[-1] if len(rows) == limit else None
+    nxt = json.dumps([last["arrived"], last["account"], last["folder"], last["uid"]]) if last else None
+    return {"messages": out, "checks": await asyncio.to_thread(notes), "next": nxt}
 
 
 @router.get("/outbox")

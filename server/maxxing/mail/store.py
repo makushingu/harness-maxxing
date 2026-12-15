@@ -262,19 +262,26 @@ def unknown(account: str, addresses: list[str]) -> list[str]:
                 if not c.execute("SELECT 1 FROM contacts WHERE account=? AND address=?", (account, a.lower())).fetchone()]
 
 
-def recent(accounts: list[str], limit: int = 100, before: float | None = None) -> list[dict]:
-    """The newest cached mails of these mailboxes ("All mailboxes"), by arrival (ARRIVED; `before`: the same)."""
+def recent(accounts: list[str], limit: int = 100, before: float | None = None,
+           after: tuple | list | None = None) -> list[dict]:
+    """The newest cached mails of these mailboxes ("All mailboxes"), by arrival (ARRIVED, in `arrived`; `before`:
+    the same). `after`: (arrived, account, folder, uid) of the last mail of the page before: the next page, without
+    skipping the mails that arrived at the same second."""
     if not accounts:
         return []
     q = ",".join("?" * len(accounts))
     args: list[Any] = list(accounts)
     extra = ""
-    if before:
+    if after:
+        extra = f" AND ({ARRIVED}, account, folder, uid) < (?,?,?,?)"
+        args += list(after)
+    elif before:
         extra = f" AND {ARRIVED} < ?"
         args.append(before)
     with conn() as c:
-        rows = c.execute(f"SELECT * FROM messages WHERE account IN ({q}){extra} ORDER BY {ARRIVED} DESC "
-                         "LIMIT ?", (*args, max(1, min(500, limit)))).fetchall()
+        rows = c.execute(f"SELECT *, {ARRIVED} AS arrived FROM messages WHERE account IN ({q}){extra} "
+                         f"ORDER BY {ARRIVED} DESC, account DESC, folder DESC, uid DESC LIMIT ?",
+                         (*args, max(1, min(500, limit)))).fetchall()
     return [dict(r) for r in rows]
 
 

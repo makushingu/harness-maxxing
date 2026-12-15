@@ -321,6 +321,15 @@ def test_cli_refresh_fails_when_a_check_failed(acc, monkeypatch, capsys):
     res = {"account": acc["id"], "ok": False, "error": "login refused", "new": 0, "started": 0}
     monkeypatch.setattr(poll, "poll_account", lambda a: res)
     assert cli.main(["mail", "refresh"]) == 1 and "error: login refused" in capsys.readouterr().out
+def test_all_mailboxes_pages_keep_the_mails_of_the_same_second(mx):
+    from maxxing.mail import store
+    store.remember("a", "INBOX", [{"uid": u, "subject": f"m{u}", "date": 1000.0, "received": 5000.0} for u in (1, 2, 3)])
+    first = store.recent(["a"], 2)
+    last = first[-1]
+    rest = store.recent(["a"], 2, after=(last["arrived"], last["account"], last["folder"], last["uid"]))
+    assert sorted(r["uid"] for r in first + rest) == [1, 2, 3]
+
+
     res.update(ok=True)
     assert cli.main(["mail", "refresh"]) == 0
 
