@@ -146,6 +146,12 @@ def _start(task: dict, by: dict[str, dict]) -> str:
         meta = store.read(dep["session"]) if dep and dep.get("session") else None
         wt = (meta or {}).get("worktree")
         if isinstance(wt, dict) and wt.get("repo") and Path(wt["repo"]).is_dir():
+            try:                                     # a task of another topic: its repository only when here too
+                here = {x["root"] for x in worktrees.repos_for(task["topic_path"])}
+                if str(worktrees.main_clone(codediff.checked_repo(wt["repo"]))) not in here:
+                    continue
+            except GitError:
+                continue
             repo = wt["repo"]
             merged = ((dep.get("work") or {}).get("merged") or {}) if isinstance(dep.get("work"), dict) else {}
             if isinstance(merged, dict) and merged.get("local") and wt.get("base"):

@@ -899,3 +899,21 @@ def test_a_chained_task_whose_dependency_reopened_is_not_linked(mx, monkeypatch)
     monkeypatch.setattr(taskflow, "_start", start)
     assert taskflow.advance() == []
     assert not next(t for t in board.load()["tasks"] if t["id"] == "b").get("session")
+
+
+def test_a_chained_task_of_another_topic_starts_without_the_first_ones_repository(client, code, monkeypatch):
+    """The task it waited for worked on a copy of a repository of topic A; this one is in topic B, where that
+    repository is not: its session starts plain instead of failing (not_here) and stopping the chain."""
+    from maxxing.sessions import service
+    topic, clone = code
+    assert client.post("/api/workspace/projects/acme/topics", json={"name": "news"}).status_code == 200
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "worktree": {"repo": str(clone), "base": "main"}})
+    made = []
+    monkeypatch.setattr(service, "create_session", lambda path, **kw: made.append((path, kw)) or {"id": "s_new"})
+    dep = {"id": "t_a", "session": "s_a", "topic_path": topic, "work": {"merged": {"local": True}}}
+    task = {"id": "t_b", "title": "Then", "topic_path": "projects/acme/topics/news", "after": ["t_a"]}
+    assert taskflow._start(task, {"t_a": dep}) == "s_new"
+    assert made[0][0] == "projects/acme/topics/news" and "worktree" not in made[0][1]
+    made.clear()
+    taskflow._start({**task, "topic_path": topic}, {"t_a": dep})             # the same topic: a copy of it, as before
+    assert made[0][1]["worktree"] == {"repo": str(clone), "base": "main"}
