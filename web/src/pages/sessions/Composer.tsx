@@ -137,10 +137,16 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // A dictation that ended while this box was gone: added to the text shown (which may hold what was just typed).
   React.useEffect(() => onAppendDraft(draftKey, (t) => setPrompt((cur) => joinDraft(cur, t))), [draftKey])
 
-  // Draft key changes (new column → real session): carry the text over.
+  // Draft key changes (new column → real session, or another topic): carry the text over, after what the new key
+  // already held (read before this box stores its own there).
   const prevKey = React.useRef(draftKey)
   React.useEffect(() => {
     if (prevKey.current !== draftKey) {
+      const there = { text: loadDraft(draftKey), quotes: loadQuotes(draftKey), notes: loadQuoteNotes(draftKey), atts: loadAtts(draftKey) }
+      if (there.text.trim()) setPrompt((cur) => joinDraft(there.text, cur))
+      if (there.quotes.length) setQuotes((cur) => [...there.quotes, ...cur.filter((q) => !there.quotes.includes(q))])
+      if (Object.keys(there.notes).length) setNotes((cur) => ({ ...there.notes, ...cur }))
+      if (there.atts.length) setAtts((cur) => [...there.atts.filter((a) => !cur.some((x) => x.path === a.path)).map(fromDraftAtt), ...cur])
       saveDraft(prevKey.current, '')
       saveQuotes(prevKey.current, [])
       saveQuoteNotes(prevKey.current, {})
