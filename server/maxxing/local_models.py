@@ -18,13 +18,14 @@ models of the engines (Ollama, LocalAI, any OpenAI-compatible server) and the vo
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import logging
 import os
 import platform
-import secrets as _rand
 import re
+import secrets as _rand
 import shutil
 import threading
 import time
@@ -178,10 +179,10 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
     value = _new_value()
     with _lock:
         data = _load()
+        if default:                      # the new default key takes the place of the old one: never too many
+            data["keys"] = [k for k in data["keys"] if not k.get("default")]
         if len(data["keys"]) >= MAX_KEYS:
             raise ValueError("too_many_keys")
-        if default:
-            data["keys"] = [k for k in data["keys"] if not k.get("default")]
         k = {"id": _rand.token_hex(4), "name": name, "hash": _hash(value), "hint": value[-4:],
              "default": default, "created": int(time.time()), "last_used": None}
         data["keys"].append(k)
@@ -195,7 +196,8 @@ def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
     with _lock:                          # two first uses at once (page + CLI) make one default key
         if not any(k.get("default") and k["hash"] for k in _load()["keys"]):     # no hash: no key, made again
-            create_key("default", default=True)
+            with contextlib.suppress(ValueError):       # MAX_KEYS other keys: none until one is revoked
+                create_key("default", default=True)
 
 
 def default_key_value() -> str:

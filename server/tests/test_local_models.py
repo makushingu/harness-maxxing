@@ -270,6 +270,16 @@ def test_a_new_default_key_replaces_the_old_one(on):
     assert anon.get("/api/local-models/v1/models", headers={"Authorization": f"Bearer {new}"}).status_code == 200
 
 
+def test_the_default_key_can_be_renewed_with_every_key_slot_taken(on, monkeypatch):
+    monkeypatch.setattr(lm, "MAX_KEYS", 3)
+    on.get("/api/local-models")
+    for name in ("laptop", "phone"):
+        assert on.post("/api/local-models/keys", json={"name": name}).status_code == 200
+    assert on.post("/api/local-models/keys", json={"name": "more"}).status_code == 400
+    r = on.post("/api/local-models/keys/default")                 # it takes the place of the old default key
+    assert r.status_code == 200 and config.get_secret(lm.VAULT_KEY) == r.json()["value"]
+
+
 def test_two_first_uses_at_once_make_one_default_key_kept_in_the_vault(client, monkeypatch):
     import time
     load = lm._load

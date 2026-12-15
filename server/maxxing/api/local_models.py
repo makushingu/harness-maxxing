@@ -84,7 +84,10 @@ async def new_key(body: NewKey):
 @router.post("/keys/default", dependencies=AUTH)
 async def new_default_key():
     _on()
-    key, value = await asyncio.to_thread(lm.create_key, "default", True)
+    try:
+        key, value = await asyncio.to_thread(lm.create_key, "default", True)
+    except ValueError:
+        raise _bad("too_many_keys", f"{lm.MAX_KEYS} keys at most: revoke one first") from None
     return {"key": key, "value": value}
 
 
