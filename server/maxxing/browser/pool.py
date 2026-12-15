@@ -76,6 +76,7 @@ class Turn:
         self.sites: list[str] | None = None             # what it may open (its turn file: _turn)
         self.child: cdm.Child | None = None
         self.lock = asyncio.Lock()
+        self.starting = asyncio.Lock()                   # one tools child started at a time (calls come in parallel)
         self.last_call = time.time()
         self.told_at = time.time()
         self.started = time.time()                       # this use of the browser (a hidden line comes back on a new one)
@@ -607,20 +608,21 @@ class Pool:
                 t.started = time.time()
                 self._changed()
         t.sites = sites
-        if t.child is not None and t.child.alive:
+        async with t.starting:
+            if t.child is not None and t.child.alive:
+                return t
+            await t.stop()
+            if not b.tabs.awake(t.nav) and b.watcher:
+                asleep = b.tabs.asleep(t.nav)                        # its last tab again, else an empty one
+                tid = await self.create(b, asleep[-1]["by"] if asleep else t.by,
+                                        asleep[-1]["url"] if asleep else "about:blank", t.nav,
+                                        key=asleep[-1]["key"] if asleep else None)
+                t.last_target = tid or t.last_target
+            from ..config import local_host, local_port
+            t.child = await cdm.Child.start(f"ws://{local_host()}:{local_port()}/api/browser/cdp/{b.pid}", t.secret)
+            if t.child.tools:
+                await asyncio.to_thread(cdm.remember_tools, t.child.tools)
             return t
-        await t.stop()
-        if not b.tabs.awake(t.nav) and b.watcher:
-            asleep = b.tabs.asleep(t.nav)                            # its last tab again, else an empty one
-            tid = await self.create(b, asleep[-1]["by"] if asleep else t.by,
-                                    asleep[-1]["url"] if asleep else "about:blank", t.nav,
-                                    key=asleep[-1]["key"] if asleep else None)
-            t.last_target = tid or t.last_target
-        from ..config import local_host, local_port
-        t.child = await cdm.Child.start(f"ws://{local_host()}:{local_port()}/api/browser/cdp/{b.pid}", t.secret)
-        if t.child.tools:
-            await asyncio.to_thread(cdm.remember_tools, t.child.tools)
-        return t
 
     async def create(self, b: Browser, by: dict, url: str, nav: str, key: str | None = None) -> str:
         """A new tab in a navigator (in its window). One at a time per profile: the page Chromium announces next is

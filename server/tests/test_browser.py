@@ -3161,3 +3161,28 @@ def test_a_tools_child_dying_during_an_action_does_not_do_it_twice(mx, monkeypat
         assert not res.get("isError") and sent == [name] * (1 if why == "sent" else 2)
     else:
         assert res["isError"] and "may have been done" in res["content"][0]["text"] and sent == [name]
+
+
+def test_two_first_calls_of_a_turn_start_one_tools_child(mx, monkeypatch):
+    """Two tool calls of a turn at once (Claude Code sends them in parallel), the first of the turn: one tools child
+    is started, never a second one left running unknown."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod
+    started = []
+
+    async def start(url, secret):
+        started.append(url)
+        await asyncio.sleep(0.1)
+        return SimpleNamespace(alive=True, tools=[])
+    monkeypatch.setattr(cdm.Child, "start", start)
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: None)
+    pid = browser.set_profile({"name": "A"})["id"]
+    p = pool_mod.Pool()
+    b = pool_mod.Browser(browser.profile(pid), p.tabs(pid))
+
+    async def run():
+        return await asyncio.gather(p._turn(b, "sess01", f"topic:{T}", None), p._turn(b, "sess01", f"topic:{T}", None))
+    one, two = asyncio.run(run())
+    assert one is two and len(started) == 1
