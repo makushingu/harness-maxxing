@@ -218,10 +218,7 @@ def set_check(cid: str, command: str) -> dict[str, Any]:
     cid = _find(cid)["id"]                               # a sha prefix: stored under the customization's own id
     d = check_overrides()
     command = " ".join((command or "").split())
-    if command:
-        d[cid] = command
-    else:
-        d.pop(cid, None)
+    d[cid] = command                                    # "" = no check, over the commit's Check trailer too
     p = _checks_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     config.write_json(p, d)

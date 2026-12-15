@@ -199,7 +199,17 @@ def test_check_set_by_a_sha_prefix_is_kept_under_the_customization_id(code):
     customs.set_check(it["commit"][:8], "true")
     assert customs.check_overrides() == {it["id"]: "true"} and customs.list_customs()[0]["check"] == "true"
     customs.set_check(it["commit"][:8], "")
-    assert customs.check_overrides() == {}
+    assert customs.check_overrides() == {it["id"]: ""} and customs.list_customs()[0]["check"] == ""
+
+
+def test_a_cleared_check_does_not_fall_back_to_the_commit_trailer(code):
+    """`custom check ID ""` removes the check: the Check trailer written when it was saved no longer runs."""
+    (code["clone"] / "server" / "maxxing" / "rules.py").write_text("LIMIT = 50\nNAME = 'product'\n")
+    customs.save("Raise the limit", check="grep -q 50 server/maxxing/rules.py")
+    it = customs.list_customs()[0]
+    assert it["check"].startswith("grep")
+    customs.set_check(it["id"], "")
+    assert customs.list_customs()[0]["check"] == ""
 
 
 def test_a_git_failure_never_erases_the_exported_patches(code, monkeypatch):
