@@ -448,8 +448,8 @@ def _css(v: Any, warn: list[str]) -> str | None:
             return None
     if _moves_a_pseudo_element(bare):
         warn.append("css: no position other than static, offset (inset, top...), transform, z-index, grid cell, "
-                    "negative margin nor text (content) on a pseudo-element (::before, ::after, ::backdrop...: nothing may "
-                    "cover the app), ignored")
+                    "negative margin, text (content) nor size of 100px or more (width, height, padding, zoom) on a "
+                    "pseudo-element (::before, ::after, ::backdrop...: nothing may cover the app), ignored")
         return None
     return bare.strip() or None
 
@@ -469,7 +469,11 @@ _MOVED = re.compile(
     # the app already positions some pseudo-elements (fixed or absolute): an offset stretches one over the app, a text
     # writes a fake message on it (strings reach here as "" when empty, "x" otherwise)
     r"|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))"
-    r"|content\s*:(?!\s*(?:none|normal|\"\")\s*(?:!important\s*)?(?:;|$)))", re.I)
+    r"|content\s*:(?!\s*(?:none|normal|\"\")\s*(?:!important\s*)?(?:;|$))"
+    # ...and a size grows one over the app: only small pixel sizes (under 100px), no %, em, viewport unit nor var()
+    r"|(?:(?:min-)?(?:width|height|inline-size|block-size)|padding(?:-[a-z-]+)?)\s*:"
+    r"(?!(?:\s*(?:auto|0|\d{0,2}(?:\.\d+)?px)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
+    r"|zoom\s*:(?!\s*(?:normal|reset|1|0?\.\d+)\s*(?:!important\s*)?(?:;|$)))", re.I)
 
 
 def _moves_a_pseudo_element(css: str) -> bool:

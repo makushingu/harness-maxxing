@@ -353,7 +353,7 @@ def test_advanced_css_cannot_cover_the_app(tmp_path):
 
 
 def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
-    cover = "& #root::after { content: ''; display: block; height: 100vh; background: #fff; %s }"
+    cover = "& #root::after { content: ''; display: block; height: 40px; background: #fff; %s }"
     for move in ["transform: translateY(-100vh)", "translate: 0 -100vh", "rotate: 180deg", "scale: 40",
                  "offset-path: path('M0 0'); offset-distance: 100%", "z-index: 9", "z-index: -1",
                  "margin-top: -100vh", "margin: 0 0 0 -50vw", "margin-block-start: calc(0px - 100vh)",
@@ -369,7 +369,7 @@ def test_advanced_css_cannot_move_a_pseudo_element_over_the_app(tmp_path):
 
 
 def test_advanced_css_cannot_move_a_pseudo_element_with_a_vendor_prefix(tmp_path):
-    cover = "& #root::after { content: ''; display: block; height: 100vh; background: #fff; %s }"
+    cover = "& #root::after { content: ''; display: block; height: 40px; background: #fff; %s }"
     for move in ["-webkit-transform: translateY(-100vh)", "-webkit-margin-before: -100vh", "-moz-transform: scale(40)",
                  "-webkit-box-reflect: above -100vh", "all: inherit"]:
         t, warn, _ = themes.load(_theme(tmp_path, "prefixed", {"name": "M", "css": cover % move}))
@@ -615,5 +615,26 @@ def test_advanced_css_cannot_write_a_message_with_a_list_marker(tmp_path):
         assert t["css"] is None and any(w.startswith("css:") for w in warn), css
     for css in ok:
         t, warn, _ = themes.load(_theme(tmp_path, "mfine", {"name": "F", "css": css}))
+        assert t["css"], (css, warn)
+    assert _client_ok(tmp_path, bad + ok) == [False] * len(bad) + [True] * len(ok)
+
+
+def test_advanced_css_cannot_grow_a_pseudo_element_over_the_app(tmp_path):
+    """The app already positions some pseudo-elements (absolute): a big size stretches one over the app."""
+    bad = ["& .mx-file-wait::after { width: 300vw; height: 300vh; background: #000; transform: none }",
+           "& .mx-live-pill::after { zoom: 60; background: #000 }", "& .a::after { zoom: 200% }",
+           "& .mx-file-wait::after { padding: 100vh 100vw; background: #000 }", "& .a::before { width: 100% }",
+           "& .a::before { min-height: 50em }", "& .a::after { block-size: 100px }", "& .a::after { height: var(--h) }",
+           "& .a::after { padding-inline-start: calc(100vw) }", "& .a::after { -webkit-padding-start: 999px }",
+           "& .a { &::after { inline-size: 2000px } }"]
+    ok = ["& main::-webkit-scrollbar { width: 8px }", "& .a::before { content: ''; width: 99px; height: 2.5px }",
+          "& .a::after { padding: 0 4px !important; min-width: 0; height: auto }", "& .a::before { zoom: 1 }",
+          "& .a::before { max-width: 100% }", "& aside { width: 100vw; padding: 20vh; zoom: 2 }",
+          "& .a::before { border-width: 2px; line-height: 1.5 }"]
+    for css in bad:
+        t, warn, _ = themes.load(_theme(tmp_path, "grow", {"name": "G", "css": css}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), css
+    for css in ok:
+        t, warn, _ = themes.load(_theme(tmp_path, "gfine", {"name": "F", "css": css}))
         assert t["css"], (css, warn)
     assert _client_ok(tmp_path, bad + ok) == [False] * len(bad) + [True] * len(ok)

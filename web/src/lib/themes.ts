@@ -70,9 +70,10 @@ export function themeLook(t: InstalledTheme): ThemeLook | null {
 }
 
 // like themes.py _MOVED: positioned, transformed, stacked, placed in a grid cell or pulled by a negative margin
-// (vendor-prefixed aliases too), reflected, `all: inherit`, offset (inset, top...) or given a text (`content`)
+// (vendor-prefixed aliases too), reflected, `all: inherit`, offset (inset, top...), given a text (`content`) or grown
+// (a width, height or padding of 100px or more, in %, em, a viewport unit or var(); a zoom over 1)
 const MOVED =
-  /(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))|content\s*:(?!\s*(?:none|normal|"")\s*(?:!important\s*)?(?:;|$)))/i
+  /(?<![\w-])(?:-[a-z]+-)?(?:position\s*:(?!\s*static\s*(?:!important\s*)?(?:;|$))|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))|content\s*:(?!\s*(?:none|normal|"")\s*(?:!important\s*)?(?:;|$))|(?:(?:min-)?(?:width|height|inline-size|block-size)|padding(?:-[a-z-]+)?)\s*:(?!(?:\s*(?:auto|0|\d{0,2}(?:\.\d+)?px)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))|zoom\s*:(?!\s*(?:normal|reset|1|0?\.\d+)\s*(?:!important\s*)?(?:;|$)))/i
 
 /** Second line of defense behind the server (themes.py _css): nothing that loads, nothing that leaves the scope. */
 function ADVANCED_OK(css: string): boolean {
