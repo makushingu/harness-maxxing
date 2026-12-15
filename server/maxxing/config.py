@@ -344,15 +344,21 @@ def read_json(path: Path, default: Any = None) -> Any:
         return copy.deepcopy(default)
 
 
-def _document(path: Path) -> dict:
+def _document(path: Path, failed: list | None = None) -> dict:
     """config.json / secrets.json: {} when missing. When damaged: {} too (the server keeps running on
-    defaults) - and `_keep_damaged` saves a copy before anything overwrites it."""
+    defaults) - and `_keep_damaged` saves a copy before anything overwrites it. A read that fails (EIO, EACCES)
+    gives {} as well and appends the error to `failed`: that {} is not the file, never cache or save it."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError) as e:              # RecursionError: nested too deep
+    except OSError as e:
+        log.error("%s cannot be read (%s): using defaults", path, e)
+        if failed is not None:
+            failed.append(e)
+        return {}
+    except (ValueError, RecursionError) as e:              # RecursionError: nested too deep
         log.error("%s is damaged (%s): using defaults, a copy is kept before the next save", path, e)
         return {}
     if not isinstance(data, dict):
@@ -681,6 +687,11 @@ def load_secrets() -> dict:
     drops it, and a save by another process is an atomic rename (new inode).
     When secrets.json.cred exists (`maxxing keys encrypt`) it is the store, decrypted by systemd-creds once per
     version of the file; a failure raises SecretsUnreadable, never an empty store."""
+    return _load_secrets(strict=False)
+
+
+def _load_secrets(strict: bool) -> dict:
+    """load_secrets; `strict`: a secrets.json that cannot be read raises SecretsUnreadable (before a write)."""
     for _ in range(3):                                  # encrypt / decrypt by another process swaps the two files
         sp = sealed_path()
         try:
@@ -699,7 +710,12 @@ def load_secrets() -> dict:
     with _sec_lock:
         if key is not None and _sec_cache["key"] == key and not _sec_cache["error"]:
             return pickle.loads(_sec_cache["blob"])
-    data = _document(p)
+    failed: list = []
+    data = _document(p, failed)
+    if failed:                                          # unreadable for now: {} is not the store, never cached
+        if strict:
+            raise SecretsUnreadable(f"{p} cannot be read ({failed[0]}): nothing is written over it")
+        return data
     if key is None:
         return data
     try:
@@ -722,7 +738,7 @@ def set_secret(name: str, value: Any) -> None:
 def set_secrets(values: dict[str, Any]) -> None:
     """Several secrets in one write: all of them change, or none (None or "" removes one)."""
     with _lock:
-        s = load_secrets()
+        s = _load_secrets(strict=True)
         for name, value in values.items():
             if value is None or value == "":
                 s.pop(name, None)

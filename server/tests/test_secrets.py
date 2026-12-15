@@ -97,3 +97,24 @@ def test_add_key_does_not_replace_a_key_of_that_name(client):
     assert client.put("/api/secrets/OTHER", json={"value": "v", "create": True}).status_code == 200
     assert client.put("/api/secrets/SHOP_DB", json={"value": "edited"}).status_code == 200     # Edit still updates
 
+
+
+def test_a_secrets_file_that_cannot_be_read_is_never_saved_over(mx, monkeypatch):
+    """A passing read error (EIO, EACCES) on secrets.json: {} is neither cached nor written back with one new key."""
+    import builtins
+    import errno
+    import pytest
+    config.set_secret("KEEP_ME", "1")
+    config._forget_secrets()
+    real = builtins.open
+
+    def failing(path, *a, **k):
+        if str(path) == str(config.secrets_path()):
+            raise OSError(errno.EIO, "I/O error")
+        return real(path, *a, **k)
+    monkeypatch.setattr(config, "open", failing, raising=False)
+    assert config.load_secrets() == {}
+    with pytest.raises(config.SecretsUnreadable):
+        config.set_secret("NEW", "2")
+    monkeypatch.delattr(config, "open")
+    assert config.load_secrets() == {"KEEP_ME": "1"}
