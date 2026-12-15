@@ -694,6 +694,16 @@ def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path,
     assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
 
+def test_a_lone_surrogate_in_the_instructions_still_writes_a_valid_codex_profile(tmp_path, monkeypatch):
+    import tomllib
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, instr="hi \ud800 there",     # a lone surrogate from a JSON request
+                  servers={"a\udfff": {"type": "remote", "url": "https://x/\ud800"}})
+    codex.setup(run)
+    d = tomllib.loads((tmp_path / "mx-t.config.toml").read_text())
+    assert d["developer_instructions"] == "hi \ufffd there"
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()

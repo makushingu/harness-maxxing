@@ -209,8 +209,12 @@ def instructions(run: "helper.Run") -> str:
 
 
 def _toml(v) -> str:
-    """A TOML value: a JSON string / list of strings is valid TOML once DEL is escaped too."""
-    return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+    """A TOML value: a JSON string / list of strings is valid TOML once DEL is escaped too (and a lone surrogate,
+    which no UTF-8 file can hold, replaced)."""
+    return _SURROGATE.sub("\ufffd", json.dumps(v, ensure_ascii=False)).replace("\x7f", "\\u007f")
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _key(*parts: str) -> str:
