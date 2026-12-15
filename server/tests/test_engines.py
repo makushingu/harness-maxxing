@@ -978,6 +978,21 @@ def test_a_damaged_codex_models_cache_asks_codex_again(mx, monkeypatch, tmp_path
     assert codex.context_window("gpt-x") == codex.WINDOW
 
 
+@pytest.mark.parametrize("auth,err", [('{"tokens": {"refresh_token": "r"}}', "[]"),
+                                      ('{"tokens": {"refresh_token": "r"}}', '{"auth_mtime": [1]}'), ("[]", None)])
+def test_a_damaged_codex_sign_in_file_never_breaks_the_engines_page(mx, monkeypatch, tmp_path, auth, err):
+    from maxxing.engines import codex
+    b, _ = _fake_bin(tmp_path, "exit 0\n")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_status", {"key": None, "ok": False})
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    (codex.codex_home() / "auth.json").write_text(auth)
+    if err is not None:
+        (codex.home() / "auth-error.json").write_text(err)
+    assert codex.signed_in() is (err is not None)          # a readable sign-in is kept, a damaged one is not
+    assert isinstance(codex.info({}), dict)                 # GET /api/engines
+
+
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents

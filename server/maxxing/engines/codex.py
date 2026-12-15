@@ -910,11 +910,13 @@ def signed_in() -> bool:
         data = json.loads(f.read_text())
     except (OSError, ValueError):
         return False
+    if not isinstance(data, dict):                  # a damaged auth.json: no sign-in in it
+        return False
     try:
         bad = json.loads((home() / "auth-error.json").read_text())
-        if float(bad.get("auth_mtime") or 0) == st.st_mtime:
+        if isinstance(bad, dict) and float(bad.get("auth_mtime") or 0) == st.st_mtime:
             return False
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):        # a damaged note of a refused sign-in: ignored
         pass
     tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
     if not (data.get("OPENAI_API_KEY") or tokens.get("refresh_token") or tokens.get("access_token")):
