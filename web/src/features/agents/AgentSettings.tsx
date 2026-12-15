@@ -216,11 +216,11 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             </FormField>
             {/* the model of our conversation, when the agent (or the owner) set one apart: empty = the one above */}
             <FormField label={t('agents.field.chatModel')} hint={t('agents.settings.sec.chatModelDesc')}>
-              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.subModelServer')} />
+              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
             </FormField>
-            {/* the model of the sub-agents its turns start (searches it delegates): empty = the same as Model */}
+            {/* the model of the sub-agents its turns start (searches it delegates): empty = the server's subagent_model */}
             <FormField label={t('agents.field.subModel')} hint={t('agents.settings.sec.subModelDesc')}>
-              <ModelSelect id="ag-sub-model" value={d.subModel} onChange={(v) => set('subModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
+              <ModelSelect id="ag-sub-model" value={d.subModel} onChange={(v) => set('subModel', v)} defaultLabel={t('agents.field.subModelServer')} />
             </FormField>
             <LimitsFields value={d.limits} onChange={(l) => set('limits', l)} part="budget" />
           </div>
