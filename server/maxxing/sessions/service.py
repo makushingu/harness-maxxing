@@ -1704,6 +1704,7 @@ _checked: dict[str, float] = {}
 _damaged: dict[str, tuple] = {}        # session -> (inode, mtime_ns, size) of a meta file public() could not read
 
 
+_recorded: dict[str, int] = {}         # session -> turns of a turn end reported while its runner was still running
 _held: dict[str, float] = {}           # continuation with queued messages -> when its hand-off hold expires
 
 
@@ -1798,8 +1799,14 @@ def _scan(primed: bool, only: set[str] | None = None) -> tuple[list[tuple[dict, 
                 _agent_turns.add(m["path"])
         # a turn ended, or failed to start (error without a new turn - also when it failed before this watcher
         # ever saw it running: systemd-run refusing within one pass)
-        if cur[1] > prev[1] or (prev[2] != "error" and cur[2] == "error" and cur[1] == prev[1]):
+        # a failed turn is recorded (turns + 1, still running) and then set to error: one end, not a second "died"
+        popped = prev[2] == "running" and _recorded.get(sid) == cur[1]
+        if not (cur[2] == "running" and _recorded.get(sid) == cur[1]):
+            _recorded.pop(sid, None)
+        if cur[1] > prev[1] or (prev[2] != "error" and cur[2] == "error" and cur[1] == prev[1] and not popped):
             ends.append((_ended(s, m, died=cur[1] == prev[1]), last_result(sid)))
+            if cur[2] == "running" and cur[1] > prev[1]:
+                _recorded[sid] = cur[1]
     for sid in [k for k, until in _held.items() if k not in alive or until <= time.time()]:
         _held.pop(sid, None)
         if sid in alive:
@@ -1808,6 +1815,7 @@ def _scan(primed: bool, only: set[str] | None = None) -> tuple[list[tuple[dict, 
     for sid in set(_known) - alive:
         _known.pop(sid, None)
         _checked.pop(sid, None)
+        _recorded.pop(sid, None)
         changed = ws_changed = True
     return ends, changed, ws_changed
 

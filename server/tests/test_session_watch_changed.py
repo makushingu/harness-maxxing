@@ -143,3 +143,23 @@ def test_a_turn_end_written_during_the_read_is_not_missed(mx, monkeypatch):
     ends, _, _ = service._scan(True, {sid})
     assert [s["id"] for s, _ in ends] == [sid]
     service._known.clear()
+
+
+def test_a_failed_turn_ends_once(mx, monkeypatch):
+    """A failed turn is recorded (turns + 1, still running), then the runner sets the error: one turn end only."""
+    service._known.clear()
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    sid = _session("running")
+    service._scan(False)
+    store.update(sid, turns=1, error="boom", finished_at=time.time())    # _record: still running
+    ends, _, _ = service._scan(True, {sid})
+    assert [s["id"] for s, _ in ends] == [sid]
+    store.update(sid, state="error")                                     # _pop(failed)
+    ends, _, _ = service._scan(True, {sid})
+    assert ends == []
+    store.update(sid, state="running")                                   # the next turn fails to start
+    service._scan(True, {sid})
+    store.update(sid, state="error")
+    ends, _, _ = service._scan(True, {sid})
+    assert [s["turn_died"] for s, _ in ends] == [True]
+    service._known.clear()
