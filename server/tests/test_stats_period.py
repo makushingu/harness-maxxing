@@ -66,3 +66,16 @@ def test_each_period_is_cached_apart(client, mx):
     assert len(stats._cache_periods) == stats.PERIODS_KEPT
     stats.invalidate()
     assert stats.tokens(since="2026-12-01", until="2026-12-01") is not one
+
+
+def test_an_old_period_keeps_its_days_in_the_chart_and_the_export(client, mx, monkeypatch):
+    monkeypatch.setattr(store, "DAYS_KEPT", 2)
+    _seed()
+    _session("projects/acme/topics/news", "C", {"2026-12-10": {"tokens": 5, "cost": 0.0}},
+             {"input": 5, "output": 0, "cache_read": 0, "cache_write": 0}, 0.0, 1)
+    r = client.get("/api/stats/tokens?from=2026-11-20&to=2026-11-20").json()
+    assert r["totals"]["total"] == 1000 and "2026-11-20" in [d["date"] for d in r["days"]]
+    csv = client.get("/api/stats/export?group=days&format=csv&from=2026-11-20&to=2026-11-20").text.splitlines()
+    assert csv == ["date,tokens,cost_usd", "2026-11-20,1000,2.0"]
+
+

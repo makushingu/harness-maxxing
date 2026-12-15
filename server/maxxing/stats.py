@@ -306,6 +306,8 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
               for row in topics.values() if row.get("agent")]
     by_total = lambda x: (x.get("total", 0), x.get("cost_usd", 0))  # noqa: E731
     sessions.sort(key=by_total, reverse=True)
+    # the chart: the last DAYS_KEPT days, and every day of the period (an old one a quiet session still has)
+    recent = set(sorted(days)[-store.DAYS_KEPT:])
     return {
         "totals": totals or {**store.empty_tokens(), "total": 0, "cost_usd": 0.0, "turns": 0, "sessions": 0},
         "projects": sorted(projects.values(), key=by_total, reverse=True),
@@ -315,7 +317,7 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
         "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
         # who paid: the subscriptions (value at the API price) and the API keys (their real cost)
         "billing": _billing_rows(by_billing),
-        "days": [days[k] for k in sorted(days)][-store.DAYS_KEPT:],
+        "days": [days[k] for k in sorted(days) if k in recent or (period and since <= k <= until)],  # type: ignore[operator]
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},
         "today": store.day_of(time.time()),            # the Harness time zone: the presets of the period count from it
