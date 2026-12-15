@@ -2168,3 +2168,13 @@ def test_an_upload_that_fails_with_no_box_open_is_kept_for_its_draft(tmp_path):
       m.cancelUpload('L1')                              // removed from the box: gone
       return [kept, m.uploadsOf('draft-1').length]""", swap=swap)
     assert out == [[["L1", "disk full"]], 0]
+
+
+def test_a_task_link_waiting_for_its_new_session_survives_a_reload(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib" / "taskStart.ts", """
+      m.giveTask('new:a', 't1', 'Fix the bug')
+      const again = await load('?reloaded')            // the page was reloaded before the first message
+      return [again.hasTask('new:a'), again.takeTask('new:a', 'Fix the bug today'), again.hasTask('new:a')]""",
+                          prelude="const box = new Map()\nglobalThis.sessionStorage = { getItem: (k) => box.get(k) ?? null, "
+                                  "setItem: (k, v) => box.set(k, String(v)), removeItem: (k) => box.delete(k) }\n")
+    assert out == [True, "t1", False]
