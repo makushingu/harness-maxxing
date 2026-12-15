@@ -1171,6 +1171,9 @@ def run_shell(hid: str, cid: str) -> int:
     for name in ("response", "response.type", "stdout", "result.json"):
         with contextlib.suppress(OSError):
             (d / name).unlink()
+    if a.get("cwd") and not cwd.is_dir():               # never run in the server's own folder instead
+        config.write_json(d / "result.json", {"ok": False, "exit": 127, "error": f"folder not found: {cwd}", "output": ""})
+        return 127
     start = _now()
     try:
         stdin = open(d / "body", "rb")

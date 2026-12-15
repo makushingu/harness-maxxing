@@ -525,3 +525,13 @@ def test_a_patch_refused_for_its_description_changes_nothing(client):
     r = client.patch(f"/api/webhooks/{h['id']}", json={"enabled": True, "description": "x" * 5000})
     assert r.status_code == 400, r.text
     assert webhooks.get(h["id"])["enabled"] is False
+
+
+def test_a_shell_action_whose_folder_is_gone_fails_instead_of_running_elsewhere(client, mx):
+    out = mx["tmp"] / "where"
+    h = client.post("/api/webhooks", json={"name": "cwd", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "shell", "command": f"pwd > {out}",
+                                                      "cwd": str(mx["tmp"] / "gone")}}).json()
+    r = _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={}).json()["call"])
+    assert r["status"] == "failed" and "folder not found" in (r.get("error") or ""), r
+    assert not out.exists()
