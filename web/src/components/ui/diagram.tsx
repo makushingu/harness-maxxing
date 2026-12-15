@@ -28,9 +28,17 @@ export const DIAGRAM_PREFIX = 'mx-diagram:'
 const codes = new Map<string, string>()
 /** The viewer "path" of a diagram (same code, same path: a re-rendered message keeps its place in ← / →). */
 function diagramId(code: string) {
-  let h = 5381
-  for (let i = 0; i < code.length; i++) h = ((h << 5) + h + code.charCodeAt(i)) | 0
-  return DIAGRAM_PREFIX + (h >>> 0).toString(36)
+  // cyrb53 (53 bits) and the length: a 32-bit hash gave two diagrams the same id ("Ab" / "BA"), the viewer opened the wrong one
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < code.length; i++) {
+    const c = code.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return DIAGRAM_PREFIX + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + code.length.toString(36)
 }
 /** Keeps the code of a drawn diagram for the viewer (not every partial version of a streamed one); the last 200. */
 function remember(id: string, code: string) {
