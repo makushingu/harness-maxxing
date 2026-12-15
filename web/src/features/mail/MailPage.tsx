@@ -731,12 +731,14 @@ export default function MailPage() {
     // still being written in another tab: opening it here too could send it twice
     if (!c || !accounts.data.some((a) => a.id === c.acc) || composeHeldElsewhere()) return
     void loadFiles().then((files) => {
-      const { at: _at, showCc, kept, files: _n, ...init } = c
+      const { at: _at, showCc, kept, files: n, ...init } = c
       // a copy kept before `replyAcc` existed cannot tell which mailbox its reply is in: no "answered" flag then
       if (!init.replyAcc) init.reply = undefined
       composeReq.current++
       setCompose({ ...init, restored: { showCc, kept, files } })
-      toast.info(t('mail.compose.restored'))
+      // the attached files live apart (IndexedDB): when they could not be read back, say so
+      if (files.length < (n || 0)) toast.error(t('mail.compose.restoredNoFiles'))
+      else toast.info(t('mail.compose.restored'))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts.data, linked])

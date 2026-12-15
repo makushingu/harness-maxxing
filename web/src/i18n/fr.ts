@@ -4370,6 +4370,7 @@ export const fr: Record<keyof typeof en, string> = {
   'mail.compose.resendConfirm': "Le dernier envoi est peut-être parti. Vérifiez d’abord les Envoyés. L’envoyer quand même à nouveau ?",
   'mail.compose.sentUnknown': "La connexion au serveur mail a été coupée après la remise du message : il est peut-être parti. Vérifiez les Envoyés avant de l’envoyer à nouveau.",
   'mail.compose.restored': "Le message que vous écriviez a été gardé : le revoici.",
+  'mail.compose.restoredNoFiles': "Le message que vous écriviez a été gardé, mais pas ses pièces jointes : ajoutez-les de nouveau.",
   'mail.busy': "La boîte mail est occupée par une autre demande. Réessayez dans un instant.",
   'mail.accountsError': "Impossible de charger les boîtes mail",
   'mail.answered': 'Répondu',

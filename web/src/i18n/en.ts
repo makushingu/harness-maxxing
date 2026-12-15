@@ -4400,6 +4400,7 @@ export const en = {
   'mail.compose.resendConfirm': "The last send may have gone out. Check Sent first. Send it again anyway?",
   'mail.compose.sentUnknown': "The connection to the mail server dropped after the message was handed over: it may have been sent. Check Sent before sending it again.",
   'mail.compose.restored': "The message you were writing was kept: here it is again.",
+  'mail.compose.restoredNoFiles': "The message you were writing was kept, but not its attached files: add them again.",
   'mail.busy': "The mailbox is busy with another request. Try again in a moment.",
   'mail.accountsError': "The mailboxes could not be loaded",
   'mail.answered': 'Answered',
