@@ -30,7 +30,7 @@ function did(c: LocalUsageCounts, lang: string, t: ReturnType<typeof useT>) {
   if (c.out) parts.push(t('local.usage.tokensInOut', { in: compact(c.in, lang), out: compact(c.out, lang) }))
   else if (c.in) parts.push(t('local.usage.tokensIn', { in: compact(c.in, lang) }))
   if (c.audio_s) parts.push(fmtDuration(Math.round(c.audio_s)))
-  if (c.chars) parts.push(t('local.usage.chars', { count: c.chars }))
+  if (c.chars) parts.push(t('local.usage.chars', { count: c.chars === 1 ? 1 : compact(c.chars, lang) }))
   return parts.join(' · ') || '—'
 }
 

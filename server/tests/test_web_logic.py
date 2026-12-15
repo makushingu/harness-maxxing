@@ -2084,3 +2084,11 @@ def test_a_failed_audio_setup_after_the_microphone_permission_turns_the_micropho
         pytest.skip("this node cannot strip types")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == ["NotSupportedError", 0, 1]
+
+
+def test_the_characters_read_of_local_models_usage_are_compact_like_the_other_numbers():
+    # "15230 characters read" next to "1.4M" and "234.6K"; a count of 1 stays a number for the "#one" form
+    src = (WEB / "features" / "localModels" / "Usage.tsx").read_text(encoding="utf-8")
+    call = re.search(r"t\('local\.usage\.chars', \{([^}]*)\}\)", src)
+    assert call, "the characters read"
+    assert "compact(c.chars, lang)" in call.group(1) and "c.chars === 1 ? 1" in call.group(1)
