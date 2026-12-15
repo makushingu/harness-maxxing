@@ -571,7 +571,7 @@ def cx_rollout(tmp_path, monkeypatch):
     """A Codex rollout file of the thread CX_THREAD, read without starting Codex."""
     from maxxing.engines import codex
     monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
-    monkeypatch.setattr(codex, "record_rate_limits", lambda rl: None)
+    monkeypatch.setattr(codex, "record_rate_limits", lambda rl, at=None: None)
     monkeypatch.setattr(codex, "_rollouts", {})
     d = tmp_path / "sessions/2026/12/15"
     d.mkdir(parents=True)
@@ -619,7 +619,7 @@ def test_an_unreadable_codex_record_then_resume_does_not_bill_the_whole_thread(c
 def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, monkeypatch):
     from maxxing.engines import codex
     seen = []
-    monkeypatch.setattr(codex, "record_rate_limits", seen.append)
+    monkeypatch.setattr(codex, "record_rate_limits", lambda rl, at=None: seen.append(rl))
 
     def tokens(total_in, rl):
         ev = json.loads(_cx_tokens(total_in))
@@ -645,6 +645,28 @@ def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, mo
         f.write('load": {}}\n' + tokens(5_000_100, {"new": 2}))
     r.poll()
     assert r.total["input_tokens"] == 5_000_100 and seen[-1] == {"new": 2}
+
+
+def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path, monkeypatch):
+    """Each turn reads its resumed rollout again: the quotas of earlier turns were written as seen now, over a
+    reading taken since."""
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "_rollouts", {})
+    d = tmp_path / "sessions/2026/12/15"
+    d.mkdir(parents=True)
+    ev = json.loads(_cx_tokens(1000))
+    ev["timestamp"] = "2026-01-01T08:00:00.000Z"
+    ev["payload"]["rate_limits"] = {"primary": {"used_percent": 90.0, "window_minutes": 300}}
+    (d / f"rollout-2026-12-15T00-00-00-{CX_THREAD}.jsonl").write_text(json.dumps(ev) + "\n")
+    codex.record_rate_limits({"primary": {"used_percent": 10.0, "window_minutes": 300}})     # seen by another turn now
+    codex.Rollout(CX_THREAD).poll()
+    assert [w["pct"] for w in codex.limits()["windows"]] == [10.0]
+    codex.limits_file().unlink()
+    codex.Rollout(CX_THREAD).poll()                    # nothing newer: the old reading, with its own time
+    lim = codex.limits()
+    assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
 
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):

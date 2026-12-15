@@ -79,9 +79,11 @@ def limits_file() -> Path:
     return home() / "limits.json"
 
 
-def record_rate_limits(rl: object) -> None:
+def record_rate_limits(rl: object, at: float | None = None) -> None:
     """The plan's windows printed by Codex in a `token_count` record (`rate_limits.primary` / `.secondary`:
-    used_percent 0-100, window_minutes, resets_at Unix seconds) -> limits.json. Nothing written without one."""
+    used_percent 0-100, window_minutes, resets_at Unix seconds) -> limits.json. Nothing written without one.
+    `at`: when the record was written (an earlier turn's, read again from a resumed rollout): kept as its time, and
+    never over a reading seen later."""
     if not isinstance(rl, dict):
         return
     wins = []
@@ -97,10 +99,16 @@ def record_rate_limits(rl: object) -> None:
     if not wins:
         return
     path = limits_file()
+    if at is not None:
+        try:
+            if float(json.loads(path.read_text()).get("at") or 0) >= at:
+                return
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"at": time.time(), "windows": wins, "plan": str(rl.get("plan_type") or "")[:40]}))
+        tmp.write_text(json.dumps({"at": time.time() if at is None else at, "windows": wins, "plan": str(rl.get("plan_type") or "")[:40]}))
         os.replace(tmp, path)
     except OSError:
         pass
@@ -323,6 +331,20 @@ TAIL_FROM = 1 << 20                                         # a rollout bigger t
 TAIL_BLOCK = 256 << 10
 
 
+def _when(ev: dict) -> float | None:
+    """The time of a rollout record (`timestamp`: ISO 8601 or epoch seconds), None when it has none."""
+    ts = ev.get("timestamp")
+    try:
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            return float(ts)
+        if isinstance(ts, str) and ts:
+            import datetime
+            return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError):
+        pass
+    return None
+
+
 class Rollout:
     """Tail of `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`: the model of the turn (`turn_context`),
     the thread's token totals, the last model call's tokens (its context) and the context window (`token_count`)."""
@@ -410,7 +432,7 @@ class Rollout:
         if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
             return                                         # a damaged or unknown record: skipped
         if p.get("type") == "token_count" and p.get("rate_limits"):
-            record_rate_limits(p["rate_limits"])          # the plan's windows (Settings -> Usage, dashboard)
+            record_rate_limits(p["rate_limits"], _when(ev))   # the plan's windows (Settings -> Usage, dashboard)
         if ev.get("type") == "turn_context" and p.get("model"):
             self.model = str(p["model"])
         elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
