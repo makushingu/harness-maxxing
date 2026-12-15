@@ -25,7 +25,9 @@ import json
 import os
 import re
 import secrets as _secrets
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -153,14 +155,21 @@ def same_code_upstream(branch: str | None = None) -> bool:
     return code == 0 and tree.strip() in out.split()
 
 
-def list_customs(branch: str | None = None, head: str = "HEAD") -> list[dict[str, Any]]:
+def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = False) -> list[dict[str, Any]]:
     """Local commits on top of upstream, oldest first -> [{id, title, why, saved, commit, files}] (those of `head`,
-    another local branch for instance)."""
-    if not is_git() or git("rev-parse", "-q", "--verify", upstream(branch))[0] != 0:
+    another local branch for instance). `strict`: a git failure raises CustomError instead of reading as "none"."""
+    if not is_git():
+        return []
+    code, out = git("rev-parse", "-q", "--verify", upstream(branch))
+    if code != 0:
+        if strict and (code != 1 or out.strip()):    # -q: a missing ref says nothing and exits 1
+            raise CustomError(f"git rev-parse failed: {out.strip()[-300:]}")
         return []
     # one git call for all of them (the files of each commit follow its \x1d)
     code, out = git("log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
     if code != 0:
+        if strict:
+            raise CustomError(f"git log failed: {out.strip()[-300:]}")
         return []
     overrides = check_overrides()
     items = []
@@ -225,22 +234,36 @@ def _workspace() -> Path:
 
 
 def export(branch: str | None = None) -> dict[str, Any]:
-    """Rewrite CUSTOMIZATIONS.md and customizations/*.patch from git. Returns the list."""
-    items = list_customs(branch)
+    """Rewrite CUSTOMIZATIONS.md and customizations/*.patch from git. Returns the list. A git failure leaves the
+    files as they were (a backup in between still has the patches) and returns {error}."""
     ws = _workspace()
+    try:
+        items = list_customs(branch, strict=True)
+    except CustomError as e:
+        return {"customs": [], "registry": None, "error": str(e)}
     if not ws.is_dir():                                  # no workspace yet: git keeps everything anyway
         return {"customs": items, "registry": None}
     pdir = ws / PATCH_DIR
-    if pdir.is_dir():
-        for p in pdir.glob("*.patch"):
-            p.unlink()
     if items:
         pdir.mkdir(parents=True, exist_ok=True)
-        for i, it in enumerate(items, 1):            # one by one: only the customizations, never upstream's commits
-            git("format-patch", "-q", "--zero-commit", "--no-signature", "--start-number", str(i), "-o", str(pdir),
-                "-1", it["commit"])
-    elif pdir.is_dir() and not any(pdir.iterdir()):
-        pdir.rmdir()
+        tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=pdir))   # made apart, then put in place of the old ones
+        try:
+            for i, it in enumerate(items, 1):        # one by one: only the customizations, never upstream's commits
+                code, out = git("format-patch", "-q", "--zero-commit", "--no-signature", "--start-number", str(i),
+                                "-o", str(tmp), "-1", it["commit"])
+                if code != 0:
+                    return {"customs": [], "registry": None, "error": f"git format-patch failed: {out.strip()[-300:]}"}
+            for p in pdir.glob("*.patch"):
+                p.unlink()
+            for p in sorted(tmp.glob("*.patch")):
+                p.replace(pdir / p.name)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    elif pdir.is_dir():
+        for p in pdir.glob("*.patch"):
+            p.unlink()
+        if not any(pdir.iterdir()):
+            pdir.rmdir()
     reg = ws / REGISTRY
     if items:
         reg.write_text(render_registry(items))

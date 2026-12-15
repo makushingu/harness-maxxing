@@ -202,6 +202,22 @@ def test_check_set_by_a_sha_prefix_is_kept_under_the_customization_id(code):
     assert customs.check_overrides() == {}
 
 
+def test_a_git_failure_never_erases_the_exported_patches(code, monkeypatch):
+    """git log failing (a lock, a timeout) read as "no customization": export erased the patches and the registry,
+    and a backup made then had none."""
+    ws = code["ws"]
+    (code["clone"] / "server" / "maxxing" / "rules.py").write_text("LIMIT = 50\nNAME = 'product'\n")
+    customs.save("Raise the limit")
+    before = sorted(p.name for p in (ws / "customizations").glob("*.patch"))
+    assert before and (ws / "CUSTOMIZATIONS.md").exists()
+    real = customs.git
+    monkeypatch.setattr(customs, "git", lambda *a, **k: (128, "fatal: index.lock") if a[0] in ("log", "format-patch")
+                        else real(*a, **k))
+    assert customs.export()["error"]
+    assert sorted(p.name for p in (ws / "customizations").glob("*.patch")) == before
+    assert (ws / "CUSTOMIZATIONS.md").exists()
+
+
 def test_deeply_nested_checks_or_pending_files_read_as_absent(code):
     customs._checks_path().parent.mkdir(parents=True, exist_ok=True)
     customs._checks_path().write_text("[" * 200_000)

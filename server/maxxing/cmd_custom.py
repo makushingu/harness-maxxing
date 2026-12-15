@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import sys
 from pathlib import Path
 
 from . import cli, config, customs, webbuild
@@ -137,6 +138,9 @@ def _handler(a) -> int:
             return 0
         if cmd == "export":
             r = customs.export()
+            if r.get("error"):
+                print(f"Not exported, the files are kept as they were: {r['error']}", file=sys.stderr)
+                return 1
             print(f"{len(r['customs'])} customization(s) exported" + (f" -> {r['registry']}" if r["registry"] else ""))
             return 0
         if cmd == "restore" and a.stat:
