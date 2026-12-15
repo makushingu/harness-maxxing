@@ -133,6 +133,22 @@ def test_a_refused_proposal_writes_nothing_and_the_agent_hears_it(agent, monkeyp
     assert e.value.code == "stale_change" and "More." not in _role()
 
 
+def test_a_role_taught_after_the_check_is_never_overwritten(agent, monkeypatch):
+    """problem() passed, then a teach lands before the write: the proposal is not applied over it."""
+    before = _role()
+    r = agent_role.propose(A, before + "\nMore.\n", "again")
+    real = agent_role.problem
+
+    def late(d):
+        out = real(d)
+        agent_role.teach(A, "a rule meanwhile")
+        return out
+    monkeypatch.setattr(agent_role, "problem", late)
+    approvals.decide(r["request"], "allow")
+    assert "a rule meanwhile" in _role() and "More." not in _role()
+    assert "not applied" in agent_role.take_run_notes(A)
+
+
 def test_a_proposal_with_a_secret_or_too_big_is_refused(agent, monkeypatch, capsys):
     before = _role()
     with pytest.raises(agent_role.RoleError) as e:

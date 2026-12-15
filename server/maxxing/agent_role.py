@@ -292,9 +292,15 @@ def decided(d: dict) -> None:
     why = str(d.get("why") or "")
     if d.get("status") == "allow":
         try:
-            n = _write(path, str(d.get("role") or ""), by="owner", why=f"proposal applied: {why}")
-            _posted(path, f"proposal applied ({why})", n, approval=d.get("id"))
-            note = f"The owner applied your role proposal ({why}): your CLAUDE.md is the new role."
+            with _lock:                         # checked again where it is written: a teach / restore since problem()
+                stale = d.get("base") != _hash(read(path))
+                n = 0 if stale else _write(path, str(d.get("role") or ""), by="owner", why=f"proposal applied: {why}")
+            if stale:
+                note = f"Your role proposal ({why}) was not applied: the role changed since. Propose again."
+                agents.post(path, "note", f"Role proposal not applied ({why}): the role changed since.", status="error")
+            else:
+                _posted(path, f"proposal applied ({why})", n, approval=d.get("id"))
+                note = f"The owner applied your role proposal ({why}): your CLAUDE.md is the new role."
         except OSError as e:
             note = f"The owner applied your role proposal ({why}), but it could not be written: {e}"
             agents.post(path, "note", f"The role could not be written: {e}", status="error")
