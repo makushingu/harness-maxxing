@@ -682,3 +682,10 @@ def test_splitting_a_task_on_a_damaged_board_is_a_409_not_a_500(mx):
     with pytest.raises(GitError) as e:
         taskflow.split_start("t1")
     assert (e.value.status, e.value.code) == (409, "corrupt_file")
+
+
+def test_splitting_a_task_whose_topic_is_gone_is_a_400_not_a_500(client):
+    _one_task(topic_path="projects/gone/topics/nope")       # topic deleted or renamed after the task was made
+    r = client.post("/api/tasks/t1/split")
+    assert r.status_code == 400 and "bad_path" in r.text, r.text
+    assert not _task(client, "t1").get("split")

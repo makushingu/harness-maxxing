@@ -545,8 +545,10 @@ def split_start(tid: str) -> dict:
     try:
         s = service.create_session(task["topic_path"], message=_split_prompt(task),
                                    title=f"Split: {task['title']}"[:120], source="web", plan_mode=True)
-    except BaseException:
+    except BaseException as e:
         settle(None)
+        if isinstance(e, service.SessionError):     # topic gone, budget spent: the request's error, never a 500
+            raise GitError(e.status, e.code, e.message) from None
         raise
     settle({**mine, "session": s["id"]})
     return s
