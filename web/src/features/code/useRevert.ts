@@ -19,7 +19,8 @@ export function useRevert(sid: string | undefined) {
         const out = await codeApi.revert(sid, n)
         refresh()
         const back = out.repos.map((r) => ({ root: r.root, undo: r.undo }))
-        toast.action(t('code.revertDone'), out.repos.some((r) => r.commits_kept) ? t('code.revertCommits') : undefined, {
+        const left = [...(out.missing ?? []), ...(out.failed ?? []).map((f) => f.root)].map((r) => r.split('/').pop() || r)
+        toast.action(left.length ? t('code.revertPartial', { names: left.join(', ') }) : t('code.revertDone'), out.repos.some((r) => r.commits_kept) ? t('code.revertCommits') : undefined, {
           label: t('code.revertRestore'),
           onClick: () => void codeApi.undo(back).then(refresh, (e) => toast.error(t('code.revertFailed'), errorMessage(e))),
         }, 10_000)

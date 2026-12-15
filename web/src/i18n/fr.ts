@@ -5009,6 +5009,7 @@ export const fr: Record<keyof typeof en, string> = {
   'code.revertDone': "Les fichiers sont revenus comme avant ce message",
   'code.revertCommits': "Les commits faits depuis restent : seuls les fichiers sont revenus.",
   'code.revertFailed': "Impossible de revenir en arrière",
+  'code.revertPartial': "Les fichiers sont revenus comme avant ce message, sauf dans {names}",
   'code.revertRestore': "Rétablir",
   'code.revertBusy': "Attendez la fin du tour (ou arrêtez-le) d'abord",
   'code.title': "Changements",

@@ -5039,6 +5039,7 @@ export const en = {
   'code.revertDone': "Files are back as before this message",
   'code.revertCommits': "Commits made since are kept: only the files went back.",
   'code.revertFailed': "Could not go back",
+  'code.revertPartial': "Files are back as before this message, except in {names}",
   'code.revertRestore': "Restore",
   'code.revertBusy': "Wait for the end of the turn (or stop it) first",
   'code.title': "Changes",

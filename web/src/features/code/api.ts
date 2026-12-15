@@ -128,7 +128,8 @@ export const codeApi = {
   verifyFix: (repo: string, session: string) => api.post<{ session: string }>('/api/code/verify/fix', { repo, session }),
   restore: (repo: string, source: string, paths?: string[]) => api.post<{ undo: string; restored: string[]; removed: string[] }>('/api/code/restore', { repo, source, paths }),
   undo: (repos: Undo[]) => api.post<{ repos: unknown[] }>('/api/code/undo', { repos }),
-  revert: (sid: string, n: number) => api.post<{ n: number; repos: (Undo & { name: string; commits_kept: boolean })[] }>(`/api/sessions/${encodeURIComponent(sid)}/revert`, { n }),
+  /** `missing` (repositories gone) and `failed` did not go back: the others did. */
+  revert: (sid: string, n: number) => api.post<{ n: number; repos: (Undo & { name: string; commits_kept: boolean })[]; missing?: string[]; failed?: { root: string; error: string; message: string }[] }>(`/api/sessions/${encodeURIComponent(sid)}/revert`, { n }),
   commit: (repo: string, message: string, push: boolean) => api.post<RepoStatus & { sha: string; pushed?: boolean }>('/api/code/commit', { repo, message, push }),
   push: (repo: string) => api.post<RepoStatus>('/api/code/push', { repo }),
   branch: (repo: string, name: string) => api.post<RepoStatus>('/api/code/branch', { repo, name }),

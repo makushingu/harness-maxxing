@@ -2246,3 +2246,8 @@ def test_a_separate_copy_is_never_dropped_while_the_repositories_are_read():
     assert "const pending = on && want && !!path && q.isLoading" in _src("features", "code", "NewCopy.tsx")
     start = _fn(_src("pages", "sessions", "Column.tsx"), "const start = async", "const onSend = ")
     assert start.index("if (copy.pending) {") < start.index("create.mutateAsync(")
+
+
+def test_a_partial_revert_names_what_did_not_go_back():
+    src = _src("features", "code", "useRevert.ts")
+    assert "out.missing ?? []" in src and "out.failed ?? []" in src and "t('code.revertPartial'" in src
