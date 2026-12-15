@@ -2221,3 +2221,9 @@ def test_a_file_deleted_elsewhere_while_edited_keeps_its_editor():
     assert "kindQ.data === 'missing' && !keepGone ?" in page and "useUnsaved((s) => !!s.paths[path])" in page
     view = _src("pages", "files", "FileView.tsx")
     assert "useUnsaved.getState().set(path, dirty)" in view and "{gone && (" in view
+
+
+def test_a_commit_from_a_past_view_says_what_it_takes():
+    # "This turn" listed a.ts while Commit took every uncommitted file (git add -A): b.ts went out unseen.
+    body = _fn(_src("features", "code", "ChangesPane.tsx"), "function GitActions(", "\nfunction ")
+    assert "st.dirty > 0 && scope !== 'uncommitted'" in body and "t('code.commitTakes', { count: st.dirty })" in body

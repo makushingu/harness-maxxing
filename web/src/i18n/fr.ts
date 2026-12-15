@@ -5048,6 +5048,8 @@ export const fr: Record<keyof typeof en, string> = {
   'code.noChecks': "Pas de vérification",
   'code.draft': "brouillon",
   'code.noMessage': "Pas de message proposé",
+  'code.commitTakes': "Un commit prend les {count} fichiers non commités maintenant, pas cette liste : les voir",
+  'code.commitTakes#one': "Un commit prend le fichier non commité maintenant, pas cette liste : le voir",
   'code.messagePh': "Message du commit ({count} fichiers) ; vide : Claude en propose un",
   'code.messagePh#one': "Message du commit ({count} fichier) ; vide : Claude en propose un",
   'code.propose': "Proposer un message",

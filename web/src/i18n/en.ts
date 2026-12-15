@@ -5078,6 +5078,8 @@ export const en = {
   'code.noChecks': "No checks",
   'code.draft': "draft",
   'code.noMessage': "No message proposed",
+  'code.commitTakes': "A commit takes the {count} files not committed now, not this list: see them",
+  'code.commitTakes#one': "A commit takes the {count} file not committed now, not this list: see it",
   'code.messagePh': "Commit message ({count} files) - empty: Claude proposes one",
   'code.messagePh#one': "Commit message ({count} file) - empty: Claude proposes one",
   'code.propose': "Propose a message",

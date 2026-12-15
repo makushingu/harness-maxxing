@@ -325,7 +325,7 @@ function PrBadge({ pr, checks, full }: { pr: { number: number; url: string; draf
 type Act = 'commit' | 'push' | 'pr'
 
 /** Commit (message proposed on demand: ✨, or a click on Commit with an empty message), push, pull request, new branch. */
-function GitActions({ sid, repo, st }: { sid: string; scope: ChangesScope; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
+function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
   const t = useT()
   const refresh = useRefresh()
   const [msg, setMsg] = React.useState('')
@@ -336,6 +336,7 @@ function GitActions({ sid, repo, st }: { sid: string; scope: ChangesScope; repo:
   const [branching, setBranching] = React.useState(false)
   const [branch, setBranch] = React.useState('')
   const box = React.useRef<HTMLTextAreaElement>(null)
+  const { show } = useFileViewer()
 
   const propose = async () => {
     setBusy('message')
@@ -438,6 +439,12 @@ function GitActions({ sid, repo, st }: { sid: string; scope: ChangesScope; repo:
             </Button>
           </Tooltip>
         </div>
+      )}
+      {st.dirty > 0 && scope !== 'uncommitted' && (
+        // the list above is a past turn / the session / the branch: a commit takes what is uncommitted now
+        <button type="button" onClick={() => show(changesPath({ sid, scope: 'uncommitted', n: null }))} className="text-left text-[11px] text-muted-foreground hover:underline" data-testid="commit-takes">
+          {t('code.commitTakes', { count: st.dirty })}
+        </button>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {st.dirty > 0 && (
