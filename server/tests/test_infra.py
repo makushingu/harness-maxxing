@@ -1485,3 +1485,24 @@ def test_the_harness_ssh_key_is_a_protected_path(mx):
     assert str(connect.key_path().parent) + "/**" in spawn.protected_paths()
     rules = claude_code.policy_settings(spawn.base_policy({}))["permissions"]["deny"]
     assert f"Read(/{connect.key_path().parent}/**)" in rules and f"Edit(/{connect.key_path().parent}/**)" in rules
+
+
+
+def test_a_failed_backup_in_the_same_minute_keeps_the_good_one(monkeypatch, tmp_path):
+    bk = tmp_path / "bk"
+    monkeypatch.setenv("MAXXING_INFRA_BACKUP_DIR", str(bk))
+    monkeypatch.setattr(actions, "pg_installed", lambda: True)
+    monkeypatch.setattr(actions, "pg_databases", lambda: ["app"])
+    monkeypatch.setattr(actions.time, "strftime", lambda fmt: "20261215-0330")
+    codes = [0, 1]
+
+    def run(cmd, stdout=None, **kw):
+        stdout.write(b"PGDMP-partial")
+        return subprocess.CompletedProcess(cmd, codes.pop(0), b"", b"boom")
+    monkeypatch.setattr(actions.subprocess, "run", run)
+    first = actions.backup_all()[0]
+    assert first["ok"]
+    second = actions.backup_all()[0]
+    assert not second["ok"]
+    assert Path(first["file"]).read_bytes() == b"PGDMP-partial"       # the first dump is still there
+    assert sorted(p.name for p in bk.iterdir()) == ["pg-app-20261215-0330.dump"]

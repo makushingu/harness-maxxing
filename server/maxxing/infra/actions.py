@@ -198,17 +198,20 @@ def backup_all() -> list[dict]:
                 re.sub(r"[^A-Za-z0-9_-]", "_", db)[:40] + "-" + hashlib.sha1(db.encode()).hexdigest()[:8]
             conninfo = "dbname='" + db.replace("\\", "\\\\").replace("'", "\\'") + "'"
             target = d / f"pg-{safe}-{stamp}.dump"
-            with open(target, "wb") as fh:
+            # a second run in the same minute that fails must not empty or delete the first one: dump aside, then rename
+            part = d / f".{target.name}.{os.getpid()}.part"
+            with open(part, "wb") as fh:
                 try:
                     r = subprocess.run(["runuser", "-u", "postgres", "--", "pg_dump", "-Fc", f"--dbname={conninfo}"],
                                        stdout=fh, stderr=subprocess.PIPE, timeout=3000)
                     ok, err = r.returncode == 0, r.stderr.decode(errors="replace").strip()[-300:]
                 except subprocess.TimeoutExpired:
                     ok, err = False, "pg_dump took too long"
-            os.chmod(target, 0o600)
+            os.chmod(part, 0o600)
             if not ok:
-                target.unlink(missing_ok=True)
+                part.unlink(missing_ok=True)
             else:
+                os.replace(part, target)
                 _rotate(f"pg-{safe}")
             results.append({"id": rid, "name": db, "ok": ok, "file": str(target) if ok else None,
                             "size": target.stat().st_size if ok else None, "error": None if ok else err, "at": int(time.time())})
@@ -219,22 +222,25 @@ def backup_all() -> list[dict]:
         # the name and a short hash of the path: two app.db files in two folders must not share their backups
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(p).name) + "-" + hashlib.sha1(str(p).encode()).hexdigest()[:8]
         target = d / f"sqlite-{safe}-{stamp}.db"
+        part = d / f".{target.name}.{os.getpid()}.part"
         try:
+            part.unlink(missing_ok=True)
             # as_uri() percent-encodes "#" and "?": a raw path would cut the URI, lose mode=ro and open another file
             src = sqlite3.connect(Path(p).as_uri() + "?mode=ro", uri=True, timeout=30)
-            dst = sqlite3.connect(target)
+            dst = sqlite3.connect(part)
             try:
                 with dst:
                     src.backup(dst)
             finally:
                 src.close()
                 dst.close()
-            os.chmod(target, 0o600)
+            os.chmod(part, 0o600)
+            os.replace(part, target)
             _rotate(f"sqlite-{safe}")
             results.append({"id": rid, "name": Path(p).name, "ok": True, "file": str(target), "size": target.stat().st_size,
                             "error": None, "at": int(time.time())})
         except (sqlite3.Error, OSError) as e:
-            target.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             results.append({"id": rid, "name": Path(p).name, "ok": False, "file": None, "size": None, "error": str(e)[:300],
                             "at": int(time.time())})
     state = config.read_json(config.state_dir("infra") / "backups.json", {}) or {}
