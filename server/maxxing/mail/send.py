@@ -617,6 +617,7 @@ def save_draft(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | Non
     if not folder:
         raise MailError("no_folder", "this mailbox has no drafts folder")
     prev = draft.get("draft") or None
-    if prev and prev.get("uid") and not (prev.get("folder") == folder and int(prev["uid"]) == uid):
+    # uid 0: the new copy was filed but not found again; the old one stays (its attachments are still read from it)
+    if uid and prev and prev.get("uid") and not (prev.get("folder") == folder and int(prev["uid"]) == uid):
         _drop_draft(acc, draft)
     return {"folder": folder, "uid": uid}

@@ -211,6 +211,12 @@ def test_a_draft_saved_again_replaces_the_previous_one(acc):
     assert "v2" in _parsed(acc["_calls"]["drafts"][-1]).get_body(("plain",)).get_content()
 
 
+def test_a_draft_saved_again_without_a_new_uid_keeps_the_previous_one(acc, monkeypatch):
+    monkeypatch.setattr(imap, "append_draft", lambda a, raw: ("Drafts", 0))   # no UIDPLUS, not found again
+    d = send.save_draft(acc, {"to": "bob@example.com", "subject": "Draft", "text": "v2", "draft": {"folder": "Drafts", "uid": 1}})
+    assert d == {"folder": "Drafts", "uid": 0} and acc["_calls"]["drop"] == []   # its attachments are read from it
+
+
 # ---------------------------------------------------------------- API
 
 def test_api_is_off_until_switched_on(client):
@@ -315,12 +321,6 @@ def test_the_cache_keeps_mail_by_arrival_not_by_its_date_header(mx, monkeypatch)
     assert [r["subject"] for r in store.recent(["a"], before=now - 96.5)] == ["real 3"]          # real 2 pruned
 
 
-def test_cli_refresh_fails_when_a_check_failed(acc, monkeypatch, capsys):
-    from maxxing import cli
-    from maxxing.mail import poll
-    res = {"account": acc["id"], "ok": False, "error": "login refused", "new": 0, "started": 0}
-    monkeypatch.setattr(poll, "poll_account", lambda a: res)
-    assert cli.main(["mail", "refresh"]) == 1 and "error: login refused" in capsys.readouterr().out
 def test_all_mailboxes_pages_keep_the_mails_of_the_same_second(mx):
     from maxxing.mail import store
     store.remember("a", "INBOX", [{"uid": u, "subject": f"m{u}", "date": 1000.0, "received": 5000.0} for u in (1, 2, 3)])
@@ -330,6 +330,12 @@ def test_all_mailboxes_pages_keep_the_mails_of_the_same_second(mx):
     assert sorted(r["uid"] for r in first + rest) == [1, 2, 3]
 
 
+def test_cli_refresh_fails_when_a_check_failed(acc, monkeypatch, capsys):
+    from maxxing import cli
+    from maxxing.mail import poll
+    res = {"account": acc["id"], "ok": False, "error": "login refused", "new": 0, "started": 0}
+    monkeypatch.setattr(poll, "poll_account", lambda a: res)
+    assert cli.main(["mail", "refresh"]) == 1 and "error: login refused" in capsys.readouterr().out
     res.update(ok=True)
     assert cli.main(["mail", "refresh"]) == 0
 
