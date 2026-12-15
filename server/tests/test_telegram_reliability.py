@@ -171,6 +171,20 @@ async def test_reopen_thread_waits_for_the_sync(api, tg, svc):
     assert len(tg.sent("createForumTopic")) == n
 
 
+async def test_every_part_of_an_answer_follows_its_thread_made_again(api, tg, svc):
+    """A long answer to a session whose thread was deleted: the first part makes the thread again, the next parts go
+    there too, never to the main chat."""
+    await _link(api, tg)
+    sid, tid = await _open(api, svc)
+    gw = gateway.gateway()
+    tg.topics.pop(tid)                                               # deleted by hand in Telegram
+    await gw.send_parts(gateway.tg_config()["chat_id"], tid, ["part one", "part two", "part three"])
+    new = gateway.thread_of(sid)
+    assert new is not None and new != tid
+    sent = {p["text"]: p.get("message_thread_id") for p in tg.sent() if p["text"].startswith("part ")}
+    assert sent == {"part one": new, "part two": new, "part three": new}
+
+
 # ---- 5 / 6. system alerts go to "Alerts" -----------------------------------------------------------
 async def test_system_alerts_go_to_the_alerts_thread(api, tg, svc):
     await _link(api, tg)

@@ -1298,6 +1298,8 @@ class Gateway:
                                      reply_to=reply_to if i == 0 else None, bind=bind)
             if r:
                 out.append(r)
+                if thread is not None and isinstance(r, dict):   # its thread made again (deleted): the next parts too
+                    thread = r.get("message_thread_id")
         return out
 
     async def send_key(self, key: str, parts: list[str], silent: bool = False, markup: dict | None = None) -> None:

@@ -223,7 +223,7 @@ class FakeTelegram:
         if method == "sendMessage":
             self.next_msg += 1
             return self._ok({"message_id": self.next_msg, "chat": {"id": params.get("chat_id")},
-                             "text": params.get("text")})
+                             "text": params.get("text"), **({"message_thread_id": tid} if tid is not None else {})})
         if method == "getFile":
             f = self.files.get(params.get("file_id"))
             if not f:
