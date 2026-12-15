@@ -1234,6 +1234,28 @@ def test_old_archived_sessions_go_to_the_trash(client, topic):
     assert "archived_at" not in store.read(ids["recent"])
 
 
+def test_a_session_unarchived_during_the_purge_stays(mx, monkeypatch):
+    """The purge read the session as old and archived, the owner unarchives it right then: it is decided again under
+    the meta lock and stays out of the trash."""
+    now = time.time()
+    meta = store.new_meta("", "late")
+    meta.update(archived=True, archived_at=now - 100 * 86400, updated=now - 100 * 86400, created=now - 100 * 86400,
+                state="idle")
+    store.create(meta)
+    real, done = store.read, []
+
+    def racing(sid, *a, **k):
+        m = real(sid, *a, **k)
+        if sid == meta["id"] and not done:
+            done.append(1)
+            store.update(sid, archived=False)                         # after the purge's read
+        return m
+    monkeypatch.setattr(store, "read", racing)
+    assert service.purge_archived(90, now=now) == []
+    monkeypatch.setattr(store, "read", real)
+    assert store.read(meta["id"]) is not None
+
+
 @pytest.mark.parametrize("bad", ["nan", float("nan")])
 def test_a_nan_archive_date_does_not_send_a_fresh_archive_to_the_trash(mx, bad):
     """archived_at read as nan (damaged or hand-edited file) next to a recent update: the session waits for the delay

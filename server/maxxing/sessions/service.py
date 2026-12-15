@@ -952,8 +952,8 @@ def approve_plan(sid: str, text: str = "") -> dict:
     return {"queued": queued, "session": get_session(sid)}
 
 
-def delete_session(sid: str) -> None:
-    """Moves the session to the trash (Settings -> Trash restores it)."""
+def delete_session(sid: str, only_if=None) -> None:
+    """Moves the session to the trash (Settings -> Trash restores it). `only_if`: see trash.trash_session."""
     m = _require(sid)
     if m.get("state") == "running":
         stop(sid)
@@ -961,7 +961,7 @@ def delete_session(sid: str) -> None:
         from .. import worktrees
         worktrees.on_delete(m)
     from .. import trash
-    trash.trash_session(sid)
+    trash.trash_session(sid, only_if)
     _models_seen.pop(sid, None)
     opened.forget(sid)
     bus.invalidate("sessions", "workspace")
@@ -986,15 +986,17 @@ def purge_archived(days: int | None = None, now: float | None = None) -> list[st
     if days <= 0:
         return []
     cutoff, gone = (now or time.time()) - days * 86400, []
-    for sid in store.list_ids():
-        m = store.read(sid) or {}
+
+    def due(m: dict) -> bool:
         if not m.get("archived") or m.get("favorite") or m.get("worktree") or m.get("state") == "running" or m.get("queue"):
-            continue
+            return False
         last = max(_num(m.get("archived_at")), _num(m.get("updated")), _num(m.get("created")))   # nan would slip past
-        if not last or last >= cutoff:
+        return bool(last) and last < cutoff
+    for sid in store.list_ids():
+        if not due(store.read(sid) or {}):
             continue
         try:
-            delete_session(sid)
+            delete_session(sid, due)                        # decided again under the meta lock (unarchived meanwhile)
             gone.append(sid)
         except KeyError:
             pass

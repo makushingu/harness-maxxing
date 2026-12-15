@@ -563,8 +563,9 @@ def purge_old(days: int = KEEP_DAYS) -> int:
     return n
 
 
-def trash_session(sid: str) -> Path:
-    """Move one session (meta + log) into the trash, restorable from Settings -> Trash."""
+def trash_session(sid: str, only_if=None) -> Path:
+    """Move one session (meta + log) into the trash, restorable from Settings -> Trash. `only_if(meta)`: checked again
+    on the meta read under its lock, KeyError when it no longer holds (an automatic purge decided on an older read)."""
     from .sessions import store
     from .sessions.service import _text
     meta = store.read(sid) or {}
@@ -589,6 +590,8 @@ def trash_session(sid: str) -> Path:
     with store._flock(sid):                             # noqa: SLF001
         moved: list[tuple[Path, Path]] = []
         try:
+            if only_if is not None and not only_if(store.read(sid) or {}):
+                raise KeyError(sid)
             config.write_json(sidecar, {"original": sid, "at": time.time(), "kind": "session",
                                         "title": _text(meta.get("title")) or "Session",
                                         "path": _text(meta.get("path"))})
