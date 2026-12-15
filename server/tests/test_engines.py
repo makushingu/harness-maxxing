@@ -1022,6 +1022,23 @@ def test_the_engines_page_asks_each_engine_for_its_version_once_until_it_changes
     assert codex.info({})["installed"] == "0.173.10" and _spawns(clog, "--version") == 2
 
 
+def test_an_odd_opencode_event_keeps_the_turn_and_says_what_opencode_said():
+    from maxxing.engines import opencode
+    t = object.__new__(opencode.Turn)
+    t.thread, t.step, t.errors, t.model, t.cost, t.budget, t.over_budget = "s", [], [], "m", 0.0, None, False
+    t.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+    t.flush = lambda *a, **k: None
+    t.on({"type": "error", "error": "rate limited"})                       # a string, not an object
+    assert t.errors == ["rate limited"] and "rate limited" in t.step[-1]["text"]
+    t.on({"type": "error", "error": {"name": "APIError", "data": "overloaded"}})
+    assert t.errors[-1] == "APIError: APIError"
+    for part in ("oops", ["x"], {"text": 3}, {"tokens": "x"}, {"tokens": {"output": "x", "cache": 1}, "cost": "n/a"}):
+        t.on({"type": "text", "part": part})
+        t.on({"type": "step_finish", "part": part})
+    t.on({"type": "step_finish", "part": {"tokens": {"input": 5, "output": 2, "reasoning": 1}, "cost": 0.25}})
+    assert t.usage["input"] == 5 and t.usage["output"] == 3 and t.cost == 0.25
+
+
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
