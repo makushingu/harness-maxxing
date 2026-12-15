@@ -1827,7 +1827,7 @@ class Gateway:
             t.cancel()
         first = next((m.get("text") or m.get("caption") for m in p["msgs"] if m.get("text") or m.get("caption")), "")
         title = p["title"] or p["name"] or " ".join((first or "").split())[:60] or "Telegram"
-        auto = not (p["title"] or p["name"]) and bool((first or "").strip())   # made from the message: shortened later
+        auto_title = not (p["title"] or p["name"]) and bool((first or "").strip())   # made from the message: shortened later
         flat = not uses_threads()
         try:
             if sid:                                         # "↩ Continue": the messages go to that session
@@ -1837,7 +1837,7 @@ class Gateway:
                 tid, name, path = p["thread"], "", s.get("path") or ROOT
             else:
                 s, tid, name = await self.new_session(path, title, p["chat"], p["thread"], flat=flat,
-                                                      quote=first if p["thread"] is None else "", auto_title=auto)
+                                                      quote=first if p["thread"] is None else "", auto_title=auto_title)
         except Exception as e:                              # keep the messages: the buttons can be tapped again
             log.exception("telegram new session failed")
             p["starting"], p["task"] = False, None

@@ -336,6 +336,7 @@ async def test_new_session_from_the_main_chat(api, tg, svc, monkeypatch):
     assert any(p.get("message_thread_id") == tid and "Write a plan" in p["text"] for p in tg.sent())   # quoted
     edits = [p["text"] for p in tg.sent("editMessageText")]
     assert any("continue in the thread" in e for e in edits)
+    assert not any("no answer" in e for e in edits)           # a topic tapped: never "no answer: default topic"
     n = len(tg.sent())
     svc.finish(sid, "Here is the plan")
     await wait_for(lambda: len(tg.sent()) > n, what="reply")
