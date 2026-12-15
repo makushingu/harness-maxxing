@@ -248,7 +248,8 @@ def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
         if s.get("type") == "remote":
             lines.append(f"{_key('mcp_servers', k, 'url')} = {_toml(s['url'])}")
             names = {}
-            for i, (h, v) in enumerate((s.get("headers") or {}).items()):
+            headers = s.get("headers")
+            for i, (h, v) in enumerate((headers if isinstance(headers, dict) else {}).items()):  # a list: ignored
                 var = f"MX_MCP_{n}_H{i}"
                 secrets[var], names[h] = str(v), var
             if names:

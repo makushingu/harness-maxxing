@@ -704,6 +704,15 @@ def test_a_lone_surrogate_in_the_instructions_still_writes_a_valid_codex_profile
     assert d["developer_instructions"] == "hi \ufffd there"
 
 
+def test_remote_mcp_headers_that_are_not_a_mapping_are_ignored_by_codex(tmp_path, monkeypatch):
+    import tomllib
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, servers={
+        "x": {"type": "remote", "url": "https://a/mcp", "headers": ["Authorization: Bearer k"]}})
+    text, secrets = codex.profile(run, "")
+    assert tomllib.loads(text)["mcp_servers"]["x"] == {"url": "https://a/mcp"} and secrets == {}
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
