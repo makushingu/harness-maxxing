@@ -370,6 +370,9 @@ _CSS_BANNED = [
      "no ::before nor ::after on the page itself (&, html, body, :root): nothing may cover the app"),
     (re.compile(r"[<\\]"), "no < and no backslash"),
     (re.compile(r"\b(?:if|attr)\s*\(", re.I), "no if() nor attr()"),
+    # a list-item marker shows its string on any element: a box over the app with a fake message, no pseudo-element
+    (re.compile(r"(?<![\w-])list-style(?:-type)?\s*:[^;{}]*?(?:[\"']|var\s*\()", re.I),
+     "no text (a string or var()) in list-style: nothing may write a message over the app"),
     (re.compile(r"z-index\s*:(?!\s*(?:-?\d|auto|inherit|initial|unset|revert)\s*(?:!important\s*)?(?:[;}]|$))",
                 re.I | re.M), "z-index: a single digit at most (nothing may cover the app)"),
 ]

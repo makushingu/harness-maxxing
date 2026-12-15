@@ -76,7 +76,7 @@ const MOVED =
 
 /** Second line of defense behind the server (themes.py _css): nothing that loads, nothing that leaves the scope. */
 function ADVANCED_OK(css: string): boolean {
-  if (/[<\\\x00-\x08\x0b-\x1f\x7f\u2028\u2029]|url\s*\(|image(-set)?\s*\(|@import|expression\s*\(|javascript:|position\s*:\s*(fixed|var\s*\()|(?<![\w.#-])(?:html|body|:root|&)(?:[.#[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b/i.test(css)) return false
+  if (/[<\\\x00-\x08\x0b-\x1f\x7f\u2028\u2029]|url\s*\(|image(-set)?\s*\(|@import|expression\s*\(|javascript:|position\s*:\s*(fixed|var\s*\()|(?<![\w-])list-style(?:-type)?\s*:[^;{}]*?(?:["']|var\s*\()|(?<![\w.#-])(?:html|body|:root|&)(?:[.#[:(][^\s,{>+~]*?)?::?(?:before|after|backdrop)\b/i.test(css)) return false
   let depth = 0
   // like themes.py _moves_a_pseudo_element: a positioned or moved pseudo-element (::before, ::scroll-button()...) could cover the app, whatever its selector
   const pseudo = [false]

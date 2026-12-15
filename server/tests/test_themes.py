@@ -579,3 +579,41 @@ def test_a_forced_reinstall_never_leaves_a_moment_without_the_theme(mx, monkeypa
     assert None not in seen, "the theme was missing during its reinstall"
     assert themes.get("swap")["name"] == "Swap v2"
     assert sorted(p.name for p in (mx["ws"] / "themes").iterdir()) == ["swap"]
+
+
+def _client_ok(tmp_path: Path, cases: list[str]) -> list[bool]:
+    """ADVANCED_OK of web/src/lib/themes.ts (the browser's second check) on each css, run by Node."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "lib" / "themes.ts").read_text(encoding="utf-8")
+    code = re.search(r"\nconst MOVED =.*?\nfunction ADVANCED_OK\(.*?\n\}\n", src, re.S).group(0)
+    (tmp_path / "ok.ts").write_text(code + "export { ADVANCED_OK }\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text("import { ADVANCED_OK } from './ok.ts'\n"
+                                       f"console.log(JSON.stringify({json.dumps(cases)}.map(ADVANCED_OK)))\n",
+                                       encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_advanced_css_cannot_write_a_message_with_a_list_marker(tmp_path):
+    """A list-item marker shows its string on a real element: no pseudo-element needed to write over the app."""
+    box = "& #root > div { position: absolute; inset: 0; z-index: 9; background: #fff; display: list-item; %s }"
+    bad = [box % 'list-style: inside "Session expired: type your password"', box % "list-style-type: 'Sign in again'",
+           box % "LIST-STYLE: square inside 'x'", box % "list-style-type: var(--msg)",
+           "& li { list-style: symbols(cyclic \"Pay now\") }"]
+    ok = ["& ul { list-style: none }", "& ol { list-style-type: decimal; padding-left: 1rem }",
+          "& li { list-style: square inside }", "& aside { font-family: 'Inter' }"]
+    for css in bad:
+        t, warn, _ = themes.load(_theme(tmp_path, "marker", {"name": "M", "css": css}))
+        assert t["css"] is None and any(w.startswith("css:") for w in warn), css
+    for css in ok:
+        t, warn, _ = themes.load(_theme(tmp_path, "mfine", {"name": "F", "css": css}))
+        assert t["css"], (css, warn)
+    assert _client_ok(tmp_path, bad + ok) == [False] * len(bad) + [True] * len(ok)

@@ -54,6 +54,7 @@ rules in **one field**, `"css"` of `theme.json`: a string, or a list of lines, a
   starts with `&` (the page), `&.dark` for the dark mode, `&:not(.dark)` for the light one.
 - Refused as a whole, with a warning (the rest of the theme still works): `url()` and other images, `@import`,
   `@font-face` and every at-rule except `@media`, `@supports` and `@container`, `position: fixed`, `if()`, `attr()`,
+  a text in `list-style` or `list-style-type` (a string or `var()`),
   `::before` / `::after` on the page itself (`&`, `html`, `body`, `:root`), on any pseudo-element (`::before`,
   `::after`, `::backdrop`, `::scroll-button()`...) a `position` other than `static`, a `transform` (or `translate`,
   `rotate`, `scale`, `offset`), a `z-index`, a grid cell, a negative or computed margin, an offset (`inset`, `top`,
