@@ -700,7 +700,9 @@ def _swap(src: Path, dest: Path, force: bool) -> None:
         if dest.is_symlink():
             raise PackageError(f"{dest} is a link: remove it first")
         if dest.exists():
-            if not force and not _same_content(dest, new):
+            if _same_content(dest, new):
+                return                          # same files: .git, node_modules, .venv kept there stay in place
+            if not force:
                 raise PackageError(f"{dest.name} is already installed (--force replaces it)")
             dest.rename(stage / "old")
         try:

@@ -399,6 +399,20 @@ def test_an_install_cut_before_its_record_is_finished_by_the_next_one(mx, tmp_pa
         community.install(src, r["sha256"])
 
 
+def test_reinstalling_the_same_files_keeps_the_local_git_and_dependencies(mx, tmp_path):
+    """A skill cloned by hand (unpushed commits in .git) reinstalled with the same files: nothing is replaced."""
+    src = _pkg(tmp_path, {"SKILL.md": "---\nname: kept-notes\ndescription: Take notes.\n---\nWrite.\n"}, "kept")
+    community.install(src, community.report(src)["sha256"])
+    dest = mx["ws"] / ".claude" / "skills" / "kept-notes"
+    (dest / ".git").mkdir()
+    (dest / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (dest / "node_modules").mkdir()
+    for force in (False, True):
+        community.install(src, community.report(src)["sha256"], force=force)
+        assert (dest / ".git" / "HEAD").is_file() and (dest / "node_modules").is_dir()
+    assert community.installed()[0]["state"] == "ok"
+
+
 def test_two_installs_of_the_same_package_at_once_leave_the_record_matching_the_folder(mx, tmp_path, monkeypatch):
     """The page and the CLI (or two tabs) install the same skill together: one after the other, never a raw OSError,
     and installed.json names the content that is on disk."""
