@@ -26,7 +26,7 @@ export function useVerifyFlow(root: string) {
       await new Promise((r) => window.setTimeout(r, POLL_MS))
       v = await codeApi.verify(root)
     }
-    return v.run?.state === 'passed'
+    return v.run?.state === 'passed' && v.run.fresh // a commit made while it ran: not what it checked
   }, [root, put])
   return { data: q.data, put, ensure }
 }

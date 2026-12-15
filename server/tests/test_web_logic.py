@@ -2233,3 +2233,9 @@ def test_commit_push_and_pr_is_off_on_the_base_branch():
     # The combined action pushed main, then the pull request failed (same branch).
     src = _src("features", "code", "ChangesPane.tsx")
     assert "onSelect={() => void commit('pr')} disabled={!st.github || !st.branch || BASES.includes(st.branch)}" in src
+
+
+def test_a_verification_that_is_no_longer_fresh_holds_the_push():
+    # A commit made while the check ran: the check passed on the old commit and the push went out unchecked.
+    body = _fn(_src("features", "code", "Verify.tsx"), "const ensure = ", "}, [root, put])")
+    assert "return v.run?.state === 'passed' && v.run.fresh" in body
