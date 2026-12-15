@@ -221,9 +221,10 @@ export const Markdown = React.memo(function Markdown({ children, className, onLi
       img({ src, alt }) {
         const s = typeof src === 'string' ? src : ''
         if (!SAFE_URL.test(s) || /^mailto:/i.test(s)) return null
-        if (EXTERNAL.test(s)) return <RemoteImage src={s} alt={alt || ''} />
+        // keyed by address: the click that loaded one picture never loads another one put at the same place
+        if (EXTERNAL.test(s)) return <RemoteImage key={s} src={s} alt={alt || ''} />
         const local = localImage ? localImage(s) : s
-        return local === null || !loadsAtOnce(local) ? <RemoteImage src={s} alt={alt || ''} /> : <img src={local} alt={alt || ''} loading="lazy" />
+        return local === null || !loadsAtOnce(local) ? <RemoteImage key={s} src={s} alt={alt || ''} /> : <img src={local} alt={alt || ''} loading="lazy" />
       },
       // A cell that holds a sentence keeps a readable width: on a narrow screen the table scrolls sideways (globals.css)
       // instead of squeezing the sentence to one word a line.
