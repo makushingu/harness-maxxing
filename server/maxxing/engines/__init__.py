@@ -252,13 +252,15 @@ def provider_of(model: str) -> str:
 
 
 def model_fits(engine: str, model: str) -> bool:
-    """Is `model` a model this engine runs? OpenCode: any `provider/model`; Claude Code and Codex: a bare id of their
+    """Is `model` a model this engine runs? OpenCode: any `provider/model`; another engine that names its key
+    providers (its module's PROVIDERS): `provider/model` of one of them; Claude Code and Codex: a bare id of their
     own provider, or `<provider>/...` of a provider listed in their `via`."""
     if not model:
         return True
     p = provider_of(model)
     if caps(engine)["models"] == "provider":
-        return bool(p)
+        own = getattr(module(engine), "PROVIDERS", None)
+        return bool(p) and (own is None or p in own)
     if p:
         return p in caps(engine).get("via", ())
     if engine == DEFAULT:

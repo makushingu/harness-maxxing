@@ -202,6 +202,9 @@ def test_a_model_belongs_to_its_engine():
     assert engines.model_fits("claude-code", "arn:aws:bedrock:us-east-1:1:inference-profile/x")   # a Bedrock ARN
     assert engines.model_fits("codex", "gpt-5.5-codex") and not engines.model_fits("codex", "sonnet")
     assert engines.model_fits("opencode", "")
+    assert engines.model_fits("antigravity", "gemini/gemini-3.8-flash-medium")          # its own providers only
+    assert not engines.model_fits("antigravity", "openrouter/google/gemini-3.8-flash")
+    assert engines.model_fits("grok", "xai/grok-4.3") and not engines.model_fits("grok", "mistral/devstral-2512")
     cfg = {"engines": {"opencode": {"model": "openrouter/big", "small_model": "openrouter/small"}}}
     assert engines.resolve_model("opencode", "haiku", cfg) == "openrouter/small"      # a template's small model
     assert engines.resolve_model("opencode", "sonnet", cfg) == "openrouter/big"
