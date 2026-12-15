@@ -76,6 +76,12 @@ def test_hide_message_appends_a_hide_event(client, topic):
     assert normalize.normalize({"type": "mx_hide", "ref": "bad"}) == []
 
 
+def test_a_summary_turn_keeps_its_kind_in_the_thread():
+    """The thread folds the answer of a compaction / handoff into its request, not the answer to any message of Harness."""
+    user = lambda kind: normalize.normalize({"type": "mx_user", "text": "x", "source": "system", "kind": kind, "at": 1})[0]
+    assert [user(k).get("kind") for k in ("compact", "handoff", "seed", "user")] == ["compact", "handoff", "seed", None]
+
+
 def test_second_turn_resumes_and_list(client, topic, mx):
     s = client.post("/api/sessions", json={"path": topic, "message": "one NOTOOL"}).json()
     wait_idle(client, s["id"])

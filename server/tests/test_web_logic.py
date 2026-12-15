@@ -746,6 +746,17 @@ def test_waiting_for_a_log_still_loading_waits_for_its_events(tmp_path):
     assert out == [None, "ready"]
 
 
+def test_only_a_summary_turn_folds_its_answer_into_its_request(tmp_path):
+    """A message of Harness that asks for real work (a failed check to fix, a review) shows its answer; a compaction
+    or a handoff folds its summary under « Summary requested »."""
+    out = _log_ts(tmp_path, """
+      const ready = { ...m.getLog('x'), status: 'ready' }
+      const turn = (kind) => m.fold(ready, [{ type: 'user', text: 'do it', source: 'system', at: 1, ...(kind ? { kind } : {}) },
+        { type: 'assistant', text: 'done', at: 2 }], 2, 'x', 'e', false).items.map((it) => [it.kind, it.summary ?? null])
+      return [turn(undefined), turn('compact'), turn('handoff')]""")
+    assert out == [[["request", None], ["assistant", None]], [["request", "done"]], [["request", "done"]]]
+
+
 def test_the_space_office_pauses_what_cannot_be_seen():
     """Each desk runs about ten endless animations: a bay far from the screen pauses them, and past CALM_ABOVE agents
     only the desks of agents at work or waiting keep theirs."""

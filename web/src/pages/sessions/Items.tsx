@@ -101,7 +101,7 @@ export const ItemRow = React.memo(function ItemRow({
       )
     }
     case 'request':
-      return <RequestRow text={item.ev.text} summary={item.summary} />
+      return <RequestRow text={item.ev.text} summary={item.summary} seed={item.ev.kind === 'seed'} />
     case 'assistant':
       return <AssistantMessage text={item.ev.text} onFork={onFork} />
     case 'thinking':
@@ -533,7 +533,8 @@ export function AttachmentStrip({ paths, className }: { paths: string[]; classNa
   )
 }
 
-function RequestRow({ text, summary }: { text: string; summary?: string }) {
+/** `seed`: the summary a handed-off session starts with is the text; Claude's answer to it comes under it. */
+function RequestRow({ text, summary, seed }: { text: string; summary?: string; seed?: boolean }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
   return (
@@ -542,7 +543,7 @@ function RequestRow({ text, summary }: { text: string; summary?: string }) {
         <ScrollText className="size-3" /> {t('sessions.summaryRequested')}
         <ChevronRight className={cn('size-3 transition-transform', open && 'rotate-90')} />
       </button>
-      {open && !summary && <p className="max-w-[90%] text-center text-xs text-muted-foreground">{text}</p>}
+      {open && (!summary || seed) && <p className="max-w-[90%] text-center text-xs text-muted-foreground">{text}</p>}
       {open && summary && (
         <div className="w-full max-w-[90%] rounded-md border bg-muted px-3 py-2 text-xs text-muted-foreground">
           <Markdown>{summary}</Markdown>
