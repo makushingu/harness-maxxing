@@ -104,20 +104,21 @@ def expire(folder: Path, session: str | None = None, ids: set[str] | None = None
         files = list(folder.glob("*.json"))
     except OSError:
         return 0
-    for f in files:
-        d = read(f)
-        if not d or d.get("status") != "pending":
-            continue
-        if session is not None and ids is None and d.get("kind") in ("agent_change", "agent_role"):
-            continue                    # a settings change waits for the owner after the turn (agents.request_change)
-        if (ids is not None and d.get("id") not in ids) or (session is not None and d.get("session") != session):
-            continue
-        d.update(status=reason, decided_at=time.time())
-        try:
-            write_atomic(f, d)
-            n += 1
-        except OSError:
-            pass
+    with _state_lock(folder):           # the server's lock (approvals.decide): an answer given right now is kept
+        for f in files:
+            d = read(f)
+            if not d or d.get("status") != "pending":
+                continue
+            if session is not None and ids is None and d.get("kind") in ("agent_change", "agent_role"):
+                continue                # a settings change waits for the owner after the turn (agents.request_change)
+            if (ids is not None and d.get("id") not in ids) or (session is not None and d.get("session") != session):
+                continue
+            d.update(status=reason, decided_at=time.time())
+            try:
+                write_atomic(f, d)
+                n += 1
+            except OSError:
+                pass
     return n
 
 

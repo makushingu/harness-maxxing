@@ -850,3 +850,29 @@ def test_a_sandboxed_session_at_the_root_never_gets_a_memory_file_above_the_work
         mem = [r for r in claude_code.policy_settings(agent_guard.topic_policy(path))["permissions"]["allow"]
                if "memory.md" in r]
         assert len(mem) == n and all(str(ws) in r for r in mem), (path, mem)
+
+
+def test_the_expiry_never_overwrites_an_answer_given_at_the_same_moment(tmp_path):
+    """The turn ends while the owner clicks Allow: the expiry waits for the server's lock and keeps the answer."""
+    import fcntl
+    from maxxing import approval_mcp
+    folder = tmp_path / "approvals"
+    folder.mkdir()
+    f = folder / "r1.json"
+    approval_mcp.write_atomic(f, {"id": "r1", "session": "s1", "status": "pending"})
+    held = threading.Event()
+
+    def decide():
+        fd = os.open(tmp_path / ".approvals.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        held.set()
+        time.sleep(0.3)
+        if approval_mcp.read(f)["status"] == "pending":         # approvals.decide: one answer wins
+            approval_mcp.write_atomic(f, {"id": "r1", "session": "s1", "status": "allow"})
+        os.close(fd)
+    t = threading.Thread(target=decide)
+    t.start()
+    held.wait(5)
+    assert approval_mcp.expire(folder, session="s1") == 0
+    t.join()
+    assert approval_mcp.read(f)["status"] == "allow"
