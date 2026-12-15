@@ -9,3 +9,10 @@ export type UndoBar = { id: number; label: string; files: number; back: Undo[]; 
 export function stackUndo(bar: UndoBar | null, next: UndoBar, now = Date.now()): UndoBar {
   return bar && bar.expires > now ? { ...next, files: bar.files + next.files, back: [...next.back, ...bar.back] } : next
 }
+
+/** The server puts back at most 20 repositories per call (`/api/code/undo`): more are sent in batches. */
+export function undoBatches<T>(repos: T[], size = 20): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < repos.length; i += size) out.push(repos.slice(i, i + size))
+  return out
+}

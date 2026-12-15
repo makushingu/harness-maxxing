@@ -409,6 +409,9 @@ class UndoRepo(BaseModel):
     paths: Optional[list[str]] = None
 
 
+UNDO_MAX = 20
+
+
 class UndoIn(BaseModel):
     repos: list[UndoRepo]
 
@@ -418,8 +421,10 @@ async def undo(body: UndoIn):
     """Put back what a restore or a revert replaced: [{root, undo, paths?}]. With `paths` (the files a restore put
     back), only those: a file changed since the restore keeps its new version."""
     def run():
+        if len(body.repos) > UNDO_MAX:                 # never some of them silently: the client sends batches
+            raise GitError(400, "too_many", f"at most {UNDO_MAX} repositories at once")
         found, missing = [], []
-        for r in body.repos[:20]:                      # all checked first: a repository deleted since is skipped,
+        for r in body.repos:                           # all checked first: a repository deleted since is skipped,
             try:                                       # never a 404 after others were already put back
                 found.append((r, codediff.checked_repo(r.root)))
             except GitError:

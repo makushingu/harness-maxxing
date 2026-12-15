@@ -2251,3 +2251,10 @@ def test_a_separate_copy_is_never_dropped_while_the_repositories_are_read():
 def test_a_partial_revert_names_what_did_not_go_back():
     src = _src("features", "code", "useRevert.ts")
     assert "out.missing ?? []" in src and "out.failed ?? []" in src and "t('code.revertPartial'" in src
+
+
+def test_more_than_20_undos_are_sent_in_batches(tmp_path):
+    # The server put back the first 20 repositories only: Restore skipped the others.
+    out = _run_ts(tmp_path, CODE / "undoStack.ts", "return m.undoBatches(Array.from({length: 45}, (_, i) => i)).map((b) => b.length)")
+    assert out == [20, 20, 5]
+    assert "for (const part of undoBatches(repos))" in _src("features", "code", "api.ts")

@@ -785,6 +785,17 @@ def test_api_undo_skips_a_repository_gone_after_putting_back_the_others(client, 
     assert [x["root"] for x in out.json()["repos"]] == [r["root"]] and out.json()["missing"] == [gone]
 
 
+def test_api_undo_refuses_more_repositories_than_it_puts_back(client, worked):
+    # Past 20 repositories the oldest were silently skipped: "Restore" left them undone.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes").json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"], "paths": ["b.txt"]}).json()
+    many = [{"root": r["root"] + f"/gone{i}", "undo": res["undo"]} for i in range(20)]
+    out = client.post("/api/code/undo", json={"repos": many + [{"root": r["root"], "undo": res["undo"]}]})
+    assert out.status_code == 400 and out.json()["error"] == "too_many"
+    assert not (folder / "b.txt").exists()
+
+
 def test_api_undo_refuses_paths_that_are_not_a_list(client, worked):
     # A string was read letter by letter ("." = the whole repository), a number gave a 500.
     sid, folder = worked
