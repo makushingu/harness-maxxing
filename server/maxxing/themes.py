@@ -800,6 +800,19 @@ def _drop_stale_stages(tid: str, keep: Path) -> None:
             pass
 
 
+def _exchange(a: Path, b: Path) -> bool:
+    """Swaps two paths in one step (Linux renameat2 RENAME_EXCHANGE): never a moment without the installed theme for
+    a browser that reads it. False when the system cannot (another OS, an old libc or file system): nothing moved."""
+    import ctypes
+    try:
+        fn = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return False
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    at_fdcwd, rename_exchange = -100, 2
+    return fn(at_fdcwd, os.fsencode(a), at_fdcwd, os.fsencode(b), rename_exchange) == 0
+
+
 def install(src: Path, force: bool = False) -> tuple[dict, list[str]]:
     """Copies a checked theme folder into <workspace>/themes/<id>/: theme.json, its images, README and LICENSE only."""
     src = src.expanduser().resolve()
@@ -836,14 +849,17 @@ def install(src: Path, force: bool = False) -> tuple[dict, list[str]]:
         if dest.exists() and not force:     # another install may have finished since the check above
             raise ThemeError(f"a theme {t['id']} is already installed (--force replaces it)")
         old = stage / "old"
-        if dest.exists():
-            dest.rename(old)            # never a moment without the theme for a browser that lists it
-        try:
-            tmp.rename(dest)
-        except BaseException:
-            if old.exists() and not dest.exists():
-                old.rename(dest)        # the finally empties the stage: put the installed theme back first
-            raise
+        if dest.exists() and _exchange(tmp, dest):
+            pass                        # one atomic swap: the old theme went to the stage, emptied by the finally
+        else:
+            if dest.exists():
+                dest.rename(old)        # no atomic swap here: a short moment without the folder
+            try:
+                tmp.rename(dest)
+            except BaseException:
+                if old.exists() and not dest.exists():
+                    old.rename(dest)    # the finally empties the stage: put the installed theme back first
+                raise
         t2, warn2, _ = load(dest)
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)

@@ -447,6 +447,7 @@ def test_a_failed_replace_keeps_the_installed_theme(mx, monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(Path, "rename", rename)
+        m.setattr(themes, "_exchange", lambda a, b: False)     # the two renames used without an atomic swap
         with pytest.raises(OSError):
             themes.install(v2, force=True)
     assert themes.get("keep")["name"] == "Keep v1"
@@ -561,3 +562,20 @@ def test_removing_a_linked_theme_folder_says_no_and_keeps_its_target(mx, tmp_pat
     (mx["ws"] / "themes" / "cd").symlink_to(elsewhere)
     assert themes.remove("cd") is False
     assert (elsewhere / "theme.json").is_file() and (mx["ws"] / "themes" / "cd").is_symlink()
+
+
+def test_a_forced_reinstall_never_leaves_a_moment_without_the_theme(mx, monkeypatch, tmp_path):
+    v1 = _theme(tmp_path / "v1", "swap", {"name": "Swap v1"})
+    v2 = _theme(tmp_path / "v2", "swap", {"name": "Swap v2"})
+    themes.install(v1)
+    real, seen = Path.rename, []
+
+    def rename(self, target):           # what a browser listing the themes reads right after each move
+        r = real(self, target)
+        seen.append(themes.get("swap"))
+        return r
+    monkeypatch.setattr(Path, "rename", rename)
+    themes.install(v2, force=True)
+    assert None not in seen, "the theme was missing during its reinstall"
+    assert themes.get("swap")["name"] == "Swap v2"
+    assert sorted(p.name for p in (mx["ws"] / "themes").iterdir()) == ["swap"]
