@@ -1277,6 +1277,9 @@ def test_approving_a_plan_twice_queues_it_once(client, topic, monkeypatch):
     first = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()
     second = client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""}).json()   # a double click
     assert first["queued"] is True and second["queued"] is False and len(queued) == 1
+    store.update(sid, plan_mode=True, plan_ready=False)                 # a new plan under way, an old tab clicks
+    client.post(f"/api/sessions/{sid}/plan/approve", json={"text": ""})
+    assert store.read(sid)["plan_mode"] is True and len(queued) == 1
 
 
 def test_a_summary_of_a_plan_mode_session_stays_read_only(client, topic, mx):
