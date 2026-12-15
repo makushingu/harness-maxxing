@@ -509,3 +509,12 @@ def test_a_record_holding_a_line_separator_is_not_lost(mx):
     crons.deleted_path().write_text(json.dumps({"at": 1, "job": {"id": "c_1", "name": "x\u2028y"}},
                                                ensure_ascii=False) + "\n", encoding="utf-8")
     assert [d["job"]["name"] for d in crons.deleted_jobs()] == ["x\u2028y"]
+
+
+def test_attachments_with_colliding_names_are_all_kept(mx):
+    """3-a.txt, a.txt and a.txt again: the third one is renamed to a free name, never over the first one."""
+    files = [("f", "3-a.txt", b"one"), ("f", "a.txt", b"two"), ("f", "a.txt", b"three")]
+    webhooks._save_request("w_x", "c_x", method="POST", headers={}, query={}, body=b"", files=files, payload={},
+                           event="")
+    d = webhooks.call_dir("w_x", "c_x") / "files"
+    assert sorted(p.read_bytes() for p in d.iterdir()) == [b"one", b"three", b"two"]

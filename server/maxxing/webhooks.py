@@ -920,8 +920,10 @@ def _save_request(hid: str, cid: str, *, method: str, headers: dict, query: dict
         fd.mkdir(exist_ok=True)
         for i, (field, name, data) in enumerate(files[:FILES_MAX]):
             safe = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(name or "") or f"file{i + 1}").lstrip(".")[:100] or f"file{i + 1}"
-            if (fd / safe).exists():
-                safe = f"{i + 1}-{safe}"
+            base, n = safe, 0
+            while (fd / safe).exists():                   # a sent name may already look like a renamed one (3-a.txt)
+                n += 1
+                safe = f"{i + 1}-{base}" if n == 1 else f"{i + 1}-{n}-{base}"
             (fd / safe).write_bytes(data)
             saved.append({"field": field, "name": safe, "path": str(fd / safe), "size": len(data)})
     low = {k.lower(): v for k, v in headers.items()}
