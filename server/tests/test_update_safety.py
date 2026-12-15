@@ -171,6 +171,18 @@ def test_rollback_after_a_branch_switch_goes_back_to_the_branch_that_ran(code, c
     assert _rev(clone, "dev") == _rev(clone, "origin/dev")        # dev is not rewritten to main's commit
 
 
+def test_rollback_stops_when_the_branch_that_ran_cannot_be_checked_out(code, capsys, tmp_path):
+    """main is checked out in another worktree: the rollback changes nothing instead of resetting dev to main."""
+    clone, work = code["clone"], code["work"]
+    _push_dev(work, "1.9.0")
+    assert run_cli("update", "--branch", "dev", "--no-restart") == 0
+    dev = _head(clone)
+    _git("worktree", "add", "-q", str(tmp_path / "other"), "main", cwd=clone)
+    assert run_cli("update", "--rollback", "--no-restart") == 1
+    assert "nothing changed" in capsys.readouterr().out
+    assert _branch(clone) == "dev" and _rev(clone, "dev") == dev
+
+
 def test_a_customization_left_on_an_old_local_branch_is_not_brought_back(code, capsys):
     """The target branch is rebuilt from upstream + what runs: a commit found only on the old local copy is named
     (with the way to bring it back) and kept under a backup ref, never replayed silently."""

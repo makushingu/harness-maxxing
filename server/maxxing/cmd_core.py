@@ -2128,14 +2128,18 @@ def _interrupted() -> dict | None:
     return d
 
 
-def _goto_start(start: str | None, old: str) -> None:
+def _goto_start(start: str | None, old: str) -> bool:
     """Check out what ran before (`start` branch, or `old` detached) WITHOUT moving another branch: a reset --hard
-    on the branch an update switched to would rewrite it (and a detached start would rewrite main)."""
+    on the branch an update switched to would rewrite it (and a detached start would rewrite main). -> False when
+    the checkout failed (the branch is checked out in another worktree...): no reset --hard then."""
     from . import customs
     if start == "":
-        customs.git("checkout", "-q", "-f", "--detach", old)
-    elif start and start != _current_branch():
-        customs.git("checkout", "-q", "-f", start)
+        code, _ = customs.git("checkout", "-q", "-f", "--detach", old)
+        return code == 0 and _current_branch() == "HEAD"
+    if start and start != _current_branch():
+        code, _ = customs.git("checkout", "-q", "-f", start)
+        return code == 0 and _current_branch() == start
+    return True
 
 
 def _back_to(old: str) -> str:
@@ -2143,7 +2147,11 @@ def _back_to(old: str) -> str:
     (auto-saved on the new branch after a `--branch` switch: carried back as the same customization), the web/ edits
     set aside. -> the commit it ends on (the rollback point, moved when the auto-save was carried back)."""
     from . import customs
-    _goto_start(_UPDATE_CTX.get("branch"), old)
+    if not _goto_start(_UPDATE_CTX.get("branch"), old):
+        line(FAIL, f"cannot check out what ran before ({_UPDATE_CTX.get('branch') or old[:8]}): the code directory "
+                   f"was left as it is", f"inspect: git -C {config.CODE} status")
+        _unstash_web()
+        return old
     customs.git("reset", "-q", "--hard", old)
     saved = _UPDATE_CTX.pop("saved", None)
     if saved:
@@ -2737,7 +2745,10 @@ def _update_rollback(a) -> int:
     start = _recorded_start(old)                       # after `--branch X`: back on the branch that ran, X untouched
     here, here_branch = _rev("HEAD"), _start_branch()
     running = customs.list_customs()                   # saved since the update (or auto-saved by it): kept
-    _goto_start(start, old)
+    if not _goto_start(start, old):                    # the reset would move the branch checked out now
+        line(FAIL, f"cannot check out {start or old[:8]} (in use by another worktree?) - nothing changed",
+             f"inspect: git -C {config.CODE} worktree list")
+        return 1
     customs.git("reset", "-q", "--hard", old)
     have = {c["id"] for c in customs.list_customs()}
     later = [c for c in running if c["id"] not in have]
