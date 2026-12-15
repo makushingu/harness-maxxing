@@ -1081,6 +1081,7 @@ function Composer({
     onCancelEdit()
   }
   const add = (files: File[]) => {
+    if (editingNow.current) return // an edit changes the text only: a file added now would leave with the next message
     const batch = files.map((f, i) => ({ key: `${Date.now()}-${i}-${f.name}`, name: f.name }))
     setPending((p) => [...p, ...batch])
     // mutateAsync: mutate's own callbacks only run for the last call, a second drop during an upload left the first stuck
@@ -1191,7 +1192,7 @@ function Composer({
         maxRows: 8,
         placeholder: t('team.placeholder', { chat: title }),
       }}
-      onFiles={add}
+      onFiles={editing ? undefined : add}
       attachLabel={t('team.attach')}
       toolbar={
         <Tooltip content={t('team.poll.new')}>
