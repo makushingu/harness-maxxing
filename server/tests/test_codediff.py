@@ -650,3 +650,21 @@ def test_restores_of_the_same_repository_at_once_do_not_fail_halfway(repo):
     assert errors == []
     assert not any(repo.glob("new*.txt")) and len(results) == 8
     assert sum(len(r["removed"]) for r in results) == 400
+
+
+def test_a_failing_restore_of_a_rename_still_answers_the_undo(repo, monkeypatch):
+    # The new name was deleted, then git restore failed: nothing was in `removed`, so the error lost the undo.
+    pre = codediff.snapshot(repo)
+    os.rename(repo / "a.txt", repo / "b.txt")
+    real = codediff._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("restore",):
+            raise GitError(504, "git_timeout", "git restore took more than 60 s")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(codediff, "_git", failing)
+    res = codediff.restore(repo, pre)
+    assert res["error"] and res["undo"]
+    monkeypatch.setattr(codediff, "_git", real)
+    codediff.restore(repo, res["undo"])
+    assert (repo / "b.txt").read_text() == "one\ntwo\nthree\n"

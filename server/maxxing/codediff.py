@@ -513,8 +513,9 @@ def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
                 target.unlink(missing_ok=True)
                 removed.append(f["path"])
         elif f["status"] == "R" and f.get("old"):   # the new name goes away, the old one comes back
-            if (repo / path).exists():
+            if (repo / path).exists() or (repo / path).is_symlink():
                 (repo / path).unlink(missing_ok=True)
+                removed.append(f["path"])           # deleted: a failing git restore must still answer the undo
             restored.append(f["old"])
             back.append(old or f["old"])
         else:
