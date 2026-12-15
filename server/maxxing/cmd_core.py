@@ -2398,8 +2398,9 @@ def _update_code(a) -> int:
         code, out = _git("merge", "--ff-only", "-q", pinned)
         if code != 0 and customs.same_code_upstream(branch):
             # The repository's history was rewritten upstream (same code, new commits): nothing local to keep, the
-            # code directory follows the new history (the rollback point stays the old commit).
-            code, out = _git("reset", "-q", "--hard", pinned)
+            # code directory follows the new history (the rollback point stays the old commit). --keep: a file edited
+            # since the dirty check above is kept, or the reset refuses.
+            code, out = _git("reset", "-q", "--keep", pinned)
             if code == 0:
                 line(OK, "the history of the repository was rewritten upstream: this server now follows it")
         elif code != 0:

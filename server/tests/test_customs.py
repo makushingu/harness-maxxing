@@ -284,6 +284,24 @@ def test_update_follows_a_rewritten_history(code, capsys):
     assert customs.list_customs() == []
 
 
+def test_following_a_rewritten_history_keeps_a_file_edited_after_the_dirty_check(code, capsys, monkeypatch):
+    """A tracked file edited between the uncommitted-changes check and the reset: the edit stays."""
+    clone, work = code["clone"], code["work"]
+    _upstream_release(work, "1.1.0")
+    assert run_cli("update") == 0
+    _rewrite_upstream(work)
+    _upstream_release(work, "1.2.0", extra="feature.txt")
+    real = cmd_core._git
+
+    def late_edit(*a, **k):                            # the check saw a clean tree, the edit lands before the merge
+        if a[:1] == ("merge",):
+            (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 77\nNAME = 'edit'\n")
+        return real(*a, **k)
+    monkeypatch.setattr(cmd_core, "_git", late_edit)
+    run_cli("update")
+    assert "LIMIT = 77" in (clone / "server/maxxing/rules.py").read_text()
+
+
 def test_customizations_survive_a_rewritten_history(code, capsys):
     clone, work, ws = code["clone"], code["work"], code["ws"]
     (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 50\nNAME = 'product'\n")
