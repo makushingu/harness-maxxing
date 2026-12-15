@@ -966,6 +966,7 @@ class Gateway:
         self._new: dict[int, dict] = {}                   # thread id (0 = main chat) -> session to create (_new_path)
         self._new_taken = False
         self._lanes: dict[str, asyncio.Task] = {}         # session/topic -> its slow messages (files, voice), in order
+        self._stopped: dict[str, float] = {}             # session -> its last /stop (a voice note heard before it: dropped)
         self._inflight: dict[str, dict] = {}               # messages of the lanes still running (see _inflight_path)
         self._inflight_taken = False
         self._inflight_lock = threading.Lock()              # also dropped from the worker thread of send_message
@@ -2108,8 +2109,9 @@ class Gateway:
 
     async def _voice(self, msg: dict, path: str, caption: str, sid: str | None = None) -> None:
         """Download -> transcribe on the server -> echo "🎤 transcript" -> send it to the session."""
+        t0 = time.monotonic()
         heard = await self._hear(msg, path, caption, sid)
-        if heard is not None:
+        if heard is not None and not (sid and self._stopped.get(sid, 0.0) >= t0):   # /stop meanwhile: no new turn
             await self._converse([msg], path, heard[1], saved=heard[0], sid=sid)
 
     async def _converse(self, msgs: list[dict], path: str, text: str, saved: list[str] | None = None,
@@ -2538,6 +2540,7 @@ class Gateway:
                 if not s or s.get("state") != "running":
                     await self._reply(msg, _w("nothing_running"), silent=True, bind={"sid": sid})
                 else:
+                    self._stopped[sid] = time.monotonic()
                     await _svc(svc.stop, sid)
                     self._untrack(sid)                  # the queue is gone too: no more 'typing'
                     await self._reply(msg, _w("stopped") + self._about(s), html=True, bind={"sid": sid})

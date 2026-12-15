@@ -185,6 +185,27 @@ async def test_every_part_of_an_answer_follows_its_thread_made_again(api, tg, sv
     assert sent == {"part one": new, "part two": new, "part three": new}
 
 
+async def test_stop_while_a_voice_note_is_heard_starts_no_turn(api, tg, svc, monkeypatch):
+    """/stop while a voice note is still being transcribed: the transcription is dropped, no turn starts after."""
+    await _link(api, tg)
+    sid, tid = await _open(api, svc)
+    hearing = asyncio.Event()
+
+    async def hear(self, msg, path, caption, sid=None):
+        hearing.set()
+        await asyncio.sleep(1.0)
+        return [], "spoken words"
+    monkeypatch.setattr(gateway.Gateway, "_hear", hear)
+    svc.send_message(sid, "web question", source="web")              # a turn is running
+    tg.message("", thread=tid, voice={"file_id": "V1", "duration": 3})
+    await wait_for(hearing.is_set, what="hearing")
+    tg.message("/stop", thread=tid)
+    await wait_for(lambda: any("Stopped" in t for t in _texts(tg, tid)), what="stopped")
+    await asyncio.sleep(1.5)
+    assert not any(m["text"] == "spoken words" for m in svc.sent)
+    assert not gateway.gateway()._inflight                           # nothing to tell at the next start either
+
+
 # ---- 5 / 6. system alerts go to "Alerts" -----------------------------------------------------------
 async def test_system_alerts_go_to_the_alerts_thread(api, tg, svc):
     await _link(api, tg)
