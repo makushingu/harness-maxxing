@@ -149,6 +149,7 @@ class LinkService : Service() {
         val token = config.token
         if (server == null || token == null) { shutdown(null); return }
         val gen = ++generation
+        ws?.cancel()                                        // a connection still being made is dropped, never left open
         LinkState.set(LinkState.Conn.CONNECTING)
         val req = Request.Builder().url(PairLink.wsUrl(server))
             .header("Authorization", "Bearer $token")
@@ -156,7 +157,7 @@ class LinkService : Service() {
             .build()
         ws = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = loop.post {
-                if (gen != generation) return@post
+                if (gen != generation) { webSocket.close(1000, null); return@post }   // replaced meanwhile
                 connectedAt = SystemClock.elapsedRealtime()
                 LinkState.set(LinkState.Conn.CONNECTED)
                 lastHello = hello()
