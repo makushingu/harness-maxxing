@@ -359,6 +359,7 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
       toast.success(done) // a new pull request shows as the repository's badge (its link)
       return true
     } catch (e) {
+      refresh() // a commit + push whose push was refused did commit: the list and the message box follow
       toast.error(t('code.failed'), errorMessage(e))
       return false
     } finally {

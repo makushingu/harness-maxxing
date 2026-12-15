@@ -2274,3 +2274,9 @@ def test_review_drafts_written_on_an_older_commit_ask_first():
 def test_a_sent_review_keeps_the_comments_added_meanwhile():
     review = _fn(_src("features", "code", "PrPane.tsx"), "const review = async", "const failed = ")
     assert "useDrafts.getState().sent(key, sent)" in review and ".clear(key)" not in review and "setText(keep)" in review
+
+
+def test_a_refused_push_still_shows_the_commit_that_was_made():
+    run = _fn(_src("features", "code", "ChangesPane.tsx"), "const run = async (what: Act", "const deliver = ")
+    catch = run[run.index("} catch (e) {"):]
+    assert "refresh()" in catch[:catch.index("return false")]
