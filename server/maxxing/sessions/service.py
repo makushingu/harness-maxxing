@@ -1778,10 +1778,7 @@ def _scan(primed: bool, only: set[str] | None = None) -> tuple[list[tuple[dict, 
             log.warning("session %s: unreadable meta", sid, exc_info=True)
             _damaged[sid] = mt                         # logged once: read again only when the file changes
             continue
-        try:
-            mt = _ident(d / f"{sid}.json")
-        except OSError:
-            pass
+        # `mt` stays the identity taken BEFORE the read: a write made since (the turn end) is read again next pass
         cur = (mt, s["turns"], s["state"], s["unread"])
         if prev is None:
             if not primed:                    # first pass: baseline - except turns that ended while the server was down

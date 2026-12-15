@@ -119,3 +119,27 @@ def test_take_changed_is_none_without_inotify(mx, monkeypatch):
         assert not wake.start()
         return wake.take_changed()
     assert asyncio.run(run()) is None
+
+
+def test_a_turn_end_written_during_the_read_is_not_missed(mx, monkeypatch):
+    """The turn end is written right after the pass read the meta (still running): the identity kept is the one seen
+    before the read, so the next pass reads the file again and reports the end."""
+    service._known.clear()
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    monkeypatch.setattr(service, "RUNNING_RECHECK_S", 3600.0)
+    sid = _session("running")
+    service._scan(False)                                              # baseline (running)
+    store.update(sid, title="x")                                      # a change seen by the next pass
+    real, done = store.read, []
+
+    def racing(s, *a, **k):
+        m = real(s, *a, **k)
+        if s == sid and not done:
+            done.append(1)
+            store.update(sid, state="idle", turns=1, finished_at=time.time())
+        return m
+    monkeypatch.setattr(store, "read", racing)
+    service._scan(True, {sid})
+    ends, _, _ = service._scan(True, {sid})
+    assert [s["id"] for s, _ in ends] == [sid]
+    service._known.clear()
