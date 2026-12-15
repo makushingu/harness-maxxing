@@ -234,12 +234,13 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
   const byId = React.useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs])
   const writing = team?.typing?.[chatId] || []
 
-  // Seen: everything shown is read (once per new message).
+  // Seen: everything shown is read (once per new message) - only once the messages are loaded (a failed load shows none).
   const lastAt = msgs.length ? msgs[msgs.length - 1].at : 0
   const unread = chat?.unread || 0
+  const loaded = !!data
   React.useEffect(() => {
-    if (unread > 0) read.mutate(chatId)
-  }, [chatId, lastAt, unread])
+    if (loaded && unread > 0) read.mutate(chatId)
+  }, [chatId, lastAt, unread, loaded])
   // Stick to the bottom on a new message / a summary being written.
   React.useLayoutEffect(() => {
     const el = scroller.current
