@@ -316,6 +316,29 @@ def test_a_call_submitted_twice_runs_once(mx):
     assert out.read_text() == "x\n"
 
 
+def test_a_unit_resumed_after_a_restart_keeps_its_parallel_slot(mx, monkeypatch):
+    """parallel=1: a shell call whose unit outlived the restart holds the slot; a queued call waits for its end."""
+    from maxxing import crons
+    out = mx["tmp"] / "after"
+    h = webhooks.create(_shell("p", f"echo x >> {out}"))
+    old, new = webhooks._prepare_test(h["id"]), webhooks._prepare_test(h["id"])
+    webhooks._update_record(h["id"], old, status="running")
+    d = webhooks.Dispatcher()
+    monkeypatch.setattr(webhooks, "dispatcher", d)
+    active = {"on": True}
+    monkeypatch.setattr(webhooks, "_unit_active", lambda hid, cid: active["on"] and cid == old)
+    # recover() (this thread) sees systemd; the calls it starts run inline here, never in a real unit
+    monkeypatch.setattr(crons, "units_available", lambda: threading.current_thread() is threading.main_thread())
+    real = time.sleep
+    monkeypatch.setattr(time, "sleep", lambda t: real(min(t, 0.05)))
+    webhooks.recover()
+    real(0.3)
+    assert _rec(h["id"], new)["status"] == "queued" and d.running[h["id"]] == 1
+    active["on"] = False
+    assert _done(h["id"], new)["status"] == "ok"
+    wait_for(lambda: d.idle(), 10)
+
+
 def test_validation():
     with pytest.raises(webhooks.WebhookError):
         webhooks._clean({"name": "x", "trigger": {"kind": "in", "source": "stripe", "methods": ["GET"]},

@@ -1672,15 +1672,18 @@ def recover() -> int:
     from . import crons
     n = 0
     for h in _load():
+        queued = []
         for r in _records(h["id"]):
             if r.get("status") == "queued":
-                dispatcher.submit(h["id"], r["id"])
+                queued.append(r["id"])
                 n += 1
             elif r.get("status") == "running":
                 d = call_dir(h["id"], r["id"])
                 res = config.read_json(d / "result.json", None)
                 if h["action"]["kind"] == "shell" and not isinstance(res, dict) and crons.units_available() and _unit_active(h["id"], r["id"]):
-                    threading.Thread(target=_finish_later, args=(h["id"], r["id"]), daemon=True).start()
+                    with dispatcher.lock:              # its unit still runs: it takes one of the hook's `parallel` slots
+                        dispatcher.running[h["id"]] = dispatcher.running.get(h["id"], 0) + 1
+                    threading.Thread(target=_finish_later, args=(h["id"], r["id"], True), daemon=True).start()
                     continue
                 if isinstance(res, dict) and h["action"]["kind"] == "shell":
                     _update_record(h["id"], r["id"], status="ok" if res.get("ok") else "failed",
@@ -1688,6 +1691,8 @@ def recover() -> int:
                 else:
                     _update_record(h["id"], r["id"], status="failed", error="interrupted (the server restarted)")
                 n += 1
+        for cid in queued:                             # after the resumed units took their slots
+            dispatcher.submit(h["id"], cid)
     return n
 
 
@@ -1699,7 +1704,9 @@ def _unit_active(hid: str, cid: str) -> bool:
         return False
 
 
-def _finish_later(hid: str, cid: str) -> None:
+def _finish_later(hid: str, cid: str, slot: bool = False) -> None:
+    """A call whose unit outlived a restart: recorded when the unit ends. slot: it holds a dispatcher slot, given to
+    the next waiting call of the hook (or back) then."""
     while _unit_active(hid, cid):
         time.sleep(5)
     res = config.read_json(call_dir(hid, cid) / "result.json", None)
@@ -1709,6 +1716,14 @@ def _finish_later(hid: str, cid: str) -> None:
     else:
         _update_record(hid, cid, status="failed", error="interrupted")
     _changed()
+    if slot:
+        with dispatcher.lock:
+            q = dispatcher.waiting.get(hid)
+            nxt = q.popleft() if q else ""
+            if not nxt:
+                dispatcher.running[hid] = max(0, dispatcher.running.get(hid, 1) - 1)
+        if nxt:
+            threading.Thread(target=dispatcher._work, args=(hid, nxt), name=f"webhook-{hid}", daemon=True).start()
 
 
 def counts() -> dict:
