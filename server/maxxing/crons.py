@@ -1525,10 +1525,13 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
     sid = None
     if job.get("reuse_session"):
         prev = (config.read_json(smap_path, {}) or {}).get(job["id"])
-        if prev and service.get_session(prev):
+        ps = service.get_session(prev) if prev else None
+        # only while it is still the job's: a job moved to another topic or given another model starts a new one
+        if ps and ps.get("path") == job["topic_path"] and (not job.get("model") or ps.get("model") == job["model"]):
             store_mode(prev, job.get("permission_mode") or "")
             with contextlib.suppress(Exception):
-                store.update(prev, budget_usd=float(job.get("budget_usd") or 0))     # follows the job's current cap
+                store.update(prev, budget_usd=float(job.get("budget_usd") or 0),     # follows the job's current cap
+                             timeout_s=timeout)                                     # and timeout
             service.send_message(prev, prompt, source="cron", sender=_sender(job), **silent)
             sid = prev
     if sid is None and agents.is_agent_path(job["topic_path"]):

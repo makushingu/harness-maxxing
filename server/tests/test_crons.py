@@ -402,7 +402,8 @@ def test_run_claude_job(org, monkeypatch):
         calls.append(("create", path, kw))
         return {"id": "s-1"}
     svc.create_session = create_session
-    svc.get_session = lambda sid: {"id": sid} if sid == "s-1" else None
+    svc.get_session = lambda sid: {"id": sid, "path": "projects/acme/topics/blog", "model": "claude-sonnet-5-5"} \
+        if sid == "s-1" else None
     svc.send_message = lambda sid, text, **kw: calls.append(("send", sid, text, kw)) or {"queued": False}
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "idle", "error": None}
     svc.last_assistant_text = lambda sid: "All done."
@@ -594,6 +595,10 @@ def test_claude_job_end_to_end(mx, monkeypatch, tmp_path):
     assert s["source"] == "cron" and s["title"].startswith("Digest - ")
     r2 = crons.run_job(j["id"])
     assert r2["session_id"] == r["session_id"]                       # reuse_session
+    workspace.create_topic("acme", "news")                           # moved to another topic: a session there
+    crons.update_job(j["id"], {"topic_path": "projects/acme/topics/news"})
+    r4 = crons.run_job(j["id"])
+    assert r4["session_id"] != r["session_id"] and service.get_session(r4["session_id"])["path"].endswith("/news")
 
     bad = crons.create_job({"name": "Broken", "kind": "claude", "topic_path": "projects/acme/topics/blog",
                             "prompt": "FAIL please", "timeout_s": 60})
