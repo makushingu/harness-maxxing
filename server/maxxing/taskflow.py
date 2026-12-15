@@ -525,23 +525,28 @@ def split_start(tid: str) -> dict:
         t["split"] = dict(mine)
         return True
 
-    def settle(split: dict | None):
+    ours: list = []
+
+    def settle(split: dict | None) -> bool:
         def change(tasks: list[dict]) -> bool:  # only our reservation: never one dropped or started again meanwhile
+            ours.clear()
             t = next((x for x in tasks if x["id"] == tid), None)
             if t is None or t.get("split") != mine:
                 return False
+            ours.append(True)
             if split is None:
                 t.pop("split")
             else:
                 t["split"] = split
             return True
-        _edit(change)
+        return _edit(change)
     try:
         reserved = _edit(reserve, strict=True)
     except board.CorruptFile as e:
         raise GitError(409, "corrupt_file", str(e)) from None
     if not reserved:
         raise GitError(409, "split_running", "the split of this task is already running")
+    _split_sids.pop(tid, None)
     try:
         s = service.create_session(task["topic_path"], message=_split_prompt(task),
                                    title=f"Split: {task['title']}"[:120], source="web", plan_mode=True)
@@ -550,8 +555,12 @@ def split_start(tid: str) -> dict:
         if isinstance(e, service.SessionError):     # topic gone, budget spent: the request's error, never a 500
             raise GitError(e.status, e.code, e.message) from None
         raise
-    settle({**mine, "session": s["id"]})
+    if not settle({**mine, "session": s["id"]}) and ours:
+        _split_sids[tid] = s["id"]                   # tasks.json not written (edited, damaged): split_settle writes it
     return s
+
+
+_split_sids: dict[str, str] = {}                    # task -> its split session whose id split_start could not write
 
 
 def split_settle() -> None:
@@ -575,6 +584,16 @@ def _settle_split(tid: str, sp: dict) -> None:
     from .sessions import store
     at = board._num(sp.get("at"), 0)                 # a hand-edited date ("yesterday"): long past
     fresh = -60 <= time.time() - at < 180            # a date ahead (clock set back, hand edit): not fresh for ever
+    if not sp.get("session") and tid in _split_sids:
+        def record(tasks: list[dict]) -> bool:
+            x = next((x for x in tasks if x["id"] == tid), None)
+            if x is None or x.get("split") != sp:
+                return False
+            x["split"] = {**sp, "session": _split_sids[tid]}
+            return True
+        if _edit(record):
+            _split_sids.pop(tid, None)
+        return                                       # read with its session next round
     if not sp.get("session") and fresh:
         return                                       # split_start is creating its session
     meta = store.read(str(sp.get("session") or ""))
@@ -586,7 +605,7 @@ def _settle_split(tid: str, sp: dict) -> None:
     items = split_items(_last_answer(meta["id"]) or "") if meta else None
     done = ({**sp, "state": "ready", "items": items} if items else
             {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
-             else "the session was deleted"})
+             else "the session was deleted" if sp.get("session") else "the session never started"})
 
     def change(tasks: list[dict]) -> bool:
         x = next((x for x in tasks if x["id"] == tid), None)

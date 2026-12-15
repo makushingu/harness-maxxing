@@ -715,3 +715,31 @@ def test_a_split_reserved_in_the_future_does_not_run_for_ever(mx, monkeypatch):
     monkeypatch.setattr(store, "read", lambda sid: None)
     taskflow.split_settle()                                  # the clock went back while it started: not for ever
     assert board.load()["tasks"][0]["split"]["state"] == "failed"
+
+
+def test_a_split_whose_session_id_was_not_written_is_not_said_deleted(mx, monkeypatch):
+    from maxxing.sessions import service
+    board = _one_task(topic_path="projects/p/topics/t")
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):
+        n["c"] += 1
+        if n["c"] > 1:                                       # the reservation is written, then edited on every try
+            raise board._Changed()
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: {"id": "sLive"})
+    assert taskflow.split_start("t1")["id"] == "sLive"
+    monkeypatch.setattr(board, "save", real_save)
+    data = board.load()
+    assert data["tasks"][0]["split"]["session"] is None
+    data["tasks"][0]["split"]["at"] -= 200                   # 200 s later, the session still runs
+    board.save(data)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "state": "running", "turns": [1]}
+                        if sid == "sLive" else None)
+    monkeypatch.setattr(store, "runner_alive", lambda *a: True)
+    for _ in range(2):
+        taskflow.split_settle()
+    sp = board.load()["tasks"][0]["split"]
+    assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
