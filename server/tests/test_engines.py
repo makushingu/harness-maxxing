@@ -954,6 +954,30 @@ def test_codex_sign_in_by_code(cx, mx, monkeypatch):
     assert not codex.signed_in()
 
 
+def _fake_bin(d: Path, body: str) -> tuple[str, Path]:
+    """A shell script that logs its arguments then runs `body`: (its path, its log)."""
+    log, b = d / "calls.log", d / "fakebin"
+    b.write_text(f'#!/bin/sh\necho "$*" >> {log}\n' + body)
+    b.chmod(0o755)
+    return str(b), log
+
+
+def _spawns(log: Path, word: str) -> int:
+    return sum(word in ln for ln in log.read_text().splitlines()) if log.exists() else 0
+
+
+@pytest.mark.parametrize("cache", ["[]", '{"pin": "P", "at": 1e18, "models": [1]}', '{"pin": "P", "at": [1]}'])
+def test_a_damaged_codex_models_cache_asks_codex_again(mx, monkeypatch, tmp_path, cache):
+    from maxxing.engines import codex
+    b, _ = _fake_bin(tmp_path, """echo '{"models": [{"slug": "gpt-x", "visibility": "list"}]}'\n""")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_models", {"at": 0.0, "list": []})
+    codex.home().mkdir(parents=True, exist_ok=True)
+    (codex.home() / "models.json").write_text(cache.replace('"P"', json.dumps(codex.PIN)))
+    assert codex.models() == ["gpt-x"] and codex.default_model() == "gpt-x"
+    assert codex.context_window("gpt-x") == codex.WINDOW
+
+
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents

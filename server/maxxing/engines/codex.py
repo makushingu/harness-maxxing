@@ -831,10 +831,12 @@ def catalogue(max_age_s: float = 86400) -> list[dict]:
     f = home() / "models.json"
     try:
         hit = json.loads(f.read_text())
-        if hit.get("pin") == PIN and time.time() - float(hit.get("at") or 0) < max_age_s and hit.get("models"):
-            _models.update(at=time.time(), list=hit["models"])
-            return list(hit["models"])
-    except (OSError, ValueError):
+        kept = hit.get("models") if isinstance(hit, dict) else None
+        if (isinstance(kept, list) and kept and all(isinstance(m, dict) and m.get("slug") for m in kept)
+                and hit.get("pin") == PIN and time.time() - float(hit.get("at") or 0) < max_age_s):
+            _models.update(at=time.time(), list=kept)
+            return list(kept)
+    except (OSError, ValueError, TypeError):     # a damaged file: Codex is asked again
         pass
     b = binary()
     if not b:
