@@ -269,9 +269,10 @@ func deletePairings(dir string) error {
 	return err
 }
 
-// findPairing matches what the person typed (a number of the list, a host or a full address).
+// findPairing matches what the person typed (a number of the list, a host or a full address). The path of an
+// address keeps its case (two Harness on one host may differ only by it); a host that names several servers is none.
 func findPairing(list []*Config, s string) *Config {
-	s = strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "/"))
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
 	if s == "" {
 		return nil
 	}
@@ -282,11 +283,29 @@ func findPairing(list []*Config, s string) *Config {
 		return nil
 	}
 	for _, c := range list {
-		if strings.ToLower(c.Server) == s || strings.ToLower(hostOf(c.Server)) == s {
+		if strings.TrimRight(c.Server, "/") == s {
 			return c
 		}
 	}
+	var hit *Config
+	n := 0
+	for _, c := range list {
+		if sameServer(c.Server, s) || strings.EqualFold(hostOf(c.Server), s) {
+			hit, n = c, n+1
+		}
+	}
+	if n == 1 {
+		return hit
+	}
 	return nil
+}
+
+// sameServer compares two addresses, the scheme and the host in any case, the path exactly.
+func sameServer(a, b string) bool {
+	ua, err1 := url.Parse(strings.TrimRight(a, "/"))
+	ub, err2 := url.Parse(strings.TrimRight(b, "/"))
+	return err1 == nil && err2 == nil && ua.Host != "" && strings.EqualFold(ua.Scheme, ub.Scheme) &&
+		strings.EqualFold(ua.Host, ub.Host) && ua.Path == ub.Path
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {

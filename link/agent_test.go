@@ -599,6 +599,14 @@ func TestPairingList(t *testing.T) {
 		findPairing(l, "3") != nil || findPairing(l, "") != nil {
 		t.Fatal("findPairing")
 	}
+	// two Harness on one host, told apart by the case of their path: each address finds its own, the host alone none
+	up := &Config{Server: "https://h.example.com/Team", Token: "t1"}
+	low := &Config{Server: "https://h.example.com/team", Token: "t2"}
+	two := []*Config{up, low}
+	if findPairing(two, "https://h.example.com/team") != low || findPairing(two, "HTTPS://H.example.com/Team") != up ||
+		findPairing(two, "h.example.com") != nil {
+		t.Fatal("findPairing: path case")
+	}
 	left, err := forgetPairing(dir, "https://a.example.com")
 	if err != nil || len(left) != 1 {
 		t.Fatalf("forget: %v %+v", err, left)
