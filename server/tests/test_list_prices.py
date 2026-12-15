@@ -94,3 +94,18 @@ def test_a_cheap_codex_model_still_has_a_price_for_a_budget(mx, monkeypatch):
         "prompt": 1e-7, "completion": 2e-7, "cache_read": 1e-8}}})
     monkeypatch.setattr(codex, "subscription_signed_in", lambda: False)
     assert codex.Driver().can_price("gpt-cheap")
+
+
+def test_an_empty_codex_catalogue_keeps_the_last_prices(mx, monkeypatch):
+    """A catalogue that answered `{"data": []}` replaced the prices kept with nothing, for a day."""
+    old = {"openai/gpt-6.2-sol": {"prompt": 4e-6, "completion": 2e-5, "cache_read": 4e-6}}
+    f = codex.home() / "prices.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": 1.0, "models": old}))                 # out of date: fetched again
+    empty = mx["tmp"] / "empty.json"
+    empty.write_text(json.dumps({"data": []}))
+    monkeypatch.setattr(codex, "PRICES_URL", empty.as_uri())
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    assert codex.prices() == old
+    assert json.loads(f.read_text())["models"] == old

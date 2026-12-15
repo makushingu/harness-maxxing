@@ -250,3 +250,15 @@ def test_cache_writes_are_billed(fresh, monkeypatch):
         "e": {"name": "E", "tool_call": True, "cost": {"input": 1, "output": 2}}}}})
     assert pricelist.cost_of("deepseek/d", {"cache_write": 1_000_000}) == 1.25
     assert pricelist.cost_of("deepseek/e", {"cache_write": 1_000_000}) == 1.0           # no price of its own: input's
+
+
+def test_a_vendor_missing_from_the_direct_catalogue_keeps_its_last_prices(fresh, monkeypatch):
+    """One vendor in the answer replaced the whole kept list: the others had no price for a day."""
+    f = fresh["tmp"] / "prices" / "direct.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": 1.0, "providers": {"xai": {"g": {"name": "G", "prompt": 3e-6, "completion": 1.5e-5,
+                                                                    "cache_read": 7.5e-7}}}}))
+    _serve(fresh, monkeypatch, {"mistral": {"models": {"m": {"name": "M", "tool_call": True,
+                                                              "cost": {"input": 2, "output": 6}}}}})
+    got = pricelist.direct()
+    assert got["xai"]["g"]["prompt"] == 3e-6 and got["mistral"]["m"]["prompt"] == 2e-6

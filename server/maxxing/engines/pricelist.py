@@ -147,8 +147,8 @@ def direct() -> dict[str, dict[str, dict]]:
                     except (TypeError, ValueError):
                         continue
                 new[pid] = models
-            if any(new.values()):
-                got = new
+            if any(new.values()):                 # a vendor missing from this answer keeps its last list
+                got = {**got, **{pid: m for pid, m in new.items() if m or pid not in got}}
                 try:
                     f.parent.mkdir(parents=True, exist_ok=True)
                     f.write_text(json.dumps({"at": time.time(), "providers": got}))

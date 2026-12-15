@@ -740,6 +740,9 @@ def _prices() -> dict[str, dict]:
             got[str(m["id"])] = row
         except (KeyError, TypeError, ValueError):
             continue
+    if not got:                            # an empty answer: the last list stays, asked again in PRICES_RETRY_S
+        _prices_failed["at"] = time.time()
+        return hit.get("models") or {}
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({"at": time.time(), "models": got}))
