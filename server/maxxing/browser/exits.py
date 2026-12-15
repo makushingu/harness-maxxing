@@ -156,6 +156,7 @@ def set_exit(values: dict, eid: str | None = None, secret: str | None = None) ->
     with browser._slock:
         s = browser.settings()
         values = {k: v for k, v in (values or {}).items() if k in ("name", "type", "url", "user", "node", "login_server", "device")}
+        was_there = eid is not None
         if eid is None:
             if len(s["exits"]) >= browser.MAX_EXITS:
                 raise browser.BrowserError(409, "too_many", f"At most {browser.MAX_EXITS} exits")
@@ -178,7 +179,10 @@ def set_exit(values: dict, eid: str | None = None, secret: str | None = None) ->
                 raise browser.BrowserError(400, "bad_secret", str(e)) from None
         browser._save(s)
         runtime().forget(eid)
-        return get(eid)  # type: ignore[return-value]
+        changed = get(eid)
+    if was_there and secret and changed and changed["type"] == "wireguard":
+        stop_unit_sync(eid)                          # its wireproxy runs the old config: the next use starts the new one
+    return changed  # type: ignore[return-value]
 
 
 def delete_exit(eid: str) -> None:

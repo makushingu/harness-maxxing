@@ -3163,6 +3163,21 @@ def test_a_tools_child_dying_during_an_action_does_not_do_it_twice(mx, monkeypat
         assert res["isError"] and "may have been done" in res["content"][0]["text"] and sent == [name]
 
 
+def test_a_new_wireguard_config_stops_the_running_one(mx, monkeypatch):
+    """A WireGuard exit given a new config: its running wireproxy (old config) is stopped, the next use starts the new
+    one; a change of name alone leaves it running."""
+    from maxxing.browser import exits
+    stopped = []
+    monkeypatch.setattr(exits, "stop_unit_sync", stopped.append)
+    conf = "[Interface]\nPrivateKey = x\n"
+    e = exits.set_exit({"name": "Box", "type": "wireguard"}, None, conf)
+    assert stopped == []                                           # a new exit: nothing running yet
+    exits.set_exit({"name": "Box 2"}, e["id"])
+    assert stopped == []
+    exits.set_exit({}, e["id"], conf + "# new\n")
+    assert stopped == [e["id"]]
+
+
 def test_two_first_calls_of_a_turn_start_one_tools_child(mx, monkeypatch):
     """Two tool calls of a turn at once (Claude Code sends them in parallel), the first of the turn: one tools child
     is started, never a second one left running unknown."""
