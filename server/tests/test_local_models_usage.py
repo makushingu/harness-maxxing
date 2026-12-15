@@ -189,3 +189,20 @@ def test_a_call_is_not_held_while_another_process_writes_the_file(engine, monkey
     writer.join(5.0)
     assert took < 0.2
     assert lmu.summary(1)["total"]["out"] == 3
+
+
+def test_an_absurd_token_count_does_not_break_the_usage_tab(engine):
+    m = lmu.Meter("text/event-stream")
+    m.feed(b'data: {"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1e308}}\n\n')
+    _, tout = m.done()
+    for _ in range(2):
+        lmu.record("qwen3:4b", tokens_out=tout)
+        lmu.flush()
+    r = engine.get("/api/local-models/usage")
+    assert r.status_code == 200
+    assert 0 < r.json()["total"]["out"] < 10**12
+    data = json.loads(lmu._path().read_text())          # a file written before the fix
+    data["days"][next(iter(data["days"]))]["qwen3:4b\tharness"].update({"out": float("inf"), "in": 1e308})
+    lmu._path().write_text(json.dumps(data))
+    lmu.record("qwen3:4b", tokens_in=1e308, who="key:k1")
+    assert engine.get("/api/local-models/usage").status_code == 200

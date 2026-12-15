@@ -20,6 +20,7 @@ import contextvars
 import fcntl
 import json
 import logging
+import math
 import threading
 import time
 from pathlib import Path
@@ -33,6 +34,7 @@ DAYS = 31
 FLUSH_S = 30.0
 FIELDS = ("req", "err", "in", "out", "ms", "gen_ms", "audio_s", "chars")
 HARNESS = "harness"
+CAP = 10**9                     # a counter of one call (an engine may report anything: 1e308 tokens...)
 
 via: contextvars.ContextVar[str] = contextvars.ContextVar("local_models_via", default=HARNESS)
 
@@ -67,8 +69,8 @@ def record(model: str, *, ok: bool = True, ms: float = 0, tokens_in: int = 0, to
             c = _pending.setdefault(day, {}).setdefault(key, dict.fromkeys(FIELDS, 0))
             c["req"] += 1
             c["err"] += 0 if ok else 1
-            c["in"] += max(0, int(tokens_in or 0))
-            c["out"] += max(0, int(tokens_out or 0))
+            c["in"] += max(0, min(CAP, int(_num(tokens_in))))
+            c["out"] += max(0, min(CAP, int(_num(tokens_out))))
             c["ms"] += max(0, int(ms or 0))
             c["gen_ms"] += max(0, int(ms or 0)) if tokens_out else 0
             c["audio_s"] += max(0.0, float(audio_s or 0))
@@ -147,10 +149,12 @@ def _merge(pending: dict) -> None:
 
 
 def _num(v: Any) -> float:
+    """A finite number (0 for anything else), at most CAP * CAP: the sums of summary() stay convertible to int."""
     try:
-        return float(v) if v is not None else 0.0
-    except (TypeError, ValueError):
+        f = float(v) if v is not None else 0.0
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return max(-float(CAP * CAP), min(f, float(CAP * CAP))) if math.isfinite(f) else 0.0
 
 
 def summary(days: int = 30) -> dict:
@@ -213,8 +217,8 @@ def tokens_of(obj: Any) -> tuple[int, int]:
             found.append(obj[k]["usage"])
     tin = tout = 0
     for u in found:
-        tin = max(tin, int(_num(u.get("prompt_tokens") or u.get("input_tokens"))))
-        tout = max(tout, int(_num(u.get("completion_tokens") or u.get("output_tokens"))))
+        tin = max(tin, min(CAP, int(_num(u.get("prompt_tokens") or u.get("input_tokens")))))
+        tout = max(tout, min(CAP, int(_num(u.get("completion_tokens") or u.get("output_tokens")))))
     return tin, tout
 
 
