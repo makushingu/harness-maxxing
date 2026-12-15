@@ -535,6 +535,23 @@ def test_codex_runs_through_its_helper_with_the_openai_key(client, topic, cx, mx
     assert _claude(mx) == []
 
 
+@pytest.mark.parametrize("bad", ['{"payload": "token_count"}', '["token_count"]',
+                                 '{"type": "event_msg", "payload": {"type": "token_count", "info": '
+                                 '{"model_context_window": "big", "last_token_usage": {"input_tokens": "x"}}}}'])
+def test_a_damaged_codex_rollout_line_never_breaks_the_next_turn(client, topic, cx, mx, bad):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "message": "hi", "model": "gpt-6-luna"}).json()
+    assert wait_idle(client, s["id"])["state"] == "idle"
+    home = Path(_calls(cx)[0]["env"]["CODEX_HOME"])
+    (path,) = home.glob("sessions/*/*/*/rollout-*.jsonl")
+    with open(path, "a") as f:
+        f.write(bad + "\n")
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
+    done = _turns(client, s["id"], 2)
+    assert done["state"] == "idle", done
+    assert len([e for e in _only_harness_events(s["id"]) if e["type"] == "result"]) == 2
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
