@@ -45,6 +45,7 @@ import { CopyTextItems } from '@/features/files/copyText'
 import { MarkdownReader, TextZoomControl, ZoomBox, zoomsText } from '@/features/files/textZoom'
 import { useTextZoom } from '@/features/files/readPos'
 import { ConflictDialog, type ConflictChoice } from './dialogs'
+import { useUnsaved } from './state'
 import { downloadProps, inIosApp, openRawProps } from '@/features/files/download'
 
 type MdMode = 'preview' | 'edit' | 'split'
@@ -58,7 +59,7 @@ export type FileViewActions = {
 }
 
 /** siblings: the entries shown (hidden files may be filtered out); folder: every entry of the folder, hidden ones too. */
-export function FileView({ path, siblings, folder, actions, entry }: { path: string; siblings: FileEntry[]; folder?: FileEntry[]; actions: FileViewActions; entry?: FileEntry }) {
+export function FileView({ path, siblings, folder, actions, entry, gone }: { path: string; siblings: FileEntry[]; folder?: FileEntry[]; actions: FileViewActions; entry?: FileEntry; gone?: boolean }) {
   const t = useT()
   const lang = useLang()
   const qc = useQueryClient()
@@ -129,6 +130,7 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
           setBase({ content: text, mtime: r.mtime })
           setDiskChanged(false)
           qc.setQueryData<FileContent>(qk.files.read(path), (old) => (old ? { ...old, content: text, mtime: r.mtime, size: new TextEncoder().encode(text).length } : old))
+          qc.setQueryData(['files', 'kind', path], 'file') // deleted elsewhere while edited: saved, it is there again
         }
         void qc.invalidateQueries({ queryKey: qk.files.list(dirname(target)) })
         return 'ok'
@@ -212,6 +214,11 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
       cancelled = true
     }
   }, [blocker, path, t])
+  // the Files page keeps this view open when the file is deleted elsewhere while edited (useUnsaved)
+  React.useEffect(() => {
+    useUnsaved.getState().set(path, dirty)
+    return () => useUnsaved.getState().set(path, false)
+  }, [path, dirty])
   React.useEffect(() => {
     if (!dirty) return
     const h = (e: BeforeUnloadEvent) => {
@@ -423,7 +430,12 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
         </DropdownMenu>
       </div>
 
-      {diskChanged && (
+      {gone && (
+        <div className="shrink-0 border-b bg-warning/10 px-4 py-2 text-[13px]" role="alert" data-testid="file-gone">
+          {t('files.goneUnsaved')}
+        </div>
+      )}
+      {diskChanged && !gone && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b bg-warning/10 px-4 py-2 text-[13px]" role="alert">
           <span className="min-w-0 flex-1">{t('files.diskChanged')}</span>
           <Button

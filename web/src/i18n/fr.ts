@@ -2186,6 +2186,7 @@ export const fr: Record<keyof typeof en, string> = {
   'files.descending': 'Ordre décroissant',
   'files.discard': 'Abandonner les modifications',
   'files.diskChanged': 'Ce fichier a changé sur le disque pendant que vous le modifiiez.',
+  'files.goneUnsaved': 'Ce fichier a été supprimé du disque pendant que vous le modifiiez. Enregistrer le remet avec votre texte.',
   'files.dismiss': 'Fermer',
   'files.download': 'Télécharger',
   'files.preparing': 'Préparation du fichier…',

@@ -35,7 +35,7 @@ import { useRemoveEntries } from '@/features/files/selection'
 import { Listing, ListTools, canDropInto, droppedPaths, fileDrag, hasPathDrag, type EntryActions } from './Listing'
 import { FileView, type FileViewActions } from './FileView'
 import { NameDialog, type NameDialogState } from './dialogs'
-import { sortEntries, useFilePrefs, useTopicFor, useUploads } from './state'
+import { sortEntries, useFilePrefs, useTopicFor, useUnsaved, useUploads } from './state'
 
 export default function FilesPage() {
   const t = useT()
@@ -46,6 +46,8 @@ export default function FilesPage() {
   const [params] = useSearchParams()
   const path = (params.get('path') || '').replace(/(.)\/+$/, '$1')
   const kindQ = useFileKind(path)
+  // deleted elsewhere while edited here: the editor stays, its text is not lost
+  const keepGone = useUnsaved((s) => !!s.paths[path])
   const isFile = kindQ.data === 'file' || kindQ.data === 'missing'
   const file = isFile ? path : null
   const dir = kindQ.data ? (isFile ? dirname(path) : path) : null
@@ -410,7 +412,7 @@ export default function FilesPage() {
           {!inline && (
             <section className="flex min-w-0 flex-1 flex-col" aria-label={t('files.viewer')}>
               {file ? (
-                kindQ.data === 'missing' ? (
+                kindQ.data === 'missing' && !keepGone ? (
                   <EmptyState
                     className="flex-1"
                     icon={FileQuestion}
@@ -423,7 +425,7 @@ export default function FilesPage() {
                     }
                   />
                 ) : (
-                  <FileView key={file} path={file} siblings={visible} folder={list?.entries} entry={entry} actions={viewActions} />
+                  <FileView key={file} path={file} siblings={visible} folder={list?.entries} entry={entry} actions={viewActions} gone={kindQ.data === 'missing'} />
                 )
               ) : kindQ.data ? (
                 <EmptyState

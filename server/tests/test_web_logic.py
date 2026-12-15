@@ -2189,3 +2189,22 @@ def test_a_task_link_waiting_for_its_new_session_survives_a_reload(tmp_path):
                           prelude="const box = new Map()\nglobalThis.sessionStorage = { getItem: (k) => box.get(k) ?? null, "
                                   "setItem: (k, v) => box.set(k, String(v)), removeItem: (k) => box.delete(k) }\n")
     assert out == [True, "t1", False]
+
+
+CODE = WEB / "features" / "code"
+
+
+def _src(*parts: str) -> str:
+    return WEB.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def _fn(src: str, start: str, end: str) -> str:
+    return src[src.index(start):src.index(end, src.index(start))]
+
+
+def test_a_file_deleted_elsewhere_while_edited_keeps_its_editor():
+    # The Files page swapped the editor for "not found": the unsaved text was lost.
+    page = _src("pages", "files", "index.tsx")
+    assert "kindQ.data === 'missing' && !keepGone ?" in page and "useUnsaved((s) => !!s.paths[path])" in page
+    view = _src("pages", "files", "FileView.tsx")
+    assert "useUnsaved.getState().set(path, dirty)" in view and "{gone && (" in view

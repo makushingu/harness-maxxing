@@ -2204,6 +2204,7 @@ export const en = {
   'files.descending': 'Descending',
   'files.discard': 'Discard changes',
   'files.diskChanged': 'This file changed on disk while you were editing it.',
+  'files.goneUnsaved': 'This file was deleted on disk while you were editing it. Save puts it back with your text.',
   'files.dismiss': 'Dismiss',
   'files.download': 'Download',
   'files.preparing': 'Preparing the file…',

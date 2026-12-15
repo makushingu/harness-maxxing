@@ -21,6 +21,12 @@ export const useFilePrefs = create<Prefs>()(
   persist((set) => ({ sort: 'name', desc: false, view: 'list', hidden: false, set: (p) => set(p) }), { name: 'mx-files', version: 1 }),
 )
 
+/** Files open with unsaved edits: one deleted on the disk meanwhile stays open (its text lives only in the editor). */
+export const useUnsaved = create<{ paths: Record<string, boolean>; set: (path: string, on: boolean) => void }>((set) => ({
+  paths: {},
+  set: (path, on) => set((s) => (!!s.paths[path] === on ? s : { paths: { ...s.paths, [path]: on } })),
+}))
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Dirs first, then the chosen key; hidden files and the filter applied. */
