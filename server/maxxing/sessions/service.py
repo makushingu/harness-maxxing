@@ -1657,12 +1657,17 @@ def trash_sessions(ids: list[str], dest: Path) -> None:
         return
     dest.mkdir(parents=True, exist_ok=True)
     for sid in ids:
+        moved = True
         for ext in (".json", ".log"):
             try:
                 shutil.move(str(store._path(sid, ext)), str(dest / f"{sid}{ext}"))
-            except (OSError, KeyError):
+            except (FileNotFoundError, KeyError):
                 pass
-        store.remove(sid)
+            except OSError:
+                moved = False                           # disk full...: its history stays where it is
+                log.exception("moving session %s%s to the trash failed: kept", sid, ext)
+        if moved:
+            store.remove(sid)
     bus.invalidate("sessions")
 
 

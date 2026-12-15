@@ -1498,3 +1498,20 @@ def test_find_session_and_handoff_work_with_a_numeric_title(client, topic):
         service.find_session("some other title")
     new = service.handoff(sid)
     assert new["title"].startswith("Untitled (cont.")
+
+
+def test_a_session_that_cannot_reach_the_trash_keeps_its_history(mx, monkeypatch, tmp_path):
+    """Deleting a topic: when the move to the trash fails (disk full), the session's files are not erased."""
+    sid = "12345678-1234-1234-1234-1234567890ab"
+    store._path(sid, ".json").parent.mkdir(parents=True, exist_ok=True)
+    store._path(sid, ".json").write_text("{}")
+    store._path(sid, ".log").write_text('{"type": "mx_note"}\n')
+    real = service.shutil.move
+
+    def full(src, dst):
+        if src.endswith(".log"):
+            raise OSError(28, "No space left on device")
+        return real(src, dst)
+    monkeypatch.setattr(service.shutil, "move", full)
+    service.trash_sessions([sid], tmp_path / "trash")
+    assert store._path(sid, ".log").read_text() == '{"type": "mx_note"}\n'
