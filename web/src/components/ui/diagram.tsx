@@ -322,17 +322,27 @@ export function Diagram({ code, className }: { code: string; className?: string 
   React.useEffect(() => {
     if (svg && !failed) remember(id, code)
   }, [svg, failed, id, code])
+  // While a block streams, the last drawing stays (faded) over a code that does not parse yet; a code that still does
+  // not parse a moment later is final: its code and the error show, not a drawing of an older version.
+  const [stale, setStale] = React.useState(false)
+  React.useEffect(() => {
+    setStale(false)
+    if (!failed) return
+    const timer = setTimeout(() => setStale(true), 2000)
+    return () => clearTimeout(timer)
+  }, [failed, code])
 
-  if (!svg || showCode)
+  if (!svg || showCode || stale)
     return (
       <div className={cn('relative', className)}>
         <CodeBlock code={code} language="mermaid" />
-        {svg && (
+        {svg && !stale && (
           <button type="button" onClick={() => setShowCode(false)} className="absolute top-1 right-10 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
             <Workflow className="size-3.5" /> {t('diagram.show')}
           </button>
         )}
         {!svg && !failed && <span className="absolute top-1.5 right-10 text-[11px] text-muted-foreground">{t('diagram.drawing')}</span>}
+        {stale && <span className="absolute top-1.5 right-10 text-[11px] text-destructive">{t('diagram.error')}</span>}
       </div>
     )
 
