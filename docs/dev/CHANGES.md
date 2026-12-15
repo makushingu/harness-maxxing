@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+## 2.1.2 - 2026-12-16
+
+- Audit 15/12 (gpt-6.3-astra, 205 fixes, one commit + test each): see `git log v2.1.1..v2.1.2`. Contract changes are in API.md (files write `create_only` / `409 exists`, `409 ambiguous`, mail `cursor`/`next`, messaging `/link` `409 off`, code undo `400 too_many`, files move of a project/topic `400 bad_path`, backup restore `crons_error`). Link protocol: `file_write` `part`/`done` (PROTOCOL.md). Engines: a budget is refused on a model without a list price; swept sandbox files moved to `<state>/engines/swept/`. Harness Link 0.3.0 (link.json); the APK is still 0.2.0.
+
 - Local models usage (`local_models_usage.py`, Usage tab `features/localModels/Usage.tsx`, `GET /api/local-models/usage`):
   counters per day x `model\tvia` in `<state>/local_models_usage.json` (0600, 31 days, `flock` on `.lock` beside it:
   voice jobs and the CLI count too), kept in memory and written at most every 30 s (in a thread, never on the event loop; a timer writes what the

@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+## 2.1.2 - 2026-12-16
+
 New:
 - **Usage of your local models.** Local models -> **Usage** shows what each model did over 7 or 30 days: requests, tokens, speed, errors, minutes of audio, per day, per model and per caller (each API key, or Harness itself for dictation and the voice). Handy to see which tool uses what and which model is never used.
 - **A period for the usage.** Settings → Usage → Tokens now shows the period you pick: today, 3, 7, 15 or 30 days, last month, everything, or any days in a calendar (one click = one day, two clicks = a range). A click on a bar of the daily chart shows that day alone. The totals, costs, engines, the table and its CSV / JSON follow the period.
@@ -33,6 +35,7 @@ Improved:
 - **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
 
 Fixed:
+- **A full audit of Harness Maxxing.** About 200 bugs found by a complete review of the code are fixed: e-mail and mail server (a mail sent twice, a domain removal that could cut all mail, aliases lost), Harness Link (pause, the right server for allow / deny, a file sent to a computer replaced only once complete), sessions and separate copies, agents (no extra paid turn after a usage limit retry, a budget refused for a model without a known price), scheduled jobs, webhooks, backups, the installers, Telegram, the Harness Browser and many screens of the interface (a budget field no longer saved as 0, drafts and attachments no longer lost, settings changed elsewhere no longer overwritten).
 - **The memory review changes the right line.** When a memory held a longer line that began like the one to replace or remove ("Deploy with make and ssh" above "Deploy with make"), the review rewrote the longer one, and **Undo** of a removal did not bring the line back. It now takes the exact line, and Undo puts it back.
 - **The right number of files to commit after a rename.** A renamed file whose old name had a space in it ("my notes.txt") counted twice in the Changes view and on the Git page; it now counts once.
 - **A community package report says when its list is partial.** When a package has more findings than the report lists, its summary now says how many are shown out of how many were found (the most serious first; the counts include them all).
