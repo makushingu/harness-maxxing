@@ -79,3 +79,17 @@ def test_an_old_period_keeps_its_days_in_the_chart_and_the_export(client, mx, mo
     assert csv == ["date,tokens,cost_usd", "2026-11-20,1000,2.0"]
 
 
+
+def test_a_past_period_names_no_key(client, mx):
+    import time
+
+    from maxxing import config
+    config.update_config(providers={"openrouter": {"key": "OR_NEW"}})
+    today = store.day_of(time.time())
+    _session("projects/acme/topics/blog", "A", {"2026-11-20": {"tokens": 10, "cost": 0.1}, today: {"tokens": 10, "cost": 0.1}},
+             {"input": 20, "output": 0, "cache_read": 0, "cache_write": 0}, 0.2, 2, billing={"openrouter": {"tokens": 20, "cost": 0.2}})
+    past = client.get("/api/stats/tokens?from=2026-11-20&to=2026-11-20").json()["billing"]
+    assert past[0]["key"] == ""                                  # the key used then is not known: never today's name
+    now = client.get(f"/api/stats/tokens?from={today}&to={today}").json()["billing"]
+    assert now[0]["key"] == "OR_NEW"
+

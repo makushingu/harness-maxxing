@@ -199,8 +199,9 @@ def _by_billing(acc: dict, m: dict, total: int, cost: float, guess: dict, st: fl
         row["sessions"] += 1
 
 
-def _billing_rows(acc: dict) -> list[dict]:
-    """The payers with their label, kind (subscription | key | "") and, for a key, the name of the vault entry used."""
+def _billing_rows(acc: dict, past: bool = False) -> list[dict]:
+    """The payers with their label, kind (subscription | key | "") and, for a key, the name of the vault entry
+    selected now (none for a period over before today: the key used then is not kept)."""
     from . import config, providers
     cfg = config.load_config()
     out = []
@@ -208,7 +209,7 @@ def _billing_rows(acc: dict) -> list[dict]:
         p = providers.get(via) if via else None
         kind = p["kind"] if p else ""
         out.append({**row, "label": (p or {}).get("label") or via or "?", "kind": kind,
-                    "key": providers.chosen_key(cfg, via) if kind == "key" else ""})
+                    "key": providers.chosen_key(cfg, via) if kind == "key" and not past else ""})
     return sorted(out, key=lambda x: (x["cost_usd"], x["total"]), reverse=True)
 
 
@@ -316,7 +317,7 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
         "sessions": sessions if full else sessions[:100],
         "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
         # who paid: the subscriptions (value at the API price) and the API keys (their real cost)
-        "billing": _billing_rows(by_billing),
+        "billing": _billing_rows(by_billing, bool(period and until < store.day_of(time.time()))),  # type: ignore[operator]
         "days": [days[k] for k in sorted(days) if k in recent or (period and since <= k <= until)],  # type: ignore[operator]
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},
