@@ -221,7 +221,39 @@ def secret_paths() -> list[str]:
     ws = config.workspace()
     paths += [ws / "infra.json", ws / "team"]       # where every site / server is; the Team chats and their files
     paths += [Path(p) for p in SYSTEM_SECRETS if os.path.lexists(p)]
+    paths += _other_homes()
     return list(dict.fromkeys(map(str, paths)))
+
+
+HOMES = Path("/home")
+
+
+def _other_homes() -> list[Path]:
+    """The other users' home folders: all of /home, but for the entry that holds this server's home folder or its
+    workspace (an install without root lives in /home/<user>: denying /home would deny the workspace itself)."""
+    if not os.path.lexists(HOMES):
+        return []
+    try:
+        root = HOMES.resolve()
+        mine = [_home().resolve(), config.workspace().resolve()]
+    except (OSError, RuntimeError):
+        return [HOMES]
+    if not any(m == root or root in m.parents for m in mine):
+        return [HOMES]                              # the usual install: the whole of /home, as before
+    try:
+        kids = sorted(HOMES.iterdir())
+    except OSError:
+        return []
+    out: list[Path] = []
+    for k in kids:
+        try:
+            r = k.resolve()
+        except (OSError, RuntimeError):             # a link in a loop: denied as it is
+            out.append(k)
+            continue
+        if not any(m == r or r in m.parents for m in mine):
+            out.append(k)
+    return out
 
 
 # logins and histories in the home folder (the sandbox hides the whole home anyway: these also hold for Read/Edit)
@@ -229,11 +261,12 @@ HOME_SECRETS = (".bash_history", ".zsh_history", ".python_history", ".psql_histo
                 ".viminfo", ".npmrc", ".pypirc", ".pgpass", ".my.cnf", ".gnupg", ".kube", ".cloudflared", ".wrangler",
                 ".terraform.d", ".azure", ".oci", ".gcloud", ".vault-token")
 # the server's own secrets outside the home folder (only those that exist: the sandbox would mount the others):
-# password hashes, SSH host keys, TLS keys and certificates, the web server's data, databases, logs, other users
+# password hashes, SSH host keys, TLS keys and certificates, the web server's data, databases, logs (the other users'
+# home folders: `_other_homes`)
 SYSTEM_SECRETS = ("/etc/shadow", "/etc/shadow-", "/etc/gshadow", "/etc/gshadow-", "/etc/ssh", "/etc/letsencrypt",
                   "/etc/ssl/private", "/etc/caddy", "/var/lib/caddy", "/etc/credstore", "/etc/credstore.encrypted",
                   "/run/credentials", "/etc/garage.toml", "/var/lib/garage", "/var/lib/postgresql", "/var/lib/mysql",
-                  "/etc/mysql/debian.cnf", "/var/backups", "/var/log", "/home")
+                  "/etc/mysql/debian.cnf", "/var/backups", "/var/log")
 # under the denied ~/.local/share: Claude Code itself (its sandbox helper), the interpreters and tools its commands
 # run (the product's venv python is uv's)
 READ_BACK = ("claude", "uv/python", "uv/tools", "pnpm", "fnm", "mise/installs")
