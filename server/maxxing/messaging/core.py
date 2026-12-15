@@ -739,8 +739,10 @@ class Core:
         """The answer of the turn that just ended (its error, or "done" without text) -> (text, error)."""
         sid = session.get("id", "")
         text = ""
-        with contextlib.suppress(Exception):
-            text = await asyncio.to_thread(_service().last_assistant_text, sid, True) or ""   # never the turn before
+        at = (session.get("last_turn") or {}).get("at")    # the turn that ended: its own text, never the turn
+        with contextlib.suppress(Exception):               # before nor the next one (already started from the queue)
+            text = await asyncio.to_thread(_service().ended_turn_text, sid, float(at) if isinstance(
+                at, (int, float)) else None, bool(session.get("turn_died"))) or ""
         err = session.get("error") if session.get("state") == "error" else None
         if not err and isinstance(result, dict) and result.get("ok") is False:
             err = result.get("error") or "the turn failed"

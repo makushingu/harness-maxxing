@@ -35,15 +35,17 @@ def _cancel(c):
 def test_turn_without_text_never_repeats_the_answer_before(env):
     c, ch, svc = env
     asked = []
-    svc.last_assistant_text = lambda sid, turn_only=False: asked.append(turn_only) or ("" if turn_only else "old")
+    svc.last_assistant_text = lambda sid, turn_only=False: "old"
+    # the turn that ended, by its start: never the turn after it, already running from the queue
+    svc.ended_turn_text = lambda sid, at=None, died=False: asked.append(at) or ""
 
     async def go():
         c.loop = asyncio.get_running_loop()
         await c.receive(ch, Incoming(chat="dm1", user="u1", text="do it", msg_id="10"))
         sid, ref = svc.messages[-1][0], svc.messages[-1][4]
-        await c.on_turn_end({"id": sid, "state": "idle", "last_turn": {"refs": [ref]}}, {"ok": True})
+        await c.on_turn_end({"id": sid, "state": "idle", "last_turn": {"refs": [ref], "at": 12.5}}, {"ok": True})
     run(go())
-    assert asked == [True] and "old" not in ch.sent[-1]["text"]
+    assert asked == [12.5] and "old" not in ch.sent[-1]["text"]
 
 
 def test_a_turn_that_died_unrecorded_ends_the_wait(env):

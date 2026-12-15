@@ -402,6 +402,9 @@ class FakeService:
     def last_assistant_text(self, sid, turn_only=False):
         return self.answer
 
+    def ended_turn_text(self, sid, at=None, died=False):
+        return self.answer
+
     def stop(self, sid):
         pass
 

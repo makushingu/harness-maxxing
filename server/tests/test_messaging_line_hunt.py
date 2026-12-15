@@ -123,7 +123,7 @@ def test_real_core_answer_uses_reply_then_push(ln, monkeypatch):
     core0, ch = ln
     store.update("line", owners=["U111"], home="U111")
     svc = FakeService()
-    svc.last_assistant_text = lambda sid, turn_only=False: ("para one\n\n" * 800).strip()
+    svc.ended_turn_text = lambda sid, at=None, died=False: ("para one\n\n" * 800).strip()
     monkeypatch.setattr(mcore, "_service", lambda: svc)
     core = mcore.Core()
     ch.core = core

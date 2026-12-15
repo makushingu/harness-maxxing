@@ -57,6 +57,9 @@ class FakeService:
     def last_assistant_text(self, sid, turn_only=False):
         return "**Hello** from _Claude_"
 
+    def ended_turn_text(self, sid, at=None, died=False):
+        return self.last_assistant_text(sid, True)
+
     def on_turn_end(self, cb):
         pass
 

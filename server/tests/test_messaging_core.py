@@ -69,6 +69,9 @@ class FakeService:
     def last_assistant_text(self, sid, turn_only=False):
         return "**Hello** from Claude"
 
+    def ended_turn_text(self, sid, at=None, died=False):
+        return self.last_assistant_text(sid, True)
+
     def stop(self, sid):
         self.stopped.append(sid)
         self.sessions[sid]["state"] = "idle"
@@ -299,9 +302,6 @@ def test_an_attachment_name_held_by_a_dangling_link_is_not_used(tmp_path):
     assert not outside.exists()
 
 
-def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
-    """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
-    came out as text and an orphan fence was left open."""
 def test_two_attachments_of_the_same_name_at_once_get_two_names(tmp_path):
     folder = tmp_path / "attachments"
     a = mcore._unique(folder / "report.pdf")
@@ -309,5 +309,8 @@ def test_two_attachments_of_the_same_name_at_once_get_two_names(tmp_path):
     assert a != b and a.exists() and b.name == "report-2.pdf"
 
 
+def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
+    """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
+    came out as text and an orphan fence was left open."""
     out = mfmt.convert("```\n\t```\nx\n```", "markdown")
     assert out.count("\n```") == 1 and out.startswith("```\n\t`") and out.endswith("\nx\n```")

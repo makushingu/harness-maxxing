@@ -61,6 +61,9 @@ class Svc(FakeService):
     def last_assistant_text(self, sid, turn_only=False):
         return self.answer
 
+    def ended_turn_text(self, sid, at=None, died=False):
+        return self.answer
+
 
 class Places(Channel):
     """A fake app with places: rooms (its own key "SPACE") or threads of the home conversation."""
