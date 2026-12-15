@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 import shutil
+import time
 
 import pytest
 
@@ -1143,3 +1144,21 @@ def test_an_npm_install_that_hangs_or_cannot_run_is_a_message(mx, monkeypatch, t
         monkeypatch.setattr(subprocess, "run", run)
         ok, why = helper.npm_install(eng, "acme@1.0.0", "1.0.0")
         assert ok is False and why
+
+
+def test_an_engine_that_failed_before_starting_still_gets_the_catch_up(mx):
+    """The switch to another engine records its thread; that engine fails before its first answer: the next turn on it
+    is still given what was said before (it got nothing the first time)."""
+    from maxxing.sessions import runner, store
+    meta = store.new_meta("", "switch")
+    meta.update(csid_engine="claude-code", fresh=False, thread_log_at=0)
+    store.create(meta)
+    store.append_log(meta["id"], {"type": "mx_user", "text": "the code word is MANGO", "at": time.time()})
+    r = runner.Runner(meta["id"])
+    first = r._switch_thread(store.read(meta["id"]), "opencode", store.log_size(meta["id"]))
+    assert "MANGO" in first
+    again = r._switch_thread(store.read(meta["id"]), "opencode", store.log_size(meta["id"]))   # it never started
+    assert "MANGO" in again
+    with store.edit(meta["id"]) as m:                  # once it answered (saw_init), nothing is owed any more
+        m.pop("catch_up_at", None)
+    assert r._switch_thread(store.read(meta["id"]), "opencode", store.log_size(meta["id"])) == ""

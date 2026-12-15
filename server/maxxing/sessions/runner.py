@@ -844,6 +844,7 @@ class Runner:
             with store.edit(self.sid) as m:
                 m["fresh"] = False
                 m.pop("seed", None)                    # the thread holds the summary now
+                m.pop("catch_up_at", None)             # and what it missed (a switch of engine)
                 m["thread_log_at"] = store.log_size(self.sid)   # what this thread has seen (a later catch-up)
         if a.stopped and self.interrupted and not a.timed_out:
             self.note("Interrupted to take your new message into account - Harness continues the task with it."
@@ -1079,26 +1080,31 @@ class Runner:
         since that thread last took part, from Harness's own history ("" when it missed nothing)."""
         owner = str(meta.get("csid_engine") or engines.DEFAULT)
         if owner == key:
-            return ""
-        ran = "thread_log_at" in meta or not meta.get("fresh", True)
-        if not ran:                                    # the current thread never ran: it simply becomes this one's
-            store.update(self.sid, csid_engine=key)
-            meta["csid_engine"] = key
-            return ""
-        threads = dict(meta.get("engine_threads") or {})
-        csid = meta.get("csid") or self.sid
-        tc = meta.get("thread_cost") if (meta.get("thread_cost") or {}).get("csid") == csid else None
-        threads[owner] = {"csid": csid, "fresh": bool(meta.get("fresh", True)), "thread_cost": tc,
-                          "log_at": int(meta.get("thread_log_at", log_start) or 0),
-                          **({"seed": meta["seed"]} if meta.get("seed") else {})}
-        nxt = threads.pop(key, None) or {"csid": engines.driver(key.split("@", 1)[0]).new_thread(self.sid),
-                                         "fresh": True, "log_at": 0}
-        # its running cost goes with it: a turn's cost is told by difference with the thread's last total
-        ch = {"engine_threads": threads, "csid": nxt["csid"], "fresh": bool(nxt["fresh"]), "csid_engine": key,
-              "thread_cost": nxt.get("thread_cost"), "thread_log_at": int(nxt.get("log_at") or 0),
-              "seed": nxt.get("seed")}
-        store.update(self.sid, **ch)
-        meta.update(ch)
+            if meta.get("catch_up_at") is None:
+                return ""
+            # switched before, but that thread never started (its engine failed first): the catch-up is still owed
+            nxt = {"log_at": int(meta.get("catch_up_at") or 0)}
+        else:
+            ran = "thread_log_at" in meta or not meta.get("fresh", True)
+            if not ran:                                # the current thread never ran: it simply becomes this one's
+                store.update(self.sid, csid_engine=key)
+                meta["csid_engine"] = key
+                return ""
+            threads = dict(meta.get("engine_threads") or {})
+            csid = meta.get("csid") or self.sid
+            tc = meta.get("thread_cost") if (meta.get("thread_cost") or {}).get("csid") == csid else None
+            threads[owner] = {"csid": csid, "fresh": bool(meta.get("fresh", True)), "thread_cost": tc,
+                              "log_at": int(meta.get("thread_log_at", log_start) or 0),
+                              **({"seed": meta["seed"]} if meta.get("seed") else {})}
+            nxt = threads.pop(key, None) or {"csid": engines.driver(key.split("@", 1)[0]).new_thread(self.sid),
+                                             "fresh": True, "log_at": 0}
+            # its running cost goes with it: a turn's cost is told by difference with the thread's last total;
+            # `catch_up_at`: what it is told until it starts (dropped once it saw its first answer)
+            ch = {"engine_threads": threads, "csid": nxt["csid"], "fresh": bool(nxt["fresh"]), "csid_engine": key,
+                  "thread_cost": nxt.get("thread_cost"), "thread_log_at": int(nxt.get("log_at") or 0),
+                  "seed": nxt.get("seed"), "catch_up_at": int(nxt.get("log_at") or 0)}
+            store.update(self.sid, **ch)
+            meta.update(ch)
         text = history_text(self.sid, int(nxt.get("log_at") or 0), log_start)
         label = engines.caps(key.split("@", 1)[0])["label"]
         if not text:
