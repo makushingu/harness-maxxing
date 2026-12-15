@@ -1008,6 +1008,20 @@ def test_a_codex_model_list_that_gave_nothing_is_not_asked_again_at_every_call(m
     assert _spawns(log, "debug models") == 2
 
 
+def test_the_engines_page_asks_each_engine_for_its_version_once_until_it_changes(mx, monkeypatch, tmp_path):
+    from maxxing.engines import codex, opencode
+    (tmp_path / "c").mkdir(), (tmp_path / "o").mkdir()
+    cb, clog = _fake_bin(tmp_path / "c", 'echo "codex-cli 0.172.0"\n')
+    ob, olog = _fake_bin(tmp_path / "o", 'echo "opencode v2.4.2"\n')
+    monkeypatch.setenv("MAXXING_CODEX_BIN", cb)
+    monkeypatch.setenv("MAXXING_OPENCODE_BIN", ob)
+    for _ in range(5):
+        assert codex.info({})["installed"] == "0.172.0" and opencode.info({}, set())["installed"] == "2.4.2"
+    assert (_spawns(clog, "--version"), _spawns(olog, "--version")) == (1, 1)
+    Path(cb).write_text(Path(cb).read_text().replace("0.172.0", "0.173.10"))      # updated: asked again
+    assert codex.info({})["installed"] == "0.173.10" and _spawns(clog, "--version") == 2
+
+
 @needs_bwrap
 def test_codex_forbidden_tools_become_walls_inside_the_sandbox_or_are_refused(client, topic, cx, mx):
     from maxxing import agents
